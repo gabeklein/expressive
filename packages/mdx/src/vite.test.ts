@@ -17,6 +17,14 @@ it("will compile to the app's JSX runtime and Mdx components", async () => {
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
   expect(code).toContain("shiki");
+  expect(code).toContain("_usePage(toc, frontmatter);");
+  expect(code).not.toContain("export default function MDXContent");
+});
+
+it("will skip files it does not compile", async () => {
+  const hook = mdx().transform as unknown as (code: string, id: string) => Promise<unknown>;
+
+  expect(await hook.call({}, "x", "/app/page.ts")).toBeUndefined();
 });
 
 it("will leave code unhighlighted, and take extra plugins", async () => {
@@ -29,9 +37,19 @@ it("will leave code unhighlighted, and take extra plugins", async () => {
 
 it("will declare .mdx files under app/ as routes", async () => {
   const { routes } = mdx().api.expressive;
-  const code = await routes.compile(SOURCE, "/app/page.mdx");
+  const { code, label, meta } = await routes.compile(SOURCE, "/app/page.mdx");
 
   expect(routes.extensions).toEqual([".mdx"]);
+  expect(label).toBe("Hello");
+  expect(meta).toBeUndefined();
   expect(code).toContain("export const paths");
   expect(code).toContain("export default function MDXContent");
+});
+
+it("will give a route its frontmatter, the title as its label", async () => {
+  const { routes } = mdx().api.expressive;
+
+  expect(await routes.compile("---\ntitle: Hi\norder: 2\n---\n# Hi", "/a.mdx")).toMatchObject({ label: "Hi", meta: { order: 2 } });
+  expect(await routes.compile("---\ntitle: 3\n---\n# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
+  expect(await routes.compile("# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
 });

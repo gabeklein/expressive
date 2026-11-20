@@ -1,6 +1,8 @@
 import { Model } from "@expressive/mvc";
 import type { JSX } from "@expressive/dev";
 
+import type { Entry } from "./toc";
+
 const TAGS = [
   "h1", "h2", "h3", "h4", "h5", "h6",
   "p", "a", "strong", "em", "del", "hr", "br", "img",
@@ -49,11 +51,27 @@ export class Mdx extends Model {
   th: Mdx.Element = "th";
   td: Mdx.Element = "td";
 
+  /** Headings of the page rendered below, for a table of contents. */
+  toc: Entry[] = [];
+
+  /** Frontmatter of the page rendered below. */
+  frontmatter?: Record<string, unknown> = undefined;
+
   /** Wraps the whole document, given the content's props and `children`. */
   wrapper?: Mdx.Element = undefined;
 }
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
+
+/** Called by a compiled page during render: publishes its `toc` and `frontmatter` to the nearest `Mdx`. */
+export function usePage(toc: Entry[], frontmatter?: Record<string, unknown>): void {
+  const mdx = Mdx.get(false);
+
+  if (mdx) {
+    mdx.toc = toc;
+    mdx.frontmatter = frontmatter;
+  }
+}
 
 /**
  * Called by compiled MDX during render: the nearest `Mdx`'s components as a plain object.

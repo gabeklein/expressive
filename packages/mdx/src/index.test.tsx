@@ -4,7 +4,7 @@ import { renderToString } from "@expressive/dom/server";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { expect, it } from "vitest";
 
-import { Mdx, useMDXComponents } from ".";
+import { Mdx, useMDXComponents, usePage } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
@@ -44,4 +44,25 @@ it("will export a table of contents to the given depth", async () => {
   const deep = await evaluate(SOURCE, { ...runtime, remarkPlugins: [[remarkToc, { depth: 4 }]] } as any);
 
   expect(deep.toc).toHaveLength(3);
+});
+
+it("will publish a page's contents to the nearest Mdx", async () => {
+  const toc = [{ depth: 2, id: "a", title: "A" }];
+
+  class Docs extends Mdx {}
+
+  const Page = () => {
+    usePage(toc, { title: "T" });
+    return <p>page</p>;
+  };
+
+  const Contents = () => {
+    const { toc, frontmatter } = Docs.get();
+    return <aside>{frontmatter?.title as string}{toc.map(entry => entry.title)}</aside>;
+  };
+
+  const { html } = await renderToString(<Component for={Docs}><Page /><Contents /></Component>);
+
+  expect(html).toContain("<aside>TA</aside>");
+  expect((await renderToString(<Page />)).html).toContain("<p>page</p>");
 });
