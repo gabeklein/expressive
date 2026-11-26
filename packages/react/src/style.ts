@@ -1,24 +1,13 @@
 import { Component } from '@expressive/mvc';
-import type { Model } from '@expressive/mvc';
 import * as React from 'react';
 import { Fragment, forwardRef, isValidElement, lazy, memo } from 'react';
 import { jsx as base, jsxs } from 'react/jsx-runtime';
 
 import { authorAppearance, placeComponent, renderComponent, styleElement } from './jsx-internals';
 import type { Appearance, Declaration, Rendered as Tracked, Styles } from './jsx-internals';
+import { SUBS } from './styling';
 
 export { style, Style, Css } from './jsx-internals';
-
-/**
- * SPIKE: React host for @expressive/jsx's style engine.
- *
- * jsx's reconciler threads an `Appearance` through mount and patch. React
- * reconciles on its own, so this host:
- * - records each element's author at creation (wrapped jsx runtime),
- * - walks a component's returned tree before React sees it, styling host
- *   elements through `styleElement` and handing component elements their
- *   appearance through a WeakMap keyed by the element's props object.
- */
 
 interface Rendered extends Tracked {
   kind: 'component' | 'function';
@@ -34,23 +23,33 @@ const MEMO = Symbol.for('react.memo');
 const FORWARD = Symbol.for('react.forward_ref');
 const LAZY = Symbol.for('react.lazy');
 const PORTAL = Symbol.for('react.portal');
+const CONTEXT = Symbol.for('react.context');
+const PROVIDER = Symbol.for('react.provider');
 const INCOMING = new WeakMap<object, Appearance | undefined>();
-const SUBS = new WeakMap<Function, { owner: Model; key: string }>();
+const REFS = new WeakMap<object, Appearance | undefined>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
+const FLAG = /^_[A-Za-z]/;
+const noop = () => {};
 
 let author: Rendered | undefined;
+let active = false;
 
 function jsx(type: any, props: Record<string, any>, key: unknown) {
   return (Array.isArray(props.children) ? jsxs : base)(type, props, key == null ? undefined : String(key));
 }
 
-/**
- * Stamp the current author into props before React builds the element. A
- * symbol key survives `cloneElement` and `Children.toArray`, which copy props;
- * an inherited stamp from a spread is overwritten.
- */
+function activate() {
+  active = true;
+
+  if (Number(React.version?.split('.')[0]) < 19)
+    console.error(`[expressive] Styled JSX needs React 19 - ${React.version} keeps refs off props, so restyled elements would lose them.`);
+}
+
+/** Stamp the rendering author into props; a symbol key survives `cloneElement` and `Children.toArray`. */
 function stamp<P>(props: P): P {
+  if (!active) activate();
+
   if (props && typeof props == 'object') {
     if (author) (props as any)[AUTHOR] = author;
     else if (AUTHOR in props) delete (props as any)[AUTHOR];
@@ -62,7 +61,6 @@ function authorOf(value: any): Rendered | undefined {
   return value?.props?.[AUTHOR];
 }
 
-/** Function, memo, forwardRef and lazy types are hosted at creation, so a reused element keeps its identity across walks. */
 function root(type: unknown): any {
   if (typeof type == 'function') return wrap(type);
   if (type && typeof type == 'object') return exotic(type as any);
@@ -124,7 +122,6 @@ function serialize(declarations: Declaration) {
     .join(' ');
 }
 
-/** Rules by class name, process-wide: the engine emits each block once per `Styles`, so later requests look rules up instead. */
 const RULES = new Map<string, string>();
 const ORDER: string[] = [];
 const DEPTHS = 4;
@@ -146,7 +143,7 @@ const server: Styles = {
 
 let client: Styles | undefined;
 
-function document(): Styles {
+function page(): Styles {
   if (client) return client;
 
   let element: HTMLStyleElement | undefined;
@@ -154,14 +151,14 @@ function document(): Styles {
 
   return client = {
     open() {
-      const { head, body } = window.document;
-      const groups = window.document.querySelectorAll('style[data-precedence^="expressive-"]');
+      const { head, body } = document;
+      const groups = document.querySelectorAll('style[data-precedence^="expressive-"]');
       const last = groups[groups.length - 1];
 
-      element = window.document.createElement('style');
+      element = document.createElement('style');
       element.dataset.expressive = 'react';
 
-      // renderToString leaves its groups in the container; follow them, but outside the container React hydrates.
+      // renderToString leaves its groups in the container; follow them, outside the container React hydrates.
       if (last && !head.contains(last)) body.append(element);
       else head.append(element);
     },
@@ -171,9 +168,9 @@ function document(): Styles {
       let node = roots.get(key);
 
       if (!node?.isConnected) {
-        node = window.document.createElement('style');
+        node = document.createElement('style');
         node.dataset.expressive = 'root';
-        window.document.head.append(node);
+        document.head.append(node);
         roots.set(key, node);
       }
 
@@ -187,7 +184,7 @@ const onServer = () => typeof window == 'undefined';
 let used: Set<string> | undefined;
 
 function styles(): Styles {
-  return onServer() ? server : document();
+  return onServer() ? server : page();
 }
 
 function depthOf(name: string) {
@@ -195,12 +192,7 @@ function depthOf(name: string) {
   return Math.min(match ? Number(match[1]) : 0, DEPTHS - 1);
 }
 
-/**
- * React orders precedence groups by first sight, so every host leads with a
- * placeholder per depth (deduped by href) and a class lands in its depth's
- * group - a caller rule always follows a callee base, whatever renders first.
- * Within a host, classes follow the engine's sheet order.
- */
+/** Precedence groups lead with a placeholder per depth, so a caller's rule follows the callee's base whatever renders first. */
 function tags() {
   const output: unknown[] = [];
 
@@ -215,7 +207,7 @@ function tags() {
   for (const name of names)
     output.push(base('style', { href: `ex-${name}`, precedence: `expressive-${depthOf(name)}`, children: RULES.get(name) }, name));
 
-  return names.length ? output : [];
+  return names.length ? output : null;
 }
 
 function hash(text: string) {
@@ -224,11 +216,7 @@ function hash(text: string) {
   return (value >>> 0).toString(36);
 }
 
-function subcomponent(fn: Function, owner: Model, key: string) {
-  SUBS.set(fn, { owner, key });
-}
-
-/** Run a component render under author tracking, then resolve its output. */
+/** A hosted render returns `[tags, output]` on server and client alike, so `useId` paths match across hydration. */
 function host(fiber: Rendered, render: () => unknown) {
   const previous = author;
 
@@ -242,16 +230,15 @@ function host(fiber: Rendered, render: () => unknown) {
     author = previous;
   }
 
-  if (!onServer()) return walk(rendered.output, rendered.appearance);
+  if (!onServer())
+    return jsxs(Fragment, { children: [null, walk(rendered.output, rendered.appearance)] });
 
   const outer = used;
   used = new Set();
 
   try {
     const resolved = walk(rendered.output, rendered.appearance);
-    const emitted = tags();
-
-    return emitted.length ? jsxs(Fragment, { children: [...emitted, resolved] }) : resolved;
+    return jsxs(Fragment, { children: [tags(), resolved] });
   } finally {
     used = outer;
   }
@@ -265,10 +252,6 @@ function walk(value: unknown, appearance: Appearance | undefined): unknown {
   return next.every((each, index) => each === value[index]) ? value : next;
 }
 
-const CONTEXT = Symbol.for('react.context');
-const PROVIDER = Symbol.for('react.provider');
-
-/** Clones lose React's dev-only key validation mark; carry it over. */
 function clone(from: any, type: any, props: Record<string, any>) {
   const output: any = jsx(type, props, from.key);
 
@@ -293,69 +276,75 @@ function place(value: unknown, inherited: Appearance | undefined): unknown {
   if (typeof type == 'string') return element(value, type, props, appearance);
 
   if (type === Fragment || typeof type == 'symbol' || type?.$$typeof === CONTEXT || type?.$$typeof === PROVIDER) {
-    const children = walk(props.children, appearance);
-    const fallback = walk(props.fallback, appearance);
+    const next = { ...props };
+    let changed = false;
 
-    return children === props.children && fallback === props.fallback
-      ? value
-      : clone(value, type, { ...props, children, fallback });
+    for (const key of ['children', 'fallback'])
+      if (key in props) {
+        next[key] = walk(props[key], appearance);
+        if (next[key] !== props[key]) changed = true;
+      }
+
+    return changed ? clone(value, type, next) : value;
   }
 
-  // A library's element carries no author of its own - a stamp here was copied in by spreading props.
   if (!hosts(type)) return handoff(value, type, props, inherited);
 
-  const resolved = placeComponent(typeof type == 'function' ? type : () => {}, props, appearance);
+  const resolved = placeComponent(typeof type == 'function' ? type : noop, props, appearance);
+  const output: any = resolved.props === props ? value : clone(value, type, { ...resolved.props });
+  const { ref } = output.props;
 
-  if (resolved.props === props) {
-    INCOMING.set(props, resolved.appearance);
-    return value;
-  }
+  INCOMING.set(output.props, resolved.appearance);
+  if (ref && (typeof ref == 'object' || typeof ref == 'function')) REFS.set(ref, resolved.appearance);
 
-  const output = clone(value, type, { ...resolved.props });
-
-  INCOMING.set(output.props as object, resolved.appearance);
   return output;
 }
 
-/** Types whose renders this host walks: wrappers it made at creation, and Expressive Components. */
 function hosts(type: any) {
   return WRAPPERS.has(type) || HOSTED.has(type) || type === Component || type?.prototype instanceof Component;
 }
 
+function engineStyle(style: unknown) {
+  return typeof style == 'string' || Array.isArray(style) || !!style && typeof style == 'object' && Object.getOwnPropertySymbols(style).length > 0;
+}
+
 /**
- * A component this host does not walk - one a library created with React's
- * own runtime - gets plain React props: forwarded rules resolve to
- * `className` and a `style` object, `_` props are dropped, and children
- * passed in keep their author's rules. A library forwarding `className`
- * applies the rules; one that does not drops them.
+ * A component a library made with React's own runtime gets plain React props:
+ * engine styling resolves to `className` and a `style` object, flags drop,
+ * and children keep their author's rules. A copied author stamp is ignored.
  */
 function handoff(value: unknown, type: unknown, props: Record<string, any>, appearance: Appearance | undefined) {
   const plain: Record<string, any> = {};
+  const entries = appearance?.entries || [];
   let changed = false;
 
   for (const name in props)
-    if (name[0] == '_') changed = true;
+    if (FLAG.test(name)) changed = true;
     else plain[name] = props[name];
 
-  const { claim, inner } = styleElement(styles(), '', plain, appearance && { author: appearance.author, entries: appearance.entries });
-  const style = plain.style;
-  const declarations = claim.declarations;
-  const keys = Object.keys(declarations);
+  const { className, style } = plain;
 
-  if (claim.className !== (plain.className || '')) changed = true;
-  if (style === undefined ? keys.length : typeof style != 'object' || Array.isArray(style) || Object.getOwnPropertySymbols(style).length || keys.length != Object.keys(style).length || keys.some((key) => style[key] !== declarations[key]))
+  if (entries.length || engineStyle(style)) {
+    const own = { className: typeof className == 'string' ? className : undefined, style: typeof style == 'function' ? undefined : style };
+    const { claim } = styleElement(styles(), '', own, { author: appearance?.author, entries });
+    const declarations = claim.declarations;
+    const added = claim.className;
+
+    if (used) for (const name of added.split(' ')) if (name) used.add(name);
+
+    if (typeof className == 'function') plain.className = (...args: unknown[]) => [className(...args), added].filter(Boolean).join(' ');
+    else if (added) plain.className = added;
+    else delete plain.className;
+
+    if (typeof style == 'function') plain.style = (...args: unknown[]) => ({ ...declarations, ...style(...args) });
+    else if (Object.keys(declarations).length) plain.style = declarations;
+    else delete plain.style;
+
     changed = true;
-
-  if (used) for (const name of claim.className.split(' ')) if (name) used.add(name);
-
-  delete plain.className;
-  delete plain.style;
-
-  if (claim.className) plain.className = claim.className;
-  if (keys.length) plain.style = declarations;
+  }
 
   if ('children' in props) {
-    plain.children = walk(props.children, inner || appearance && { author: appearance.author, entries: [] });
+    plain.children = walk(props.children, appearance && { author: appearance.author, entries: [] });
     if (plain.children !== props.children) changed = true;
   }
 
@@ -395,18 +384,17 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
 }
 
 /** One record per mounted component, so elements memoized across renders keep their author. */
-function useRecord(type: object, props: Record<string, any>) {
-  const ref: { current?: Rendered } = React.useRef ? React.useRef<Rendered>(undefined) : {};
-  const record = (ref.current ||= { kind: 'function', type, props });
+function useRecord(type: object, props: Record<string, any>, ref?: unknown) {
+  const handle: { current?: Rendered } = React.useRef ? React.useRef<Rendered>(undefined) : {};
+  const record = (handle.current ||= { kind: 'function', type, props });
 
   record.type = type;
   record.props = props;
   record.method = SUBS.get(type as Function);
-  record.appearance = INCOMING.get(props);
+  record.appearance = INCOMING.has(props) ? INCOMING.get(props) : ref ? REFS.get(ref as object) : undefined;
   return record;
 }
 
-/** Plain function components render through a host so their output is resolved too. */
 function wrap(type: Function, as: object = type) {
   if (type.prototype?.isReactComponent || WRAPPERS.has(type)) return type;
 
@@ -427,7 +415,7 @@ function wrap(type: Function, as: object = type) {
 
 function hostRender(as: object, render: Function) {
   const hosted = (props: Record<string, any>, ref: unknown) => {
-    const record = useRecord(as, props);
+    const record = useRecord(as, props, ref);
     return host(record, () => render(record.props, ref));
   };
 
@@ -435,8 +423,10 @@ function hostRender(as: object, render: Function) {
   return hosted as any;
 }
 
-/** Host a class Component's render. */
-function hostComponent(instance: Component, render: Function, own: Function | false, props: Record<string, any>) {
+/** Host a class Component's render; inert until the styled JSX runtime has run. */
+function hostComponent(instance: Component, render: Function, props: Record<string, any>) {
+  if (!active) return render.call(instance, props);
+
   let record = RECORDS.get(instance.is);
 
   if (!record) RECORDS.set(instance.is, (record = { kind: 'component', type: instance.constructor, props }));
@@ -446,16 +436,7 @@ function hostComponent(instance: Component, render: Function, own: Function | fa
   record.instance = instance;
   record.appearance = INCOMING.get(props);
 
-  return host(record, () => render.call(instance, props));
+  return host(record, () => render.call(instance, record!.props));
 }
 
-/**
- * Register a function component's host with react-refresh beside the
- * component itself, so an edit swaps the host in place. A bundler plugin
- * would emit this next to each `$RefreshReg$`.
- */
-function refresh(type: Function, id: string, register: (type: unknown, id: string) => void) {
-  register(wrap(type), `${id}%styled`);
-}
-
-export { hostComponent, root, refresh, stamp, subcomponent, wrap };
+export { hostComponent, root, stamp, wrap };

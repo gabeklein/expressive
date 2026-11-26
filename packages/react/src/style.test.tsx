@@ -13,7 +13,7 @@ import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { jsx as reactJsx } from 'react/jsx-runtime';
 import * as Refresh from 'react-refresh/runtime';
 import '.';
-import { Css, refresh, style, wrap } from './style';
+import { Css, style, wrap } from './style';
 import { hosted } from './jsx-dev-runtime';
 
 let error: ReturnType<typeof vi.spyOn>;
@@ -448,7 +448,7 @@ describe('probes', () => {
 
     const Before = version('before', 'red');
     Refresh.register(Before, 'Counter');
-    refresh(Before, 'Counter', Refresh.register);
+    Refresh.register(wrap(Before), 'Counter%styled');
 
     function Page() {
       return <section><Before /></section>;
@@ -459,7 +459,7 @@ describe('probes', () => {
 
     const After = version('after', 'blue');
     Refresh.register(After, 'Counter');
-    refresh(After, 'Counter', Refresh.register);
+    Refresh.register(wrap(After), 'Counter%styled');
     await act(async () => void Refresh.performReactRefresh());
 
     const node = view.container.querySelector('p')!;
@@ -640,14 +640,14 @@ describe('hmr probes', () => {
 
     Refresh.register(Before, 'Hooks');
     Refresh.setSignature(Before, 'useState{a}');
-    refresh(Before, 'Hooks', Refresh.register);
+    Refresh.register(wrap(Before), 'Hooks%styled');
     Refresh.setSignature(wrap(Before), 'useState{a}');
 
     const view = render(<section><Before /></section>);
 
     Refresh.register(After, 'Hooks');
     Refresh.setSignature(After, 'useState{a} useMemo{upper}');
-    refresh(After, 'Hooks', Refresh.register);
+    Refresh.register(wrap(After), 'Hooks%styled');
     Refresh.setSignature(wrap(After), 'useState{a} useMemo{upper}');
     await act(async () => void Refresh.performReactRefresh());
 

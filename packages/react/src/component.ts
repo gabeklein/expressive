@@ -1,7 +1,7 @@
 import { Component, unbind } from '@expressive/mvc';
 import { createProvider, type Context } from './context';
 import { Runtime, useWatch } from './runtime';
-import { hostComponent, subcomponent } from './style';
+import { rendered, subcomponent } from './styling';
 
 declare module '@expressive/mvc' {
   interface Component {
@@ -131,7 +131,7 @@ function render(from: Component, context: Context) {
     context.pop();
   };
 
-  const Render = () => hostComponent(from, own || Object.getPrototypeOf(owner).render, own, from.props);
+  const Render = () => rendered(from, own || Object.getPrototypeOf(owner).render, from.props);
   const Component = () => {
     from = useWatch(from, () => {
       PLACING.get(owner)!.place();
