@@ -36,7 +36,13 @@ test("provides a route's default class to its pages", async ({ page, open }) => 
   await expect(page.getByRole("heading")).toHaveText("Post: unknown (draft)");
 });
 
-test("an entry hook redirects until it allows the route", async ({ page, open }) => {
+test("shows the blog Catch when a separate page throws NotFound", async ({ page, open }) => {
+  await open("/blog/missing");
+  await expect(page.getByRole("alert")).toContainText("Blog post not found");
+  await expect(page.getByRole("heading")).toHaveText("Blog post not found");
+});
+
+test("a default class redirects until it allows the route", async ({ page, open }) => {
   await open("/admin");
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading")).toHaveText("Home");
@@ -108,7 +114,7 @@ test("shows the layout's Loading while a page's code arrives on a cold load, or 
   await expect(page.getByText("Loading…")).toHaveCount(0);
 });
 
-test("prerenders pages beside a remote, leaving those that call the server to the browser", async ({ request }, { project }) => {
+test("prerenders pages, leaving those that call the server to the browser", async ({ request }, { project }) => {
   test.skip(project.name == "dev", "prerendering runs at build");
 
   const html = async (path: string) => (await request.get(path, { headers: { accept: "text/html" } })).text();

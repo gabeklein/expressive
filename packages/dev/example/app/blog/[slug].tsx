@@ -1,7 +1,7 @@
 import { Route } from "@expressive/dev";
 import { get } from "@expressive/mvc";
 
-import { served } from "../remote";
+import { served } from "../../api/(served)";
 import Blog from "./index";
 
 export class Page extends Route {
@@ -16,7 +16,6 @@ export class Page extends Route {
     const { match, blog, shown, where } = this;
     const slug = match?.slug;
     const known = blog.posts.includes(slug!);
-
     return (
       <>
         <h1>Post: {slug}{known ? "" : " (draft)"}</h1>

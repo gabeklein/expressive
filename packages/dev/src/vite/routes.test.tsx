@@ -11,7 +11,7 @@ import { Link, Redirect } from "@expressive/router";
 
 import { browserRouter, location, mount, settle } from "../../test.setup";
 import { Route } from "../client";
-import { generateRoutes, pagePatterns, remoteOf, staticPaths } from "./routes";
+import { generateRoutes, pagePatterns, staticPaths } from "./routes";
 import { scanExports } from "./scan";
 
 describe("app/ routing (codegen)", () => {
@@ -59,13 +59,10 @@ describe("app/ routing (codegen)", () => {
       "tally/[id].tsx": PAGE + "; export const paths = () => [];",
       "tally/index.tsx": PAGE,
       "tally/(sub).tsx": PAGE,
-      "tally/remote.ts": "export async function add() {}",
       "shop/index.tsx": PAGE,
       "shop/cart/index.tsx": PAGE,
-      "shop/remote/index.ts": SCOPE,
       "vault/index.tsx": PAGE,
       "vault/[id].tsx": PAGE + "; export const paths = () => [];",
-      "vault/remote.ts": "export default () => {}",
     };
 
     for (const [path, src] of Object.entries(files)) {
@@ -75,12 +72,45 @@ describe("app/ routing (codegen)", () => {
 
     const { paths, sources } = await staticPaths(appDir, scanExports);
 
-    expect(paths.sort()).toEqual(["/", "/about", "/docs", "/docs/guide/setup", "/docs/intro", "/paths", "/shop", "/shop/cart", "/tally", "/tally/sub"]);
-    expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["blog/[slug].tsx", "blog/[slug]/(edit).tsx", "tally/[id].tsx"]);
+    expect(paths.sort()).toEqual(["/", "/about", "/docs", "/docs/guide/setup", "/docs/intro", "/paths", "/shop", "/shop/cart", "/tally", "/tally/sub", "/vault"]);
+    expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["blog/[slug].tsx", "blog/[slug]/(edit).tsx", "tally/[id].tsx", "vault/[id].tsx"]);
     expect((await pagePatterns(appDir, scanExports)).sort()).toEqual([
       "/", "/about", "/blog/:slug", "/blog/:slug/edit", "/docs", "/docs/guide/setup", "/docs/intro",
       "/files/*", "/paths", "/shop", "/shop/cart", "/tally", "/tally/:id", "/tally/sub", "/vault", "/vault/:id",
     ]);
+  });
+
+  it("will count leaf defaults in page patterns and prerender paths", async () => {
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+    const appDir = join(root, "app");
+    const files = {
+      "index.tsx": PAGE,
+      "(about).tsx": "export default () => null;",
+      "blog/[slug].tsx": "export default () => null; export const paths = () => [];",
+      "locked/(secret).tsx": "export default () => null;",
+    };
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(appDir, path)), { recursive: true });
+      writeFileSync(join(appDir, path), source);
+    }
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/about", "/blog/:slug", "/locked/secret"]);
+    const { paths, sources } = await staticPaths(appDir, scanExports);
+    expect(paths.sort()).toEqual(["/", "/about", "/locked/secret"]);
+    expect(sources.map(file => relative(appDir, file))).toEqual(["blog/[slug].tsx"]);
+  });
+
+  it("will count a childless index default as a page", async () => {
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+    const appDir = join(root, "app");
+    mkdirSync(join(appDir, "me"), { recursive: true });
+    writeFileSync(join(appDir, "index.tsx"), PAGE);
+    writeFileSync(join(appDir, "me/index.tsx"), 'import { Component } from "@expressive/mvc"; export default class Me extends Component { render() { return <p>me</p>; } }');
+    expect(await pagePatterns(appDir, scanExports)).toContain("/me");
+    expect((await staticPaths(appDir, scanExports)).paths).toContain("/me");
+    const out = await generateRoutes(appDir, join(root, "out"), scanExports);
+    expect(out).toContain('enter={watching(() => MeScope(), "app/me/index.tsx", true)}');
   });
 
 
@@ -89,39 +119,58 @@ describe("app/ routing (codegen)", () => {
   const LOADING = "export function Loading(){ return null }";
   const CATCH = "export function Catch(){ return null }";
   const NOTFOUND = "export function NotFound(){ return null }";
-  const ENTER = "export default () => '/login'";
+  const ENTER = "export default ({ children }) => children";
   const SCOPE = "export default class Session extends Model {}";
 
   it("root is always a scope; lone index becomes the \"/\" page + implicit 404", async () => {
     const out = await generate({ "index.tsx": PAGE });
     expect(out).toContain('import { NotFound, Route, Router } from "@expressive/dev";');
     expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
-    expect(out).toMatch(/<Route>\s*<Route as={Root} \/>\s*<Route none as={NotFound} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route Catch={DefaultCatch}>\s*<Route as={Root} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
   });
 
-  it("a user NotFound suppresses the implicit 404 (no NotFound import)", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${NOTFOUND}` });
-    expect(out).toContain('import { Route, Router } from "@expressive/dev";');
-    expect(out).not.toContain("{ NotFound, Route, Router }");
-    expect(out).toContain("<Route none as={RootNotFound} />");
+  it("will reject a route NotFound export with migration guidance", async () => {
+    await expect(generate({ "index.tsx": `${PAGE}\n${NOTFOUND}` })).rejects.toThrow('Import { NotFound } from "@expressive/dev" and export Catch');
   });
 
-  it("Layout makes a scope; index page is a to-less child; NotFound is its last child", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${LAYOUT}\n${NOTFOUND}` });
-    expect(out).toContain("import { Page as Root, Layout as RootLayout, NotFound as RootNotFound }");
-    expect(out).toMatch(/<Route as={RootLayout}>\s*<Route as={Root} \/>\s*<Route none as={RootNotFound} \/>/);
+  it("will reject a default entry hook with a route parameter", async () => {
+    await expect(generate({ "index.tsx": `${PAGE}\nexport default function (route) { return route.path; }` }))
+      .rejects.toThrow('default takes "route" - entry hooks no longer redirect by return value');
+  });
+
+  it("will reserve generated names when aliasing routes", async () => {
+    const out = await generate({
+      "index.tsx": PAGE,
+      "default/index.tsx": `${PAGE}\n${CATCH}`,
+      "(not-found).tsx": PAGE,
+    });
+    expect(out).toContain("Catch as DefaultCatch_");
+    expect(out).toContain('const NotFound_ = () => import("../app/(not-found).tsx")');
+    expect(out).toContain("Catch={DefaultCatch_}");
+  });
+
+  it("will not let a leaf Catch claim unmatched children", async () => {
+    const out = await generate({ "index.tsx": PAGE, "(foo).tsx": `${PAGE}\n${CATCH}`, "[...].tsx": PAGE });
+    expect(out).toContain('<Route to="foo" as={Foo} Catch={FooCatch} />');
+    expect(out).not.toMatch(/to="foo"[^>]*>\s*<Route none/);
+  });
+
+  it("Layout makes a scope; index page is a to-less child; missing route is last", async () => {
+    const out = await generate({ "index.tsx": `${PAGE}\n${LAYOUT}` });
+    expect(out).toContain("import { Page as Root, Layout as RootLayout }");
+    expect(out).toMatch(/<Route as={RootLayout} Catch={DefaultCatch}>\s*<Route as={Root} \/>\s*<Route none as={missing} \/>/);
   });
 
   it("Loading fills its scope's slot; Catch rides on the scope", async () => {
     const out = await generate({ "index.tsx": `${PAGE}\n${LOADING}\n${CATCH}` });
     expect(out).toContain("{ Page as Root, Loading as RootLoading, Catch as RootCatch }");
-    expect(out).toMatch(/<Route Catch={RootCatch}>\s*<Route as={Root} fallback={<RootLoading \/>} \/>/);
+    expect(out).toMatch(/<Route Catch={RootCatch}>\s*<Route as={Root} fallback={<RootLoading \/>} \/>\s*<Route none as={missing} \/>/);
   });
 
   it("every route owns a boundary - empty where no Loading applies", async () => {
     const out = await generateRaw({ "index.tsx": PAGE, "(about).tsx": PAGE });
-    expect(out).toContain("<Route fallback={null}>");
-    expect(out).toContain("<Route none as={NotFound} fallback={null} />");
+    expect(out).toContain("<Route fallback={null} Catch={DefaultCatch}>");
+    expect(out).toContain("<Route none as={missing} fallback={null} />");
     expect(out).toContain("<Route as={Root} fallback={null} />");
     expect(out).toContain('<Route to="about" as={About} fallback={null} />');
   });
@@ -164,20 +213,25 @@ describe("app/ routing (codegen)", () => {
     expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
   });
 
-  it("will leave a remote module out of the tree, its default class or not", async () => {
-    const out = await generate({ "index.tsx": PAGE, "tally/index.tsx": PAGE, "tally/remote.ts": SCOPE, "remote.ts": "export async function add() {}" });
-
-    expect(out).not.toContain("remote");
-    expect(out).toContain('<Route to="tally" as={Tally} />');
+  it("will throw for a remote module or remote/ folder under app/, pointing to api/", async () => {
+    await expect(generate({ "index.tsx": PAGE, "tally/index.tsx": PAGE, "tally/remote.ts": "" })).rejects.toThrow("app/tally/remote.ts: server calls live in /api now - move it to api/tally/(name).ts");
+    await expect(generate({ "index.tsx": PAGE, "remote.mts": "" })).rejects.toThrow("app/remote.mts: server calls live in /api now - move it to api/(name).ts");
+    await expect(generate({ "index.tsx": PAGE, "note/[id]/remote/index.ts": "" })).rejects.toThrow("app/note/[id]/remote/: server calls live in /api now - move it to api/note/(name).ts");
+    await expect(generate({ "index.tsx": PAGE, "(shop)/Remote.ts": "export async function buy() {}" })).rejects.toThrow("app/(shop)/Remote.ts: server calls live in /api now - move it to api/shop/(name).ts");
+    await expect(generate({ "index.tsx": PAGE, "docs/[...]/remote/feed/latest.ts": "export async function feed() {}", "docs/[...]/remote/feed/notes.md": "" })).rejects.toThrow("move it to api/docs/(name).ts");
   });
 
-  it("will not route a remote/ folder", async () => {
-    const out = await generate({ "index.tsx": PAGE, "remote/index.ts": PAGE, "remote/bar.ts": PAGE });
-    expect(out).not.toContain("remote");
+  it("will route a remote/ folder or keep a remote module holding route exports", async () => {
+    const out = await generate({ "index.tsx": PAGE, "remote/index.tsx": "export default () => <h1>remote</h1>", "tally/index.tsx": PAGE, "tally/remote.ts": PAGE, "news/remote/(today).ts": PAGE });
+
+    expect(out).toContain('to="remote"');
+    expect(out).toContain('to="today"');
+    expect(out).not.toContain("tally/remote");
   });
 
-  it("will throw if a folder has both a remote module and a remote/ folder", async () => {
-    await expect(generate({ "index.tsx": PAGE, "remote.ts": "", "remote/bar.ts": "" })).rejects.toThrow("has both a remote module and a remote/ folder - pick one.");
+  it("will route a file named remote with no extension as nothing", async () => {
+    const out = await generate({ "index.tsx": PAGE, "notes/index.tsx": PAGE, "notes/remote": "" });
+    expect(out).not.toContain("remote");
   });
 
   it("a module exporting Loading or Catch is imported statically", async () => {
@@ -187,120 +241,88 @@ describe("app/ routing (codegen)", () => {
     expect(out).not.toContain("import(");
   });
 
-  it("a nested Layout and NotFound load with their page", async () => {
-    const out = await generate({ "index.tsx": PAGE, "blog/index.tsx": `${PAGE}\n${LAYOUT}\n${NOTFOUND}`, "blog/[slug].tsx": PAGE });
-    expect(out).toContain('const BlogLayout = () => import("../app/blog/index.tsx").then(m => m.Layout);');
-    expect(out).toContain('const BlogNotFound = () => import("../app/blog/index.tsx").then(m => m.NotFound);');
+  it("a nested Layout and Catch load with their page", async () => {
+    const out = await generate({ "index.tsx": PAGE, "blog/index.tsx": `${PAGE}\n${LAYOUT}\n${CATCH}`, "blog/[slug].tsx": PAGE });
+    expect(out).toContain('import { Page as Blog, Layout as BlogLayout, Catch as BlogCatch } from "../app/blog/index.tsx";');
   });
 
-  it("default entry hook rides as the `enter` prop on a leaf", async () => {
+  it("will render a function default as a leaf wrapper", async () => {
     const out = await generate({ "index.tsx": PAGE, "(admin).tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('const AdminEnter = () => import("../app/(admin).tsx").then(m => m.default);');
-    expect(out).toContain('<Route to="admin" as={Admin} enter={AdminEnter} />');
+    expect(out).toContain('const AdminScope = () => import("../app/(admin).tsx").then(m => props => wrap(m.default, props.children, "app/(admin).tsx"));');
+    expect(out).toContain('<Route to="admin" as={AdminScoped}>');
+    expect(out).not.toContain('AdminEnterHook');
   });
 
-  it("default entry hook gates a section (rides on the scope)", async () => {
+  it("will render a function default around a section", async () => {
     const out = await generate({ "admin/index.tsx": `${PAGE}\n${LAYOUT}\n${ENTER}`, "admin/[id].tsx": PAGE });
-    expect(out).toContain('const AdminEnter = () => import("../app/admin/index.tsx").then(m => m.default);');
-    expect(out).toMatch(/<Route to="admin" as={AdminLayout} enter={AdminEnter}>/);
+    expect(out).toContain('const AdminScoped = props => <AdminScope>{<AdminLayout>{props.children}</AdminLayout>}</AdminScope>;');
+    expect(out).toMatch(/<Route to="admin" as={AdminScoped}>/);
   });
 
-  it("will place a folder's NotFound as its last child, and none beside a [...] page, with a warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("will place a folder's missing route last, unless a [...] page catches it", async () => {
     const out = await generate({
       "index.tsx": PAGE,
       "[slug].tsx": PAGE,
-      "docs/index.tsx": `${PAGE}\n${NOTFOUND}`,
-      "help/index.tsx": `${PAGE}\n${NOTFOUND}`,
+      "docs/index.tsx": `${PAGE}\n${CATCH}`,
+      "help/index.tsx": `${PAGE}\n${CATCH}`,
       "help/[...].tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="docs" as={Through}>\s*<Route as={Docs} \/>\s*<Route none as={DocsNotFound} \/>\s*<\/Route>/);
-    expect(out).toMatch(/<Route to="help" as={Through}>\s*<Route as={Help} \/>\s*<Route to="\*" as={HelpCatchall} \/>\s*<\/Route>/);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("help/index.tsx: NotFound is never shown"));
-    warn.mockRestore();
-  });
-
-  it("will wrap a gated folder's entry in the gate check, loading its module beside it", async () => {
-    const GATE = "export default () => {}";
-    const out = await generate({
-      "index.tsx": PAGE,
-      "admin/index.tsx": `${PAGE}\n${ENTER}`,
-      "admin/remote.ts": GATE,
-      "admin/users/index.tsx": PAGE,
-      "admin/users/remote/index.ts": GATE,
-      "shop/[id]/index.tsx": `${PAGE}\n${LOADING}`,
-      "shop/[id]/remote.ts": GATE,
-      "tally/index.tsx": PAGE,
-      "tally/remote.ts": "export async function add() {}",
-      "notes/index.tsx": PAGE,
-      "notes/remote": "",
-    });
-
-    expect(out).toContain('import { gateCheck, NotFound, Route, Router } from "@expressive/dev";');
-    expect(out).toContain('import { call } from "@expressive/rpc";');
-    expect(out).toContain('const checked = gateCheck(call, {"page":1,"none":1,"in":[{"to":"admin","gate":1,"page":1,"in":[{"to":"users","gate":1,"page":1,"in":[]}]},{"to":"notes","page":1,"in":[]},{"to":"shop","in":[{"to":":id","gate":1,"page":1,"in":[]}]},{"to":"tally","page":1,"in":[]}]}, import.meta.hot);');
-    expect(out).toContain('<Route to="admin" enter={checked(AdminEnter, () => import("../app/admin/index.tsx"))}>');
-    expect(out).toContain('<Route to="users" as={AdminUsers} enter={checked(undefined, () => import("../app/admin/users/index.tsx"))} />');
-    expect(out).toContain('<Route to=":id" as={ShopId} enter={checked()} fallback={<ShopIdLoading />} />');
-    expect(out).toContain('<Route to="tally" as={Tally} />');
-  });
-
-  it("will gate the root and skip gated folders when rendering ahead", async () => {
-    const out = await generate({ "index.tsx": PAGE, "remote.ts": "export default () => {}" });
-
-    expect(out).toContain('<Route enter={checked()}>');
+    expect(out).toMatch(/<Route to="docs" as={Through} Catch={DocsCatch}>\s*<Route as={Docs} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="help" as={Through} Catch={HelpCatch}>\s*<Route as={Help} \/>\s*<Route to="\*" as={HelpCatchall} \/>\s*<\/Route>/);
   });
 
   it("a module with a default loads on first entry", async () => {
     const out = await generate({ "index.tsx": PAGE, "(account).tsx": `${PAGE}\n${SCOPE}` });
-    expect(out).toContain('const AccountScope = () => import("../app/(account).tsx").then(m => props => wrap(m.default, props.children));');
+    expect(out).toContain('const AccountScope = () => import("../app/(account).tsx").then(m => m.default);');
     expect(out).toContain('const Account = () => import("../app/(account).tsx").then(m => m.Page);');
   });
 
   it("the root's default stays a static import", async () => {
     const out = await generate({ "index.tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('import RootEnter, { Page as Root } from "../app/index.tsx";');
+    expect(out).toContain('import RootScope, { Page as Root } from "../app/index.tsx";');
   });
 
   it("a default class renders around the route's content", async () => {
     const out = await generate({ "index.tsx": PAGE, "account/index.tsx": `${PAGE}\n${SCOPE}`, "account/[id].tsx": PAGE });
-    expect(out).toMatch(/<Route to="account" as={AccountScope}>\s*<Route as={Account} \/>/);
-    expect(out).not.toContain("enter={AccountScope}");
+    expect(out).toContain('<Route to="account" enter={watching(() => AccountScope(), "app/account/index.tsx", false)}>');
+    expect(out).toContain('<Route as={Account} />');
   });
 
   it("a default class wraps the Layout", async () => {
     const out = await generate({ "index.tsx": PAGE, "account/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}` });
-    expect(out).toContain("const AccountScoped = props => <AccountScope><AccountLayout {...props} /></AccountScope>;");
-    expect(out).toMatch(/<Route to="account" as={AccountScoped}>/);
+    expect(out).toContain('<Route to="account" as={AccountLayout} enter={watching(() => AccountScope(), "app/account/index.tsx", false)}>');
   });
 
-  it("will declare nested wrappers innermost first, and none for a scope with nothing to render", async () => {
+  it("will enter nested default classes without wrapper components", async () => {
     const out = await generate({
       "index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
       "account/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
       "account/settings/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
       "void/index.tsx": `${LAYOUT}\n${SCOPE}`,
     });
-    const wrappers = out.split("\n").filter(line => line.includes(" = props =>")).map(line => line.split(" ")[1]);
-
-    expect(wrappers).toEqual(["AccountSettingsScoped", "AccountScoped", "RootScoped"]);
+    expect(out).toContain('enter={watching(() => RootScope, "app/index.tsx", false)}');
+    expect(out).toContain('enter={watching(() => AccountScope(), "app/account/index.tsx", false)}');
+    expect(out).toContain('enter={watching(() => AccountSettingsScope(), "app/account/settings/index.tsx", false)}');
+    expect(out).not.toContain('AccountScoped');
   });
 
   it("a default class makes a lone page a scope", async () => {
     const out = await generate({ "index.tsx": PAGE, "(settings).tsx": `${PAGE}\nclass Panel extends Model {}\nexport { Panel as default }` });
-    expect(out).toMatch(/<Route to="settings" as={SettingsScope}>\s*<Route as={Settings} \/>/);
+    expect(out).toContain('<Route to="settings" enter={watching(() => SettingsScope(), "app/(settings).tsx", false)}>');
+    expect(out).toContain('<Route as={Settings} />');
   });
 
   it("will read a class exported as the default by name as a scope, not an entry hook", async () => {
     const out = await generate({ "index.tsx": PAGE, "(settings).tsx": `${PAGE}\nexport class Panel extends Model {}\nexport default Panel;` });
-    expect(out).toMatch(/<Route to="settings" as={SettingsScope}>\s*<Route as={Settings} \/>/);
+    expect(out).toContain('<Route to="settings" enter={watching(() => SettingsScope(), "app/(settings).tsx", false)}>');
+    expect(out).toContain('<Route as={Settings} />');
     expect(out).not.toContain("SettingsEnter");
   });
 
-  it("will read a function exported as the default by name as an entry hook", async () => {
+  it("will read a function exported as the default by name as a wrapper", async () => {
     const out = await generate({ "index.tsx": PAGE, "(admin).tsx": `${PAGE}\nconst gate = () => "/login";\nexport default gate` });
-    expect(out).toContain('<Route to="admin" as={Admin} enter={AdminEnter} />');
+    expect(out).toContain('<Route to="admin" as={AdminScoped}>');
   });
 
   it("[slug] is a dynamic segment → to=\":slug\"", async () => {
@@ -351,9 +373,9 @@ describe("app/ routing (codegen)", () => {
         type Props = { n: number };
         export class Page extends Route { render() { return <h1>{this.match?.x satisfies string | undefined}</h1>; } }
         export const Layout = (p: Props) => <div>{p.n}</div>;
-        export default async function (route: Route): Promise<string | void> {}`,
+        export default async function (props: Props): Promise<void> {}`,
     });
-    expect(out).toContain("import RootEnter, { Page as Root, Layout as RootLayout }");
+    expect(out).toContain("import RootScope, { Page as Root, Layout as RootLayout }");
   });
 
   it("will ignore files that are not modules", async () => {
@@ -369,7 +391,7 @@ describe("app/ routing (codegen)", () => {
   it("will import a lone default and provide it around the children", async () => {
     const out = await generate({ "index.tsx": SCOPE, "a/index.tsx": PAGE });
     expect(out).toContain('import RootScope from "../app/index.tsx";');
-    expect(out).toContain("const RootScoped = props => wrap(RootScope, props.children);");
+    expect(out).toContain('enter={watching(() => RootScope, "app/index.tsx", false)}');
     expect(out).not.toContain("const hook =");
   });
 
@@ -377,15 +399,56 @@ describe("app/ routing (codegen)", () => {
     const IMPORTED = `import { Auth } from "../lib/auth";\nexport default Auth;`;
     const out = await generate({ "index.tsx": `${PAGE}\n${IMPORTED}`, "(x).tsx": `${PAGE}\nexport { default } from "../lib/auth";` });
 
-    expect(out).toContain('import { Component, Model } from "@expressive/mvc";');
-    expect(out).toContain('const RootEnter = hook(RootScope, "app/index.tsx");');
-    expect(out).toContain('const XEnter = () => import("../app/(x).tsx").then(m => hook(m.default, "app/(x).tsx"));');
-    expect(out).toMatch(/<Route as={RootScoped} enter={RootEnter}>/);
-    expect(out).toMatch(/<Route to="x" as={XScope} enter={XEnter}>\s*<Route as={X} \/>/);
+    expect(out).toContain('import { Model } from "@expressive/mvc";');
+    expect(out).toContain('const RootEnterHook = watching(() => hook(RootScope, "app/index.tsx"), "app/index.tsx", false);');
+    expect(out).toContain('const XEnterHook = watching(() => import("../app/(x).tsx").then(m => hook(m.default, "app/(x).tsx")), "app/(x).tsx", false);');
+    expect(out).toMatch(/<Route as={RootScoped} enter={RootEnterHook} Catch={DefaultCatch}>/);
+    expect(out).toMatch(/<Route to="x" as={XScoped} enter={XEnterHook}>\s*<Route as={X} \/>/);
   });
 
-  it("will not route a leaf without a page", async () => {
-    expect(await generate({ "index.tsx": PAGE, "go/index.tsx": ENTER })).not.toContain('to="go"');
+  it("will route a leaf default as its page", async () => {
+    expect(await generate({ "index.tsx": PAGE, "go/index.tsx": ENTER })).toContain('to="go"');
+  });
+
+  it("will skip a leaf helper and an empty Layout folder", async () => {
+    const out = await generate({ "index.tsx": PAGE, "(helper).tsx": "export const x = 1;", "empty/index.tsx": LAYOUT });
+    expect(out).not.toContain('to="helper"');
+    expect(out).not.toContain('to="empty"');
+  });
+
+  it("will warn when a leaf Model default has no Page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const out = await generate({ "index.tsx": PAGE, "(empty).tsx": `export default class Empty extends Model {}` });
+    expect(out).toContain('to="empty"');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("(empty).tsx: a Model default without Page renders nothing."));
+    warn.mockRestore();
+  });
+
+  it("will warn when an index default never places what it would hide", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const DROPS = "export default function Frame() { return <main />; }";
+    const DROPPING = `import { Component } from "@expressive/mvc"; export default class Frame extends Component { render() { return <main />; } }`;
+    await generate({
+      "index.tsx": `${DROPS}\n${PAGE}`,
+      "a/index.tsx": `${DROPPING}\n${LAYOUT}`,
+      "b/index.tsx": DROPS,
+      "b/(c).tsx": PAGE,
+      "d/index.tsx": DROPS,
+      "e/index.tsx": `${ENTER}\n${PAGE}`,
+      "f/index.tsx": `${SCOPE}\n${PAGE}`,
+      "g/index.tsx": `import Frame from "../frame";\nexport default Frame;\n${PAGE}`,
+      "(h).tsx": DROPS,
+      "i/index.tsx": DROPS,
+      "i/helper/index.tsx": "export const x = 1;",
+      "j/index.tsx": `import { Component } from "@expressive/mvc"; export default class Frame extends Component { render() { return <main>{this.props.children}</main>; } }\n${PAGE}`,
+    });
+    const warned = warn.mock.calls.map(([message]) => String(message).replace(/^.*\/app\//, "app/"));
+    expect(warned.sort()).toEqual([
+      "app/a/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
+      "app/b/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
+      "app/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
+    ]);
+    warn.mockRestore();
   });
 
   it("will mount the root's Router export in place of dev's", async () => {
@@ -404,7 +467,7 @@ describe("app/ routing (codegen)", () => {
       "(new).tsx": `${PAGE}\nexport const label = "New \\"one\\"";`,
       "you/index.tsx": `${PAGE}\nconst named = "You"; export { named as label };`,
     });
-    expect(out).toContain('<Route label={"Home"}>');
+    expect(out).toContain('<Route label={"Home"} Catch={DefaultCatch}>');
     expect(out).toContain('<Route to="me" label={"Me"}>');
     expect(out).toContain('<Route to="new" label={"New \\"one\\""} as={New} />');
     expect(out).toContain('<Route to="edit" as={MeEdit} />');
@@ -446,12 +509,13 @@ describe("app/ routing (runtime)", () => {
   const NotFound = () => <p>not-found</p>;
 
   const Tree = () => (
-    <Route as={RootLayout} NotFound={NotFound}>
+    <Route as={RootLayout}>
       <Route as={Home} />
       <Route to="blog">
         <Route as={BlogIndex} />
         <Route to=":slug" as={BlogPost} />
       </Route>
+      <Route none as={NotFound} />
     </Route>
   );
 
@@ -789,20 +853,129 @@ describe("app/ routing (generated)", () => {
     await shows(() => root.textContent, "ada");
   });
 
-  it("will run a default function imported from elsewhere as the entry hook", async () => {
+  it("will render a function default around Layout and Page", async () => {
     const root = await app({
       "app/index.tsx": PAGE,
+      "app/x/index.tsx": `export default function Frame({ children }) { return <section>outer:{children}</section>; } export const Layout = ({ children }) => <main>middle:{children}</main>; ${PAGE}`,
+    }, "/x");
+    await shows(() => root.textContent, "outer:middle:page");
+  });
+
+  it("will render a function default as a leaf page", async () => {
+    const root = await app({ "app/index.tsx": PAGE, "app/(leaf).tsx": `export default () => <p>leaf</p>;` }, "/leaf");
+    await shows(() => root.textContent, "leaf");
+  });
+
+  it("will render a Component default as a leaf page", async () => {
+    const root = await app({ "app/index.tsx": PAGE, "app/(leaf).tsx": `import { Component } from "@expressive/mvc"; export default class Leaf extends Component { render() { return <p>leaf</p>; } }` }, "/leaf");
+    await shows(() => root.textContent, "leaf");
+  });
+
+  it("will warn once for an imported Model leaf without Page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/(empty).tsx": `export { State as default } from "../lib/state";`,
+      "lib/state.ts": `import { Model } from "@expressive/mvc"; export class State extends Model {}`,
+    }, "/empty");
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("app/(empty).tsx: a Model default without Page renders nothing."));
+    expect(root.textContent).toBe("");
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await shows(() => root.textContent, "page");
+    window.history.pushState(null, "", "/empty");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await shows(() => root.textContent, "");
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("will warn for a subclassed Model default with no Page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/(empty).tsx": 'import { Base } from "../lib/base"; export default class L extends Base {}',
+      "lib/base.ts": 'import { Model } from "@expressive/mvc"; export class Base extends Model {}',
+    }, "/empty");
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("app/(empty).tsx: a Model default without Page renders nothing."));
+    expect(root.textContent).toBe("");
+    warn.mockRestore();
+  });
+
+  it("will render an imported Component leaf without a Model warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/(view).tsx": `export { View as default } from "../lib/view";`,
+      "lib/view.tsx": `import { Component } from "@expressive/mvc"; export class View extends Component { render() { return <p>view</p>; } }`,
+    }, "/view");
+    await shows(() => root.textContent, "view");
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("will reject a string returned by a default function, naming its module", async () => {
+    const root = await app({
+      "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`,
       "app/(x).tsx": `import { guard } from "../lib/guard"; export default guard; export const Page = () => <h1>x</h1>;`,
       "lib/guard.ts": GUARD,
     }, "/x");
 
-    await shows(() => root.textContent, "page");
-    expect(window.location.pathname).toBe("/");
+    await shows(() => root.textContent, "app/(x).tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
+    expect(window.location.pathname).toBe("/x");
+  });
+
+  it("will reject a string returned by an inline default function", async () => {
+    const root = await app({ "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`, "app/(x).tsx": `${PAGE} export default () => "/";` }, "/x");
+    await shows(() => root.textContent, "app/(x).tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
+    expect(window.location.pathname).toBe("/x");
+  });
+
+  it("will reject a string resolved by an async default function", async () => {
+    const root = await app({
+      "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`,
+      "app/(x).tsx": `${PAGE} export default async () => "/";`,
+    }, "/x");
+    await shows(() => root.textContent, "app/(x).tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
+  });
+
+  it("will send unmatched children of a leaf Catch to the root splat", async () => {
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/(foo).tsx": `${PAGE} export const Catch = () => <p>leaf catch</p>;`,
+      "app/[...].tsx": `export const Page = () => <p>splat page</p>;`,
+    }, "/foo/bar");
+    await shows(() => root.textContent, "splat page");
+  });
+
+  it("will replace a cold entry for a thrown Redirect in a generated page", async () => {
+    const before = window.history.length;
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/new"); };`,
+      "app/(new).tsx": `export const Page = () => <p>new</p>;`,
+    }, "/old");
+    await shows(() => root.textContent, "new");
+    expect(window.location.pathname).toBe("/new");
+    expect(window.history.length).toBe(before);
+  });
+
+  it("will push a thrown Redirect after generated in-app navigation", async () => {
+    const root = await app({
+      "app/index.tsx": `import { Link } from "@expressive/dev"; export const Page = () => <Link to="/old">Go</Link>;`,
+      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/new"); };`,
+      "app/(new).tsx": `export const Page = () => <p>new</p>;`,
+    }, "/");
+    const before = window.history.length;
+    (root.querySelector("a") as HTMLElement).click();
+    await shows(() => root.textContent, "new");
+    expect(window.location.pathname).toBe("/new");
+    expect(window.history.length).toBe(before + 1);
   });
 
   it("will throw naming the route for a default imported from elsewhere that is a class but not a Model", async () => {
-    await expect(app({ "app/index.tsx": `import { Plain } from "../lib/plain"; export default Plain; ${PAGE}`, "lib/plain.ts": "export class Plain {}" }, "/"))
-      .rejects.toThrow("app/index.tsx: the default export Plain is a class but not a Model or Component.");
+    const root = await app({ "app/index.tsx": `import { Plain } from "../lib/plain"; export default Plain; ${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`, "lib/plain.ts": "export class Plain {}" }, "/");
+    await shows(() => root.textContent, "app/index.tsx: the default export Plain is a class but not a Model or Component.");
   });
 
   it("will render the root index alone at /, and a root [...] page below", async () => {
@@ -814,33 +987,35 @@ describe("app/ routing (generated)", () => {
       await shows(() => root.textContent, text);
     }
   });
-});
 
-describe("remote modules", () => {
-  const appDir = join(tmpdir(), "app");
-  const at = (path: string) => {
-    const remote = remoteOf(appDir, join(appDir, path));
-    return remote && [remote.pattern, remote.module, remote.folder.slice(appDir.length)];
-  };
-
-  it("will find a folder's remote module with its route pattern", () => {
-    expect(at("remote.ts")).toEqual([[], "", ""]);
-    expect(at("blog/[slug]/remote.ts")).toEqual([["blog", ":slug"], "", "/blog/[slug]"]);
-    expect(at("(about)/remote.mts")).toEqual([["about"], "", "/(about)"]);
-    expect(at("docs/[...]/remote.js")).toEqual([["docs", "*"], "", "/docs/[...]"]);
+  it("will throw NotFound into the folder Catch for an unmatched child", async () => {
+    const root = await app({
+      "app/index.tsx": PAGE,
+      "app/docs/index.tsx": `export const Page = () => <h1>docs</h1>; export const Catch = ({ error }) => <p>{error.constructor.name}</p>;`,
+    }, "/docs/absent");
+    await shows(() => root.textContent, "NotFound");
   });
 
-  it("will give every module in a remote/ folder its parent's pattern", () => {
-    expect(at("blog/remote/index.ts")).toEqual([["blog"], "", "/blog"]);
-    expect(at("blog/remote/bar.ts")).toEqual([["blog"], "bar", "/blog"]);
-    expect(at("blog/remote/bar/baz.ts")).toEqual([["blog"], "bar/baz", "/blog"]);
-    expect(at("blog/remote/bar/index.ts")).toEqual([["blog"], "bar", "/blog"]);
+  it("will show the default Catch for an unmatched root URL", async () => {
+    const root = await app({ "app/index.tsx": PAGE }, "/absent");
+    await shows(() => root.querySelector("h1")?.textContent, "404 - Not found");
+    expect(root.querySelector('a[href="/"]')?.textContent).toBe("Home");
   });
 
-  it("will not take other modules, or files outside app/, as remote", () => {
-    expect(at("blog/index.tsx")).toBeUndefined();
-    expect(at("blog/remote.spec.ts")).toBeUndefined();
-    expect(at("blog/remote/view.tsx")).toBeUndefined();
-    expect(remoteOf(appDir, join(tmpdir(), "remote.ts"))).toBeUndefined();
+  it("will show the default Catch for an unmatched URL below a folder without Catch", async () => {
+    const root = await app({ "app/index.tsx": PAGE, "app/docs/index.tsx": PAGE }, "/docs/absent");
+    await shows(() => root.querySelector("h1")?.textContent, "404 - Not found");
+    expect(root.textContent).toContain("No route matched.");
+  });
+
+  it("will show the default Catch for an ordinary render error", async () => {
+    const logged = vi.spyOn(console, "error");
+    const root = await app({ "app/index.tsx": `export const Page = () => { throw new Error("broken"); };` }, "/");
+    await shows(() => root.querySelector("h1")?.textContent, "Something went wrong");
+    expect(root.querySelector("button")?.textContent).toBe("Try again");
+    expect(root.querySelector('a[href="/"]')?.textContent).toBe("Home");
+    expect(root.textContent).toContain("broken");
+    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: "broken" }));
+    logged.mockRestore();
   });
 });

@@ -4,10 +4,11 @@ import { compose as app } from "./compose";
 export { listen, type ListenOptions } from "./listen";
 export type { App, AppOptions } from "../settings";
 export { Cookies, Current, type CookieOptions, type ExecutionCtx } from "@expressive/rpc";
+export { HttpError, BadRequest, Unauthorized, PaymentRequired, Forbidden, NotFound, MethodNotAllowed, Conflict, Gone, PayloadTooLarge, UnprocessableEntity, TooManyRequests, InternalError, NotImplemented, ServiceUnavailable, Redirect } from "@expressive/rpc";
 export { register as registerEnv } from "@expressive/env";
 
 /**
- * The app from an entry's settings: `handle` around calls and pages. For tests - no remotes or `api/` routes, and pages only through `assets`.
+ * The app from an entry's settings: `handle` around pages. For tests - no `api/` routes, and pages only through `assets`.
  *
  * @example
  * const app = compose(settings);

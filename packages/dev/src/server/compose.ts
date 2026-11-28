@@ -1,14 +1,11 @@
 import { HttpError, Redirect, type Env, type ExecutionCtx } from "@expressive/rpc";
-import { isCall } from "@expressive/rpc/http";
-import { bind, dispatch, failure, type Endpoint, type Seats } from "@expressive/rpc/protocol";
+import { bind, failure, isCall } from "@expressive/rpc/protocol";
 
 import type { App, AppOptions, HandleArgs, Settings } from "../settings";
-import { owns, serveApi, type Api } from "./api";
+import { callApi, endpointsOf, owns, serveApi, type Api } from "./api";
 import { check } from "./check";
 
 export interface Parts {
-  sidecars?: () => Endpoint[];
-  gates?: Seats;
   api?: Api;
   pages?: Pages;
   dev?: boolean;
@@ -31,8 +28,8 @@ type Assets = NonNullable<AppOptions["assets"]>;
 
 const noop = () => {};
 
-/** The app from an entry's settings and the remotes a host composes it with. */
-export function compose(settings: Settings = {}, { sidecars = () => [], gates, api, pages, dev = false }: Parts = {}): App {
+/** The app from an entry's settings and the `api/` routes a host composes it with. */
+export function compose(settings: Settings = {}, { api, pages, dev = false }: Parts = {}): App {
   const { env: _, ...read } = settings;
   const { handle } = check(read);
   let warn = dev;
@@ -52,8 +49,10 @@ export function compose(settings: Settings = {}, { sidecars = () => [], gates, a
     const below = async (forward: Request): Promise<Response> => {
       bind(forward, env as Env, filled);
 
-      if (isCall(forward)) return dispatch(forward, sidecars, dev, gates).then(mutable).catch(error => failure(error, sidecars(), dev));
-      if (api && owns(api, new URL(forward.url).pathname)) return serveApi(forward, api, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
+      const owned = api && owns(api, new URL(forward.url).pathname);
+
+      if (owned && isCall(forward)) return callApi(forward, api!, dev).then(mutable);
+      if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {
@@ -71,9 +70,17 @@ export function compose(settings: Settings = {}, { sidecars = () => [], gates, a
       if (!isCall(request)) return refuse(error, dev);
       if (!(error instanceof HttpError)) console.error(error);
 
-      return failure(error, sidecars(), dev);
+      return failure(error, await errorsOf(api), dev);
     }
   };
+}
+
+async function errorsOf(api: Api | undefined) {
+  try {
+    return api ? endpointsOf(await api.routes()) : [];
+  } catch {
+    return [];
+  }
 }
 
 async function around(handle: NonNullable<Settings["handle"]>, args: Omit<HandleArgs, "next">, below: (request: Request) => Promise<Response>, failed: (reply: Response) => Response): Promise<Response> {

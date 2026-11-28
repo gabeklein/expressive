@@ -3,8 +3,6 @@ import { join, relative } from "node:path";
 
 import type { Pages } from "../server/compose";
 import type { ApiFile } from "./api";
-import type { Exposed, Exposure } from "./remote";
-import type { Remote } from "./routes";
 
 export interface Project {
   root: string;
@@ -60,13 +58,15 @@ function appEntry(root: string): Pick<Project, "appDir" | "appPath"> {
 
 export const PRERENDERED = "data-prerender";
 
+export const UNMATCHED = "@expressive/dev#unmatched";
+
 export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 
 const SETTLE = 30_000;
 
 export function bootstrap(appImport: string): string {
   return `\
-import { hydrate, render } from "@expressive/dev";
+import { hydrate, render } from "@expressive/dom";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import App from ${JSON.stringify(appImport)};
 
@@ -90,7 +90,7 @@ export function prerenderEntry(appImport: string, sources: string[]): string {
   return `\
 import { renderToString } from "@expressive/dom/server";
 import { Model } from "@expressive/mvc";
-import { Router } from "@expressive/dev";
+import { NotFound, Redirect, Router } from "@expressive/dev";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import { scope } from "./call.ts";
 import App from ${JSON.stringify(appImport)};
@@ -141,6 +141,8 @@ export default async function page(path) {
     return { ...output, path: router ? router.path : path };
   } catch (error) {
     if (mark.called) return null;
+    if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";
+    if (error instanceof Redirect || error instanceof NotFound) return "decided";
     throw error;
   } finally {
     mark.done = true;
@@ -207,29 +209,24 @@ export interface ApiEntry {
 
 const apiImports = (from: string, { routes = [] }: ApiEntry) => routes.map(({ file }, i) => `import * as a${i} from ${JSON.stringify(importRel(from, file))};`);
 
-const apiRef = ({ name, path, index }: ApiFile) => `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, index: ${index} }`;
+const apiRef = ({ name, path, index, calls, classes }: ApiFile) => {
+  const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
 
-export function serverEntry(project: Project, from: string, exposure: Exposure, gates: Remote[], api: ApiEntry, pages: Pages): string {
+  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, index: ${index}${ids} }`;
+};
+
+export function serverEntry(project: Project, from: string, api: ApiEntry, pages: Pages): string {
   const configSpec = project.configPath && JSON.stringify(importRel(from, project.configPath));
-  const files = [...new Set([...exposure.modules.keys(), ...gates.map(gate => gate.file)])];
-  const modules = files.map(file => JSON.stringify(importRel(from, file)));
-  const alias = (file: string) => `s${files.indexOf(file)}`;
-
-  const entries = exposure.byPattern().map(group =>
-    `    { pattern: ${JSON.stringify(group[0].pattern)}, async exports() { return { ${exposure.table(group, alias)} }; } },`);
 
   return [
     `import { fileURLToPath } from "node:url";`,
     `import { listen } from "@expressive/dev/server";`,
     configSpec ? `import settings from ${configSpec};` : `const settings = {};`,
-    ...modules.map((m, i) => `import * as s${i} from ${m};`),
     ...apiImports(from, api),
     "",
     "listen({",
     "  settings,",
     `  client: fileURLToPath(new URL("../client/", import.meta.url)),`,
-    "  sidecars: [", ...entries, "  ],",
-    "  gates: [", ...gates.map(gate => `    { pattern: ${JSON.stringify(gate.pattern)}, gate: ${alias(gate.file)}.default },`), "  ],",
     ...(api.routes ? [`  api: { prefix: ${JSON.stringify(api.prefix)}, routes: [`, ...api.routes.map((route, i) => `    { ...${apiRef(route)}, module: a${i} },`), "  ] },"] : []),
     `  pages: ${JSON.stringify(pages)},`,
     "});",
@@ -237,27 +234,16 @@ export function serverEntry(project: Project, from: string, exposure: Exposure, 
   ].join("\n");
 }
 
-export function fetchEntry(project: Project, from: string, exposure: Exposure, named: string[], api: ApiEntry, pages: Pages, gates: Remote[]): string {
+export function fetchEntry(project: Project, from: string, named: string[], api: ApiEntry, pages: Pages): string {
   const configSpec = JSON.stringify(importRel(from, project.configPath!));
-  const files = [...new Set([...exposure.modules.keys(), ...gates.map(gate => gate.file)])];
-  const ref = (remote: Remote, name: string) => [files.indexOf(remote.file), name];
-  const ids = (group: Exposed[], names: (remote: Exposed) => string[], id: (remote: Exposed, name: string) => string) =>
-    Object.fromEntries(group.flatMap(remote => names(remote).map(name => [id(remote, name), ref(remote, name)])));
-  const manifest = exposure.byPattern().map(group => ({
-    pattern: group[0].pattern,
-    calls: ids(group, remote => remote.calls, (remote, name) => exposure.callId(remote, name)),
-    classes: ids(group, remote => remote.errors.map(error => error.name), (remote, name) => exposure.classId(remote, name)),
-  }));
-  const gated = gates.map(gate => ({ pattern: gate.pattern, gate: ref(gate, "default") }));
 
   return [
     `import { compose } from "@expressive/dev/fetch";`,
     `import settings from ${configSpec};`,
-    ...files.map((file, i) => `import * as s${i} from ${JSON.stringify(importRel(from, file))};`),
     ...apiImports(from, api),
     `export { ${named.join(", ")} } from ${configSpec};`,
     "",
-    `export default compose(settings, [${files.map((_, i) => `s${i}`).join(", ")}], ${JSON.stringify(manifest)}, [${(api.routes ?? []).map((_, i) => `a${i}`).join(", ")}], ${api.routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${api.routes.map(apiRef).join(", ")}] }` : "null"}, ${JSON.stringify(pages)}, ${JSON.stringify(gated)});`,
+    `export default compose(settings, [${(api.routes ?? []).map((_, i) => `a${i}`).join(", ")}], ${api.routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${api.routes.map(apiRef).join(", ")}] }` : "null"}, ${JSON.stringify(pages)});`,
     "",
   ].join("\n");
 }

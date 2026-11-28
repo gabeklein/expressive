@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { Component, Model, pending, set } from '@expressive/mvc';
+import { Component, has, Model, pending, set } from '@expressive/mvc';
 
 import { Portal } from '../node/vnode';
 import { attached, flushMicrotasks, html, lazy, mockPromise, mount, place, render, track, until } from '../../test.setup';
@@ -752,6 +752,344 @@ describe('suspense and recovery', () => {
     await until(() => expect(root.textContent).toBe('b'));
   });
 
+  describe('a failed render', () => {
+    class Nav extends Model {
+      page = 'a';
+      other = 0;
+    }
+
+    it('will not render a descendant of a parent whose suspense rejects in a transition', async () => {
+      const gate = mockPromise<void>();
+      const failure = new Error('refused');
+      const caught = vi.fn();
+      const Secret = vi.fn(() => <p>secret</p>);
+      let refused = false;
+      gate.catch(() => (refused = true));
+
+      function Child() {
+        return Nav.get().page == 'b' ? <Secret /> : null;
+      }
+
+      function Guard(): Component.Node {
+        if (Nav.get().page == 'b') throw refused ? failure : gate;
+        return <Child />;
+      }
+
+      class App extends Component {
+        nav = new Nav();
+
+        catch(error: Error) {
+          caught(error);
+          this.fallback = <i>refused</i>;
+          return new Promise<void>(() => {});
+        }
+
+        render() {
+          return <Guard />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      pending(() => (app.nav.page = 'b'));
+      await flushMicrotasks();
+      gate.reject(failure);
+
+      await until(() => expect(root.textContent).toBe('refused'));
+      expect(caught).toHaveBeenCalledWith(failure);
+      expect(Secret).not.toHaveBeenCalled();
+    });
+
+    it('will not render a descendant updated while its parent recovers', async () => {
+      const Secret = vi.fn((_: { other: number }) => <p>secret</p>);
+
+      function Child() {
+        const { page, other } = Nav.get();
+        return page == 'b' ? <Secret other={other} /> : null;
+      }
+
+      function Guard(): Component.Node {
+        if (Nav.get().page == 'b') throw new Error('refused');
+        return <Child />;
+      }
+
+      class App extends Component {
+        nav = new Nav();
+
+        catch() {
+          this.fallback = <i>refused</i>;
+          return new Promise<void>(() => {});
+        }
+
+        render() {
+          return <Guard />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      pending(() => (app.nav.page = 'b'));
+      await until(() => expect(root.textContent).toBe('refused'));
+
+      app.nav.other = 1;
+      await flushMicrotasks();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(Secret).not.toHaveBeenCalled();
+    });
+
+    it('will settle a transition over a descendant held while its parent recovers', async () => {
+      function Child() {
+        return <b>{Nav.get().other}</b>;
+      }
+
+      function Guard(): Component.Node {
+        if (Nav.get().page == 'b') throw new Error('refused');
+        return <Child />;
+      }
+
+      class App extends Component {
+        nav = new Nav();
+
+        catch() {
+          this.fallback = <i>refused</i>;
+          return new Promise<void>(() => {});
+        }
+
+        render() {
+          return <Guard />;
+        }
+      }
+
+      const [app, root] = mount(App);
+      let settled = false;
+
+      app.nav.page = 'b';
+      await until(() => expect(root.textContent).toBe('refused'));
+
+      app.nav.other = 1;
+      await flushMicrotasks();
+
+      pending(() => (app.nav.other = 2)).then(() => (settled = true));
+      await until(() => expect(settled).toBe(true));
+    });
+
+    it('will update the fallback a catch draws after its own render fails again', async () => {
+      let detail!: Detail;
+      const caught = vi.fn();
+
+      class Detail extends Component {
+        n = 0;
+
+        render() {
+          return <b>{this.n}</b>;
+        }
+      }
+
+      class App extends Component {
+        catch() {
+          caught();
+          this.fallback = <i>err<Detail is={(instance: Detail) => void (detail = instance)} /></i>;
+        }
+
+        render(): Component.Node {
+          throw new Error('broken');
+        }
+      }
+
+      const [, root] = mount(App);
+
+      await until(() => expect(caught).toHaveBeenCalledTimes(2));
+      await flushMicrotasks();
+      expect(root.textContent).toBe('err0');
+
+      detail.n = 1;
+      await until(() => expect(root.textContent).toBe('err1'));
+    });
+
+    it('will hold a descendant of a failed render after a failed render around it recovers', async () => {
+      const Leaf = vi.fn(() => <b>{Nav.get().other}</b>);
+      const retries: (() => void)[] = [];
+
+      class Flags extends Model {
+        outer = false;
+        inner = false;
+      }
+
+      function Inner(): Component.Node {
+        if (Flags.get().inner) throw new Error('inner');
+        return <Leaf />;
+      }
+
+      const inner = <Inner />;
+
+      function Outer(): Component.Node {
+        if (Flags.get().outer) throw new Error('outer');
+        return inner;
+      }
+
+      class App extends Component {
+        nav = new Nav();
+        flags = new Flags();
+
+        catch() {
+          this.fallback = <i>refused</i>;
+          return new Promise<void>((resolve) => retries.push(resolve));
+        }
+
+        render() {
+          return <Outer />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      app.flags.inner = true;
+      await until(() => expect(retries).toHaveLength(1));
+
+      app.flags.outer = true;
+      await until(() => expect(retries).toHaveLength(2));
+
+      app.flags.outer = false;
+      retries[1]();
+      await flushMicrotasks();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      Leaf.mockClear();
+      app.nav.other = 1;
+      await flushMicrotasks();
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(Leaf).not.toHaveBeenCalled();
+      expect(root.textContent).toBe('refused');
+    });
+
+    it('will render a parent before a child whose probe fails', async () => {
+      const caught = vi.fn();
+
+      class Store extends Model {
+        item: { name: string } | undefined = { name: 'a' };
+      }
+
+      function Child() {
+        return <b>{Store.get().item!.name}</b>;
+      }
+
+      function Parent() {
+        return Store.get().item ? <Child /> : <i>none</i>;
+      }
+
+      class App extends Component {
+        store = new Store();
+
+        catch(error: Error) {
+          caught(error);
+        }
+
+        render() {
+          return <Parent />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      pending(() => (app.store.item = undefined));
+
+      await until(() => expect(root.textContent).toBe('none'));
+      expect(caught).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['urgent', (work: () => void) => work()],
+      ['in a transition', pending]
+    ])('will show an update held while it failed once it renders again (%s)', async (_, run) => {
+      const list = new has.List(['one']);
+      let retry!: () => void;
+
+      class Kid extends Component {
+        n = 0;
+
+        render() {
+          return <b>{this.n}</b>;
+        }
+      }
+
+      let kid!: Kid;
+
+      function Guard(): Component.Node {
+        if (Nav.get().page == 'b') throw new Error('refused');
+        return <p>{list}<Kid is={(instance: Kid) => void (kid = instance)} /></p>;
+      }
+
+      class App extends Component {
+        nav = new Nav();
+
+        catch() {
+          this.fallback = <i>refused</i>;
+          return new Promise<void>((resolve) => (retry = resolve));
+        }
+
+        render() {
+          return <Guard />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      expect(root.textContent).toBe('one0');
+
+      run(() => {
+        app.nav.page = 'b';
+        list.push('two');
+        kid.n = 5;
+      });
+
+      await until(() => expect(root.textContent).toBe('refused'));
+
+      app.nav.page = 'a';
+      retry();
+
+      await until(() => expect(root.textContent).toBe('onetwo5'));
+    });
+
+    it('will render a child update when its parent throws without a catch', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      class Store extends Model {
+        n = 0;
+        broken = false;
+      }
+
+      function Child() {
+        return <b>{Store.get().n}</b>;
+      }
+
+      const child = <Child />;
+
+      function Parent(): Component.Node {
+        if (Store.get().broken) throw new Error('broken');
+        return child;
+      }
+
+      class App extends Component {
+        store = new Store();
+
+        render() {
+          return <Parent />;
+        }
+      }
+
+      const [app, root] = mount(App);
+
+      app.store.broken = true;
+      app.store.n = 1;
+
+      await until(() => expect(root.textContent).toBe('1'));
+      expect(error).toHaveBeenCalledWith(new Error('broken'));
+      error.mockRestore();
+    });
+  });
+
   it('will recover an error thrown while probing a transition', async () => {
     const caught = vi.fn();
 
@@ -781,6 +1119,156 @@ describe('suspense and recovery', () => {
 
     pending(() => (app.flag.on = true));
     await until(() => expect(caught).toHaveBeenCalledWith('broken'));
+  });
+
+  describe('a held redirect', () => {
+    const REDIRECT = Symbol.for('@expressive/router#redirect');
+    const HOLD = Symbol.for('@expressive/router#hold-redirect');
+
+    function redirect() {
+      return Object.defineProperty(new Error('redirecting'), REDIRECT, { value: true });
+    }
+
+    function held(view: 'screen' | 'fresh' | 'prop' = 'screen') {
+      const thrown = redirect();
+      const caught = vi.fn<() => Promise<void>>();
+      const parent = vi.fn(() => new Promise<void>(() => {}));
+      let fixed = false;
+
+      class Flag extends Model {
+        next = false;
+        count = 0;
+      }
+
+      function Screen(props: { next?: boolean }) {
+        const flag = Flag.get();
+        const next = view == 'prop' ? props.next : flag.next;
+
+        void flag.count;
+        if (next && !fixed) throw thrown;
+        return <p>{next ? 'next' : 'current'}</p>;
+      }
+
+      class App extends Component {
+        flag = new Flag();
+        fallback = <i>recovering</i>;
+
+        catch() {
+          return caught().then(() => void (fixed = true));
+        }
+
+        render() {
+          if (view == 'prop') return <Screen next={this.flag.next} />;
+          if (view == 'fresh' && this.flag.next) return <b><Screen /></b>;
+          return <Screen />;
+        }
+      }
+
+      class Root extends Component {
+        app!: App;
+
+        render() {
+          return <Component catch={parent}>
+            <App is={(app) => {
+              this.app = app;
+              Object.defineProperty(app, HOLD, { value: true });
+            }} />
+          </Component>;
+        }
+      }
+
+      const [{ app }, root, release] = mount(Root);
+
+      return { app, root, release, caught, parent, thrown };
+    }
+
+    it('will hold current content through a pending catch', async () => {
+      const gate = mockPromise<void>();
+      const { app, root, caught } = held();
+
+      caught.mockReturnValue(gate);
+
+      const settled = track(pending(() => (app.flag.next = true)));
+      await until(() => expect(caught).toHaveBeenCalled());
+      expect(root.textContent).toBe('current');
+      expect(settled()).toBe(false);
+
+      gate.resolve();
+      await until(() => expect(root.textContent).toBe('next'));
+      expect(settled()).toBe(true);
+    });
+
+    it('will hold through a redirect from a view mounted in the update', async () => {
+      const gate = mockPromise<void>();
+      const { app, root, caught } = held('fresh');
+
+      caught.mockReturnValue(gate);
+
+      pending(() => (app.flag.next = true));
+      await until(() => expect(caught).toHaveBeenCalledTimes(1));
+      expect(root.textContent).toBe('current');
+
+      gate.resolve();
+      await until(() => expect(root.textContent).toBe('next'));
+    });
+
+    it('will show the fallback for a redirect from a view patched in the update', async () => {
+      const gate = mockPromise<void>();
+      const { app, root, caught } = held('prop');
+
+      caught.mockReturnValue(gate);
+
+      pending(() => (app.flag.next = true));
+      await until(() => expect(caught).toHaveBeenCalled());
+      expect(root.textContent).toBe('recovering');
+
+      gate.resolve();
+      await until(() => expect(root.textContent).toBe('next'));
+    });
+
+    it('will settle the transition when unmounted mid-hold', async () => {
+      const { app, root, caught, release } = held();
+
+      caught.mockReturnValue(new Promise(() => {}));
+
+      const settled = track(pending(() => (app.flag.next = true)));
+      await until(() => expect(caught).toHaveBeenCalled());
+      expect(settled()).toBe(false);
+
+      release();
+      await flushMicrotasks();
+      expect(settled()).toBe(true);
+      expect(root.textContent).toBe('');
+    });
+
+    it('will settle a transition whose catch was superseded', async () => {
+      const first = mockPromise<void>();
+      const { app, root, caught } = held();
+
+      caught.mockReturnValueOnce(first).mockReturnValue(new Promise(() => {}));
+
+      const settled = track(pending(() => (app.flag.next = true)));
+      await until(() => expect(caught).toHaveBeenCalledTimes(1));
+
+      pending(() => app.flag.count++);
+      await until(() => expect(caught).toHaveBeenCalledTimes(2));
+
+      first.resolve();
+      await flushMicrotasks();
+      expect(settled()).toBe(true);
+      expect(root.textContent).toBe('current');
+    });
+
+    it('will pass a rejected catch to the next boundary', async () => {
+      const { app, root, caught, parent, thrown } = held();
+
+      caught.mockImplementation(() => Promise.reject(thrown));
+
+      const settled = track(pending(() => (app.flag.next = true)));
+      await until(() => expect(parent).toHaveBeenCalledWith(thrown, expect.anything()));
+      expect(settled()).toBe(true);
+      expect(root.textContent).toBe('');
+    });
   });
 
   it('will retry a caught error once, then wait for an update', async () => {
