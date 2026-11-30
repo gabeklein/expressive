@@ -446,6 +446,46 @@ describe('compute', () => {
     }).toThrow(/read-only/);
   });
 
+  it('will throw if computed returns a thenable, silencing the dropped rejection', async () => {
+    class Test extends Model {
+      result: unknown = 1;
+      value = set((self: Test) => self.result);
+    }
+
+    const handler = vi.fn();
+
+    Test.on({ catch: handler });
+
+    const test = Test.new();
+    const error = /^.+\.value is a computed and returned a Promise - a computed can't be async\. Use a factory set\(\(\) => \.\.\.\) or an effect\.$/;
+
+    expect(test.value).toBe(1);
+
+    test.result = Promise.reject(new Error('dropped'));
+    await expect(test).toHaveUpdated();
+
+    expect(handler).toBeCalledWith(expect.objectContaining({ message: expect.stringMatching(error) }), 'getter', 'value');
+    expect(test.value).toBeUndefined();
+
+    expect(() => Test.new({ result: { then() {} } }).value).toThrow(error);
+    expect(warn).toBeCalledWith(expect.stringMatching(/^An exception was thrown while initializing .+\.value\.$/));
+  });
+
+  it('will return a thenable Model from a computed', () => {
+    class Job extends Model {
+      then() {}
+    }
+
+    class Test extends Model {
+      job = new Job();
+      value = set((self: Test) => self.job);
+    }
+
+    const test = Test.new();
+
+    expect(test.value).toBeInstanceOf(Job);
+  });
+
   it('will not recompute for unrelated update', async () => {
     const factory = vi.fn((self: Test) => self.value * 2);
 
