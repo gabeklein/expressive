@@ -57,7 +57,9 @@ type ForContext = {
   /**
    * Context to render children in, as its members - the host neither pushes, registers nor pops it.
    *
-   * Read once, when the element mounts - key the element by the context to change it.
+   * Lookups below resolve through this context and its own parents, not the render tree's. Read
+   * once, when the element mounts - changing `for` to, from or between contexts throws; key the
+   * element by the context instead.
    */
   for: Context;
   fallback?: Component.Node | false;
@@ -146,7 +148,9 @@ class Component<P = unknown> extends Model {
    * Assigning a new object applies it - field props are written; one passed before and absent now
    * resets to `undefined`. Non-enumerable once active. With `P` a Model, typed for `for`.
    */
-  declare readonly props: [P] extends [Model] ? ForProps<P> : [P] extends [Context] ? ForContext : Component.Props<this>;
+  declare readonly props: [P] extends [Model]
+    ? ForProps<P>
+    : [P] extends [Context] ? ForContext : Component.Props<this>;
 
   /**
    * Identity when rendered in a collection - the instance id (`String(this)`) by default.

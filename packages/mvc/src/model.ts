@@ -796,9 +796,10 @@ function init(state: Model, ...args: Model.Args) {
 /**
  * Activate `state` with its effects and `ready` handlers parked - resolves once setup settles.
  *
- * For an instance built with bare `new`. Rejects with the error that destroyed it during setup.
- * Effects and `ready` handlers start when the resolved function is called - never if it is not, or
- * if the instance is destroyed first.
+ * For an instance built with bare `new`. Rejects with the error that destroys it before setup
+ * settles. Effects and `ready` handlers start when the resolved function is called - never if it
+ * is not, or if the instance is destroyed first. Until then `await state.set()` stays pending. An
+ * instance already active - by a first `hold` or otherwise - resolves at once with a no-op.
  */
 function hold(state: Model): Promise<() => void> {
   const up: Active = { waits: [], children: [], held: true, queue: [] };
@@ -813,10 +814,13 @@ function hold(state: Model): Promise<() => void> {
     PARKED.delete(state);
   }
 
-  return Promise.all(up.waits).then(() => {
-    if (observer(state) === null) throw cause(state);
+  return new Promise((resolve, reject) => {
+    const destroyed = listener(state, () => reject(cause(state)), null);
 
-    return () => up.children.splice(0).forEach((release) => release());
+    Promise.all(up.waits).then(() => {
+      destroyed();
+      resolve(() => up.children.splice(0).forEach((release) => release()));
+    });
   });
 }
 

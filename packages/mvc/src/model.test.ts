@@ -3889,6 +3889,47 @@ describe('hold', () => {
     stop();
   });
 
+  it('will reject once destroyed while setup is still pending', async () => {
+    class Test extends Model {
+      protected new() {
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const test = new Test();
+    const held = hold(test);
+
+    test.set(null);
+    await expect(held).rejects.toThrow(`${test} is destroyed.`);
+  });
+
+  it('will resolve a no-op for an active instance or a second hold', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const active = Test.new();
+    await flushMicrotasks();
+    (await hold(active))();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    const test = new Test();
+    const first = hold(test);
+    const second = await hold(test);
+
+    second();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    (await first)();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(2);
+  });
+
   it('will not start effects of an instance destroyed before release', async () => {
     const effect = vi.fn();
 
