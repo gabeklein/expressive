@@ -418,7 +418,8 @@ export async function POST() {
   keep anything that changes state off `GET`. A logout is `POST` in `api/(logout).ts`, not `GET`.
 - A route or gate that throws anything but an `HttpError` answers a logged 500 - its message shows
   in dev only, as with `handle`.
-- A `default` export answers every method on its path - a catch-all, and the place to mount a
+- A `default` export answers every method on its path, and below it wherever no deeper route
+  matches - the rest in `Current.get().params["*"]`. It is a catch-all, and the place to mount a
   fetch handler. Routes take no arguments, so the default is an arrow that returns the handler,
   which is then called with `(request, env, ctx)`:
 
@@ -494,15 +495,15 @@ import { rename, Taken } from "../../api/(account)";
   `POST` without the header goes to the verbs at that path, so a call and `POST` share it.
 - A call file beside a folder of the same name belongs to the folder: the folder's gates run before
   its calls, and the folder's `index.ts` serves the verbs at its path. A call named like a route in
-  the folder (`rename` beside `api/account/(rename).ts`) fails the build.
+  the folder (`rename` beside `api/account/(rename).ts`) fails the build; dev logs it on save.
 - An `index.ts` is never a call module - put its calls in the file beside its folder.
 - Calls are always `POST`. Export `GET` to serve a GET - a call with no parameters can still mutate.
 - The folder gates run before a call as before a verb: a refusal rejects the call with the gate's
   error, Models a gate activates are found by `X.get()` in the call, and `next` wraps it.
 - An `Error` subclass a call module exports crosses with the calls: thrown on the server, it rejects
   on the client as the same class, its fields kept - one a gate throws too. One a verb module
-  exports rejects as an `Error` with its message and fields. Other errors answer a 500, as with
-  `handle`.
+  exports rejects as an `Error` with its message and fields, so declare an error the client must
+  catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
 - Only calls the client build imports are callable; an unimported export is no endpoint. Their ids
   are a per-build hash unless `remote: { opaque: false }`. In dev, the calls of every route module
   the browser loaded are callable.
@@ -585,9 +586,10 @@ The dev server and the build fail on:
 - a `().ts` with no name, `(name)` folders, a `[...]` folder, a named rest (`[...slug]` - use
   `[...]` or `[slug]`), a name starting with `:` or `*`, two `[param]`s in one folder, and two
   modules on one path (`api/(dev).ts` and `api/(dev).tsx`);
-- a module exporting both verbs (or a `default`) and calls, an `index.ts` exporting calls, a file
-  beside its folder (`api/(dev).ts` beside `api/dev/`) exporting verbs, and a call named like a
-  route in its folder;
+- a module exporting both verbs (or a `default`) and calls, an `index.ts` exporting calls, and a
+  file beside its folder (`api/(dev).ts` beside `api/dev/`) exporting verbs;
+- a call named like a route in its folder, or an error class exported under one name by a call file
+  and its folder's `index.ts` - the build fails; dev logs it on save;
 - `app/api/`, `app/(api)/`, `app/(api).tsx` or `public/api/` beside `api/`, in any case - `/api`
   belongs to the folder. Without `api/`, the app may own `/api` itself;
 - a call under a `[param]` or `[...]`;
