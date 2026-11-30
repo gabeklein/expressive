@@ -1,15 +1,9 @@
-import { attempt, fault, inFolder, locate, type Endpoint, type Outcome, type Seats } from "../call";
-import { CODEC, parse, stringify } from "../codec";
+import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { stringify } from "../codec";
 import { bodyOf } from "../body";
 import { ensureInstalled, pass, within } from "../context";
-import { ERRORS } from "../errors";
+import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
 import { reserved, walk, type Tree } from "../route";
-
-export function isCall(request: Request): boolean {
-  const { headers } = request;
-
-  return request.method === "POST" && headers.has("x-expressive-call") && !!headers.get("content-type")?.startsWith("application/json");
-}
 
 export interface HandlerOptions {
   /** Path the calls are served under, such as `/api` - a request outside it is not a call. */
@@ -18,11 +12,18 @@ export interface HandlerOptions {
   errors?: Record<string, unknown>;
 }
 
+interface Known {
+  dev?: boolean;
+  signatures?: Record<string, Signature>;
+}
+
+const segmentsOf = (request: Request) => new URL(request.url).pathname.split("/").filter(Boolean);
+
 /**
  * Answer the calls in `tree` - give any other request `undefined`.
  *
- * A call's address is its place in the tree: `api.admin.users.ban` answers `POST /admin/users`
- * named `ban`. An error thrown that `errors` does not list replies 500 with a generic message -
+ * A call's address is its place in the tree: `api.admin.users.ban` answers `POST /admin/users/ban`, its
+ * arguments a JSON array. An error thrown that `errors` does not list replies 500 with a generic message -
  * its own under the plugin's dev server. Throws if any name in the tree is `with` or `then`.
  *
  * @example
@@ -30,51 +31,57 @@ export interface HandlerOptions {
  */
 export function handler(tree: Tree, options?: HandlerOptions): (request: Request) => Promise<Response | undefined>;
 
-export function handler(tree: Tree, { dev = false, base = "", errors }: HandlerOptions & { dev?: boolean } = {}): (request: Request) => Promise<Response | undefined> {
+export function handler(tree: Tree, { dev = false, base = "", errors, signatures = {} }: HandlerOptions & Known = {}): (request: Request) => Promise<Response | undefined> {
   const prefix = base.split("/").filter(Boolean);
-  const under = (request: Request) => {
-    const at = new URL(request.url).pathname.split("/").filter(Boolean);
-    return prefix.every((part, i) => at[i] === part);
-  };
   const table = { ...ERRORS, ...errors };
 
   reserved(tree);
   ensureInstalled();
 
-  return async request => (isCall(request) && under(request) ? answer(request, tree, dev, table, prefix.length) : undefined);
+  return async request => {
+    const at = segmentsOf(request);
+    const path = prefix.every((part, i) => at[i] === part) ? at.slice(prefix.length) : [];
+    const found = path.length > 0 && walk(tree, path.slice(0, -1), path.at(-1)!);
+
+    if (!found) return;
+
+    const key = path.join("/");
+    const fail = (error: unknown) => failed(error, [], dev, table);
+
+    return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, fail, args =>
+      within(request, path.slice(0, -1), async () => respond(await attempt(() => found.fn(...args), [], dev, table)), found.seats, fail));
+  };
 }
 
-async function answer(request: Request, tree: Tree, dev: boolean, errors: Record<string, unknown>, skip: number): Promise<Response> {
-  const at = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip);
-  const name = request.headers.get("x-expressive-call");
-  const found = name !== null && walk(tree, at, name);
+async function answer(request: Request, signature: Signature | undefined, fail: (error: unknown) => Promise<Response>, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
+  const refused = refusal(request);
+  let args: unknown[];
 
-  if (!found) return reply(404, { message: "Not found." });
+  if (refused) return fail(refused);
 
-  const args = await readArgs(request);
+  try {
+    args = await argsOf(bodyOf(request), signature);
+  } catch (error) {
+    return fail(error);
+  }
 
-  if (!args) return reply(400, { message: "Expected a JSON array of arguments." });
-
-  return within(request, at, async () => respond(await attempt(() => found.fn(...args), [], dev, errors)), found.seats, async error => respond(await fault(error, [], dev, errors)));
+  return run(args);
 }
 
 const unseated: Seats = async () => undefined;
 
+/** Answer a call to one of `endpoints`, found by its path: the endpoint's, then the call's name. */
 export async function dispatch(request: Request, endpoints: () => Endpoint[], dev: boolean, seats = unseated, skip = 0): Promise<Response> {
   const list = endpoints();
-  const at = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip);
-  const name = request.headers.get("x-expressive-call");
+  const at = segmentsOf(request).slice(skip);
+  const name = at.pop() ?? "";
   const { found, fn } = await locate(list, at, name);
+  const fail = (error: unknown) => failed(error, list, dev, ERRORS);
 
-  if (!fn) return reply(404, { message: "Not found." });
+  if (!fn) return fail(new NotFound("Not found."));
 
-  const args = await readArgs(request);
-
-  if (!args) return reply(400, { message: "Expected a JSON array of arguments." });
-
-  const fail = async (error: unknown) => respond(await fault(error, list, dev, ERRORS));
-
-  return inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail);
+  return answer(request, found!.endpoint.signatures[name], fail, args =>
+    inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;
@@ -96,23 +103,24 @@ export function scoped<A extends { fetch?: Fetch }>(app: A): A {
   return Object.assign(Object.create(Object.getPrototypeOf(app)), app, { fetch: run });
 }
 
-async function readArgs(request: Request): Promise<unknown[] | undefined> {
-  try {
-    const args = parse(await bodyOf(request).text());
-    return Array.isArray(args) ? args : undefined;
-  } catch {
-    return undefined;
-  }
+export function failure(error: unknown, endpoints: Endpoint[], dev: boolean, headers?: Record<string, string>): Promise<Response> {
+  return failed(error, endpoints, dev, ERRORS, headers);
 }
 
-export async function failure(error: unknown, endpoints: Endpoint[], dev: boolean, headers?: Record<string, string>): Promise<Response> {
-  return respond(await fault(error, endpoints, dev, ERRORS), headers);
+async function failed(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  const allow = error instanceof MethodNotAllowed ? { allow: "POST" } : undefined;
+
+  return respond(await fault(error, endpoints, dev, errors), { ...allow, ...headers });
 }
 
 function respond(outcome: Outcome, headers?: Record<string, string>): Response {
-  if ("value" in outcome) return reply(200, { value: outcome.value }, headers);
+  if ("value" in outcome)
+    return outcome.value === undefined ? new Response(null, { status: 204, headers }) : reply(200, outcome.value, "application/json", headers);
 
-  return reply(statusOf(outcome.status), outcome.error, headers);
+  const { error: type, message: detail, ...fields } = outcome.error;
+  const status = statusOf(outcome.status);
+
+  return reply(status, { ...fields, ...(type !== undefined && { type }), status: outcome.status ?? status, detail }, "application/problem+json", headers);
 }
 
 function statusOf(status?: number): number {
@@ -121,6 +129,6 @@ function statusOf(status?: number): number {
   return status !== undefined && status >= 400 && status < 600 ? status : 500;
 }
 
-function reply(status: number, value: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(stringify(value), { status, headers: { ...headers, "content-type": CODEC } });
+function reply(status: number, value: unknown, type: string, headers: Record<string, string> = {}): Response {
+  return new Response(stringify(value), { status, headers: { ...headers, "content-type": type } });
 }

@@ -31,7 +31,7 @@ function serve(...replies: Reply[]) {
   const fetch = vi.fn(async (_path: unknown, _init?: RequestInit) => {
     const { body, status = 200, epoch = "e1" } = replies.shift()!;
 
-    return new Response(JSON.stringify(body), { status, headers: { "x-expressive-epoch": epoch, "content-type": "application/json; codec=expressive" } });
+    return new Response(JSON.stringify(body), { status, headers: { "x-expressive-epoch": epoch, "content-type": status >= 400 ? "application/problem+json" : "application/json" } });
   });
 
   vi.stubGlobal("fetch", fetch);
@@ -41,24 +41,24 @@ function serve(...replies: Reply[]) {
 describe("call", () => {
   it("will POST the arguments to its path with no connection id, and resolve the value alone", async () => {
     history.replaceState(null, "", "/blog/hello/edit?draft=1");
-    const fetch = serve({ body: { value: 3, frame: { "Tally-A": { patch: { total: 4 }, version: "g:2" } } } });
+    const fetch = serve({ body: 3 });
 
     expect(await call("/admin", "users:add", [1, 2])).toBe(3);
-    expect(fetch).toHaveBeenCalledWith("/admin", {
+    expect(fetch).toHaveBeenCalledWith("/admin/users:add", {
       method: "POST",
-      headers: { "content-type": "application/json", "x-expressive-call": "users:add" },
+      headers: { "content-type": "application/json" },
       body: "[1,2]",
     });
   });
 
   it("will throw a failed call's message", async () => {
-    serve({ body: { message: "Internal error." }, status: 500, epoch: "" });
+    serve({ body: { detail: "Internal error." }, status: 500, epoch: "" });
     await expect(call("/", "fail", [])).rejects.toThrow("Internal error.");
   });
 
   it("will rebuild an exported error class with its fields", async () => {
     const Limit = define("/tally#Limit", "Limit");
-    serve({ body: { error: "/tally#Limit", message: "Over 3", status: 409, limit: 3 }, status: 409 });
+    serve({ body: { type: "/tally#Limit", detail: "Over 3", status: 409, limit: 3 }, status: 409 });
 
     const error = (await call("/", "add", []).catch((e: Error) => e)) as Error;
 
@@ -68,7 +68,7 @@ describe("call", () => {
   });
 
   it("will throw a plain Error for a class this client never imported", async () => {
-    serve({ body: { error: "/other#Nope", message: "No", status: 409 }, status: 409 });
+    serve({ body: { type: "/other#Nope", detail: "No", status: 409 }, status: 409 });
 
     const error = (await call("/", "add", []).catch((e: Error) => e)) as Error;
 
@@ -79,14 +79,14 @@ describe("call", () => {
 
 describe("api", () => {
   it("will call by place in the tree - the path its nodes, the name its last", async () => {
-    const fetch = serve({ body: { value: 1 } }, { body: { value: 2 } });
+    const fetch = serve({ body: 1 }, { body: 2 });
     const { api } = client<{ ping(): Promise<string>; admin: { users: { ban(id: number): Promise<void> } } }>();
 
     expect(await api.admin.users.ban(7)).toBe(1);
-    expect(fetch).toHaveBeenLastCalledWith("/admin/users", expect.objectContaining({ headers: expect.objectContaining({ "x-expressive-call": "ban" }), body: "[7]" }));
+    expect(fetch).toHaveBeenLastCalledWith("/admin/users/ban", expect.objectContaining({ body: "[7]" }));
 
     expect(await api.ping()).toBe(2);
-    expect(fetch).toHaveBeenLastCalledWith("/", expect.anything());
+    expect(fetch).toHaveBeenLastCalledWith("/ping", expect.objectContaining({ body: undefined }));
   });
 
   it("will give one node per name, to keep a call stable as a callback", () => {
@@ -127,7 +127,7 @@ describe("api", () => {
     await expect(pending).rejects.toMatchObject({ name: "TimeoutError" });
     expect(control.signal.aborted).toBe(false);
 
-    serve({ body: { value: 1 } });
+    serve({ body: 1 });
     expect(await api.claim.search()).toBe(1);
   });
 });
@@ -138,7 +138,7 @@ describe("errors", () => {
   }
 
   it("will rebuild an error as the class given for its id, fields and all", async () => {
-    serve({ body: { error: "Duplicate", message: "Taken", status: 409, existing: "a" }, status: 409 });
+    serve({ body: { type: "Duplicate", detail: "Taken", status: 409, existing: "a" }, status: 409 });
     const { call } = client({ errors: { Duplicate } });
 
     const error = await call("/", "add", []).catch((e: Error) => e);
@@ -148,7 +148,7 @@ describe("errors", () => {
   });
 
   it("will take error classes configured later, and define a given one as itself", async () => {
-    serve({ body: { error: "Duplicate", message: "Taken" }, status: 409 });
+    serve({ body: { type: "Duplicate", detail: "Taken" }, status: 409 });
     const rpc = client();
 
     rpc.configure({ errors: { Duplicate } });
@@ -159,11 +159,19 @@ describe("errors", () => {
 });
 
 describe("reply", () => {
-  it("will reject a reply that isn't the codec's with an HttpError carrying its status, plain JSON and a 2xx included", async () => {
+  it("will resolve a 2xx JSON reply as the value, and a 204 as undefined", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true }, { status: 201 })));
+    expect(await client().call("/tally", "add")).toEqual({ ok: true });
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    expect(await client().call("/tally", "add")).toBeUndefined();
+  });
+
+  it("will reject any other reply with an HttpError carrying its status, plain JSON included", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("Gated.", { status: 200 })));
     const text = await client().call("/tally", "add", []).catch((e: Error) => e);
 
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true }, { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: false }, { status: 403 })));
     const json = await client().call("/tally", "add", []).catch((e: Error) => e);
 
     expect(text).toBeInstanceOf(shared.HttpError);
@@ -171,8 +179,18 @@ describe("reply", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 502 })));
     const bare = await client().call("/tally", "add", []).catch((e: Error) => e);
 
-    expect(json).toMatchObject({ message: '{"ok":true}', status: 201 });
+    expect(json).toMatchObject({ message: '{"ok":false}', status: 403 });
     expect(bare).toMatchObject({ message: "", status: 502 });
+  });
+
+  it("will send a keyed body as given, and no body for none", async () => {
+    const fetch = serve({ body: 1 }, { body: 2 });
+
+    await client().call("/tally", "add", { a: 1, b: undefined });
+    expect(fetch).toHaveBeenLastCalledWith("/tally/add", expect.objectContaining({ body: '{"a":1}' }));
+
+    await client().call("/", "ping");
+    expect(fetch).toHaveBeenLastCalledWith("/ping", expect.objectContaining({ body: undefined, headers: { "content-type": "application/json" } }));
   });
 });
 
@@ -187,16 +205,16 @@ describe("configure", () => {
   });
 
   it("will prefix each call's path with a base", async () => {
-    const fetch = serve({ body: { value: 3 } }, { body: { value: 4 } });
+    const fetch = serve({ body: 3 }, { body: 4 });
     const rpc = client({ base: "https://api.example.com" });
 
     expect(await rpc.call("/tally", "add", [1, 2])).toBe(3);
-    expect(fetch).toHaveBeenLastCalledWith("https://api.example.com/tally", expect.objectContaining({ method: "POST" }));
+    expect(fetch).toHaveBeenLastCalledWith("https://api.example.com/tally/add", expect.objectContaining({ method: "POST" }));
 
     rpc.configure({ base: "https://other.example.com/v1" });
 
     expect(await rpc.call("/tally", "add", [2, 2])).toBe(4);
-    expect(fetch).toHaveBeenLastCalledWith("https://other.example.com/v1/tally", expect.anything());
+    expect(fetch).toHaveBeenLastCalledWith("https://other.example.com/v1/tally/add", expect.anything());
   });
 
   it("will send a call through a transport instead of fetch, in process", async () => {
@@ -209,10 +227,10 @@ describe("configure", () => {
 
     const [request] = transport.mock.calls[0];
 
-    expect(request.url).toBe("http://localhost/tally");
+    expect(request.url).toBe("http://localhost/tally/add");
     expect(request.method).toBe("POST");
     expect(request.headers.get("authorization")).toBe("Bearer a");
-    expect(request.headers.get("x-expressive-call")).toBe("add");
+    expect(request.headers.get("content-type")).toBe("application/json");
   });
 
   it("will keep earlier options when configured again", async () => {
@@ -228,7 +246,7 @@ describe("configure", () => {
 
     const sent = transport.mock.calls.map(([request]) => [request.url, request.headers.get("authorization")]);
 
-    expect(sent).toEqual([["http://rpc.test/tally", "Bearer a"], ["http://rpc.test/tally", "Bearer b"]]);
+    expect(sent).toEqual([["http://rpc.test/tally/add", "Bearer a"], ["http://rpc.test/tally/add", "Bearer b"]]);
   });
 
   it("will throw if a relative base has no page location to resolve against", async () => {
@@ -236,7 +254,7 @@ describe("configure", () => {
     vi.stubGlobal("location", undefined);
 
     await expect(client({ base: "/api" }).call("/tally", "add", [])).rejects.toThrow(
-      'Cannot send to /api/tally - a relative base needs a page location to resolve against. Pass an absolute base: configure({ base: "https://api.example.com" }).',
+      'Cannot send to /api/tally/add - a relative base needs a page location to resolve against. Pass an absolute base: configure({ base: "https://api.example.com" }).',
     );
     await expect(client({ transport }).call("/tally", "add", [])).rejects.toThrow("Pass an absolute base");
     expect(fetch).not.toHaveBeenCalled();
@@ -247,7 +265,7 @@ describe("configure", () => {
     vi.stubGlobal("location", undefined);
 
     expect(await client({ base: "http://rpc.test", transport }).call("/tally", "add", [2, 2])).toBe(4);
-    expect(transport.mock.calls[0][0].url).toBe("http://rpc.test/tally");
+    expect(transport.mock.calls[0][0].url).toBe("http://rpc.test/tally/add");
   });
 
   it("will configure the shared client its exports call through", async () => {
@@ -258,7 +276,7 @@ describe("configure", () => {
     expect(transport).toHaveBeenCalledTimes(1);
 
     shared.configure({ transport: undefined });
-    serve({ body: { error: "/tally#Limit", message: "Over" }, status: 409 });
+    serve({ body: { type: "/tally#Limit", detail: "Over" }, status: 409 });
 
     await expect(shared.call("/tally", "add", [])).rejects.toBeInstanceOf(Limit);
   });

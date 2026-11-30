@@ -1,4 +1,9 @@
+import { parse } from "./codec";
+import { BadRequest, Forbidden, HttpError, MethodNotAllowed } from "./errors";
 import { within, type Gate, type Seat } from "./context";
+
+/** A call's parameter names, in order - `...name` for a rest parameter, `null` for one destructured parameter, which is the body itself. */
+export type Signature = string[] | null;
 
 export interface Exports {
   calls: Record<string, unknown>;
@@ -7,6 +12,8 @@ export interface Exports {
 
 export interface Endpoint<E extends Exports = Exports> {
   pattern: string[];
+  /** Its calls' signatures, by name. */
+  signatures: Record<string, Signature>;
   exports(): Promise<E>;
 }
 
@@ -73,12 +80,56 @@ interface Folder {
   seats: Seats;
 }
 
-export async function locate<E extends Exports>(list: Endpoint<E>[], at: string[], name: string | null): Promise<Located<E>> {
-  const found = resolve(list, at);
+export async function locate<E extends Exports>(list: Endpoint<E>[], at: string[], name: string): Promise<Located<E>> {
+  const found = resolve(list.filter(({ signatures }) => Object.hasOwn(signatures, name)), at);
   const exports = found && await found.endpoint.exports();
-  const fn = exports && name !== null ? callOf(exports, name) : undefined;
+  const fn = exports && callOf(exports, name);
 
   return { found, fn };
+}
+
+const mediaOf = (type: string | null) => (type ?? "").split(";")[0].trim().toLowerCase();
+
+/** Why a request to a call's path is not a call it answers. */
+export function refusal({ method, headers }: Request): Error | undefined {
+  if (method !== "POST") return new MethodNotAllowed("A call is a POST.");
+  if (mediaOf(headers.get("content-type")) !== "application/json") return Object.assign(new HttpError("A call's content-type is application/json."), { status: 415 });
+  if (headers.get("sec-fetch-site") === "cross-site") return new Forbidden("A call from another site is refused.");
+}
+
+/** A call's arguments from its body: an array by position, an object by `signature`'s names. */
+export async function argsOf(request: Request, signature?: Signature): Promise<unknown[]> {
+  const text = await request.text();
+  let body: unknown;
+
+  if (!text) return [];
+
+  try {
+    body = parse(text);
+  } catch {
+    throw new BadRequest("The body is not valid JSON.");
+  }
+
+  if (Array.isArray(body)) return body;
+  if (signature === undefined) throw new BadRequest("Send the arguments as a JSON array - this server knows them by position only.");
+  if (typeof body != "object" || body === null) throw new BadRequest("Expected a JSON object of arguments, by parameter name.");
+  if (signature === null) return [body];
+
+  const record = body as Record<string, unknown>;
+  const names = signature.map(name => name.replace(/^\.\.\./, ""));
+  const unknown = Object.keys(record).find(key => !names.includes(key));
+
+  if (unknown !== undefined) throw new BadRequest(`${unknown} is not a parameter - expected ${names.join(", ") || "none"}.`);
+
+  return signature.flatMap((name, i) => {
+    if (!name.startsWith("...")) return [record[name]];
+
+    const rest = record[names[i]] ?? [];
+
+    if (!Array.isArray(rest)) throw new BadRequest(`${names[i]} is a rest parameter - send an array.`);
+
+    return rest;
+  });
 }
 
 export async function attempt(run: () => unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<Outcome> {
@@ -123,7 +174,7 @@ function seatsAlong(seats: Seats, pattern: string[]): Promise<(Seat | Gate | und
 }
 
 function callOf({ calls }: Exports, name: string): Call | undefined {
-  const fn = Object.hasOwn(calls, name) ? calls[name] : undefined;
+  const fn = calls[name];
 
   return typeof fn === "function" ? (fn as Call) : undefined;
 }

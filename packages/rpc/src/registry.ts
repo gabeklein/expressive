@@ -1,4 +1,10 @@
-import type { Fault } from "./call";
+/** An error reply's body, RFC 9457 - `type` names the error's class, and its own fields ride beside. */
+export interface Problem {
+  type?: string;
+  status?: number;
+  detail?: string;
+  [field: string]: unknown;
+}
 
 export function registry(known: Record<string, new (message: string) => Error> = {}) {
   const classes = new Map(Object.entries(known));
@@ -24,10 +30,10 @@ export function registry(known: Record<string, new (message: string) => Error> =
     return Type;
   }
 
-  function rebuild({ error, message, stack, ...fields }: Fault): Error {
-    const Type = classes.get(error!) ?? Error;
+  function rebuild({ type, detail, stack, ...fields }: Problem): Error {
+    const Type = classes.get(type!) ?? Error;
 
-    return Object.assign(new Type(message), fields);
+    return Object.assign(new Type(detail!), fields);
   }
 
   return { add, define, rebuild };

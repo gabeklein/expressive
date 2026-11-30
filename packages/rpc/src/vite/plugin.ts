@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative, resolve as resolvePath, sep } from "node:path";
@@ -19,8 +18,6 @@ export interface Options {
    * serves only those calls. A folder's gate is the default of its index only when the index is a server module.
    */
   test?: RegExp | ((path: string) => boolean);
-  /** Seal call names in a build, so the wire shows a hash in place of each name. Paths stay readable. */
-  opaque?: boolean;
   /**
    * The app's own server module, Worker-shaped: `export default { fetch(request, env, ctx) }`.
    * It gets the calls from `@expressive/rpc/calls`, runs on the dev server and is bundled as
@@ -44,7 +41,7 @@ type Resolve = (spec: string, importer: string) => Promise<string | undefined>;
 
 interface Runtime {
   bind: typeof import("../context").bind;
-  handler: (tree: import("../route").Tree, options: import("../http/call").HandlerOptions & { dev: boolean }) => (request: Request) => Promise<Response | undefined>;
+  handler: (tree: import("../route").Tree, options: import("../http/call").HandlerOptions & { dev: boolean; signatures: Record<string, import("../call").Signature> }) => (request: Request) => Promise<Response | undefined>;
   route: typeof import("../route").route;
   scoped: typeof import("../http/call").scoped;
   verify: typeof import("../call").verify;
@@ -60,7 +57,7 @@ const NEXT = "x-expressive-next";
 const INDEX = ["ts", "js", "mts", "mjs"].map(ext => `index.${ext}`);
 const REACHED = "rpc";
 
-export function rpc({ dir = "api", test, opaque = false, entry, env, base: path = "" }: Options = {}): Plugin {
+export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options = {}): Plugin {
   const base = path.split("/").filter(Boolean).map(part => "/" + part).join("");
   let root = "";
   let folder = "";
@@ -94,11 +91,11 @@ export function rpc({ dir = "api", test, opaque = false, entry, env, base: path 
   }
 
   async function scanned(at: Located, resolve: Resolve, only: ReadonlySet<string>) {
-    const { calls, errors, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned, only);
+    const { calls, signatures, errors, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned, only);
 
     fail(at.file, problems);
 
-    return { calls, errors, gate };
+    return { calls, signatures, errors, gate };
   }
 
   async function surfaced(at: Located, resolve: Resolve) {
@@ -193,7 +190,7 @@ export function rpc({ dir = "api", test, opaque = false, entry, env, base: path 
     buildStart() {
       if (this.environment.name !== "client" || this.environment.mode !== "build") return;
 
-      manifest = new Calls(opaque ? randomBytes(16).toString("base64url") : undefined);
+      manifest = new Calls();
       reach.clear();
       surveyed.clear();
     },
@@ -337,9 +334,9 @@ export function rpc({ dir = "api", test, opaque = false, entry, env, base: path 
             if (gate) gates.set(key, gate);
           }
 
-        const { tree, errors } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
+        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
 
-        return handler(tree, { dev: true, base, errors })(request);
+        return handler(tree, { dev: true, base, errors, signatures })(request);
       };
 
       Object.assign(globalThis, { [Symbol.for(CALLS)]: handle });
