@@ -1,0 +1,64 @@
+import { expect, test } from "./fixture";
+
+test("reads three levels of Params, one interleaved, with the same key at two", async ({ page, open }) => {
+  await open("/org/acme/staff/team/core/member/bob");
+  await expect(page.getByRole("heading")).toHaveText("bob of team core at acme");
+
+  await open("/org/acme/staff/team/core");
+  await expect(page.getByRole("heading")).toHaveText("Team core");
+});
+
+test("serves a defaulted param's bare path, and fills the default for a relative link", async ({ page, open }) => {
+  await open("/space");
+  await expect(page.getByRole("heading")).toHaveText("Space LOBBY");
+
+  await page.getByRole("link", { name: "Notes" }).click();
+  await expect(page).toHaveURL("/space/lobby/notes");
+  await expect(page.getByRole("heading")).toHaveText("Notes for lobby");
+
+  await open("/space/deck");
+  await expect(page.getByRole("heading")).toHaveText("Space DECK");
+});
+
+test("converts a number param, and 404s in the parent's Catch when it isn't one", async ({ page, open }) => {
+  await open("/issue/7");
+  await expect(page.getByRole("heading")).toHaveText("Issue 7 is a number");
+
+  await open("/issue/seven");
+  await expect(page.getByRole("heading")).toHaveText("404");
+
+  await open("/issue");
+  await expect(page.getByRole("heading")).toHaveText("404");
+});
+
+test("keeps the previous params on screen until the next param's default is built", async ({ page, open }) => {
+  await open("/hall/1");
+  await expect(page.getByRole("heading")).toHaveText("Hall 1 of 1");
+
+  await page.evaluate(() => {
+    const seen: string[] = ((window as any).seen = []);
+    new MutationObserver(() => seen.push(document.querySelector("h1")?.textContent ?? "")).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.getByRole("link", { name: "Hall 2" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Hall 2 of 2");
+
+  expect(await page.evaluate(() => (window as any).seen)).not.toContain("Hall 2 of 1");
+});
+
+test("refuses a read after an await, naming the fix", async ({ page, open }) => {
+  await page.goto("/space/lobby/late");
+  await expect(page.getByRole("alert")).toContainText("`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
+});
+
+test("answers a page whose number param isn't one with a 404", async ({ request }) => {
+  const html = { headers: { accept: "text/html" } };
+
+  expect((await request.get("/issue/7", html)).status()).toBe(200);
+  expect((await request.get("/issue/seven", html)).status()).toBe(404);
+});
+
+test("reads an api module's Params from the request", async ({ request }) => {
+  expect(await (await request.get("/api/page")).json()).toEqual({ page: 1 });
+  expect(await (await request.get("/api/page/3")).json()).toEqual({ page: 3 });
+  expect((await request.get("/api/page/three")).status()).toBe(404);
+});

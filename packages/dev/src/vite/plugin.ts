@@ -15,6 +15,7 @@ import { layered } from "../server/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, fetchEntry, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
+import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
 import { isCall, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { staticFile } from "../server/listen";
@@ -87,6 +88,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let callId: string;
   let settingsId: string;
   let indexId: string;
+  let paramsDir: string;
   let htmlId: string;
   let apiDir: string;
   let apiPrefix: string;
@@ -239,6 +241,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
       indexId = join(generatedDir, INDEX);
+      paramsDir = join(root, PARAMS);
       htmlId = join(root, "index.html");
       apiDir = join(root, "api");
       apiPrefix = `${config.base}api`;
@@ -278,6 +281,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       }
 
       if (id === htmlId && !existsSync(htmlId)) return htmlId;
+      if (generated.startsWith(paramsDir)) return generated;
       if (own(id, importer)) return this.resolve(id, fileURLToPath(import.meta.url), { skipSelf: true });
 
       if (options.ssr || !importer || !existsSync(apiDir)) return;
@@ -300,6 +304,13 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async load(id, options) {
+      if (id.startsWith(paramsDir)) {
+        const tag = id.slice(paramsDir.length).split(sep).join("/");
+        const file = join(root, tag);
+
+        return paramsModule(tag, declared(tag, file, readFileSync(file, "utf8"))?.keys ?? []);
+      }
+
       const file = id.split("?")[0];
       const route = !options?.ssr && apiRoute(file);
 
@@ -359,6 +370,21 @@ export function host(dotenv: boolean): Plugin<Host> {
       const problem = !options?.ssr && (await guardScript(code, path));
 
       if (problem) this.error(`${relative(root, path)} ${problem}`);
+
+      const app = project.appDir && path.startsWith(project.appDir + sep) && SCRIPT.test(path) && project.appDir;
+      const verbs = options?.ssr && apiRoute(path);
+
+      if (!app && !verbs) return;
+
+      const name = relative(root, path).split(sep).join("/");
+      const own = declared(name, path, code);
+      const edits = app ? rebound(path, code, root, app) : [];
+      const names = verbs ? verbs.params?.names : [];
+
+      if (own && names) edits.push([own.start, own.end, verbs ? apiParams(own.keys, names) : `import { Params } from ${JSON.stringify(PARAMS + name)}; export { Params };`]);
+      if (!edits.length) return;
+
+      return { code: edits.sort((a, b) => b[0] - a[0]).reduce((out, [start, end, text]) => out.slice(0, start) + text + out.slice(end), code), map: null };
     },
 
     generateBundle(_options, bundle) {
@@ -379,6 +405,12 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (!entry || entry.fileName === BOOT) return;
 
       this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(entry.fileName, dotenv) });
+    },
+
+    hotUpdate({ file, modules }) {
+      const bound = this.environment.moduleGraph.getModuleById(join(paramsDir, relative(root, file)));
+
+      if (bound) return [...modules, bound];
     },
 
     transformIndexHtml: {
@@ -656,6 +688,7 @@ async function buildConfig(project: Project): Promise<Settings> {
   return check(module.default ?? {}, Object.keys(module));
 }
 
+const SCRIPT = /\.[cm]?[jt]sx?$/;
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);
 const VITE = ["/@vite/", "/@id/", "/@fs/", "/node_modules/", "/.expressive/", "/__inspect", "/__open-in-editor"];

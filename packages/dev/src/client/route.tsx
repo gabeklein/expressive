@@ -2,15 +2,23 @@
 
 import { Component, Context, Model, set, unbind } from "@expressive/mvc";
 import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
-import { Redirect } from "@expressive/rpc";
+import { NotFound, Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
 
+import { bind, boundOf, filled, pathOf, renamed, valid, values, type Bound, type Level } from "./params";
+
 type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 
-type EntryHook = (route: Route) => Model.Extends | void | Promise<Model.Extends | void>;
+type EntryHook = ((route: Route) => Model.Extends | void | Promise<Model.Extends | void>) & { params?: Bound };
+
+let building: Base | undefined;
+
+const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
+const CEDED = Symbol("ceded");
 
 const DEFAULTS = new WeakMap<Route, Model>();
+const SNAPSHOT = new WeakMap<Model, Record<string, unknown>>();
 const DISPOSE = new WeakMap<Route, () => void>();
 const RETIRE = new WeakMap<Route, () => void>();
 const TOKENS = new WeakMap<Route, object>();
@@ -67,7 +75,55 @@ export class Route extends Base {
     PREFIX.set(this.is, params);
     return params;
   }
+
+  resolve(url: string): string {
+    const resolved = super.resolve(url);
+
+    return /^([a-z][a-z\d+.-]*:|[/#?])/i.test(url) ? resolved : filled(this, resolved);
+  }
+
+  /**
+   * Navigate relative to this Route.
+   *
+   * A string resolves against its anchor - below a path that left out a default, the default fills in.
+   * An object sets this route's own params in place - on a route declaring `Params`, its keys, defaults filled.
+   */
+  goto(to: string | Record<string, string | number | string[]> = ".", replace = false) {
+    const bound = boundOf(this);
+
+    if (typeof to == "string" || !bound) return super.goto(to as Record<string, string>, replace);
+
+    const path = pathOf(this, bound, to);
+
+    if (path) this.router.goto(path, replace);
+    else super.goto(renamed(bound, to), replace);
+  }
 }
+
+/** The params the default a render sees was built with - a render under the last default holds them until the next is placed. */
+function shown(route: Base) {
+  const made = DEFAULTS.get(route.is as Route);
+  const seen = made && (made.constructor as typeof Model).get(false);
+
+  return seen && SNAPSHOT.get(seen.is);
+}
+
+function read(level: Level, key: string): unknown {
+  const from = building ?? Route.get(false);
+
+  if (!from) throw new Error(`${level.tag}: \`Params\` is read during a render or while the route's default is built - copy it then: \`const { ${key} } = Params\``);
+
+  for (let at: Base | undefined = from; at; at = at.parent) {
+    const bound = boundOf(at);
+    const found = bound?.level.tag === level.tag && ((from !== building && shown(at)) || values(at, bound));
+
+    if (found) return found[key];
+  }
+
+  throw new Error(`${level.tag}: \`Params\` read outside its route - read it in that route or one below it.`);
+}
+
+Object.defineProperty(Route, Symbol.for("@expressive/dev#params"), { value: read });
 
 const PREFIX = new WeakMap<Route, Record<string, string>>();
 
@@ -76,6 +132,8 @@ const WATCHED = new WeakSet<Route>();
 const REDIRECTING = new WeakSet<object>();
 
 function arm(route: Route, hook: EntryHook | undefined) {
+  bind(route, hook?.params);
+
   const refused = (error: unknown, token: object) => {
     if (!route.matched || TOKENS.get(route.is) !== token) return;
     try {
@@ -95,7 +153,16 @@ function arm(route: Route, hook: EntryHook | undefined) {
       console.warn(`${source}: a Model default without Page renders nothing.`);
     }
     const context = new Context(Context.get(route));
-    const instance = (value as Model.Type<Model>).new(context);
+    const snapshot = hook!.params && values(route, hook!.params);
+    const outer = building;
+    let instance: Model;
+    building = route;
+    try {
+      instance = (value as Model.Type<Model>).new(context);
+    } finally {
+      building = outer;
+    }
+    if (snapshot) SNAPSHOT.set(instance, snapshot);
     OWNED.set(instance, () => TOKENS.get(route.is) !== token || !route.matched);
     try {
       await instance.set();
@@ -112,6 +179,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
     (route.router.navigating ? RETIRE : DISPOSE).get(route.is)?.();
     DEFAULTS.set(route.is, instance);
     const originalNew = methodSource(value, "new");
+    const keys = JSON.stringify(hook!.params?.level.keys);
     let retired = false;
     let disposed = false;
     const detach = () => {
@@ -144,7 +212,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const source = (route.enter as EntryHook & { source?: string } | undefined)?.source;
       const paths = (event as CustomEvent<string[]>).detail;
       if (!source || !paths?.includes("/" + source)) return;
-      if (!retired && !instance.get(null) && methodSource(value, "new") === originalNew) {
+      if (!retired && !instance.get(null) && methodSource(value, "new") === originalNew && JSON.stringify(hook!.params?.level.keys) === keys) {
         const current = (route.enter as EntryHook & { current?: EntryHook } | undefined)?.current;
         const next = current?.(route);
         if (next instanceof Promise) void next.then(type => { if (Model.is(type) && type !== value) { dispose(); arm(route, route.enter); } }).catch(() => {});
@@ -182,6 +250,9 @@ function arm(route: Route, hook: EntryHook | undefined) {
   }
 
   route.redirect = hook && (() => {
+    if (hook.params && !valid(route, hook.params)) throw Object.assign(new NotFound(), { [UNMATCHED]: true, [CEDED]: route.is });
+    if (hook.params) values(route, hook.params);
+
     const token = {};
     TOKENS.set(route.is, token);
     try {
@@ -252,6 +323,7 @@ Object.defineProperty(Route.prototype, "catch", {
     };
 
     return (error: Error) => {
+      if ((error as { [CEDED]?: Route })[CEDED] === this.is) return Promise.reject(error);
       if (error instanceof RouterRedirect || (error instanceof Redirect && error.location)) {
         const router = this.router.is;
         if (REDIRECTING.has(router)) return caught(error);

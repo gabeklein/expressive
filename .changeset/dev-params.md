@@ -1,0 +1,5 @@
+---
+"@expressive/dev": minor
+---
+
+A route declares its URL params with a `Params` export - an object literal whose keys are segments in order and whose values set each one's type and default: `""` or `0` is required, another string or number is the bare path's default, `[] as string[]` takes the rest of the path. On a leaf the params follow its name; on a folder's `index` the whole folder moves below them. A default serves the bare path beside the param path, and a relative link or `goto({ … })` from the bare path fills it in. A number that doesn't convert, or a missing required segment, doesn't match: the parent's `Catch` shows the 404, and the server answers 404. Pages read params with `import { Params } from "."` - during a render under the route, subscribing, and while dev builds the level's `default`; a read anywhere else, such as after an `await`, throws. An `api/` verb module declares and reads `Params` the same way, through the request. A defaulted bare path prerenders like a static page. An edited `Params` hot-updates its route. `[id]` and `[...]` names keep working.

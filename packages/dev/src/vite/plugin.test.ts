@@ -146,6 +146,37 @@ describe("vite host", () => {
     expect((await server.environments.ssr.transformRequest("/app/plumbing.tsx"))?.code).toContain("within");
   });
 
+  it("will bind a route's Params to its generated module, and point imports of it there", async () => {
+    const server = await serve(project({
+      "app/index.tsx": PAGE,
+      "app/room/index.tsx": `export const Params = { id: "new" }; ${PAGE}`,
+      "app/room/(notes).tsx": `import { Params as Room } from "."; export const Params = { tab: "all" }; export const Page = () => Room.id + Params.tab;`,
+      "app/room/notes.md": "Params",
+      "api/(photo).ts": `export const Params = { id: "" }; export const GET = () => Params.id;`,
+      "api/docs/index.ts": `export const Params = { path: [] as string[] }; export const GET = () => Params.path;`,
+    }));
+    const id = join(server.config.root, ".expressive/params/app/room/index.tsx");
+
+    expect((await server.transformRequest("/app/room/index.tsx"))?.code).toContain('import { Params } from "/.expressive/params/app/room/index.tsx"');
+    const notes = (await server.transformRequest("/app/room/(notes).tsx"))?.code;
+
+    expect(notes).toContain('import { Params as Room } from "/.expressive/params/app/room/index.tsx"');
+    expect(notes).toContain('import { Params } from "/.expressive/params/app/room/(notes).tsx"');
+    expect(await server.pluginContainer.load(id)).toContain('"id": { enumerable: true, configurable: true, get: () => read(level, "id") },');
+    expect(await server.pluginContainer.resolveId("/.expressive/params/app/room/index.tsx")).toMatchObject({ id });
+    expect(await server.pluginContainer.load(join(server.config.root, ".expressive/params/app/index.tsx"))).toContain("Object.defineProperties(Params, {\n});");
+    expect((await server.environments.ssr.transformRequest("/api/(photo).ts"))?.code).toContain('.Current.get().params["id"]');
+    expect((await server.environments.ssr.transformRequest("/api/docs/index.ts"))?.code).toContain("const Params = { path: [] };");
+    expect((await server.transformRequest("/app/room/notes.md?raw"))?.code).toContain("Params");
+
+    const plugin = server.config.plugins.find(plugin => plugin.name === "expressive")!;
+    const hot = (file: string) => (plugin.hotUpdate as Function).call({ environment: server.environments.client }, { file: join(server.config.root, file), modules: [] });
+
+    await server.transformRequest("/.expressive/params/app/room/index.tsx");
+    expect(hot("app/room/index.tsx")).toEqual([server.environments.client.moduleGraph.getModuleById(id)]);
+    expect(hot("app/index.tsx")).toBeUndefined();
+  });
+
   it("will guard only scripts that mention @expressive/rpc", async () => {
     const server = await serve(project({ "app/index.tsx": PAGE, "app/notes.json": `{ "server": "import { Current } from \\"@expressive/rpc\\";" }` }));
 
@@ -652,6 +683,7 @@ describe("vite host", () => {
     "public/robots.txt": "robots",
     "public/map/index.html": "map",
     "api/[id].ts": `import { Current } from "@expressive/rpc"; export const GET = () => (((globalThis as any).hostCurrent ?? Current).get().params);`,
+    "api/(page).ts": "export const Params = { n: 1 }; export const GET = () => ({ n: Params.n });",
     "api/(desk).ts": "export class Taken extends Error { status = 409; } export async function desk(n: number) { if (n > 1) throw new Taken('big'); return n; }",
     "app/(desk).tsx": "import { desk, Taken } from '../api/(desk)'; export const Page = () => [desk, Taken]",
   };
@@ -681,6 +713,9 @@ describe("vite host", () => {
     expect((await handler.fetch(post("/api/tally", "add", "[10, 0]"), env, ctx)).status).toBe(409);
     expect(await (await handler.fetch(new Request("http://localhost/hello"), env, ctx)).json()).toEqual({ name: "prod" });
     expect(await (await handler.fetch(new Request("http://localhost/api/7"), env, ctx)).json()).toEqual({ id: "7" });
+    expect(await (await handler.fetch(new Request("http://localhost/api/page"), env, ctx)).json()).toEqual({ n: 1 });
+    expect(await (await handler.fetch(new Request("http://localhost/api/page/3"), env, ctx)).json()).toEqual({ n: 3 });
+    expect((await handler.fetch(new Request("http://localhost/api/page/x"), env, ctx)).status).toBe(404);
     expect(code).toMatch(/calls:\s*\{\s*"?desk"?:\s*"desk"\s*\},\s*classes:\s*\{\s*"\/api\/desk#Taken":\s*"Taken"\s*\}/);
     expect(await (await handler.fetch(post("/api/desk", "desk", "[1]"), env, ctx)).json()).toEqual({ value: 1 });
     expect(await (await handler.fetch(post("/api/desk", "desk", "[2]"), env, ctx)).json()).toEqual({ error: "/api/desk#Taken", message: "big", status: 409 });

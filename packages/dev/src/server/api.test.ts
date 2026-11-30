@@ -51,6 +51,19 @@ describe("api routes", () => {
     expect(await (await fetch("/api/files/a/b%2Fc")).json()).toEqual({ "*": "a/b/c" });
   });
 
+  it("will 404 a segment that must be a number and isn't, at the route or a gate above it", async () => {
+    const gate = vi.fn();
+    const fetch = serve([
+      { ...route(["org", ":id"], { default: gate }, true), numeric: ["id"] },
+      { ...route(["org", ":id", "page", ":n"], { GET: () => Current.get().params }), numeric: ["n"] },
+    ]);
+
+    expect(await (await fetch("/api/org/1/page/2")).json()).toEqual({ id: "1", n: "2" });
+    expect((await fetch("/api/org/1/page/two")).status).toBe(404);
+    expect((await fetch("/api/org/one/page/2")).status).toBe(404);
+    expect(gate).toHaveBeenCalledOnce();
+  });
+
   it("will answer HEAD by GET without a body, and list HEAD in Allow beside GET", async () => {
     const GET = vi.fn(() => "body");
     const fetch = serve([route(["item"], { GET, PUT: () => {} }), route(["other"], { POST: () => {} })]);

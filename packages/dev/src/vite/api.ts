@@ -5,6 +5,7 @@ import { VERBS, type ApiRoute, type Exports } from "../server/api";
 import { isClass as isClassNode, moduleOf, scanModule, type ErrorClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
+import { declared, namesOf, segments, variants, type Key } from "./params";
 import { scanExports } from "./scan";
 
 const EXT = new Set([".ts", ".tsx", ".js", ".jsx"]);
@@ -12,6 +13,8 @@ const SKIP = /\.(test|spec)\.|\.d\.ts$/;
 
 export interface ApiFile extends Omit<ApiRoute, "load"> {
   file: string;
+  /** Its `Params` keys, and the names they match as. */
+  params?: { keys: Key[]; names: string[] };
 }
 
 /** A bare-named module under `api/` - a helper its routes import, never a route. `path` is where it would serve as a leaf. */
@@ -46,11 +49,12 @@ export function problems(name: string, names: Iterable<string>, index: boolean, 
   const gate = all.includes("default");
 
   for (const key of all)
-    if (!served(key) && !declared.has(key))
+    if (!served(key) && !declared.has(key) && (key !== "Params" || (root && index)))
       found.push(root && index
         ? `\`${key}\` - api/index.ts's other exports are reserved; export only verbs and a default gate.`
         : `\`${key}\` is not a route export - export ${OTHER}, and move helpers to a bare-named file beside it, like helpers.ts.`);
 
+  if (calls.length && all.includes("Params")) found.push("exports Params beside calls - calls live on static paths; take the value as an argument.");
   if (index && calls.length) found.push(`exports calls (${ticks(calls)}), but an index serves its folder's verbs and gate.${besideOf(name)}`);
   else if (calls.length && (gate || verbs.length)) found.push(`exports both verbs (${ticks(all.filter(served))}) and calls (${ticks(calls)}).${folderOf(name)}`);
 
@@ -130,10 +134,31 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   const taken = new Map<string, ApiFile>();
   const name = (file: string) => relative(root, file).replaceAll("\\", "/");
 
-  const add = (file: string, path: string[], index: boolean) => {
+  const paramsOf = (file: string, path: string[], index: boolean) => {
+    try {
+      const keys = declared(name(file), file, readFileSync(file, "utf8"))?.keys;
+
+      if (!keys) return;
+      if (index && keys.some(key => key.kind === "rest")) throw new Error(`${name(file)}: a rest param takes the rest of the path, leaving none for the routes below - declare it on a leaf.`);
+
+      return { keys, names: namesOf(keys, new Set(path.filter(part => part.startsWith(":")).map(part => part.slice(1)))) };
+    } catch (error) {
+      found.push((error as Error).message);
+    }
+  };
+
+  const each = (file: string, path: string[], index: boolean, params: ApiFile["params"]) => {
+    if (!params) return add(file, path, index);
+
+    const numeric = params.keys.flatMap((key, i) => (key.kind === "number" ? [params.names[i]] : []));
+
+    for (const count of variants(params.keys)) add(file, [...path, ...segments(params.keys, params.names, count)], index, { params, ...(numeric.length && { numeric }) });
+  };
+
+  const add = (file: string, path: string[], index: boolean, extra?: Pick<ApiFile, "params" | "numeric">) => {
     const at = "/" + path.map(segment => (segment.startsWith(":") ? ":" : segment)).join("/");
     const other = taken.get(at);
-    const route = { name: name(file), file, path, index };
+    const route = { name: name(file), file, path, index, ...extra };
 
     if (!other) taken.set(at, route);
     else if (other.index === index) found.push(`${other.name} and ${route.name} serve the same path - keep one.`);
@@ -149,8 +174,12 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
 
   (function walk(folder: string, path: string[]) {
     const params = new Set<string>();
+    const entries = readdirSync(folder).sort();
+    const index = entries.find(entry => EXT.has(extname(entry)) && basename(entry, extname(entry)) === "index" && !statSync(join(folder, entry)).isDirectory());
+    const own = index ? paramsOf(join(folder, index), path, true) : undefined;
+    const below = own ? [...path, ...segments(own.keys, own.names, own.keys.length)] : path;
 
-    for (const entry of readdirSync(folder).sort()) {
+    for (const entry of entries) {
       const full = join(folder, entry);
       const isDir = statSync(full).isDirectory();
       const ext = extname(entry);
@@ -176,7 +205,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       }
 
       if (param === "...") {
-        add(full, [...path, "*"], false);
+        add(full, [...below, "*"], false);
         continue;
       }
 
@@ -184,10 +213,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
 
       const segment = param ? `:${param}` : named;
 
-      if (isDir) walk(full, [...path, segment]);
-      else if (raw === "index") add(full, path, true);
-      else if (leaf || param) add(full, [...path, segment], false);
-      else helpers.push({ name: name(full), file: full, path: [...path, raw] });
+      if (isDir) walk(full, [...below, segment]);
+      else if (raw === "index") each(full, path, true, own);
+      else if (leaf || param) each(full, [...below, segment], false, paramsOf(full, [...below, segment], false));
+      else helpers.push({ name: name(full), file: full, path: [...below, raw] });
     }
 
     if (params.size > 1) found.push(`${name(folder)}/: one [param] per folder - ${[...params].map(param => `[${param}]`).join(" and ")} would take the same segment.`);

@@ -1539,6 +1539,74 @@ export class Page extends Component {
   return ok ? 0 : 1;
 }
 
+async function params() {
+  const dir = join(ROOT, 'params');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const room = (id: string) => `import { Component, Model, get } from '@expressive/mvc';
+
+export const Params = { id: '${id}' };
+
+export default class Room extends Model {
+  name = Params.id;
+}
+
+export class Page extends Component {
+  room = get(Room);
+
+  render() {
+    return <><h1>Room {this.room.name}</h1><p id="read">{Params.id}</p></>;
+  }
+}
+`;
+  let ok = false;
+
+  write(dir, {
+    'app/index.tsx': `export const Page = () => <h1>Home</h1>;
+`,
+    'app/room/index.tsx': room('lobby')
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-params'),
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const shows = (selector: string, text: string) => until(async () => (await browser.text(selector)) == text);
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/room`, join(ROOT, '.chrome-params'));
+    await shows('h1', 'Room lobby');
+    await shows('#read', 'lobby');
+    await browser.eval(`window.__probe = 'alive'`);
+
+    await Bun.write(join(dir, 'app/room/index.tsx'), room('hall'));
+    await shows('h1', 'Room hall');
+    await shows('#read', 'hall');
+
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the Params edit reloaded the page');
+
+    ok = true;
+    console.log('PASS [dev] Params default edited - the bare path and its default read the new value, without a reload');
+  } catch (error) {
+    console.log(`FAIL [dev] Params default edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await browser.close();
+    await vite.close();
+  }
+
+  return ok ? 0 : 1;
+}
+
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
   const file = join(dir, 'counter.tsx');
@@ -1635,6 +1703,7 @@ try {
 
   if (chrome) {
     failed += await gates();
+    failed += await params();
     failed += await routeDefault();
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await run(mode);
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);

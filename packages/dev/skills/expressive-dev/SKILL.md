@@ -23,6 +23,7 @@ app/                  file-based routes - frontend only; a remote.ts or remote/ 
   (about).tsx         /about       static leaf
   blog/index.tsx      /blog        folder = scope; its index is the page
   blog/[slug].tsx     /blog/:slug  param leaf
+  room/index.tsx      /room/:id    export const Params = { id: "" } - see Params
   docs/[...].tsx      /docs/*      catch-all - zero segments or more; docs/index.tsx wins /docs
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
@@ -59,7 +60,7 @@ export const Catch = ({ error, retry }) => error instanceof NotFound
 - `default` → `Layout` → `Page` is the content order; each is optional. A missing export passes content through. In a leaf, `default` is the page; `Page` still works.
 - A class `default` is built before render, during the navigation hold. It is destroyed after navigation settles away, rebuilt on re-entry or a param change. Guard in `new()`; it may await and throw `Redirect` or `NotFound`. `new()` runs once per instance, so a sign-out guard there does not re-run - read the session in `render()` when the page must react. A Model is provided below; a Component also renders around `Layout` and `Page` through `props.children`. `X.get()` finds it below. A leaf Model without `Page` renders nothing and warns. An index default that never reads `children` warns when the module has `Page` or `Layout` or the folder has routes below.
 - A function `default` renders as a wrapper, or as a leaf page. Text-only pages need a fragment; returning a string fails with the module name.
-- `paths` - below a `[param]` or `[...]`, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
+- `paths` - below a `[param]`, `[...]` or a required or rest `Params`, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
 
 Each module is its own chunk, loaded on first entry, unless it is the root or exports `Loading` or `Catch`.
 
@@ -84,6 +85,47 @@ export function Page() {
   return <h1>Hi, {profile.name}</h1>;
 }
 ```
+
+## Params
+
+A route's URL params are its `Params` export - navigation info, not state: where the user is now.
+
+```tsx
+// app/room/index.tsx - /room and /room/:id; (notes).tsx beside it serves /room/:id/notes
+import { Model } from "@expressive/mvc";
+import { enter } from "../../api/(room)";
+
+/** URL params for everything in room/. */
+export const Params = { id: "new" };
+
+export default class Room extends Model {
+  name = "";
+
+  protected async new() {
+    const { id } = Params;
+    this.name = await enter(id);
+  }
+}
+```
+
+```tsx
+// app/room/(notes).tsx
+import { Params } from ".";
+export const Page = () => <h1>Notes for {Params.id}</h1>;
+```
+
+- An object literal; keys are segments in order, each value the type and default. `""` or `0` - the URL must supply it. Another string or number - the bare path's default. `[] as string[]` - the rest of the path: last, never required. Only trailing params take defaults.
+- On a leaf, params follow its name: `(blog).tsx` with `{ slug: "" }` → `/blog/:slug`. On a folder's `index`, the whole folder moves below them and serves no children without them - `/room/notes` is room "notes".
+- A default serves the bare path and the param path: `/room` and `/room/new` render alike, as separate visits - moving between them remounts the level: `default` rebuilt, `Layout` rendered afresh. A relative link on the bare path fills the default (`notes` on `/room` → `/room/new/notes`), as does `Route.get().goto({ id })` on the route declaring them.
+- A number that doesn't convert, or a missing required segment, doesn't match - the parent's `Catch` shows the 404 and nothing at the level loads.
+- Read through `import { Params } from "."` (`".."` a level up; `import { Params as Org } from ".."` to read several). Typed from the literal; JSDoc on a key shows on hover. The import pulls in only the params, not the index's Model or calls.
+- A read resolves during a render under the route - subscribing, so a param change re-renders - and while dev builds the level's `default`: field initialisers and `new()` before its first `await`, Models it builds then included. Elsewhere it throws - after an `await`, in an event handler or callback, in a class `Page` or `Layout`'s field initialisers, from outside the route: copy it where it resolves, `const { id } = Params`.
+- State that depends on a param lives on the level's `default`, which digests it while built; a param change rebuilds only that default. Other Models take it from there (`Room.get()`) or read in render.
+- A screen held through navigation reads the params it last matched; a render under a `default` reads the params it was built with. A `Catch` reads its level's when the error came from inside it.
+- Prerendering: a defaulted bare path renders like a static page; a required or rest param needs `paths()`.
+- `api/` verb modules declare `Params` the same way and read them in the request, across `await`. A call module can't.
+- Fail generation: a spread, computed key, imported object or other value type; a required key after a default; a rest before the end, or in an `index`; `Params` at the root; a leaf with params beside a folder of its name.
+- `[id]` and `[...]` names still work.
 
 ## Commands
 
@@ -133,7 +175,7 @@ Tests: `compose(settings)` from `@expressive/dev/server` - `handle` over a stubb
 
 ## api/ routes
 
-A root `api/` folder beside `app/` is HTTP routes under `/api`, named as in `app/`: `api/(logout).ts` → `/api/logout`, `api/photo/[id].ts` → `/api/photo/:id`, `api/auth/[...].ts` → `/api/auth/*` (one segment or more), `api/index.ts` → `/api`. A bare name (`api/photo/store.ts`) is a helper - not a route, exports anything. `*.test.*`, `*.spec.*`, `.d.ts` are skipped. Routes take no parameters; read the request from `Current`.
+A root `api/` folder beside `app/` is HTTP routes under `/api`, named as in `app/`: `api/(logout).ts` → `/api/logout`, `api/photo/[id].ts` → `/api/photo/:id`, `api/auth/[...].ts` → `/api/auth/*` (one segment or more), `api/index.ts` → `/api`. A bare name (`api/photo/store.ts`) is a helper - not a route, exports anything. `*.test.*`, `*.spec.*`, `.d.ts` are skipped. Routes take no parameters; read the request from `Current`, URL params through `Params` (see Params).
 
 ```ts
 // api/photo/store.ts - a helper
@@ -273,7 +315,7 @@ const db = connect(env.DATABASE_URL);
 
 `expressive dev build` (and `runBuild` from `@expressive/dev/vite`) builds, then renders each page with `renderToString` (`expressive-dom/SKILL.md#server-rendering`) to `dist/client/<path>/index.html` - markup in `#root`, its `head` ahead of the shell's `<title>`, its `css` as a `<style>`. The client hydrates a page prerendered for its path and renders anything else fresh. `--no-html` / `{ html: false }` opts out; a failure of the whole step - no empty `<div id="root">` in the shell, a bundle that will not load, a throwing `paths()` - warns and keeps the client-only build.
 
-- Rendered: every page with no `[param]` or `[...]` above it, plus what `paths()` lists below one. A listed path no route matches warns and is skipped.
+- Rendered: every page with no `[param]`, `[...]` or required or rest `Params` above it, plus what `paths()` lists below one. A listed path no route matches warns and is skipped.
 - Server-bound pages stay in the browser - the build never runs server code. During a page's render, calling an `api/` call (`new()` included) aborts that page alone, counted in the summary. A call from an event handler or effect never runs, so its page still renders. A default class or `Layout` that calls the server leaves every page below to the browser. A `paths()` that calls the server lists nothing.
 - A page that throws `Redirect` or `NotFound` stays client-rendered and is counted once in the summary. Rendering nothing, another throw or taking over 30s warns per page. A default class awaits `new()` before render; its rejection fails the page. A class built during render may reject later and warn.
 - `new()` runs at build and effects do not - DOM listeners and browser-only reads belong in effects. `typeof window` detects the build (`import.meta.env.SSR` is false); a module reading `window` or `document` at load fails the whole step.

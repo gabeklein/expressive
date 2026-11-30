@@ -1,6 +1,8 @@
 import { BadRequest, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
+import { NUMBER } from "../number";
+
 export type Exports = Record<string, unknown>;
 
 /** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and whether it is a folder's `index`. */
@@ -12,6 +14,8 @@ export interface ApiRoute {
   calls?: Record<string, string>;
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
+  /** Params that match only a number. */
+  numeric?: string[];
   load(): Exports | Promise<Exports>;
 }
 
@@ -130,6 +134,9 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   }
 
   const { gates, route, params, below = [] } = match(treeOf(await api.routes()), segments);
+  const numeric = (at: { route: ApiRoute; params: Record<string, string> }) => at.route.numeric?.every(name => at.params[name] === undefined || NUMBER.test(at.params[name])) ?? true;
+
+  if (![...gates, ...(route ? [{ route, params: params! }] : [])].every(numeric)) throw new NotFound(`${pathname} - a segment there must be a number.`);
   const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as (() => unknown) | undefined })));
   const active = loaded.filter(gate => gate.run);
   const exports = route && (await route.load());

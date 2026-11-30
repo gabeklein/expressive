@@ -103,6 +103,43 @@ describe("scanApi", () => {
     ]);
   });
 
+  it("will route a module's Params below its name, and a folder below its index's, once per path a default leaves out", () => {
+    const { routes, helpers, problems } = scanApi(project({
+      "api/(photo).ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+      "api/account/index.ts": 'export const Params = { id: "me" }; export const GET = () => 1;',
+      "api/account/(avatar).ts": "export const Params = { id: 0 }; export const GET = () => 1;",
+      "api/account/[...].ts": GET,
+      "api/account/store.ts": "export default {};",
+      "api/account/team/index.ts": GET,
+    }));
+
+    expect(problems).toEqual([]);
+    expect(routes.map(({ name, path, index, numeric }) => [name, path, index, numeric])).toEqual([
+      ["api/(photo).ts", ["photo", ":id"], false, undefined],
+      ["api/account/(avatar).ts", ["account", ":id", "avatar", ":id~1"], false, ["id~1"]],
+      ["api/account/[...].ts", ["account", ":id", "*"], false, undefined],
+      ["api/account/index.ts", ["account"], true, undefined],
+      ["api/account/index.ts", ["account", ":id"], true, undefined],
+      ["api/account/team/index.ts", ["account", ":id", "team"], true, undefined],
+    ]);
+    expect(routes[0].params).toEqual({ keys: [{ name: "id", kind: "string" }], names: ["id"] });
+    expect(helpers.map(({ path }) => path)).toEqual([["account", ":id", "store"]]);
+  });
+
+  it("will refuse Params it can't read, and a rest in an index", () => {
+    const { routes, problems } = scanApi(project({
+      "api/(photo).ts": "const base = {}; export const Params = { ...base }; export const GET = () => 1;",
+      "api/docs/index.ts": "export const Params = { path: [] as string[] }; export const GET = () => 1;",
+      "api/docs/(page).ts": GET,
+    }));
+
+    expect(problems).toEqual([
+      "api/(photo).ts: Params can't spread - list each key in an object literal - the build reads its keys and values from the source.",
+      "api/docs/index.ts: a rest param takes the rest of the path, leaving none for the routes below - declare it on a leaf.",
+    ]);
+    expect(routes.map(({ path }) => path)).toEqual([["photo"], ["docs", "page"], ["docs"]]);
+  });
+
   it("will route a call file beside a folder of the same name, its index serving the folder", () => {
     const { routes, problems } = scanApi(project({
       "api/(account).ts": "export async function rename() {} export class Taken extends Error {}",
@@ -217,6 +254,14 @@ describe("problems", () => {
     expect(problems("api/(a).ts", ["GET", "Get"], false, false, false)).toEqual(["`Get` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
     expect(problems("api/(a).ts", ["default", "spec"], true, true, false)).toEqual(["`spec` - api/index.ts's other exports are reserved; export only verbs and a default gate."]);
     expect(problems("api/(a).ts", ["default", "spec"], true, false, false)).toEqual(["`spec` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
+  });
+
+  it("will take Params beside verbs, but not beside calls or in api/index.ts", () => {
+    const declared = new Set(["rename"]);
+
+    expect(problems("api/(a).ts", ["GET", "Params"], false, false, false)).toEqual([]);
+    expect(problems("api/(a).ts", ["Params", "rename"], false, false, false, declared, ["rename"])).toEqual(["exports Params beside calls - calls live on static paths; take the value as an argument."]);
+    expect(problems("api/index.ts", ["GET", "Params"], true, true, false)).toEqual(["`Params` - api/index.ts's other exports are reserved; export only verbs and a default gate."]);
   });
 
   it("will refuse a class gate, a catch-all beside verbs and a module with no handler, but pass a gate alone", () => {

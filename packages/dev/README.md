@@ -12,6 +12,7 @@ app/                  file-based routes - frontend only; server code lives in ap
   (about).tsx         /about       static leaf
   blog/index.tsx      /blog        folder = scope; its index is the "/blog" page
   blog/[slug].tsx     /blog/:slug  param leaf
+  room/index.tsx      /room/:id    export const Params = { id: "" } - see Params
   docs/[...].tsx      /docs/*      catch-all - zero segments or more; docs/index.tsx wins /docs
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional HTTP routes under /api: verbs, calls, catch-alls, folder gates (api/ routes, below)
@@ -117,6 +118,83 @@ imports them, so `tsc` checks them only through `include`. Add any folder they i
 ```json
 { "include": ["app", "api", "index.ts", "index.dev.ts", "env.d.ts"] }
 ```
+
+## Params
+
+A route declares its URL params as an exported object literal. `Params` is navigation info, not
+state - it says where the user is now. A Model digests it while it's built; since the level's
+`default` is built once per visit, and a param change is a new visit, what it digests stays right.
+
+```tsx
+// app/room/index.tsx - serves /room and /room/:id
+import { Model } from "@expressive/mvc";
+import { enter } from "../../api/(room)";
+
+/** URL params for everything in room/. */
+export const Params = {
+  /** The room's id - "new" at the bare /room. */
+  id: "new"
+};
+
+export default class Room extends Model {
+  name = "";
+
+  protected async new() {
+    const { id } = Params;
+    this.name = await enter(id);
+  }
+}
+```
+
+```tsx
+// app/room/(notes).tsx - /room/:id/notes
+import { Params } from ".";
+
+export const Page = () => <h1>Notes for room {Params.id}</h1>;
+```
+
+Each key is a segment, in order, and each value sets its type and default:
+
+```ts
+export const Params = { id: "" };                 // required: /room/7 → "7"; /room is a 404
+export const Params = { id: "new" };              // /room/7 → "7"; /room → "new"
+export const Params = { page: 1 };                // /list → 1; /list/3 → 3; /list/x is a 404
+export const Params = { year: "", month: "01" };  // /blog/2024 → month "01"
+export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a/b → ["a", "b"]
+```
+
+- `""` or `0` means the URL must supply the segment. Any other value is what the bare path gets.
+  Only trailing params take defaults, and a rest param comes last.
+- On a leaf, params follow its name: `(blog).tsx` with `{ slug: "" }` serves `/blog/:slug`. On a
+  folder's `index`, the whole folder moves below them, and serves no children without them - with
+  `{ id: "new" }`, `/room/notes` is room "notes".
+- A default doesn't redirect: `/room` and `/room/new` render the same thing, as separate visits, so
+  moving between them remounts the level - its `default` rebuilt, its `Layout` rendered afresh. A
+  relative link on the bare path fills the default - `<Link to="notes">` on `/room` goes to
+  `/room/new/notes` - and so does `Route.get().goto({ id })` on the route declaring them.
+- A number that doesn't convert, or a missing required segment, doesn't match: the parent folder's
+  `Catch` shows the 404, and nothing at the route's level loads.
+- Prerendering renders a defaulted bare path like a static page; a required or rest param needs
+  `paths()`.
+
+Read `Params` by importing it - `from "."` in the folder, `from ".."` a level up, aliased to read
+several (`import { Params as Org } from ".."`). It's typed from the literal, and JSDoc on a key
+shows on hover. The import loads only the params, never the index's Model or calls.
+
+- A read during a render under the route resolves and subscribes, so a param change re-renders.
+- While dev builds the level's `default` - its field initialisers and `new()` up to the first
+  `await` - a read resolves too, including from Models it builds or owns then. Other Models take the
+  value from the default (`Room.get()`) or read it in render.
+- Anywhere else it throws: after an `await`, in an event handler or detached callback, in a class
+  `Page` or `Layout`'s field initialisers, or from outside the route. Copy it where it resolves:
+  `const { id } = Params` in render or in the default.
+- A screen held through a navigation reads the params it last matched, and a render under a
+  `default` reads the params that default was built with. A `Catch` reads its level's
+  params when the error came from inside it.
+
+An `api/` verb module declares `Params` the same way; its verbs read them in the request, across
+`await`. A call module can't - calls live on static paths, and take an id as an argument. `[id]` and
+`[...]` names keep working beside `Params`.
 
 ## Start here
 
@@ -391,7 +469,7 @@ api/auth/[...].ts     /api/auth/* - one segment or more; /api/auth itself needs 
 
 A bare-named `.ts`, `.tsx`, `.js` or `.jsx` file is a helper: it may export anything, and routes
 import it. `*.test.*`, `*.spec.*` and `.d.ts` files are skipped. Routes take no parameters - they
-read the request from `Current`:
+read the request from `Current`, and URL params through `Params` (see Params):
 
 ```ts
 // api/photo/[id].ts
@@ -752,8 +830,8 @@ for its own path, adopting the markup in place, and renders anything else fresh.
 prerendering fails as a whole - a shell without an empty `<div id="root">`, a bundle that will not
 load, a `paths()` that throws - the build warns and keeps the client-only output.
 
-Only pages that need nothing at request time are rendered. A `[param]` or `[...]` route is skipped
-unless its module exports `paths()`, returning the absolute paths to render:
+Only pages that need nothing at request time are rendered. A `[param]`, `[...]` or required or rest
+`Params` route is skipped unless its module exports `paths()`, returning the absolute paths to render:
 
 ```tsx
 // app/blog/[slug].tsx

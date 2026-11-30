@@ -119,6 +119,7 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   - Any other value is a build error.
 - **Only trailing params can have defaults.** `{ year: "2024", month: "" }` is a build error, since a missing middle segment can't be told apart from a missing last one.
 - **The build reads the object literal from the route file.** A spread, a computed key or an imported object is a build error.
+- **Not on the root `index`,** which has no segment of its own, and **no rest param in an `index`,** which would leave no path for the routes below - both build errors.
 
 **Where it applies:**
 - **On a leaf,** `blog.tsx` with `{ slug: "" }` serves `/blog/:slug`.
@@ -150,7 +151,7 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
 - **In `app/`, in the browser and in prerender alike,** a read resolves through the route at that level, and only where that route is certain:
   - **During a render under the route.** That covers its `default`, `Layout`, `Loading`, `Page` and child routes.
   - **While dev builds the level's `default`:** its field initialisers and the synchronous part of its `new()`. Other Models don't have that window, because mvc has no "being built" scope to hook. They take the value from the default (`Room.get()`) or read it in render.
-  - **Anywhere else it throws,** after an `await` or in a detached callback: "read `Params` before awaiting: `const { id } = Params`".
+  - **Anywhere else it throws,** after an `await`, in an event handler or detached callback, or in a class `Page` or `Layout`'s field initialisers: "`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`".
   - **From a module that isn't an ancestor of the reader,** it throws too. Each generated route carries its module's tag so the lookup can tell.
 - **Which reads stay fresh:**
   - A read during a render subscribes like any other, so a param change re-renders.
