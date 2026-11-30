@@ -109,6 +109,17 @@ describe("pages", () => {
     expect(assets.seen).toEqual(["GET /nope", "GET /200.html", "GET /app.js", "GET /blog/a if-none-match,range", "GET /200.html", "HEAD /blog/a", "HEAD /200.html"]);
   });
 
+  it("will answer a path only a rest page takes with the shell for a navigation, else the bare 404", async () => {
+    const assets = host({ "/200.html": () => new Response("shell") });
+    const app = compose({}, { pages: { patterns: ["/*", "/about"] } });
+    const legacy = await app(page("/old/post", { headers: html }), { assets });
+    const file = await app(page("/robots.txt"), { assets });
+
+    expect([await text(legacy), legacy.headers.get("vary")]).toEqual(["200 shell", "accept"]);
+    expect([await text(file), file.headers.get("vary")]).toEqual(["404 missing", "accept"]);
+    expect(await text(await app(page("/about"), { assets }))).toBe("200 shell");
+  });
+
   it("will answer anything else with the bare 404, and other methods without assets", async () => {
     const assets = host({ "/200.html": () => new Response("shell") });
     const app = compose({}, { pages: { ...pages, assetsDir: "static" } });
@@ -161,6 +172,21 @@ describe("routed", () => {
 
   it("will match a number param only on a number", () => {
     expect(["/issue/7", "/issue/-1.5", "/issue/seven", "/issue/"].map(path => routed(["/issue/:#n"], path))).toEqual([true, true, false, false]);
+  });
+
+  it("will never match a param to a static name beside it", () => {
+    const patterns = ["/convoy", "/convoy/:id", "/convoy/new", "/convoy/maker/:id", "/feed/:#page/:tab", "/feed/archive"];
+    const paths = ["/convoy/7", "/convoy/new", "/convoy/maker/3", "/convoy/maker", "/convoy/MAKER/", "/feed/2/archive", "/feed/archive/x"];
+
+    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false]);
+  });
+
+  it("will leave a rest what no fixed pattern fits, the deepest first, a Catch's claim a 404", () => {
+    const patterns = ["/*", "/convoy/:id", "/convoy/maker/:id", "/issue/:#n", "/shop", "!/shop/*", "/docs/*", "!/docs/*"];
+    const paths = ["/", "/x/y", "/convoy/7", "/convoy/maker", "/issue/x", "/shop", "/shop/old", "/docs", "/docs/a/b"];
+
+    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false, true, true]);
+    expect(routed(patterns.slice(1), "/x/y")).toBe(false);
   });
 });
 

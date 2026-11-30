@@ -108,7 +108,7 @@ describe("scanApi", () => {
       "  api/(group): a plain name is a route now - rename it group/",
       `  api/[...]: ${CATCH}`,
       `  api/auth/[...].ts: ${CATCH}`,
-      '  api/photo/[id].ts: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
+      '  api/photo/[id].ts: [id] is gone - declare the param in a module named for the folder, beside it: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.',
       "Once they're renamed, these plain files route too - prefix _ to keep one private:",
       "  api/store.ts → /api/store",
     ].join("\n")]);
@@ -153,6 +153,21 @@ describe("scanApi", () => {
       "api/photo.ts: Params can't spread - list each key in an object literal - the build reads its keys and values from the source.",
     ]);
     expect(routes.map(({ path }) => path)).toEqual([["docs"], ["docs", "page"], ["photo"]]);
+  });
+
+  it("will route a module with Params beside a folder of its name, and static names in the folder beside its param", () => {
+    const { routes, problems } = scanApi(project({
+      "api/convoy/index.ts": "export default () => {}; export const GET = () => 1;",
+      "api/convoy.ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+      "api/convoy/maker.ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+    }));
+
+    expect(problems).toEqual([]);
+    expect(routes.map(({ name, path }) => [name, path])).toEqual([
+      ["api/convoy/index.ts", ["convoy"]],
+      ["api/convoy/maker.ts", ["convoy", "maker", ":id"]],
+      ["api/convoy.ts", ["convoy", ":id"]],
+    ]);
   });
 
   it("will route a call file beside a folder of the same name, its index serving the folder", () => {

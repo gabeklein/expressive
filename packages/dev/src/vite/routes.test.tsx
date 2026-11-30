@@ -324,10 +324,10 @@ describe("app/ routing (codegen)", () => {
   it.each([
     ["(about).tsx", "app/(about).tsx: a plain name is a route now - rename it about.tsx"],
     ["(shop)/index.tsx", "app/(shop): a plain name is a route now - rename it shop/"],
-    ["blog/[slug].tsx", 'app/blog/[slug].tsx: [slug] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { slug: "" }.'],
-    ["room/[id]/index.tsx", 'app/room/[id]: [id] is gone - declare the param on the route above'],
-    ["docs/[...].tsx", "app/docs/[...].tsx: [...] is gone - declare a rest param on a page named for the folder: export const Params = { path: [] as string[] }, or let the folder's Catch answer unmatched paths."],
-    ["docs/[...path].tsx", "app/docs/[...path].tsx: [...path] is gone - declare a rest param on a module named for the folder: export const Params = { path: [] as string[] }."],
+    ["blog/[slug].tsx", 'app/blog/[slug].tsx: [slug] is gone - declare the param in a module named for the folder, beside it: export const Params = { slug: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.'],
+    ["room/[id]/index.tsx", 'app/room/[id]: [id] is gone - move its routes up a level and declare the param on the index there'],
+    ["docs/[...].tsx", "app/docs/[...].tsx: [...] is gone - declare a rest param on the folder's index, the root's too: export const Params = { path: [] as string[] }. Its Page gets every path no route below takes."],
+    ["docs/[...path].tsx", "app/docs/[...path].tsx: [...path] is gone - declare a rest param on the folder's index, the root's too: export const Params = { path: [] as string[] }. Its Page gets every path no route below takes."],
     ["(index).tsx", "app/(index).tsx: it is the folder's own page - rename it index.tsx"],
     ["(a)(b).tsx", "app/(a)(b).tsx: parens and brackets are gone - give it a plain name."],
     ["().tsx", "app/().tsx: parens and brackets are gone - give it a plain name."],
@@ -412,6 +412,42 @@ describe("app/ routing (codegen)", () => {
     expect(out).toContain('const LazyEnterHook = watching(() => import("../app/lazy/index.tsx").then(m => hook(m.default, "app/lazy/index.tsx")), "app/lazy/index.tsx", false, { level: LazyParams, names: ["id"] });');
   });
 
+  it("will nest a page with Params under the folder of its name, after the static routes beside it, which its param never takes", async () => {
+    const out = await generate({
+      "index.tsx": PAGE,
+      "convoy/index.tsx": `${PAGE}; export const Layout = props => props.children;`,
+      "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
+      "convoy/maker/index.tsx": `${PAGE}; export const Params = { id: "" };`,
+      "convoy/New.tsx": PAGE,
+      "convoy/assets/logo.ts": "export const logo = '';",
+      "convoy/vault/index.tsx": "export const Catch = () => null;",
+      "convoy/deep/inner.tsx": PAGE,
+      "feed.tsx": `${PAGE}; export const Params = { page: 1 };`,
+      "feed/archive.tsx": PAGE,
+      "files.tsx": `${PAGE}; export const Params = { path: [] as string[] };`,
+      "files/a.tsx": PAGE,
+    });
+
+    expect(out).toMatch(/<Route to="convoy" as={ConvoyLayout}>\s*<Route as={Convoy} \/>[^]*<Route to=":id" as={Convoy_} enter={watching\(\(\) => {}, "app\/convoy.tsx", false, { level: ConvoyParams, names: \["id"\], taken: \[[^\]]*\] }\)} \/>\s*<\/Route>/);
+    expect(JSON.parse(/names: \["id"\], taken: (\[[^\]]*\])/.exec(out)![1]).sort()).toEqual(["deep", "maker", "new", "vault"]);
+    expect(out).toMatch(/<Route to="feed">\s*<Route to="archive" as={FeedArchive} \/>\s*<Route as={Feed} enter={[^\n]*taken: \["archive"\] }\)} \/>\s*<Route to=":page" as={Feed} /);
+    expect(out).toMatch(/<Route to="files">\s*<Route to="a" as={FilesA} \/>\s*<Route to="\*" as={Files} enter={watching\(\(\) => {}, "app\/files.tsx", false, { level: FilesParams, names: \["path"\] }\)} \/>/);
+  });
+
+  it("will route a rest param on an index after the routes below it, with no 404 of its own", async () => {
+    const out = await generate({
+      "index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export default class App extends Model {}`,
+      "about.tsx": PAGE,
+      "docs/index.tsx": `${PAGE}; export const Params = { rest: [] as string[] }; export { Docs as default } from "../_docs";`,
+      "docs/intro.tsx": PAGE,
+    });
+
+    expect(out).toMatch(/<Route to="docs" as={DocsScoped} enter={DocsEnterHook}>\s*<Route to="intro" as={DocsIntro} \/>\s*<Route to="\*" as={Docs} enter={watching\(\(\) => {}, "app\/docs\/index.tsx", false, { level: DocsParams, names: \["rest"\] }\)} \/>\s*<\/Route>/);
+    expect(out).toContain('const DocsEnterHook = watching(() => import("../app/docs/index.tsx").then(m => hook(m.default, "app/docs/index.tsx")), "app/docs/index.tsx", false);');
+    expect(out).toMatch(/<Route to="\*" as={Root} enter={watching\(\(\) => {}, "app\/index.tsx", false, { level: RootParams, names: \["path"\] }\)} \/>\s*<\/Route>\s*<\/Router>/);
+    expect(out).not.toContain("<Route none");
+  });
+
   it("will list a defaulted bare path as a static page, and list paths() below a param", async () => {
     const root = mkdtempSync(join(tmpdir(), "routes-"));
     dirs.push(root);
@@ -433,13 +469,44 @@ describe("app/ routing (codegen)", () => {
 
     expect(paths.sort()).toEqual(["/", "/room"]);
     expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["issue.tsx", "room/index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
+  });
+
+  it("will list a rest index's pattern and paths(), a nested page's paths below its folder, and a folder Catch's claim", async () => {
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+    const appDir = join(root, "app");
+    const files = {
+      "index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const paths = () => [];`,
+      "about.tsx": `${PAGE}; export const Catch = () => null;`,
+      "box/index.tsx": `${PAGE}; export const Params = { id: "" }; export const Catch = () => null;`,
+      "box/lid/index.tsx": `${PAGE}; export const Catch = () => null;`,
+      "convoy/index.tsx": `${PAGE}; export const Catch = () => null;`,
+      "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
+      "docs/index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const Catch = () => null;`,
+      "feed.tsx": `${PAGE}; export const Params = { page: 1 };`,
+      "feed/archive.tsx": PAGE,
+    };
+
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(appDir, path)), { recursive: true });
+      writeFileSync(join(appDir, path), source);
+    }
+
+    const { paths, sources } = await staticPaths(appDir, scanExports);
+
+    expect(paths.sort()).toEqual(["/", "/about", "/convoy", "/docs", "/feed", "/feed/archive"]);
+    expect(sources.map(file => relative(appDir, file))).toEqual(["index.tsx"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/", "/*", "/about", "/box/:id", "/box/:id/lid", "/convoy", "/convoy/:id", "/docs", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
   });
 
   it.each([
-    ["at the root", { "index.tsx": `${PAGE}; export const Params = { id: "" };` }, "the root can't declare Params"],
-    ["as a rest in an index", { "docs/index.tsx": `${PAGE}; export const Params = { path: [] as string[] };` }, "a rest param takes the rest of the path, leaving none for the routes below"],
-    ["on a page beside a folder of its name", { "blog.tsx": `${PAGE}; export const Params = { slug: "" };`, "blog/archive.tsx": PAGE }, "a page with Params beside the folder blog/"],
+    ["named at the root", { "index.tsx": `${PAGE}; export const Params = { id: "" };` }, "the root can't declare named Params - it has no segment of its own. Declare them on a folder's index or a page, or a rest param here: { path: [] as string[] }."],
+    ["as a rest beside other keys in an index", { "docs/index.tsx": `${PAGE}; export const Params = { id: "", path: [] as string[] };` }, "a rest param in an index stands alone - it takes what the routes below leave."],
+    ["as a rest in an index without Page", { "docs/index.tsx": `export const Layout = () => null; export const Params = { path: [] as string[] };` }, "app/docs/index.tsx: a rest param on an index is what its Page gets - export Page."],
+    ["on a page beside a folder whose index declares Params", { "blog.tsx": `${PAGE}; export const Params = { slug: "" };`, "blog/index.tsx": `${PAGE}; export const Params = { id: "" };` }, "which declares Params too - /blog/… would be either. Declare them in one place."],
+    ["on a page beside a folder of its name in another case", { "Convoy.tsx": `${PAGE}; export const Params = { id: "" };`, "convoy/index.tsx": PAGE }, "app/Convoy.tsx and the folder convoy/ differ only in case - URLs match in any case, so name them alike."],
+    ["defaulted on a page beside its folder's index page", { "blog.tsx": `${PAGE}; export const Params = { page: 1 };`, "blog/index.tsx": PAGE }, "both serve /blog - keep one."],
     ["as a spread", { "blog.tsx": `${PAGE}; const base = {}; export const Params = { ...base };`}, "Params can't spread"],
   ])("will throw for Params %s", async (_, files, message) => {
     await expect(generate(files)).rejects.toThrow(message);
@@ -1348,6 +1415,66 @@ describe("app/ routing (Params)", () => {
     await shows(() => view.querySelector("h1")?.textContent, "2/2");
 
     expect((globalThis as any).paramsSeen).not.toContain("2/1");
+  });
+
+  it("will serve a list and its detail pages at one level, a static name winning over the param", async () => {
+    const files = {
+      "app/index.tsx": ROOT,
+      "app/convoy/index.tsx": `export const Page = () => <h1>list</h1>; export const Layout = props => <section>convoy {props.children}</section>; export const Catch = ({ error }) => <p>convoy {error.constructor.name}</p>;`,
+      "app/convoy.tsx": `export const Params = { id: "" }; export const Page = () => <h1>detail {Params.id}</h1>;`,
+      "app/convoy/maker/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>maker {Params.id}</h1>;`,
+      "app/convoy/new.tsx": `export const Page = () => <h1>new</h1>;`,
+      "app/feed.tsx": `export const Params = { page: 1 }; export const Page = () => <h1>feed {Params.page}</h1>;`,
+      "app/feed/archive.tsx": `export const Page = () => <h1>archive</h1>;`,
+    };
+
+    for (const [path, text] of [["/convoy", "convoy list"], ["/convoy/7", "convoy detail 7"], ["/convoy/new", "convoy new"], ["/convoy/maker/3", "convoy maker 3"], ["/convoy/Maker", "convoy NotFound"], ["/feed", "feed 1"], ["/feed/2", "feed 2"], ["/feed/archive", "archive"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+      await shows(() => path + " " + view.textContent, path + " " + text);
+    }
+  });
+
+  it("will set a nested page's Params in place, and resolve its relative links below it", async () => {
+    const page = (text: string, to: Record<string, string | number>) => `
+      import { Link, Route } from "@expressive/dev";
+      export const Page = () => { const route = Route.get(); return <><h1>${text}</h1><Link to="log">log</Link><button onClick={() => route.goto(${JSON.stringify(to)})}>go</button></>; };`;
+    const files = {
+      "app/index.tsx": ROOT,
+      "app/convoy/index.tsx": `export const Page = () => <h1>list</h1>;`,
+      "app/convoy.tsx": `export const Params = { id: "" }; ${page("convoy {Params.id}", { id: "8" })}`,
+      "app/feed.tsx": `export const Params = { page: 1 }; ${page("feed {Params.page}", { page: 3 })}`,
+      "app/feed/archive.tsx": `export const Page = () => <h1>archive</h1>;`,
+    };
+
+    for (const [path, text, href, next] of [["/convoy/7", "convoy 7", "/convoy/7/log", "/convoy/8"], ["/feed/2", "feed 2", "/feed/2/log", "/feed/3"], ["/feed", "feed 1", "/feed/1/log", "/feed/3"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+
+      await shows(() => view.querySelector("h1")?.textContent, text);
+      expect(view.querySelector("a")!.getAttribute("href")).toBe(href);
+      view.querySelector("button")!.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe(next));
+    }
+  });
+
+  it("will give a rest index's Page every path the routes below it leave, root included", async () => {
+    const files = {
+      "app/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>{Params.path.length ? "legacy " + Params.path.join("+") : "home"}</h1>;`,
+      "app/about.tsx": `export const Page = () => <h1>about</h1>;`,
+      "app/blog/index.tsx": `export const Page = () => <h1>blog</h1>;`,
+      "app/shop/index.tsx": `export const Page = () => <h1>shop</h1>; export const Catch = ({ error }) => <p>shop {error.constructor.name}</p>;`,
+      "app/docs/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>docs {Params.path.join("+")}</h1>;`,
+      "app/docs/intro.tsx": `export const Page = () => <h1>intro</h1>;`,
+      "app/box/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>box</h1>;`,
+      "app/box/lid/index.tsx": `export const Page = () => <h1>lid</h1>; export const Catch = ({ error }) => <p>lid {error.constructor.name}</p>;`,
+    };
+
+    for (const [path, text] of [["/box/1/lid", "lid"], ["/box/1/lid/old", "legacy box+1+lid+old"], ["/", "home"], ["/about", "about"], ["/x/y", "legacy x+y"], ["/blog", "blog"], ["/blog/old", "legacy blog+old"], ["/shop/old", "shop NotFound"], ["/docs", "docs "], ["/docs/intro", "intro"], ["/docs/a/b", "docs a+b"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+      await shows(() => path + " " + view.textContent, path + " " + text);
+    }
   });
 
   it("will throw for a read after an await, or from a route that isn't an ancestor", async () => {

@@ -178,7 +178,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
 
       if ((!isDir && !EXT.has(ext)) || unrouted(entry, isDir)) continue;
 
-      const wrong = renamed(entry, isDir, true);
+      const wrong = renamed(entry, isDir, true, !path.length);
       const raw = isDir ? entry : basename(entry, ext);
 
       if (wrong) isOld(entry, isDir) || found.push(`${name(full)}: ${wrong}`);

@@ -122,17 +122,28 @@ const UNWRAPPED = "handle returned nothing, so the app ran after it, and failed.
 const SHELLS = ["/200.html", "/index.html"];
 const CONDITIONAL = ["if-none-match", "if-modified-since", "if-match", "if-unmodified-since", "if-range", "range"];
 
-/** Whether a page pattern matches `pathname` as the router does: literals case-insensitively, `:param` one segment - `:#param` a number - a trailing `*` the rest. */
-export function routed(patterns: string[], pathname: string): boolean {
+/**
+ * Whether `pathname` reaches a page as the router matches it: literals case-insensitively, `:param` one segment - `:#param` a number - a trailing `*` the rest.
+ * A static name wins over a param beside it, so the param never takes that name. A path no fixed pattern fits goes to the deepest `*`, and a `!` claim there - a folder's `Catch` - is a 404.
+ * Without `rest`, a `*` takes nothing.
+ */
+export function routed(patterns: string[], pathname: string, rest = true): boolean {
   const path = segments(pathname);
+  const all = patterns.map(pattern => {
+    const miss = pattern.startsWith("!");
+    const parts = segments(miss ? pattern.slice(1) : pattern);
+    const rest = parts.at(-1) === "*";
 
-  return patterns.some(pattern => {
-    const parts = segments(pattern);
-    const rest = parts.at(-1) === "*" && parts.pop();
-
-    return (rest ? path.length >= parts.length : path.length === parts.length)
-      && parts.every((part, i) => (part.startsWith(":#") ? NUMBER.test(path[i]) : part.startsWith(":") || part.toLowerCase() === path[i].toLowerCase()));
+    return { miss, rest, parts: rest ? parts.slice(0, -1) : parts };
   });
+  const fits = (parts: string[], to: number) => parts.slice(0, to).every((part, i) => part.startsWith(":") || part.toLowerCase() === path[i].toLowerCase());
+  const covers = ({ rest, parts }: (typeof all)[number]) => (rest ? path.length >= parts.length : path.length === parts.length) && fits(parts, parts.length);
+  const taken = (i: number) => all.some(({ parts }) => i < parts.length && !parts[i].startsWith(":") && fits(parts, i + 1));
+  const valid = (parts: string[]) => parts.every((part, i) => !part.startsWith(":") || (!taken(i) && (!part.startsWith(":#") || NUMBER.test(path[i]))));
+  const fixed = all.filter(one => !one.rest && covers(one));
+  const [deepest] = all.filter(one => one.rest && covers(one)).sort((a, b) => b.parts.length - a.parts.length || +a.miss - +b.miss);
+
+  return fixed.length ? fixed.some(({ parts }) => valid(parts)) : rest && !!deepest && !deepest.miss && valid(deepest.parts);
 }
 
 function segments(path: string) {
@@ -147,10 +158,10 @@ async function page(request: Request, assets: Assets, { patterns, assetsDir = "a
   const { pathname } = new URL(request.url);
 
   if (reply.status !== 404 || pathname.startsWith(`/${assetsDir}/`)) return reply;
-  if (patterns && routed(patterns, pathname)) return (await shell(request, assets, 200, reply)) ?? reply;
+  if (patterns && routed(patterns, pathname, false)) return (await shell(request, assets, 200, reply)) ?? reply;
 
   const navigation = request.headers.get("accept")?.includes("text/html");
-  const answer = (navigation && (await shell(request, assets, patterns ? 404 : 200, reply))) || new Response(reply.body, reply);
+  const answer = (navigation && (await shell(request, assets, !patterns || routed(patterns, pathname) ? 200 : 404, reply))) || new Response(reply.body, reply);
 
   answer.headers.append("vary", "accept");
 

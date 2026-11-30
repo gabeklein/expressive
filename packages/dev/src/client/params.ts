@@ -13,6 +13,8 @@ export interface Level {
 export interface Bound {
   level: Level;
   names: string[];
+  /** Static names beside its first key - a param never takes one. */
+  taken?: string[];
 }
 
 const LAST = new WeakMap<Route, Record<string, unknown>>();
@@ -25,17 +27,18 @@ export function bind(route: Route, bound: Bound | undefined) {
   else BOUND.delete(route.is);
 }
 
-/** How many keys a route's own path fills - its `to` past the module's segment, less a rest. */
-const carried = (route: Route) => route.to.split("/").slice(1).filter(part => part !== "*").length;
+/** How many keys a route's own path fills - the params in its `to`, less a rest. */
+const carried = (route: Route) => route.to.split("/").filter(part => part.startsWith(":")).length;
 
 const rawOf = (match: Record<string, string>, { level, names }: Bound) =>
   level.keys.map((key, i) => (key.kind === "rest" ? match["*"] : match[names[i]]));
 
-/** Whether a matched route's segments convert - a number key holds a number. */
+/** Whether a matched route's segments convert - a number key holds a number, the first key no static name beside it. */
 export function valid(route: Route, bound: Bound): boolean {
   const { match } = route;
+  const raw = match && rawOf(match, bound);
 
-  return !match || rawOf(match, bound).every((raw, i) => bound.level.keys[i].kind !== "number" || raw === undefined || NUMBER.test(raw));
+  return !raw || (!bound.taken?.includes(raw[0]?.toLowerCase()!) && raw.every((raw, i) => bound.level.keys[i].kind !== "number" || raw === undefined || NUMBER.test(raw)));
 }
 
 /** A route's params, converted - the last ones it matched once it no longer matches. */

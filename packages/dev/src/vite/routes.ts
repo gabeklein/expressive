@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
-import { namesOf, PARAMS, segments, variants, type Key } from "./params";
+import { namesOf, PARAMS, required, segments, variants, type Key } from "./params";
 import { isOld, migration, oldNames, renamed, unrouted } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
@@ -47,7 +47,9 @@ interface RouteNode {
   alias: Partial<Record<Role, string>>;
   hook?: string;
   params?: Key[];
+  rest?: Key[];
   names?: string[];
+  taken?: string[];
   level?: string;
 }
 
@@ -100,7 +102,7 @@ const wrap = (Type, children, file) => {
   return <View>{children}</View>;
 };`] : []),
     ...(either ? [`const hook = (value, file) => { if (Model.is(value)) return value; if (/^class\\b/.test(String(value))) throw new Error(file + ": the default export " + value.name + " is a class but not a Model or Component."); };`] : []),
-    ...(either || some(root, node => node.classDefault === true || !!node.params) ? ["const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });"] : []),
+    ...(either || some(root, node => node.classDefault === true || !!node.names) ? ["const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });"] : []),
     `const missing = () => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); };`,
     ...(!root.exports.has("Catch") ? ['const DefaultCatch = ({ error, retry }) => error instanceof NotFound ? <main><h1>404 - Not found</h1><p>No route matched.</p><a href="/">Home</a></main> : (console.error(error), <main><h1>Something went wrong</h1>{import.meta.env.DEV && <p>{error.message}</p>}<button onClick={retry}>Try again</button><a href="/">Home</a></main>);'] : []),
     ...(loaders.length ? ["", ...loaders] : []),
@@ -113,16 +115,19 @@ const wrap = (Type, children, file) => {
   ].join("\n");
 }
 
-/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*`. */
+/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` beside its bare `/docs` - and `!/shop/*` where a folder's `Catch` claims the rest. */
 export async function pagePatterns(appDir: string, scan: ExportScanner): Promise<string[]> {
   const patterns: string[] = [];
 
   (function walk(node: RouteNode, path: string, full: boolean) {
-    if (hasPage(node)) patterns.push(path || "/");
+    const own = node.rest ? `${path}/*` : path;
+
+    if (hasPage(node)) patterns.push(...(own.endsWith("/*") ? [own.slice(0, -2) || "/", own] : [own || "/"]));
     if (!full) return;
+    if (path && !path.includes(":") && !node.isLeaf && !node.rest && node.exports.has("Catch")) patterns.push(`!${path}/*`);
 
     for (const child of node.children)
-      for (const { to, full } of variantsOf(child, true)) walk(child, `${path}/${to}`, full);
+      for (const { to, full } of variantsOf(child, true)) walk(child, below(path, to), full);
   })(await scanApp(appDir, scan), "", true);
 
   return patterns;
@@ -137,16 +142,18 @@ export async function staticPaths(appDir: string, scan: ExportScanner): Promise<
   const sources: string[] = [];
 
   (function walk(node: RouteNode, path: string, dynamic: boolean, full: boolean) {
-    if (dynamic && node.exports.has("paths") && !sources.includes(node.file!)) sources.push(node.file!);
+    if ((dynamic || node.rest) && node.exports.has("paths") && !sources.includes(node.file!)) sources.push(node.file!);
     if (!dynamic && hasPage(node)) paths.push(path || "/");
     if (!full) return;
 
     for (const child of node.children)
-      for (const { to, full } of variantsOf(child)) walk(child, `${path}/${to}`, dynamic || /(^|\/)[:*]/.test(to), full);
+      for (const { to, full } of variantsOf(child)) walk(child, below(path, to), dynamic || /(^|\/)[:*]/.test(to), full);
   })(await scanApp(appDir, scan), "", false, true);
 
   return { paths, sources };
 }
+
+const below = (path: string, to: string) => (to ? `${path}/${to}` : path);
 
 const some = (node: RouteNode, test: (node: RouteNode) => boolean): boolean => test(node) || node.children.some(child => some(child, test));
 
@@ -169,7 +176,25 @@ async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> 
 
   if (found.length) throw new Error(found.join("\n"));
 
+  (function reserve(node: RouteNode, dynamic: boolean) {
+    const own = dynamic || !!node.params;
+
+    for (const child of node.children) {
+      if (child.taken && child.params![0].kind !== "rest")
+        child.taken = node.children.filter(other => other !== child && claims(other, own)).map(other => other.segment.toLowerCase());
+
+      reserve(child, own);
+    }
+  })(root, false);
+
   return root;
+}
+
+/** Whether a node's segment reaches the server's page patterns - a page at or below it, or a folder `Catch` claiming its unmatched paths off a param. */
+function claims(node: RouteNode, dynamic: boolean): boolean {
+  const own = dynamic || !!node.params;
+
+  return hasPage(node) || (!own && !node.isLeaf && !node.rest && node.exports.has("Catch")) || node.children.some(child => claims(child, own));
 }
 
 async function scanDir(dir: string, segment: string, name: string, walk: Walk, taken = new Set<string>()): Promise<RouteNode> {
@@ -181,10 +206,12 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
   const own = index && (await scan(readFileSync(join(dir, index), "utf8"), join(dir, index))).params;
 
   if (own) {
-    if (dir === appDir) throw new Error(`${join(dir, index)}: the root can't declare Params - it has no segment of its own. Declare them on a folder's index or a page.`);
-    if (own.some(key => key.kind === "rest")) throw new Error(`${join(dir, index)}: a rest param takes the rest of the path, leaving none for the routes below - declare it on a page.`);
+    const rest = own.some(key => key.kind === "rest");
 
-    node.params = own;
+    if (rest && own.length > 1) throw new Error(`${join(dir, index)}: a rest param in an index stands alone - it takes what the routes below leave. Declare the other params on the folder above, or on a page.`);
+    if (!rest && dir === appDir) throw new Error(`${join(dir, index)}: the root can't declare named Params - it has no segment of its own. Declare them on a folder's index or a page, or a rest param here: { path: [] as string[] }.`);
+
+    node[rest ? "rest" : "params"] = own;
     node.names = namesOf(own, above);
   }
 
@@ -199,7 +226,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
 
     if ((!isDir && !ROUTE_EXT.has(ext)) || unrouted(entry, isDir)) continue;
 
-    const wrong = renamed(entry, isDir, false);
+    const wrong = renamed(entry, isDir, false, dir === appDir);
 
     if (wrong) {
       if (!isOld(entry, isDir)) walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
@@ -256,12 +283,19 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     }));
   }
 
-  for (const leaf of node.children) {
-    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment === leaf.segment);
+  if (node.rest && !node.exports.has("Page")) walk.found.push(`${nameOf(appDir, node.file!)}: a rest param on an index is what its Page gets - export Page.`);
+
+  for (const leaf of [...node.children]) {
+    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment.toLowerCase() === leaf.segment.toLowerCase());
 
     if (!folder) continue;
-    if (leaf.params) throw new Error(`${leaf.file}: a page with Params beside the folder ${leaf.segment}/ - /${leaf.segment}/… would be either. Make it the folder's index.`);
-    if (ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
+    if (folder.segment !== leaf.segment) throw new Error(`${leaf.file} and the folder ${folder.segment}/ differ only in case - URLs match in any case, so name them alike.`);
+    if (leaf.params && (folder.params || folder.rest)) throw new Error(`${leaf.file}: a page with Params beside ${folder.file}, which declares Params too - /${leaf.segment}/… would be either. Declare them in one place.`);
+    if (!leaf.params?.some(required) && ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
+    if (!leaf.params) continue;
+
+    node.children.splice(node.children.indexOf(leaf), 1);
+    folder.children.push(Object.assign(leaf, { segment: "", taken: [] }));
   }
 
   return node;
@@ -307,7 +341,7 @@ function assignAliases(node: RouteNode, used: Set<string>): void {
   }
 
   if (node.alias.default && node.classDefault === undefined) node.hook = unique(base + "EnterHook", used);
-  if (node.params) node.level = unique(base + "Params", used);
+  if (node.names) node.level = unique(base + "Params", used);
 
   for (const child of node.children) assignAliases(child, used);
 }
@@ -336,7 +370,7 @@ function collectImports(root: RouteNode, outDir: string, project: string, params
 
       if (node.hook) {
         const file = JSON.stringify(sourceOf(node, project));
-        loaders.push(`const ${node.hook} = watching(${lazy(node) ? `() => import(${spec}).then(m => hook(m.default, ${file}))` : `() => hook(${node.alias.default}, ${file})`}, ${file}, ${leafDefault(node) && !node.modelDefault}${paramsOf(node)});`);
+        loaders.push(`const ${node.hook} = watching(${lazy(node) ? `() => import(${spec}).then(m => hook(m.default, ${file}))` : `() => hook(${node.alias.default}, ${file})`}, ${file}, ${leafDefault(node) && !node.modelDefault}${ownParams(node)});`);
       }
     }
 
@@ -347,7 +381,10 @@ function collectImports(root: RouteNode, outDir: string, project: string, params
 }
 
 const isRoot = (node: RouteNode): boolean => !node.name;
-const paramsOf = (node: RouteNode): string => (node.level ? `, { level: ${node.level}, names: ${JSON.stringify(node.names)} }` : "");
+const paramsOf = (node: RouteNode): string => (node.level ? `, { level: ${node.level}, names: ${JSON.stringify(node.names)}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""} }` : "");
+
+/** A node's own params binding - a rest index binds its page, not its scope. */
+const ownParams = (node: RouteNode): string => (node.rest ? "" : paramsOf(node));
 
 /** The paths a node serves - with Params, the bare path through the full one, and only the full one holds the routes below. */
 function variantsOf(node: RouteNode, marked = false): { to: string; full: boolean }[] {
@@ -357,7 +394,7 @@ function variantsOf(node: RouteNode, marked = false): { to: string; full: boolea
 
   const named = marked ? names!.map((name, i) => (params[i].kind === "number" ? "#" + name : name)) : names!;
 
-  return variants(params).map(count => ({ to: [segment, ...segments(params, named, count)].join("/"), full: count === params.length }));
+  return variants(params).map(count => ({ to: [segment, ...segments(params, named, count)].filter(Boolean).join("/"), full: count === params.length }));
 }
 const sourceOf = (node: RouteNode, project: string): string => relative(project, node.file!).split(sep).join("/");
 const lazy = (node: RouteNode): boolean => !isRoot(node) && !node.alias.Loading && !node.alias.Catch;
@@ -408,14 +445,14 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, slot: string,
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
   const { hook } = node;
   const source = node.file && JSON.stringify(sourceOf(node, dirname(outDir)));
-  const params = paramsOf(node);
+  const params = ownParams(node);
   const enter =
     node.classDefault === true ? `watching(() => ${lazy(node) ? `${node.alias.default}()` : node.alias.default}, ${source}, ${leafDefault(node) && !node.modelDefault}${params})` :
     hook ?? (params ? `watching(() => {}, ${source}, false${params})` : undefined);
   const scope = scopeOf(node);
 
   const own = Loading ? `<${Loading} />` : undefined;
-  const isScope = isRoot || node.children.length > 0 || !!Layout || (!node.isLeaf && !!Catch) || !!scope;
+  const isScope = isRoot || node.children.length > 0 || !!Layout || (!node.isLeaf && !!Catch) || !!scope || !!node.rest;
 
   if (!isScope)
     return Page ? variantsOf(node).flatMap(({ to }) => route(pad, { to, label, as: Page, enter, fallback: own ?? slot, Catch })) : [];
@@ -424,17 +461,18 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, slot: string,
   const inner: string[] = [];
   const childSlot = own ?? (Layout ? "null" : slot);
 
-  if (Page) page.push(...route(pad + "  ", { as: Page, fallback: childSlot }));
-
-  const rivals = node.children.some(child => !!child.params);
+  const rivals = !!node.rest || node.children.some(child => !!child.params);
 
   for (const child of node.children)
     inner.push(...emitNode(child, false, depth + 1, childSlot, outDir, rivals));
 
+  if (node.rest) inner.push(...route(pad + "  ", { to: "*", as: Page, enter: `watching(() => {}, ${source}, false${paramsOf(node)})`, fallback: childSlot }));
+  else if (Page) page.push(...route(pad + "  ", { as: Page, fallback: childSlot }));
+
   if (!page.length && !inner.length && !Catch && !isRoot && !scope) return [];
 
   const as = scope && node.classDefault !== true ? scope + "d" : Layout ?? (contend ? "Through" : undefined);
-  if (!node.isLeaf && (Catch || isRoot)) inner.push(`${pad}  <Route none as={missing} fallback={null} />`);
+  if (!node.isLeaf && (Catch || isRoot) && !node.rest) inner.push(`${pad}  <Route none as={missing} fallback={null} />`);
 
   return variantsOf(node)
     .filter(({ full }) => full || page.length)
