@@ -73,6 +73,7 @@ export class Route extends Base {
 const PREFIX = new WeakMap<Route, Record<string, string>>();
 
 const REFUSED = new Set<Route>();
+const DENIED = new WeakSet<Route>();
 const WATCHED = new WeakSet<Route>();
 const REDIRECTING = new WeakSet<object>();
 
@@ -83,6 +84,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return redirected(error);
     } catch (error) {
       remember(route);
+      DENIED.add(route.is);
       throw error;
     }
   };
@@ -191,6 +193,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
   route.redirect = hook && (() => {
     const token = {};
     TOKENS.set(route.is, token);
+    DENIED.delete(route.is);
     try {
       const verdict = hook(route);
 
@@ -217,12 +220,15 @@ function mirror(into: Context, model: Model, explicit: boolean): () => void {
   const done = new Set<() => void>([into.add(model, explicit)]);
 
   done.add(model.get(Model, (child: Model) => {
+    if (Context.get(child) !== Context.get(model)) return;
     const off = mirror(into, child, false);
-    done.add(off);
-    return () => {
+    const stop = child.set(null, () => {
       done.delete(off);
+      done.delete(stop);
       off();
-    };
+    });
+    done.add(off);
+    done.add(stop);
   }, true));
 
   return () => done.forEach(off => off());
@@ -339,7 +345,7 @@ Object.defineProperty(Route.prototype, "catch", {
         };
 
         const shown = <Boundary error={error} retry={retry} />;
-        this.fallback = REFUSED.has(this) ? shown : within(this, shown);
+        this.fallback = DENIED.has(this.is) ? shown : within(this, shown);
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });

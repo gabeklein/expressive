@@ -380,6 +380,7 @@ describe("prebuilt defaults", () => {
       location("/room/1/settings");
       const root = await mount(() => <Route><Route to="room/:id" as={Layout} enter={() => Room}><Route to="settings" enter={() => Inner}><Route as={Settings} /></Route></Route></Route>);
       await vi.waitFor(() => expect(root.textContent).toBe("0:settings 1"));
+      expect(inner).toBe(1);
       const first = frame;
       first.clicks = 7;
       await vi.waitFor(() => expect(root.textContent).toBe("7:settings 1"));
@@ -405,6 +406,20 @@ describe("prebuilt defaults", () => {
       await vi.waitFor(() => expect(root.textContent).toBe("note 1"));
       router.goto("/note/2");
       await vi.waitFor(() => expect(root.textContent).toBe("gone none"));
+    });
+
+    it.fails("will build a nested default against the entered parent default", async () => {
+      const seen: string[] = [];
+      class Inner extends Model {
+        room = get(Room);
+        protected new() { seen.push(this.room.id); }
+      }
+      location("/room/1/settings");
+      const root = await mount(() => <Route><Route to="room/:id" enter={() => Room}><Route to="settings" enter={() => Inner}><Route as={() => <p>settings {Room.get().id}</p>} /></Route></Route></Route>);
+      await vi.waitFor(() => expect(root.textContent).toBe("settings 1"));
+      router.goto("/room/2/settings");
+      await vi.waitFor(() => expect(root.textContent).toBe("settings 2"));
+      expect(seen).toEqual(["1", "2"]);
     });
 
     it.fails("will set up a class page below its index against the entered default", async () => {
@@ -528,6 +543,32 @@ describe("prebuilt defaults", () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
     await vi.waitFor(() => expect(root.textContent).toBe("other"));
     expect(gone).toHaveBeenCalledOnce();
+  });
+
+  it("will not provide what a leaf Component default renders to its siblings or Layout", async () => {
+    class Side extends Component { render() { return <i>side</i>; } }
+    class Main extends Component { render() { return <b>main {Side.get(false) ? "sees" : "none"}</b>; } }
+    class Card extends Component { render() { return <><Main /><Side /></>; } }
+    const Layout = (props: { children?: Component.Node }) => <main>{Main.get(false) || Side.get(false) ? "sees" : "none"} {props.children}</main>;
+    location("/");
+    const root = await mount(() => <Route as={Layout} enter={Object.assign(() => Card, { leaf: true })} />);
+    await vi.waitFor(() => expect(root.textContent).toBe("none main noneside"));
+    await settle();
+    expect(root.textContent).toBe("none main noneside");
+  });
+
+  it("will show Catch with the default when a Model below reports NotFound", async () => {
+    class Folder extends Model { name = "folder"; }
+    class Record extends Model { protected async new() { throw new NotFound("missing"); } }
+    const Page = () => <p>{Record.get().is && "record"}</p>;
+    class Holder extends Component {
+      record = new Record();
+      render() { return <Page />; }
+    }
+    const Catch = ({ error }: { error: Error }) => <p>{Folder.get().name}: {error.message}</p>;
+    location("/");
+    const root = await mount(() => <Route enter={() => Folder} Catch={Catch}><Route as={Holder} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("folder: missing"));
   });
 
   it("will destroy a default only after its content unmounts", async () => {
