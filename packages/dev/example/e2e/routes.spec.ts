@@ -53,14 +53,20 @@ test("a default class redirects until it allows the route", async ({ page, open 
   await expect(page.getByRole("heading")).toHaveText("Admin area");
 });
 
-test("redirects from a folder's index page to a page beside it", async ({ page, open }) => {
+test("leaves a rest param page whose none route redirects for a static page elsewhere", async ({ page, open }) => {
   await open("/desk");
   await expect(page).toHaveURL("/desk/claim");
   await expect(page.getByRole("heading")).toHaveText("Claim");
 
   await page.getByRole("link", { name: "File a report" }).click();
   await expect(page.getByRole("heading")).toHaveText("Report");
-  await expect(page).toHaveURL("/desk/report");
+  await expect(page).toHaveURL("/report");
+});
+
+test("redirects an unknown subpath of a rest param page", async ({ page, open }) => {
+  await open("/desk/nowhere/else");
+  await expect(page).toHaveURL("/desk/claim");
+  await expect(page.getByRole("heading")).toHaveText("Claim");
 });
 
 test("falls through to the 404 page", async ({ page, open }) => {
