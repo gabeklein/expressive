@@ -1428,6 +1428,29 @@ describe("app/ routing (Params)", () => {
     }
   });
 
+  it("will set a nested page's Params in place, and resolve its relative links below it", async () => {
+    const page = (text: string, to: Record<string, string | number>) => `
+      import { Link, Route } from "@expressive/dev";
+      export const Page = () => { const route = Route.get(); return <><h1>${text}</h1><Link to="log">log</Link><button onClick={() => route.goto(${JSON.stringify(to)})}>go</button></>; };`;
+    const files = {
+      "app/index.tsx": ROOT,
+      "app/convoy/index.tsx": `export const Page = () => <h1>list</h1>;`,
+      "app/convoy.tsx": `export const Params = { id: "" }; ${page("convoy {Params.id}", { id: "8" })}`,
+      "app/feed.tsx": `export const Params = { page: 1 }; ${page("feed {Params.page}", { page: 3 })}`,
+      "app/feed/archive.tsx": `export const Page = () => <h1>archive</h1>;`,
+    };
+
+    for (const [path, text, href, next] of [["/convoy/7", "convoy 7", "/convoy/7/log", "/convoy/8"], ["/feed/2", "feed 2", "/feed/2/log", "/feed/3"], ["/feed", "feed 1", "/feed/1/log", "/feed/3"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+
+      await shows(() => view.querySelector("h1")?.textContent, text);
+      expect(view.querySelector("a")!.getAttribute("href")).toBe(href);
+      view.querySelector("button")!.click();
+      await vi.waitFor(() => expect(window.location.pathname).toBe(next));
+    }
+  });
+
   it("will give a rest index's Page every path the routes below it leave, root included", async () => {
     const files = {
       "app/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>{Params.path.length ? "legacy " + Params.path.join("+") : "home"}</h1>;`,

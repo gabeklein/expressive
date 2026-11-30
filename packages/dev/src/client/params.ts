@@ -27,8 +27,8 @@ export function bind(route: Route, bound: Bound | undefined) {
   else BOUND.delete(route.is);
 }
 
-/** How many keys a route's own path fills - its `to` past the module's segment, less a rest. */
-const carried = (route: Route) => route.to.split("/").slice(1).filter(part => part !== "*").length;
+/** How many keys a route's own path fills - the params in its `to`, less a rest. */
+const carried = (route: Route) => route.to.split("/").filter(part => part.startsWith(":")).length;
 
 const rawOf = (match: Record<string, string>, { level, names }: Bound) =>
   level.keys.map((key, i) => (key.kind === "rest" ? match["*"] : match[names[i]]));
