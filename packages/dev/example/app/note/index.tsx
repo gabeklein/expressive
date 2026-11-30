@@ -1,14 +1,17 @@
-import { Link, Route } from "@expressive/dev";
-import { Model, get } from "@expressive/mvc";
+import { Link } from "@expressive/dev";
+import { Model } from "@expressive/mvc";
 
-import { note } from "../../../api/(note)";
+import { note } from "../../api/(note)";
+
+export const Params = { id: "" };
 
 export default class Note extends Model {
-  route = get(Route);
   text = "";
 
   protected async new() {
-    this.text = await note(this.route.match!.id);
+    const { id } = Params;
+
+    this.text = await note(id);
   }
 }
 
