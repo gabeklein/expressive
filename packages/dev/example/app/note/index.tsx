@@ -1,7 +1,7 @@
 import { Link } from "@expressive/dev";
 import { Model } from "@expressive/mvc";
 
-import { note } from "../../api/(note)";
+import { note } from "../../api/note";
 
 export const Params = { id: "" };
 

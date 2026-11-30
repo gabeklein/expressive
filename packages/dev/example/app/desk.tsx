@@ -1,5 +1,7 @@
 import { Link, Redirect, Route } from "@expressive/dev";
 
+export const Params = { rest: [] as string[] };
+
 export function Page() {
   return (
     <Route>
@@ -13,7 +15,7 @@ function Claim() {
   return (
     <>
       <h1>Claim</h1>
-      <Link to="/desk/report">File a report</Link>
+      <Link to="/report">File a report</Link>
     </>
   );
 }

@@ -2,6 +2,8 @@
 
 Design note for reshaping `@expressive/dev`'s server entry, for sign-off before any implementation. Once agreed, the root `FEATURE.md` takes its outcome (lines superseded: question 4), and this file goes when the work lands.
 
+Names here follow [route-naming.md](route-naming.md): a plain name is a route, `_` marks a helper, URL params are a `Params` export and a module's `default` is its catch-all.
+
 `app/` sidecars and the gate check have since been removed (`api-calls.md`, PR 2): calls live in `api/` route modules, gates are `api/` folder defaults, and a page guards itself in its route `default`. Sidecar mentions below are history.
 
 ## Why
@@ -292,19 +294,18 @@ Below `handle`:
 
 ## `api/`: routes by location
 
-A root `api/` folder sits beside `app/` and is served under a fixed `/api` prefix. It uses `app/`'s naming: `api/(logout).ts` serves `/api/logout`, `api/photo/[id].ts` serves `/api/photo/:id`, `api/auth/[...].ts` serves `/api/auth/*` (one segment or more, so `/api/auth` itself needs `api/auth/index.ts`), and `api/index.ts` serves `/api`. `/api` sits under Vite's `base`.
+A root `api/` folder sits beside `app/` and is served under a fixed `/api` prefix. It uses `app/`'s naming: `api/logout.ts` serves `/api/logout`, `api/photo.ts` with `Params = { id: "" }` serves `/api/photo/:id`, `api/auth.ts` with a `default` serves `/api/auth` and everything below it, and `api/index.ts` serves `/api`. `/api` sits under Vite's `base`.
 
-**Location and name make a route, never its exports.** `index`, `(name)`, `[param]` and `[...]` modules (`.ts`, `.tsx`, `.js` or `.jsx`) are routes. As in `app/`, a bare-named module is a helper (`api/photo/store.ts`): not a route, free to export anything, imported by the routes beside it. `*.test.*`, `*.spec.*` and `.d.ts` are skipped. `api/(dev).ts` beside `api/dev/index.ts` fails the build - both serve `/api/dev`.
+**Location and name make a route, never its exports.** Every module (`.ts`, `.tsx`, `.js` or `.jsx`) is a route unless its name, or a folder above it, starts with `_`: that is a helper (`api/_store.ts`), not a route, free to export anything, imported by the routes beside it. `*.test.*`, `*.spec.*` and `.d.ts` are skipped. Two verb modules on one path fail the build.
 
 **Exports:**
 - **`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`** answer that method on the module's own path. HEAD falls to GET, the host cancels the body, and `Allow` lists HEAD wherever GET is exported.
 - **`default` in a folder's `index.ts` is the folder's gate** (Gates, above). It runs before every route in the folder and below, its own verbs included, outermost first, and for unmatched paths there too, so a refused caller gets the same answer for a route that exists and one that doesn't. A class `default` fails the build (an imported one at load): a function that activates the Model covers it, per request.
 - **`default` in any other module is a catch-all**: it answers every method on its path. Beside verbs it fails the build.
-- **Any other runtime export from a route fails the build**, so `export const Get` or a stray helper is caught rather than ignored - helpers go in a bare-named module beside it. Type exports are fine. `api/index.ts`'s are reserved (question 4).
-- **Helpers shouldn't export verb-named handlers - name the file `(name).ts`.** A helper exporting a function as a verb (`export function GET`, `export const POST = () => …`) fails the build and logs on save, naming the file and its `(name)` form. A verb-named value that isn't a function, a re-export, and a helper's `default` are not checked. In dev, a 404 on a helper's path names it: `api/webhook.ts is a helper - rename it api/(webhook).ts to serve /api/webhook.`
+- **Any other runtime export from a route fails the build**, so `export const Get` or a stray helper is caught rather than ignored - helpers go in a `_` module beside it. Type exports are fine. `api/index.ts`'s are reserved (question 4).
 - A route with neither verbs nor a catch-all fails the build and the dev server, except a folder `index.ts` with only a gate. A route re-exporting with `export *` works in dev, but the build reads exports statically and fails it - list the verbs by name.
 
-The chain for `/api/account/me`: `handle` → `api/index.ts`'s gate → `api/account/index.ts`'s → `api/account/(me).ts`'s verb or catch-all. A gate sees its own folder's params, the prefix it covers, so it reads the same `params.org` on an unmatched path as on a matched one; routes see the full match's. Past the gates: a path no route matches is a 404, a route with no handler for its own path is a 404, and a route whose verbs don't include the method is a 405 with `Allow`.
+The chain for `/api/account/me`: `handle` → `api/index.ts`'s gate → `api/account/index.ts`'s → `api/account/me.ts`'s verb or catch-all. A gate sees its own folder's params, the prefix it covers, so it reads the same `params.org` on an unmatched path as on a matched one; routes see the full match's. Past the gates: a path no route matches is a 404, a route with no handler for its own path is a 404, and a route whose verbs don't include the method is a 405 with `Allow`.
 
 ```ts
 // api/dev/index.ts - gates /api/dev and everything under it
@@ -317,23 +318,24 @@ export default () => {
   Session.new();
 };
 
-// api/account/(me).ts - finds the gate's instance
+// api/account/me.ts - finds the gate's instance
 export const GET = () => Session.get().user;
 
-// api/photo/store.ts - a helper
+// api/_store.ts - a helper
 export const photo = (id: string) => db.photos.find(id);
 
-// api/photo/[id].ts
-import { photo } from "./store";
-export const GET = () => photo(Current.get().params.id);
+// api/photo.ts
+import { photo } from "./_store";
+export const Params = { id: "" };
+export const GET = () => photo(Params.id);
 
-// api/auth/[...].ts - a catch-all
+// api/auth.ts - a catch-all
 export default () => {
   const { env, request } = Current.get();
   return auth(env).handler(request);
 };
 
-// api/(hook).ts
+// api/hook.ts
 export async function POST() {
   const { json, send } = Current.get();
   const event = await json(Event.parse);
@@ -346,9 +348,9 @@ Why gates by folder: a gate belongs to the routes it covers, so the gate and the
 
 **Other rules:**
 
-- Matching is exact and case-sensitive, on the decoded segments of the path `handle` forwards, so an escape (`/api/%61dmin`) cannot route around a fixed folder and its gate. A malformed `%` escape is a 400, and an empty segment (`//`) never matches. That rules out the router's client matcher (`url.ts` lowercases literals and trims slashes); the api table gets a strict one. Precedence follows the page tree's sort (`routes.ts`): fixed, then `:param`, then `*`, with no backtracking: once a fixed folder matches a segment, a sibling `[param]` never takes the path, so `/api/admin/users` stays under `api/admin/index.ts`'s gate and 404s there if `admin/` lacks `users`.
+- Matching is exact and case-sensitive, on the decoded segments of the path `handle` forwards, so an escape (`/api/%61dmin`) cannot route around a fixed folder and its gate. A malformed `%` escape is a 400, and an empty segment (`//`) never matches. That rules out the router's client matcher (`url.ts` lowercases literals and trims slashes); the api table gets a strict one. Precedence is fixed, then `:param`, then `*`, with no backtracking: once a fixed folder matches a segment, a sibling param never takes the path, so `/api/admin/users` stays under `api/admin/index.ts`'s gate and 404s there if `admin/` lacks `users`.
 - `api/` is server-only, helpers included. A client module importing a helper, a verb or a `default` from it fails the build.
-- When a root `api/` exists, `app/api/`, `app/(api)/`, `app/(api).tsx` and `public/api/` fail the dev server and the build, because `/api` belongs to the folder. A root `[slug]` page can't be reached at `/api` either, and the 404 there says so. Without `api/`, an app may still own `/api` itself.
+- When a root `api/` exists, `app/api/`, `app/api.tsx` and `public/api/` fail the dev server and the build, because `/api` belongs to the folder. A root page with params can't be reached at `/api` either, and the 404 there says so. Without `api/`, an app may still own `/api` itself.
 - `api/` routes are not prerendered.
 
 **Settled in PR 6:**
@@ -356,7 +358,7 @@ Why gates by folder: a gate belongs to the routes it covers, so the gate and the
 - 404 and 405 replies are JSON `{ message }`; only the 405 carries `Allow` (a 404 has no methods to list). The 404 names the path and says `/api` belongs to `api/`. A HEAD reply never has a body, error replies included.
 - Only the six verbs dispatch; another method token (`default`, say) is a 405. OPTIONS is never synthesised - CORS and preflight go in `handle` or a folder gate.
 - A trailing slash is an empty segment, so `/api/logout/` is a 404. A `[...]` param is the decoded rest of the path joined with `/`, under `"*"`; its first segment must be non-empty, later empty ones are kept (`/api/files/a//b` gives `a//b`), which suits a mounted app.
-- Naming errors beyond the note's: a `(name)` folder, a nameless `().ts`, a `(name).ts` beside a `name/index.ts`, a `(name)` around a param (`([id]).ts`), a `[...]` folder (it takes the rest - a file only), `[...name]` (use `[...]` or `[name]`), a name starting with `:` or `*` (the table reads those as params), and two `[param]` names in one folder (`[id].ts` beside `[slug]/`), which would take the same segment. The `/api` reservations compare case-insensitively.
+- Naming errors beyond the note's (since replaced by route-naming.md's old-name errors): a `(name)` folder, a nameless `().ts`, a `(name).ts` beside a `name/index.ts`, a `(name)` around a param (`([id]).ts`), a `[...]` folder (it takes the rest - a file only), `[...name]` (use `[...]` or `[name]`), a name starting with `:` or `*` (the table reads those as params), and two `[param]` names in one folder (`[id].ts` beside `[slug]/`), which would take the same segment. The `/api` reservations compare case-insensitively.
 - Export rules are checked by the build (statically, after types are stripped) and in dev as each module loads, which also catches an imported class gate and a verb or `default` that isn't a function - that request answers a 500 naming the file, and each save under `api/` logs the folder's errors. Built hosts don't re-check, so none of it ships in a bundle; an imported class gate in a build fails at its first request. A naming error fails every `/api` request in dev until fixed - adding, removing or renaming a file rebuilds the table, and a failed build of it is not kept. A helper that doesn't parse fails only the routes importing it; the reservations fail the dev server at start.
 - The client import guard checks every client import's resolved id, so an alias into `api/` is caught too.
 - The prefix is `base` + `api`, carried by each generated entry.
@@ -367,7 +369,7 @@ Why gates by folder: a gate belongs to the routes it covers, so the gate and the
 A library or app with the platform's fetch signature, `(request, env, ctx) => Response` (Hono, an auth library's `handler`, a tRPC fetch adapter), mounts in a catch-all by returning the handler:
 
 ```ts
-// api/legacy/[...].ts
+// api/legacy.ts
 const legacy = new Hono().basePath("/api/legacy").get("/users/:id", c => c.json(...));
 
 export default () => legacy.fetch;
@@ -424,7 +426,7 @@ Removed with `app/` sidecars. A page guards itself in its route `default`: `new(
 ```ts
 import { compose } from "@expressive/dev/fetch";
 import settings from "../index.ts";
-import * as a0 from "../api/photo/[id].ts";
+import * as a0 from "../api/photo.ts";
 export { Room } from "../index.ts";   // index.ts's named exports, as today
 export default compose(settings, [a0], apiManifest, pages);   // host's value, else { fetch(request, env, ctx) }
 ```
@@ -563,11 +565,11 @@ export default settings;
 `wrangler d1 migrations apply DB --local` creates the local tables before serving; dev does not run migrations.
 
 ```
-api/auth/[...].ts     default: auth(env).handler(request) - the library's basePath becomes "/api/auth"
-api/(logout).ts       POST - never GET: HEAD and prefetches run GET's side effects
-api/photo/[id].ts     GET: the id from params, not parsed from the path
+api/auth.ts           default: auth(env).handler(request) - the library's basePath becomes "/api/auth"
+api/logout.ts         POST - never GET: HEAD and prefetches run GET's side effects
+api/photo.ts          GET: the id from Params, not parsed from the path
 api/dev/index.ts      default: the DEV_LOGIN gate for everything under /api/dev
-api/dev/(mail).ts     GET
+api/dev/mail.ts       GET
 ```
 
 What the port shows:

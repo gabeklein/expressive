@@ -21,7 +21,7 @@ import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expr
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, helperAt, servedBy, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
+import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -109,6 +109,7 @@ export function host(dotenv: boolean): Plugin<Host> {
     return scan;
   };
   let routes: string | undefined;
+  let failing = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, scanRoute);
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
@@ -216,7 +217,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (reserved.length) throw new Error(reserved.join("\n"));
 
       const entries = project.appDir
-        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*"]
+        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts"]
         : [importRel(root, project.appPath!)];
 
       return {
@@ -292,7 +293,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         const file = resolved.id.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
-        if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.`);
+        if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a _ file in api/ is server-only; import a route's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
         if (verbsOf(file).length &&!typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
@@ -333,7 +334,10 @@ export function host(dotenv: boolean): Plugin<Host> {
         case mainId:
           return bootstrap(project.appDir ? `./${ROUTES}` : importRel(generatedDir, project.appPath!));
         case routesId:
-          return (routes = await generate());
+          failing = true;
+          routes = await generate();
+          failing = false;
+          return routes;
         case serverId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
 
@@ -422,42 +426,31 @@ export function host(dotenv: boolean): Plugin<Host> {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
       install();
-      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined));
+      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined), () => failing);
 
-      let table: { routes: ApiRoute[]; helpers: ApiHelper[] } | undefined;
+      let table: ApiRoute[] | undefined;
 
-      const tableOf = () => {
-        const { routes, helpers } = apiFiles()!;
+      const tableOf = () => apiFiles()!.routes.map(({ file, ...route }) => ({
+        ...route,
+        get calls() {
+          return exposure.idsOf(file).calls;
+        },
+        get classes() {
+          const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+          const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
 
-        return {
-          helpers,
-          routes: routes.map(({ file, ...route }) => ({
-            ...route,
-            get calls() {
-              return exposure.idsOf(file).calls;
-            },
-            get classes() {
-              const { exports } = moduleOf(file, readFileSync(file, "utf8"));
-              const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
-
-              return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
-            },
-            async load() {
-              const exports = await host.import(file);
-              verifyApi(route, exports);
-              return exports;
-            },
-          })),
-        };
-      };
+          return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
+        },
+        async load() {
+          const exports = await host.import(file);
+          verifyApi(route, exports);
+          return exports;
+        },
+      }));
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf()).routes,
-        missing(segments, pathname) {
-          const helper = helperAt((table ??= tableOf()).helpers, segments);
-          return helper && `${helper.name} is a helper - rename it ${leafOf(helper.name)} to serve ${pathname}.`;
-        },
+        routes: () => (table ??= tableOf()),
       };
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
@@ -603,9 +596,11 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 }
 
-function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void) {
-  const { appDir } = project;
+function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void, failing: () => boolean) {
+  const { appDir, root } = project;
   if (!appDir) return;
+
+  const apiDir = join(root, "api") + sep;
 
   server.watcher.add(appDir);
 
@@ -616,7 +611,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
   };
 
   const moved = (file: string) => {
-    if (!file.startsWith(appDir)) return;
+    if (!file.startsWith(appDir) && !(failing() && file.startsWith(apiDir))) return;
 
     changed();
     reload();
@@ -632,8 +627,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
     } catch {}
   };
 
-  server.watcher.on("add", moved);
-  server.watcher.on("unlink", moved);
+  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);
   server.watcher.on("change", edited);
 }
 

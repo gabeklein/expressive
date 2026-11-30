@@ -107,9 +107,13 @@ test("guards a param folder's page below its index by the folder's id", async ({
   expect(sent).toEqual(['["3"]']);
 });
 
-test("calls nothing for a static page beside a guarded param folder, or outside it", async ({ page, open }) => {
+test("calls nothing at a guarded folder's default param, or outside it", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
+  await open("/");
+  await page.getByRole("link", { name: "New room" }).click();
+  await expect(page).toHaveURL("/room");
+  await expect(page.getByRole("heading")).toHaveText("New room");
   await open("/room/new");
   await expect(page.getByRole("heading")).toHaveText("New room");
   await page.getByRole("link", { name: "Blog", exact: true }).click();

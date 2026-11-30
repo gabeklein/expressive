@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import { namesOf, PARAMS, segments, variants, type Key } from "./params";
+import { isOld, migration, oldNames, renamed, unrouted } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
@@ -54,7 +55,7 @@ interface RouteNode {
 export type ParamsAt = (tag: string, file: string) => string;
 
 export async function generateRoutes(appDir: string, outDir: string, scan: ExportScanner, paramsAt: ParamsAt = tag => PARAMS + tag): Promise<string> {
-  const root = await scanDir(appDir, "", "", scan);
+  const root = await scanApp(appDir, scan);
 
   const warn = (node: RouteNode) => {
     if (leafDefault(node) && node.modelDefault)
@@ -122,7 +123,7 @@ export async function pagePatterns(appDir: string, scan: ExportScanner): Promise
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child, true)) walk(child, `${path}/${to}`, full);
-  })(await scanDir(appDir, "", "", scan), "", true);
+  })(await scanApp(appDir, scan), "", true);
 
   return patterns;
 }
@@ -142,7 +143,7 @@ export async function staticPaths(appDir: string, scan: ExportScanner): Promise<
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child)) walk(child, `${path}/${to}`, dynamic || /(^|\/)[:*]/.test(to), full);
-  })(await scanDir(appDir, "", "", scan), "", false, true);
+  })(await scanApp(appDir, scan), "", false, true);
 
   return { paths, sources };
 }
@@ -153,13 +154,30 @@ function newNode(fields: Partial<RouteNode>): RouteNode {
   return { segment: "", name: "", exports: new Set(), classDefault: false, modelDefault: false, children: [], isLeaf: false, alias: {}, ...fields };
 }
 
-async function scanDir(dir: string, segment: string, name: string, scan: ExportScanner, appDir = dir, taken = new Set<string>()): Promise<RouteNode> {
+interface Walk {
+  appDir: string;
+  scan: ExportScanner;
+  old: string[];
+  routing: string[];
+  found: string[];
+}
+
+async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> {
+  const walk: Walk = { appDir, scan, old: oldNames(dirname(appDir)), routing: [], found: [] };
+  const root = await scanDir(appDir, "", "", walk);
+  const found = [...(walk.old.length ? [migration(walk.old, walk.routing)] : []), ...walk.found];
+
+  if (found.length) throw new Error(found.join("\n"));
+
+  return root;
+}
+
+async function scanDir(dir: string, segment: string, name: string, walk: Walk, taken = new Set<string>()): Promise<RouteNode> {
+  const { appDir, scan } = walk;
   const node = newNode({ segment, name });
   const above = new Set(taken);
-
-  if (segment.startsWith(":")) above.add(segment.slice(1));
-
-  const index = readdirSync(dir).find(entry => ROUTE_EXT.has(extname(entry)) && basename(entry, extname(entry)) === "index");
+  const entries = readdirSync(dir);
+  const index = entries.find(entry => ROUTE_EXT.has(extname(entry)) && basename(entry, extname(entry)) === "index");
   const own = index && (await scan(readFileSync(join(dir, index), "utf8"), join(dir, index))).params;
 
   if (own) {
@@ -169,29 +187,41 @@ async function scanDir(dir: string, segment: string, name: string, scan: ExportS
     node.params = own;
     node.names = namesOf(own, above);
   }
-  const entries = readdirSync(dir);
+
   const remote = entries.find(entry => REMOTE.test(entry) || (/^remote$/i.test(entry) && statSync(join(dir, entry)).isDirectory()));
 
   if (remote && !(await routable(join(dir, remote), scan))) throw new Error(moved(appDir, join(dir, remote)));
 
   for (const entry of entries) {
     const full = join(dir, entry);
+    const isDir = statSync(full).isDirectory();
+    const ext = extname(entry);
 
-    if (statSync(full).isDirectory()) {
-      const tag = classify(entry, true)!;
-      node.children.push(await scanDir(full, tag.segment, name + tag.label, scan, appDir, above));
+    if ((!isDir && !ROUTE_EXT.has(ext)) || unrouted(entry, isDir)) continue;
+
+    const wrong = renamed(entry, isDir, false);
+
+    if (wrong) {
+      if (!isOld(entry, isDir)) walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
       continue;
     }
 
-    const ext = extname(entry);
-    if (!ROUTE_EXT.has(ext)) continue;
+    if (isDir) {
+      node.children.push(await scanDir(full, entry, name + pascal(entry), walk, above));
+      continue;
+    }
 
-    const tag = classify(basename(entry, ext), false);
-    if (!tag) continue;
-
-    const scanned = await scan(readFileSync(full, "utf8"), full);
+    const raw = basename(entry, ext);
+    const source = readFileSync(full, "utf8");
+    const scanned = await scan(source, full);
     const exports = new Set(scanned.exports);
     const { classDefault, modelDefault, label, routeParameter, dropsChildren, params } = scanned;
+
+    if (raw !== "index" && !ROLES.some(role => exports.has(role))) {
+      if (params) walk.found.push(`${nameOf(appDir, full)}: exports Params without a route role - export Page or a default, or name it _${entry}.`);
+      else if (STAR.test(source)) console.warn(`${nameOf(appDir, full)}: export * hides what it re-exports, so it isn't routed - list Page, Layout, Loading, Catch or default by name to route it.`);
+      continue;
+    }
 
     if (exports.has("NotFound"))
       throw new Error(`${full}: the NotFound route export was removed. Import { NotFound } from "@expressive/dev" and export Catch = ({ error }) => error instanceof NotFound ? ... : ... .`);
@@ -201,7 +231,7 @@ async function scanDir(dir: string, segment: string, name: string, scan: ExportS
     if (exports.has("label") && typeof label != "string")
       throw new Error(`${full} exports a label that is not a string literal.`);
 
-    if (tag.kind === "index") {
+    if (raw === "index") {
       node.file = full;
       node.exports = exports;
       node.classDefault = classDefault;
@@ -211,9 +241,11 @@ async function scanDir(dir: string, segment: string, name: string, scan: ExportS
       continue;
     }
 
+    if (walk.old.length) walk.routing.push(`${nameOf(appDir, full)} → ${urlOf(appDir, dir, raw)}`);
+
     node.children.push(newNode({
-      segment: tag.segment,
-      name: name + tag.label,
+      segment: raw,
+      name: name + pascal(raw),
       file: full,
       exports,
       classDefault,
@@ -224,14 +256,22 @@ async function scanDir(dir: string, segment: string, name: string, scan: ExportS
     }));
   }
 
-  for (const leaf of node.children)
-    if (leaf.isLeaf && leaf.params && node.children.some(other => !other.isLeaf && other.segment === leaf.segment))
-      throw new Error(`${leaf.file}: a page with Params beside the folder ${leaf.segment}/ - /${leaf.segment}/… would be either. Make it the folder's index.`);
+  for (const leaf of node.children) {
+    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment === leaf.segment);
 
-  node.children.sort((a, b) => precedence(a.segment) - precedence(b.segment));
+    if (!folder) continue;
+    if (leaf.params) throw new Error(`${leaf.file}: a page with Params beside the folder ${leaf.segment}/ - /${leaf.segment}/… would be either. Make it the folder's index.`);
+    if (ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
+  }
 
   return node;
 }
+
+const STAR = /\bexport\s*\*\s*from\b/;
+
+const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
+
+const urlOf = (appDir: string, dir: string, raw: string) => "/" + [...relative(appDir, dir).split(sep).filter(Boolean), raw].join("/");
 
 async function routable(path: string, scan: ExportScanner): Promise<boolean> {
   if (statSync(path).isDirectory()) {
@@ -249,42 +289,10 @@ async function routable(path: string, scan: ExportScanner): Promise<boolean> {
 }
 
 function moved(appDir: string, file: string): string {
-  const project = dirname(appDir);
-  const folders = relative(appDir, dirname(file)).split(sep).filter(Boolean).map(part => classify(part, true)!.segment).filter(segment => !/^[:*]/.test(segment));
-  const shown = relative(project, file).split(sep).join("/") + (statSync(file).isDirectory() ? "/" : "");
+  const folders = relative(appDir, dirname(file)).split(sep).filter(Boolean);
+  const shown = nameOf(appDir, file) + (statSync(file).isDirectory() ? "/" : "");
 
-  return `${shown}: server calls live in /api now - move it to ${["api", ...folders, "(name).ts"].join("/")}`;
-}
-
-function precedence(segment: string) {
-  return segment === "*" ? 2 : segment.startsWith(":") ? 1 : 0;
-}
-
-interface Tag {
-  kind: "index" | "static" | "param" | "splat";
-  segment: string;
-  label: string;
-}
-
-export function classify(raw: string, bareIsRoute: boolean): Tag | null {
-  if (raw === "index") return { kind: "index", segment: "", label: "" };
-
-  const paren = /^\((.+)\)$/.exec(raw);
-  if (paren)
-    return { kind: "static", segment: paren[1], label: pascal(paren[1]) };
-
-  if (raw === "[...]")
-    return { kind: "splat", segment: "*", label: "Catchall" };
-
-  const square = /^\[(.+)\]$/.exec(raw);
-  if (square)
-    return {
-      kind: "param",
-      segment: ":" + square[1],
-      label: pascal(square[1]),
-    };
-
-  return bareIsRoute ? { kind: "static", segment: raw, label: pascal(raw) } : null;
+  return `${shown}: server calls live in /api now - move it to ${["api", ...folders, "name.ts"].join("/")}`;
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {
@@ -394,8 +402,6 @@ function collectWrappers(root: RouteNode, project: string): string[] {
   return wrappers;
 }
 
-const caught = (node: RouteNode) => node.children.some(child => child.segment === "*");
-
 function emitNode(node: RouteNode, isRoot: boolean, depth: number, slot: string, outDir: string, contend = false): string[] {
   const pad = "  ".repeat(depth);
   const { Page, Layout, Loading, Catch } = node.alias;
@@ -420,7 +426,7 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, slot: string,
 
   if (Page) page.push(...route(pad + "  ", { as: Page, fallback: childSlot }));
 
-  const rivals = node.children.some(child => precedence(child.segment) > 0 || !!child.params);
+  const rivals = node.children.some(child => !!child.params);
 
   for (const child of node.children)
     inner.push(...emitNode(child, false, depth + 1, childSlot, outDir, rivals));
@@ -428,7 +434,7 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, slot: string,
   if (!page.length && !inner.length && !Catch && !isRoot && !scope) return [];
 
   const as = scope && node.classDefault !== true ? scope + "d" : Layout ?? (contend ? "Through" : undefined);
-  if (!node.isLeaf && (Catch || isRoot) && !caught(node)) inner.push(`${pad}  <Route none as={missing} fallback={null} />`);
+  if (!node.isLeaf && (Catch || isRoot)) inner.push(`${pad}  <Route none as={missing} fallback={null} />`);
 
   return variantsOf(node)
     .filter(({ full }) => full || page.length)

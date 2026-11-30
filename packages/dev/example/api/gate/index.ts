@@ -1,7 +1,7 @@
 import { Current, Redirect } from "@expressive/dev/server";
 
 import { Gate } from "../../server/gate";
-import { Banned } from "../(gate)";
+import { Banned } from "../gate";
 
 export default () => {
   const { gate } = Current.get().cookies;
