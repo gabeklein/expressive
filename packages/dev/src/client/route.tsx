@@ -186,7 +186,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const Original = original;
       const instance = DEFAULTS.get(route.is);
       const page = leaf && instance instanceof Component ? instance : props.children;
-      return within(route, Original ? <Original>{page}</Original> : page, instance, Context.get());
+      return within(SLOTS, route, Original ? <Original>{page}</Original> : page, instance, Context.get());
     } as typeof route.as;
   }
 
@@ -208,13 +208,14 @@ function arm(route: Route, hook: EntryHook | undefined) {
 
 interface Slot {
   context: Context;
-  shown: number;
+  shown: boolean;
   current?: Model;
   release?: () => void;
   after: Map<Model, () => void>;
 }
 
 const SLOTS = new WeakMap<Route, Slot>();
+const CAUGHT = new WeakMap<Route, Slot>();
 
 function mirror(into: Context, model: Model, explicit: boolean): () => void {
   const done = new Set<() => void>([into.add(model, explicit)]);
@@ -234,12 +235,12 @@ function mirror(into: Context, model: Model, explicit: boolean): () => void {
   return () => done.forEach(off => off());
 }
 
-function slotOf(route: Route, parent = Context.get(route)): Slot {
-  let slot = SLOTS.get(route.is);
+function slotOf(slots: WeakMap<Route, Slot>, route: Route, parent: Context): Slot {
+  let slot = slots.get(route.is);
 
   if (!slot) {
-    const made: Slot = { context: new Context(parent), shown: 0, after: new Map() };
-    SLOTS.set(route.is, slot = made);
+    const made: Slot = { context: new Context(parent), shown: false, after: new Map() };
+    slots.set(route.is, slot = made);
     route.set(null, () => {
       swap(made);
       made.context.pop();
@@ -270,13 +271,17 @@ function swap(slot: Slot, next?: Model) {
 }
 
 function settle(route: Route, instance: Model, finish: () => void) {
-  const slot = SLOTS.get(route.is);
+  const held = [SLOTS.get(route.is), CAUGHT.get(route.is)].filter(slot => slot?.current === instance) as Slot[];
+  let left = held.length;
 
-  if (slot?.current !== instance) return finish();
-  if (slot.shown) return void slot.after.set(instance, finish);
+  if (!left) return finish();
 
-  slot.after.set(instance, finish);
-  swap(slot);
+  const done = () => void (--left || finish());
+
+  for (const slot of held) {
+    slot.after.set(instance, done);
+    if (!slot.shown) swap(slot);
+  }
 }
 
 class Shown extends Component {
@@ -284,18 +289,18 @@ class Shown extends Component {
 
   protected new() {
     const { slot } = this;
-    slot.shown++;
+    slot.shown = true;
     return () => {
-      if (--slot.shown) return;
+      slot.shown = false;
       swap(slot);
     };
   }
 }
 
-function within(route: Route, content: Component.Node, instance = DEFAULTS.get(route.is), parent?: Context) {
+function within(slots: WeakMap<Route, Slot>, route: Route, content: Component.Node, instance: Model | undefined, parent: Context) {
   if (!instance) return content;
 
-  const slot = slotOf(route, parent ?? SLOTS.get(route.is)?.context.parent);
+  const slot = slotOf(slots, route, parent);
 
   swap(slot, instance);
 
@@ -349,7 +354,7 @@ Object.defineProperty(Route.prototype, "catch", {
         };
 
         const shown = <Boundary error={error} retry={retry} />;
-        this.fallback = DENIED.has(this.is) ? shown : within(this, shown);
+        this.fallback = DENIED.has(this.is) ? shown : within(CAUGHT, this, shown, DEFAULTS.get(this.is), Context.get(this));
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });

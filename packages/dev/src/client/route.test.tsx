@@ -583,6 +583,20 @@ describe("prebuilt defaults", () => {
     await vi.waitFor(() => expect(root.textContent).toBe("folder: missing"));
   });
 
+  it.each([false, true])("will render a Route from Catch over a miss without looping, with a default %s", async withDefault => {
+    const miss = vi.fn(() => { throw new NotFound("nope"); });
+    class Folder extends Model { name = "folder"; }
+    const Star = () => <p>star {withDefault ? Folder.get().name : ""}</p>;
+    const Catch = () => <Route to="*" as={Star} />;
+    location("/nope");
+    const root = await mount(() => <Route enter={withDefault ? () => Folder : undefined} Catch={Catch}><Route to="a" as={() => <p>a</p>} /><Route none as={miss} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe(withDefault ? "star folder" : "star "));
+    await settle();
+    await settle();
+    expect(root.textContent).toBe(withDefault ? "star folder" : "star ");
+    expect(miss).toHaveBeenCalledOnce();
+  });
+
   it("will destroy a default only after its content unmounts", async () => {
     const order: string[] = [];
     class Guard extends Model { protected new() { return () => order.push("default"); } }
