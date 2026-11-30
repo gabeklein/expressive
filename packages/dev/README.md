@@ -601,7 +601,7 @@ import { rename, Taken } from "../../api/account";
   exports rejects as an `Error` with its message and fields, so declare an error the client must
   catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
 - Only calls the client build imports are callable; an unimported export is no endpoint. In dev,
-  the calls of every route module the browser loaded are callable.
+  every call of every call module is callable from the first request.
 - A call reads the request from `Current` - cookies, headers, `env`.
 - Calls sit on static paths: a call module below a folder with `Params` fails the build - take the
   id as an argument.
