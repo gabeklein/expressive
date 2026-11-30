@@ -696,15 +696,21 @@ describe('Component for', () => {
     class Sub extends Component {}
 
     void (() => [
-      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()} />,
-      <Component for={Typed.new()} age={2} />,
+      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()}>{null}</Component>,
+      <Component for={Typed.new()} age={2}>{null}</Component>,
       <Component fallback={null} />,
       // @ts-expect-error
-      <Component for={Typed} name={1} />,
+      <Component for={Typed} name={1}>{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed} nope="x" />,
+      <Component for={Typed} nope="x">{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed.new()} is={() => {}} />,
+      <Component for={Typed.new()} is={() => {}}>{null}</Component>,
+      // @ts-expect-error
+      <Component for={Typed} />,
+      // @ts-expect-error
+      <Component for={Typed.new()} />,
+      // @ts-expect-error
+      <Component for={Sub.new()} />,
       // @ts-expect-error
       <Sub for={Typed} />
     ]);
