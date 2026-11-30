@@ -974,6 +974,33 @@ describe("vite host", () => {
     expect(await call("/api/shop", "price", "[]")).toEqual([500, expect.objectContaining({ detail: "Sign in" })]);
   });
 
+  it("will answer a call the browser has not loaded as one it has", async () => {
+    (globalThis as any).hostRpc = await import("@expressive/rpc");
+
+    const server = await serve(project({
+      "app/index.tsx": PAGE,
+      "api/vault/index.ts": "const { Current, Redirect } = (globalThis as any).hostRpc; export default () => { if (!Current.get().request.headers.has('x-pass')) throw new Redirect('/login'); };",
+      "api/vault.ts": "export async function open(code: string) { return code; }",
+      "api/broken.ts": "export async function open( {",
+    }));
+    await server.listen(0);
+
+    const call = async (headers: Record<string, string> = {}) => {
+      const res = await fetch(new URL("/api/vault/open", server.resolvedUrls!.local[0]), { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: '{"code":"a"}' });
+      return [res.status, res.headers.get("content-type"), await res.json()];
+    };
+
+    const cold = [await call(), await call({ "x-pass": "1" })];
+
+    await server.transformRequest("/api/vault.ts");
+
+    expect(cold).toEqual([await call(), await call({ "x-pass": "1" })]);
+    expect(cold).toEqual([
+      [400, "application/problem+json", { type: "http:Redirect", status: 302, location: "/login", detail: "/login" }],
+      [200, "application/json", "a"],
+    ]);
+  });
+
   describe("api/", () => {
     const RPC = "const { Current, Forbidden } = (globalThis as any).hostRpc;";
 
@@ -1146,8 +1173,6 @@ describe("vite host", () => {
       const admin = { "x-admin": "1" };
       const at = (init?: RequestInit) => fetch(new URL("/api/admin/desk", server.resolvedUrls!.local[0]), init);
       const call = (name: string, headers = {}) => fetch(new URL(`/api/admin/desk/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", ...headers } });
-
-      expect((await call("who", admin)).status).toBe(404);
 
       await server.transformRequest("/api/admin/desk.ts");
       const refused = await call("who");

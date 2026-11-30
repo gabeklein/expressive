@@ -426,29 +426,45 @@ export function host(dotenv: boolean): Plugin<Host> {
       install();
       watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined), () => failing);
 
-      let table: ApiRoute[] | undefined;
+      let table: Promise<ApiRoute[]> | undefined;
 
-      const tableOf = () => apiFiles()!.routes.map(({ file, ...route }) => ({
-        ...route,
-        get calls() {
-          return exposure.idsOf(file).calls;
-        },
-        get classes() {
-          const { exports } = moduleOf(file, readFileSync(file, "utf8"));
-          const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
+      const sources = sourcesOf(async (spec, importer) => (await server.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]);
 
-          return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
-        },
-        async load() {
-          const exports = await host.import(file);
-          verifyApi(route, exports);
-          return exports;
-        },
-      }));
+      const register = async (route: ApiFile) => {
+        try {
+          const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, file => !!apiRoute(file));
+
+          if (!problems.length) exposure.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors });
+        } catch {}
+      };
+
+      const tableOf = async () => {
+        const { routes } = apiFiles()!;
+
+        await Promise.all(routes.map(register));
+
+        return routes.map(({ file, ...route }) => ({
+          ...route,
+          get calls() {
+            return exposure.idsOf(file).calls;
+          },
+          get classes() {
+            const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+            const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
+
+            return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
+          },
+          async load() {
+            const exports = await host.import(file);
+            verifyApi(route, exports);
+            return exports;
+          },
+        }));
+      };
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf()),
+        routes: () => (table ??= tableOf().catch(error => ((table = undefined), Promise.reject(error)))),
       };
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
@@ -457,7 +473,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!file.startsWith(apiDir + sep)) return;
 
         try {
-          for (const error of await apiErrors(root, sourcesOf(async (spec, importer) => (await server.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]))) server.config.logger.error(error);
+          for (const error of await apiErrors(root, sources)) server.config.logger.error(error);
         } catch (error) {
           server.config.logger.error(`${error}`);
         }
