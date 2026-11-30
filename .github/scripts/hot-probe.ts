@@ -1425,7 +1425,7 @@ export const GET = () => label + suffix + ' old';
     await until(async () => (await get('/api/added')).startsWith('404 '));
 
     const call = async (name: string) => {
-      const reply = await fetch(`http://127.0.0.1:${port}/api/greet`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-expressive-call': name }, body: '["ada"]' });
+      const reply = await fetch(`http://127.0.0.1:${port}/api/greet/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: name == 'greet' ? '{"name":"ada"}' : undefined });
       return `${reply.status} ${await reply.text()}`;
     };
     const loaded = async (name: string, expected: string) => {
@@ -1433,11 +1433,11 @@ export const GET = () => label + suffix + ' old';
       return (await call(name)) == expected;
     };
 
-    await until(() => loaded('greet', '200 {"value":"hi ada"}'));
+    await until(() => loaded('greet', '200 "hi ada"'));
 
     await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
-    await until(async () => (await call('greet')) == '200 {"value":"hello ada"}');
-    await until(() => loaded('wave', '200 {"value":"wave"}'));
+    await until(async () => (await call('greet')) == '200 "hello ada"');
+    await until(() => loaded('wave', '200 "wave"'));
 
     ok = true;
     console.log('PASS [server] api/ route edited, its helper and import edited, renamed to a helper and back, a folder gate added and removed, a call edited and added');

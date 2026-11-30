@@ -62,10 +62,27 @@ test("calls an api/ route's functions from the app, under its folder's gate, kee
   await expect(output).toHaveText("Locked until noon");
 });
 
-test("answers a folder's verbs at the URL of the call file beside it when the call header is absent", async ({ request }) => {
+test("answers a folder's verbs at its URL, and the calls of the file beside it below", async ({ request, open }) => {
+  await open("/staff");
+
   const admin = { headers: { cookie: "admin=root" } };
   const post = await request.post("/api/admin/desk", { ...admin, data: [] });
+  const call = await request.post("/api/admin/desk/whoami", { ...admin, headers: { ...admin.headers, "content-type": "application/json" } });
+  const get = await request.get("/api/admin/desk/whoami", admin);
 
   expect(await (await request.get("/api/admin/desk", admin)).json()).toEqual({ desk: "root" });
   expect([post.status(), post.headers()["allow"]]).toEqual([405, "GET, HEAD"]);
+  expect([call.status(), call.headers()["content-type"], await call.json()]).toEqual([200, "application/json", "root"]);
+  expect([get.status(), get.headers()["allow"]]).toEqual([405, "POST"]);
+});
+
+test("refuses a call that is not JSON, or comes from another site", async ({ request, open }) => {
+  await open("/staff");
+
+  const admin = { cookie: "admin=root" };
+  const text = await request.post("/api/admin/desk/whoami", { headers: { ...admin, "content-type": "text/plain" }, data: "" });
+  const cross = await request.post("/api/admin/desk/whoami", { headers: { ...admin, "content-type": "application/json", "sec-fetch-site": "cross-site" } });
+
+  expect([text.status(), text.headers()["content-type"]]).toEqual([415, "application/problem+json"]);
+  expect([cross.status(), (await cross.json()).detail]).toEqual([403, "A call from another site is refused."]);
 });
