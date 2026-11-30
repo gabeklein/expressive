@@ -4024,6 +4024,68 @@ describe('activation', () => {
       expect(warn).not.toBeCalled();
     });
 
+    it('will spare a sibling assigned to a released state', async () => {
+      class B extends Model {}
+      class A extends Model {
+        peer?: B = undefined;
+      }
+
+      class Parent extends Model {
+        a = new A();
+        b = new B();
+
+        constructor() {
+          super();
+          this.a.peer = this.b;
+        }
+      }
+
+      const parent = new Parent();
+
+      parent.a.set(null);
+      expect(parent.b.get(null)).toBe(false);
+
+      parent.set(null);
+      await flushMicrotasks();
+
+      expect(warn).not.toBeCalled();
+    });
+
+    it('will spare state shared with another holder', async () => {
+      class Shared extends Model {}
+      class Holder extends Model {
+        shared?: Shared = undefined;
+      }
+
+      const a1 = new Holder();
+      const a2 = new Holder();
+      const shared = new Shared();
+
+      a1.shared = shared;
+      a2.shared = shared;
+      a1.set(null);
+      event(a2);
+      await flushMicrotasks();
+
+      expect(warn).not.toBeCalled();
+      expect(shared.get(null)).toBe(false);
+    });
+
+    it('will not destroy private fields of a released state', async () => {
+      class Leaf extends Model {}
+      class Parent extends Model {
+        _leaf = new Leaf();
+      }
+
+      const parent = new Parent();
+
+      parent.set(null);
+      await flushMicrotasks();
+
+      expect(parent._leaf.get(null)).toBe(false);
+      expect(warn).toBeCalledWith(expect.objectContaining({ message: `${parent._leaf} was constructed but never activated.` }));
+    });
+
     it('will spare state constructed after a released one', async () => {
       class Child extends Model {}
       class Parent extends Model {

@@ -1086,23 +1086,38 @@ function trailing(state: object) {
   return rest;
 }
 
-/**
- * Clean up after an instance destroyed before activation. Pending Models in
- * its fields are destroyed. Other pending Models its construction built are
- * dropped from the unused check.
- */
-function abandon(state: Model, rest: Model[]) {
-  const held = new Set<unknown>();
-  let end = -1;
+/** Values an instance holds in fields activation would manage - array members included. */
+function held(state: object) {
+  const out: unknown[] = [];
 
-  for (const { value } of Object.values(Object.getOwnPropertyDescriptors(state)))
-    for (const item of Array.isArray(value) ? value : [value]) {
-      held.add(item);
-      end = Math.max(end, rest.indexOf(item), rest.indexOf(BUILT.get(item)!));
-    }
+  for (const key in state) {
+    const desc = Object.getOwnPropertyDescriptor(state, key);
+
+    if (desc && 'value' in desc && desc.configurable && key[0] != '_' && key != 'then')
+      out.push(...[desc.value].flat());
+  }
+
+  return out;
+}
+
+/** Destroy pending Models only this instance holds; release what it built before the last of them. */
+function abandon(state: Model, rest: Model[]) {
+  if (!rest.length) return null;
+
+  const values = held(state);
+  let owned = values.filter((item) => rest.includes(item as Model));
+
+  for (let size = -1; size != owned.length; ) {
+    const claimed = new Set([...PENDING].flatMap((item) => (owned.includes(item) ? [] : held(item))));
+
+    size = owned.length;
+    owned = owned.filter((item) => !claimed.has(item));
+  }
+
+  const end = Math.max(...owned.concat(values.map((item) => BUILT.get(item))).map((item) => rest.indexOf(item as Model)));
 
   for (const item of rest.slice(0, end + 1))
-    if (held.has(item)) item.set(null);
+    if (owned.includes(item)) item.set(null);
     else PENDING.delete(item);
 
   return null;
