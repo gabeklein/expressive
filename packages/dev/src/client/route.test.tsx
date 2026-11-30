@@ -7,6 +7,7 @@ import { accept } from "@expressive/mvc/hot";
 import { NavLinks, Redirect as RouterRedirect } from "@expressive/router";
 
 import { browserRouter, location, mount, settle } from "../../test.setup";
+import { propsOf } from "@expressive/jsx/jsx-runtime";
 import { Route } from "./route";
 import { Router } from "./router";
 
@@ -53,6 +54,17 @@ it("will release a prebuilt default without a browser window", async () => {
   route.set(null);
   expect(gone).toHaveBeenCalledOnce();
   vi.unstubAllGlobals();
+  router.set(null);
+});
+
+it("will show Catch with a default whose content never rendered", async () => {
+  const router = Router.new(Context.root);
+  class Guard extends Model {}
+  const route = Route.new({ enter: () => Guard, Catch: () => null });
+  await (route.redirect as () => Promise<unknown>)();
+  void route.catch(new Error("early"));
+  expect(propsOf(route.fallback).for).toBeInstanceOf(Context);
+  route.set(null);
   router.set(null);
 });
 

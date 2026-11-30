@@ -186,7 +186,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const Original = original;
       const instance = DEFAULTS.get(route.is);
       const page = leaf && instance instanceof Component ? instance : props.children;
-      return within(route, Original ? <Original>{page}</Original> : page, instance);
+      return within(route, Original ? <Original>{page}</Original> : page, instance, Context.get());
     } as typeof route.as;
   }
 
@@ -234,16 +234,20 @@ function mirror(into: Context, model: Model, explicit: boolean): () => void {
   return () => done.forEach(off => off());
 }
 
-function slotOf(route: Route): Slot {
+function slotOf(route: Route, parent = Context.get(route)): Slot {
   let slot = SLOTS.get(route.is);
 
   if (!slot) {
-    const made: Slot = { context: new Context(Context.get(route)), shown: 0, after: new Map() };
+    const made: Slot = { context: new Context(parent), shown: 0, after: new Map() };
     SLOTS.set(route.is, slot = made);
     route.set(null, () => {
       swap(made);
       made.context.pop();
     });
+  } else if (slot.context.parent !== parent) {
+    swap(slot);
+    slot.context.pop();
+    slot.context = new Context(parent);
   }
 
   return slot;
@@ -288,14 +292,14 @@ class Shown extends Component {
   }
 }
 
-function within(route: Route, content: Component.Node, instance = DEFAULTS.get(route.is)) {
+function within(route: Route, content: Component.Node, instance = DEFAULTS.get(route.is), parent?: Context) {
   if (!instance) return content;
 
-  const slot = slotOf(route);
+  const slot = slotOf(route, parent ?? SLOTS.get(route.is)?.context.parent);
 
   swap(slot, instance);
 
-  return <Component for={slot.context}><Shown slot={slot} />{content}</Component>;
+  return <Component key={slot.context.id} for={slot.context}><Shown slot={slot} />{content}</Component>;
 }
 
 function remember(route: Route) {
