@@ -1859,6 +1859,27 @@ describe('for', () => {
   });
 });
 
+it('will render children as members of a given context, leaving it open', async () => {
+  class Session extends Model {
+    name = 'Ada';
+  }
+
+  const context = new Context({ Session });
+  const Leaf = () => Session.get().name;
+  const { unmount } = render(<Component for={context}><Leaf /></Component>);
+
+  expect(screen).toHaveText('Ada');
+
+  await act(async () => {
+    context.get(Session).name = 'Grace';
+  });
+  expect(screen).toHaveText('Grace');
+
+  unmount();
+  expect(context.get(Session).get(null)).toBe(false);
+  context.pop();
+});
+
 describe('owner', () => {
   it('will be owned by enclosing Component', () => {
     let outer!: Outer;

@@ -1,4 +1,4 @@
-import { Component, unbind } from '@expressive/mvc';
+import { Component, Context as Scope, unbind } from '@expressive/mvc';
 import { placement } from '@expressive/mvc/host';
 import { createProvider, type Context } from './context';
 import { elementType } from './element';
@@ -129,6 +129,8 @@ function render(from: Component, context: Context) {
   const { is: owner } = from;
   // Read before bootstrap shadows an instance `render` with this host.
   const own = Object.prototype.hasOwnProperty.call(owner, 'render') && owner.render;
+  const given = owner.constructor === Component && (owner.props as { for?: unknown }).for;
+  const members = given instanceof Scope ? given : context;
   const teardown = () => {
     attempt?.remove();
     context.pop();
@@ -160,7 +162,7 @@ function render(from: Component, context: Context) {
       attempt?.commit();
     }, teardown);
 
-    return createFrame(from, context, createElement(Render));
+    return createFrame(from, members, createElement(Render));
   };
 
   return () => createElement(HostComponent);

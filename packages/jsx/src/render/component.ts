@@ -113,7 +113,7 @@ function mountComponent(
   fiber.props = props;
   fiber.owned = owned;
   fiber.appearance = appearance;
-  fiber.scope = makeScope(childContext, (passive) => run(fiber, passive));
+  fiber.scope = makeScope(members(instance, props) || childContext, (passive) => run(fiber, passive));
   fiber.render = () => enter(fiber.scope!, () => {
     const current = fiber.value as Component;
     const placed = placement(current);
@@ -148,6 +148,11 @@ function mountComponent(
   }
 
   return fiber;
+}
+
+function members(instance: Component, props: Record<string, any>) {
+  const given = instance.constructor === Component && props.for;
+  return given instanceof Context ? given : undefined;
 }
 
 function run(fiber: Fiber, passive: boolean) {
