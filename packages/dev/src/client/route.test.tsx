@@ -77,6 +77,22 @@ describe("Params", () => {
     router.set(null);
   });
 
+  it("will set params off the current path under the names they match as, numbers and defaults filled", () => {
+    const router = Router.new(Context.root);
+    const team = Route.new({ to: "team/:id~1", enter: Object.assign(() => {}, { params: { level: { tag: "app/team/index.tsx", keys: [{ name: "id", kind: "number" as const }] }, names: ["id~1"] } }) });
+    const list = Route.new({ to: "list", enter: Object.assign(() => {}, { params: { level: { tag: "app/(list).tsx", keys: [{ name: "tab", kind: "string" as const, value: "all" }, { name: "page", kind: "number" as const, value: 1 }, { name: "rest", kind: "rest" as const }] }, names: ["tab", "page", "rest"] } }) });
+
+    router.goto("/other");
+    team.goto({ id: 5 });
+    expect(router.path).toBe("/team/5");
+    list.goto({ page: 2 });
+    expect(router.path).toBe("/list/all/2");
+
+    team.set(null);
+    list.set(null);
+    router.set(null);
+  });
+
   it("will throw for a read outside a render or a default being built", () => {
     expect(() => read(level, "id")).toThrow("app/room/index.tsx: `Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
   });

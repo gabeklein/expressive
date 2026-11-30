@@ -87,9 +87,14 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
 
   if (anchor.includes("/:")) return;
 
-  const merged = { ...values(route, bound), ...next };
+  const defaults = Object.fromEntries(keys.map(({ name, kind, value }) => [name, kind === "rest" ? [] : value]));
+  const merged = { ...defaults, ...values(route, bound), ...next };
   const parts = anchor.split("/");
   const tail = keys.flatMap(({ name, kind }) => (kind === "rest" ? (merged[name] as string[]) : [String(merged[name])]));
 
   return [...parts.slice(0, parts.length - carried(route)), ...tail].join("/");
 }
+
+/** `next` under the names its keys match as, for a route off the current path. */
+export const renamed = ({ level, names }: Bound, next: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(next).map(([key, value]) => [names[level.keys.findIndex(({ name }) => name === key)], String(value)]));

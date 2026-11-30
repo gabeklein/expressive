@@ -6,7 +6,7 @@ import { NotFound, Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
 
-import { bind, boundOf, filled, pathOf, valid, values, type Bound, type Level } from "./params";
+import { bind, boundOf, filled, pathOf, renamed, valid, values, type Bound, type Level } from "./params";
 
 type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 
@@ -90,10 +90,13 @@ export class Route extends Base {
    */
   goto(to: string | Record<string, string | number | string[]> = ".", replace = false) {
     const bound = boundOf(this);
-    const path = typeof to == "object" && bound && pathOf(this, bound, to);
+
+    if (typeof to == "string" || !bound) return super.goto(to as Record<string, string>, replace);
+
+    const path = pathOf(this, bound, to);
 
     if (path) this.router.goto(path, replace);
-    else super.goto(to as Record<string, string>, replace);
+    else super.goto(renamed(bound, to), replace);
   }
 }
 
