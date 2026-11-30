@@ -1198,6 +1198,35 @@ describe('none', () => {
     await visit('/missing');
     expect(view.container.textContent).toBe('F');
   });
+
+  it('will not count a Route in its parent\'s catch fallback as a child', async () => {
+    let parent!: Route;
+    let thrown = 0;
+
+    const Throw = () => {
+      if (++thrown > 10) return null;
+      throw new Error('missing');
+    };
+
+    class Folder extends Route {
+      catch() {
+        this.fallback = <Route to="*" as={text('star')} />;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    location('/anything');
+    const view = await renderAct(
+      <Folder is={(r) => void (parent = r)}>
+        <Route to="" as={text('home')} />
+        <Route none as={Throw} />
+      </Folder>
+    );
+
+    expect(view.container.textContent).toBe('star');
+    expect(thrown).toBe(1);
+    expect(parent.inner.map((r) => r.path)).toEqual(['', '']);
+  });
 });
 
 it('will keep match identity when recompute yields equal params', async () => {

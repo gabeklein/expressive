@@ -9,6 +9,9 @@ import { fillParams, fullPattern, matchPattern, paramNames, patternSegment } fro
 const PARAMS = new WeakMap<Route, Record<string, string> | undefined>();
 const CHILDREN = new WeakMap<Route, Route[]>();
 const REDIRECTING = new WeakSet<Router>();
+const SLOT = new WeakMap<Route, Slot>();
+
+class Slot extends Model {}
 
 type Async<T> = T | Promise<T>;
 
@@ -323,13 +326,25 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
 }
 
 function frame(this: Route): Component.Node {
+  const { is: self } = this;
+  const out = content.call(this);
+  let slot = SLOT.get(self);
+
+  if (out == null) return null;
+  if (!slot || slot.get(null)) SLOT.set(self, slot = new Slot());
+
+  return <Component for={slot}>{out}</Component>;
+}
+
+function content(this: Route): Component.Node {
   const { is: self, matched, parent, redirect, router } = this;
 
   if (!matched && redirect)
     GUARD.delete(self);
 
   if (parent) {
-    register(parent.is, self);
+    if (self.get(Slot, false) === SLOT.get(parent.is))
+      register(parent.is, self);
 
     // `path` read via our own proxy so re-arbitration re-renders us.
     if (this.as && cedes(parent, self, () => router.path))
