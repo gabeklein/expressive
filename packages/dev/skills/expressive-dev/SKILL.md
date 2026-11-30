@@ -24,6 +24,8 @@ app/                  file-based routes - frontend only; a remote.ts or remote/ 
   blog/index.tsx      /blog        folder = scope; its index is the page
   post.tsx            /post/:slug  export const Params = { slug: "" } - see Params
   room/index.tsx      /room/:id    export const Params = { id: "" } - the folder moves below it
+  convoy/index.tsx    /convoy      the list
+  convoy.tsx          /convoy/:id  export const Params = { id: "" } - the detail, under convoy/index
   docs.tsx            /docs/*      export const Params = { path: [] as string[] } - rest
   format.ts           -            no route role exported - a support module
   _ui/                -            private, at and below
@@ -37,7 +39,7 @@ vite.config.ts        optional, merged under the host's
 ```
 
 - A plain name is a route. `_name`, `_name/` - private at and below: never a route, never callable, not importable by the client from `api/`. `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
-- `app/`: a file is a route when it exports `default`, `Page`, `Layout`, `Loading` or `Catch`; otherwise a support module. `name.tsx` beside `name/index.tsx` fails generation - both serve `/name`.
+- `app/`: a file is a route when it exports `default`, `Page`, `Layout`, `Loading` or `Catch`; otherwise a support module. `name.tsx` beside `name/index.tsx` fails generation - both serve `/name` - unless `name.tsx` has a required `Params` key (see Params).
 - `app/`: `Params` without a route role fails generation; a module re-exporting with `export *` isn't routed (warns) - list route exports by name.
 - `(name)`, `[id]`, `[...]` names fail generation in one message naming what each became (`about.tsx`, a `Params` export, a `default` or rest param), then the plain files that route once they're gone - prefix `_` on any that shouldn't. Upgrading: prefix `api/` helpers with `_` first - a plain `api/` file is a route, and its `default` answers every request below its path.
 
@@ -121,6 +123,9 @@ export const Page = () => <h1>Notes for {Params.id}</h1>;
 
 - An object literal; keys are segments in order, each value the type and default. `""` or `0` - the URL must supply it. Another string or number - the bare path's default. `[] as string[]` - the rest of the path: last, never required. Only trailing params take defaults.
 - On a leaf, params follow its name: `blog.tsx` with `{ slug: "" }` → `/blog/:slug`. On a folder's `index`, the whole folder moves below them and serves no children without them - `/room/notes` is room "notes".
+- List and detail: `convoy/index.tsx` is the list at `/convoy`; `convoy.tsx` with `{ id: "" }` serves `/convoy/:id` under `convoy/index`'s `default`, `Layout` and `Catch` - every `/convoy/*` URL passes through `convoy/index`. A detail with routes of its own (`/convoy/:id/log`) needs the param on the index instead.
+- A static name wins over a param at its level: beside `convoy/maker/index.tsx` with `{ id: "" }`, `/convoy/maker/3` is the maker and `/convoy/maker` a 404 in `convoy/index`'s `Catch` - never convoy "maker". A param can't take a static sibling's name.
+- A rest param on an `index`, the root's included, gets what no route below claims - `app/index.tsx` with `{ path: [] as string[] }` and `Page = () => Params.path.length ? <Legacy /> : <Home />` hands unclaimed paths to a legacy app, a 200 with no `Catch`. A folder whose `Catch` answers its unmatched paths keeps them. Read it in the index's `Page` - not its `default` or `Layout`.
 - A default serves the bare path and the param path: `/room` and `/room/new` render alike, as separate visits - moving between them remounts the level: `default` rebuilt, `Layout` rendered afresh. A relative link on the bare path fills the default (`notes` on `/room` → `/room/new/notes`), as does `Route.get().goto({ id })` on the route declaring them.
 - A number that doesn't convert, or a missing required segment, doesn't match - the parent's `Catch` shows the 404 and nothing at the level loads.
 - Read through `import { Params } from "."` (`".."` a level up; `import { Params as Org } from ".."` to read several). Typed from the literal; JSDoc on a key shows on hover. The import pulls in only the params, not the index's Model or calls.
@@ -129,7 +134,7 @@ export const Page = () => <h1>Notes for {Params.id}</h1>;
 - A screen held through navigation reads the params it last matched; a render under a `default` reads the params it was built with. A `Catch` reads its level's when the error came from inside it.
 - Prerendering: a defaulted bare path renders like a static page; a required or rest param needs `paths()`.
 - `api/` verb modules declare `Params` the same way and read them in the request, across `await`. A call module can't.
-- Fail generation: a spread, computed key, imported object or other value type; a required key after a default; a rest before the end, or in an `index`; `Params` at the root; a leaf with params beside a folder of its name.
+- Fail generation: a spread, computed key, imported object or other value type; a required key after a default; a rest before the end; a rest beside other keys in an `index`, or in one without `Page`; named `Params` at the root; a leaf with params beside a folder whose index declares `Params`, or with no required key beside an index page.
 
 ## Commands
 
@@ -209,7 +214,7 @@ export default () => legacy.fetch;
 - `default` outside a folder `index.ts`: catch-all for every method on its path and below it where no deeper route matches - the rest in `Current.get().params["*"]`. Routes take no arguments, so return the handler - a returned function (from a verb too) is called with `(request, env, ctx)`. The path is not rewritten - give the mounted app its base path (`basePath("/api/legacy")`). Bind a `fetch` that needs `this`.
 - `default` in a folder `index.ts`: the folder's gate, before every route below, outermost first, on unmatched paths too. Finish to pass, throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500), return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's.
 - No route for the path, or an `index.ts` with only a gate: JSON 404, never the shell.
-- Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/café.ts`); fixed beats a param beats a rest or `default`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `users`. A bad `%` escape is 400; an empty segment never matches, except inside a rest after its first.
+- Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/café.ts`); fixed beats a param beats a rest or `default`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `users`. So `api/convoy.ts` with `Params = { id: "" }` serves `/api/convoy/:id` under `api/convoy/index.ts`'s gate, and `api/convoy/maker.ts` keeps `maker` from ever being an id. A bad `%` escape is 400; an empty segment never matches, except inside a rest after its first.
 - Params arrive decoded, slashes included - never join one onto a file path.
 - A module serves verbs or calls, never both. Verb module: verbs or a `default`. Call module: async functions, each a call. Either may export `Error` subclasses and types. The app imports a call and gets a typed stub; it runs on the server. A call is `POST /api/<module>/<name>`, `content-type: application/json`, its body an object keyed by parameter name - one destructured parameter is the body itself, a rest one a key holding an array, none no body (an array by position also works - provisional). Reply: the value as JSON, 204 for `undefined`, or `application/problem+json` with `type` naming the error class. A call URL is always the call's: another method is 405, another content-type 415, `Sec-Fetch-Site: cross-site` 403 - verbs other than `GET`/`HEAD`/`OPTIONS` refuse cross-site too. Parameter names are part of the wire. Always `POST` - export `GET` to serve a GET.
 

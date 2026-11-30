@@ -14,6 +14,10 @@ app/
   room/
     index.tsx         /room and /room/:id       export const Params = { id: "new" }
     notes.tsx         /room/:id/notes
+  convoy/
+    index.tsx         /convoy                   the list
+    maker/index.tsx   /convoy/maker/:id         export const Params = { id: "" } - a static name wins
+  convoy.tsx          /convoy/:id               export const Params = { id: "" } - the detail, under convoy/index
   _ui/                private: components, helpers, fixtures
   format.test.ts      never a route
 
@@ -91,7 +95,7 @@ A planned `expressive routes` command will print the URL table.
 
 - **`app/`:** a file is a route when it exports a route role (`default`, `Page`, `Layout`, `Loading`, `Catch`). A plain `format.ts` that exports none of them is a support module, so `_` is only needed where a file looks like a route but shouldn't be one.
 - **`api/`:** a file is a verb module, a call module, or, with `_`, a helper.
-- **`name.tsx` beside `name/index.tsx`:** both serve `/name`, so having both is a build error. The same goes for two `api/` verb modules.
+- **`name.tsx` beside `name/index.tsx`:** both serve `/name`, so having both is a build error - unless `name.tsx` declares a required param, which puts it below the folder (see Params). The same goes for two `api/` verb modules.
 - **The same `_` rule covers MDX:** every `.mdx` file is a page unless it, or a folder above it, starts with `_`.
 
 Why `_` and not parens: it's the familiar opt-out (Next private folders, Astro, Jekyll, Sass partials), it's rare where parens were on every route, and it carries over to MDX, where `(about).mdx` can't.
@@ -119,16 +123,34 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   - Any other value is a build error.
 - **Only trailing params can have defaults.** `{ year: "2024", month: "" }` is a build error, since a missing middle segment can't be told apart from a missing last one.
 - **The build reads the object literal from the route file.** A spread, a computed key or an imported object is a build error.
-- **Not on the root `index`,** which has no segment of its own, and **no rest param in an `index`,** which would leave no path for the routes below - both build errors.
+- **Named params aren't on the root `index`,** which has no segment of its own - a build error. A rest param is (see below).
 
 **Where it applies:**
 - **On a leaf,** `blog.tsx` with `{ slug: "" }` serves `/blog/:slug`.
 - **On a folder's `index`,** the whole folder moves below its params. `room/index.tsx` with `{ id: "new" }` serves `/room` and `/room/:id`, and `notes.tsx` beside it serves `/room/:id/notes`. A folder with params doesn't also serve children without them, so `/room/notes` is room "notes".
-- **No static route beside a param.** A leaf with params beside a folder of the same name is a build error, for example `blog.tsx` with `{ slug }` and `blog/archive.tsx`, since `/blog/archive` would be either. A default covers the usual reason for one (`{ id: "new" }` instead of `room/new.tsx`).
+- **Beside a folder of its name, a leaf with params nests in it.** `convoy.tsx` with `{ id: "" }` serves `/convoy/:id` under `convoy/index.tsx`'s `default`, `Layout` and `Catch`, and the index's `Page` is the list at `/convoy`. Every `/convoy/*` URL passes through `convoy/index`.
+  - A detail with routes of its own (`/convoy/:id/log`) still needs the param on the index, which moves the folder below it.
+  - A folder index that declares `Params` too is a build error: `/convoy/…` would be either.
+  - A leaf with no required key (none, or all defaulted) beside an index page is the `name.tsx` beside `name/index.tsx` error - both serve `/convoy`.
+- **A static name wins over a param at its level.** Matching tries static names first, in the router and the server's page match alike, so a param never takes a static sibling's name. Beside `convoy/maker/index.tsx` with `{ id: "" }`, `/convoy/maker/3` is the maker, and `/convoy/maker` is a 404 in `convoy/index`'s `Catch` - never convoy "maker".
+  - The trade-off: a param can't take a static sibling's name. An id that might collide needs a prefix or another level.
+  - A default still covers a single fixed value (`{ id: "new" }` instead of `room/new.tsx`).
+- **A rest param on an `index`, the root's included,** gets what the routes below leave. The routes below match first; the index's `Page` gets the rest:
+
+  ```tsx
+  // app/index.tsx
+  export const Params = { path: [] as string[] };
+  export const Page = () => Params.path.length ? <Legacy/> : <Home/>;
+  ```
+
+  - That serves a 200 and needs no `Catch`. A folder below whose `Catch` answers its unmatched paths keeps them.
+  - The rest stands alone in the index's `Params`, and the index must export `Page` - otherwise a build error.
+  - Only the `Page` reads it, being the route it's bound to. The index's `default` and `Layout` sit above the routes below, so the rest isn't theirs.
 - **On an `api/` verb module,** the same way. Its verbs read `Params`.
 - **Not on a call module.** Calls live on static paths, and their arguments go in the body.
 
 **Matching and 404s:**
+- **The server matches as the router does.** A page path is a 200 when a fixed pattern takes it, static names first. Otherwise the deepest rest pattern decides - a folder's `Catch` claiming its unmatched paths counts as one, and gives a 404.
 - **Conversion is part of matching.** A missing required segment or a non-number doesn't match the route, so the URL is unmatched in the parent folder, and the parent's `Catch` shows the 404. Nothing at the route's level loads, because a generated check runs ahead of the module's lazy loader.
 - **The router stays as it is.** A defaulted param is generated as two routes sharing one set of modules, the bare path and the param path. The router gains no optional-segment syntax.
 - **Relative navigation from a bare path fills the default.** On `/room`, a link to `notes` resolves to `/room/new/notes`, not to room "notes", and `goto({ … })` fills defaulted params the same way.
@@ -248,6 +270,10 @@ These are trunk PRs after `feat/dev-serve` reaches `main`, each reviewed before 
 4. **Names:** plain names, `_` private, and tests and `.d.ts` skipped, in `app/` and `api/`.
    - Old names fail generation and say what each became: `(about).tsx` → `about.tsx`, `[id].tsx` → `Params`, `[...].ts` → a `default` or a rest param.
    - A bare file changes meaning under plain names, so generation fails on each one with a message offering both outcomes. This covers a bare `api/store.ts` helper (which would become a call module) and a bare `app/Button.tsx` with a `default` (which would become `/Button`): rename to `_store.ts`, or confirm it as a route.
+
+5. **Static wins:** a leaf with params nests under the folder of its name, static names win over a param in the router and the server's page match, and a rest param goes on an index, the root's included.
+   - `[id].tsx` migrates to a module named for the folder, `[...].tsx` to a rest param on the index.
+   - `api/` already matched fixed names first, so `api/convoy.ts` with `Params` beside `api/convoy/` serves the list/detail shape under the folder's gate. An `api/` index still takes no rest param, since its `default` is the gate - a `default` in a module named for the folder answers what's left when the folder has no index.
 
 The README, skill and example app move with each PR.
 

@@ -13,6 +13,8 @@ app/                  file-based routes - frontend only; server code lives in ap
   blog/index.tsx      /blog        folder = scope; its index is the "/blog" page
   post.tsx            /post/:slug  export const Params = { slug: "" } - see Params
   room/index.tsx      /room/:id    export const Params = { id: "" } - the folder moves below it
+  convoy/index.tsx    /convoy      the list
+  convoy.tsx          /convoy/:id  export const Params = { id: "" } - the detail, under convoy/index
   docs.tsx            /docs/*      export const Params = { path: [] as string[] } - a rest param
   format.ts           -            exports no route role, so a support module
   _ui/                -            private: never a route, nor anything below it
@@ -32,7 +34,8 @@ A plain name is a route; `_` makes a file or folder private, along with everythi
 exports `default`, `Page`, `Layout`, `Loading` or `Catch` - any other module is support code;
 `Params` without one of them fails the build, and a module re-exporting with `export *` is not a
 route (it warns) - list its route exports by name. A file beside a folder whose `index` is a route
-(`blog.tsx` and `blog/index.tsx`) fails the build - both serve `/blog`.
+(`blog.tsx` and `blog/index.tsx`) fails the build - both serve `/blog` - unless the file's
+`Params` has a required key, which puts it below the folder (see Params).
 
 **Migrating from parenthesised and bracketed names.** Before upgrading, prefix every `api/` helper
 with `_` (`api/db.ts` → `api/_db.ts`): a plain `api/` file is a route, and a plain file's `default`
@@ -182,6 +185,27 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
 - On a leaf, params follow its name: `blog.tsx` with `{ slug: "" }` serves `/blog/:slug`. On a
   folder's `index`, the whole folder moves below them, and serves no children without them - with
   `{ id: "new" }`, `/room/notes` is room "notes".
+- Beside a folder of its name, a leaf with params serves inside it: `convoy.tsx` with `{ id: "" }`
+  serves `/convoy/:id` under `convoy/index.tsx`'s `default`, `Layout` and `Catch`, while the index's
+  `Page` is the list at `/convoy`. Every `/convoy/*` URL passes through `convoy/index`. A detail with
+  routes of its own (`/convoy/:id/log`) needs the param on the index instead. A folder index that
+  declares `Params` too fails the build, and so does a leaf with no required key beside an index
+  page - both serve `/convoy`.
+- A static name wins over a param at its level: with `convoy/maker/index.tsx` declaring
+  `{ id: "" }`, `/convoy/maker/3` is the maker, and `/convoy/maker` is a 404 in `convoy/index`'s
+  `Catch`, never convoy "maker". So a param can't take a static sibling's name.
+- A rest param on an `index`, the root's included, gets what the routes below leave:
+
+  ```tsx
+  // app/index.tsx
+  export const Params = { path: [] as string[] };
+  export const Page = () => Params.path.length ? <Legacy /> : <Home />;
+  ```
+
+  `/` renders `Home`, a path no route claims renders `Legacy` - a 200, with no `Catch` needed. A
+  folder whose `Catch` answers its unmatched paths keeps them. The rest stands alone, the index
+  exports `Page`, and only the `Page` reads it - not the index's `default` or `Layout`. Named
+  params on the root `index` fail the build: it has no segment of its own.
 - A default doesn't redirect: `/room` and `/room/new` render the same thing, as separate visits, so
   moving between them remounts the level - its `default` rebuilt, its `Layout` rendered afresh. A
   relative link on the bare path fills the default - `<Link to="notes">` on `/room` goes to
@@ -552,6 +576,9 @@ export async function POST() {
   backtracks: once `api/admin/` matches `admin`, `/api/admin/users` is a 404 if `admin/` lacks
   `users`. A malformed `%` escape is a 400. An empty segment (`//`, a trailing `/`) never matches,
   except inside a rest - its first segment must be non-empty.
+- A list and its detail share a level as in `app/`: `api/convoy/index.ts` serves `/api/convoy`,
+  `api/convoy.ts` with `Params = { id: "" }` serves `/api/convoy/:id` under the folder's gate, and
+  `api/convoy/maker.ts` takes `/api/convoy/maker/…` - never convoy "maker".
 - Params arrive decoded, slashes included (`%2F` is `/`) - never join one onto a file path.
 
 #### Calls
@@ -809,10 +836,11 @@ prerendered home page for client routes.
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
 | `(about).tsx`, `(group)/` | `about.tsx`, `group/` - a plain name routes |
 | a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
-| `[id].tsx` or `[id]/` | `export const Params = { id: "" }` on the route above - see [Params](#params) |
-| `[...rest].tsx` | `export const Params = { rest: [] as string[] }` |
+| `<folder>/[id].tsx` | `<folder>.tsx` beside the folder, with `export const Params = { id: "" }` - see [Params](#params) |
+| `[id]/` | `export const Params = { id: "" }` on the folder's `index` |
+| `[...rest].tsx` | `export const Params = { rest: [] as string[] }` on the folder's `index` |
 | `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts`, or a rest param there: `export const Params = { path: [] as string[] }` - beside a gate in `api/<folder>/index.ts`, only the rest param |
-| `app/<folder>/[...].tsx` | a rest param, or the folder's `Catch` |
+| `app/<folder>/[...].tsx`, `app/[...].tsx` | a rest param on the folder's `index`, the root's too, or the folder's `Catch` |
 
 ## Commands
 
