@@ -38,11 +38,9 @@ itself:
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
-  project = set<Project>();
-  error = '';
+  project = set<Project | Error>();
   fallback = <Spinner />;
-
-  private id?: string;
+  _id?: string;
 
   protected new() {
     this.load(this.route.match!.id);
@@ -54,24 +52,21 @@ class ProjectPage extends Component {
   }
 
   async load(id: string) {
-    if (id === this.id) return;
-    this.id = id;
-    this.error = '';
+    if (id === this._id) return;
+    this._id = id;
 
-    try {
-      const response = await fetch(`/api/projects/${id}`);
-      if (!response.ok) throw new Error('Project unavailable');
-      const project = await response.json();
-      if (id === this.id) this.project = project;
-    } catch (error) {
-      if (id === this.id) this.error = String(error);
-    }
+    const project = await fetch(`/api/projects/${id}`).then(
+      (res) => (res.ok ? res.json() : new Error('Project unavailable')),
+      (error) => error
+    );
+
+    if (id === this._id) this.project = project;
   }
 
   render() {
-    const { error } = this;
-    if (error) return <p>{error}</p>;
-    return <ProjectView project={this.project} />;
+    const { project } = this;
+    if (project instanceof Error) return <p>{project.message}</p>;
+    return <ProjectView project={project} />;
   }
 }
 
@@ -79,10 +74,10 @@ class ProjectPage extends Component {
 ```
 
 `new()` starts the first load and the placeholder suspends the page until it
-lands - an effect alone would wait for placement, which a suspended page never
-reaches. The effect loads each later id; the previous project stays visible
-until the next lands, and a superseded id's result is dropped. A failed load
-renders inline - a rejected effect idles without reaching `Component.catch`.
+lands - during a held navigation an effect waits for placement, which the
+suspended page never reaches. The effect loads each later id; the previous
+project stays visible until the next lands, and a superseded id's result is
+dropped. A failure settles the placeholder too, as an `Error` rendered inline.
 
 Navigation latest-wins guards router state and history, not application
 requests. Abort or generation-check expensive and side-effecting work in its

@@ -278,11 +278,9 @@ in the route/page control:
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
-  project = set<Project>();
-  error = '';
+  project = set<Project | Error>();
   fallback = <Spinner />;
-
-  private id?: string;
+  _id?: string;
 
   protected new() {
     this.load(this.route.match!.id);
@@ -294,24 +292,21 @@ class ProjectPage extends Component {
   }
 
   async load(id: string) {
-    if (id === this.id) return;
-    this.id = id;
-    this.error = '';
+    if (id === this._id) return;
+    this._id = id;
 
-    try {
-      const response = await fetch(`/api/projects/${id}`);
-      if (!response.ok) throw new Error('Project unavailable');
-      const project = await response.json();
-      if (id === this.id) this.project = project;
-    } catch (error) {
-      if (id === this.id) this.error = String(error);
-    }
+    const project = await fetch(`/api/projects/${id}`).then(
+      (res) => (res.ok ? res.json() : new Error('Project unavailable')),
+      (error) => error
+    );
+
+    if (id === this._id) this.project = project;
   }
 
   render() {
-    const { error } = this;
-    if (error) return <p>{error}</p>;
-    return <ProjectView project={this.project} />;
+    const { project } = this;
+    if (project instanceof Error) return <p>{project.message}</p>;
+    return <ProjectView project={project} />;
   }
 }
 
@@ -319,12 +314,12 @@ class ProjectPage extends Component {
 ```
 
 `new()` starts the first load, and the `project` placeholder suspends the page
-behind its own `fallback` until it arrives. Starting it there matters: an
-effect runs only once the page is placed, which a suspended page never is. The
-effect then loads each new id as the param changes, keeping the current project
-on screen until the next one arrives and dropping results for an id the user
-already left. A failed load sets `error` and renders inline - a rejected async
-effect goes idle instead of reaching `Component.catch`.
+behind its own `fallback` until it arrives. Starting it there matters: during a
+held navigation an effect waits for placement, which the suspended page never
+reaches. The effect then loads each new id as the param changes, keeping the
+current project on screen until the next one arrives and dropping results for
+an id the user already left. A failed load still settles the placeholder - with
+an `Error` the page renders inline.
 
 A computed field cannot be async - returning a promise from `set((self) => ...)`
 throws.
