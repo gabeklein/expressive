@@ -273,18 +273,20 @@ A rejected lazy import is an error, not a suspension. Handle it with
 ## Keep page data in the page control
 
 The router does not own loaders, mutations, a cache, or revalidation. Put those
-in the route/page control and let its async fields suspend through the Route:
+in the route/page control. A placeholder field suspends through the Route until
+an effect on the param fills it:
 
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
+  project = set<Project>();
 
-  project = set(async (self) => {
-    const id = self.route.match!.id;
-    const response = await fetch(`/api/projects/${id}`);
-    if (!response.ok) throw new Error('Project unavailable');
-    return response.json() as Promise<Project>;
-  });
+  protected new() {
+    this.get(async ({ route }) => {
+      const response = await fetch(`/api/projects/${route.match!.id}`);
+      this.project = await response.json();
+    });
+  }
 
   render() {
     return <ProjectView project={this.project} />;
@@ -293,6 +295,10 @@ class ProjectPage extends Component {
 
 <Route to="projects/:id" fallback={<Spinner />} as={ProjectPage} />;
 ```
+
+When the param changes, the effect runs again and the current project stays on
+screen until the next one arrives. A computed field cannot be async - returning
+a promise from `set((self) => ...)` throws.
 
 The navigation layer prevents stale router commits; it does not abort domain
 requests. If an operation has side effects or consumes significant resources,

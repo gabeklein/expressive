@@ -32,19 +32,20 @@ router.set(null);
 ## Page data belongs to a Model
 
 No router loaders, actions, fetchers, cache, or revalidation APIs. A page
-`Component` or owned domain `Model` reads the nearest Route; a reactive async
-field suspends through the Route boundary:
+`Component` or owned domain `Model` reads the nearest Route and loads in an
+async effect:
 
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
+  project = set<Project>();
 
-  project = set(async (self) => {
-    const id = self.route.match!.id;
-    const response = await fetch(`/api/projects/${id}`);
-    if (!response.ok) throw new Error('Project unavailable');
-    return response.json() as Promise<Project>;
-  });
+  protected new() {
+    this.get(async ({ route }) => {
+      const response = await fetch(`/api/projects/${route.match!.id}`);
+      this.project = await response.json();
+    });
+  }
 
   render() {
     return <ProjectView project={this.project} />;
@@ -54,8 +55,10 @@ class ProjectPage extends Component {
 <Route to="projects/:id" fallback={<Spinner />} as={ProjectPage} />;
 ```
 
-The declared `self` parameter makes the factory reactive - a same-pattern param
-change recomputes from the new `match`. A zero-argument factory runs once.
+The placeholder suspends through the Route boundary until the first load. A
+same-pattern param change re-runs the effect; the previous project stays
+visible until the next one lands. A computed (`set(self => ...)`) cannot be
+async - returning a promise throws.
 
 Navigation latest-wins guards router state and history, not application
 requests. Abort or generation-check expensive and side-effecting work in its
