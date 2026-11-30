@@ -153,6 +153,7 @@ describe("vite host", () => {
       "app/room/(notes).tsx": `import { Params as Room } from "."; export const Params = { tab: "all" }; export const Page = () => Room.id + Params.tab;`,
       "app/room/notes.md": "Params",
       "api/(photo).ts": `export const Params = { id: "" }; export const GET = () => Params.id;`,
+      "api/docs/index.ts": `export const Params = { path: [] as string[] }; export const GET = () => Params.path;`,
     }));
     const id = join(server.config.root, ".expressive/params/app/room/index.tsx");
 
@@ -165,6 +166,7 @@ describe("vite host", () => {
     expect(await server.pluginContainer.resolveId("/.expressive/params/app/room/index.tsx")).toMatchObject({ id });
     expect(await server.pluginContainer.load(join(server.config.root, ".expressive/params/app/index.tsx"))).toContain("Object.defineProperties(Params, {\n});");
     expect((await server.environments.ssr.transformRequest("/api/(photo).ts"))?.code).toContain('.Current.get().params["id"]');
+    expect((await server.environments.ssr.transformRequest("/api/docs/index.ts"))?.code).toContain("const Params = { path: [] };");
     expect((await server.transformRequest("/app/room/notes.md?raw"))?.code).toContain("Params");
 
     const plugin = server.config.plugins.find(plugin => plugin.name === "expressive")!;

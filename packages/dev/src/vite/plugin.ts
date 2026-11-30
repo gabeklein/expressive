@@ -379,8 +379,9 @@ export function host(dotenv: boolean): Plugin<Host> {
       const name = relative(root, path).split(sep).join("/");
       const own = declared(name, path, code);
       const edits = app ? rebound(path, code, root, app) : [];
+      const names = verbs ? verbs.params?.names : [];
 
-      if (own) edits.push([own.start, own.end, verbs ? apiParams(own.keys, verbs.params!.names) : `import { Params } from ${JSON.stringify(PARAMS + name)}; export { Params };`]);
+      if (own && names) edits.push([own.start, own.end, verbs ? apiParams(own.keys, names) : `import { Params } from ${JSON.stringify(PARAMS + name)}; export { Params };`]);
       if (!edits.length) return;
 
       return { code: edits.sort((a, b) => b[0] - a[0]).reduce((out, [start, end, text]) => out.slice(0, start) + text + out.slice(end), code), map: null };
