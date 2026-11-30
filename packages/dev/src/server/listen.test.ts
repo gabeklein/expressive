@@ -153,17 +153,17 @@ describe("listen", () => {
 
     const module = { where: async () => store.getStore() };
     vi.stubEnv("LISTEN_NAME", "node");
-    const server = listen({ settings, client: dir, api: { prefix: "/api", routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { where: "where" }, module }] }, pages: { patterns: ["/invite/:code"] } });
+    const server = listen({ settings, client: dir, api: { prefix: "/api", routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { where: [] }, module }] }, pages: { patterns: ["/invite/:code"] } });
     await new Promise(done => server.once("listening", done));
 
     const base = `http://localhost:${(server.address() as AddressInfo).port}`;
     const invite = await fetch(base + "/invite/abc");
-    const where = await fetch(`${base}/api/tally`, { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": "where" }, body: "[]" });
+    const where = await fetch(`${base}/api/tally/where`, { method: "POST", headers: { "content-type": "application/json" } });
 
     expect(await (await fetch(base + "/hello")).json()).toEqual({ name: "node" });
     expect(await invite.text()).toBe("200 <head><meta></head>");
     expect(invite.headers.get("content-type")).toContain("text/html");
-    expect(await where.json()).toMatchObject({ value: "inside" });
+    expect(await where.json()).toBe("inside");
     expect(await (await fetch(base + "/robots.txt")).text()).toBe("robots");
     expect((await fetch(base + "/assets/app.js")).headers.get("cache-control")).toContain("immutable");
     expect((await fetch(base + "/assets/gone.js")).headers.has("cache-control")).toBe(false);

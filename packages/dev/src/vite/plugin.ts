@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
@@ -16,7 +15,7 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
-import { isCall, send, toRequest } from "@expressive/rpc/protocol";
+import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
@@ -251,10 +250,9 @@ export function host(dotenv: boolean): Plugin<Host> {
 
     async buildStart() {
       if (build === "client") {
-        const salt = settings!.remote?.opaque === false ? undefined : randomBytes(16).toString("base64url");
-        builds.set(root, (exposure = new Exposure(salt)));
+        builds.set(root, (exposure = new Exposure()));
 
-        const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], errors });
+        const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
         const errors = existsSync(apiDir) ? await apiErrors(root, resolving(this), declared) : [];
 
         if (errors.length) this.error(errors.join("\n"));
@@ -316,11 +314,11 @@ export function host(dotenv: boolean): Plugin<Host> {
       const route = !options?.ssr && apiRoute(file);
 
       if (route) {
-        const { problems, calls, errors } = await scanCalls(route, readFileSync(file, "utf8"), resolving(this), file => !!apiRoute(file));
+        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), resolving(this), file => !!apiRoute(file));
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 
-        const exposed = { ...apiAt(file), calls, errors };
+        const exposed = { ...apiAt(file), calls, signatures, errors };
         exposure.api.set(file, exposed);
 
         return exposure.stub(exposed, apiAt, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") });
@@ -514,14 +512,13 @@ export function host(dotenv: boolean): Plugin<Host> {
         const request = toRequest({ method: req.method, url: req.url, headers: req.headers, [Symbol.asyncIterator]: () => ((pulled = true), body()) }, res);
 
         try {
-          const call = isCall(request);
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
-          if (!call && (owned ? stubbed(request) : skipped(request))) return next();
+          if (owned ? stubbed(request) : skipped(request)) return next();
 
           const settings = await api.config();
 
-          if (!call && !owned && !settings.handle) return next();
+          if (!owned && !settings.handle) return next();
 
           let fell: { request: Request; error?: unknown } | undefined;
 

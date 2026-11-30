@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { isClass as isClassNode, moduleOf, scanModule, type ErrorClass, type Sources, type Value } from "@expressive/rpc/vite";
+import { isClass as isClassNode, moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { isOld, migration, oldNames, renamed, unrouted } from "./names";
@@ -98,6 +98,7 @@ export function servedBy(file: string, source: string): string[] {
 /** A route module's calls and error classes, and what is wrong with its exports. */
 export interface RouteScan {
   calls: string[];
+  signatures: Exposed["signatures"];
   errors: ErrorClass[];
   problems: string[];
 }
@@ -109,12 +110,12 @@ export async function scanCalls({ name, file, index, path }: Pick<ApiFile, "name
   const root = index && !path.length;
   const declared = new Set(root ? [] : [...names].filter(name => !served(name) && (isFunction(exports.get(name)) || isClassNode(exports.get(name)))));
   const plain = [...declared].filter(name => { const value = exports.get(name); return isFunction(value) && !value.async && !value.generator; });
-  const { calls, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set([...declared].filter(name => !plain.includes(name))));
+  const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set([...declared].filter(name => !plain.includes(name))));
   const found = [...problems(name, names, index, root, !!classDefault, declared, calls), ...wrong, ...plain.map(sync)];
   if (calls.length && path.some(part => part.startsWith(":")))
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
 
-  return { calls, errors, problems: found };
+  return { calls, signatures, errors, problems: found };
 }
 
 /** Every route module under `dir`, with what is wrong with their names. */

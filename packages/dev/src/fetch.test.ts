@@ -21,11 +21,11 @@ const tally = {
 
 const refs: ApiRefs = {
   prefix: "/api",
-  routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: "add", name: "name" }, classes: { Taken: "Taken" } }],
+  routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], name: [] }, classes: { Taken: "Taken" } }],
 };
 
-const post = (name: string, args: unknown[], at = "/api/tally") =>
-  new Request(`http://localhost${at}`, { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name }, body: JSON.stringify(args) });
+const post = (name: string, args: unknown, at = "/api/tally") =>
+  new Request(`http://localhost${at}/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
 
 const json = async (response: Response | Promise<Response>) => (await response).json();
 
@@ -33,9 +33,9 @@ describe("compose", () => {
   it("will answer calls with the env the host passed, else 404", async () => {
     const { fetch } = compose({ target: "fetch" }, [tally], refs);
 
-    expect(await json(fetch(post("add", [2, 3])))).toEqual({ value: 5 });
-    expect(await json(fetch(post("name", []), { NAME: "prod" } as object))).toEqual({ value: "prod" });
-    expect(await json(fetch(post("name", [])))).toEqual({});
+    expect(await json(fetch(post("add", [2, 3])))).toEqual(5);
+    expect(await json(fetch(post("name", []), { NAME: "prod" } as object))).toEqual("prod");
+    expect((await fetch(post("name", []))).status).toBe(204);
     expect((await fetch(new Request("http://localhost/"))).status).toBe(404);
     expect((await fetch(post("add", [2, 3], "/tally"))).status).toBe(404);
   });
@@ -60,12 +60,12 @@ describe("compose", () => {
     const { fetch } = compose({}, [gate, hello, account], { prefix: "/api", routes: [
       { name: "api/index.ts", path: [], index: true },
       { name: "api/[id].ts", path: [":id"], index: false },
-      { name: "api/account/index.ts", path: ["account"], index: true, calls: { r1: "rename" }, classes: { t1: "Taken" } },
+      { name: "api/account/index.ts", path: ["account"], index: true, calls: { rename: ["name"] }, classes: { t1: "Taken" } },
     ] });
 
     expect(await json(fetch(new Request("http://localhost/api/a")))).toEqual({ hello: "a" });
     expect((await fetch(new Request("http://localhost/api/a/b"))).status).toBe(404);
-    expect(await json(fetch(post("r1", ["ada"], "/api/account")))).toEqual({ value: "ada!" });
+    expect(await json(fetch(post("rename", { name: "ada" }, "/api/account")))).toEqual("ada!");
   });
 
   it("will reply a thrown error class with its status", async () => {
@@ -73,7 +73,7 @@ describe("compose", () => {
     const response = await fetch(post("add", [1, 0]));
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "Taken", message: "zero" });
+    expect(await response.json()).toMatchObject({ type: "Taken", detail: "zero" });
   });
 
   it("will run handle around every request with the host's ctx", async () => {
@@ -87,7 +87,7 @@ describe("compose", () => {
     }, [tally], refs);
 
     expect(await (await fetch(new Request("http://localhost/hello"), {}, ctx)).text()).toBe("hello");
-    expect(await json(fetch(post("add", [1, 2]), {}, ctx))).toEqual({ value: 3 });
+    expect(await json(fetch(post("add", [1, 2]), {}, ctx))).toEqual(3);
     expect(ctx.waitUntil).toHaveBeenCalledTimes(2);
   });
 

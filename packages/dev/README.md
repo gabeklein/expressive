@@ -373,8 +373,8 @@ export default settings;
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
 `dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and falls back
 to `index.html` for client routes. Its default export is `config({ ... })` from `@expressive/dev`,
-an identity function that types the settings: `target`, `port`, `remote.opaque` (below), `handle`
-and `host`. Any other key fails the dev server and the build by name.
+an identity function that types the settings: `target`, `port`, `handle` and
+`host`. Any other key fails the dev server and the build by name.
 
 ### handle
 
@@ -579,9 +579,16 @@ export async function rename(name: string) {
 import { rename, Taken } from "../../api/account";
 ```
 
-- A call is a `POST` to its module's path - `api/account.ts` posts to `/api/account` - with the
-  `x-expressive-call` header naming it and a JSON array of arguments. The reply is `{ value }`. A
-  `POST` without the header goes to the verbs at that path, so a call and `POST` share it.
+- A call is a `POST` to its module's path plus its name - `rename` in `api/account.ts` posts to
+  `/api/account/rename` - with `content-type: application/json` and a JSON object of arguments
+  by parameter name (`{ "name": "bob" }`). One destructured parameter is the body itself; a rest
+  parameter is one key holding an array; no parameters, no body. An array by position is accepted
+  too - provisional, for clients with no build. The reply is the value as JSON, 204 for
+  `undefined`, or an error as `application/problem+json` with `type` naming its class.
+- A call URL is answered by the call, refusals included - never by a verb. A call refuses a method
+  other than `POST` (405), a content-type other than `application/json` (415) and
+  `Sec-Fetch-Site: cross-site` (403); verbs other than `GET`, `HEAD` and `OPTIONS` refuse a
+  cross-site request too. Parameter names are part of the wire - renaming one changes the request.
 - A call file beside a folder of the same name belongs to the folder: the folder's gates run before
   its calls, and the folder's `index.ts` serves the verbs at its path. A call named like a route in
   the folder (`rename` beside `api/account/rename.ts`) fails the build; dev logs it on save.
@@ -593,9 +600,8 @@ import { rename, Taken } from "../../api/account";
   on the client as the same class, its fields kept - one a gate throws too. One a verb module
   exports rejects as an `Error` with its message and fields, so declare an error the client must
   catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
-- Only calls the client build imports are callable; an unimported export is no endpoint. Their ids
-  are a per-build hash unless `remote: { opaque: false }`. In dev, the calls of every route module
-  the browser loaded are callable.
+- Only calls the client build imports are callable; an unimported export is no endpoint. In dev,
+  the calls of every route module the browser loaded are callable.
 - A call reads the request from `Current` - cookies, headers, `env`.
 - Calls sit on static paths: a call module below a folder with `Params` fails the build - take the
   id as an argument.
@@ -799,6 +805,7 @@ prerendered home page for client routes.
 | `app/blog/remote.ts` exporting calls | `api/blog.ts` or `api/blog/name.ts` - a `remote.ts` or `remote/` left in `app/` fails |
 | a remote entry's default gate | `api/<folder>/index.ts`'s default |
 | a call's params filled from the page URL | an argument - calls sit on static paths |
+| `remote: { opaque: false }` | gone - a call posts to `/api/<module>/<name>` on every build |
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
 
 ## Commands

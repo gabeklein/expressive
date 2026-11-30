@@ -1,9 +1,9 @@
 import { HttpError, Redirect, type Env, type ExecutionCtx } from "@expressive/rpc";
-import { bind, failure, isCall } from "@expressive/rpc/protocol";
+import { bind, failure } from "@expressive/rpc/protocol";
 
 import { NUMBER } from "../number";
 import type { App, AppOptions, HandleArgs, Settings } from "../settings";
-import { callApi, endpointsOf, owns, serveApi, type Api } from "./api";
+import { callApi, endpointsOf, isCall, owns, serveApi, type Api } from "./api";
 import { check } from "./check";
 
 export interface Parts {
@@ -52,7 +52,7 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
 
       const owned = api && owns(api, new URL(forward.url).pathname);
 
-      if (owned && isCall(forward)) return callApi(forward, api!, dev).then(mutable);
+      if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev).then(mutable);
       if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
       if (!assets) return new Response("Not found.", { status: 404 });
 
@@ -68,20 +68,12 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
     try {
       return await around(handle, { request, env: env as Env, ctx: filled }, below, failed);
     } catch (error) {
-      if (!isCall(request)) return refuse(error, dev);
+      if (!api || !(await isCall(api, request))) return refuse(error, dev);
       if (!(error instanceof HttpError)) console.error(error);
 
       return failure(error, await errorsOf(api), dev);
     }
   };
-}
-
-async function errorsOf(api: Api | undefined) {
-  try {
-    return api ? endpointsOf(await api.routes()) : [];
-  } catch {
-    return [];
-  }
 }
 
 async function around(handle: NonNullable<Settings["handle"]>, args: Omit<HandleArgs, "next">, below: (request: Request) => Promise<Response>, failed: (reply: Response) => Response): Promise<Response> {
@@ -114,6 +106,14 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
     returned = true;
     void taken?.then(reply => discard(reply), noop);
     throw error;
+  }
+}
+
+async function errorsOf(api: Api) {
+  try {
+    return endpointsOf(await api.routes());
+  } catch {
+    return [];
   }
 }
 

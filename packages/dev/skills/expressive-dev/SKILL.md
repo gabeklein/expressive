@@ -151,7 +151,7 @@ Nothing is written into the project - the shell, entry and route tree are virtua
 
 ## Server entry
 
-`index.ts` default-exports `config({ ... })` from `@expressive/dev` - identity, types the settings: `target`, `port`, `remote`, `handle`, `host`. Any other key fails dev and the build by name.
+`index.ts` default-exports `config({ ... })` from `@expressive/dev` - identity, types the settings: `target`, `port`, `handle`, `host`. Any other key fails dev and the build by name.
 
 `handle({ request, env, ctx, next })` is fetch middleware around every request the host forwards - `api/` calls and routes, pages, static files. Return a `Response` to answer, nothing to pass.
 
@@ -211,7 +211,7 @@ export default () => legacy.fetch;
 - No route for the path, or an `index.ts` with only a gate: JSON 404, never the shell.
 - Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/café.ts`); fixed beats a param beats a rest or `default`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `users`. A bad `%` escape is 400; an empty segment never matches, except inside a rest after its first.
 - Params arrive decoded, slashes included - never join one onto a file path.
-- A module serves verbs or calls, never both. Verb module: verbs or a `default`. Call module: async functions, each a call. Either may export `Error` subclasses and types. The app imports a call and gets a typed stub; it runs on the server. A call is a `POST` to the module's path with `x-expressive-call` naming it and a JSON array of arguments, answered `{ value }`; a `POST` without the header goes to the verbs at that path. Always `POST` - export `GET` to serve a GET.
+- A module serves verbs or calls, never both. Verb module: verbs or a `default`. Call module: async functions, each a call. Either may export `Error` subclasses and types. The app imports a call and gets a typed stub; it runs on the server. A call is `POST /api/<module>/<name>`, `content-type: application/json`, its body an object keyed by parameter name - one destructured parameter is the body itself, a rest one a key holding an array, none no body (an array by position also works - provisional). Reply: the value as JSON, 204 for `undefined`, or `application/problem+json` with `type` naming the error class. A call URL is always the call's: another method is 405, another content-type 415, `Sec-Fetch-Site: cross-site` 403 - verbs other than `GET`/`HEAD`/`OPTIONS` refuse cross-site too. Parameter names are part of the wire. Always `POST` - export `GET` to serve a GET.
 
   ```ts
   // api/account/index.ts - verbs; its default gates account/ and the call file beside it
@@ -228,8 +228,8 @@ export default () => legacy.fetch;
 
   - A call file beside a same-named folder belongs to it: the folder's gates run before its calls, its `index.ts` serves the verbs at the path. A call named like a route in the folder fails the build (dev logs it on save). An `index.ts` is never a call module.
   - Folder gates run before a call as before a verb - a refusal rejects it with the gate's error, gate Models are `X.get()`-able in it, `next` wraps it.
-  - An `Error` subclass a call module exports rejects on the client as the same class, fields kept - a gate's too. One from a verb module arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate.
-  - Only calls the client build imports are callable, under per-build hashed ids unless `remote: { opaque: false }`. Dev: every call of a route the browser loaded.
+  - An `Error` subclass a call module exports rejects on the client as the same class, fields kept - a gate's too. One from a verb module arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
+  - Only calls the client build imports are callable. Dev: every call of a route the browser loaded.
   - Static paths only: a call module below a folder with `Params` fails the build - take the id as an argument.
   - The client may import a call module's calls, `Error` subclasses and types - nothing from a verb module or a helper.
   - Guarding a page: its route `default`'s `new()` awaits a call, so the folder gates run before anything renders. A `Redirect` (or any error with a 3xx `status` and `location`) navigates; another refusal reaches `Catch`, whose `retry` builds the default again. A param page passes the id as an argument: `await members(Params.id)` in the default's `new()`, on the pages below a folder's index too. Every call still runs its gates.

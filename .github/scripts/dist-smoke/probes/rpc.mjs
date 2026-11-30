@@ -31,9 +31,9 @@ const at = await rpc.call('/clock', 'later', [new Date('2026-01-01T00:00:00.000Z
 assert.deepEqual(at, new Date('2026-01-01T00:00:01.000Z'));
 
 const reply = await handle(
-  new Request('http://localhost/clock', {
+  new Request('http://localhost/clock/theme', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-expressive-call': 'theme' },
+    headers: { 'content-type': 'application/json' },
     body: '["dark"]'
   })
 );

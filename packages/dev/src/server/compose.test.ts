@@ -26,11 +26,11 @@ const calls = {
 };
 
 const store = new AsyncLocalStorage<string>();
-const routes = [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: "add", where: "where", later: "later" }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
+const routes = [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], where: [], later: [] }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
 const api = { prefix: "/api", routes: () => routes };
 
 const call = (name: string, args: unknown[], headers: Record<string, string> = {}) =>
-  new Request("http://localhost/api/tally", { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name, ...headers }, body: JSON.stringify(args) });
+  new Request(`http://localhost/api/tally/${name}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(args) });
 
 const page = (path = "/", init?: RequestInit) => new Request(`http://localhost${path}`, init);
 
@@ -50,7 +50,7 @@ describe("compose", () => {
   it("will answer calls, then pages through assets, else 404", async () => {
     const app = compose({}, { api });
 
-    expect(await (await app(call("add", [2, 3]))).json()).toEqual({ value: 5 });
+    expect(await (await app(call("add", [2, 3]))).json()).toEqual(5);
     expect(await (await app(page("/about"), { assets })).text()).toBe("page /about");
     expect((await app(page("/about"))).status).toBe(404);
     expect((await compose()(call("add", [1, 2]))).status).toBe(404);
@@ -61,7 +61,7 @@ describe("compose", () => {
     const app = compose({}, { api });
     const reply = await app(call("where", []), { env: { NAME: "prod" } as object, ctx: { waitUntil } });
 
-    expect(await reply.json()).toEqual({ value: [null, "/api/tally", { NAME: "prod" }] });
+    expect(await reply.json()).toEqual([null, "/api/tally/where", { NAME: "prod" }]);
     await app(call("later", []), { ctx: { waitUntil } });
     expect(waitUntil).toHaveBeenCalled();
   });
@@ -71,7 +71,7 @@ describe("compose", () => {
     const taken = await app(call("add", [1, 0]));
     const broken = await app(page(), { assets: { fetch: async () => { throw new Error("disk"); } } });
 
-    expect([taken.status, (await taken.json()).message]).toEqual([409, "zero"]);
+    expect([taken.status, (await taken.json()).detail]).toEqual([409, "zero"]);
     expect([broken.status, await broken.json()]).toEqual([500, { message: "Internal error." }]);
     expect(error).toHaveBeenCalledWith(new Error("disk"));
   });
@@ -175,9 +175,9 @@ describe("handle", () => {
       },
     }, { api });
 
-    expect(await (await app(call("where", []))).json()).toEqual({ value: ["inside", "/api/tally", {}] });
+    expect(await (await app(call("where", []))).json()).toEqual(["inside", "/api/tally/where", {}]);
     expect(await (await app(page("/a"), { assets })).text()).toBe("page /a");
-    expect(seen).toEqual(["/api/tally", "/a"]);
+    expect(seen).toEqual(["/api/tally/where", "/a"]);
   });
 
   it("will answer with a returned Response, and pass by returning nothing", async () => {
@@ -326,7 +326,7 @@ describe("handle", () => {
     expect(cancel).toHaveBeenCalledTimes(3);
   });
 
-  it("will answer a thrown HttpError with its status, codec-shaped on a call", async () => {
+  it("will answer a thrown HttpError with its status, problem+json on a call", async () => {
     const app = compose({
       handle({ request }) {
         if (request.headers.has("x-redirect")) throw new Redirect("/login");
@@ -340,17 +340,26 @@ describe("handle", () => {
 
     expect([refused.status, await refused.json()]).toEqual([409, { message: "held" }]);
     expect([redirected.status, redirected.headers.get("location")]).toEqual([302, "/login"]);
-    expect([called.status, await called.json()]).toMatchObject([409, { error: "Taken", message: "held" }]);
+    expect([called.status, await called.json()]).toMatchObject([409, { type: "Taken", detail: "held" }]);
   });
 
-  it("will answer a call handle refused without route classes when there are no routes, or they fail to load", async () => {
+  it("will answer a request handle refused as no call when there are no routes, or they fail to load", async () => {
     const broken = { prefix: "/api", routes: () => { throw new Error("api/ failed to scan"); } };
     const handle = () => { throw new Taken("held"); };
     const called = await compose({ handle }, { api: broken })(call("add", [1, 1]));
     const bare = await compose({ handle })(call("add", [1, 1]));
 
-    expect([called.status, await called.json()]).toMatchObject([409, { error: "http:HttpError", message: "held" }]);
-    expect([bare.status, await bare.json()]).toMatchObject([409, { error: "http:HttpError", message: "held" }]);
+    expect([called.status, await called.json()]).toEqual([409, { message: "held" }]);
+    expect([bare.status, await bare.json()]).toEqual([409, { message: "held" }]);
+  });
+
+  it("will answer a call handle refused as a call, when its routes then fail to load", async () => {
+    let loads = 0;
+    const flaky = { prefix: "/api", routes: () => { if (loads++) throw new Error("api/ failed to scan"); return routes; } };
+    const handle = () => { throw new Taken("held"); };
+    const called = await compose({ handle }, { api: flaky })(call("add", [1, 1]));
+
+    expect([called.status, called.headers.get("content-type"), await called.json()]).toEqual([409, "application/problem+json", { type: "http:HttpError", status: 409, detail: "held" }]);
   });
 
   it("will log anything else as a 500, its message shown in dev only", async () => {
@@ -360,7 +369,7 @@ describe("handle", () => {
 
     expect(await (await compose({ handle })(page("/"), { assets })).json()).toEqual({ message: "Internal error." });
     expect(await (await compose({ handle }, { dev: true })(page("/"), { assets })).json()).toEqual({ message: "no session" });
-    expect(await (await compose({ handle }, { api })(call("add", [1, 1]))).json()).toEqual({ message: "Internal error." });
+    expect(await (await compose({ handle }, { api })(call("add", [1, 1]))).json()).toEqual({ status: 500, detail: "Internal error." });
     expect(error).toHaveBeenCalledTimes(3);
   });
 

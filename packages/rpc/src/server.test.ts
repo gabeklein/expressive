@@ -12,7 +12,7 @@ describe("server build", () => {
 
     expect(globalThis.location).toBeUndefined();
     expect(await server.call("/tally", "add", [2, 3])).toBe(5);
-    expect(transport.mock.calls[0][0].url).toBe("http://rpc.test/tally");
+    expect(transport.mock.calls[0][0].url).toBe("http://rpc.test/tally/add");
   });
 
   it("will throw if a relative base has no page location to resolve against", async () => {

@@ -4,7 +4,7 @@ import { check } from "./check";
 
 describe("check", () => {
   it("will return settings it reads", () => {
-    const settings = { target: "fetch", port: 1, remote: {}, handle() {}, host: () => ({}) };
+    const settings = { target: "fetch", port: 1, handle() {}, host: () => ({}) };
 
     expect(check(settings, ["default", "Room"])).toBe(settings);
   });
@@ -15,6 +15,7 @@ describe("check", () => {
     expect(() => check({ scheduled() {} })).toThrow("`scheduled` goes in `host`.");
     expect(() => check({ ports: 1 })).toThrow("`ports` is not a setting.");
     expect(() => check({ env: () => ({}) })).toThrow("`env` is set in index.dev.ts, never index.ts.");
+    expect(() => check({ remote: { opaque: false } })).toThrow("`remote` is gone - a call is named by its path on every build.");
   });
 
   it("will throw for a bindings export, pointing at index.dev.ts", () => {

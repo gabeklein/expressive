@@ -1,25 +1,31 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 
-import { verify, type Endpoint, type Seats } from "./call";
+import { argsOf, refusal, verify, type Endpoint, type Seats } from "./call";
 import { parse } from "./codec";
 import { Current, install } from "./context";
 import { NotFound } from "./errors";
 import { dispatch } from "./http/call";
 
-async function call(endpoints: Endpoint[], path: string, name: string, { args = [], dev = false, seats }: { args?: unknown[]; dev?: boolean; seats?: Seats } = {}) {
-  const request = new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name }, body: JSON.stringify(args) });
-  const response = await dispatch(request, () => endpoints, dev, seats);
+const signed = (calls: Record<string, unknown>) => Object.fromEntries(Object.keys(calls).map(name => [name, []]));
 
-  return { status: response.status, body: parse(await response.text()) as any };
+async function call(endpoints: Endpoint[], path: string, name: string, { args = [], dev = false, seats }: { args?: unknown[]; dev?: boolean; seats?: Seats } = {}) {
+  const request = new Request(`http://localhost${path.replace(/\/$/, "")}/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+  const response = await dispatch(request, () => endpoints, dev, seats);
+  const text = await response.text();
+
+  return { status: response.status, body: text ? (parse(text) as any) : undefined };
 }
 
 beforeAll(() => install());
 
 describe("call endpoints", () => {
-  const at = (...pattern: string[]): Endpoint => ({ pattern, exports: async () => ({ calls: { which: async () => [pattern, Current.get().params] }, classes: {} }) });
+  const at = (...pattern: string[]): Endpoint => ({ pattern, signatures: { which: [] }, exports: async () => ({ calls: { which: async () => [pattern, Current.get().params] }, classes: {} }) });
   const endpoints = [at("blog", ":slug"), at("blog", "new"), at("docs", "*"), at()];
-  const which = async (list: Endpoint[], path: string) => (await call(list, path, "which")).body.value?.[0];
+  const which = async (list: Endpoint[], path: string) => {
+    const { status, body } = await call(list, path, "which");
+    return status === 200 ? body[0] : undefined;
+  };
 
   it("will match a path to the most specific endpoint", async () => {
     expect(await which(endpoints, "/blog/new")).toEqual(["blog", "new"]);
@@ -29,8 +35,8 @@ describe("call endpoints", () => {
   });
 
   it("will bind a path's segments to the endpoint's pattern", async () => {
-    expect((await call(endpoints, "/blog/hello", "which")).body.value[1]).toEqual({ slug: "hello" });
-    expect((await call(endpoints, "/docs/a/b", "which")).body.value[1]).toEqual({ "*": "a/b" });
+    expect((await call(endpoints, "/blog/hello", "which")).body[1]).toEqual({ slug: "hello" });
+    expect((await call(endpoints, "/docs/a/b", "which")).body[1]).toEqual({ "*": "a/b" });
   });
 
   it("will prefer a param to a catch-all", async () => {
@@ -46,6 +52,62 @@ describe("call endpoints", () => {
   it("will not match a path no endpoint owns", async () => {
     expect((await call(endpoints, "/blog", "which")).status).toBe(404);
     expect((await call(endpoints, "/blog/a/b", "which")).status).toBe(404);
+  });
+});
+
+describe("argsOf", () => {
+  const body = (text?: string) => new Request("http://localhost/", { method: "POST", body: text });
+
+  it("will take no body as no arguments", async () => {
+    expect(await argsOf(body(), ["a"])).toEqual([]);
+  });
+
+  it("will take an array by position, whatever the signature", async () => {
+    expect(await argsOf(body('[1, {"$date": "2026-01-01T00:00:00.000Z"}]'))).toEqual([1, new Date("2026-01-01")]);
+    expect(await argsOf(body("[1]"), ["a", "b"])).toEqual([1]);
+  });
+
+  it("will key an object by parameter name, a rest parameter's as an array", async () => {
+    expect(await argsOf(body('{"b": 2, "a": 1}'), ["a", "b"])).toEqual([1, 2]);
+    expect(await argsOf(body('{"b": 2}'), ["a", "b"])).toEqual([undefined, 2]);
+    expect(await argsOf(body('{"a": 1, "rest": [2, 3]}'), ["a", "...rest"])).toEqual([1, 2, 3]);
+    expect(await argsOf(body('{"a": 1}'), ["a", "...rest"])).toEqual([1]);
+    expect(await argsOf(body('{"labels": ["x"]}'), ["labels"])).toEqual([["x"]]);
+  });
+
+  it("will take an object as the one destructured argument", async () => {
+    expect(await argsOf(body('{"title": "x"}'), null)).toEqual([{ title: "x" }]);
+  });
+
+  it("will throw BadRequest for a body it cannot read", async () => {
+    await expect(argsOf(body("{"), [])).rejects.toThrow("The body is not valid JSON.");
+    await expect(argsOf(body('{"a": 1}'))).rejects.toThrow("Send the arguments as a JSON array - this server knows them by position only.");
+    await expect(argsOf(body("1"), ["a"])).rejects.toThrow("Expected a JSON object of arguments, by parameter name.");
+    await expect(argsOf(body("null"), ["a"])).rejects.toThrow("Expected a JSON object");
+    await expect(argsOf(body('{"c": 1}'), ["a", "...b"])).rejects.toThrow("c is not a parameter - expected a, b.");
+    await expect(argsOf(body('{"c": 1}'), [])).rejects.toThrow("c is not a parameter - expected none.");
+    await expect(argsOf(body('{"b": 1}'), ["...b"])).rejects.toThrow("b is a rest parameter - send an array.");
+    await expect(argsOf(body('{"__proto__": {"admin": true}}'), ["a"])).rejects.toThrow("__proto__ is not a parameter - expected a.");
+  });
+
+  it("will read only a body's own keys, never inherited ones", async () => {
+    expect(await argsOf(body("{}"), ["constructor", "...toString"])).toEqual([undefined]);
+  });
+});
+
+describe("refusal", () => {
+  const request = (method: string, headers: Record<string, string> = {}) => new Request("http://localhost/", { method, headers });
+
+  it("will pass a JSON POST from the same site, or with no Sec-Fetch-Site", () => {
+    expect(refusal(request("POST", { "content-type": "application/json; charset=utf-8" }))).toBeUndefined();
+    expect(refusal(request("POST", { "content-type": "application/json", "sec-fetch-site": "same-site" }))).toBeUndefined();
+  });
+
+  it("will refuse another method, another content-type, and a cross-site request", () => {
+    expect(refusal(request("GET"))).toMatchObject({ name: "MethodNotAllowed", status: 405 });
+    expect(refusal(request("POST"))).toMatchObject({ status: 415, message: "A call's content-type is application/json." });
+    expect(refusal(request("POST", { "content-type": "text/plain" }))).toMatchObject({ status: 415 });
+    expect(refusal(request("POST", { "content-type": "application/json", "sec-fetch-site": "cross-site" }))).toMatchObject({ name: "Forbidden", status: 403 });
   });
 });
 
@@ -76,37 +138,37 @@ describe("a call", () => {
     raw: async () => { throw "raw"; },
   };
   const endpoints: Endpoint[] = [
-    { pattern: ["tally", ":id"], exports: async () => ({ calls, classes: { "/tally#Limit": Limit, "/tally#Odd": Odd, "/tally#NotFound": NotFound } }) },
+    { pattern: ["tally", ":id"], signatures: signed(calls), exports: async () => ({ calls, classes: { "/tally#Limit": Limit, "/tally#Odd": Odd, "/tally#NotFound": NotFound } }) },
   ];
   const run = (name: string, options?: Parameters<typeof call>[3]) => call(endpoints, "/tally/a", name, options);
 
   it("will run a call in its folder and reply its value", async () => {
-    expect(await run("add", { args: [1, 2] })).toEqual({ status: 200, body: { value: 3 } });
-    expect(await run("path")).toEqual({ status: 200, body: { value: "/tally/a" } });
+    expect(await run("add", { args: [1, 2] })).toEqual({ status: 200, body: 3 });
+    expect(await run("path")).toEqual({ status: 200, body: "/tally/a/path" });
   });
 
   it("will seat the folders along the call's path", async () => {
     const seats = async (pattern: string[]) => (pattern.length === 2 ? Tally : undefined);
 
-    expect((await run("total", { seats })).body).toEqual({ value: 7 });
+    expect((await run("total", { seats })).body).toBe(7);
   });
 
   it("will reply an exported error's id, fields and numeric status", async () => {
-    expect(await run("limit")).toEqual({ status: 409, body: { error: "/tally#Limit", message: "Over 3", status: 409, limit: 3 } });
-    expect(await run("odd")).toEqual({ status: 500, body: { error: "/tally#Odd", message: "Odd", status: "odd" } });
+    expect(await run("limit")).toEqual({ status: 409, body: { type: "/tally#Limit", detail: "Over 3", status: 409, limit: 3 } });
+    expect(await run("odd")).toEqual({ status: 500, body: { type: "/tally#Odd", detail: "Odd", status: "odd" } });
   });
 
   it("will prefer a known id to an exported one", async () => {
-    expect((await run("missing")).body.error).toBe("http:NotFound");
+    expect((await run("missing")).body.type).toBe("http:NotFound");
   });
 
   it("will hide any other error's message outside development", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
-      expect((await run("fail")).body).toEqual({ message: "Internal error." });
-      expect((await run("raw", { dev: true })).body).toEqual({ message: "Internal error." });
-      expect((await run("fail", { dev: true })).body).toMatchObject({ message: "Nope", stack: expect.stringContaining("Error: Nope") });
+      expect((await run("fail")).body).toEqual({ status: 500, detail: "Internal error." });
+      expect((await run("raw", { dev: true })).body).toEqual({ status: 500, detail: "Internal error." });
+      expect((await run("fail", { dev: true })).body).toMatchObject({ detail: "Nope", stack: expect.stringContaining("Error: Nope") });
     } finally {
       warn.mockRestore();
     }
@@ -121,10 +183,10 @@ describe("unknown error classes", () => {
       odd: async () => { throw new Unlisted("Odd"); },
       bug: async () => { throw new TypeError("Bug"); },
     };
-    const endpoints: Endpoint[] = [{ pattern: [], exports: async () => ({ calls, classes: {} }) }];
+    const endpoints: Endpoint[] = [{ pattern: [], signatures: signed(calls), exports: async () => ({ calls, classes: {} }) }];
 
     try {
-      expect((await call(endpoints, "/", "odd", { dev: true })).body).toMatchObject({ message: "Odd" });
+      expect((await call(endpoints, "/", "odd", { dev: true })).body).toMatchObject({ detail: "Odd" });
       await call(endpoints, "/", "odd", { dev: true });
       await call(endpoints, "/", "bug", { dev: true });
       await call(endpoints, "/", "odd");
@@ -146,10 +208,10 @@ describe("error ids", () => {
       lost: async () => { throw new Lost("Lost"); },
       plain: async () => { throw new Error(); },
     };
-    const endpoints: Endpoint[] = [{ pattern: [], exports: async () => ({ calls, classes: { "#Base": Base } }) }];
+    const endpoints: Endpoint[] = [{ pattern: [], signatures: signed(calls), exports: async () => ({ calls, classes: { "#Base": Base } }) }];
 
-    expect((await call(endpoints, "/", "leaf")).body.error).toBe("#Base");
-    expect((await call(endpoints, "/", "lost")).body.error).toBe("http:NotFound");
-    expect((await call(endpoints, "/", "plain")).body.error).toBeUndefined();
+    expect((await call(endpoints, "/", "leaf")).body.type).toBe("#Base");
+    expect((await call(endpoints, "/", "lost")).body.type).toBe("http:NotFound");
+    expect((await call(endpoints, "/", "plain")).body.type).toBeUndefined();
   });
 });
