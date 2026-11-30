@@ -71,6 +71,10 @@ describe("scanApi", () => {
       "api/[...]/index.ts": GET,
       "api/(dev).ts": GET,
       "api/dev/index.ts": GET,
+      "api/(re).ts": "export { GET, type X, a as 'b c' } from './store'; export type { Y } from './store';",
+      "api/re/index.ts": GET,
+      "api/(two).ts": GET,
+      "api/(two).tsx": GET,
       "api/(log).ts": GET,
       "api/log/(x).ts": GET,
       "api/item/[id].ts": GET,
@@ -86,11 +90,26 @@ describe("scanApi", () => {
       "api/(*).ts: a name starting with : or * reads as a param - name a param [name], the rest of a path [...].",
       "api/([id]).ts: (name).ts takes a plain name - a param is [name].ts, the rest of a path [...].ts.",
       "api/(group): api/ has no groups - name the folder group/.",
+      "api/(two).ts and api/(two).tsx serve the same path - keep one.",
       "api/:x.ts: a name starting with : or * reads as a param - name a param [name], the rest of a path [...].",
       "api/[...]: [...] takes the rest of the path - make it a file, [...].ts.",
       "api/[...rest].ts: [...] takes the rest of the path, unnamed - use [...] for a catch-all or [rest] for one segment.",
-      "api/(dev).ts and api/dev/index.ts serve the same path - keep one.",
+      "api/(dev).ts exports `GET` beside api/dev/index.ts - a file beside its folder serves calls only. Move them to api/dev/index.ts.",
       "api/item/: one [param] per folder - [id] and [slug] would take the same segment.",
+      "api/(re).ts exports `GET` beside api/re/index.ts - a file beside its folder serves calls only. Move them to api/re/index.ts.",
+    ]);
+  });
+
+  it("will route a call file beside a folder of the same name, its index serving the folder", () => {
+    const { routes, problems } = scanApi(project({
+      "api/(account).ts": "export async function rename() {} export class Taken extends Error {}",
+      "api/account/index.ts": "export default () => {}; export const GET = () => 1;",
+    }));
+
+    expect(problems).toEqual([]);
+    expect(routes.map(({ name, path, index }) => [name, path, index])).toEqual([
+      ["api/(account).ts", ["account"], false],
+      ["api/account/index.ts", ["account"], true],
     ]);
   });
 });
@@ -137,6 +156,24 @@ describe("apiErrors", () => {
       "api/(y).ts: `all` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts. No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function.",
     ]);
   });
+
+  it("will refuse a module mixing verbs and calls, an index with calls, and a call named like a route in its folder", async () => {
+    const root = project({
+      "api/(desk).ts": "export const GET = () => 1; export async function lock() {}",
+      "api/gate/index.ts": "export default () => {}; export async function welcome() {}",
+      "api/(account).ts": "export async function rename() {} export async function avatar() {} export async function me() {}",
+      "api/account/index.ts": "export default () => {}; export const GET = () => 1;",
+      "api/account/(rename).ts": GET,
+      "api/account/avatar/index.ts": GET,
+      "api/account/[id].ts": GET,
+    });
+
+    expect(await apiErrors(root, SOURCES)).toEqual([
+      "api/(account).ts: rename() matches the route api/account/(rename).ts - rename one. avatar() matches the route api/account/avatar/index.ts - rename one.",
+      "api/(desk).ts: exports both verbs (`GET`) and calls (`lock`). Move the verbs to api/desk/index.ts and keep the calls here.",
+      "api/gate/index.ts: exports calls (`welcome`), but an index serves its folder's verbs and gate. Move the calls to api/(gate).ts.",
+    ]);
+  });
 });
 
 describe("helperAt", () => {
@@ -171,18 +208,27 @@ describe("reservedApi", () => {
 
 describe("problems", () => {
   it("will name exports a route does not read, reserving api/index.ts's", () => {
-    expect(problems(["GET", "Get"], false, false, false)).toEqual(["`Get` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
-    expect(problems(["default", "spec"], true, true, false)).toEqual(["`spec` - api/index.ts's other exports are reserved; export only verbs and a default gate."]);
-    expect(problems(["default", "spec"], true, false, false)).toEqual(["`spec` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
+    expect(problems("api/(a).ts", ["GET", "Get"], false, false, false)).toEqual(["`Get` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
+    expect(problems("api/(a).ts", ["default", "spec"], true, true, false)).toEqual(["`spec` - api/index.ts's other exports are reserved; export only verbs and a default gate."]);
+    expect(problems("api/(a).ts", ["default", "spec"], true, false, false)).toEqual(["`spec` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts."]);
   });
 
   it("will refuse a class gate, a catch-all beside verbs and a module with no handler, but pass a gate alone", () => {
-    expect(problems(["default"], true, false, true)).toEqual(["A folder's default is its gate - a function, not a class: export default () => { Session.new() }"]);
-    expect(problems(["default", "GET"], false, false, false)).toEqual(["A default answers every method - export it or verbs, not both."]);
-    expect(problems([], false, false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function."]);
-    expect(problems([], true, false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function."]);
-    expect(problems(["default"], true, false, false)).toEqual([]);
-    expect(problems(["default", "GET"], true, false, false)).toEqual([]);
+    expect(problems("api/(a).ts", ["default"], true, false, true)).toEqual(["A folder's default is its gate - a function, not a class: export default () => { Session.new() }"]);
+    expect(problems("api/(a).ts", ["default", "GET"], false, false, false)).toEqual(["A default answers every method - export it or verbs, not both."]);
+    expect(problems("api/(a).ts", [], false, false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function."]);
+    expect(problems("api/(a).ts", [], true, false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function."]);
+    expect(problems("api/(a).ts", ["default"], true, false, false)).toEqual([]);
+    expect(problems("api/(a).ts", ["default", "GET"], true, false, false)).toEqual([]);
+  });
+
+  it("will refuse verbs or a default beside calls, and calls in an index, naming where each belongs", () => {
+    const declared = new Set(["rename", "Taken"]);
+
+    expect(problems("api/(account).ts", ["GET", "rename", "Taken"], false, false, false, declared, ["rename"])).toEqual(["exports both verbs (`GET`) and calls (`rename`). Move the verbs to api/account/index.ts and keep the calls here."]);
+    expect(problems("api/admin/(desk).tsx", ["default", "rename"], false, false, false, declared, ["rename"])).toEqual(["exports both verbs (`default`) and calls (`rename`). Move the verbs to api/admin/desk/index.tsx and keep the calls here."]);
+    expect(problems("api/gate/index.ts", ["default", "rename"], true, false, false, declared, ["rename"])).toEqual(["exports calls (`rename`), but an index serves its folder's verbs and gate. Move the calls to api/(gate).ts."]);
+    expect(problems("api/(account).ts", ["rename", "Taken"], false, false, false, declared, ["rename"])).toEqual([]);
   });
 });
 
@@ -202,6 +248,7 @@ describe("verifyApi", () => {
     const route = (path: string[], index = false) => ({ name: "api/a.ts", path, index });
 
     expect(() => verifyApi(route(["a"]), { async rename() {}, Taken })).not.toThrow();
+    expect(() => verifyApi(route(["a"]), { GET: () => {}, async rename() {} })).toThrow("api/a.ts: exports both verbs (`GET`) and calls (`rename`).");
     expect(() => verifyApi(route(["a"]), { rename() {}, Row })).toThrow("api/a.ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default or an async function. rename() is not async - every call to it crosses the wire. Move helpers to a bare-named or _ file beside the route. Row is a class but not an Error - only error classes reach the client.");
     expect(() => verifyApi(route([], true), { default: () => {}, async rename() {} })).toThrow("api/a.ts: `rename` - api/index.ts's other exports are reserved");
   });
@@ -214,12 +261,13 @@ describe("scanCalls", () => {
       "api/store.ts": "export async function other() {}",
     });
     const file = join(root, "api/(a).ts");
-    const { calls, errors, problems } = await scanCalls({ file, index: false, path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
+    const { calls, errors, problems } = await scanCalls({ name: "api/(a).ts", file, index: false, path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
 
     expect([calls, errors]).toEqual([["rename"], [{ name: "Taken" }]]);
     expect(problems).toEqual([
       "`limit` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts.",
       "`other` is not a route export - export GET, POST, PUT, PATCH, DELETE, OPTIONS, a default, async functions or Error subclasses, and move helpers to a bare-named file beside it, like helpers.ts.",
+      "exports both verbs (`GET`) and calls (`rename`). Move the verbs to api/a/index.ts and keep the calls here.",
       "sync() is not async - every call to it crosses the wire. Move helpers to a bare-named or _ file beside the route.",
     ]);
   });
@@ -227,7 +275,7 @@ describe("scanCalls", () => {
   it("will word a class that is not an Error as verifyApi does at runtime", async () => {
     const root = project({ "api/(a).ts": "export class Row {} export async function rename() {}" });
     const file = join(root, "api/(a).ts");
-    const { problems } = await scanCalls({ file, index: false, path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
+    const { problems } = await scanCalls({ name: "api/(a).ts", file, index: false, path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
 
     expect(problems).toHaveLength(1);
     expect(() => verifyApi({ name: "api/a.ts", index: false, path: ["a"] }, { Row: class Row {}, async rename() {} })).toThrow(`api/a.ts: ${problems[0]}`);

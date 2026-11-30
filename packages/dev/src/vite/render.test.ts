@@ -167,7 +167,6 @@ describe("launch", { timeout: 30_000 }, () => {
   it("will render a page importing an api/ route's calls, and return null for one whose render calls them", async () => {
     const root = project({
       "api/(account).ts": `
-        export const GET = () => "verb";
         export class Taken extends Error {}
         export async function user() { return "ada"; }
       `,

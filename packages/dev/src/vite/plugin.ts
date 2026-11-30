@@ -8,7 +8,7 @@ import { createServerModuleRunner, runnerImport, type Plugin, type Rollup, type 
 import type { ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
-import { owns, VERBS, type Api, type ApiRoute } from "../server/api";
+import { owns, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered } from "../server/env";
@@ -16,11 +16,11 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { isCall, send, toRequest } from "@expressive/rpc/protocol";
-import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
+import { guardScript, isClass, moduleOf, type Sources } from "@expressive/rpc/vite";
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, helperAt, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
+import { apiErrors, exportKinds, helperAt, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -280,9 +280,9 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
-        const served = await servedImports(importer.split("?")[0], file, resolving(this));
+        const { verbs, calls } = exportKinds(file, readFileSync(file, "utf8"));
 
-        if (served.length) this.error(`${relative(root, importer)} imports ${served.join(", ")} from ${relative(root, file)} - verbs and a default answer HTTP on the server; fetch the route, or import its calls.`);
+        if (verbs.length && !calls.length) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
 
         return resolved;
       }
@@ -614,23 +614,6 @@ const FETCH: UserConfig = {
 const sourcesOf = (resolve: Sources["resolve"]): Sources => ({ resolve, read: path => readFileSync(path, "utf8") });
 
 const resolving = (context: Pick<Rollup.PluginContext, "resolve">) => sourcesOf(async (spec, importer) => (await context.resolve(spec, importer, { skipSelf: true }))?.id.split("?")[0]);
-
-/** What `importer` takes from the route in `file` that serves HTTP - its verbs and default. */
-async function servedImports(importer: string, file: string, sources: Sources): Promise<string[]> {
-  const served: string[] = [];
-  let imports: Module["imports"];
-
-  try {
-    imports = moduleOf(importer, sources.read(importer)).imports;
-  } catch {
-    return served;
-  }
-
-  for (const { from, name, type } of imports.values())
-    if (!type && (name === "default" || VERBS.includes(name)) && (await sources.resolve(from, importer)) === file) served.push(name);
-
-  return served;
-}
 
 async function namedExports(project: Project): Promise<string[]> {
   const { exports } = await scanExports(readFileSync(project.configPath!, "utf8"), project.configPath!);

@@ -297,6 +297,18 @@ describe("api calls", () => {
     expect([refused.status, await refused.json(), refused.headers.get("x-wrapped")]).toEqual([403, expect.objectContaining({ message: "Sign in." }), "403"]);
   });
 
+  it("will answer verbs from a folder's index and calls from the file beside it, both under the folder's gate", async () => {
+    const seen: string[] = [];
+    const fetch = serve([
+      { ...route(["account"], { default: () => void seen.push("gate"), GET: () => "verb", Taken }, true), calls: {}, classes: { "/api/account#Taken": "Taken" } },
+      callable(["account"], { async rename(name: string) { return `${name}!`; } }, { rename: "rename" }),
+    ]);
+
+    expect(await (await fetch("/api/account", call("rename", ["ada"]))).json()).toEqual({ value: "ada!" });
+    expect(await (await fetch("/api/account")).text()).toBe("verb");
+    expect(seen).toEqual(["gate", "gate"]);
+  });
+
   it("will keep a call's error class on its reply, and answer a failure to load as a call's 500", async () => {
     const fetch = serve([callable(["shop"], { async buy() { throw new Taken("Sold out."); }, Taken }, { buy: "buy" }, { "/api/shop#Taken": "Taken" })]);
     const broken = compose({}, { api: { prefix: "/api", routes: () => { throw new Error("misnamed"); } }, dev: true });

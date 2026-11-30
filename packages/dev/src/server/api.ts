@@ -56,7 +56,7 @@ function treeOf(routes: ApiRoute[]): Node {
       else node = node.fixed.get(segment) ?? (node.fixed.set(segment, { fixed: new Map() }).get(segment)!);
 
     if (splat) node.splat = route;
-    else node.route = route;
+    else if (!node.route?.index) node.route = route;
   }
 
   return root;
@@ -144,6 +144,7 @@ const decoded = (segment: string) => {
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path): Endpoint[] {
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
+    .sort((a, b) => +a.index - +b.index)
     .map(route => ({ pattern: same(route.path, path) ? raw : route.path, exports: async () => { const exports = await route.load(); return { calls: pick(route.calls, exports), classes: pick(route.classes, exports) }; } }));
 }
 
