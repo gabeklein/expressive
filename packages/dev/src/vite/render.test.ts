@@ -211,6 +211,18 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
+  it("will render a default's owned Models in its Layout and Page", async () => {
+    const renderer = await launch(project({
+      "app/index.tsx": `import { Model } from "@expressive/mvc";
+        export class Cookies extends Model { ok = "cookies"; }
+        export default class App extends Model { cookies = new Cookies(); }
+        export const Layout = props => <main>{props.children}<i>{Cookies.get().ok}</i></main>;
+        export const Page = () => <h1>{Cookies.get().ok}</h1>;`,
+    }));
+    expect((await renderer.render("/") as Page).html).toMatch(/<h1>cookies<\/h1>.*<i>cookies<\/i>/);
+    renderer.close();
+  });
+
   it("will fail before rendering when a default rejects from async new()", async () => {
     const root = project({
       "app/index.tsx": `export const Page = () => <p>index</p>;`,

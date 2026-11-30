@@ -177,7 +177,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const Original = original;
       const content = Original ? <Original>{props.children}</Original> : props.children;
       const instance = DEFAULTS.get(route.is);
-      return instance ? <Component for={instance}>{content}</Component> : content;
+      return instance ? <Scope from={Context.get(instance)}><Component for={instance}>{content}</Component></Scope> : content;
     } as typeof route.as;
   }
 
@@ -194,6 +194,30 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return refused(error, token);
     }
   });
+}
+
+class Scope extends Component {
+  from!: Context;
+
+  protected new() {
+    let release = mirror(Context.get(this), this.from);
+    const stop = this.set("from", () => {
+      release();
+      release = mirror(Context.get(this), this.from);
+    });
+    return () => {
+      stop();
+      release();
+    };
+  }
+}
+
+function mirror(into: Context, from: Context) {
+  const added = new Map<Model, () => void>();
+  from.provide.forEach(entries => new Set(entries).forEach(([model, explicit]) => {
+    if (!added.has(model)) added.set(model, into.add(model, explicit));
+  }));
+  return () => added.forEach(remove => remove());
 }
 
 function remember(route: Route) {

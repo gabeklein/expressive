@@ -311,6 +311,16 @@ describe("prebuilt defaults", () => {
     expect(order).toEqual(["new", "ready", "render"]);
   });
 
+  it("will provide a default's owned Models to its Layout and Page", async () => {
+    class Cookies extends Model { ok = "cookies"; }
+    class App extends Model { cookies = new Cookies(); }
+    const Banner = () => <i>layout {Cookies.get().ok}</i>;
+    const Layout = (props: { children?: Component.Node }) => <>{props.children}<Banner /></>;
+    location("/");
+    const root = await mount(() => <Route as={Layout} enter={() => App}><Route as={() => <b>page {Cookies.get().ok}</b>} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("page cookieslayout cookies"));
+  });
+
   it("will replace a default after a param change without leaving two in context", async () => {
     const gone = vi.fn();
     let built = 0;
