@@ -54,16 +54,17 @@ export function Page() {
 ### A page whose record might not exist
 
 ```tsx
-// app/card/[id].tsx
-import { NotFound, Route } from "@expressive/dev";
+// app/card/view.tsx - /card/view/:id
+import { NotFound } from "@expressive/dev";
 
 import { Cards } from "../cards";
-import { CardView } from "./CardView";
+import { CardView } from "./_CardView";
+
+export const Params = { id: "" };
 
 export default function Card() {
-  const { match } = Route.get();
   const cards = Cards.get();
-  const card = cards.find(match!.id);
+  const card = cards.find(Params.id);
 
   if (!card) throw new NotFound();
 
@@ -277,6 +278,8 @@ Neither package is in the app's `package.json`. A direct import resolves only th
 A function `default` can't be told apart from a 0.5 entry hook by shape - a wrapper declares `props` to place `children`, and a leaf page may take props too. Generation fails only on a parameter named `route`; at runtime, a function `default` returning a string fails, naming the module and pointing here. `minor`, pre-1.0.
 
 ## Queued
+
+Both settled in [route-naming.md](route-naming.md): `Params` exports, and `_` for private names.
 
 - **Params as index exports.** `[param]` and `[...]` files folded into the folder's `index` as exports receiving their match, like `Catch`. That makes the index define several pages - `Page`, the param page, the rest page - which is why `Page` stays a full export.
 - **`(route).ts` against `_private.ts`** for marking routes and helpers, across `app/`, `api/` and MDX.

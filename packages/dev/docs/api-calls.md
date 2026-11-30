@@ -7,7 +7,7 @@ A design note on moving `@expressive/dev`'s typed server calls out of `app/**/re
 What a new user reads once this lands.
 
 ```ts
-// api/(account).ts
+// api/account.ts
 import { Current } from "@expressive/dev/server";
 
 export const GET = () => account();            // REST: GET /api/account, for anyone
@@ -40,7 +40,7 @@ export default class Me extends Component {
 
 What landed on the trunk. [route-naming.md](route-naming.md) replaces it with plain REST requests.
 
-- A call is a `POST` to its module's own path: `api/(account).ts` posts to `/api/account`, and `api/admin/index.ts` posts to `/api/admin`.
+- A call is a `POST` to its module's own path: `api/account.ts` posts to `/api/account`, and `api/admin/index.ts` posts to `/api/admin`.
   - It carries the `x-expressive-call` header naming the function (`rename`) and a JSON array of arguments. The reply is `{ value }`, as now.
 - The header is what separates a call from a REST `POST` at the same URL. A request without it goes to the module's `POST` verb, if there is one.
 - In production, the header carries a per-build hash instead of the function's name, as remote calls do today. `remote: { opaque: false }` keeps the names readable.
@@ -69,7 +69,7 @@ Superseded by [route-naming.md](route-naming.md): calls move to their own paths 
 This is to be checked once the call spike is done. A verb's parameters are path segments:
 
 ```ts
-// api/(user).ts
+// api/user.ts
 export async function GET(user: string) {}     // GET /api/user/:user
 export async function POST() {}                // POST /api/user
 ```
