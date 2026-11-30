@@ -153,12 +153,6 @@ function afterPass(run: () => void) {
   else run();
 }
 
-const WRAPPERS: Fiber['kind'][] = ['collection', 'component', 'fragment', 'function'];
-
-function shows(fiber: Fiber): boolean {
-  return fiber.children.some((child) => !WRAPPERS.includes(child.kind) || shows(child));
-}
-
 function attempt(fiber: Fiber, passive: boolean, render: () => RenderNode): true | PromiseLike<unknown> | void {
   const previous = passiveRender;
   const scope = fiber.scope!;
@@ -193,7 +187,7 @@ function attempt(fiber: Fiber, passive: boolean, render: () => RenderNode): true
       fiber.retried = undefined;
       return true;
     } catch (thrown) {
-      return suspend(fiber, thrown, passive, empty || !fiber.ownBoundary && !shows(fiber));
+      return suspend(fiber, thrown, passive, empty || !fiber.ownBoundary && !!fiber.parked);
     } finally {
       rendering = parent;
     }
