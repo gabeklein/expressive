@@ -25,7 +25,7 @@ test("calls an api/ route's functions on the server", async ({ page, open }, { p
 });
 
 test("calls the same route from any page", async ({ page, open }) => {
-  await open("/blog/hello");
+  await open("/blog/post/hello");
 
   await page.getByRole("button", { name: "Where" }).click();
   await expect(page.locator("output")).toHaveText("/api/served");

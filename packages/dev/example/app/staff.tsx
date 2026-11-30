@@ -1,7 +1,7 @@
 import { Component } from "@expressive/mvc";
 import { Forbidden } from "@expressive/dev";
 
-import { Locked, lock, whoami } from "../api/admin/(desk)";
+import { Locked, lock, whoami } from "../api/admin/desk";
 
 export class Page extends Component {
   shown = "";

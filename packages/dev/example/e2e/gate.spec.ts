@@ -107,7 +107,7 @@ test("guards a param folder's page below its index by the folder's id", async ({
   expect(sent).toEqual(['["3"]']);
 });
 
-test("calls nothing for a static page beside a guarded param folder, or outside it", async ({ page, open }) => {
+test("calls nothing at a guarded folder's default param, or outside it", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
   await open("/room/new");

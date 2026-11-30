@@ -7,7 +7,7 @@ export function Layout(props: { children?: Component.Node }) {
       <nav>
         <Link to="/">Home</Link> {" | "}
         <Link to="/blog">Blog</Link> {" | "}
-        <Link to="/blog/hello">Hello post</Link> {" | "}
+        <Link to="/blog/post/hello">Hello post</Link> {" | "}
         <Link to="/blog/missing">Missing post</Link> {" | "}
         <Link to="/about">About</Link> {" | "}
         <Link to="/tally">Tally</Link> {" | "}
