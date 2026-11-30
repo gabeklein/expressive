@@ -1361,14 +1361,14 @@ async function api() {
   let ok = false;
 
   write(dir, {
-    'api/(hello).ts': `import { label } from './label';
+    'api/hello.ts': `import { label } from './_label';
 import { suffix } from '../server/suffix';
 
 export const GET = () => label + suffix + ' old';
 `,
-    'api/label.ts': `export const label = 'hello';
+    'api/_label.ts': `export const label = 'hello';
 `,
-    'api/(greet).ts': `export async function greet(name: string) { return 'hi ' + name; }
+    'api/greet.ts': `export async function greet(name: string) { return 'hi ' + name; }
 `,
     'server/suffix.ts': `export const suffix = '';
 `,
@@ -1398,24 +1398,24 @@ export const GET = () => label + suffix + ' old';
   try {
     if ((await get('/api/hello')) != '200 hello old') throw new Error(`before the edit: ${await get('/api/hello')}`);
 
-    await Bun.write(join(dir, 'api/(hello).ts'), (await Bun.file(join(dir, 'api/(hello).ts')).text()).replace("' old'", "' new'"));
+    await Bun.write(join(dir, 'api/hello.ts'), (await Bun.file(join(dir, 'api/hello.ts')).text()).replace("' old'", "' new'"));
     await until(async () => (await get('/api/hello')) == '200 hello new');
 
-    await Bun.write(join(dir, 'api/label.ts'), "export const label = 'helper';\n");
+    await Bun.write(join(dir, 'api/_label.ts'), "export const label = 'helper';\n");
     await until(async () => (await get('/api/hello')) == '200 helper new');
 
     await Bun.write(join(dir, 'server/suffix.ts'), "export const suffix = '+server';\n");
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
-    if (!(await get('/api/label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/label')}`);
+    if (!(await get('/api/_label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/_label')}`);
 
-    renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/hello.ts'));
-    await until(async () => (await get('/api/hello')).startsWith('404 ') && (await get('/api/hello')).includes('rename it api/(hello).ts'));
+    renameSync(join(dir, 'api/hello.ts'), join(dir, 'api/_hello.ts'));
+    await until(async () => (await get('/api/hello')).startsWith('404 '));
 
-    renameSync(join(dir, 'api/hello.ts'), join(dir, 'api/(hello).ts'));
+    renameSync(join(dir, 'api/_hello.ts'), join(dir, 'api/hello.ts'));
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
-    await Bun.write(join(dir, 'api/(hello).ts'), "export const POST = () => 'posted';\n");
+    await Bun.write(join(dir, 'api/hello.ts'), "export const POST = () => 'posted';\n");
     await until(async () => (await get('/api/hello')).startsWith('405 '));
 
     await Bun.write(join(dir, 'api/added/index.ts'), "export default () => new Response('gated', { status: 403 });\nexport const GET = () => 'added';\n");
@@ -1429,13 +1429,13 @@ export const GET = () => label + suffix + ' old';
       return `${reply.status} ${await reply.text()}`;
     };
     const loaded = async (name: string, expected: string) => {
-      await vite.transformRequest('/api/(greet).ts');
+      await vite.transformRequest('/api/greet.ts');
       return (await call(name)) == expected;
     };
 
     await until(() => loaded('greet', '200 {"value":"hi ada"}'));
 
-    await Bun.write(join(dir, 'api/(greet).ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
+    await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
     await until(async () => (await call('greet')) == '200 {"value":"hello ada"}');
     await until(() => loaded('wave', '200 {"value":"wave"}'));
 
@@ -1470,7 +1470,7 @@ async function gates() {
     'app/index.tsx': `export const Page = () => <h1>Home</h1>;
 `,
     'app/vault/index.tsx': `import { Component } from '@expressive/mvc';
-import { open } from '../../api/vault/(open)';
+import { open } from '../../api/vault/open';
 
 export class Page extends Component {
   shown = '';
@@ -1490,7 +1490,7 @@ export class Page extends Component {
 `,
     'api/vault/index.ts': `export default () => {};
 `,
-    'api/vault/(open).ts': `export async function open() { return 'open'; }
+    'api/vault/open.ts': `export async function open() { return 'open'; }
 `
   });
 
