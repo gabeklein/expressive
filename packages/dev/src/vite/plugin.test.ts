@@ -977,17 +977,19 @@ describe("vite host", () => {
   it("will answer a call the browser has not loaded as one it has", async () => {
     (globalThis as any).hostRpc = await import("@expressive/rpc");
 
-    const server = await serve(project({
+    const root = realpathSync(project({
       "app/index.tsx": PAGE,
       "api/vault/index.ts": "const { Current, Redirect } = (globalThis as any).hostRpc; export default () => { if (!Current.get().request.headers.has('x-pass')) throw new Redirect('/login'); };",
       "api/vault.ts": "export async function open(code: string) { return code; }",
       "api/broken.ts": "export async function open( {",
       "api/billing.ts": "if (!process.env.BILLING_KEY_UNSET) throw new Error('BILLING_KEY is not set.'); export async function pay() {}",
     }));
+    const server = await serve(root);
+    const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
     await server.listen(0);
 
-    const call = async (headers: Record<string, string> = {}) => {
-      const res = await fetch(new URL("/api/vault/open", server.resolvedUrls!.local[0]), { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: '{"code":"a"}' });
+    const call = async (headers: Record<string, string> = {}, name = "open") => {
+      const res = await fetch(new URL(`/api/vault/${name}`, server.resolvedUrls!.local[0]), { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: '{"code":"a"}' });
       return [res.status, res.headers.get("content-type"), await res.json()];
     };
 
@@ -1000,6 +1002,12 @@ describe("vite host", () => {
       [400, "application/problem+json", { type: "http:Redirect", status: 302, location: "/login", detail: "/login" }],
       [200, "application/json", "a"],
     ]);
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^api\/broken\.ts: /));
+
+    writeFileSync(join(root, "api/vault.ts"), "export async function shut(code: string) { return code; }");
+    server.watcher.emit("change", join(root, "api/vault.ts"));
+
+    expect([(await call({ "x-pass": "1" }, "shut"))[0], (await call({ "x-pass": "1" }))[0]]).toEqual([200, 404]);
   });
 
   describe("api/", () => {

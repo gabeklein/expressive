@@ -430,24 +430,24 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const sources = sourcesOf(async (spec, importer) => (await server.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]);
 
-      const register = async (route: ApiFile) => {
+      const scan = async (route: ApiFile, into: Exposure) => {
         try {
           const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, file => !!apiRoute(file));
 
-          if (!problems.length) exposure.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors });
-        } catch {}
+          if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors });
+        } catch (error) {
+          server.config.logger.error(`${route.name}: ${error}`);
+        }
       };
 
-      const tableOf = async () => {
-        const { routes } = apiFiles()!;
+      const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
+        const scanned = new Exposure();
 
-        await Promise.all(routes.map(register));
+        await Promise.all(routes.map(route => scan(route, scanned)));
 
         return routes.map(({ file, ...route }) => ({
           ...route,
-          get calls() {
-            return exposure.idsOf(file).calls;
-          },
+          calls: scanned.idsOf(file).calls,
           get classes() {
             const { exports } = moduleOf(file, readFileSync(file, "utf8"));
             const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
@@ -464,7 +464,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf().catch(error => ((table = undefined), Promise.reject(error)))),
+        routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
