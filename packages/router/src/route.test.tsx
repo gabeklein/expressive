@@ -1253,6 +1253,11 @@ describe('none', () => {
     expect(view.container.textContent).toBe(loaded);
   });
 
+  it('will not wrap boolean content in a provider', async () => {
+    const view = await renderAct(<><Route>{false}</Route><Route>{true}</Route><Route><b /></Route></>);
+    expect(view.container.innerHTML.match(/<!--component-->/g)).toHaveLength(4);
+  });
+
   it('will register children again when its content returns', async () => {
     let parent!: Route;
 
