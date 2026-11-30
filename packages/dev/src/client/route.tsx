@@ -237,6 +237,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
 
   route.redirect = hook && (() => {
     if (hook.params && !valid(route, hook.params)) throw Object.assign(new NotFound(), { [UNMATCHED]: true, [CEDED]: route.is });
+    if (hook.params) values(route, hook.params);
 
     const token = {};
     TOKENS.set(route.is, token);
