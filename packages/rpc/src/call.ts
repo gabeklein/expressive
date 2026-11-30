@@ -90,11 +90,11 @@ export async function locate<E extends Exports>(list: Endpoint<E>[], at: string[
 
 const mediaOf = (type: string | null) => (type ?? "").split(";")[0].trim().toLowerCase();
 
-/** Why a request to a call's path is not a call it answers. */
-export function refusal({ method, headers }: Request): Error | undefined {
+/** Why a request to a call's path is not a call it answers - with `sites`, a cross-site request too. */
+export function refusal({ method, headers }: Request, sites = true): Error | undefined {
   if (method !== "POST") return new MethodNotAllowed("A call is a POST.");
   if (mediaOf(headers.get("content-type")) !== "application/json") return Object.assign(new HttpError("A call's content-type is application/json."), { status: 415 });
-  if (headers.get("sec-fetch-site") === "cross-site") return new Forbidden("A call from another site is refused.");
+  if (sites && headers.get("sec-fetch-site") === "cross-site") return new Forbidden("A call from another site is refused.");
 }
 
 /** A call's arguments from its body: an array by position, an object by `signature`'s names. */

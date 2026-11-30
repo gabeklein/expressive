@@ -46,18 +46,23 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     if (!found) return;
 
     const key = path.join("/");
-    const fail = (error: unknown) => failed(error, [], dev, table);
+    const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
-    return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, fail, args =>
+    return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
       within(request, path.slice(0, -1), async () => respond(await attempt(() => found.fn(...args), [], dev, table)), found.seats, fail));
   };
 }
 
-async function answer(request: Request, signature: Signature | undefined, fail: (error: unknown) => Promise<Response>, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
-  const refused = refusal(request);
+type Fail = (error: unknown, headers?: Record<string, string>) => Promise<Response>;
+
+async function answer(request: Request, signature: Signature | undefined, sites: boolean, fail: Fail, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
+  const refused = refusal(request, sites);
   let args: unknown[];
 
-  if (refused) return fail(refused);
+  if (refused) {
+    const reply = await fail(refused, refused instanceof MethodNotAllowed ? { allow: "POST" } : undefined);
+    return request.method === "HEAD" ? new Response(null, reply) : reply;
+  }
 
   try {
     args = await argsOf(bodyOf(request), signature);
@@ -76,11 +81,11 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
   const at = segmentsOf(request).slice(skip);
   const name = at.pop() ?? "";
   const { found, fn } = await locate(list, at, name);
-  const fail = (error: unknown) => failed(error, list, dev, ERRORS);
+  const fail = (error: unknown, headers?: Record<string, string>) => failed(error, list, dev, ERRORS, headers);
 
   if (!fn) return fail(new NotFound("Not found."));
 
-  return answer(request, found!.endpoint.signatures[name], fail, args =>
+  return answer(request, found!.endpoint.signatures[name], true, fail, args =>
     inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail));
 }
 
@@ -108,9 +113,7 @@ export function failure(error: unknown, endpoints: Endpoint[], dev: boolean, hea
 }
 
 async function failed(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
-  const allow = error instanceof MethodNotAllowed ? { allow: "POST" } : undefined;
-
-  return respond(await fault(error, endpoints, dev, errors), { ...allow, ...headers });
+  return respond(await fault(error, endpoints, dev, errors), headers);
 }
 
 function respond(outcome: Outcome, headers?: Record<string, string>): Response {

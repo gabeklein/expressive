@@ -5,7 +5,7 @@ import { Model } from "@expressive/mvc";
 import type { Endpoint, Seats } from "../call";
 import { Current, install } from "../context";
 import { Cookies } from "../cookies";
-import { Forbidden } from "../errors";
+import { Forbidden, MethodNotAllowed } from "../errors";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
 
@@ -177,10 +177,24 @@ describe("handler", () => {
     expect(await (await signed(fetched(keyed)))!.json()).toBe(3);
   });
 
-  it("will refuse a request to a call that is not a JSON POST", async () => {
+  it("will refuse a request to a call that is not a JSON POST, a HEAD without a body", async () => {
     const response = (await handler(tree)(fetched(Object.assign(request("/tally", "add"), { method: "PUT" }))))!;
+    const head = (await handler(tree)(fetched(Object.assign(request("/tally", "add"), { method: "HEAD" }))))!;
 
     expect([response.status, response.headers.get("allow")]).toEqual([405, "POST"]);
+    expect([head.status, head.headers.get("allow"), await head.text()]).toEqual([405, "POST", ""]);
+  });
+
+  it("will leave cross-site requests to the app's own CORS", async () => {
+    const response = (await handler(tree)(fetched(request("/tally", "add", "[1, 2]", "application/json", { "sec-fetch-site": "cross-site" }))))!;
+
+    expect(await response.json()).toBe(3);
+  });
+
+  it("will send allow only with its own refusal, not a call's MethodNotAllowed", async () => {
+    const response = (await handler({ no: async () => { throw new MethodNotAllowed("No."); } })(fetched(request("/", "no"))))!;
+
+    expect([response.status, response.headers.get("allow")]).toEqual([405, null]);
   });
 });
 
