@@ -1246,7 +1246,7 @@ reactOnly.describe('abandoned render', () => {
       </Component>
     );
 
-    element.rerender(<Component for={Parent} />);
+    element.rerender(<Component for={Parent}>{null}</Component>);
     await act(collect);
 
     expect(live.size).toBe(0);

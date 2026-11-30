@@ -126,6 +126,7 @@ The instruction equivalent of a getter. A function **declaring a parameter** rou
 
 - **Dispatch is by arity.** `set(() => x)` is a one-shot factory; `set(self => x)` is reactive. A function reading via `this` still must declare the parameter (`set(function (self) { return this.x })`).
 - Enumerable and read-only, like a prototype getter. Computes lazily on first access; in snapshots once accessed.
+- **Synchronous only.** Returning a promise or other thenable (a Model excepted) throws a TypeError - on first read, or reported to `catch` as `getter` on a later run. For data that reloads as a field changes, assign a field from an async effect ([get.md](../state/get.md#tracked-effect)).
 - Being instruction-assigned rather than a concrete getter, a **subclass can refine its type** with `declare` (e.g. narrowing a parent's generic computed) - which a parent getter cannot express.
 
 ### Direct Promises Are Not Supported
