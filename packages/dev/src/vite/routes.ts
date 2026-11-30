@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import { namesOf, PARAMS, segments, variants, type Key } from "./params";
-import { changed, legacy, renamed, unrouted } from "./names";
+import { isOld, migration, oldNames, renamed, unrouted } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
@@ -157,15 +157,17 @@ function newNode(fields: Partial<RouteNode>): RouteNode {
 interface Walk {
   appDir: string;
   scan: ExportScanner;
-  old: boolean;
+  old: string[];
+  routing: string[];
   found: string[];
 }
 
 async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> {
-  const walk: Walk = { appDir, scan, old: legacy(dirname(appDir)), found: [] };
+  const walk: Walk = { appDir, scan, old: oldNames(dirname(appDir)), routing: [], found: [] };
   const root = await scanDir(appDir, "", "", walk);
+  const found = [...(walk.old.length ? [migration(walk.old, walk.routing)] : []), ...walk.found];
 
-  if (walk.found.length) throw new Error(walk.found.join("\n"));
+  if (found.length) throw new Error(found.join("\n"));
 
   return root;
 }
@@ -200,7 +202,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     const wrong = renamed(entry, isDir, false);
 
     if (wrong) {
-      walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
+      if (!isOld(entry, isDir)) walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
       continue;
     }
 
@@ -210,11 +212,16 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     }
 
     const raw = basename(entry, ext);
-    const scanned = await scan(readFileSync(full, "utf8"), full);
+    const source = readFileSync(full, "utf8");
+    const scanned = await scan(source, full);
     const exports = new Set(scanned.exports);
     const { classDefault, modelDefault, label, routeParameter, dropsChildren, params } = scanned;
 
-    if (raw !== "index" && !ROLES.some(role => exports.has(role))) continue;
+    if (raw !== "index" && !ROLES.some(role => exports.has(role))) {
+      if (params) walk.found.push(`${nameOf(appDir, full)}: exports Params without a route role - export Page or a default, or name it _${entry}.`);
+      else if (STAR.test(source)) console.warn(`${nameOf(appDir, full)}: export * hides what it re-exports, so it isn't routed - list Page, Layout, Loading, Catch or default by name to route it.`);
+      continue;
+    }
 
     if (exports.has("NotFound"))
       throw new Error(`${full}: the NotFound route export was removed. Import { NotFound } from "@expressive/dev" and export Catch = ({ error }) => error instanceof NotFound ? ... : ... .`);
@@ -234,10 +241,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
       continue;
     }
 
-    if (walk.old) {
-      walk.found.push(changed(nameOf(appDir, full), urlOf(appDir, dir, raw)));
-      continue;
-    }
+    if (walk.old.length) walk.routing.push(`${nameOf(appDir, full)} → ${urlOf(appDir, dir, raw)}`);
 
     node.children.push(newNode({
       segment: raw,
@@ -257,11 +261,13 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
 
     if (!folder) continue;
     if (leaf.params) throw new Error(`${leaf.file}: a page with Params beside the folder ${leaf.segment}/ - /${leaf.segment}/… would be either. Make it the folder's index.`);
-    if (folder.file) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
+    if (ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
   }
 
   return node;
 }
+
+const STAR = /\bexport\s*\*\s*from\b/;
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 

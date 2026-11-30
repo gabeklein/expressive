@@ -5,7 +5,7 @@ import { VERBS, type ApiRoute, type Exports } from "../server/api";
 import { isClass as isClassNode, moduleOf, scanModule, type ErrorClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
-import { changed, legacy, renamed, unrouted } from "./names";
+import { isOld, migration, oldNames, renamed, unrouted } from "./names";
 import { declared, namesOf, segments, variants, type Key } from "./params";
 import { scanExports } from "./scan";
 
@@ -121,7 +121,8 @@ export async function scanCalls({ name, file, index, path }: Pick<ApiFile, "name
 export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFile[]; problems: string[] } {
   const routes: ApiFile[] = [];
   const found: string[] = [];
-  const old = legacy(root);
+  const old = oldNames(root);
+  const routing: string[] = [];
   const taken = new Map<string, ApiFile>();
   const name = (file: string) => relative(root, file).replaceAll("\\", "/");
 
@@ -179,13 +180,17 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       const wrong = renamed(entry, isDir, true);
       const raw = isDir ? entry : basename(entry, ext);
 
-      if (wrong) found.push(`${name(full)}: ${wrong}`);
+      if (wrong) isOld(entry, isDir) || found.push(`${name(full)}: ${wrong}`);
       else if (isDir) walk(full, [...below, raw]);
       else if (raw === "index") each(full, path, true, own);
-      else if (old) found.push(changed(name(full), "/" + ["api", ...below, raw].join("/")));
-      else each(full, [...below, raw], false, paramsOf(full, [...below, raw], false));
+      else {
+        if (old.length) routing.push(`${name(full)} → ${["/api", ...below, raw].join("/")}`);
+        each(full, [...below, raw], false, paramsOf(full, [...below, raw], false));
+      }
     }
   })(dir, []);
+
+  if (old.length) found.unshift(migration(old, routing));
 
   return { routes, problems: found };
 }

@@ -327,21 +327,37 @@ describe("app/ routing (codegen)", () => {
     ["blog/[slug].tsx", 'app/blog/[slug].tsx: [slug] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { slug: "" }.'],
     ["room/[id]/index.tsx", 'app/room/[id]: [id] is gone - declare the param on the route above'],
     ["docs/[...].tsx", "app/docs/[...].tsx: [...] is gone - declare a rest param on a page named for the folder: export const Params = { path: [] as string[] }, or let the folder's Catch answer unmatched paths."],
-    ["docs/[...path].tsx", 'export const Params = { path: "" }'],
+    ["docs/[...path].tsx", "app/docs/[...path].tsx: [...path] is gone - declare a rest param on a module named for the folder: export const Params = { path: [] as string[] }."],
+    ["(index).tsx", "app/(index).tsx: it is the folder's own page - rename it index.tsx"],
+    ["(a)(b).tsx", "app/(a)(b).tsx: parens and brackets are gone - give it a plain name."],
     ["().tsx", "app/().tsx: parens and brackets are gone - give it a plain name."],
     [":id.tsx", "app/:id.tsx: a name starting with : or * reads as a param - declare a Params export instead."],
   ])("will throw for %s, naming what it became", async (file, message) => {
     await expect(generate({ "index.tsx": PAGE, [file]: PAGE })).rejects.toThrow(message);
   });
 
-  it("will throw for each plain file an old tree would route, until no old names remain", async () => {
-    const files = { "index.tsx": PAGE, "(about).tsx": PAGE, "blog/Card.tsx": "export default () => null;", "format.ts": "export const x = 1;", "_Logo.tsx": PAGE };
+  it("will throw one block naming the old names in app/ and api/, and the plain files that route once they're gone", async () => {
+    const files = { "index.tsx": PAGE, "(about).tsx": PAGE, "blog/Card.tsx": "export default () => null;", "format.ts": "export const x = 1;", "_Logo.tsx": PAGE, "notes.md": "", "(notes).md": "", ":x.tsx": PAGE };
     const error = await generate(files).catch(error => error.message);
 
-    expect(error.split("\n").sort()).toEqual([
-      "app/(about).tsx: a plain name is a route now - rename it about.tsx",
-      "app/blog/Card.tsx: a plain name is a route now, so it would serve /blog/Card - rename it app/blog/_Card.tsx to keep it private, or keep the name to confirm the route once no (name) or [name] files remain.",
-    ]);
+    expect(error).toBe([
+      "Plain file names route now, and these old names remain - rename each:",
+      "  app/(about).tsx: a plain name is a route now - rename it about.tsx",
+      "Once they're renamed, these plain files route too - prefix _ to keep one private:",
+      "  app/blog/Card.tsx → /blog/Card",
+      "app/:x.tsx: a name starting with : or * reads as a param - declare a Params export instead.",
+    ].join("\n"));
+
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+
+    for (const [path, source] of Object.entries({ "app/index.tsx": PAGE, "app/blog/Card.tsx": PAGE, "api/photo/[id].ts": "" })) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), source);
+    }
+
+    await expect(generateRoutes(join(root, "app"), join(root, "out"), scanExports)).rejects.toThrow("  api/photo/[id].ts: [id] is gone");
+    delete (files as Record<string, string>)[":x.tsx"];
 
     const { "(about).tsx": _, ...renamed } = files;
     const out = await generate({ ...renamed, "about.tsx": PAGE });
@@ -353,6 +369,16 @@ describe("app/ routing (codegen)", () => {
   it("will throw for a page beside a folder whose index serves the same path", async () => {
     await expect(generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/index.tsx": PAGE })).rejects.toThrow(/app\/blog\.tsx and .*app\/blog\/index\.tsx both serve \/blog - keep one\./);
     expect(await generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/post.tsx": PAGE })).toContain('<Route to="blog" as={Blog} />');
+    expect(await generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/index.tsx": "export const x = 1;" })).toContain('<Route to="blog" as={Blog} />');
+  });
+
+  it("will throw for Params without a route role, and warn for a module that may route through export *", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(generate({ "index.tsx": PAGE, "post.tsx": 'export const Params = { slug: "" };' })).rejects.toThrow("app/post.tsx: exports Params without a route role - export Page or a default, or name it _post.tsx.");
+    expect(await generate({ "index.tsx": PAGE, "post.tsx": "export * from './_post';", "_post.tsx": PAGE })).not.toContain("post");
+    expect(warn).toHaveBeenCalledWith("app/post.tsx: export * hides what it re-exports, so it isn't routed - list Page, Layout, Loading, Catch or default by name to route it.");
+    warn.mockRestore();
   });
 
   it("will route a leaf's Params below its name, one route per path a default leaves out", async () => {

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { changed, legacy, renamed, unrouted } from "./names";
+import { migration, oldNames, renamed, unrouted } from "./names";
 
 const dirs: string[] = [];
 
@@ -34,25 +34,36 @@ describe("renamed", () => {
   it("will say what each old name became, and pass a plain one", () => {
     expect(renamed("(about).tsx", false, false)).toBe("a plain name is a route now - rename it about.tsx");
     expect(renamed("(shop)", true, true)).toBe("a plain name is a route now - rename it shop/");
+    expect(renamed("(index).tsx", false, false)).toBe("it is the folder's own page - rename it index.tsx");
     expect(renamed("[id].ts", false, true)).toBe('[id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.');
+    expect(renamed("[...rest].tsx", false, false)).toBe("[...rest] is gone - declare a rest param on a module named for the folder: export const Params = { rest: [] as string[] }.");
     expect(renamed("[...].ts", false, true)).toMatch(/^\[\.\.\.\] is gone - a module's default answers its path and everything below it/);
     expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on a page/);
     expect(renamed("(:x).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
+    expect(renamed("(a)(b).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
     expect(renamed("*.ts", false, true)).toBe("a name starting with : or * reads as a param - declare a Params export instead.");
     expect(renamed("about.tsx", false, false)).toBeUndefined();
   });
 });
 
-describe("legacy", () => {
-  it("will find an old name anywhere in app/ or api/, outside _ folders", () => {
-    expect(legacy(project(["app/index.tsx", "app/blog/(post).tsx"]))).toBe(true);
-    expect(legacy(project(["api/photo/[id]/index.ts"]))).toBe(true);
-    expect(legacy(project(["app/index.tsx", "app/_old/(post).tsx", "api/(a).test.ts", "lib/(x).ts"]))).toBe(false);
+describe("oldNames", () => {
+  it("will list old route names in app/ and api/, outside _ folders and non-module files", () => {
+    expect(oldNames(project(["app/index.tsx", "app/blog/(post).tsx", "api/photo/[id]/index.ts"]))).toEqual([
+      "app/blog/(post).tsx: a plain name is a route now - rename it post.tsx",
+      'api/photo/[id]: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
+    ]);
+    expect(oldNames(project(["app/index.tsx", "app/_old/(post).tsx", "app/(notes).md", "api/(a).test.ts", "lib/(x).ts"]))).toEqual([]);
   });
 });
 
-describe("changed", () => {
-  it("will offer both outcomes for a file plain names would route", () => {
-    expect(changed("api/store.ts", "/api/store")).toBe("api/store.ts: a plain name is a route now, so it would serve /api/store - rename it api/_store.ts to keep it private, or keep the name to confirm the route once no (name) or [name] files remain.");
+describe("migration", () => {
+  it("will name the old names, then the plain files that route once they're gone", () => {
+    expect(migration(["app/(a).tsx: rename"], ["api/store.ts → /api/store"])).toBe([
+      "Plain file names route now, and these old names remain - rename each:",
+      "  app/(a).tsx: rename",
+      "Once they're renamed, these plain files route too - prefix _ to keep one private:",
+      "  api/store.ts → /api/store",
+    ].join("\n"));
+    expect(migration(["app/(a).tsx: rename"], [])).toBe("Plain file names route now, and these old names remain - rename each:\n  app/(a).tsx: rename");
   });
 });

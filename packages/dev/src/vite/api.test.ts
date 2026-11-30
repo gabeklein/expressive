@@ -98,14 +98,21 @@ describe("scanApi", () => {
       "api/_db.ts": "export const db = {};",
     };
 
-    expect(scanApi(project(files)).problems.sort()).toEqual([
-      "api/(about).ts: a plain name is a route now - rename it about.ts",
-      "api/(group): a plain name is a route now - rename it group/",
-      "api/[...]: [...] is gone - a module's default answers its path and everything below it, so export default from a module named for the folder, or declare a rest param: export const Params = { path: [] as string[] }.",
-      "api/auth/[...].ts: [...] is gone - a module's default answers its path and everything below it, so export default from a module named for the folder, or declare a rest param: export const Params = { path: [] as string[] }.",
-      'api/photo/[id].ts: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
-      "api/store.ts: a plain name is a route now, so it would serve /api/store - rename it api/_store.ts to keep it private, or keep the name to confirm the route once no (name) or [name] files remain.",
-    ]);
+    const CATCH = "[...] is gone - a module's default answers its path and everything below it, so export default from a module named for the folder, or declare a rest param: export const Params = { path: [] as string[] }.";
+    const old = scanApi(project({ ...files, "app/(home).tsx": "" }));
+
+    expect(old.problems).toEqual([[
+      "Plain file names route now, and these old names remain - rename each:",
+      "  app/(home).tsx: a plain name is a route now - rename it home.tsx",
+      "  api/(about).ts: a plain name is a route now - rename it about.ts",
+      "  api/(group): a plain name is a route now - rename it group/",
+      `  api/[...]: ${CATCH}`,
+      `  api/auth/[...].ts: ${CATCH}`,
+      '  api/photo/[id].ts: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
+      "Once they're renamed, these plain files route too - prefix _ to keep one private:",
+      "  api/store.ts → /api/store",
+    ].join("\n")]);
+    expect(old.routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/store.ts"]);
 
     const { routes, problems } = scanApi(project({ "api/store.ts": files["api/store.ts"], "api/account/index.ts": GET, "api/_db.ts": "" }));
 
