@@ -245,7 +245,9 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const Original = original;
       const content = Original ? <Original>{props.children}</Original> : props.children;
       const instance = DEFAULTS.get(route.is);
-      return instance ? <Component for={instance}>{content}</Component> : content;
+      if (!instance) return content;
+      if (!(instance instanceof Component)) return <Component for={instance}>{content}</Component>;
+      return <Component for={instance}><Around type={instance.constructor as typeof Component}>{content}</Around></Component>;
     } as typeof route.as;
   }
 
@@ -265,6 +267,11 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return refused(error, token);
     }
   });
+}
+
+function Around({ type, children }: { type: typeof Component; children?: Component.Node }) {
+  const current = type.get() as Component;
+  return unbind(current.render).call(current, { ...current.props, children });
 }
 
 function remember(route: Route) {

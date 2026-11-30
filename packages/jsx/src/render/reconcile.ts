@@ -74,7 +74,7 @@ function reconcileChildren(owner: Fiber, parent: globalThis.Node, before: global
   for (let index = next.length - 1; index >= 0; index--) {
     const child = next[index];
     const root = child.start.getRootNode();
-
+    child.parked = undefined;
     move(child, parent, anchor);
     anchor = child.start;
     if (child.start.getRootNode() !== root) attach(root);

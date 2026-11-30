@@ -273,26 +273,56 @@ A rejected lazy import is an error, not a suspension. Handle it with
 ## Keep page data in the page control
 
 The router does not own loaders, mutations, a cache, or revalidation. Put those
-in the route/page control and let its async fields suspend through the Route:
+in the route/page control:
 
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
+  project = set<Project | Error>();
+  fallback = <Spinner />;
+  _id?: string;
 
-  project = set(async (self) => {
-    const id = self.route.match!.id;
-    const response = await fetch(`/api/projects/${id}`);
-    if (!response.ok) throw new Error('Project unavailable');
-    return response.json() as Promise<Project>;
-  });
+  protected new() {
+    this.load(this.route.match!.id);
+
+    this.get(({ route }) => {
+      const id = route.match?.id;
+      if (id) this.load(id);
+    });
+  }
+
+  async load(id: string) {
+    if (id === this._id) return;
+    this._id = id;
+
+    const project = await fetch(`/api/projects/${id}`).then(
+      (res) => (res.ok ? res.json() : new Error('Project unavailable')),
+      (error) => error
+    );
+
+    if (id === this._id) this.project = project;
+  }
 
   render() {
-    return <ProjectView project={this.project} />;
+    const { project } = this;
+    if (project instanceof Error) return <p>{project.message}</p>;
+    return <ProjectView project={project} />;
   }
 }
 
-<Route to="projects/:id" fallback={<Spinner />} as={ProjectPage} />;
+<Route to="projects/:id" as={ProjectPage} />;
 ```
+
+`new()` starts the first load, and the `project` placeholder suspends the page
+behind its own `fallback` until it arrives. Starting it there matters: during a
+held navigation an effect waits for placement, which the suspended page never
+reaches. The effect then loads each new id as the param changes, keeping the
+current project on screen until the next one arrives and dropping results for
+an id the user already left. A failed load still settles the placeholder - with
+an `Error` the page renders inline.
+
+A computed field cannot be async - returning a promise from `set((self) => ...)`
+throws.
 
 The navigation layer prevents stale router commits; it does not abort domain
 requests. If an operation has side effects or consumes significant resources,
