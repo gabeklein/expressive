@@ -1,5 +1,5 @@
 import { render, screen, act, waitFor } from '@testing-library/react';
-import { beforeEach, vi, expect, it, describe } from 'vitest';
+import { afterEach, beforeEach, vi, expect, it, describe } from 'vitest';
 import React, { Suspense } from 'react';
 
 import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, reactOnly, suspender } from '../test.setup';
@@ -7,6 +7,7 @@ import * as hot from '@expressive/mvc/hot';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { Component, pending, set } from '@expressive/mvc';
+import { Redirect, Route, Router } from '@expressive/router';
 
 it('will create and provide instance', () => {
   class Control extends Component {
@@ -22,6 +23,27 @@ it('will create and provide instance', () => {
   );
 
   expect(screen).toHaveText('bar');
+});
+
+it('will render a Component whose own getter shares a host instance key', async () => {
+  class Box extends Component {
+    label = 'box';
+
+    get base() {
+      return this.label;
+    }
+
+    render() {
+      return this.base;
+    }
+  }
+
+  let box!: Box;
+  render(<Box is={(b) => void (box = b)} />);
+  expect(screen).toHaveText('box');
+
+  await act(async () => (box.label = 'crate'));
+  expect(screen).toHaveText('crate');
 });
 
 it('will not enumerate react internals on instance', () => {
@@ -1461,6 +1483,201 @@ describe('for', () => {
     return <>{Session.get().name}</>;
   }
 
+  it('will render and provide a Component instance around changing children', async () => {
+    const calls = vi.fn();
+
+    class Panel extends Component {
+      label = 'first';
+
+      render(props: { children?: React.ReactNode }) {
+        calls(props.children);
+        return <section>{this.label}:{props.children}</section>;
+      }
+    }
+
+    function Read() {
+      return <b>{Panel.get().label}</b>;
+    }
+
+    const panel = Panel.new();
+    const view = render(<Component for={panel}><Read /></Component>);
+
+    expect(view.container.textContent).toBe('first:first');
+    expect(calls).toHaveBeenCalled();
+
+    view.rerender(<Component for={panel}><i>new</i><Read /></Component>);
+    await act(async () => {});
+    expect(view.container.textContent).toBe('first:newfirst');
+
+    view.unmount();
+    expect(panel.get(null)).toBe(false);
+  });
+
+  it.each([false, true])('will preserve placed field state and clear children (strict: %s)', async (reactStrictMode) => {
+    class Panel extends Component {
+      label = 'a';
+      render(props: { children?: React.ReactNode }) {
+        return <b>{this.label}{props.children}</b>;
+      }
+    }
+    const panel = Panel.new({ label: 'a' });
+    panel.label = 'b';
+    const view = render(<Component for={panel}>one</Component>, { reactStrictMode });
+    expect(view.container.textContent).toBe('bone');
+    expect(panel.label).toBe('b');
+    view.rerender(<Component for={panel}>two</Component>);
+    await act(async () => {});
+    expect(view.container.textContent).toBe('btwo');
+    expect(panel.label).toBe('b');
+    view.unmount();
+    expect(panel.props.children).toBeUndefined();
+    const again = render(<div>{panel}</div>);
+    expect(again.container.textContent).toBe('b');
+    again.unmount();
+  });
+
+  it('will use the element fallback for a placed render and children', async () => {
+    class Panel extends Component {
+      value = set<string>();
+      render(props: { children?: React.ReactNode }) {
+        return <section>{props.children}{this.value}</section>;
+      }
+    }
+    const panel = Panel.new();
+    const Child = () => panel.value;
+    const view = render(<Component for={panel} fallback={<i>loading</i>}><Child /></Component>);
+    expect(view.container.textContent).toBe('loading');
+    await act(async () => { panel.value = 'ready'; });
+    expect(view.container.textContent).toBe('readyready');
+  });
+
+  it('will use the element catch for a placed render error', async () => {
+    const caught = vi.fn();
+    class Panel extends Component {
+      broken = true;
+      render(): React.ReactNode {
+        if (this.broken) throw new Error('broken');
+        return <b>ready</b>;
+      }
+    }
+    const panel = Panel.new();
+    const view = render(<Component<Panel> for={panel} fallback={<i>recovering</i>} catch={(error: Error, instance: Component) => { caught(error.message, instance); panel.broken = false; }} />);
+    await act(async () => {});
+    expect(caught).toHaveBeenCalledWith('broken', expect.any(Component));
+    expect(view.container.textContent).toMatch(/^(ready|recovering)$/);
+  });
+
+  it('will render subclass children when it has a for field', () => {
+    class Panel extends Component {}
+    class Slot extends Component {
+      for?: Component;
+    }
+    const panel = Panel.new();
+    const view = render(<Slot for={panel}>kids</Slot>);
+    expect(view.container.textContent).toBe('kids');
+  });
+
+  it('will render once per child change', async () => {
+    const calls = vi.fn();
+    class Panel extends Component {
+      render(props: { children?: React.ReactNode }) {
+        calls();
+        return <b>{props.children}</b>;
+      }
+    }
+    const panel = Panel.new();
+    const view = render(<Component for={panel}>one</Component>);
+    await act(async () => {});
+    await flushMicrotasks();
+    const before = calls.mock.calls.length;
+    view.rerender(<Component for={panel}>two</Component>);
+    expect(calls.mock.calls.length).toBe(before + 1);
+    await act(async () => {});
+    expect(view.container.textContent).toBe('two');
+    expect(calls.mock.calls.length).toBe(before + 1);
+  });
+
+  it('will let the latest provider own shared children', () => {
+    class Panel extends Component {
+      render(props: { children?: React.ReactNode }) {
+        return <b>{props.children}</b>;
+      }
+    }
+    const panel = Panel.new();
+    const view = render(<><Component for={panel} fallback="first">one</Component><Component for={panel} fallback="second">two</Component></>);
+    expect(view.container.textContent).toContain('two');
+    view.rerender(<><Component for={panel} fallback="second">two</Component></>);
+    expect(view.container.textContent).toBe('two');
+    view.unmount();
+    expect(panel.props.children).toBeUndefined();
+  });
+
+  it('will clear children after swapping Component, Model, then undefined', async () => {
+    class Panel extends Component {
+      render(props: { children?: React.ReactNode }) {
+        return <b>{props.children}</b>;
+      }
+    }
+    const panel = Panel.new();
+    class Store extends Model {}
+    const model = Store.new();
+    const view = render(<Component for={panel}>kids</Component>);
+    expect(view.container.textContent).toBe('kids');
+    view.rerender(<Component for={model}>kids</Component>);
+    await act(async () => {});
+    expect(panel.props.children).toBeUndefined();
+    expect(view.container.textContent).toBe('kids');
+    const again = render(<div>{panel}</div>);
+    expect(again.container.textContent).toBe('');
+    again.unmount();
+    view.rerender(<Component for={undefined as Panel | undefined}>kids</Component>);
+    await act(async () => {});
+    expect(view.container.textContent).toBe('kids');
+  });
+
+  it('will destroy an adopted Component and swap provided instances', async () => {
+    class Panel extends Component {
+      label = '';
+
+      render(props: { children?: React.ReactNode }) {
+        return <section>{this.label}{props.children}</section>;
+      }
+    }
+
+    const first = new Panel();
+    const second = Panel.new();
+    const view = render(<Component for={first} label="one">child</Component>);
+
+    expect(view.container.textContent).toBe('onechild');
+    view.rerender(<Component for={second} label="two">next</Component>);
+    await act(async () => {});
+
+    expect(first.get(null)).toBe(true);
+    expect(view.container.textContent).toBe('twonext');
+
+    view.unmount();
+    expect(second.get(null)).toBe(false);
+  });
+
+  it('will pass children through a provided Model instance', () => {
+    const model = Session.new();
+    const view = render(<Component for={model}><b>child</b></Component>);
+
+    expect(screen).toHaveText('child');
+    view.unmount();
+    expect(model.get(null)).toBe(false);
+  });
+
+  it('will pass children through a provided Component without render', () => {
+    class Bare extends Component {}
+    const bare = Bare.new();
+    const view = render(<Component for={bare}><b>child</b></Component>);
+
+    expect(view.container.textContent).toBe('child');
+    view.unmount();
+    expect(bare.get(null)).toBe(false);
+  });
+
   it('will construct, provide, release and destroy a class', async () => {
     const released = vi.fn();
     let session!: Owned;
@@ -1591,6 +1808,13 @@ describe('for', () => {
     }
 
     class Sub extends Component {}
+    class Panel extends Component {
+      label = '';
+      render(props: { tone?: string }) {
+        return props.tone;
+      }
+    }
+    const panel = Panel.new();
 
     const plain: Component = Component.new();
     const list: Component[] = [new Component(), plain];
@@ -1606,6 +1830,11 @@ describe('for', () => {
       <Component for={Typed} nope="x" />,
       // @ts-expect-error
       <Component for={Typed.new()} is={() => {}} />,
+      <Component for={panel} label="ok" />,
+      // @ts-expect-error
+      <Component for={panel} render={() => null} />,
+      // @ts-expect-error
+      <Component for={panel} tone="blue" />,
       // @ts-expect-error
       <Sub for={Typed} />
     ]);
@@ -1850,5 +2079,326 @@ reactOnly.describe('abandoned render', () => {
     await act(collect);
 
     expect(live.size).toBe(0);
+  });
+});
+
+describe('router Redirect', () => {
+  let error: { mock: { calls: unknown[][] }; mockRestore(): void; mockClear(): void };
+
+  beforeEach(() => {
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    const logged = error.mock.calls.map((call) => call[1]);
+    error.mockRestore();
+    expect(logged.every((e) => e instanceof Redirect)).toBe(true);
+  });
+
+  function held() {
+    const gate = mockPromise<void>();
+    let open = false;
+
+    gate.then(() => (open = true));
+
+    const Page = () => {
+      if (!open) throw gate;
+      throw new Redirect('/login');
+    };
+
+    return { gate, Page };
+  }
+
+  function counted() {
+    const caught = vi.fn();
+
+    class Guard extends Route {
+      catch(error: Error) {
+        caught(error);
+        return super.catch(error);
+      }
+    }
+
+    return { caught, Guard };
+  }
+
+  async function mount(path: string, routes: React.ReactNode, reactStrictMode = false) {
+    const router = Router.new();
+    router.path = path;
+    const view = render(<Component for={router}>{routes}</Component>, { reactStrictMode });
+    await act(flushMicrotasks);
+    return { router, view };
+  }
+
+  it('will navigate when thrown while rendering', async () => {
+    const { router, view } = await mount('/legacy', <>
+      <Route to="/legacy" as={() => { throw new Redirect('/new'); }} />
+      <Route to="/new" as={() => <h1>new</h1>} />
+    </>);
+
+    expect(router.path).toBe('/new');
+    expect(view).toHaveText('new');
+  });
+
+  it('will navigate when thrown from new()', async () => {
+    class Legacy extends Component {
+      protected new() {
+        throw new Redirect('/new');
+      }
+    }
+
+    const { router, view } = await mount('/legacy', <>
+      <Route to="/legacy" as={Legacy} />
+      <Route to="/new" as={() => <h1>new</h1>} />
+    </>);
+
+    expect(router.path).toBe('/new');
+    expect(view).toHaveText('new');
+  });
+
+  it('will navigate when async new() rejects', async () => {
+    class Legacy extends Component {
+      protected async new() {
+        await null;
+        throw new Redirect('/new');
+      }
+    }
+
+    const { router, view } = await mount('/legacy', <>
+      <Route to="/legacy" as={Legacy} />
+      <Route to="/new" as={() => <h1>new</h1>} />
+    </>);
+
+    expect(router.path).toBe('/new');
+    expect(view).toHaveText('new');
+  });
+
+  async function suspended() {
+    const { gate, Page } = held();
+    const { router, view } = await mount('/', <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Route to="/me" as={Page} />
+      <Route to="/login" as={() => <h1>login</h1>} />
+    </>);
+
+    await act(async () => router.goto('/me'));
+
+    return { gate, router, view };
+  }
+
+  preactDiffers('will hold the screen while the page decides', async () => {
+    const { view } = await suspended();
+
+    expect(view).toHaveText('home');
+  });
+
+  preactDiffers('will hold the screen through a render-time redirect', async () => {
+    const { gate, Page } = held();
+    const target = mockPromise<void>();
+    let ready = false;
+    target.then(() => (ready = true));
+
+    const Login = () => {
+      if (!ready) throw target;
+      return <h1>login</h1>;
+    };
+
+    const routes = <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Route to="/me" as={Page} />
+      <Route to="/login" as={Login} />
+    </>;
+    const { router, view } = await mount('/', routes);
+
+    await act(async () => router.goto('/me'));
+    await act(async () => gate.resolve());
+    await act(flushMicrotasks);
+    expect(router.path).toBe('/login');
+    expect(view).toHaveText('home');
+
+    view.rerender(<Component for={router}>{routes}</Component>);
+    expect(view).toHaveText('home');
+
+    await act(async () => target.resolve());
+    expect(view).toHaveText('login');
+  });
+
+  preactDiffers('will hold the screen through an immediate redirect under StrictMode', async () => {
+    const target = mockPromise<void>();
+    const { caught, Guard } = counted();
+    let ready = false;
+
+    target.then(() => (ready = true));
+
+    const Login = () => {
+      if (!ready) throw target;
+      return <h1>login</h1>;
+    };
+
+    const { router, view } = await mount('/', <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Guard to="/me" as={() => { throw new Redirect('/login'); }} />
+      <Route to="/login" as={Login} />
+    </>, true);
+
+    await act(async () => router.goto('/me'));
+    await act(flushMicrotasks);
+    expect(router.path).toBe('/login');
+    expect(view).toHaveText('home');
+    expect(caught).toHaveBeenCalledTimes(1);
+
+    await act(async () => target.resolve());
+    expect(view).toHaveText('login');
+  });
+
+  preactDiffers('will follow one Redirect thrown on separate visits', async () => {
+    const redirect = new Redirect('/login');
+    const { caught, Guard } = counted();
+    const { router, view } = await mount('/', <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Guard to="/me" as={() => { throw redirect; }} />
+      <Route to="/login" as={() => <h1>login</h1>} />
+    </>);
+
+    for (let visit = 0; visit < 2; visit++) {
+      await act(async () => router.goto('/me'));
+      await act(flushMicrotasks);
+      expect(router.path).toBe('/login');
+      expect(view).toHaveText('login');
+      expect(caught).toHaveBeenCalledTimes(visit + 1);
+
+      await act(async () => router.goto('/'));
+      expect(view).toHaveText('home');
+    }
+  });
+
+  preactDiffers('will catch a redirect re-thrown while held once', async () => {
+    const redirect = new Redirect('/login');
+    const gate = mockPromise<void>();
+    const caught = vi.fn();
+
+    class Guard extends Route {
+      async catch(error: Error) {
+        caught(error);
+        await gate;
+        return super.catch(error);
+      }
+    }
+
+    const routes = <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Guard to="/me" as={() => { throw redirect; }} />
+      <Route to="/login" as={() => <h1>login</h1>} />
+    </>;
+    const { router, view } = await mount('/', routes);
+
+    await act(async () => router.goto('/me'));
+    await act(flushMicrotasks);
+    expect(view).toHaveText('home');
+
+    await act(async () => {
+      React.startTransition(() => view.rerender(<Component for={router}>{routes}</Component>));
+      await flushMicrotasks();
+      gate.resolve();
+    });
+    await act(flushMicrotasks);
+    expect(caught).toHaveBeenCalledTimes(1);
+    expect(view).toHaveText('login');
+  });
+
+  reactOnly.it('will show the fallback for a render-time redirect without transitions', async () => {
+    const { startTransition } = React;
+    const target = mockPromise<void>();
+    let ready = false;
+    target.then(() => (ready = true));
+
+    const Login = () => {
+      if (!ready) throw target;
+      return <h1>login</h1>;
+    };
+
+    const { router, view } = await mount('/', <>
+      <Route to="/" as={() => <h1>home</h1>} fallback={<p>loading</p>} />
+      <Route to="/me" as={() => { throw new Redirect('/login'); }} fallback={<p>loading</p>} />
+      <Route to="/login" as={Login} />
+    </>);
+
+    try {
+      Object.assign(React, { startTransition: undefined });
+      await act(async () => router.goto('/me'));
+      await act(flushMicrotasks);
+    } finally {
+      Object.assign(React, { startTransition });
+    }
+
+    expect(router.path).toBe('/login');
+    expect(view).toHaveText('loading');
+  });
+
+  it('will push from a navigation the page suspended', async () => {
+    const { gate, router, view } = await suspended();
+
+    await act(async () => gate.resolve());
+    await act(flushMicrotasks);
+    expect(router.path).toBe('/login');
+    expect(view).toHaveText('login');
+
+    await act(async () => router.back());
+    expect(router.path).toBe('/');
+  });
+
+  it('will not navigate from a tree abandoned mid-hold', async () => {
+    const { gate, Page } = held();
+    const { router, view } = await mount('/', <>
+      <Route to="/" as={() => <h1>home</h1>} />
+      <Route to="/me" as={Page} />
+      <Route to="/about" as={() => <h1>about</h1>} />
+      <Route to="/login" as={() => <h1>login</h1>} />
+    </>);
+
+    await act(async () => router.goto('/me'));
+    await act(async () => router.goto('/about'));
+    await act(async () => gate.resolve());
+    await act(flushMicrotasks);
+
+    expect(router.path).toBe('/about');
+    expect(view).toHaveText('about');
+  });
+
+  it('will pass other errors to the next boundary', async () => {
+    const failure = new Error('broken');
+    const caught: Error[] = [];
+    const router = Router.new();
+
+    render(
+      <Component catch={(e) => { caught.push(e); return new Promise(() => {}); }}>
+        <Component for={router}>
+          <Route to="/" as={() => { throw failure; }} />
+        </Component>
+      </Component>
+    );
+    await act(flushMicrotasks);
+    await act(flushMicrotasks);
+
+    expect(caught).toEqual([failure]);
+    expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    error.mockClear();
+  });
+
+  it('will navigate under StrictMode', async () => {
+    const router = Router.new();
+    router.path = '/legacy';
+    const view = render(
+      <React.StrictMode>
+        <Component for={router}>
+          <Route to="/legacy" as={() => { throw new Redirect('/new'); }} />
+          <Route to="/new" as={() => <h1>new</h1>} />
+        </Component>
+      </React.StrictMode>
+    );
+    await act(flushMicrotasks);
+
+    expect(router.path).toBe('/new');
+    expect(view).toHaveText('new');
   });
 });

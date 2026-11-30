@@ -151,7 +151,9 @@ Bare `Component` (not a subclass) given `for` provides one instance to its child
 
 - A class is constructed, owned and destroyed with the element; `is` receives it; its effects wait for the element's commit, and a replacement class while committed is released at once.
 - An active instance is provided, never destroyed; `is` is rejected. An unactivated one is adopted like a field - `for={new X()}` in render gives an instance that lives for one render.
-- Other attributes are typed from the provided instance and assign to it on every render.
+- A Component instance renders around the element's children; one without `render()` passes them through. New children re-render it. A Model instance or class passes children through.
+- Other attributes are typed from the provided instance and assign to its fields on every render, including for a Component instance. Render-declared props are not forwarded.
+- One provider places an instance at a time - the last writer wins.
 - Changing `for` releases the previous item, then provides the next.
 - No suspense boundary unless `fallback` or `catch` is passed. Bare `<Component>` without `for` keeps `fallback = null`.
 - One item only - several belong to a parent instance that owns them as fields (`class Root extends Model { theme = new Theme(); router = new BrowserRouter() }`), where they resolve each other as siblings with `get()`. Nesting `<Component for>` elements works but is a smell: the inner instance can `get` the outer, not the reverse.
@@ -194,7 +196,11 @@ scene.get(Model, (node) => attach(node), true); // direct members only - a, not 
 
 ### Writing a host
 
-A host installs `resolver((Type, compute) => ...)` from `@expressive/mvc/jsx-runtime`, which runs for every `Context.get` outside an origin - `Type` is undefined for bare `Context.get()`. `resolver` returns the previous one; the host calls it where it is not rendering, so installs stack. Its return value is what the caller receives. In render the host runs `compute` against a tracked view of its own context, so a provider any lookup in `compute` reads arriving, replaced or leaving renders again, and tracks a returned Model, one subscription per instance per render.
+A host installs `resolver((Type, compute) => ...)` from `@expressive/mvc/host`, which runs for every `Context.get` outside an origin - `Type` is undefined for bare `Context.get()`. `resolver` returns the previous one; the host calls it where it is not rendering, so installs stack. Its return value is what the caller receives. In render the host runs `compute` against a tracked view of its own context, so a provider any lookup in `compute` reads arriving, replaced or leaving renders again, and tracks a returned Model, one subscription per instance per render.
+
+`@expressive/jsx/jsx-runtime` holds the element side: without a registered `host()`, its JSX entries create a default element (`Element`), which `isElement`, `typeOf`, `propsOf` and `childrenOf` read. A host rendering it learns which elements each render creates through `onElement(hook)` - it returns the previous hook, to call from the new one.
+
+A host rendering a capitalized method as a component (`<this.Header />`) finds the instance it was read from with `methodOf(fn)` from `@expressive/mvc/host`, and tracks that instance for the render.
 
 ## API Surface
 
