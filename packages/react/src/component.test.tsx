@@ -1483,6 +1483,64 @@ describe('for', () => {
     return <>{Session.get().name}</>;
   }
 
+  it('will provide a Component instance and render children as-is', () => {
+    const calls = vi.fn();
+
+    class Panel extends Component {
+      label = 'panel';
+
+      render() {
+        calls();
+        return <section>own</section>;
+      }
+    }
+
+    function Read() {
+      return <b>{Panel.get().label}</b>;
+    }
+
+    const panel = Panel.new();
+    const view = render(<Component for={panel}><Read /></Component>);
+
+    expect(view.container.textContent).toBe('panel');
+    expect(calls).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('will render nothing for a self-closing provider of a Component instance', () => {
+    class Panel extends Component {
+      render() {
+        return <section>own</section>;
+      }
+    }
+
+    const view = render(<Component for={Panel.new()} />);
+
+    expect(view.container.textContent).toBe('');
+    view.unmount();
+  });
+
+  it('will render children when a method provides its own instance', () => {
+    const calls = vi.fn();
+
+    class Table extends Component {
+      Body(props: { children?: React.ReactNode }) {
+        return <Component for={this as Table}>{props.children}</Component>;
+      }
+
+      render() {
+        calls();
+        return <this.Body><b>rows</b></this.Body>;
+      }
+    }
+
+    const view = render(<Table />);
+
+    expect(view.container.textContent).toBe('rows');
+    expect(calls).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   it('will construct, provide, release and destroy a class', async () => {
     const released = vi.fn();
     let session!: Owned;

@@ -312,6 +312,15 @@ describe('for', () => {
     name = 'none';
   }
 
+  it('will render children, not a provided Component', () => {
+    class Panel extends Component {}
+
+    const panel = Panel.new();
+    const provider = Component.new({ for: panel, children: 'kids' } as any);
+
+    expect(provider.render()).toBe('kids');
+  });
+
   it('will provide a class swapped in for once', async () => {
     class Other extends Model {}
 
