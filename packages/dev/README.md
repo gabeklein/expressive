@@ -169,9 +169,9 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   folder's `index`, the whole folder moves below them, and serves no children without them - with
   `{ id: "new" }`, `/room/notes` is room "notes".
 - A default doesn't redirect: `/room` and `/room/new` render the same thing, as separate visits, so
-  moving between them rebuilds the `default`. A relative link on the bare path fills the default -
-  `<Link to="notes">` on `/room` goes to `/room/new/notes` - and so does `Route.get().goto({ id })`
-  on the route declaring them.
+  moving between them remounts the level - its `default` rebuilt, its `Layout` rendered afresh. A
+  relative link on the bare path fills the default - `<Link to="notes">` on `/room` goes to
+  `/room/new/notes` - and so does `Route.get().goto({ id })` on the route declaring them.
 - A number that doesn't convert, or a missing required segment, doesn't match: the parent folder's
   `Catch` shows the 404, and nothing at the route's level loads.
 - Prerendering renders a defaulted bare path like a static page; a required or rest param needs
@@ -183,11 +183,13 @@ shows on hover. The import loads only the params, never the index's Model or cal
 
 - A read during a render under the route resolves and subscribes, so a param change re-renders.
 - While dev builds the level's `default` - its field initialisers and `new()` up to the first
-  `await` - a read resolves too. Other Models take the value from the default (`Room.get()`) or read
-  it in render.
-- Anywhere else it throws: after an `await`, in a detached callback, or from outside the route.
-  Destructure before awaiting: `const { id } = Params`.
-- A screen held through a navigation reads the params it last matched. A `Catch` reads its level's
+  `await` - a read resolves too, including from Models it builds or owns then. Other Models take the
+  value from the default (`Room.get()`) or read it in render.
+- Anywhere else it throws: after an `await`, in an event handler or detached callback, in a class
+  `Page` or `Layout`'s field initialisers, or from outside the route. Copy it where it resolves:
+  `const { id } = Params` in render or in the default.
+- A screen held through a navigation reads the params it last matched, and a render under a
+  `default` reads the params that default was built with. A `Catch` reads its level's
   params when the error came from inside it.
 
 An `api/` verb module declares `Params` the same way; its verbs read them in the request, across
