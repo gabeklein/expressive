@@ -1,10 +1,7 @@
 import { Current, Redirect } from "@expressive/dev/server";
 
 import { Gate } from "../../server/gate";
-
-export class Banned extends Error {
-  status = 403;
-}
+import { Banned } from "../(gate)";
 
 export default () => {
   const { gate } = Current.get().cookies;
