@@ -1,5 +1,6 @@
 import type { Route } from "@expressive/router";
 
+import { NUMBER } from "../number";
 import type { Key } from "../vite/params";
 
 /** A module's `Params`: its tag and keys, shared by the routes generated for it and its reads. */
@@ -16,7 +17,6 @@ export interface Bound {
 
 const LAST = new WeakMap<Route, Record<string, unknown>>();
 const BOUND = new WeakMap<Route, Bound>();
-const NUMBER = /^-?\d+(\.\d+)?$/;
 
 export const boundOf = (route: Route): Bound | undefined => BOUND.get(route.is);
 

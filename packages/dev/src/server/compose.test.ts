@@ -158,6 +158,10 @@ describe("routed", () => {
       for (const path of paths)
         expect([pattern, path, routed([pattern], path)]).toEqual([pattern, path, matchPattern(pattern, path) !== null]);
   });
+
+  it("will match a number param only on a number", () => {
+    expect(["/issue/7", "/issue/-1.5", "/issue/seven", "/issue/"].map(path => routed(["/issue/:#n"], path))).toEqual([true, true, false, false]);
+  });
 });
 
 describe("handle", () => {

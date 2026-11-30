@@ -389,7 +389,7 @@ describe("app/ routing (codegen)", () => {
 
     expect(paths.sort()).toEqual(["/", "/room"]);
     expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["(issue).tsx", "room/index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs/*", "/issue/:n", "/room", "/room/:id", "/room/:id/notes"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
   });
 
   it.each([

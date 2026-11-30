@@ -121,7 +121,7 @@ export async function pagePatterns(appDir: string, scan: ExportScanner): Promise
     if (!full) return;
 
     for (const child of node.children)
-      for (const { to, full } of variantsOf(child)) walk(child, `${path}/${to}`, full);
+      for (const { to, full } of variantsOf(child, true)) walk(child, `${path}/${to}`, full);
   })(await scanDir(appDir, "", "", scan), "", true);
 
   return patterns;
@@ -342,12 +342,14 @@ const isRoot = (node: RouteNode): boolean => !node.name;
 const paramsOf = (node: RouteNode): string => (node.level ? `, { level: ${node.level}, names: ${JSON.stringify(node.names)} }` : "");
 
 /** The paths a node serves - with Params, the bare path through the full one, and only the full one holds the routes below. */
-function variantsOf(node: RouteNode): { to: string; full: boolean }[] {
+function variantsOf(node: RouteNode, marked = false): { to: string; full: boolean }[] {
   const { params, names, segment } = node;
 
   if (!params) return [{ to: segment, full: true }];
 
-  return variants(params).map(count => ({ to: [segment, ...segments(params, names!, count)].join("/"), full: count === params.length }));
+  const named = marked ? names!.map((name, i) => (params[i].kind === "number" ? "#" + name : name)) : names!;
+
+  return variants(params).map(count => ({ to: [segment, ...segments(params, named, count)].join("/"), full: count === params.length }));
 }
 const sourceOf = (node: RouteNode, project: string): string => relative(project, node.file!).split(sep).join("/");
 const lazy = (node: RouteNode): boolean => !isRoot(node) && !node.alias.Loading && !node.alias.Catch;

@@ -1,6 +1,7 @@
 import { HttpError, Redirect, type Env, type ExecutionCtx } from "@expressive/rpc";
 import { bind, failure, isCall } from "@expressive/rpc/protocol";
 
+import { NUMBER } from "../number";
 import type { App, AppOptions, HandleArgs, Settings } from "../settings";
 import { callApi, endpointsOf, owns, serveApi, type Api } from "./api";
 import { check } from "./check";
@@ -121,7 +122,7 @@ const UNWRAPPED = "handle returned nothing, so the app ran after it, and failed.
 const SHELLS = ["/200.html", "/index.html"];
 const CONDITIONAL = ["if-none-match", "if-modified-since", "if-match", "if-unmodified-since", "if-range", "range"];
 
-/** Whether a page pattern matches `pathname` as the router does: literals case-insensitively, `:param` one segment, a trailing `*` the rest. */
+/** Whether a page pattern matches `pathname` as the router does: literals case-insensitively, `:param` one segment - `:#param` a number - a trailing `*` the rest. */
 export function routed(patterns: string[], pathname: string): boolean {
   const path = segments(pathname);
 
@@ -130,7 +131,7 @@ export function routed(patterns: string[], pathname: string): boolean {
     const rest = parts.at(-1) === "*" && parts.pop();
 
     return (rest ? path.length >= parts.length : path.length === parts.length)
-      && parts.every((part, i) => part.startsWith(":") || part.toLowerCase() === path[i].toLowerCase());
+      && parts.every((part, i) => (part.startsWith(":#") ? NUMBER.test(path[i]) : part.startsWith(":") || part.toLowerCase() === path[i].toLowerCase()));
   });
 }
 

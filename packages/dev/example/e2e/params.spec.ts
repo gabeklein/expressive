@@ -50,6 +50,13 @@ test("refuses a read after an await, naming the fix", async ({ page, open }) => 
   await expect(page.getByRole("alert")).toContainText("`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
 });
 
+test("answers a page whose number param isn't one with a 404", async ({ request }) => {
+  const html = { headers: { accept: "text/html" } };
+
+  expect((await request.get("/issue/7", html)).status()).toBe(200);
+  expect((await request.get("/issue/seven", html)).status()).toBe(404);
+});
+
 test("reads an api module's Params from the request", async ({ request }) => {
   expect(await (await request.get("/api/page")).json()).toEqual({ page: 1 });
   expect(await (await request.get("/api/page/3")).json()).toEqual({ page: 3 });

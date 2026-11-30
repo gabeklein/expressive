@@ -1,4 +1,6 @@
 import { BadRequest, NotFound } from "@expressive/rpc";
+
+import { NUMBER } from "../number";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
@@ -36,7 +38,6 @@ type Gate = { route: ApiRoute; params: Record<string, string> };
 
 export const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
-const NUMBER = /^-?\d+(\.\d+)?$/;
 
 const trees = new WeakMap<ApiRoute[], Node>();
 
