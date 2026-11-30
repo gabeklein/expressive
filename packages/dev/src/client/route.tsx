@@ -5,12 +5,14 @@ import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } 
 import { Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
+import { hold } from "@expressive/mvc/host";
 
 type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 
 type EntryHook = (route: Route) => Model.Extends | void | Promise<Model.Extends | void>;
 
 const DEFAULTS = new WeakMap<Route, Model>();
+const SCOPES = new WeakMap<Route, Context>();
 const DISPOSE = new WeakMap<Route, () => void>();
 const RETIRE = new WeakMap<Route, () => void>();
 const TOKENS = new WeakMap<Route, object>();
@@ -95,10 +97,12 @@ function arm(route: Route, hook: EntryHook | undefined) {
       console.warn(`${source}: a Model default without Page renders nothing.`);
     }
     const context = new Context(Context.get(route));
-    const instance = (value as Model.Type<Model>).new(context);
+    const Type = value as Model.Type<Model>;
+    const instance = Component.is(Type) ? new Type({}, context) : new Type(context);
     OWNED.set(instance, () => TOKENS.get(route.is) !== token || !route.matched);
+    let start: () => void;
     try {
-      await instance.set();
+      start = await hold(instance);
     } catch (error) {
       instance.set(null);
       context.pop();
@@ -110,7 +114,9 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return;
     }
     (route.router.navigating ? RETIRE : DISPOSE).get(route.is)?.();
+    if (typeof window !== "undefined") start();
     DEFAULTS.set(route.is, instance);
+    SCOPES.set(route.is, context);
     const originalNew = methodSource(value, "new");
     let retired = false;
     let disposed = false;
@@ -134,11 +140,16 @@ function arm(route: Route, hook: EntryHook | undefined) {
       unregister();
       if (DISPOSE.get(route.is) === dispose) {
         DEFAULTS.delete(route.is);
+        SCOPES.delete(route.is);
         DISPOSE.delete(route.is);
         RETIRE.delete(route.is);
       }
-      instance.set(null);
-      context.pop();
+      const finish = () => {
+        instance.set(null);
+        context.pop();
+      };
+      if (SHOWN.has(context)) AFTER.set(context, finish);
+      else finish();
     };
     const onHot = (event: Event) => {
       const source = (route.enter as EntryHook & { source?: string } | undefined)?.source;
@@ -172,12 +183,13 @@ function arm(route: Route, hook: EntryHook | undefined) {
 
   if (hook && !WRAPPED.has(route.is)) {
     const original = route.as;
+    const { leaf } = hook as EntryHook & { leaf?: boolean };
     WRAPPED.add(route.is);
     route.as = function DefaultContent(props: { children?: Component.Node }) {
       const Original = original;
-      const content = Original ? <Original>{props.children}</Original> : props.children;
       const instance = DEFAULTS.get(route.is);
-      return instance ? <Component for={instance}>{content}</Component> : content;
+      const page = leaf && instance instanceof Component ? instance : props.children;
+      return within(route, Original ? <Original>{page}</Original> : page);
     } as typeof route.as;
   }
 
@@ -194,6 +206,29 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return refused(error, token);
     }
   });
+}
+
+const SHOWN = new WeakMap<Context, number>();
+const AFTER = new WeakMap<Context, () => void>();
+
+class Shown extends Component {
+  scope = undefined as unknown as Context;
+
+  protected new() {
+    const { scope } = this;
+    SHOWN.set(scope, (SHOWN.get(scope) ?? 0) + 1);
+    return () => {
+      const left = SHOWN.get(scope)! - 1;
+      if (left) return void SHOWN.set(scope, left);
+      SHOWN.delete(scope);
+      AFTER.get(scope)?.();
+    };
+  }
+}
+
+function within(route: Route, content: Component.Node) {
+  const context = SCOPES.get(route.is);
+  return context ? <Component key={context.id} for={context}><Shown scope={context} />{content}</Component> : content;
 }
 
 function remember(route: Route) {
@@ -242,7 +277,7 @@ Object.defineProperty(Route.prototype, "catch", {
           resolve();
         };
 
-        this.fallback = <Boundary error={error} retry={retry} />;
+        this.fallback = within(this, <Boundary error={error} retry={retry} />);
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });

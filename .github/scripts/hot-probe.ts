@@ -1546,11 +1546,10 @@ async function routeDefault() {
 export default class Counter extends Component {
   count = ${field};
   protected new() { this.count = ${initial}; }
-  render(props: { children?: Component.Node }) { return <section><h1>${title}</h1>{props.children}</section>; }
 }
 export function Page() {
   const counter = Counter.get();
-  return <button id="count" onClick={() => counter.count++}>${label} {counter.count}</button>;
+  return <><h1>${title}</h1><button id="count" onClick={() => counter.count++}>${label} {counter.count}</button></>;
 }
 `;
   write(dir, {
@@ -1615,7 +1614,7 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
     await Bun.write(file, page('total', 'new', 3, '5'));
     await count('total 3');
     ok = true;
-    console.log('PASS [dev] routed default keeps state across render and Page edits, rebuilds for new and field edits');
+    console.log('PASS [dev] routed default keeps state across Page edits, rebuilds for new and field edits');
   } catch (error) {
     console.log(`FAIL [dev] routed default edit - ${error instanceof Error ? error.message : error}`);
   } finally {
