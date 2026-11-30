@@ -133,7 +133,8 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
 - **Relative navigation from a bare path fills the default.** On `/room`, a link to `notes` resolves to `/room/new/notes`, not to room "notes", and `goto({ … })` fills defaulted params the same way.
 - **Prerender:** a defaulted bare path prerenders like a static one. A required or rest param still needs `paths()`.
 
-**Reading:**
+**Reading:** `Params` is navigation info, not state - it says where the user is now. A Model digests it while it's built, and since the level's `default` is built once per visit (a param change is a new visit), what it digests is right for its lifetime. Reads that can't be tied to a visit throw instead of guessing.
+
 - **Import it:** `import { Params } from "."` in the folder, or `from ".."` one level up. It's typed from the literal, and JSDoc on a key shows on hover where it's read.
   - dev's plugin redirects the import to a small generated module, so a child's chunk doesn't pull in the index's Model and calls.
 - **It composes.** Each `Params` is bound to its own route level, so a page reads several levels side by side, even with the same key at two of them:
@@ -153,7 +154,7 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   - **From a module that isn't an ancestor of the reader,** it throws too. Each generated route carries its module's tag so the lookup can tell.
 - **Which reads stay fresh:**
   - A read during a render subscribes like any other, so a param change re-renders.
-  - On a param change, only the level's `default` is rebuilt. A class `Page` reconciles in place. A Model that copies a param into a field during its own setup goes stale, so it reads in render or gets the default.
+  - On a param change, only the level's `default` is rebuilt. A class `Page` reconciles in place, so state that depends on a param belongs on the default, which digests it while it's built. Recipes put it there.
 - **On a route that no longer matches,** such as a screen held during a transition, a read returns the last values it matched. A held screen never sees the next page's params, and never `undefined`.
 - **A `Catch` at the level** reads that level's params when the error came from inside it. The 404 for an invalid segment shows in the parent's `Catch`, where this level isn't an ancestor, so a read there throws.
 
