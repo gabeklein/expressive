@@ -14,7 +14,7 @@ default  →  Layout  →  Page
 
 | Export | Use it for |
 | --- | --- |
-| `default` | State for this route and everything below it - a Model, or a Component that also wraps. In a leaf, the page itself. |
+| `default` | State for this route and everything below it - a Model or Component. In a leaf, a Component is the page itself. |
 | `Layout` | Chrome around the page: headers, tabs, a frame. |
 | `Page` | The page, when `default` holds state - a folder's index page, or a leaf whose state and view are separate. |
 | `Catch` | What shows when something below can't be shown, "not found" included. |
@@ -128,7 +128,7 @@ Today a route module's `default` is read by kind - a function is an entry hook, 
 
 ## Settled
 
-- **Nesting:** `default` → `Layout` → `Page`, each optional, a missing one a passthrough. A Component `default` places `Layout`/`Page` as `props.children`; one that doesn't place them is the page.
+- **Nesting:** `default` → `Layout` → `Page`, each optional, a missing one a passthrough. A class `default` is state: `Layout`, `Page` and the folder's `Catch` render in its context, and its `render()` is unused except in a leaf.
 - **A leaf's `default` is its page.** `Page` stays for index modules and for leaves whose state and view are separate.
 - **Redirect and not-found are thrown errors**, caught by the route: `Redirect` navigates, `NotFound` renders the folder's `Catch`. One spelling in pages, `new()`, gates and calls.
 - **The 404 folds into `Catch`.** The `NotFound` route export goes; an unmatched URL throws `NotFound` into the same `Catch`.
@@ -136,7 +136,7 @@ Today a route module's `default` is read by kind - a function is an entry hook, 
 - **No entry hook for apps.** A function `default` is a wrapper (or, in a leaf, the page).
 - **A dev app imports nothing from `@expressive/rpc` or `@expressive/router`.** Neither is the app's dependency; dev's docs and skill never show those imports.
 - **Prerender skips a self-gated page quietly,** with one summary line per build instead of a warning per page.
-- **An index `default` that never places its `children` warns at generation** (build, and each save in dev), naming the module - the folder's routes would otherwise vanish silently. A static check: a local function or Component `render` that never reads `children`, only when the module has `Page` or `Layout` or the folder has routes below. Imported and Model defaults stay silent.
+- **A function index `default` that never places its `children` warns at generation** (build, and each save in dev), naming the module - the folder's routes would otherwise vanish silently. A static check: a local function that never reads `children`, only when the module has `Page` or `Layout` or the folder has routes below. Class and imported defaults stay silent - a class is never placed around them.
 
 ## The errors
 
@@ -156,13 +156,13 @@ dev's `Route` (already a subclass of the router's) overrides `catch()` and check
 
 **Before render: the `default`.** The route builds its `default` class itself, before rendering anything below, during the navigation's hold - the moment the old entry hook ran (dev's `enter` step). Control and context flow are unchanged:
 
-- built with `Default.new(Context.get(route))`, so it is homed in the route's context and its `get()` instructions resolve from above, as when the tree constructs it;
-- the route waits for it to be ready, so `new()` may `await` before deciding;
+- built with `new Default(context)` in a fresh context below the route's, so its `get()` instructions resolve from above, as when the tree constructs it;
+- the route activates it through `hold` (`@expressive/mvc/host`) and waits for setup to settle, so `new()` may `await` before deciding. Its effects and `ready` handlers stay parked until the route starts them - in the browser only, so server render and prerender never run them;
 - a `Redirect` or `NotFound` thrown or rejected from `new()` reaches the route directly - nothing rendered, no boundary, nothing logged, and the held screen stays up;
-- once it passes, the route places the instance with `<Component for={instance}>` (#849). A Model provides its children; a Component also renders around `Layout`/`Page`. `X.get()` finds it from everything below;
-- the route destroys it when the route is left.
+- once it passes, the route renders `Layout`, the content below and its `Catch` with `<Component for={context}>` - in that one context, so `X.get()` finds the instance and every Model it owns, kept current as owned fields change. A leaf Component `default` renders as `{instance}` inside `Layout`;
+- the route destroys it when the route is left, once its content unmounts.
 
-Checked on dom, on React with and without `StrictMode`, and on preact compat: the context resolves, a guard throw is caught before render and its lazy loads never run, a Component `default` renders around its children (a page suspending below it recovers - compat takes a few more ticks), and the instance is destroyed with the route.
+Checked on dom, on React with and without `StrictMode`, and on preact compat: the context resolves, a guard throw is caught before render and its lazy loads never run, and the instance is destroyed with the route. (Checked when `<Component for={instance}>` placed it; the context provider is checked on dom.)
 
 A `default`'s required `set(fn, true)` factories hold its `ready`, so they decide before render too.
 
@@ -170,7 +170,7 @@ A `default`'s required `set(fn, true)` factories hold its `ready`, so they decid
 
 Not caught: effects after mount and event handlers. They act rather than decide; a throw there is an error, and navigation stays `Route.get().goto()`.
 
-A nearer boundary intercepts first. Order, outside in: the folder Route (`Catch`) › `default` › `Layout` › the page Route (`Loading`) › the page. A `default` Component with its own `catch` sees `Redirect` and `NotFound` before the folder's `Catch`, so an app `catch` rejects what it doesn't handle. `Catch` renders outside `default`, so `Me.get()` isn't available inside it.
+A nearer boundary intercepts first. Order, outside in: the folder Route (`Catch`) › `default` › `Layout` › the page Route (`Loading`) › the page. A `default` Component with its own `catch` sees `Redirect` and `NotFound` before the folder's `Catch`, so an app `catch` rejects what it doesn't handle. `Catch` renders in the `default`'s context, so `Me.get()` works inside it once the `default` was built.
 
 mvc reports an async `new()` rejection to `Model.on({ catch })` with kind `setup`; unhandled, it escapes. dev's policy marks a `setup` report carrying `Redirect` or `NotFound` handled - the route has already acted on it - so nothing escapes or logs. dev registers it when it renders its root, and removes it when the root is released - never at import, per feat/jsx's root-owned host contract.
 
@@ -234,10 +234,10 @@ The router stays HTTP-free - not browser-only, let alone dom-only, so "404" isn'
 
 ## Implementation notes
 
-- **After feat/jsx.** The mechanisms here - a route's `catch()` boundary and fallback, placing a held instance, `<Component for>`, and `renderToString`'s handling of a held `catch()` - move into `@expressive/jsx`'s reconciler and mvc's default element on that trunk. Implement after it lands and re-run the probes there. Its `renderToString` escalates a `catch` retry that gets no further, which is the prerender behaviour this note needs. The pre-built instance is placed with `<Component for={instance}>` (#849).
+- **After feat/jsx.** The mechanisms here - a route's `catch()` boundary and fallback, rendering in a held instance's context (`<Component for={context}>`), and `renderToString`'s handling of a held `catch()` - move into `@expressive/jsx`'s reconciler and mvc's default element on that trunk. Implement after it lands and re-run the probes there. Its `renderToString` escalates a `catch` retry that gets no further, which is the prerender behaviour this note needs.
 
 - **`enter` stays internal.** Apps lose the entry hook; dev's route defaults are built through it: `enter`, `arm`, `REFUSED` and `retry` in `client/route.tsx`, and `hookOf`/`hook` in `vite/routes.ts`. The gate check that also used it is gone with `app/` sidecars (`api-calls.md`).
-- **Placing a pre-built `default`.** The instance is placed with `<Component for={instance}>` (#849). The route waits for readiness in its `enter` step and destroys the instance on leave.
+- **Rendering under a pre-built `default`.** The route builds the instance in a context of its own, activates it with `hold`, and renders its content in that context with `<Component for={context}>` - nothing copied, so owned Models stay current. Effects start only in the browser. The route destroys the instance and pops the context on leave, after the content unmounts.
 - **Console noise.** Render-time throws reach a boundary, and React logs what boundaries catch: dev's React root filters `Redirect` and `NotFound` through `onCaughtError`. mvc warned when a factory or getter threw on its first read, though the error also reaches the reader; #834 drops that warning, so a guard's throw prints nothing.
 - **Calls from the entering tree.** Calls sit on static `api/` paths and take params as arguments, so nothing reads the URL during a hold.
 - **Codegen keyed on `Page`.** `pagePatterns` (the server's 404), `staticPaths`, `renders` and the gate tree in `vite/routes.ts` all count a leaf `default` as a page. `wrap()` renders a function `default` as a component, not bare `children`. A leaf whose `default` is a Model and which has no `Page` renders nothing - generation warns.
