@@ -29,11 +29,17 @@ vite.config.ts        optional, merged under the host's config
 
 A plain name is a route; `_` makes a file or folder private, along with everything below it, and
 `*.test.*`, `*.spec.*` and `.d.ts` files are never routes. In `app/`, a file is a route when it
-exports `default`, `Page`, `Layout`, `Loading` or `Catch` - any other module is support code. A
-file beside a folder whose `index` serves the same path (`blog.tsx` and `blog/index.tsx`) fails the
-build. Parenthesised and bracketed names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail it too,
-naming what each became; while one remains, so does each plain file the old names left out that
-would now route, until it is renamed `_name` or kept as a route. `Page` may be a function,
+exports `default`, `Page`, `Layout`, `Loading` or `Catch` - any other module is support code;
+`Params` without one of them fails the build, and a module re-exporting with `export *` is not a
+route (it warns) - list its route exports by name. A file beside a folder whose `index` is a route
+(`blog.tsx` and `blog/index.tsx`) fails the build - both serve `/blog`.
+
+**Migrating from parenthesised and bracketed names.** Before upgrading, prefix every `api/` helper
+with `_` (`api/db.ts` → `api/_db.ts`): a plain `api/` file is a route, and a plain file's `default`
+answers every request below its path. Old names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail
+the build in one message naming what each became, followed by the plain files in that folder that
+route once they're gone. Rename the old names; prefix `_` on any listed file that shouldn't route.
+Leaving a listed file's name as it is keeps it as a route. `Page` may be a function,
 reading its params through `Route.get().match`, or `class Page extends Route` (from
 `@expressive/dev`) with `this.match`, its own fields and `render()`. That is the one intended use of `Route` - folders
 express nesting. dev's `Route` owns no suspense boundary unless given a `fallback` or `Catch`, so a
@@ -662,8 +668,8 @@ The dev server and the build fail on:
 - any other runtime export from a route - a function that isn't async, a class that isn't an
   `Error`, a value or a re-export (type exports are fine) - `api/index.ts`'s are reserved. A
   route re-exporting with `export *` fails the build: list the verbs by name, `export { GET } from`;
-- a parenthesised or bracketed name, naming what it became - and while one remains, each plain file
-  the old names treated as a helper, until it is renamed `_name` or kept as a route; a name starting
+- a parenthesised or bracketed name, naming what it became, and the plain files that route once
+  they're gone (see the migration note under Project layout); a name starting
   with `:` or `*`; and two modules on one path (`api/dev.ts` and `api/dev.tsx`);
 - a module exporting both verbs (or a `default`) and calls, an `index.ts` exporting calls, and a
   file beside its folder (`api/dev.ts` beside `api/dev/`) exporting verbs;
