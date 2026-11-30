@@ -505,6 +505,7 @@ describe("app/ routing (codegen)", () => {
     ["as a rest beside other keys in an index", { "docs/index.tsx": `${PAGE}; export const Params = { id: "", path: [] as string[] };` }, "a rest param in an index stands alone - it takes what the routes below leave."],
     ["as a rest in an index without Page", { "docs/index.tsx": `export const Layout = () => null; export const Params = { path: [] as string[] };` }, "app/docs/index.tsx: a rest param on an index is what its Page gets - export Page."],
     ["on a page beside a folder whose index declares Params", { "blog.tsx": `${PAGE}; export const Params = { slug: "" };`, "blog/index.tsx": `${PAGE}; export const Params = { id: "" };` }, "which declares Params too - /blog/… would be either. Declare them in one place."],
+    ["on a page beside a folder of its name in another case", { "Convoy.tsx": `${PAGE}; export const Params = { id: "" };`, "convoy/index.tsx": PAGE }, "app/Convoy.tsx and the folder convoy/ differ only in case - URLs match in any case, so name them alike."],
     ["defaulted on a page beside its folder's index page", { "blog.tsx": `${PAGE}; export const Params = { page: 1 };`, "blog/index.tsx": PAGE }, "both serve /blog - keep one."],
     ["as a spread", { "blog.tsx": `${PAGE}; const base = {}; export const Params = { ...base };`}, "Params can't spread"],
   ])("will throw for Params %s", async (_, files, message) => {

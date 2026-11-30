@@ -284,9 +284,10 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
   if (node.rest && !node.exports.has("Page")) walk.found.push(`${nameOf(appDir, node.file!)}: a rest param on an index is what its Page gets - export Page.`);
 
   for (const leaf of [...node.children]) {
-    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment === leaf.segment);
+    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment.toLowerCase() === leaf.segment.toLowerCase());
 
     if (!folder) continue;
+    if (folder.segment !== leaf.segment) throw new Error(`${leaf.file} and the folder ${folder.segment}/ differ only in case - URLs match in any case, so name them alike.`);
     if (leaf.params && (folder.params || folder.rest)) throw new Error(`${leaf.file}: a page with Params beside ${folder.file}, which declares Params too - /${leaf.segment}/… would be either. Declare them in one place.`);
     if (!leaf.params?.some(required) && ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
     if (!leaf.params) continue;
