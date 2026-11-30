@@ -155,7 +155,7 @@ describe("client", () => {
     const stub = (await server.transformRequest("/api/todos.ts"))!.code;
 
     expect(stub).toContain('const at = "/todos";');
-    expect(stub).toContain('export const list = (...a) => call(at, "list");');
+    expect(stub).toContain('export const list = () => call(at, "list");');
     expect(stub).toContain('define("Over", "Over", "http:HttpError")');
     expect(stub).toContain('import "/api/errors.ts";');
     expect(stub).toContain('define("Late", "Late", "Billing")');
@@ -615,7 +615,7 @@ describe("a folder beside the root", () => {
 
     const stub = (await server.transformRequest(`/@fs${root}/api/todos.ts`))!.code;
 
-    expect(stub).toContain(`export const list = (...a) => call(at, "list");`);
+    expect(stub).toContain(`export const list = () => call(at, "list");`);
     expect(stub).not.toContain("Too long");
     expect(await post("/todos", "list")).toMatchObject({ status: 401 });
     expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["one"] });
@@ -793,12 +793,12 @@ describe("groups", () => {
 
     expect(shop).toMatch(/import \{ list as t0, add as t1, Over as t2 \} from "\/api\/shop\/cart\.ts\?rpc";/);
     expect(shop).toMatch(/import \{ stats as t3 \} from "\/api\/shop\/admin\/stats\.ts\?rpc";/);
-    expect(shop).toContain(`export const hours = (...a) => call(at, "hours"`);
+    expect(shop).toContain(`export const hours = () => call(at, "hours"`);
     expect(shop).not.toContain("Closed.");
     expect(shop.replace(/\s+/g, "")).toContain(`constg0={"list":t0,"add":t1,"errors":{"Over":t2}};export{g0as"cart",t3as"stats"};`);
     expect(cart).toContain(`const at = "/shop/cart";`);
-    expect(cart).toContain(`export const list = (...a) => call(at, "list"`);
-    expect(cart).toContain(`export const add = (...a) => call(at, "add"`);
+    expect(cart).toContain(`export const list = () => call(at, "list"`);
+    expect(cart).toContain(`export const add = (a0) => call(at, "add"`);
     expect(cart).toMatch(/import "\/api\/shop\/errors\.ts\?rpc";/);
     expect(cart).not.toContain("internal");
     expect(cart).not.toContain("PAGE");
@@ -818,7 +818,7 @@ describe("groups", () => {
     const cart = (await server.transformRequest("/api/shop/cart.ts"))!.code;
 
     expect(shop).toMatch(/import \{ list as t0, add as t1, Over as t2 \} from "\/api\/shop\/cart\.ts";/);
-    expect(cart).toContain(`export const internal = (...a) => call(at, "internal"`);
+    expect(cart).toContain(`export const internal = () => call(at, "internal"`);
   });
 
   it("will answer only reached leaves, each through the gates of selected indexes along its folder", async () => {
@@ -869,7 +869,7 @@ describe("groups", () => {
     const stub = async () => (await server.transformRequest("/api/lib/p.ts?rpc"))!.code;
 
     await server.transformRequest("/api/a/index.ts");
-    expect(await stub()).toContain(`export const y = (...a) => call(at, "y"`);
+    expect(await stub()).toContain(`export const y = () => call(at, "y"`);
     expect(await stub()).not.toContain(`call(at, "z"`);
 
     await server.transformRequest("/api/b/index.ts");
@@ -880,7 +880,7 @@ describe("groups", () => {
 
     await vi.waitFor(async () => {
       await server.transformRequest("/api/c/index.ts");
-      expect(await stub()).toContain(`export const z = (...a) => call(at, "z"`);
+      expect(await stub()).toContain(`export const z = () => call(at, "z"`);
     }, { timeout: 5000 });
 
     skip.add("b/index.ts");

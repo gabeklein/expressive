@@ -1136,8 +1136,8 @@ describe("vite host", () => {
       const stub = (await server.transformRequest("/api/account.ts"))?.code;
 
       expect(stub).toContain('const at = "/api/account";');
-      expect(stub).toContain('export const account = (...a) => call(at, "account");');
-      expect(stub).toContain('export const rename = (...a) => call(at, "rename", { "name": a[0] });');
+      expect(stub).toContain('export const account = () => call(at, "account");');
+      expect(stub).toContain('export const rename = (a0) => call(at, "rename", { "name": a0 });');
       expect(stub).toContain('export const Taken = define("/api/account#Taken", "Taken");');
       expect(stub).not.toContain("GET");
       await expect(server.transformRequest("/lib/verb.ts")).rejects.toThrow("lib/verb.ts imports api/account/index.ts - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.");

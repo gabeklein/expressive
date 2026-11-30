@@ -19,14 +19,18 @@ export interface Exposed extends Located {
   errors: ErrorClass[];
 }
 
-/** A stub's body from its arguments `a`, keyed by `signature`. */
-export function bodyOf(signature: Signature = []): string {
-  if (signature === null) return ", a[0]";
-  if (!signature.length) return "";
+/** A stub calling `name`, with one parameter per argument of `signature` so its `length` matches the source. */
+export function callOf(name: string, signature: Signature = []): string {
+  const json = JSON.stringify;
 
-  const keys = signature.map((name, i) => (name.startsWith("...") ? `${JSON.stringify(name.slice(3))}: a.slice(${i})` : `${JSON.stringify(name)}: a[${i}]`));
+  if (signature === null) return `(a0) => call(at, ${json(name)}, a0)`;
+  if (!signature.length) return `() => call(at, ${json(name)})`;
 
-  return `, { ${keys.join(", ")} }`;
+  const rest = (arg: string) => arg.startsWith("...");
+  const params = signature.map((arg, i) => (rest(arg) ? `...a${i}` : `a${i}`));
+  const keys = signature.map((arg, i) => `${json(rest(arg) ? arg.slice(3) : arg)}: a${i}`);
+
+  return `(${params.join(", ")}) => call(at, ${json(name)}, { ${keys.join(", ")} })`;
 }
 
 export type Locate = (file: string) => Located | undefined;
@@ -68,7 +72,7 @@ export class Manifest<E extends Exposed = Exposed> {
       `import { call, define } from ${json(from)};`,
       ...this.parentImports(exposed),
       `const at = ${json(at)};`,
-      ...exposed.calls.map(name => `export const ${name} = (...a) => call(at, ${json(name)}${bodyOf(exposed.signatures[name])});`),
+      ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name])};`),
       ...this.errorLines(exposed, locate),
       "",
     ].join("\n");

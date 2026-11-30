@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { route } from "../route";
-import { addressOf, bodyOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
+import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
 
 const DIR = "/app/api";
@@ -39,12 +39,18 @@ describe("ids", () => {
   });
 });
 
-describe("bodyOf", () => {
-  it("will key a stub's arguments by name, a rest one as an array, and one destructured as the body", () => {
-    expect(bodyOf(["name", "...tags"])).toBe(`, { "name": a[0], "tags": a.slice(1) }`);
-    expect(bodyOf(null)).toBe(", a[0]");
-    expect(bodyOf([])).toBe("");
-    expect(bodyOf()).toBe("");
+describe("callOf", () => {
+  it("will take one parameter per argument, keying each by name, a rest one as an array, and one destructured as the body", () => {
+    expect(callOf("tag", ["name", "...tags"])).toBe(`(a0, ...a1) => call(at, "tag", { "name": a0, "tags": a1 })`);
+    expect(callOf("find", null)).toBe(`(a0) => call(at, "find", a0)`);
+    expect(callOf("list", [])).toBe(`() => call(at, "list")`);
+    expect(callOf("list")).toBe(`() => call(at, "list")`);
+  });
+
+  it("will match the source's arity", () => {
+    const arity = (signature?: string[] | null) => new Function("call", "at", `return ${callOf("x", signature)}`)().length;
+
+    expect([arity(["id"]), arity(["a", "b"]), arity(["...ids"]), arity(null), arity([])]).toEqual([1, 2, 0, 1, 0]);
   });
 });
 
@@ -64,8 +70,8 @@ describe("stub", () => {
     expect(stub).toBe([
       `import { call, define } from "@expressive/rpc";`,
       `const at = "/todos";`,
-      `export const list = (...a) => call(at, "list");`,
-      `export const add = (...a) => call(at, "add", { "title": a[0] });`,
+      `export const list = () => call(at, "list");`,
+      `export const add = (a0) => call(at, "add", { "title": a0 });`,
       `export const Over = define("/#todos:Over", "Over");`,
       `export const Payment = define("/#todos:Payment", "Payment", "http:HttpError");`,
       `export const Pro = define("/#todos:Pro", "Pro", "/#todos:Payment");`,
@@ -99,7 +105,7 @@ describe("stub for a host", () => {
     expect(stub).toBe([
       `import { call, define } from "/runtime.ts";`,
       `const at = "/api/todos";`,
-      `export const list = (...a) => call(at, "list", a[0]);`,
+      `export const list = (a0) => call(at, "list", a0);`,
       `export const Over = define("/#todos:Over", "Over");`,
       "",
     ].join("\n"));
@@ -131,8 +137,8 @@ describe("calls", () => {
     const stub = calls().stub(USERS, at, { at: "/api/admin/users", lines: ["export {};"] });
 
     expect(stub).toContain(`import { call, define } from "@expressive/rpc";`);
-    expect(stub).toContain(`const at = "/api/admin/users";\nexport const ban = (...a) => call(at, "ban", { "id": a[0] });\nexport {};\n`);
-    expect(calls().stub(ROOT, at)).toContain(`const at = "/";\nexport const ping = (...a) => call(at, "ping");`);
+    expect(stub).toContain(`const at = "/api/admin/users";\nexport const ban = (a0) => call(at, "ban", { "id": a0 });\nexport {};\n`);
+    expect(calls().stub(ROOT, at)).toContain(`const at = "/";\nexport const ping = () => call(at, "ping");`);
     expect(calls().stub(TODOS, at)).toContain(`export const Over = define("Over", "Over", "http:HttpError");`);
   });
 
