@@ -71,7 +71,7 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
       if (!api || !(await isCall(api, request))) return refuse(error, dev);
       if (!(error instanceof HttpError)) console.error(error);
 
-      return failure(error, endpointsOf(await api.routes()), dev);
+      return failure(error, await errorsOf(api), dev);
     }
   };
 }
@@ -106,6 +106,14 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
     returned = true;
     void taken?.then(reply => discard(reply), noop);
     throw error;
+  }
+}
+
+async function errorsOf(api: Api) {
+  try {
+    return endpointsOf(await api.routes());
+  } catch {
+    return [];
   }
 }
 

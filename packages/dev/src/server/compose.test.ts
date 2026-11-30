@@ -353,6 +353,15 @@ describe("handle", () => {
     expect([bare.status, await bare.json()]).toEqual([409, { message: "held" }]);
   });
 
+  it("will answer a call handle refused as a call, when its routes then fail to load", async () => {
+    let loads = 0;
+    const flaky = { prefix: "/api", routes: () => { if (loads++) throw new Error("api/ failed to scan"); return routes; } };
+    const handle = () => { throw new Taken("held"); };
+    const called = await compose({ handle }, { api: flaky })(call("add", [1, 1]));
+
+    expect([called.status, called.headers.get("content-type"), await called.json()]).toEqual([409, "application/problem+json", { type: "http:HttpError", status: 409, detail: "held" }]);
+  });
+
   it("will log anything else as a 500, its message shown in dev only", async () => {
     const handle = () => {
       throw new Error("no session");
