@@ -22,15 +22,16 @@ export function renamed(entry: string, dir: boolean, api: boolean): string | und
   const raw = rawOf(entry, dir);
   const plain = /^\(([^()[\]]+)\)$/.exec(raw)?.[1];
   const param = /^\[(.+)\]$/.exec(raw)?.[1];
-  const rest = param?.startsWith("...") && param.slice(3);
+  const spread = param?.startsWith("...");
+  const rest = param?.slice(3) || "path";
 
   if (plain === "index") return `it is the folder's own page - rename it index${ext}`;
   if (plain && !/^[:*]/.test(plain)) return `a plain name is a route now - rename it ${plain}${ext}`;
-  if (param === "...") return api
+  if (spread && api) return param === "..."
     ? "[...] is gone - a module's default answers its path and everything below it, so export default from a module named for the folder, or declare a rest param: export const Params = { path: [] as string[] }."
-    : "[...] is gone - declare a rest param on a page named for the folder: export const Params = { path: [] as string[] }, or let the folder's Catch answer unmatched paths.";
-  if (rest) return `[${param}] is gone - declare a rest param on a module named for the folder: export const Params = { ${rest}: [] as string[] }.`;
-  if (param) return `[${param}] is gone - declare the param on the route above, in a module named for the folder or the folder's index: export const Params = { ${param}: "" }.`;
+    : `[${param}] is gone - declare a rest param on a module named for the folder: export const Params = { ${rest}: [] as string[] }.`;
+  if (spread) return `[${param}] is gone - declare a rest param on the folder's index, the root's too: export const Params = { ${rest}: [] as string[] }. Its Page gets every path no route below takes.`;
+  if (param) return `[${param}] is gone - declare the param in a module named for the folder, beside it: export const Params = { ${param}: "" }. The folder's own routes win over it; for routes below the param, declare it on the folder's index instead.`;
   if (OLD.test(raw)) return "parens and brackets are gone - give it a plain name.";
   if (/^[:*]/.test(raw)) return "a name starting with : or * reads as a param - declare a Params export instead.";
 }

@@ -108,7 +108,7 @@ describe("scanApi", () => {
       "  api/(group): a plain name is a route now - rename it group/",
       `  api/[...]: ${CATCH}`,
       `  api/auth/[...].ts: ${CATCH}`,
-      '  api/photo/[id].ts: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
+      '  api/photo/[id].ts: [id] is gone - declare the param in a module named for the folder, beside it: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.',
       "Once they're renamed, these plain files route too - prefix _ to keep one private:",
       "  api/store.ts → /api/store",
     ].join("\n")]);

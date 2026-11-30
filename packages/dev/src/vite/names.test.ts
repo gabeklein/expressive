@@ -35,10 +35,11 @@ describe("renamed", () => {
     expect(renamed("(about).tsx", false, false)).toBe("a plain name is a route now - rename it about.tsx");
     expect(renamed("(shop)", true, true)).toBe("a plain name is a route now - rename it shop/");
     expect(renamed("(index).tsx", false, false)).toBe("it is the folder's own page - rename it index.tsx");
-    expect(renamed("[id].ts", false, true)).toBe('[id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.');
-    expect(renamed("[...rest].tsx", false, false)).toBe("[...rest] is gone - declare a rest param on a module named for the folder: export const Params = { rest: [] as string[] }.");
+    expect(renamed("[id].ts", false, true)).toBe('[id] is gone - declare the param in a module named for the folder, beside it: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.');
+    expect(renamed("[...rest].tsx", false, false)).toBe("[...rest] is gone - declare a rest param on the folder's index, the root's too: export const Params = { rest: [] as string[] }. Its Page gets every path no route below takes.");
+    expect(renamed("[...rest].ts", false, true)).toBe("[...rest] is gone - declare a rest param on a module named for the folder: export const Params = { rest: [] as string[] }.");
     expect(renamed("[...].ts", false, true)).toMatch(/^\[\.\.\.\] is gone - a module's default answers its path and everything below it/);
-    expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on a page/);
+    expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on the folder's index, the root's too: export const Params = \{ path: \[\] as string\[\] \}/);
     expect(renamed("(:x).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
     expect(renamed("(a)(b).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
     expect(renamed("*.ts", false, true)).toBe("a name starting with : or * reads as a param - declare a Params export instead.");
@@ -50,7 +51,7 @@ describe("oldNames", () => {
   it("will list old route names in app/ and api/, outside _ folders and non-module files", () => {
     expect(oldNames(project(["app/index.tsx", "app/blog/(post).tsx", "api/photo/[id]/index.ts"]))).toEqual([
       "app/blog/(post).tsx: a plain name is a route now - rename it post.tsx",
-      'api/photo/[id]: [id] is gone - declare the param on the route above, in a module named for the folder or the folder\'s index: export const Params = { id: "" }.',
+      'api/photo/[id]: [id] is gone - declare the param in a module named for the folder, beside it: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.',
     ]);
     expect(oldNames(project(["app/index.tsx", "app/_old/(post).tsx", "app/(notes).md", "api/(a).test.ts", "lib/(x).ts"]))).toEqual([]);
   });
