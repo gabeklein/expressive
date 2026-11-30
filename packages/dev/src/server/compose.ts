@@ -125,8 +125,9 @@ const CONDITIONAL = ["if-none-match", "if-modified-since", "if-match", "if-unmod
 /**
  * Whether `pathname` reaches a page as the router matches it: literals case-insensitively, `:param` one segment - `:#param` a number - a trailing `*` the rest.
  * A static name wins over a param beside it, so the param never takes that name. A path no fixed pattern fits goes to the deepest `*`, and a `!` claim there - a folder's `Catch` - is a 404.
+ * Without `rest`, a `*` takes nothing.
  */
-export function routed(patterns: string[], pathname: string): boolean {
+export function routed(patterns: string[], pathname: string, rest = true): boolean {
   const path = segments(pathname);
   const all = patterns.map(pattern => {
     const miss = pattern.startsWith("!");
@@ -142,7 +143,7 @@ export function routed(patterns: string[], pathname: string): boolean {
   const fixed = all.filter(one => !one.rest && covers(one));
   const [deepest] = all.filter(one => one.rest && covers(one)).sort((a, b) => b.parts.length - a.parts.length || +a.miss - +b.miss);
 
-  return fixed.length ? fixed.some(({ parts }) => valid(parts)) : !!deepest && !deepest.miss && valid(deepest.parts);
+  return fixed.length ? fixed.some(({ parts }) => valid(parts)) : rest && !!deepest && !deepest.miss && valid(deepest.parts);
 }
 
 function segments(path: string) {
@@ -157,10 +158,10 @@ async function page(request: Request, assets: Assets, { patterns, assetsDir = "a
   const { pathname } = new URL(request.url);
 
   if (reply.status !== 404 || pathname.startsWith(`/${assetsDir}/`)) return reply;
-  if (patterns && routed(patterns, pathname)) return (await shell(request, assets, 200, reply)) ?? reply;
+  if (patterns && routed(patterns, pathname, false)) return (await shell(request, assets, 200, reply)) ?? reply;
 
   const navigation = request.headers.get("accept")?.includes("text/html");
-  const answer = (navigation && (await shell(request, assets, patterns ? 404 : 200, reply))) || new Response(reply.body, reply);
+  const answer = (navigation && (await shell(request, assets, !patterns || routed(patterns, pathname) ? 200 : 404, reply))) || new Response(reply.body, reply);
 
   answer.headers.append("vary", "accept");
 

@@ -454,7 +454,8 @@ export default config({
   single-file app (`app.tsx`) gets the shell with 200 for every navigation. The page routes are
   the `app/` files exporting `Page` or a leaf `default` - a deep link into a route the scan can't see (a custom root
   `Router`, a `<Route>` in a `Layout`) gets the shell with 404; a page with a rest `Params` claims
-  those paths.
+  those paths for a navigation - another request there (`/robots.txt` under a root rest) gets the
+  bare 404.
 - Calls honour a non-root Vite `base`; pages don't route under one yet.
 - In dev, Vite's own requests skip it: paths outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`,
   `/node_modules/*`, `/.expressive/*` other than calls, `/__inspect`, `/__open-in-editor`,

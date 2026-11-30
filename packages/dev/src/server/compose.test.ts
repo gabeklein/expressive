@@ -109,6 +109,17 @@ describe("pages", () => {
     expect(assets.seen).toEqual(["GET /nope", "GET /200.html", "GET /app.js", "GET /blog/a if-none-match,range", "GET /200.html", "HEAD /blog/a", "HEAD /200.html"]);
   });
 
+  it("will answer a path only a rest page takes with the shell for a navigation, else the bare 404", async () => {
+    const assets = host({ "/200.html": () => new Response("shell") });
+    const app = compose({}, { pages: { patterns: ["/*", "/about"] } });
+    const legacy = await app(page("/old/post", { headers: html }), { assets });
+    const file = await app(page("/robots.txt"), { assets });
+
+    expect([await text(legacy), legacy.headers.get("vary")]).toEqual(["200 shell", "accept"]);
+    expect([await text(file), file.headers.get("vary")]).toEqual(["404 missing", "accept"]);
+    expect(await text(await app(page("/about"), { assets }))).toBe("200 shell");
+  });
+
   it("will answer anything else with the bare 404, and other methods without assets", async () => {
     const assets = host({ "/200.html": () => new Response("shell") });
     const app = compose({}, { pages: { ...pages, assetsDir: "static" } });
