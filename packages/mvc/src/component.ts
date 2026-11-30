@@ -47,7 +47,7 @@ type ForProps<T extends Model> = {
       for: T | undefined;
       is?: never;
     }
-) & { [K in Acceptable<Pick<T, Exclude<keyof T, keyof Model>>>]?: T[K] };
+) & { [K in Acceptable<Pick<T, Exclude<keyof T, keyof Component>>>]?: T[K] };
 
 declare namespace Component {
   /**

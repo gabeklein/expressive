@@ -1671,6 +1671,17 @@ describe('for', () => {
     }
 
     class Sub extends Component {}
+    class Panel extends Component {
+      label = '';
+      render(props: { tone?: string }) {
+        return props.tone;
+      }
+    }
+    class Quiet extends Component {
+      fallback = null;
+    }
+    const panel = Panel.new();
+    const quiet = Quiet.new();
 
     const plain: Component = Component.new();
     const list: Component[] = [new Component(), plain];
@@ -1686,6 +1697,12 @@ describe('for', () => {
       <Component for={Typed} nope="x" />,
       // @ts-expect-error
       <Component for={Typed.new()} is={() => {}} />,
+      <Component for={panel} label="ok" />,
+      <Component for={quiet} fallback={<i />} />,
+      // @ts-expect-error
+      <Component for={panel} render={() => null} />,
+      // @ts-expect-error
+      <Component for={panel} tone="blue" />,
       // @ts-expect-error
       <Sub for={Typed} />
     ]);
