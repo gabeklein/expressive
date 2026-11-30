@@ -20,6 +20,7 @@ const HOLD = Symbol.for('@expressive/router#hold-redirect');
 type Branded = { [key: symbol]: unknown };
 
 function park(fiber: Fiber) {
+  fiber.parked = true;
   move(fiber, fragment(activeRoot()), null);
 }
 
