@@ -122,7 +122,7 @@ export async function pagePatterns(appDir: string, scan: ExportScanner): Promise
   (function walk(node: RouteNode, path: string, full: boolean) {
     if (hasPage(node)) patterns.push(node.rest ? `${path}/*` : path || "/");
     if (!full) return;
-    if (path && !node.isLeaf && !node.rest && node.exports.has("Catch")) patterns.push(`!${path}/*`);
+    if (path && !path.includes(":") && !node.isLeaf && !node.rest && node.exports.has("Catch")) patterns.push(`!${path}/*`);
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child, true)) walk(child, below(path, to), full);

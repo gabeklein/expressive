@@ -203,7 +203,8 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   ```
 
   `/` renders `Home`, a path no route claims renders `Legacy` - a 200, with no `Catch` needed. A
-  folder whose `Catch` answers its unmatched paths keeps them. The rest stands alone, the index
+  folder with a `Catch` keeps its unmatched paths, unless a param sits on or above it - those
+  reach the rest page. The rest stands alone, the index
   exports `Page`, and only the `Page` reads it - not the index's `default` or `Layout`. Named
   params on the root `index` fail the build: it has no segment of its own.
 - A default doesn't redirect: `/room` and `/room/new` render the same thing, as separate visits, so

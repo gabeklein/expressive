@@ -143,14 +143,14 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   export const Page = () => Params.path.length ? <Legacy/> : <Home/>;
   ```
 
-  - That serves a 200 and needs no `Catch`. A folder below whose `Catch` answers its unmatched paths keeps them.
+  - That serves a 200 and needs no `Catch`. A folder below with a `Catch` keeps its unmatched paths, unless a param sits on or above it - the router's 404 route doesn't claim under a param, so those reach the rest page.
   - The rest stands alone in the index's `Params`, and the index must export `Page` - otherwise a build error.
   - Only the `Page` reads it, being the route it's bound to. The index's `default` and `Layout` sit above the routes below, so the rest isn't theirs.
 - **On an `api/` verb module,** the same way. Its verbs read `Params`.
 - **Not on a call module.** Calls live on static paths, and their arguments go in the body.
 
 **Matching and 404s:**
-- **The server matches as the router does.** A page path is a 200 when a fixed pattern takes it, static names first. Otherwise the deepest rest pattern decides - a folder's `Catch` claiming its unmatched paths counts as one, and gives a 404.
+- **The server matches as the router does.** A page path is a 200 when a fixed pattern takes it, static names first. Otherwise the deepest rest pattern decides - a folder's `Catch` claiming its unmatched paths counts as one, and gives a 404, unless a param sits on or above the folder.
 - **Conversion is part of matching.** A missing required segment or a non-number doesn't match the route, so the URL is unmatched in the parent folder, and the parent's `Catch` shows the 404. Nothing at the route's level loads, because a generated check runs ahead of the module's lazy loader.
 - **The router stays as it is.** A defaulted param is generated as two routes sharing one set of modules, the bare path and the param path. The router gains no optional-segment syntax.
 - **Relative navigation from a bare path fills the default.** On `/room`, a link to `notes` resolves to `/room/new/notes`, not to room "notes", and `goto({ … })` fills defaulted params the same way.

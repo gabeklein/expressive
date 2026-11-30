@@ -475,6 +475,8 @@ describe("app/ routing (codegen)", () => {
     const files = {
       "index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const paths = () => [];`,
       "about.tsx": `${PAGE}; export const Catch = () => null;`,
+      "box/index.tsx": `${PAGE}; export const Params = { id: "" }; export const Catch = () => null;`,
+      "box/lid/index.tsx": `${PAGE}; export const Catch = () => null;`,
       "convoy/index.tsx": `${PAGE}; export const Catch = () => null;`,
       "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
       "docs/index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const Catch = () => null;`,
@@ -491,7 +493,7 @@ describe("app/ routing (codegen)", () => {
 
     expect(paths.sort()).toEqual(["/", "/about", "/convoy", "/docs", "/feed", "/feed/archive"]);
     expect(sources.map(file => relative(appDir, file))).toEqual(["index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/*", "/about", "/convoy", "/convoy/:id", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/*", "/about", "/box/:id", "/box/:id/lid", "/convoy", "/convoy/:id", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
   });
 
   it.each([
@@ -1459,9 +1461,11 @@ describe("app/ routing (Params)", () => {
       "app/shop/index.tsx": `export const Page = () => <h1>shop</h1>; export const Catch = ({ error }) => <p>shop {error.constructor.name}</p>;`,
       "app/docs/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>docs {Params.path.join("+")}</h1>;`,
       "app/docs/intro.tsx": `export const Page = () => <h1>intro</h1>;`,
+      "app/box/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>box</h1>;`,
+      "app/box/lid/index.tsx": `export const Page = () => <h1>lid</h1>; export const Catch = ({ error }) => <p>lid {error.constructor.name}</p>;`,
     };
 
-    for (const [path, text] of [["/", "home"], ["/about", "about"], ["/x/y", "legacy x+y"], ["/blog", "blog"], ["/blog/old", "legacy blog+old"], ["/shop/old", "shop NotFound"], ["/docs", "docs "], ["/docs/intro", "intro"], ["/docs/a/b", "docs a+b"]]) {
+    for (const [path, text] of [["/box/1/lid", "lid"], ["/box/1/lid/old", "legacy box+1+lid+old"], ["/", "home"], ["/about", "about"], ["/x/y", "legacy x+y"], ["/blog", "blog"], ["/blog/old", "legacy blog+old"], ["/shop/old", "shop NotFound"], ["/docs", "docs "], ["/docs/intro", "intro"], ["/docs/a/b", "docs a+b"]]) {
       document.body.replaceChildren();
       const { view } = await app(files, path);
       await shows(() => path + " " + view.textContent, path + " " + text);
