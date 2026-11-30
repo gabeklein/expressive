@@ -77,7 +77,7 @@ export const GET = () => avatar(Params.id);           // GET /api/account/avatar
 - **A module in `api/` serves verbs or calls, never both.**
 - **A call is an ordinary request:** a path of its own, a JSON body, a JSON reply. Nothing on the wire names the framework.
 
-`expressive routes` prints the URL table.
+A planned `expressive routes` command will print the URL table.
 
 ## Names
 
