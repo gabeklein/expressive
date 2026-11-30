@@ -47,7 +47,6 @@ declare module "@expressive/dev" {
 
 export default config({
   target: "fetch",
-  remote: { opaque: false },
   handle: ({ env, next }) => db.session(() => next(), d1(env.DB)),
   host: () => ({
     scheduled: (event: ScheduledController, bound: Env) => db.session(() => sweep(), d1(bound.DB)),
@@ -75,7 +74,6 @@ export interface Settings {
   target?: "node" | "fetch";
   /** Node and dev only. Default 3000 in production, Vite's in dev. `--port` wins. */
   port?: number;
-  remote?: { opaque?: boolean };
   /** Dev only, and only in `index.dev.ts`: what the host would pass as `env` (wrangler's local platform for `DB`), over `process.env` and `.env`. Called once per server, again after a throw; a change needs a restart. */
   env?(): Partial<Env> | Promise<Partial<Env>>;
   /** Middleware around every request the host forwards. Return a `Response`, or nothing to pass. */
@@ -274,7 +272,7 @@ A throw mid-stream aborts the body and is logged; the status can't change by the
 
 Below `handle`:
 
-1. **`/api/*`**: the folder's gates, then the call its `x-expressive-call` names, else the matching `api/` route. An unmatched path is a JSON 404 and never the shell.
+1. **`/api/*`**: the folder's gates, then the call its path names, else the matching `api/` route. An unmatched path is a JSON 404 and never the shell.
 2. **Pages and static files**: the file, else `<path>/index.html`, else the shell, else 404. One shell rule on every host: only for GET or HEAD, and never under the build's `assetsDir`, so a stale chunk stays a 404 instead of becoming HTML with the wrong MIME type. A path some page route matches gets the shell with 200; a navigation (`accept` has `text/html`) no route matches gets it with 404, so a route's `NotFound` still renders. Anything else is a bare 404. (Node today falls back for any method and path; this narrows it.) Every entry carries the page patterns for the match.
    - **Node:** from `dist/client`, with the `assetsDir` cached immutable. The shell is `200.html`, else `index.html`.
    - **Dev:** a `public/` file, else its `<path>/index.html`, else the shell as Vite transforms it. Anything else falls through to Vite's middleware stack (below).
@@ -523,7 +521,6 @@ import { sweep } from "./server/jobs";
 
 export default config({
   target: "fetch",
-  remote: { opaque: false },
 
   handle: ({ request, env, next }) => {
     const url = new URL(request.url);

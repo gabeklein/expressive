@@ -38,12 +38,8 @@ export default class Me extends Component {
 
 ## The wire
 
-What landed on the trunk. [route-naming.md](route-naming.md) replaces it with plain REST requests.
+A call is a plain REST request: `POST /api/account/rename` with a JSON body keyed by parameter name, answered with the bare value or `application/problem+json`. [route-naming.md](route-naming.md#the-call-wire) has the details.
 
-- A call is a `POST` to its module's own path: `api/account.ts` posts to `/api/account`, and `api/admin/index.ts` posts to `/api/admin`.
-  - It carries the `x-expressive-call` header naming the function (`rename`) and a JSON array of arguments. The reply is `{ value }`, as now.
-- The header is what separates a call from a REST `POST` at the same URL. A request without it goes to the module's `POST` verb, if there is one.
-- In production, the header carries a per-build hash instead of the function's name, as remote calls do today. `remote: { opaque: false }` keeps the names readable.
 - Only functions the client build imports are callable. An exported function that no client code imports isn't an endpoint. This is today's sidecar rule, carried over.
 - Calls are always `POST`. GET is never inferred from parameters, because a call's shape says nothing about whether it's safe: `logout()` takes nothing and still mutates. Export `GET` to serve a GET.
 

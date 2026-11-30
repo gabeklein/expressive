@@ -216,7 +216,7 @@ content-type: application/json
 
 **Parameter names are now part of the wire.** Renaming `name` to `title` changes the request, as reordering parameters did before. For an app built with its server, this is invisible. For a client that must outlive a deploy (what `opaque: false` was for), it's a breaking change, as it would be in any REST API.
 
-**Standalone `@expressive/rpc`** takes the same wire. Its Vite plugin already scans every call module, so the manifest gains parameter names. Its client proxy has no build step to read them from, so PR 2 decides between generating the stubs, as dev does, or dropping the proxy.
+**Standalone `@expressive/rpc`** takes the same wire. Its Vite plugin already scans every call module, so the manifest gains parameter names. Its plugin generates keyed stubs, as dev does. Its `client().api` proxy has no build step to read names from, so a body may also be a JSON array by position - provisional, revisited when the client surface is pruned. A server that knows names (dev, the plugin) takes both; `handler(tree)` knows positions only and refuses an object with a 400.
 
 ### Cross-site requests
 
