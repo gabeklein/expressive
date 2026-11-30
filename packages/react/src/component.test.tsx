@@ -1483,15 +1483,15 @@ describe('for', () => {
     return <>{Session.get().name}</>;
   }
 
-  it('will render and provide a Component instance around changing children', async () => {
+  it('will provide a Component instance and render children as-is', () => {
     const calls = vi.fn();
 
     class Panel extends Component {
-      label = 'first';
+      label = 'panel';
 
-      render(props: { children?: React.ReactNode }) {
-        calls(props.children);
-        return <section>{this.label}:{props.children}</section>;
+      render() {
+        calls();
+        return <section>own</section>;
       }
     }
 
@@ -1502,180 +1502,30 @@ describe('for', () => {
     const panel = Panel.new();
     const view = render(<Component for={panel}><Read /></Component>);
 
-    expect(view.container.textContent).toBe('first:first');
-    expect(calls).toHaveBeenCalled();
-
-    view.rerender(<Component for={panel}><i>new</i><Read /></Component>);
-    await act(async () => {});
-    expect(view.container.textContent).toBe('first:newfirst');
-
+    expect(view.container.textContent).toBe('panel');
+    expect(calls).not.toHaveBeenCalled();
     view.unmount();
-    expect(panel.get(null)).toBe(false);
   });
 
-  it.each([false, true])('will preserve placed field state and clear children (strict: %s)', async (reactStrictMode) => {
-    class Panel extends Component {
-      label = 'a';
-      render(props: { children?: React.ReactNode }) {
-        return <b>{this.label}{props.children}</b>;
-      }
-    }
-    const panel = Panel.new({ label: 'a' });
-    panel.label = 'b';
-    const view = render(<Component for={panel}>one</Component>, { reactStrictMode });
-    expect(view.container.textContent).toBe('bone');
-    expect(panel.label).toBe('b');
-    view.rerender(<Component for={panel}>two</Component>);
-    await act(async () => {});
-    expect(view.container.textContent).toBe('btwo');
-    expect(panel.label).toBe('b');
-    view.unmount();
-    expect(panel.props.children).toBeUndefined();
-    const again = render(<div>{panel}</div>);
-    expect(again.container.textContent).toBe('b');
-    again.unmount();
-  });
-
-  it('will use the element fallback for a placed render and children', async () => {
-    class Panel extends Component {
-      value = set<string>();
-      render(props: { children?: React.ReactNode }) {
-        return <section>{props.children}{this.value}</section>;
-      }
-    }
-    const panel = Panel.new();
-    const Child = () => panel.value;
-    const view = render(<Component for={panel} fallback={<i>loading</i>}><Child /></Component>);
-    expect(view.container.textContent).toBe('loading');
-    await act(async () => { panel.value = 'ready'; });
-    expect(view.container.textContent).toBe('readyready');
-  });
-
-  it('will use the element catch for a placed render error', async () => {
-    const caught = vi.fn();
-    class Panel extends Component {
-      broken = true;
-      render(): React.ReactNode {
-        if (this.broken) throw new Error('broken');
-        return <b>ready</b>;
-      }
-    }
-    const panel = Panel.new();
-    const view = render(<Component<Panel> for={panel} fallback={<i>recovering</i>} catch={(error: Error, instance: Component) => { caught(error.message, instance); panel.broken = false; }} />);
-    await act(async () => {});
-    expect(caught).toHaveBeenCalledWith('broken', expect.any(Component));
-    expect(view.container.textContent).toMatch(/^(ready|recovering)$/);
-  });
-
-  it('will render subclass children when it has a for field', () => {
-    class Panel extends Component {}
-    class Slot extends Component {
-      for?: Component;
-    }
-    const panel = Panel.new();
-    const view = render(<Slot for={panel}>kids</Slot>);
-    expect(view.container.textContent).toBe('kids');
-  });
-
-  it('will render once per child change', async () => {
+  it('will render children when a method provides its own instance', () => {
     const calls = vi.fn();
-    class Panel extends Component {
-      render(props: { children?: React.ReactNode }) {
+
+    class Table extends Component {
+      Body(props: { children?: React.ReactNode }) {
+        return <Component for={this as Table}>{props.children}</Component>;
+      }
+
+      render() {
         calls();
-        return <b>{props.children}</b>;
-      }
-    }
-    const panel = Panel.new();
-    const view = render(<Component for={panel}>one</Component>);
-    await act(async () => {});
-    await flushMicrotasks();
-    const before = calls.mock.calls.length;
-    view.rerender(<Component for={panel}>two</Component>);
-    expect(calls.mock.calls.length).toBe(before + 1);
-    await act(async () => {});
-    expect(view.container.textContent).toBe('two');
-    expect(calls.mock.calls.length).toBe(before + 1);
-  });
-
-  it('will let the latest provider own shared children', () => {
-    class Panel extends Component {
-      render(props: { children?: React.ReactNode }) {
-        return <b>{props.children}</b>;
-      }
-    }
-    const panel = Panel.new();
-    const view = render(<><Component for={panel} fallback="first">one</Component><Component for={panel} fallback="second">two</Component></>);
-    expect(view.container.textContent).toContain('two');
-    view.rerender(<><Component for={panel} fallback="second">two</Component></>);
-    expect(view.container.textContent).toBe('two');
-    view.unmount();
-    expect(panel.props.children).toBeUndefined();
-  });
-
-  it('will clear children after swapping Component, Model, then undefined', async () => {
-    class Panel extends Component {
-      render(props: { children?: React.ReactNode }) {
-        return <b>{props.children}</b>;
-      }
-    }
-    const panel = Panel.new();
-    class Store extends Model {}
-    const model = Store.new();
-    const view = render(<Component for={panel}>kids</Component>);
-    expect(view.container.textContent).toBe('kids');
-    view.rerender(<Component for={model}>kids</Component>);
-    await act(async () => {});
-    expect(panel.props.children).toBeUndefined();
-    expect(view.container.textContent).toBe('kids');
-    const again = render(<div>{panel}</div>);
-    expect(again.container.textContent).toBe('');
-    again.unmount();
-    view.rerender(<Component for={undefined as Panel | undefined}>kids</Component>);
-    await act(async () => {});
-    expect(view.container.textContent).toBe('kids');
-  });
-
-  it('will destroy an adopted Component and swap provided instances', async () => {
-    class Panel extends Component {
-      label = '';
-
-      render(props: { children?: React.ReactNode }) {
-        return <section>{this.label}{props.children}</section>;
+        return <this.Body><b>rows</b></this.Body>;
       }
     }
 
-    const first = new Panel();
-    const second = Panel.new();
-    const view = render(<Component for={first} label="one">child</Component>);
+    const view = render(<Table />);
 
-    expect(view.container.textContent).toBe('onechild');
-    view.rerender(<Component for={second} label="two">next</Component>);
-    await act(async () => {});
-
-    expect(first.get(null)).toBe(true);
-    expect(view.container.textContent).toBe('twonext');
-
+    expect(view.container.textContent).toBe('rows');
+    expect(calls).toHaveBeenCalledTimes(1);
     view.unmount();
-    expect(second.get(null)).toBe(false);
-  });
-
-  it('will pass children through a provided Model instance', () => {
-    const model = Session.new();
-    const view = render(<Component for={model}><b>child</b></Component>);
-
-    expect(screen).toHaveText('child');
-    view.unmount();
-    expect(model.get(null)).toBe(false);
-  });
-
-  it('will pass children through a provided Component without render', () => {
-    class Bare extends Component {}
-    const bare = Bare.new();
-    const view = render(<Component for={bare}><b>child</b></Component>);
-
-    expect(view.container.textContent).toBe('child');
-    view.unmount();
-    expect(bare.get(null)).toBe(false);
   });
 
   it('will construct, provide, release and destroy a class', async () => {
@@ -1712,7 +1562,7 @@ describe('for', () => {
       }
     }
 
-    render(<Component for={Owned} />);
+    render(<Component for={Owned}>{null}</Component>);
 
     expect(effect).not.toBeCalled();
 
@@ -1814,27 +1664,38 @@ describe('for', () => {
         return props.tone;
       }
     }
+    class Quiet extends Component {
+      fallback = null;
+    }
     const panel = Panel.new();
+    const quiet = Quiet.new();
 
     const plain: Component = Component.new();
     const list: Component[] = [new Component(), plain];
 
     void (() => [
       list,
-      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()} />,
-      <Component for={Typed.new()} age={2} />,
+      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()}>{null}</Component>,
+      <Component for={Typed.new()} age={2}>{null}</Component>,
       <Component fallback={null} />,
       // @ts-expect-error
-      <Component for={Typed} name={1} />,
+      <Component for={Typed} name={1}>{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed} nope="x" />,
+      <Component for={Typed} nope="x">{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed.new()} is={() => {}} />,
-      <Component for={panel} label="ok" />,
+      <Component for={Typed.new()} is={() => {}}>{null}</Component>,
+      <Component for={panel} label="ok">{null}</Component>,
+      <Component for={quiet} fallback={<i />}>{null}</Component>,
       // @ts-expect-error
-      <Component for={panel} render={() => null} />,
+      <Component for={panel} render={() => null}>{null}</Component>,
       // @ts-expect-error
-      <Component for={panel} tone="blue" />,
+      <Component for={panel} tone="blue">{null}</Component>,
+      // @ts-expect-error
+      <Component for={Typed} />,
+      // @ts-expect-error
+      <Component for={Typed.new()} />,
+      // @ts-expect-error
+      <Component for={panel} />,
       // @ts-expect-error
       <Sub for={Typed} />
     ]);
@@ -1966,7 +1827,7 @@ describe('owner', () => {
     class Session extends Model {}
     class Host extends Component {
       render() {
-        return <Component for={Session} is={(s) => void (session = s)} />;
+        return <Component for={Session} is={(s) => void (session = s)}>{null}</Component>;
       }
     }
 

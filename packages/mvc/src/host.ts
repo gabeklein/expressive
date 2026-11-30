@@ -34,6 +34,3 @@ export { methodOf } from './model';
 
 /** Host-side: activate an instance with effects parked until released - see `model.ts`. */
 export { hold } from './model';
-
-/** Host-side: provider placement of a Component instance - see `component.ts`. */
-export { placement } from './component';

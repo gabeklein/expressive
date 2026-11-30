@@ -32,34 +32,56 @@ router.set(null);
 ## Page data belongs to a Model
 
 No router loaders, actions, fetchers, cache, or revalidation APIs. A page
-`Component` or owned domain `Model` reads the nearest Route; a reactive async
-field suspends through the Route boundary:
+`Component` or owned domain `Model` reads the nearest Route and loads the data
+itself:
 
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
+  project = set<Project | Error>();
+  fallback = <Spinner />;
+  _id?: string;
 
-  project = set(async (self) => {
-    const id = self.route.match!.id;
-    const response = await fetch(`/api/projects/${id}`);
-    if (!response.ok) throw new Error('Project unavailable');
-    return response.json() as Promise<Project>;
-  });
+  protected new() {
+    this.load(this.route.match!.id);
+
+    this.get(({ route }) => {
+      const id = route.match?.id;
+      if (id) this.load(id);
+    });
+  }
+
+  async load(id: string) {
+    if (id === this._id) return;
+    this._id = id;
+
+    const project = await fetch(`/api/projects/${id}`).then(
+      (res) => (res.ok ? res.json() : new Error('Project unavailable')),
+      (error) => error
+    );
+
+    if (id === this._id) this.project = project;
+  }
 
   render() {
-    return <ProjectView project={this.project} />;
+    const { project } = this;
+    if (project instanceof Error) return <p>{project.message}</p>;
+    return <ProjectView project={project} />;
   }
 }
 
-<Route to="projects/:id" fallback={<Spinner />} as={ProjectPage} />;
+<Route to="projects/:id" as={ProjectPage} />;
 ```
 
-The declared `self` parameter makes the factory reactive - a same-pattern param
-change recomputes from the new `match`. A zero-argument factory runs once.
+`new()` starts the first load and the placeholder suspends the page until it
+lands - during a held navigation an effect waits for placement, which the
+suspended page never reaches. The effect loads each later id; the previous
+project stays visible until the next lands, and a superseded id's result is
+dropped. A failure settles the placeholder too, as an `Error` rendered inline.
 
 Navigation latest-wins guards router state and history, not application
 requests. Abort or generation-check expensive and side-effecting work in its
-owning instance. Do not add an async router effect merely to relocate domain work.
+owning instance. Do not add an effect on the Router merely to relocate domain work.
 
 Use an entry guard for entry policy or redirect/not-found arbitration, not as a
 general loader:
@@ -103,8 +125,8 @@ need not call `super`.
 ## Errors and not-found
 
 - A lazy page or async field throwing a Promise suspends into `fallback`.
-- A rejected lazy import or async field is an error - handle it with
-  `Component.catch` on a Route subclass or an ancestor boundary.
+- A rejected lazy import or async factory field (`set(() => ...)`) is an error -
+  handle it with `Component.catch` on a Route subclass or an ancestor boundary.
 - A structural miss reaches the nearest `none` Route.
 - A guard returning `null` force-404s into that same scoped fallback.
 
