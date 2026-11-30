@@ -9,6 +9,7 @@ import { fillParams, fullPattern, matchPattern, paramNames, patternSegment } fro
 const PARAMS = new WeakMap<Route, Record<string, string> | undefined>();
 const CHILDREN = new WeakMap<Route, Route[]>();
 const REDIRECTING = new WeakSet<Router>();
+const RECOVERING = new WeakMap<Route, Set<Promise<void>>>();
 
 type Async<T> = T | Promise<T>;
 
@@ -277,6 +278,25 @@ Route.on({
       value: frame
     });
 
+    const recovering = new Set<Promise<void>>();
+    const own = Object.getOwnPropertyDescriptor(self, 'catch')?.value as Component['catch'];
+
+    RECOVERING.set(self, recovering);
+    Object.defineProperty(self, 'catch', {
+      configurable: true,
+      writable: true,
+      value(error: Error, instance: Route) {
+        const handle = own || Reflect.get(Object.getPrototypeOf(self), 'catch', self) as Component['catch'];
+        const recovery = Promise.resolve(handle!.call(self, error, instance));
+        const done = () => void recovering.delete(recovery);
+
+        recovering.add(recovery);
+        recovery.then(done, done);
+
+        return recovery;
+      }
+    });
+
     if (!mounted++)
       release = Model.on({ catch: rejected });
 
@@ -329,7 +349,7 @@ function frame(this: Route): Component.Node {
     GUARD.delete(self);
 
   if (parent) {
-    register(parent.is, self);
+    if (!RECOVERING.get(parent.is)!.size) register(parent.is, self);
 
     // `path` read via our own proxy so re-arbitration re-renders us.
     if (this.as && cedes(parent, self, () => router.path))
