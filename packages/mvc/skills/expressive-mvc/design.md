@@ -10,7 +10,7 @@ React's 2019 move to hooks was a verdict on class *views*: `this`-binding in han
 
 A domain model is data + behavior + identity over time, which class syntax expresses natively: fields are observable state, getters derivations, methods actions, `extends` specialization, and the instance a stable identity outliving any render. Hooks replaced class views; they are not a container for long-lived, testable domain state.
 
-`Component` is the view-layer primitive, in two modes. Bare, as `<Component for={Model}>`, it provides an instance to a subtree with suspense and error boundaries and renders its children as-is, a provided Component instance included - no collapse. With a `render()`, it is the opt-in for state *intrinsic to a rendered unit* (see "Why 'MVC'"), not the default app shape.
+`Component` is the view-layer primitive, in two modes. Bare, as `<Component for={Model}>`, it provides an instance to a subtree with suspense and error boundaries and renders its children as-is, also when the instance is a Component. With a `render()`, it is the opt-in for state *intrinsic to a rendered unit* (see "Why 'MVC'"), not the default app shape.
 
 ## Why "MVC"
 
