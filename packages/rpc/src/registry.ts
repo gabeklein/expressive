@@ -33,7 +33,12 @@ export function registry(known: Record<string, new (message: string) => Error> =
   function rebuild({ type, detail, stack, ...fields }: Problem): Error {
     const Type = classes.get(type!) ?? Error;
 
-    return Object.assign(new Type(detail!), fields);
+    const error = new Type(detail!);
+
+    for (const [key, value] of Object.entries(fields))
+      Object.defineProperty(error, key, { value, enumerable: true, writable: true, configurable: true });
+
+    return error;
   }
 
   return { add, define, rebuild };

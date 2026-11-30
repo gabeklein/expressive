@@ -14,6 +14,14 @@ describe("registry", () => {
     expect(error).not.toHaveProperty("stack", "hidden");
   });
 
+  it("will keep a __proto__ field as an own property, never the prototype", () => {
+    const fields = JSON.parse('{"detail": "a", "__proto__": {"admin": true}}');
+    const error = registry().rebuild(fields) as Error & { admin?: boolean };
+
+    expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+    expect([error.admin, Object.hasOwn(error, "__proto__")]).toEqual([undefined, true]);
+  });
+
   it("will rebuild a known id as its class, and anything else as Error", () => {
     class Known extends Error {}
     const { rebuild } = registry({ "fixed:Known": Known });
