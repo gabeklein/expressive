@@ -115,12 +115,14 @@ const wrap = (Type, children, file) => {
   ].join("\n");
 }
 
-/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` - and `!/shop/*` where a folder's `Catch` claims the rest. */
+/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` beside its bare `/docs` - and `!/shop/*` where a folder's `Catch` claims the rest. */
 export async function pagePatterns(appDir: string, scan: ExportScanner): Promise<string[]> {
   const patterns: string[] = [];
 
   (function walk(node: RouteNode, path: string, full: boolean) {
-    if (hasPage(node)) patterns.push(node.rest ? `${path}/*` : path || "/");
+    const own = node.rest ? `${path}/*` : path;
+
+    if (hasPage(node)) patterns.push(...(own.endsWith("/*") ? [own.slice(0, -2) || "/", own] : [own || "/"]));
     if (!full) return;
     if (path && !path.includes(":") && !node.isLeaf && !node.rest && node.exports.has("Catch")) patterns.push(`!${path}/*`);
 

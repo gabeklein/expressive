@@ -469,7 +469,7 @@ describe("app/ routing (codegen)", () => {
 
     expect(paths.sort()).toEqual(["/", "/room"]);
     expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["issue.tsx", "room/index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
   });
 
   it("will list a rest index's pattern and paths(), a nested page's paths below its folder, and a folder Catch's claim", async () => {
@@ -497,7 +497,7 @@ describe("app/ routing (codegen)", () => {
 
     expect(paths.sort()).toEqual(["/", "/about", "/convoy", "/docs", "/feed", "/feed/archive"]);
     expect(sources.map(file => relative(appDir, file))).toEqual(["index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/*", "/about", "/box/:id", "/box/:id/lid", "/convoy", "/convoy/:id", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/", "/*", "/about", "/box/:id", "/box/:id/lid", "/convoy", "/convoy/:id", "/docs", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
   });
 
   it.each([

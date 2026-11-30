@@ -90,5 +90,6 @@ test("gives a rest index's Page every path the routes below it leave", async ({ 
   }
 
   expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(200);
+  expect((await request.get("/docs")).status()).toBe((await request.get("/about")).status());
   expect((await request.get("/docs/data.json")).status()).toBe(404);
 });
