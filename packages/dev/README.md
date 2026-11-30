@@ -561,7 +561,7 @@ export function Page() {
 - Calls sit on static paths, so a param page passes its params as arguments. A folder `default`
   reads them from `match` too, on the pages below the folder's index as well.
 - A guard is a data load, not a separate check: every call still runs its gates.
-- A page whose `default` calls the server is not prerendered.
+- A page whose `default` waits on the server is not prerendered.
 
 The dev server and the build fail on:
 
@@ -755,13 +755,14 @@ export const paths = () => Object.keys(posts).map(file => `/blog/${file.split("/
 `import.meta.glob` or an absolute-URL `fetch`. A listed path no route matches warns and is skipped.
 
 A page that needs the server while it renders stays client-rendered, and the build never runs
-server code. In the build, `api/` call stubs stop at the server: a call aborts that page's render
-and leaves that page to the browser, counted in the build's summary. So a module importing calls
-still lets `/privacy` and `/terms` prerender, while a dashboard that loads its data on render does
-not.
+server code. In the build, an `api/` call never settles: a page whose render waits on one is left to
+the browser, counted in the build's summary. So a module importing calls still lets `/privacy` and
+`/terms` prerender, while a dashboard that loads its data on render does not.
 
-- A call from `new()` counts; one from an event handler or effect never runs.
-- A default class or `Layout` that calls the server leaves every page below it to the browser.
+- Waiting counts: a render suspending on a call, an `await` in a default class's `new()`, or a
+  required field it loads. A call nothing waits on - from an effect, or `new()` without `await` -
+  leaves the page prerendered. Event handlers never run.
+- A default class or `Layout` that waits on the server leaves every page below it to the browser.
 - A `paths()` that calls the server lists nothing.
 
 A page that throws `Redirect` or `NotFound` stays client-rendered and is counted once in the build summary. Rendering nothing, another throw or taking over 30 seconds warns per page.
