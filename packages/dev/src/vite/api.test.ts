@@ -155,6 +155,21 @@ describe("scanApi", () => {
     expect(routes.map(({ path }) => path)).toEqual([["docs"], ["docs", "page"], ["photo"]]);
   });
 
+  it("will route a module with Params beside a folder of its name, and static names in the folder beside its param", () => {
+    const { routes, problems } = scanApi(project({
+      "api/convoy/index.ts": "export default () => {}; export const GET = () => 1;",
+      "api/convoy.ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+      "api/convoy/maker.ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+    }));
+
+    expect(problems).toEqual([]);
+    expect(routes.map(({ name, path }) => [name, path])).toEqual([
+      ["api/convoy/index.ts", ["convoy"]],
+      ["api/convoy/maker.ts", ["convoy", "maker", ":id"]],
+      ["api/convoy.ts", ["convoy", ":id"]],
+    ]);
+  });
+
   it("will route a call file beside a folder of the same name, its index serving the folder", () => {
     const { routes, problems } = scanApi(project({
       "api/account.ts": "export async function rename() {} export class Taken extends Error {}",

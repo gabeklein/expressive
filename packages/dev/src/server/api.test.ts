@@ -87,6 +87,19 @@ describe("api routes", () => {
     expect(await (await app(new Request("http://localhost/api/legacy/x"), { env: { KEY: "k" } as object })).json()).toMatchObject({ env: { KEY: "k" } });
   });
 
+  it("will answer a static name over a param beside it, under the folder's gate, never as the param", async () => {
+    const seen: string[] = [];
+    const fetch = serve([
+      route(["convoy"], { default: () => void seen.push("gate"), GET: () => "list" }, true),
+      route(["convoy", ":id"], { GET: () => `detail ${Current.get().params.id}` }),
+      route(["convoy", "maker", ":id"], { GET: () => `maker ${Current.get().params.id}` }),
+    ]);
+
+    expect(await Promise.all(["/api/convoy", "/api/convoy/7", "/api/convoy/maker/3"].map(async path => (await fetch(path)).text()))).toEqual(["list", "detail 7", "maker 3"]);
+    expect((await fetch("/api/convoy/maker")).status).toBe(404);
+    expect(seen).toEqual(["gate", "gate", "gate", "gate"]);
+  });
+
   it("will answer below a module's path by its default, the rest in params, behind a static or deeper route", async () => {
     const fetch = serve([
       route(["files"], { default: () => Current.get().params }),
