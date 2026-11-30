@@ -62,3 +62,23 @@ test("reads an api module's Params from the request", async ({ request }) => {
   expect(await (await request.get("/api/page/3")).json()).toEqual({ page: 3 });
   expect((await request.get("/api/page/three")).status()).toBe(404);
 });
+
+test("serves a list and its detail pages at one level, a static name winning over the param", async ({ page, open, request }) => {
+  await open("/convoy");
+  await expect(page.getByRole("heading")).toHaveText("Convoys");
+
+  await page.getByRole("link", { name: "Convoy 7" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Convoy 7");
+
+  await page.getByRole("link", { name: "All convoys" }).click();
+  await page.getByRole("link", { name: "Maker 3" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Maker 3");
+
+  await open("/convoy/maker");
+  await expect(page.getByRole("heading")).toHaveText("No such convoy");
+
+  const html = { headers: { accept: "text/html" } };
+  const statuses = await Promise.all(["/convoy", "/convoy/7", "/convoy/maker/3", "/convoy/maker"].map(async path => (await request.get(path, html)).status()));
+
+  expect(statuses).toEqual([200, 200, 200, 404]);
+});
