@@ -416,16 +416,13 @@ describe('class element', () => {
       }
     }
 
-    let host!: Host;
-    place(<Host is={(h: Host) => void (host = h)} />);
-
-    for (const at of [1, 2]) {
+    for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+      let host!: Host;
       caught.mockClear();
-      host.at = at;
+      place(<Host at={from} is={(h: Host) => void (host = h)} />);
+      host.at = to;
       await flushMicrotasks();
       expect(caught).toHaveBeenCalledWith(expect.stringContaining('cannot change to, from or between contexts'));
-      host.at = 0;
-      await flushMicrotasks();
     }
   });
 

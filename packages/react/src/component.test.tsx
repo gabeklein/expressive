@@ -1884,16 +1884,13 @@ it('will throw when for changes to, from or between contexts', () => {
   class Session extends Model {}
 
   const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-  for (const at of [1, 2]) {
-    const { rerender, unmount } = render(<Component for={contexts[0] as Context}>child</Component>);
+  for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+    const { rerender, unmount } = render(<Component for={contexts[from] as Context}>child</Component>);
 
-    expect(() => rerender(<Component for={contexts[at] as Context}>child</Component>)).toThrow('cannot change to, from or between contexts');
+    expect(() => rerender(<Component for={contexts[to] as Context}>child</Component>)).toThrow('cannot change to, from or between contexts');
     unmount();
   }
-
-  error.mockRestore();
 });
 
 describe('owner', () => {
