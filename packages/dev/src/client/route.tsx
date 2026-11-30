@@ -12,7 +12,6 @@ type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 type EntryHook = (route: Route) => Model.Extends | void | Promise<Model.Extends | void>;
 
 const DEFAULTS = new WeakMap<Route, Model>();
-const SCOPES = new WeakMap<Route, Context>();
 const DISPOSE = new WeakMap<Route, () => void>();
 const RETIRE = new WeakMap<Route, () => void>();
 const TOKENS = new WeakMap<Route, object>();
@@ -116,7 +115,6 @@ function arm(route: Route, hook: EntryHook | undefined) {
     (route.router.navigating ? RETIRE : DISPOSE).get(route.is)?.();
     if (typeof window !== "undefined") start();
     DEFAULTS.set(route.is, instance);
-    SCOPES.set(route.is, context);
     const originalNew = methodSource(value, "new");
     let retired = false;
     let disposed = false;
@@ -140,16 +138,13 @@ function arm(route: Route, hook: EntryHook | undefined) {
       unregister();
       if (DISPOSE.get(route.is) === dispose) {
         DEFAULTS.delete(route.is);
-        SCOPES.delete(route.is);
         DISPOSE.delete(route.is);
         RETIRE.delete(route.is);
       }
-      const finish = () => {
+      settle(route, instance, () => {
         instance.set(null);
         context.pop();
-      };
-      if (SHOWN.has(context)) AFTER.set(context, finish);
-      else finish();
+      });
     };
     const onHot = (event: Event) => {
       const source = (route.enter as EntryHook & { source?: string } | undefined)?.source;
@@ -189,7 +184,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const Original = original;
       const instance = DEFAULTS.get(route.is);
       const page = leaf && instance instanceof Component ? instance : props.children;
-      return within(route, Original ? <Original>{page}</Original> : page);
+      return within(route, Original ? <Original>{page}</Original> : page, instance);
     } as typeof route.as;
   }
 
@@ -208,27 +203,93 @@ function arm(route: Route, hook: EntryHook | undefined) {
   });
 }
 
-const SHOWN = new WeakMap<Context, number>();
-const AFTER = new WeakMap<Context, () => void>();
+interface Slot {
+  context: Context;
+  shown: number;
+  current?: Model;
+  release?: () => void;
+  after: Map<Model, () => void>;
+}
+
+const SLOTS = new WeakMap<Route, Slot>();
+
+function mirror(into: Context, model: Model, explicit: boolean): () => void {
+  const done = new Set<() => void>([into.add(model, explicit)]);
+
+  done.add(model.get(Model, (child: Model) => {
+    const off = mirror(into, child, false);
+    done.add(off);
+    return () => {
+      done.delete(off);
+      off();
+    };
+  }, true));
+
+  return () => done.forEach(off => off());
+}
+
+function slotOf(route: Route): Slot {
+  let slot = SLOTS.get(route.is);
+
+  if (!slot) {
+    const made: Slot = { context: new Context(Context.get(route)), shown: 0, after: new Map() };
+    SLOTS.set(route.is, slot = made);
+    route.set(null, () => {
+      swap(made);
+      made.context.pop();
+    });
+  }
+
+  return slot;
+}
+
+function swap(slot: Slot, next?: Model) {
+  const prev = slot.current;
+
+  if (prev === next) return;
+
+  slot.release?.();
+  slot.current = next;
+  slot.release = next && mirror(slot.context, next, true);
+
+  if (!prev) return;
+
+  const finish = slot.after.get(prev);
+  slot.after.delete(prev);
+  finish?.();
+}
+
+function settle(route: Route, instance: Model, finish: () => void) {
+  const slot = SLOTS.get(route.is);
+
+  if (slot?.current !== instance) return finish();
+  if (slot.shown) return void slot.after.set(instance, finish);
+
+  slot.after.set(instance, finish);
+  swap(slot);
+}
 
 class Shown extends Component {
-  scope = undefined as unknown as Context;
+  slot = undefined as unknown as Slot;
 
   protected new() {
-    const { scope } = this;
-    SHOWN.set(scope, (SHOWN.get(scope) ?? 0) + 1);
+    const { slot } = this;
+    slot.shown++;
     return () => {
-      const left = SHOWN.get(scope)! - 1;
-      if (left) return void SHOWN.set(scope, left);
-      SHOWN.delete(scope);
-      AFTER.get(scope)?.();
+      if (--slot.shown) return;
+      swap(slot);
     };
   }
 }
 
-function within(route: Route, content: Component.Node) {
-  const context = SCOPES.get(route.is);
-  return context ? <Component key={context.id} for={context}><Shown scope={context} />{content}</Component> : content;
+function within(route: Route, content: Component.Node, instance = DEFAULTS.get(route.is)) {
+  if (!instance) return content;
+
+  const slot = slotOf(route);
+
+  swap(slot, instance);
+
+  return <Component for={slot.context}><Shown slot={slot} />{content}</Component>;
 }
 
 function remember(route: Route) {
@@ -277,7 +338,8 @@ Object.defineProperty(Route.prototype, "catch", {
           resolve();
         };
 
-        this.fallback = within(this, <Boundary error={error} retry={retry} />);
+        const shown = <Boundary error={error} retry={retry} />;
+        this.fallback = REFUSED.has(this) ? shown : within(this, shown);
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });
