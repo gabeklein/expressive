@@ -74,6 +74,28 @@ describe("api routes", () => {
     expect(await (await app(new Request("http://localhost/api/legacy/x"), { env: { KEY: "k" } as object })).json()).toMatchObject({ env: { KEY: "k" } });
   });
 
+  it("will answer below a module's path by its default, the rest in params, behind a static or deeper route", async () => {
+    const fetch = serve([
+      route(["files"], { default: () => Current.get().params }),
+      route(["files", "list"], { GET: () => "list" }),
+      route(["files", "deep", ":id"], { GET: () => "deep" }),
+      route(["files", "deep", "box"], { default: () => {} }, true),
+      route(["files", "deep", "box", "x"], { POST: () => "x" }),
+      route(["photo", ":id"], { GET: () => "photo" }),
+    ]);
+
+    expect(await (await fetch("/api/files")).json()).toEqual({});
+    expect(await (await fetch("/api/files/a/b%2Fc", { method: "PUT" })).json()).toEqual({ "*": "a/b/c" });
+    expect(await (await fetch("/api/files/a//b")).json()).toEqual({ "*": "a//b" });
+    expect(await (await fetch("/api/files/list")).text()).toBe("list");
+    expect(await (await fetch("/api/files/deep/7")).text()).toBe("deep");
+    expect(await (await fetch("/api/files/deep/7/more")).json()).toEqual({ "*": "deep/7/more" });
+    expect(await (await fetch("/api/files/deep")).json()).toEqual({ "*": "deep" });
+    expect(await (await fetch("/api/files/deep/box/y")).json()).toEqual({ "*": "deep/box/y" });
+    expect((await fetch("/api/files/")).status).toBe(404);
+    expect((await fetch("/api/photo/7/more")).status).toBe(404);
+  });
+
   it("will answer a JSON 404 for a path no module serves, an empty segment and a folder index with only a gate", async () => {
     const fetch = serve([route(["admin"], { default: () => {} }, true), route(["hello"], { GET: () => "hi" })]);
 
