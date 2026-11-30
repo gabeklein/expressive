@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { route } from "../route";
-import { addressOf, bodyOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
+import type { Signature } from "../call";
+import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
 
 const DIR = "/app/api";
@@ -39,12 +40,41 @@ describe("ids", () => {
   });
 });
 
-describe("bodyOf", () => {
-  it("will key a stub's arguments by name, a rest one as an array, and one destructured as the body", () => {
-    expect(bodyOf(["name", "...tags"])).toBe(`, { "name": a[0], "tags": a.slice(1) }`);
-    expect(bodyOf(null)).toBe(", a[0]");
-    expect(bodyOf([])).toBe("");
-    expect(bodyOf()).toBe("");
+describe("callOf", () => {
+  const stub = (signature?: Signature) => {
+    const call = vi.fn();
+    const fn = new Function("call", "at", `return ${callOf("x", signature)}`)(call, "/at");
+    const sent = (...args: unknown[]) => (fn(...args), call.mock.lastCall);
+
+    return { fn, sent };
+  };
+
+  it("will key each argument by name, a rest one as an array, and take one destructured as the body", () => {
+    const { sent } = stub(["name", "...tags"]);
+
+    expect(sent("a", "b", "c")).toEqual(["/at", "x", { name: "a", tags: ["b", "c"] }]);
+    expect(sent("a")).toEqual(["/at", "x", { name: "a", tags: [] }]);
+    expect(stub(null).sent({ id: 1 })).toEqual(["/at", "x", { id: 1 }]);
+    expect(stub(null).sent()).toEqual(["/at", "x", undefined]);
+    expect(stub(["at", "call"]).sent(1, 2)).toEqual(["/at", "x", { at: 1, call: 2 }]);
+    expect(stub(["page="]).sent()).toEqual(["/at", "x", { page: undefined }]);
+    expect(stub([]).sent()).toEqual(["/at", "x"]);
+    expect(stub().sent()).toEqual(["/at", "x"]);
+  });
+
+  it("will match the source's arity", () => {
+    const pairs: [Signature, Function][] = [
+      [["id"], (id: string) => id],
+      [["a", "b"], (a: number, b: number) => a + b],
+      [["...ids"], (...ids: string[]) => ids],
+      [["page="], (page = 1) => page],
+      [["id", "page=", "size"], (id: string, page = 1, size: number) => [id, page, size]],
+      [null, ({ id }: { id: string }) => id],
+      ["=", ({ id } = { id: "" }) => id],
+      [[], () => 0],
+    ];
+
+    for (const [signature, source] of pairs) expect(stub(signature).fn.length).toBe(source.length);
   });
 });
 
@@ -64,8 +94,8 @@ describe("stub", () => {
     expect(stub).toBe([
       `import { call, define } from "@expressive/rpc";`,
       `const at = "/todos";`,
-      `export const list = (...a) => call(at, "list");`,
-      `export const add = (...a) => call(at, "add", { "title": a[0] });`,
+      `export const list = () => call(at, "list");`,
+      `export const add = (a0) => call(at, "add", { "title": a0 });`,
       `export const Over = define("/#todos:Over", "Over");`,
       `export const Payment = define("/#todos:Payment", "Payment", "http:HttpError");`,
       `export const Pro = define("/#todos:Pro", "Pro", "/#todos:Payment");`,
@@ -99,7 +129,7 @@ describe("stub for a host", () => {
     expect(stub).toBe([
       `import { call, define } from "/runtime.ts";`,
       `const at = "/api/todos";`,
-      `export const list = (...a) => call(at, "list", a[0]);`,
+      `export const list = (a0) => call(at, "list", a0);`,
       `export const Over = define("/#todos:Over", "Over");`,
       "",
     ].join("\n"));
@@ -131,8 +161,8 @@ describe("calls", () => {
     const stub = calls().stub(USERS, at, { at: "/api/admin/users", lines: ["export {};"] });
 
     expect(stub).toContain(`import { call, define } from "@expressive/rpc";`);
-    expect(stub).toContain(`const at = "/api/admin/users";\nexport const ban = (...a) => call(at, "ban", { "id": a[0] });\nexport {};\n`);
-    expect(calls().stub(ROOT, at)).toContain(`const at = "/";\nexport const ping = (...a) => call(at, "ping");`);
+    expect(stub).toContain(`const at = "/api/admin/users";\nexport const ban = (a0) => call(at, "ban", { "id": a0 });\nexport {};\n`);
+    expect(calls().stub(ROOT, at)).toContain(`const at = "/";\nexport const ping = () => call(at, "ping");`);
     expect(calls().stub(TODOS, at)).toContain(`export const Over = define("Over", "Over", "http:HttpError");`);
   });
 

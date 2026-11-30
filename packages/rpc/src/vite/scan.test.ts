@@ -41,16 +41,20 @@ describe("calls", () => {
     const { signatures, problems } = await scan(`
       export async function rename(this: void, name: string, tags = [], ...rest: string[]) {}
       export const create = async ({ title, done }: { title: string; done: boolean } = { title: "", done: false }) => title;
+      export const get = async (id?: string) => id;
+      export const find = async ({ id }: { id: string }) => id;
+      export async function scoped(this: void, { id }: { id: string } = { id: "" }) {}
       export async function none() {}
     `);
 
-    expect(signatures).toEqual({ rename: ["name", "tags", "...rest"], create: null, none: [] });
+    expect(signatures).toEqual({ rename: ["name", "tags=", "...rest"], create: "=", get: ["id"], find: null, scoped: "=", none: [] });
     expect(problems).toEqual([]);
   });
 
   it("will refuse a parameter the body could not key", async () => {
     const { calls, problems } = await scan(`
       export async function mixed(id: string, { title }: { title: string }) {}
+      export async function late(id: string, { title }: { title: string } = { title: "" }) {}
       export async function pair([a, b]: [string, string]) {}
       export async function spread(...[a]: string[]) {}
     `);
@@ -58,6 +62,7 @@ describe("calls", () => {
     expect(calls).toEqual([]);
     expect(problems).toEqual([
       "mixed() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.",
+      "late() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.",
       "pair() destructures an array or rest parameter - the body keys each argument by name, so name it.",
       "spread() destructures an array or rest parameter - the body keys each argument by name, so name it.",
     ]);

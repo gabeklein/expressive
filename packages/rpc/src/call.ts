@@ -2,8 +2,12 @@ import { parse } from "./codec";
 import { BadRequest, Forbidden, HttpError, MethodNotAllowed } from "./errors";
 import { within, type Gate, type Seat } from "./context";
 
-/** A call's parameter names, in order - `...name` for a rest parameter, `null` for one destructured parameter, which is the body itself. */
-export type Signature = string[] | null;
+/**
+ * A call's parameter names, in order - `...name` for a rest parameter, `name=` for one with a default.
+ *
+ * `null` is one destructured parameter, which is the body itself; `"="` is the same with a default.
+ */
+export type Signature = string[] | null | "=";
 
 export interface Exports {
   calls: Record<string, unknown>;
@@ -113,17 +117,17 @@ export async function argsOf(request: Request, signature?: Signature): Promise<u
   if (Array.isArray(body)) return body;
   if (signature === undefined) throw new BadRequest("Send the arguments as a JSON array - this server knows them by position only.");
   if (typeof body != "object" || body === null) throw new BadRequest("Expected a JSON object of arguments, by parameter name.");
-  if (signature === null) return [body];
+  if (signature === null || signature === "=") return [body];
 
   const record = body as Record<string, unknown>;
   const read = (key: string) => (Object.hasOwn(record, key) ? record[key] : undefined);
-  const names = signature.map(name => name.replace(/^\.\.\./, ""));
+  const names = signature.map(name => name.replace(/^\.\.\.|=$/g, ""));
   const unknown = Object.keys(record).find(key => !names.includes(key));
 
   if (unknown !== undefined) throw new BadRequest(`${unknown} is not a parameter - expected ${names.join(", ") || "none"}.`);
 
   return signature.flatMap((name, i) => {
-    if (!name.startsWith("...")) return [read(name)];
+    if (!name.startsWith("...")) return [read(names[i])];
 
     const rest = read(names[i]) ?? [];
 

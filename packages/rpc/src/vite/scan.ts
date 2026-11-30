@@ -113,10 +113,9 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (isFunction(value)) {
       if (value.generator) scan.problems.push(`${name}() is a generator - a call answers one value; return an array, or stream it from a route.`);
       else if (value.async) {
-        const signature = signatureOf(name, value);
+        const signature = signatureOf(name, value, scan.problems);
 
-        if (typeof signature == "string") scan.problems.push(signature);
-        else {
+        if (signature !== undefined) {
           scan.calls.push(name);
           scan.signatures[name] = signature;
         }
@@ -159,17 +158,23 @@ function reservedFields(name: string, { body }: ESTree.Class): string[] {
   return taken.length ? [`${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`] : [];
 }
 
-function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression): Signature | string {
-  const names: (string | undefined)[] = params
-    .map(param => (param.type === "AssignmentPattern" ? param.left : param))
-    .filter(param => !(param.type === "Identifier" && param.name === "this"))
-    .map(param => (param.type === "Identifier" ? param.name : param.type === "RestElement" && param.argument.type === "Identifier" ? "..." + param.argument.name : param.type === "ObjectPattern" ? undefined : ""));
+function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression, problems: string[]): Signature | undefined {
+  const named = params.filter(param => !(param.type === "Identifier" && param.name === "this"));
+  const names: (string | undefined)[] = named.map(param => {
+    const mark = param.type === "AssignmentPattern" ? "=" : "";
+    const target = param.type === "AssignmentPattern" ? param.left : param;
 
-  if (names.includes("")) return `${name}() destructures an array or rest parameter - the body keys each argument by name, so name it.`;
+    if (target.type === "Identifier") return target.name + mark;
+    if (target.type === "RestElement" && target.argument.type === "Identifier") return "..." + target.argument.name;
+
+    return target.type === "ObjectPattern" ? undefined : "";
+  });
+
+  if (names.includes("")) return void problems.push(`${name}() destructures an array or rest parameter - the body keys each argument by name, so name it.`);
   if (!names.includes(undefined)) return names as string[];
-  if (names.length === 1) return null;
+  if (names.length === 1) return named[0].type === "AssignmentPattern" ? "=" : null;
 
-  return `${name}() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.`;
+  problems.push(`${name}() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.`);
 }
 
 async function gate(scan: Scan, value: Value, module: Module, sources: Sources, owned: (file: string) => boolean, modules: Map<string, Module>): Promise<void> {
