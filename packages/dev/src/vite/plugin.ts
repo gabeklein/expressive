@@ -21,7 +21,7 @@ import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expr
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, helperAt, servedBy, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
+import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -216,7 +216,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (reserved.length) throw new Error(reserved.join("\n"));
 
       const entries = project.appDir
-        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*"]
+        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts"]
         : [importRel(root, project.appPath!)];
 
       return {
@@ -424,40 +424,29 @@ export function host(dotenv: boolean): Plugin<Host> {
       install();
       watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined));
 
-      let table: { routes: ApiRoute[]; helpers: ApiHelper[] } | undefined;
+      let table: ApiRoute[] | undefined;
 
-      const tableOf = () => {
-        const { routes, helpers } = apiFiles()!;
+      const tableOf = () => apiFiles()!.routes.map(({ file, ...route }) => ({
+        ...route,
+        get calls() {
+          return exposure.idsOf(file).calls;
+        },
+        get classes() {
+          const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+          const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
 
-        return {
-          helpers,
-          routes: routes.map(({ file, ...route }) => ({
-            ...route,
-            get calls() {
-              return exposure.idsOf(file).calls;
-            },
-            get classes() {
-              const { exports } = moduleOf(file, readFileSync(file, "utf8"));
-              const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
-
-              return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
-            },
-            async load() {
-              const exports = await host.import(file);
-              verifyApi(route, exports);
-              return exports;
-            },
-          })),
-        };
-      };
+          return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
+        },
+        async load() {
+          const exports = await host.import(file);
+          verifyApi(route, exports);
+          return exports;
+        },
+      }));
 
       const routing: Api = {
         prefix: apiPrefix,
-        routes: () => (table ??= tableOf()).routes,
-        missing(segments, pathname) {
-          const helper = helperAt((table ??= tableOf()).helpers, segments);
-          return helper && `${helper.name} is a helper - rename it ${leafOf(helper.name)} to serve ${pathname}.`;
-        },
+        routes: () => (table ??= tableOf()),
       };
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);

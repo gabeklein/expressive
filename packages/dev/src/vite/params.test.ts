@@ -103,7 +103,7 @@ describe("rebound", () => {
     const root = mkdtempSync(join(tmpdir(), "params-"));
     const files = {
       "app/org/index.tsx": 'export const Params = { id: "" };',
-      "app/org/team/(member).tsx": "export const Page = () => null;",
+      "app/org/team/member.tsx": "export const Page = () => null;",
       "app/org/helper.ts": "export const other = 1;",
       "lib/x.ts": 'export const Params = { id: "" };',
     };
@@ -126,7 +126,7 @@ describe("rebound", () => {
       'import { Params as Outside } from "../../../lib/x";',
       'import { Params as Package } from "@scope/package";',
     ].join("\n");
-    const file = join(root, "app/org/team/(member).tsx");
+    const file = join(root, "app/org/team/member.tsx");
     const edits = rebound(file, source, root, join(root, "app"));
 
     expect(edits.map(([start, end, text]) => [source.slice(start, end), text])).toEqual([
