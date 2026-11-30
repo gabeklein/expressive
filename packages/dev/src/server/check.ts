@@ -1,7 +1,7 @@
 import type { Settings } from "../settings";
 
 const GUIDE = "https://github.com/gabeklein/expressive/tree/main/packages/dev#from-05";
-const KEYS = new Set(["target", "port", "remote", "handle", "host"]);
+const KEYS = new Set(["target", "port", "handle", "host"]);
 
 /** Throw if `settings` holds a key 0.6 does not read, naming where it went; `exports` are the file's named ones. `env` is read only from `index.dev.ts`. */
 export function check(settings: unknown, exports: Iterable<string> = [], file: "index.ts" | "index.dev.ts" = "index.ts"): Settings {
@@ -22,6 +22,7 @@ export function check(settings: unknown, exports: Iterable<string> = [], file: "
     }
     if (key === "fetch" || key === "around") fail("`fetch` and `around` became `handle`.");
     if (key === "env") fail("`env` is set in index.dev.ts, never index.ts.");
+    if (key === "remote") fail("`remote` is gone - a call is named by its path on every build.");
     if (typeof value == "function") fail(`\`${key}\` goes in \`host\`.`);
 
     fail(`\`${key}\` is not a setting.`);

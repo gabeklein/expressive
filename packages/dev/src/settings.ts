@@ -51,8 +51,6 @@ export interface Settings {
   target?: "node" | "fetch";
   /** Port to listen on, on Node and in dev - production defaults to 3000, dev to Vite's, where `--port` wins. */
   port?: number;
-  /** `opaque: false` keeps readable call names in a build, for clients that must outlive a deploy. Default hashed per build. */
-  remote?: { opaque?: boolean };
   /**
    * Dev only, set in `index.dev.ts`: what the host would pass as `env`, such as a local database for `DB`.
    *

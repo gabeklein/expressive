@@ -670,7 +670,6 @@ describe("vite host", () => {
       export default {
         target: "fetch",
         port: 8080,
-        remote: { opaque: false },
         async handle({ request, env, ctx, next }: any) {
           const { pathname } = new URL(request.url);
           ((globalThis as any).handled ??= []).push(pathname);
@@ -710,7 +709,7 @@ describe("vite host", () => {
   };
 
   const post = (path: string, name: string, body: string, deny = false) =>
-    new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name, ...(deny && { "x-deny": "1" }) }, body });
+    new Request(`http://localhost${path}/${name}`, { method: "POST", headers: { "content-type": "application/json", ...(deny && { "x-deny": "1" }) }, body });
 
   it("builds the fetch entry: settings, api/ routes and named exports composed, host's value exported, every dependency bundled", async () => {
     const root = project(FETCH);
@@ -726,20 +725,20 @@ describe("vite host", () => {
     const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(() => {}) };
     const imports = [...code.matchAll(/from\s*"([^"]+)"|import\s*"([^"]+)"/g)].map(([, a, b]) => a ?? b).filter(spec => !spec.startsWith("./"));
 
-    expect(await (await handler.fetch(post("/api/tally", "add", "[2, 3]"), env, ctx)).json()).toEqual({ value: 5 });
-    expect(await (await handler.fetch(post("/api/shop", "price", "[]"), env, ctx)).json()).toEqual({ value: 3 });
+    expect(await (await handler.fetch(post("/api/tally", "add", "[2, 3]"), env, ctx)).json()).toEqual(5);
+    expect(await (await handler.fetch(post("/api/shop", "price", "[]"), env, ctx)).json()).toEqual(3);
     const denied = await handler.fetch(post("/api/shop", "price", "[]", true), env, ctx);
-    expect([denied.status, await denied.json()]).toEqual([401, expect.objectContaining({ message: "Sign in" })]);
-    expect(await (await handler.fetch(post("/api/tally", "bound", "[]"), env, ctx)).json()).toEqual({ value: "prod" });
+    expect([denied.status, await denied.json()]).toEqual([401, expect.objectContaining({ detail: "Sign in" })]);
+    expect(await (await handler.fetch(post("/api/tally", "bound", "[]"), env, ctx)).json()).toEqual("prod");
     expect((await handler.fetch(post("/api/tally", "add", "[10, 0]"), env, ctx)).status).toBe(409);
     expect(await (await handler.fetch(new Request("http://localhost/hello"), env, ctx)).json()).toEqual({ name: "prod" });
     expect(await (await handler.fetch(new Request("http://localhost/api/item/7"), env, ctx)).json()).toEqual({ id: "7" });
     expect(await (await handler.fetch(new Request("http://localhost/api/page"), env, ctx)).json()).toEqual({ n: 1 });
     expect(await (await handler.fetch(new Request("http://localhost/api/page/3"), env, ctx)).json()).toEqual({ n: 3 });
     expect((await handler.fetch(new Request("http://localhost/api/page/x"), env, ctx)).status).toBe(404);
-    expect(code).toMatch(/calls:\s*\{\s*"?desk"?:\s*"desk"\s*\},\s*classes:\s*\{\s*"\/api\/desk#Taken":\s*"Taken"\s*\}/);
-    expect(await (await handler.fetch(post("/api/desk", "desk", "[1]"), env, ctx)).json()).toEqual({ value: 1 });
-    expect(await (await handler.fetch(post("/api/desk", "desk", "[2]"), env, ctx)).json()).toEqual({ error: "/api/desk#Taken", message: "big", status: 409 });
+    expect(code).toMatch(/calls:\s*\{\s*"?desk"?:\s*\["n"\]\s*\},\s*classes:\s*\{\s*"\/api\/desk#Taken":\s*"Taken"\s*\}/);
+    expect(await (await handler.fetch(post("/api/desk", "desk", "[1]"), env, ctx)).json()).toEqual(1);
+    expect(await (await handler.fetch(post("/api/desk", "desk", "[2]"), env, ctx)).json()).toEqual({ type: "/api/desk#Taken", detail: "big", status: 409 });
     expect((await handler.fetch(new Request("http://localhost/api/item/7/x", { headers: { accept: "text/html" } }), env, ctx)).status).toBe(404);
     expect((await handler.fetch(new Request("http://localhost/"), env, ctx)).headers.get("x-handled")).toBe("1");
 
@@ -812,7 +811,7 @@ describe("vite host", () => {
     const error = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
     await server.listen(0);
     const at = (path: string) => new URL(path, server.resolvedUrls!.local[0]);
-    const call = (headers: Record<string, string> = {}) => fetch(at("/api/tally"), { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": "add", ...headers }, body: "[1, 2]" });
+    const call = (headers: Record<string, string> = {}) => fetch(at("/api/tally/add"), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "[1, 2]" });
 
     await server.transformRequest("/api/tally.ts");
 
@@ -821,9 +820,9 @@ describe("vite host", () => {
     const shell = await fetch(at("/invite/abc"), { headers: { accept: "text/html" } });
     const missing = await fetch(at("/missing.json"));
 
-    expect(await added.json()).toEqual({ value: 3 });
+    expect(await added.json()).toEqual(3);
     expect(added.headers.get("x-handled")).toBe("1");
-    expect([refused.status, (await refused.json()).message]).toEqual([500, "no session"]);
+    expect([refused.status, (await refused.json()).detail]).toEqual([500, "no session"]);
     expect(await (await fetch(at("/hello"))).json()).toEqual({ name: null });
     expect(await shell.text()).toMatch(/\/@vite\/client[^]*<div id="root"><\/div>/);
     expect([shell.status, shell.headers.get("x-handled")]).toEqual([404, "1"]);
@@ -835,7 +834,7 @@ describe("vite host", () => {
     for (const path of ["/@vite/client", "/app/index.tsx", "/index.ts?import", "/.expressive/main.tsx"]) await fetch(at(path));
 
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith("waitUntil: Error: late"));
-    expect((globalThis as any).handled.splice(0)).toEqual(["/api/tally", "/api/tally", "/invite/abc", "/missing.json", "/hello", "/shop", "/robots.txt", "/map/"]);
+    expect((globalThis as any).handled.splice(0)).toEqual(["/api/tally/add", "/api/tally/add", "/invite/abc", "/missing.json", "/hello", "/shop", "/robots.txt", "/map/"]);
     delete (globalThis as any).hostCurrent;
     delete (globalThis as any).handled;
   });
@@ -964,15 +963,15 @@ describe("vite host", () => {
     }));
     await server.listen(0);
     const call = async (at: string, name: string, body: string) => {
-      const res = await fetch(new URL(at, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name }, body });
+      const res = await fetch(new URL(`${at}/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body });
       return [res.status, await res.json()];
     };
 
     await server.transformRequest("/api/shop.ts");
     await server.transformRequest("/api/tally.ts");
 
-    expect(await call("/api/tally", "add", "[2, 3]")).toEqual([200, { value: 5 }]);
-    expect(await call("/api/shop", "price", "[]")).toEqual([500, expect.objectContaining({ message: "Sign in" })]);
+    expect(await call("/api/tally", "add", "[2, 3]")).toEqual([200, 5]);
+    expect(await call("/api/shop", "price", "[]")).toEqual([500, expect.objectContaining({ detail: "Sign in" })]);
   });
 
   describe("api/", () => {
@@ -1101,8 +1100,8 @@ describe("vite host", () => {
       const stub = (await server.transformRequest("/api/account.ts"))?.code;
 
       expect(stub).toContain('const at = "/api/account";');
-      expect(stub).toContain('export const account = (...args) => call(at, "account", args);');
-      expect(stub).toContain('export const rename = (...args) => call(at, "rename", args);');
+      expect(stub).toContain('export const account = (...a) => call(at, "account");');
+      expect(stub).toContain('export const rename = (...a) => call(at, "rename", { "name": a[0] });');
       expect(stub).toContain('export const Taken = define("/api/account#Taken", "Taken");');
       expect(stub).not.toContain("GET");
       await expect(server.transformRequest("/lib/verb.ts")).rejects.toThrow("lib/verb.ts imports api/account/index.ts - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.");
@@ -1133,7 +1132,7 @@ describe("vite host", () => {
       await expect(server.transformRequest("/api/photo/like.ts")).rejects.toThrow("api/photo/like.ts: like(), save() - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument.");
     });
 
-    it("will answer a call the browser loaded by its header, and the verbs of the folder beside it without one, under the folder's gates", async () => {
+    it("will answer a call the browser loaded at its path, and the verbs of the folder beside it at the folder's, under the folder's gates", async () => {
       const root = realpathSync(project({
         "app/index.tsx": PAGE,
         "api/admin/index.ts": `${RPC} import { Admin } from './_admin'; export class Staff extends Forbidden {} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Staff('Admins only.'); Admin.new(); };`,
@@ -1146,7 +1145,7 @@ describe("vite host", () => {
 
       const admin = { "x-admin": "1" };
       const at = (init?: RequestInit) => fetch(new URL("/api/admin/desk", server.resolvedUrls!.local[0]), init);
-      const call = (name: string, headers = {}) => at({ method: "POST", headers: { "content-type": "application/json", "x-expressive-call": name, ...headers }, body: "[]" });
+      const call = (name: string, headers = {}) => fetch(new URL(`/api/admin/desk/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", ...headers } });
 
       expect((await call("who", admin)).status).toBe(404);
 
@@ -1157,15 +1156,15 @@ describe("vite host", () => {
 
       const shut = await call("who", { ...admin, "x-shut": "1" });
 
-      expect(await (await call("who", admin)).json()).toEqual({ value: "root" });
-      expect([refused.status, await refused.json()]).toEqual([403, { error: "/api/admin#Staff", message: "Admins only.", status: 403 }]);
-      expect([shut.status, (await shut.json()).message]).toEqual([500, "Shut."]);
-      expect([locked.status, await locked.json()]).toEqual([423, { error: "/api/admin/desk#Locked", message: "Locked.", status: 423 }]);
+      expect(await (await call("who", admin)).json()).toEqual("root");
+      expect([refused.status, await refused.json()]).toEqual([403, { type: "/api/admin#Staff", detail: "Admins only.", status: 403 }]);
+      expect([shut.status, (await shut.json()).detail]).toEqual([500, "Shut."]);
+      expect([locked.status, await locked.json()]).toEqual([423, { type: "/api/admin/desk#Locked", detail: "Locked.", status: 423 }]);
       expect(await (await at({ headers: admin })).text()).toBe("verb");
       expect([verb.status, verb.headers.get("allow")]).toEqual([405, "GET, HEAD"]);
     });
 
-    it("builds the node service with the calls the client imports, by hashed ids unless opaque is off", async () => {
+    it("builds the node service with the calls the client imports, by name with their signatures", async () => {
       const files = {
         "app/index.tsx": "import { account, Taken } from '../api/account'; export const Page = () => [account, Taken]",
         "app/admin.tsx": "import { staff } from '../api/admin'; export const Page = () => staff",
@@ -1175,15 +1174,12 @@ describe("vite host", () => {
         "api/other.ts": "export async function hidden() { return 3; }",
         "api/vault/index.ts": "export class Sealed extends Error {} export default () => { throw new Sealed('no'); };",
       };
-      const hashed = await buildBoth(files);
-      const readable = await buildBoth({ ...files, "index.ts": "export default { remote: { opaque: false } };" });
-      const [, id] = /calls: \{\s*"([\w-]{16})": "account"/.exec(hashed.server) ?? [];
+      const readable = await buildBoth(files);
 
-      expect(id).toBeDefined();
-      expect(hashed.client).toContain(id);
-      expect(hashed.server).not.toMatch(/"hidden"/);
-      expect(readable.server).toMatch(/calls: \{\s*"?account"?: "account"\s*\},\s*classes: \{\s*"\/api\/account#Taken": "Taken"/);
-      expect(readable.server).toMatch(/calls: \{\s*"?staff"?: "staff"\s*\}/);
+      expect(readable.client).toContain("/api/account");
+      expect(readable.server).not.toMatch(/"hidden"/);
+      expect(readable.server).toMatch(/calls: \{\s*"?account"?: \[\]\s*\},\s*classes: \{\s*"\/api\/account#Taken": "Taken"/);
+      expect(readable.server).toMatch(/calls: \{\s*"?staff"?: \[\]\s*\}/);
       expect(readable.server).not.toMatch(/"(rename|unused)"/);
       expect(readable.server).toMatch(/path: \["vault"\],\s*index: true,\s*calls: \{\},\s*classes: \{\s*"\/api\/vault#Sealed": "Sealed"\s*\}/);
     });

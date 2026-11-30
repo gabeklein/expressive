@@ -1,4 +1,4 @@
-import { BadRequest, NotFound } from "@expressive/rpc";
+import { BadRequest, Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 import { NUMBER } from "../number";
@@ -10,8 +10,8 @@ export interface ApiRoute {
   name: string;
   path: string[];
   index: boolean;
-  /** The calls the client may make, export name by id. */
-  calls?: Record<string, string>;
+  /** The calls the client may make, each export's parameter names - `...name` a rest one, `null` one destructured. */
+  calls?: Record<string, string[] | null>;
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
   /** Params that match only a number. */
@@ -37,6 +37,8 @@ interface Node {
 type Gate = { route: ApiRoute; params: Record<string, string> };
 
 export const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+const SAFE = ["GET", "HEAD", "OPTIONS"];
 
 const trees = new WeakMap<ApiRoute[], Node>();
 
@@ -127,6 +129,8 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const { method } = request;
   let segments: string[];
 
+  if (!SAFE.includes(method) && request.headers.get("sec-fetch-site") === "cross-site") throw new Forbidden(`${method} ${pathname} is refused from another site.`);
+
   try {
     segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decodeURIComponent);
   } catch {
@@ -161,7 +165,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   return within(request, [], () => chain(0));
 }
 
-const pick = (ids: Record<string, string> | undefined, exports: Exports) => Object.fromEntries(Object.entries(ids ?? {}).map(([id, name]) => [id, exports[name]]));
+const pick = (names: string[], exports: Exports) => Object.fromEntries(names.map(name => [name, exports[name]]));
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((part, i) => part === b[i]);
 
@@ -178,11 +182,34 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path)
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
     .sort((a, b) => +a.index - +b.index)
-    .map(route => ({ pattern: same(route.path, path) ? raw : route.path, exports: async () => { const exports = await route.load(); return { calls: pick(route.calls, exports), classes: pick(route.classes, exports) }; } }));
+    .map(({ path: at, calls = {}, classes = {}, load }) => ({
+      pattern: same(at, path) ? raw : at,
+      signatures: calls,
+      exports: async () => {
+        const exports = await load();
+        return { calls: pick(Object.keys(calls), exports), classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])) };
+      },
+    }));
+}
+
+/** Whether `request`'s path names a call: a call module's path, then the call. */
+export async function isCall(api: Api, request: Request): Promise<boolean> {
+  const { pathname } = new URL(request.url);
+
+  if (!owns(api, pathname)) return false;
+
+  const path = pathname.slice(api.prefix.length).split("/").filter(Boolean).map(decoded);
+  const name = path.pop() ?? "";
+
+  try {
+    return (await api.routes()).some(route => !!route.calls && Object.hasOwn(route.calls, name) && same(route.path, path));
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Answer a call to a module under the folder: its folder gates outermost first, then the export its `x-expressive-call` names.
+ * Answer a call to a module under the folder: its folder gates outermost first, then the export its path names.
  * A route matches its decoded path, as in `serveApi`.
  */
 export async function callApi(request: Request, api: Api, dev: boolean): Promise<Response> {
@@ -191,7 +218,7 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
   try {
     const routes = await api.routes();
     const skip = api.prefix.split("/").filter(Boolean).length;
-    const raw = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip);
+    const raw = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip, -1);
     const path = raw.map(decoded);
 
     endpoints = endpointsOf(routes, path, raw);
