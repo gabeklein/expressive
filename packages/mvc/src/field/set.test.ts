@@ -446,6 +446,30 @@ describe('compute', () => {
     }).toThrow(/read-only/);
   });
 
+  it('will throw if computed returns a promise', async () => {
+    class Test extends Model {
+      async = false;
+      value = set((self: Test) => (self.async ? Promise.resolve(1) : 1));
+    }
+
+    const handler = vi.fn();
+
+    Test.on({ catch: handler });
+
+    const test = Test.new();
+
+    expect(test.value).toBe(1);
+
+    test.async = true;
+    await expect(test).toHaveUpdated();
+
+    const error = /value is a computed and returned a Promise - a computed can't be async/;
+
+    expect(handler).toBeCalledWith(expect.objectContaining({ message: expect.stringMatching(error) }), 'getter', 'value');
+    expect(() => Test.new({ async: true }).value).toThrow(error);
+    expect(warn).toBeCalled();
+  });
+
   it('will not recompute for unrelated update', async () => {
     const factory = vi.fn((self: Test) => self.value * 2);
 
