@@ -419,13 +419,17 @@ describe("app/ routing (codegen)", () => {
       "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
       "convoy/maker/index.tsx": `${PAGE}; export const Params = { id: "" };`,
       "convoy/New.tsx": PAGE,
+      "convoy/assets/logo.ts": "export const logo = '';",
+      "convoy/vault/index.tsx": "export const Catch = () => null;",
+      "convoy/deep/inner.tsx": PAGE,
       "feed.tsx": `${PAGE}; export const Params = { page: 1 };`,
       "feed/archive.tsx": PAGE,
       "files.tsx": `${PAGE}; export const Params = { path: [] as string[] };`,
       "files/a.tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="convoy" as={ConvoyLayout}>\s*<Route as={Convoy} \/>(\s*<Route to="(New|maker\/:id)" [^\n]*\/>){2}\s*<Route to=":id" as={Convoy_} enter={watching\(\(\) => {}, "app\/convoy.tsx", false, { level: ConvoyParams, names: \["id"\], taken: \["(new","maker|maker","new)"\] }\)} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="convoy" as={ConvoyLayout}>\s*<Route as={Convoy} \/>[^]*<Route to=":id" as={Convoy_} enter={watching\(\(\) => {}, "app\/convoy.tsx", false, { level: ConvoyParams, names: \["id"\], taken: \[[^\]]*\] }\)} \/>\s*<\/Route>/);
+    expect(JSON.parse(/names: \["id"\], taken: (\[[^\]]*\])/.exec(out)![1]).sort()).toEqual(["deep", "maker", "new", "vault"]);
     expect(out).toMatch(/<Route to="feed">\s*<Route to="archive" as={FeedArchive} \/>\s*<Route as={Feed} enter={[^\n]*taken: \["archive"\] }\)} \/>\s*<Route to=":page" as={Feed} /);
     expect(out).toMatch(/<Route to="files">\s*<Route to="a" as={FilesA} \/>\s*<Route to="\*" as={Files} enter={watching\(\(\) => {}, "app\/files.tsx", false, { level: FilesParams, names: \["path"\] }\)} \/>/);
   });

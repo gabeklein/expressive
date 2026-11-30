@@ -174,7 +174,25 @@ async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> 
 
   if (found.length) throw new Error(found.join("\n"));
 
+  (function reserve(node: RouteNode, dynamic: boolean) {
+    const own = dynamic || !!node.params;
+
+    for (const child of node.children) {
+      if (child.taken && child.params![0].kind !== "rest")
+        child.taken = node.children.filter(other => other !== child && claims(other, own)).map(other => other.segment.toLowerCase());
+
+      reserve(child, own);
+    }
+  })(root, false);
+
   return root;
+}
+
+/** Whether a node's segment reaches the server's page patterns - a page at or below it, or a folder `Catch` claiming its unmatched paths off a param. */
+function claims(node: RouteNode, dynamic: boolean): boolean {
+  const own = dynamic || !!node.params;
+
+  return hasPage(node) || (!own && !node.isLeaf && !node.rest && node.exports.has("Catch")) || node.children.some(child => claims(child, own));
 }
 
 async function scanDir(dir: string, segment: string, name: string, walk: Walk, taken = new Set<string>()): Promise<RouteNode> {
@@ -274,9 +292,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     if (!leaf.params) continue;
 
     node.children.splice(node.children.indexOf(leaf), 1);
-    const taken = leaf.params[0].kind === "rest" ? [] : folder.children.map(child => child.segment.toLowerCase());
-
-    folder.children.push(Object.assign(leaf, { segment: "", taken }));
+    folder.children.push(Object.assign(leaf, { segment: "", taken: [] }));
   }
 
   return node;
