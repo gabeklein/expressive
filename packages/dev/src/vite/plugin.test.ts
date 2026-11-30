@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -559,6 +559,27 @@ describe("vite host", () => {
     expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]);
   });
 
+  it("will reload the page when a file under api/ moves while old names fail the route tree", async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/about.tsx": PAGE, "api/(x).ts": "export const GET = () => 1;" }));
+    const server = await serve(root);
+    const sent: unknown[] = [];
+    server.ws.send = ((payload: unknown) => void sent.push(payload)) as any;
+
+    server.watcher.emit("add", join(root, "api/y.ts"));
+    expect(sent).toEqual([]);
+
+    await expect(server.transformRequest("/.expressive/routes.tsx")).rejects.toThrow("api/(x).ts: a plain name is a route now - rename it x.ts");
+    renameSync(join(root, "api/(x).ts"), join(root, "api/x.ts"));
+    server.watcher.emit("unlink", join(root, "api/(x).ts"));
+    server.watcher.emit("add", join(root, "api/x.ts"));
+
+    expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]);
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain("app/about.tsx");
+
+    server.watcher.emit("add", join(root, "api/z.ts"));
+    expect(sent).toHaveLength(2);
+  });
+
   it("will rescan page routes after a change under app/, and after a scan that failed", async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE }));
     const server = await serve(root);
@@ -1055,7 +1076,7 @@ describe("vite host", () => {
       const server = await serve(root);
 
       expect((await optimizeDeps(config, true)).optimized).toHaveProperty("client-dep");
-      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/_db.ts - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.");
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/_db.ts - a _ file in api/ is server-only; import a route's calls, or move what both need outside api/.");
       expect((await server.environments.ssr.transformRequest("/app/index.tsx"))?.code).toContain("/api/_db.ts");
     });
 
@@ -1088,7 +1109,7 @@ describe("vite host", () => {
       await expect(server.transformRequest("/lib/error.ts")).rejects.toThrow("lib/error.ts imports api/account/index.ts - a module exporting verbs");
       await expect(server.transformRequest("/lib/gate.ts")).rejects.toThrow("lib/gate.ts imports api/admin/index.ts - a module exporting verbs");
       await expect(server.transformRequest("/lib/forwarded.ts")).rejects.toThrow("lib/forwarded.ts imports api/hello.ts - a module exporting verbs");
-      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/_db.ts - a helper in api/ is server-only");
+      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/_db.ts - a _ file in api/ is server-only");
     });
 
     it("will define a route's error under a parent from another route, loading that stub first", async () => {
@@ -1172,7 +1193,7 @@ describe("vite host", () => {
       const server = await serve(root);
       const resolve = (spec: string, importer: string) => server.environments.client.pluginContainer.resolveId(spec, join(root, importer));
 
-      await expect(resolve("../api/_db", "app/notes.mdx")).rejects.toThrow("app/notes.mdx imports api/_db.ts - a helper in api/ is server-only");
+      await expect(resolve("../api/_db", "app/notes.mdx")).rejects.toThrow("app/notes.mdx imports api/_db.ts - a _ file in api/ is server-only");
       expect((await resolve("../api/a", "app/virtual.vue"))?.id).toBe(join(root, "api/a.ts"));
     });
 

@@ -109,6 +109,7 @@ export function host(dotenv: boolean): Plugin<Host> {
     return scan;
   };
   let routes: string | undefined;
+  let failing = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, scanRoute);
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
@@ -292,7 +293,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         const file = resolved.id.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
-        if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.`);
+        if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a _ file in api/ is server-only; import a route's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
         if (verbsOf(file).length &&!typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
@@ -333,7 +334,10 @@ export function host(dotenv: boolean): Plugin<Host> {
         case mainId:
           return bootstrap(project.appDir ? `./${ROUTES}` : importRel(generatedDir, project.appPath!));
         case routesId:
-          return (routes = await generate());
+          failing = true;
+          routes = await generate();
+          failing = false;
+          return routes;
         case serverId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
 
@@ -422,7 +426,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
       install();
-      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined));
+      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined), () => failing);
 
       let table: ApiRoute[] | undefined;
 
@@ -592,9 +596,11 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 }
 
-function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void) {
-  const { appDir } = project;
+function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void, failing: () => boolean) {
+  const { appDir, root } = project;
   if (!appDir) return;
+
+  const apiDir = join(root, "api") + sep;
 
   server.watcher.add(appDir);
 
@@ -605,7 +611,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
   };
 
   const moved = (file: string) => {
-    if (!file.startsWith(appDir)) return;
+    if (!file.startsWith(appDir) && !(failing() && file.startsWith(apiDir))) return;
 
     changed();
     reload();
@@ -621,8 +627,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
     } catch {}
   };
 
-  server.watcher.on("add", moved);
-  server.watcher.on("unlink", moved);
+  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);
   server.watcher.on("change", edited);
 }
 
