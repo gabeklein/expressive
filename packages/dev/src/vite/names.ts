@@ -34,6 +34,7 @@ export function renamed(entry: string, dir: boolean, api: boolean, top = false):
   if (param && top) return api
     ? `[${param}] is gone - api/ has no root param. Move it into a folder: api/<folder>.ts with export const Params = { ${param}: "" }.`
     : `[${param}] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in Page - export const Params = { path: [] as string[] } - or move it into a folder: <folder>.tsx with export const Params = { ${param}: "" }.`;
+  if (param && dir) return `[${param}] is gone - move its routes up a level and declare the param on the index there, which moves that folder's routes below it: export const Params = { ${param}: "" }.`;
   if (param) return `[${param}] is gone - declare the param in a module named for the folder, beside it: export const Params = { ${param}: "" }. The folder's own routes win over it; for routes below the param, declare it on the folder's index instead.`;
   if (OLD.test(raw)) return "parens and brackets are gone - give it a plain name.";
   if (/^[:*]/.test(raw)) return "a name starting with : or * reads as a param - declare a Params export instead.";
