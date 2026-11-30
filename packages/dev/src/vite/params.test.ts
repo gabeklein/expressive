@@ -76,8 +76,8 @@ describe("modules", () => {
 
     expect(code).toContain('Route[Symbol.for("@expressive/dev#params")]');
     expect(code).toContain('Object.assign(level, {"tag":"app/x/index.tsx","keys":[{"name":"id","kind":"string","value":"new"}]});');
-    expect(code).toContain('"id": { enumerable: true, get: () => read(level, "id") },');
-    expect(code).toContain("hot.data.level = level;");
+    expect(code).toContain('"id": { enumerable: true, configurable: true, get: () => read(level, "id") },');
+    expect(code).toContain("import.meta.hot.data.level = level;");
   });
 
   it("will read an api module's Params from the request, converted", () => {
@@ -130,8 +130,8 @@ describe("rebound", () => {
     const edits = rebound(file, source, root, join(root, "app"));
 
     expect(edits.map(([start, end, text]) => [source.slice(start, end), text])).toEqual([
-      ['".."', '"\\u0000expressive-params:app/org/index.tsx"'],
-      ['"../index"', '"\\u0000expressive-params:app/org/index.tsx"'],
+      ['".."', '"/.expressive/params/app/org/index.tsx"'],
+      ['"../index"', '"/.expressive/params/app/org/index.tsx"'],
     ]);
     expect(rebound(file, 'import { x } from "..";', root, join(root, "app"))).toEqual([]);
   });

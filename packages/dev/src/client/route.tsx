@@ -168,6 +168,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
     (route.router.navigating ? RETIRE : DISPOSE).get(route.is)?.();
     DEFAULTS.set(route.is, instance);
     const originalNew = methodSource(value, "new");
+    const keys = JSON.stringify(hook!.params?.level.keys);
     let retired = false;
     let disposed = false;
     const detach = () => {
@@ -200,7 +201,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       const source = (route.enter as EntryHook & { source?: string } | undefined)?.source;
       const paths = (event as CustomEvent<string[]>).detail;
       if (!source || !paths?.includes("/" + source)) return;
-      if (!retired && !instance.get(null) && methodSource(value, "new") === originalNew) {
+      if (!retired && !instance.get(null) && methodSource(value, "new") === originalNew && JSON.stringify(hook!.params?.level.keys) === keys) {
         const current = (route.enter as EntryHook & { current?: EntryHook } | undefined)?.current;
         const next = current?.(route);
         if (next instanceof Promise) void next.then(type => { if (Model.is(type) && type !== value) { dispose(); arm(route, route.enter); } }).catch(() => {});

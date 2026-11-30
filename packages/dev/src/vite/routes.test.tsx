@@ -340,7 +340,7 @@ describe("app/ routing (codegen)", () => {
   it("will route a leaf's Params below its name, one route per path a default leaves out", async () => {
     const out = await generate({ "index.tsx": PAGE, "(blog).tsx": `${PAGE}; export const Params = { slug: "" };`, "(list).tsx": `${PAGE}; export const Params = { page: 1 };` });
 
-    expect(out).toContain('import { level as BlogParams } from "\\u0000expressive-params:app/(blog).tsx";');
+    expect(out).toContain('import { level as BlogParams } from "/.expressive/params/app/(blog).tsx";');
     expect(out).toContain('<Route to="blog/:slug" as={Blog} enter={watching(() => {}, "app/(blog).tsx", false, { level: BlogParams, names: ["slug"] })} />');
     expect(out).toContain('<Route to="list" as={List} enter={watching(() => {}, "app/(list).tsx", false, { level: ListParams, names: ["page"] })} />');
     expect(out).toContain('<Route to="list/:page" as={List}');

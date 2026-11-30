@@ -88,6 +88,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let callId: string;
   let settingsId: string;
   let indexId: string;
+  let paramsDir: string;
   let htmlId: string;
   let apiDir: string;
   let apiPrefix: string;
@@ -240,6 +241,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
       indexId = join(generatedDir, INDEX);
+      paramsDir = join(root, PARAMS);
       htmlId = join(root, "index.html");
       apiDir = join(root, "api");
       apiPrefix = `${config.base}api`;
@@ -279,7 +281,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       }
 
       if (id === htmlId && !existsSync(htmlId)) return htmlId;
-      if (id.startsWith(PARAMS)) return id;
+      if (generated.startsWith(paramsDir)) return generated;
       if (own(id, importer)) return this.resolve(id, fileURLToPath(import.meta.url), { skipSelf: true });
 
       if (options.ssr || !importer || !existsSync(apiDir)) return;
@@ -302,11 +304,10 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async load(id, options) {
-      if (id.startsWith(PARAMS)) {
-        const tag = id.slice(PARAMS.length);
+      if (id.startsWith(paramsDir)) {
+        const tag = id.slice(paramsDir.length).split(sep).join("/");
         const file = join(root, tag);
 
-        this.addWatchFile(file);
         return paramsModule(tag, declared(tag, file, readFileSync(file, "utf8"))?.keys ?? []);
       }
 
@@ -403,6 +404,12 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (!entry || entry.fileName === BOOT) return;
 
       this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(entry.fileName, dotenv) });
+    },
+
+    hotUpdate({ file, modules }) {
+      const bound = this.environment.moduleGraph.getModuleById(join(paramsDir, relative(root, file)));
+
+      if (bound) return [...modules, bound];
     },
 
     transformIndexHtml: {

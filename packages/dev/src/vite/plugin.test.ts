@@ -154,18 +154,25 @@ describe("vite host", () => {
       "app/room/notes.md": "Params",
       "api/(photo).ts": `export const Params = { id: "" }; export const GET = () => Params.id;`,
     }));
-    const id = "\0expressive-params:app/room/index.tsx";
+    const id = join(server.config.root, ".expressive/params/app/room/index.tsx");
 
-    expect((await server.transformRequest("/app/room/index.tsx"))?.code).toContain('import { Params } from "/@id/__x00__expressive-params:app/room/index.tsx"');
+    expect((await server.transformRequest("/app/room/index.tsx"))?.code).toContain('import { Params } from "/.expressive/params/app/room/index.tsx"');
     const notes = (await server.transformRequest("/app/room/(notes).tsx"))?.code;
 
-    expect(notes).toContain('import { Params as Room } from "/@id/__x00__expressive-params:app/room/index.tsx"');
-    expect(notes).toContain('import { Params } from "/@id/__x00__expressive-params:app/room/(notes).tsx"');
-    expect(await server.pluginContainer.load(id)).toContain('"id": { enumerable: true, get: () => read(level, "id") },');
-    expect(await server.pluginContainer.resolveId(id)).toMatchObject({ id });
-    expect(await server.pluginContainer.load("\0expressive-params:app/index.tsx")).toContain("export const Params = Object.defineProperties({}, {\n});");
+    expect(notes).toContain('import { Params as Room } from "/.expressive/params/app/room/index.tsx"');
+    expect(notes).toContain('import { Params } from "/.expressive/params/app/room/(notes).tsx"');
+    expect(await server.pluginContainer.load(id)).toContain('"id": { enumerable: true, configurable: true, get: () => read(level, "id") },');
+    expect(await server.pluginContainer.resolveId("/.expressive/params/app/room/index.tsx")).toMatchObject({ id });
+    expect(await server.pluginContainer.load(join(server.config.root, ".expressive/params/app/index.tsx"))).toContain("Object.defineProperties(Params, {\n});");
     expect((await server.environments.ssr.transformRequest("/api/(photo).ts"))?.code).toContain('.Current.get().params["id"]');
     expect((await server.transformRequest("/app/room/notes.md?raw"))?.code).toContain("Params");
+
+    const plugin = server.config.plugins.find(plugin => plugin.name === "expressive")!;
+    const hot = (file: string) => (plugin.hotUpdate as Function).call({ environment: server.environments.client }, { file: join(server.config.root, file), modules: [] });
+
+    await server.transformRequest("/.expressive/params/app/room/index.tsx");
+    expect(hot("app/room/index.tsx")).toEqual([server.environments.client.moduleGraph.getModuleById(id)]);
+    expect(hot("app/index.tsx")).toBeUndefined();
   });
 
   it("will guard only scripts that mention @expressive/rpc", async () => {

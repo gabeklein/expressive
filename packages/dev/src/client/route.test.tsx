@@ -639,6 +639,22 @@ describe("prebuilt defaults", () => {
     await vi.waitFor(() => expect(built).toBe(3));
   });
 
+  it("will rebuild when a hot update changes its Params", async () => {
+    let built = 0;
+    class Guard extends Model { protected new() { built++; } }
+    const level = { tag: "app/params.tsx", keys: [{ name: "id", kind: "string" as const, value: "a" }] };
+    const entry = Object.assign(() => Guard, { source: "app/params.tsx", current: () => Guard, params: { level, names: ["id"] } });
+    location("/");
+    await mount(() => <Route enter={entry}><Route as={() => <p>ready</p>} /></Route>);
+    await vi.waitFor(() => expect(built).toBe(1));
+    window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: ["/app/params.tsx"] }));
+    await settle();
+    expect(built).toBe(1);
+    level.keys = [{ name: "id", kind: "string", value: "b" }];
+    window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: ["/app/params.tsx"] }));
+    await vi.waitFor(() => expect(built).toBe(2));
+  });
+
   it("will rebuild when hot replacement retires the default class", async () => {
     let built = 0;
     class Guard extends Model { value = 1; protected new() { built++; } }

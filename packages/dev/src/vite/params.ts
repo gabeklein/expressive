@@ -2,8 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { moduleOf } from "@expressive/rpc/vite";
 
+import { GENERATED } from "./project";
+
 /** Prefix of a level's generated `Params` module - its tag follows. */
-export const PARAMS = "\0expressive-params:";
+export const PARAMS = `/${GENERATED}/params/`;
 
 export type Kind = "string" | "number" | "rest";
 
@@ -145,21 +147,23 @@ export function namesOf(keys: Key[], taken: Set<string>): string[] {
 /** The module a level's `Params` import resolves to in the browser - getters bound to the route at `tag`. */
 export function paramsModule(tag: string, keys: Key[]): string {
   const level = JSON.stringify({ tag, keys });
-  const getters = keys.map(({ name }) => `  ${JSON.stringify(name)}: { enumerable: true, get: () => read(level, ${JSON.stringify(name)}) },`);
+  const getters = keys.map(({ name }) => `  ${JSON.stringify(name)}: { enumerable: true, configurable: true, get: () => read(level, ${JSON.stringify(name)}) },`);
 
   return [
     `import { Route } from "@expressive/dev";`,
     "",
     `const read = Route[Symbol.for("@expressive/dev#params")];`,
-    `const hot = import.meta.hot?.data && import.meta.hot;`,
-    `export const level = hot?.data.level ?? {};`,
+    `export const level = import.meta.hot?.data?.level ?? {};`,
+    `export const Params = import.meta.hot?.data?.Params ?? {};`,
     `Object.assign(level, ${level});`,
-    `export const Params = Object.defineProperties({}, {`,
+    "for (const key in Params) delete Params[key];",
+    `Object.defineProperties(Params, {`,
     ...getters,
     "});",
-    "if (hot) {",
-    "  hot.data.level = level;",
-    "  hot.accept();",
+    "if (import.meta.hot?.data) {",
+    "  import.meta.hot.data.level = level;",
+    "  import.meta.hot.data.Params = Params;",
+    "  import.meta.hot.accept();",
     "}",
     "",
   ].join("\n");
