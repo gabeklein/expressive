@@ -10,8 +10,8 @@ export interface ApiRoute {
   name: string;
   path: string[];
   index: boolean;
-  /** The calls the client may make, each export's parameter names - `...name` a rest one, `null` one destructured. */
-  calls?: Record<string, string[] | null>;
+  /** The calls the client may make, each export's parameter names - `...name` a rest one, `name=` one defaulted, `null` (`"="` defaulted) one destructured. */
+  calls?: Record<string, string[] | null | "=">;
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
   /** Params that match only a number. */

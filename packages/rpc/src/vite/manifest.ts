@@ -19,18 +19,26 @@ export interface Exposed extends Located {
   errors: ErrorClass[];
 }
 
-/** A stub calling `name`, with one parameter per argument of `signature` so its `length` matches the source. */
+/**
+ * A stub calling `name`, one parameter per argument of `signature` - its `length` matches the source's.
+ *
+ * Parameters are positional, so a server parameter cannot shadow `call` or `at`.
+ */
 export function callOf(name: string, signature: Signature = []): string {
   const json = JSON.stringify;
 
   if (signature === null) return `(a0) => call(at, ${json(name)}, a0)`;
+  if (signature === "=") return `(a0 = undefined) => call(at, ${json(name)}, a0)`;
   if (!signature.length) return `() => call(at, ${json(name)})`;
 
-  const rest = (arg: string) => arg.startsWith("...");
-  const params = signature.map((arg, i) => (rest(arg) ? `...a${i}` : `a${i}`));
-  const keys = signature.map((arg, i) => `${json(rest(arg) ? arg.slice(3) : arg)}: a${i}`);
+  const pairs = signature.map((arg, i) => {
+    if (arg.startsWith("...")) return [`...a${i}`, `${json(arg.slice(3))}: a${i}`];
+    if (arg.endsWith("=")) return [`a${i} = undefined`, `${json(arg.slice(0, -1))}: a${i}`];
 
-  return `(${params.join(", ")}) => call(at, ${json(name)}, { ${keys.join(", ")} })`;
+    return [`a${i}`, `${json(arg)}: a${i}`];
+  });
+
+  return `(${pairs.map(([param]) => param).join(", ")}) => call(at, ${json(name)}, { ${pairs.map(([, key]) => key).join(", ")} })`;
 }
 
 export type Locate = (file: string) => Located | undefined;

@@ -108,7 +108,7 @@ content-type: application/json
 { "title": "milk" }
 ```
 
-- Body: an object keyed by parameter name, read from the source at build. One destructured parameter is the body itself; a destructured parameter beside others fails the build; a rest parameter is one key holding an array; an `undefined` argument is left out; no parameters, no body.
+- Body: an object keyed by parameter name, read from the source at build. One destructured parameter is the body itself; a destructured parameter beside others fails the build; a rest parameter is one key holding an array; an `undefined` argument is left out; no parameters, no body. A stub declares the source's parameters, defaults included, so its `length` matches.
 - An array by position also works - provisional, for the `client().api` proxy, which has no build to read names from; revisited when the client surface is pruned. `handler(tree)` knows positions only: it takes arrays and refuses an object with a 400.
 - Reply: the value as JSON, 204 for `undefined`. An error: `application/problem+json` with `status`, `detail` (the message), `type` (the class's name, see [Errors](#errors)) and the error's own fields.
 - A call URL is always the call's: another method replies 405, another content-type than `application/json` 415 (no body included). The JSON content-type forces a cross-origin preflight, so another origin calls only where the app answers it - CORS is the app's, in a [server entry](#server-entry) or [your own server](#your-own-server). `@expressive/dev` also refuses `Sec-Fetch-Site: cross-site`; rpc leaves it to the app.

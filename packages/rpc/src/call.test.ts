@@ -73,10 +73,12 @@ describe("argsOf", () => {
     expect(await argsOf(body('{"a": 1, "rest": [2, 3]}'), ["a", "...rest"])).toEqual([1, 2, 3]);
     expect(await argsOf(body('{"a": 1}'), ["a", "...rest"])).toEqual([1]);
     expect(await argsOf(body('{"labels": ["x"]}'), ["labels"])).toEqual([["x"]]);
+    expect(await argsOf(body('{"page": 2}'), ["id", "page="])).toEqual([undefined, 2]);
   });
 
   it("will take an object as the one destructured argument", async () => {
     expect(await argsOf(body('{"title": "x"}'), null)).toEqual([{ title: "x" }]);
+    expect(await argsOf(body('{"title": "x"}'), "=")).toEqual([{ title: "x" }]);
   });
 
   it("will throw BadRequest for a body it cannot read", async () => {
@@ -84,7 +86,7 @@ describe("argsOf", () => {
     await expect(argsOf(body('{"a": 1}'))).rejects.toThrow("Send the arguments as a JSON array - this server knows them by position only.");
     await expect(argsOf(body("1"), ["a"])).rejects.toThrow("Expected a JSON object of arguments, by parameter name.");
     await expect(argsOf(body("null"), ["a"])).rejects.toThrow("Expected a JSON object");
-    await expect(argsOf(body('{"c": 1}'), ["a", "...b"])).rejects.toThrow("c is not a parameter - expected a, b.");
+    await expect(argsOf(body('{"c": 1}'), ["a", "...b", "d="])).rejects.toThrow("c is not a parameter - expected a, b, d.");
     await expect(argsOf(body('{"c": 1}'), [])).rejects.toThrow("c is not a parameter - expected none.");
     await expect(argsOf(body('{"b": 1}'), ["...b"])).rejects.toThrow("b is a rest parameter - send an array.");
     await expect(argsOf(body('{"__proto__": {"admin": true}}'), ["a"])).rejects.toThrow("__proto__ is not a parameter - expected a.");

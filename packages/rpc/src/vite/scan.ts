@@ -115,7 +115,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
       else if (value.async) {
         const signature = signatureOf(name, value);
 
-        if (typeof signature == "string") scan.problems.push(signature);
+        if (typeof signature == "string" && signature !== "=") scan.problems.push(signature);
         else {
           scan.calls.push(name);
           scan.signatures[name] = signature;
@@ -160,14 +160,20 @@ function reservedFields(name: string, { body }: ESTree.Class): string[] {
 }
 
 function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression): Signature | string {
-  const names: (string | undefined)[] = params
-    .map(param => (param.type === "AssignmentPattern" ? param.left : param))
-    .filter(param => !(param.type === "Identifier" && param.name === "this"))
-    .map(param => (param.type === "Identifier" ? param.name : param.type === "RestElement" && param.argument.type === "Identifier" ? "..." + param.argument.name : param.type === "ObjectPattern" ? undefined : ""));
+  const named = params.filter(param => !(param.type === "Identifier" && param.name === "this"));
+  const names: (string | undefined)[] = named.map(param => {
+    const mark = param.type === "AssignmentPattern" ? "=" : "";
+    const target = param.type === "AssignmentPattern" ? param.left : param;
+
+    if (target.type === "Identifier") return target.name + mark;
+    if (target.type === "RestElement" && target.argument.type === "Identifier") return "..." + target.argument.name;
+
+    return target.type === "ObjectPattern" ? undefined : "";
+  });
 
   if (names.includes("")) return `${name}() destructures an array or rest parameter - the body keys each argument by name, so name it.`;
   if (!names.includes(undefined)) return names as string[];
-  if (names.length === 1) return null;
+  if (names.length === 1) return named[0].type === "AssignmentPattern" ? "=" : null;
 
   return `${name}() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.`;
 }

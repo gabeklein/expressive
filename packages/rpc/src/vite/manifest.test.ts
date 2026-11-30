@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { route } from "../route";
+import type { Signature } from "../call";
 import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
 
@@ -40,17 +41,40 @@ describe("ids", () => {
 });
 
 describe("callOf", () => {
-  it("will take one parameter per argument, keying each by name, a rest one as an array, and one destructured as the body", () => {
-    expect(callOf("tag", ["name", "...tags"])).toBe(`(a0, ...a1) => call(at, "tag", { "name": a0, "tags": a1 })`);
-    expect(callOf("find", null)).toBe(`(a0) => call(at, "find", a0)`);
-    expect(callOf("list", [])).toBe(`() => call(at, "list")`);
-    expect(callOf("list")).toBe(`() => call(at, "list")`);
+  const stub = (signature?: Signature) => {
+    const call = vi.fn();
+    const fn = new Function("call", "at", `return ${callOf("x", signature)}`)(call, "/at");
+    const sent = (...args: unknown[]) => (fn(...args), call.mock.lastCall);
+
+    return { fn, sent };
+  };
+
+  it("will key each argument by name, a rest one as an array, and take one destructured as the body", () => {
+    const { sent } = stub(["name", "...tags"]);
+
+    expect(sent("a", "b", "c")).toEqual(["/at", "x", { name: "a", tags: ["b", "c"] }]);
+    expect(sent("a")).toEqual(["/at", "x", { name: "a", tags: [] }]);
+    expect(stub(null).sent({ id: 1 })).toEqual(["/at", "x", { id: 1 }]);
+    expect(stub(null).sent()).toEqual(["/at", "x", undefined]);
+    expect(stub(["at", "call"]).sent(1, 2)).toEqual(["/at", "x", { at: 1, call: 2 }]);
+    expect(stub(["page="]).sent()).toEqual(["/at", "x", { page: undefined }]);
+    expect(stub([]).sent()).toEqual(["/at", "x"]);
+    expect(stub().sent()).toEqual(["/at", "x"]);
   });
 
   it("will match the source's arity", () => {
-    const arity = (signature?: string[] | null) => new Function("call", "at", `return ${callOf("x", signature)}`)().length;
+    const pairs: [Signature, Function][] = [
+      [["id"], (id: string) => id],
+      [["a", "b"], (a: number, b: number) => a + b],
+      [["...ids"], (...ids: string[]) => ids],
+      [["page="], (page = 1) => page],
+      [["id", "page=", "size"], (id: string, page = 1, size: number) => [id, page, size]],
+      [null, ({ id }: { id: string }) => id],
+      ["=", ({ id } = { id: "" }) => id],
+      [[], () => 0],
+    ];
 
-    expect([arity(["id"]), arity(["a", "b"]), arity(["...ids"]), arity(null), arity([])]).toEqual([1, 2, 0, 1, 0]);
+    for (const [signature, source] of pairs) expect(stub(signature).fn.length).toBe(source.length);
   });
 });
 

@@ -41,10 +41,12 @@ describe("calls", () => {
     const { signatures, problems } = await scan(`
       export async function rename(this: void, name: string, tags = [], ...rest: string[]) {}
       export const create = async ({ title, done }: { title: string; done: boolean } = { title: "", done: false }) => title;
+      export const get = async (id?: string) => id;
+      export const find = async ({ id }: { id: string }) => id;
       export async function none() {}
     `);
 
-    expect(signatures).toEqual({ rename: ["name", "tags", "...rest"], create: null, none: [] });
+    expect(signatures).toEqual({ rename: ["name", "tags=", "...rest"], create: "=", get: ["id"], find: null, none: [] });
     expect(problems).toEqual([]);
   });
 
