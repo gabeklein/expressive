@@ -38,6 +38,8 @@ export default class Me extends Component {
 
 ## The wire
 
+What landed on the trunk. [route-naming.md](route-naming.md) replaces it with plain REST requests.
+
 - A call is a `POST` to its module's own path: `api/(account).ts` posts to `/api/account`, and `api/admin/index.ts` posts to `/api/admin`.
   - It carries the `x-expressive-call` header naming the function (`rename`) and a JSON array of arguments. The reply is `{ value }`, as now.
 - The header is what separates a call from a REST `POST` at the same URL. A request without it goes to the module's `POST` verb, if there is one.
@@ -61,6 +63,8 @@ export default class Me extends Component {
 - **The `+` server marker in #852.** That note shrinks to `_` for private files and params from props.
 
 ## Provisional: verb params from the signature
+
+Superseded by [route-naming.md](route-naming.md): calls move to their own paths with keyed bodies, and routes declare URL params with a `Params` export.
 
 This is to be checked once the call spike is done. A verb's parameters are path segments:
 
