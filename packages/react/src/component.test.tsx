@@ -2385,6 +2385,30 @@ describe('router Redirect', () => {
     error.mockClear();
   });
 
+  preactDiffers('will render a Route in a catch fallback without counting it as a child', async () => {
+    const failure = new Error('missing');
+    let parent!: Route;
+    let thrown = 0;
+
+    class Folder extends Route {
+      catch() {
+        this.fallback = <Route to="*" as={() => <h1>star</h1>} />;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const { view } = await mount('/anything', <Folder is={(r) => void (parent = r)}>
+      <Route to="" as={() => <h1>home</h1>} />
+      <Route none as={() => { if (++thrown > 10) return null; throw failure; }} />
+    </Folder>);
+
+    expect(view).toHaveText('star');
+    expect(thrown).toBeLessThan(10);
+    expect(parent.inner).toEqual([]);
+    expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    error.mockClear();
+  });
+
   it('will navigate under StrictMode', async () => {
     const router = Router.new();
     router.path = '/legacy';

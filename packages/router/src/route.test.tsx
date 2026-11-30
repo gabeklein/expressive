@@ -1199,7 +1199,10 @@ describe('none', () => {
     expect(view.container.textContent).toBe('F');
   });
 
-  it('will not count a Route in its parent\'s catch fallback as a child', async () => {
+  it.each([
+    ['beside a none Route', (Throw: () => null) => <><Route to="" as={text('home')} /><Route none as={Throw} /></>],
+    ['beside an earlier rival', (Throw: () => null) => <><Route to=":id" as={Throw} /><Route to="*" as={text('all')} /></>]
+  ])('will not count a Route in its parent\'s catch fallback as a child, %s', async (_, routes) => {
     let parent!: Route;
     let thrown = 0;
 
@@ -1216,16 +1219,63 @@ describe('none', () => {
     }
 
     location('/anything');
-    const view = await renderAct(
-      <Folder is={(r) => void (parent = r)}>
-        <Route to="" as={text('home')} />
-        <Route none as={Throw} />
-      </Folder>
-    );
+    const view = await renderAct(<Folder is={(r) => void (parent = r)}>{routes(Throw)}</Folder>);
 
     expect(view.container.textContent).toBe('star');
     expect(thrown).toBe(1);
-    expect(parent.inner.map((r) => r.path)).toEqual(['', '']);
+    expect(parent.inner).toHaveLength(2);
+  });
+
+  it.each([
+    ['its content', '/missing', false, 3, '404'],
+    ['its guard', '/b', true, 0, 'b']
+  ])('will not count a Route in a fallback while %s loads as a child', async (_, path, guarded, inner, loaded) => {
+    const module = mockPromise<{ default: () => any }>();
+    const gate = mockPromise<string | void>();
+    let parent!: Route;
+    let loads = 0;
+    const Loading = () => ++loads > 10 ? null : <Route to="*" as={text('loading')} />;
+
+    location(path);
+    const view = await renderAct(
+      <Route is={(r) => void (parent = r)} redirect={guarded ? () => gate : undefined} fallback={<Loading />}>
+        <Route to="" as={text('home')} />
+        <Route to="b" as={text('b')} />
+        <Route none fallback={false} as={() => module} />
+      </Route>
+    );
+
+    expect(view.container.textContent).toBe('loading');
+    expect(parent.inner).toHaveLength(inner);
+
+    await settled(module, { default: text('404') });
+    await settled(gate, undefined);
+    expect(view.container.textContent).toBe(loaded);
+  });
+
+  it('will register children again when its content returns', async () => {
+    let parent!: Route;
+
+    location('/a/x');
+    const view = await renderAct(
+      <Route>
+        <Route to="a" is={(r) => void (parent = r)}>
+          <Route to="x" as={text('x')} />
+          <Route none as={text('404')} />
+        </Route>
+      </Route>
+    );
+    expect(view.container.textContent).toBe('x');
+
+    await visit('/b');
+    expect(view.container.textContent).toBe('');
+
+    await visit('/a/x');
+    expect(view.container.textContent).toBe('x');
+
+    await visit('/a/y');
+    expect(view.container.textContent).toBe('404');
+    expect(parent.inner).toHaveLength(2);
   });
 });
 

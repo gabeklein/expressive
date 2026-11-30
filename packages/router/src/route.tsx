@@ -328,9 +328,11 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
 function frame(this: Route): Component.Node {
   const { is: self } = this;
   const out = content.call(this);
+
+  if (out == null || typeof out == 'boolean') return out;
+
   let slot = SLOT.get(self);
 
-  if (out == null) return null;
   if (!slot || slot.get(null)) SLOT.set(self, slot = new Slot());
 
   return <Component for={slot}>{out}</Component>;
@@ -343,11 +345,14 @@ function content(this: Route): Component.Node {
     GUARD.delete(self);
 
   if (parent) {
-    if (self.get(Slot, false) === SLOT.get(parent.is))
+    const slot = SLOT.get(parent.is);
+    const inside = !!slot && self.get(Slot, false) === slot;
+
+    if (inside)
       register(parent.is, self);
 
     // `path` read via our own proxy so re-arbitration re-renders us.
-    if (this.as && cedes(parent, self, () => router.path))
+    if (inside && this.as && cedes(parent, self, () => router.path))
       return null;
   }
 
