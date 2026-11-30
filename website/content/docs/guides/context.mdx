@@ -245,9 +245,9 @@ Pass `true` as the second argument to collect **downstream** instances of a type
 
 ```tsx
 <Component for={TabGroup}>
-  <Component for={Tab} label="Home" />
-  <Component for={Tab} label="Profile" />
-  <Component for={Tab} label="Settings" />
+  <Component for={Tab} label="Home"><HomeTab /></Component>
+  <Component for={Tab} label="Profile"><ProfileTab /></Component>
+  <Component for={Tab} label="Settings"><SettingsTab /></Component>
 </Component>
 ```
 
