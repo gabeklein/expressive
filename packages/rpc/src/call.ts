@@ -208,8 +208,11 @@ function warn({ constructor: Type }: Error) {
 async function classId(endpoints: Endpoint[], error: Error, errors: Record<string, unknown>): Promise<string | undefined> {
   const ids = new Map<unknown, string>();
 
-  for (const { exports } of endpoints)
-    for (const [id, Type] of Object.entries((await exports()).classes)) ids.set(Type, id);
+  for (const { exports } of endpoints) {
+    const loaded = await exports().catch(() => undefined);
+
+    if (loaded) for (const [id, Type] of Object.entries(loaded.classes)) ids.set(Type, id);
+  }
 
   for (const [id, Type] of Object.entries(errors)) ids.set(Type, id);
 

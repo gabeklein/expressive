@@ -229,7 +229,7 @@ export default () => legacy.fetch;
   - A call file beside a same-named folder belongs to it: the folder's gates run before its calls, its `index.ts` serves the verbs at the path. A call named like a route in the folder fails the build (dev logs it on save). An `index.ts` is never a call module.
   - Folder gates run before a call as before a verb - a refusal rejects it with the gate's error, gate Models are `X.get()`-able in it, `next` wraps it.
   - An `Error` subclass a call module exports rejects on the client as the same class, fields kept - a gate's too. One from a verb module arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
-  - Only calls the client build imports are callable. Dev: every call of a route the browser loaded.
+  - Only calls the client build imports are callable. Dev: every call of every call module, from the first request.
   - Static paths only: a call module below a folder with `Params` fails the build - take the id as an argument.
   - The client may import a call module's calls, `Error` subclasses and types - nothing from a verb module or a helper.
   - Guarding a page: its route `default`'s `new()` awaits a call, so the folder gates run before anything renders. A `Redirect` (or any error with a 3xx `status` and `location`) navigates; another refusal reaches `Catch`, whose `retry` builds the default again. A param page passes the id as an argument: `await members(Params.id)` in the default's `new()`, on the pages below a folder's index too. Every call still runs its gates.

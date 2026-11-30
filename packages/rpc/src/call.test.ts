@@ -214,4 +214,13 @@ describe("error ids", () => {
     expect((await call(endpoints, "/", "lost")).body.type).toBe("http:NotFound");
     expect((await call(endpoints, "/", "plain")).body.type).toBeUndefined();
   });
+
+  it("will name an error past an endpoint that fails to load", async () => {
+    class Shut extends Error {}
+    const calls = { shut: async () => { throw new Shut("Shut."); } };
+    const broken: Endpoint = { pattern: ["billing"], signatures: { pay: [] }, exports: async () => { throw new Error("BILLING_KEY is not set."); } };
+    const endpoints: Endpoint[] = [broken, { pattern: [], signatures: signed(calls), exports: async () => ({ calls, classes: { "#Shut": Shut } }) }];
+
+    expect(await call(endpoints, "/", "shut")).toEqual({ status: 500, body: { type: "#Shut", detail: "Shut." } });
+  });
 });

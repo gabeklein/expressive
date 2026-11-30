@@ -24,7 +24,7 @@ export async function rename(name: string) {   // call
 ```tsx
 // app/me/index.tsx
 import { Component, set } from "@expressive/mvc";
-import { account, rename } from "../../api/(account)";
+import { account, rename } from "../../api/account";
 
 export default class Me extends Component {
   user = set(() => account());

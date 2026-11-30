@@ -601,7 +601,7 @@ import { rename, Taken } from "../../api/account";
   exports rejects as an `Error` with its message and fields, so declare an error the client must
   catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
 - Only calls the client build imports are callable; an unimported export is no endpoint. In dev,
-  the calls of every route module the browser loaded are callable.
+  every call of every call module is callable from the first request.
 - A call reads the request from `Current` - cookies, headers, `env`.
 - Calls sit on static paths: a call module below a folder with `Params` fails the build - take the
   id as an argument.
@@ -785,7 +785,7 @@ and `"assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_fi
 `handle` included. Leave `not_found_handling` unset - its single-page mode serves the
 prerendered home page for client routes.
 
-### From 0.5
+## From 0.5
 
 | 0.5 | 0.6 |
 | --- | --- |
@@ -807,6 +807,12 @@ prerendered home page for client routes.
 | a call's params filled from the page URL | an argument - calls sit on static paths |
 | `remote: { opaque: false }` | gone - a call posts to `/api/<module>/<name>` on every build |
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
+| `(about).tsx`, `(group)/` | `about.tsx`, `group/` - a plain name routes |
+| a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
+| `[id].tsx` or `[id]/` | `export const Params = { id: "" }` on the route above - see [Params](#params) |
+| `[...rest].tsx` | `export const Params = { rest: [] as string[] }` |
+| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts`, or a rest param there: `export const Params = { path: [] as string[] }` - beside a gate in `api/<folder>/index.ts`, only the rest param |
+| `app/<folder>/[...].tsx` | a rest param, or the folder's `Catch` |
 
 ## Commands
 
