@@ -18,6 +18,7 @@ const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
 const CEDED = Symbol("ceded");
 
 const DEFAULTS = new WeakMap<Route, Model>();
+const SNAPSHOT = new WeakMap<Model, Record<string, unknown>>();
 const DISPOSE = new WeakMap<Route, () => void>();
 const RETIRE = new WeakMap<Route, () => void>();
 const TOKENS = new WeakMap<Route, object>();
@@ -96,6 +97,14 @@ export class Route extends Base {
   }
 }
 
+/** The params the default a render sees was built with - a render under the last default holds them until the next is placed. */
+function shown(route: Base) {
+  const made = DEFAULTS.get(route.is as Route);
+  const seen = made && (made.constructor as typeof Model).get(false);
+
+  return seen && SNAPSHOT.get(seen.is);
+}
+
 function read(level: Level, key: string): unknown {
   const from = building ?? Route.get(false);
 
@@ -103,7 +112,7 @@ function read(level: Level, key: string): unknown {
 
   for (let at: Base | undefined = from; at; at = at.parent) {
     const bound = boundOf(at);
-    const found = bound?.level.tag === level.tag && values(at, bound);
+    const found = bound?.level.tag === level.tag && ((from !== building && shown(at)) || values(at, bound));
 
     if (found) return found[key];
   }
@@ -141,6 +150,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       console.warn(`${source}: a Model default without Page renders nothing.`);
     }
     const context = new Context(Context.get(route));
+    const snapshot = hook!.params && values(route, hook!.params);
     const outer = building;
     let instance: Model;
     building = route;
@@ -149,6 +159,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
     } finally {
       building = outer;
     }
+    if (snapshot) SNAPSHOT.set(instance, snapshot);
     OWNED.set(instance, () => TOKENS.get(route.is) !== token || !route.matched);
     try {
       await instance.set();

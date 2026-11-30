@@ -1289,6 +1289,31 @@ describe("app/ routing (Params)", () => {
     await shows(() => view.querySelector("h1")?.textContent, "later");
   });
 
+  it("will read the previous params until the next param's default is built", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/room/index.tsx": `
+        import { Link } from "@expressive/dev";
+        import { Model } from "@expressive/mvc";
+        export const Params = { id: "" };
+        export default class Room extends Model { id = Params.id; async new() { await new Promise(open => (globalThis as any).paramsTear = open); } }
+        export const Page = () => { const shown = Params.id + "/" + Room.get().id; ((globalThis as any).paramsSeen ||= []).push(shown); return <><h1>{shown}</h1><Link to="/room/2">next</Link></>; };`,
+    }, "/room/1");
+
+    await vi.waitFor(() => expect((globalThis as any).paramsTear).toBeDefined());
+    (globalThis as any).paramsTear();
+    await shows(() => view.querySelector("h1")?.textContent, "1/1");
+
+    (globalThis as any).paramsTear = undefined;
+    view.querySelector("a")!.click();
+    await vi.waitFor(() => expect((globalThis as any).paramsTear).toBeDefined());
+    await settle();
+    (globalThis as any).paramsTear();
+    await shows(() => view.querySelector("h1")?.textContent, "2/2");
+
+    expect((globalThis as any).paramsSeen).not.toContain("2/1");
+  });
+
   it("will throw for a read after an await, or from a route that isn't an ancestor", async () => {
     const files = {
       "app/index.tsx": ROOT,

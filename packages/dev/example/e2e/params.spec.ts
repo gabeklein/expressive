@@ -31,6 +31,20 @@ test("converts a number param, and 404s in the parent's Catch when it isn't one"
   await expect(page.getByRole("heading")).toHaveText("404");
 });
 
+test("keeps the previous params on screen until the next param's default is built", async ({ page, open }) => {
+  await open("/hall/1");
+  await expect(page.getByRole("heading")).toHaveText("Hall 1 of 1");
+
+  await page.evaluate(() => {
+    const seen: string[] = ((window as any).seen = []);
+    new MutationObserver(() => seen.push(document.querySelector("h1")?.textContent ?? "")).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await page.getByRole("link", { name: "Hall 2" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Hall 2 of 2");
+
+  expect(await page.evaluate(() => (window as any).seen)).not.toContain("Hall 2 of 1");
+});
+
 test("refuses a read after an await, naming the fix", async ({ page, open }) => {
   await page.goto("/space/lobby/late");
   await expect(page.getByRole("alert")).toContainText("`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
