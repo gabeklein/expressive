@@ -40,6 +40,8 @@ describe("renamed", () => {
     expect(renamed("[...rest].ts", false, true)).toBe("[...rest] is gone - declare a rest param on a module named for the folder: export const Params = { rest: [] as string[] }.");
     expect(renamed("[...].ts", false, true)).toMatch(/^\[\.\.\.\] is gone - a module's default answers its path and everything below it/);
     expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on the folder's index, the root's too: export const Params = \{ path: \[\] as string\[\] \}/);
+    expect(renamed("[slug].tsx", false, false, true)).toBe('[slug] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in Page - export const Params = { path: [] as string[] } - or move it into a folder: <folder>.tsx with export const Params = { slug: "" }.');
+    expect(renamed("[id].ts", false, true, true)).toBe('[id] is gone - api/ has no root param. Move it into a folder: api/<folder>.ts with export const Params = { id: "" }.');
     expect(renamed("(:x).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
     expect(renamed("(a)(b).ts", false, true)).toBe("parens and brackets are gone - give it a plain name.");
     expect(renamed("*.ts", false, true)).toBe("a name starting with : or * reads as a param - declare a Params export instead.");
@@ -49,7 +51,8 @@ describe("renamed", () => {
 
 describe("oldNames", () => {
   it("will list old route names in app/ and api/, outside _ folders and non-module files", () => {
-    expect(oldNames(project(["app/index.tsx", "app/blog/(post).tsx", "api/photo/[id]/index.ts"]))).toEqual([
+    expect(oldNames(project(["app/index.tsx", "app/blog/(post).tsx", "app/[slug].tsx", "api/photo/[id]/index.ts"]))).toEqual([
+      'app/[slug].tsx: [slug] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in Page - export const Params = { path: [] as string[] } - or move it into a folder: <folder>.tsx with export const Params = { slug: "" }.',
       "app/blog/(post).tsx: a plain name is a route now - rename it post.tsx",
       'api/photo/[id]: [id] is gone - declare the param in a module named for the folder, beside it: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.',
     ]);
