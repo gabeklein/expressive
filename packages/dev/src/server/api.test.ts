@@ -318,6 +318,28 @@ describe("api calls", () => {
     expect([(await fetch("/api/account/rename", call(undefined, { "sec-fetch-site": "same-site" }))).status]).toEqual([200]);
   });
 
+  it("will refuse a HEAD to a call URL with no body", async () => {
+    const fetch = serve([callable(["account"], { async rename() { return 1; } }, { rename: [] })]);
+    const head = await fetch("/api/account/rename", { method: "HEAD" });
+
+    expect([head.status, head.headers.get("allow"), await head.text()]).toEqual([405, "POST", ""]);
+  });
+
+  it("will take a call URL before a sibling folder's Params or a catch-all default above it", async () => {
+    const fetch = serve([
+      route(["room", ":id"], { GET: () => "room", POST: () => "room" }, true),
+      callable(["room"], { async enter() { return "entered"; } }, { enter: [] }),
+      route(["files"], { default: () => "caught" }),
+      callable(["files", "share"], { async send() { return "sent"; } }, { send: [] }),
+    ]);
+
+    expect(await (await fetch("/api/room/enter", call())).json()).toBe("entered");
+    expect((await fetch("/api/room/enter")).status).toBe(405);
+    expect(await (await fetch("/api/room/7")).text()).toBe("room");
+    expect(await (await fetch("/api/files/share/send", call())).json()).toBe("sent");
+    expect(await (await fetch("/api/files/share/other", call())).text()).toBe("caught");
+  });
+
   it("will refuse a verb other than GET, HEAD or OPTIONS from another site", async () => {
     const fetch = serve([route(["hook"], { GET: () => "read", POST: () => "write" })]);
     const cross = { "sec-fetch-site": "cross-site" };

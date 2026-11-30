@@ -227,8 +227,8 @@ The custom header has been forcing a CORS preflight, which stops another site fr
 - **So the server refuses a call without `content-type: application/json`, including one with no body.** The client always sends it.
 - **`Sec-Fetch-Site: cross-site` is refused** for calls and for verbs other than `GET`, `HEAD` and `OPTIONS`.
   - An absent header passes: older browsers, and server-to-server traffic such as webhooks.
-  - `same-site` (a sibling subdomain) passes and relies on the content-type check.
-- **Cross-origin calls are always refused for now.** An allow-list setting arrives with headless clients.
+  - `same-site` (a sibling subdomain) passes. A call then relies on the content-type check; a verb has none, so a verb other than `GET`, `HEAD` or `OPTIONS` takes same-site and header-less requests.
+- **Cross-origin calls are always refused in dev for now.** An allow-list setting arrives with headless clients. Standalone `@expressive/rpc` skips the `Sec-Fetch-Site` check and leaves CORS to the app.
 - Same-origin requests never preflight, so an app calling its own `/api` pays nothing.
 
 ## Open questions
