@@ -29,7 +29,7 @@ import { Redirect } from "@expressive/dev";
 import { Component, get, set } from "@expressive/mvc";
 
 import { Session } from "../session";
-import * as account from "../../api/(account)";
+import * as account from "../../api/account";
 
 export default class Me extends Component {
   session = get(Session);
