@@ -162,6 +162,21 @@ describe("routed", () => {
   it("will match a number param only on a number", () => {
     expect(["/issue/7", "/issue/-1.5", "/issue/seven", "/issue/"].map(path => routed(["/issue/:#n"], path))).toEqual([true, true, false, false]);
   });
+
+  it("will never match a param to a static name beside it", () => {
+    const patterns = ["/convoy", "/convoy/:id", "/convoy/new", "/convoy/maker/:id", "/feed/:#page/:tab", "/feed/archive"];
+    const paths = ["/convoy/7", "/convoy/new", "/convoy/maker/3", "/convoy/maker", "/convoy/MAKER/", "/feed/2/archive", "/feed/archive/x"];
+
+    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false]);
+  });
+
+  it("will leave a rest what no fixed pattern fits, the deepest first, a Catch's claim a 404", () => {
+    const patterns = ["/*", "/convoy/:id", "/convoy/maker/:id", "/issue/:#n", "/shop", "!/shop/*", "/docs/*", "!/docs/*"];
+    const paths = ["/", "/x/y", "/convoy/7", "/convoy/maker", "/issue/x", "/shop", "/shop/old", "/docs", "/docs/a/b"];
+
+    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false, true, true]);
+    expect(routed(patterns.slice(1), "/x/y")).toBe(false);
+  });
 });
 
 describe("handle", () => {
