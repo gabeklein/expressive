@@ -79,6 +79,7 @@ describe("argsOf", () => {
   it("will take an object as the one destructured argument", async () => {
     expect(await argsOf(body('{"title": "x"}'), null)).toEqual([{ title: "x" }]);
     expect(await argsOf(body('{"title": "x"}'), "=")).toEqual([{ title: "x" }]);
+    await expect(argsOf(body("1"), "=")).rejects.toThrow("Expected a JSON object of arguments, by parameter name.");
   });
 
   it("will throw BadRequest for a body it cannot read", async () => {

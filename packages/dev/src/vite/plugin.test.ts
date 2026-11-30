@@ -1123,7 +1123,7 @@ describe("vite host", () => {
         "lib/gate.ts": "import gate from '@routes/admin/index'; export const x = gate;",
         "lib/forwarded.ts": "import * as hello from '@routes/hello'; export const x = hello;",
         "lib/helper.ts": "import { db } from '@routes/_db'; export const x = db;",
-        "api/account.ts": "export type User = { name: string }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string) { return name; }",
+        "api/account.ts": "export type User = { name: string }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string, loud = false) { return loud ? name.toUpperCase() : name; }",
         "api/account/index.ts": "export type Row = {}; export class Gone extends Error {} export const GET = () => 1;",
         "api/admin/index.ts": "export default () => {};",
         "api/hello.ts": "export { greet as GET } from './_greet';",
@@ -1137,7 +1137,7 @@ describe("vite host", () => {
 
       expect(stub).toContain('const at = "/api/account";');
       expect(stub).toContain('export const account = () => call(at, "account");');
-      expect(stub).toContain('export const rename = (a0) => call(at, "rename", { "name": a0 });');
+      expect(stub).toContain('export const rename = (a0, a1 = undefined) => call(at, "rename", {\n\t"name": a0,\n\t"loud": a1\n});');
       expect(stub).toContain('export const Taken = define("/api/account#Taken", "Taken");');
       expect(stub).not.toContain("GET");
       await expect(server.transformRequest("/lib/verb.ts")).rejects.toThrow("lib/verb.ts imports api/account/index.ts - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.");

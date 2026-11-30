@@ -22,7 +22,7 @@ export interface Exposed extends Located {
 /**
  * A stub calling `name`, one parameter per argument of `signature` - its `length` matches the source's.
  *
- * Parameters are positional, so a server parameter cannot shadow `call` or `at`.
+ * Parameters are numbered, so a server parameter cannot shadow `call` or `at`.
  */
 export function callOf(name: string, signature: Signature = []): string {
   const json = JSON.stringify;
