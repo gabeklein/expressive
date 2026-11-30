@@ -99,7 +99,7 @@ export class Route extends Base {
 function read(level: Level, key: string): unknown {
   const from = building ?? Route.get(false);
 
-  if (!from) throw new Error(`${level.tag}: read \`Params\` before awaiting: \`const { ${key} } = Params\``);
+  if (!from) throw new Error(`${level.tag}: \`Params\` is read during a render or while the route's default is built - copy it then: \`const { ${key} } = Params\``);
 
   for (let at: Base | undefined = from; at; at = at.parent) {
     const bound = boundOf(at);

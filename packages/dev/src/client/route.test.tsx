@@ -78,7 +78,7 @@ describe("Params", () => {
   });
 
   it("will throw for a read outside a render or a default being built", () => {
-    expect(() => read(level, "id")).toThrow("app/room/index.tsx: read `Params` before awaiting: `const { id } = Params`");
+    expect(() => read(level, "id")).toThrow("app/room/index.tsx: `Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
   });
 });
 

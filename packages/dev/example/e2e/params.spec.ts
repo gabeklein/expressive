@@ -33,7 +33,7 @@ test("converts a number param, and 404s in the parent's Catch when it isn't one"
 
 test("refuses a read after an await, naming the fix", async ({ page, open }) => {
   await page.goto("/space/lobby/late");
-  await expect(page.getByRole("alert")).toContainText("read `Params` before awaiting: `const { id } = Params`");
+  await expect(page.getByRole("alert")).toContainText("`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
 });
 
 test("reads an api module's Params from the request", async ({ request }) => {

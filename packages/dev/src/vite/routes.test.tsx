@@ -1277,7 +1277,7 @@ describe("app/ routing (Params)", () => {
     };
 
     const late = await app(files, "/space/a/late");
-    await shows(() => late.view.textContent, "Error: app/space/index.tsx: read `Params` before awaiting: `const { id } = Params`");
+    await shows(() => late.view.textContent, "Error: app/space/index.tsx: `Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
 
     document.body.replaceChildren();
     const about = await app(files, "/about");
