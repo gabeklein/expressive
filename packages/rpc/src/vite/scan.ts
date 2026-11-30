@@ -93,7 +93,10 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (only && !only.has(name)) {
       const end = isClass(value) ? await endOf({ cls: value, module }, name, sources, owned, modules) : undefined;
 
-      if (end?.kind === "error") found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
+      if (end?.kind === "error") {
+        found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
+        scan.problems.push(...reservedFields(name, value as ESTree.Class));
+      }
       continue;
     }
 
@@ -124,7 +127,10 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
     const end = await endOf({ cls: value, module }, name, sources, owned, modules);
 
-    if (end.kind === "error") found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
+    if (end.kind === "error") {
+      found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
+      scan.problems.push(...reservedFields(name, value));
+    }
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
@@ -132,6 +138,25 @@ export async function scanModule(file: string, source: string, sources: Sources,
   scan.errors = found.sort((a, b) => a[1] - b[1]).map(([error]) => error);
 
   return scan;
+}
+
+const RESERVED = ["type", "detail"];
+
+const nameOfParam = (param: ESTree.Node) => (param.type === "AssignmentPattern" ? param.left : param);
+
+function reservedFields(name: string, { body }: ESTree.Class): string[] {
+  const fields = body.body.flatMap(member => {
+    if (member.type === "PropertyDefinition" && !member.static && member.key.type === "Identifier") return [member.key.name];
+    if (member.type !== "MethodDefinition" || member.kind !== "constructor") return [];
+
+    return member.value.params.flatMap(param => {
+      const named = param.type === "TSParameterProperty" && nameOfParam(param.parameter);
+      return named && named.type === "Identifier" ? [named.name] : [];
+    });
+  });
+  const taken = fields.filter(field => RESERVED.includes(field));
+
+  return taken.length ? [`${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`] : [];
 }
 
 function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression): Signature | string {

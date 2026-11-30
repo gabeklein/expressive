@@ -122,8 +122,9 @@ function respond(outcome: Outcome, headers?: Record<string, string>): Response {
 
   const { error: type, message: detail, ...fields } = outcome.error;
   const status = statusOf(outcome.status);
+  const own = outcome.status ?? (type === undefined ? status : undefined);
 
-  return reply(status, { ...fields, ...(type !== undefined && { type }), status: outcome.status ?? status, detail }, "application/problem+json", headers);
+  return reply(status, { ...fields, ...(type !== undefined && { type }), ...(own !== undefined && { status: own }), detail }, "application/problem+json", headers);
 }
 
 function statusOf(status?: number): number {

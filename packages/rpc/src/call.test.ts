@@ -155,7 +155,7 @@ describe("a call", () => {
 
   it("will reply an exported error's id, fields and numeric status", async () => {
     expect(await run("limit")).toEqual({ status: 409, body: { type: "/tally#Limit", detail: "Over 3", status: 409, limit: 3 } });
-    expect(await run("odd")).toEqual({ status: 500, body: { type: "/tally#Odd", detail: "Odd", status: 500 } });
+    expect(await run("odd")).toEqual({ status: 500, body: { type: "/tally#Odd", detail: "Odd", status: "odd" } });
   });
 
   it("will prefer a known id to an exported one", async () => {

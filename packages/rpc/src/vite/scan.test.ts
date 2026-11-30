@@ -414,6 +414,18 @@ describe("only", () => {
     expect(found).toEqual({ calls: [], signatures: {}, errors: [{ name: "Over", parent: { id: "http:HttpError" } }, { name: "Late", parent: { file: "/app/api/base.ts", name: "Base" } }], gate: false, problems: [] });
   });
 
+  it("will refuse an error class declaring a field an error reply keeps, leaf or not", async () => {
+    const source = `${HTTP}
+      export class Typed extends HttpError { type = "x"; static detail = 1; }
+      export class Detailed extends Error { constructor(public detail: string, readonly level = 1, plain?: string) { super(); } }
+      export class Fine extends Error { ["type"] = 1; label() {} }
+    `;
+    const message = (name: string, fields: string) => `${name} declares ${fields} - an error reply keeps those for its class and message; name the field otherwise.`;
+
+    expect((await scan(source)).problems).toEqual([message("Typed", "`type`"), message("Detailed", "`detail`")]);
+    expect((await only(source, [])).problems).toEqual([message("Typed", "`type`"), message("Detailed", "`detail`")]);
+  });
+
   it("will still refuse a leaf the client could not call", async () => {
     const { problems } = await only(`export function sync() {} export const count = 1; export async function fine() {} export async function* rows() {} export function* ids() {}`, ["sync", "count", "rows", "ids"]);
 

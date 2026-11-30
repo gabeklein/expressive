@@ -309,5 +309,6 @@ describe("values", () => {
 
     expect(error).toBeInstanceOf(Remote);
     expect(error).toMatchObject({ message: "Overdue.", due: new Date("2026-11-08T12:00:00.000Z"), left: 3n });
+    expect(error).not.toHaveProperty("status");
   });
 });
