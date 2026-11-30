@@ -785,7 +785,7 @@ and `"assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_fi
 `handle` included. Leave `not_found_handling` unset - its single-page mode serves the
 prerendered home page for client routes.
 
-### From 0.5
+## From 0.5
 
 | 0.5 | 0.6 |
 | --- | --- |
@@ -807,6 +807,12 @@ prerendered home page for client routes.
 | a call's params filled from the page URL | an argument - calls sit on static paths |
 | `remote: { opaque: false }` | gone - a call posts to `/api/<module>/<name>` on every build |
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
+| `(about).tsx`, `(group)/` | `about.tsx`, `group/` - a plain name routes |
+| a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
+| `[id].tsx` or `[id]/` | `export const Params = { id: "" }` on the route above - see [Params](#params) |
+| `[...rest].tsx` | `export const Params = { rest: [] as string[] }` |
+| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts` - it answers its path and everything below |
+| `app/<folder>/[...].tsx` | a rest param, or the folder's `Catch` |
 
 ## Commands
 
