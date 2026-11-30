@@ -82,7 +82,7 @@ function set<T>(
  * factory. Receives the instance as `this` and first argument - arrow functions work. Computes on
  * first read. Enumerable and read-only, like a getter. A subclass may narrow its type with `declare`,
  * which a getter does not allow. A throw on first compute warns and rethrows; later throws report to
- * `catch` as `getter`. Returning a thenable throws a TypeError - for async data use a factory or an effect.
+ * `catch` as `getter`. Returning a thenable other than a Model throws a TypeError - for async data use a factory or an effect.
  *
  * @example
  * class Person extends Model {
@@ -124,10 +124,13 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
       compute(subject, key, function (this: unknown, self: unknown) {
         const output = value.call(this, self);
 
-        if (thenable(output))
+        if (thenable(output) && !(output instanceof Model)) {
+          if (output instanceof Promise) output.catch(() => {});
+
           throw new TypeError(
             `${subject}.${key} is a computed and returned a Promise - a computed can't be async. Use a factory set(() => ...) or an effect.`
           );
+        }
 
         return output;
       });

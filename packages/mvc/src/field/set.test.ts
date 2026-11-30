@@ -446,10 +446,10 @@ describe('compute', () => {
     }).toThrow(/read-only/);
   });
 
-  it('will throw if computed returns a promise', async () => {
+  it('will throw if computed returns a thenable', async () => {
     class Test extends Model {
-      async = false;
-      value = set((self: Test) => (self.async ? Promise.resolve(1) : 1));
+      result: unknown = 1;
+      value = set((self: Test) => self.result);
     }
 
     const handler = vi.fn();
@@ -457,17 +457,33 @@ describe('compute', () => {
     Test.on({ catch: handler });
 
     const test = Test.new();
+    const error = /^.+\.value is a computed and returned a Promise - a computed can't be async\. Use a factory set\(\(\) => \.\.\.\) or an effect\.$/;
 
     expect(test.value).toBe(1);
 
-    test.async = true;
+    test.result = Promise.reject(new Error('dropped'));
     await expect(test).toHaveUpdated();
 
-    const error = /value is a computed and returned a Promise - a computed can't be async/;
-
     expect(handler).toBeCalledWith(expect.objectContaining({ message: expect.stringMatching(error) }), 'getter', 'value');
-    expect(() => Test.new({ async: true }).value).toThrow(error);
-    expect(warn).toBeCalled();
+    expect(test.value).toBeUndefined();
+
+    expect(() => Test.new({ result: { then() {} } }).value).toThrow(error);
+    expect(warn).toBeCalledWith(expect.stringMatching(/^An exception was thrown while initializing .+\.value\.$/));
+  });
+
+  it('will return a thenable Model from a computed', () => {
+    class Job extends Model {
+      then() {}
+    }
+
+    class Test extends Model {
+      job = new Job();
+      value = set((self: Test) => self.job);
+    }
+
+    const test = Test.new();
+
+    expect(test.value).toBeInstanceOf(Job);
   });
 
   it('will not recompute for unrelated update', async () => {
