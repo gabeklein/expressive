@@ -82,7 +82,8 @@ function set<T>(
  * factory. Receives the instance as `this` and first argument - arrow functions work. Computes on
  * first read. Enumerable and read-only, like a getter. A subclass may narrow its type with `declare`,
  * which a getter does not allow. A throw on first compute warns and rethrows; later throws report to
- * `catch` as `getter`. Returning a thenable other than a Model throws a TypeError - for async data use a factory or an effect.
+ * `catch` as `getter`. Returning a thenable other than a Model throws a TypeError - for async data
+ * use a factory or an effect.
  *
  * @example
  * class Person extends Model {

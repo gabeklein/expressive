@@ -446,7 +446,7 @@ describe('compute', () => {
     }).toThrow(/read-only/);
   });
 
-  it('will throw if computed returns a thenable', async () => {
+  it('will throw if computed returns a thenable, silencing the dropped rejection', async () => {
     class Test extends Model {
       result: unknown = 1;
       value = set((self: Test) => self.result);
