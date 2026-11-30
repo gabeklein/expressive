@@ -82,3 +82,13 @@ test("serves a list and its detail pages at one level, a static name winning ove
 
   expect(statuses).toEqual([200, 200, 200, 404]);
 });
+
+test("gives a rest index's Page every path the routes below it leave", async ({ page, open, request }) => {
+  for (const [path, text] of [["/docs", "Docs"], ["/docs/intro", "Intro"], ["/docs/a/b", "Docs page a/b"]]) {
+    await open(path);
+    await expect(page.getByRole("heading")).toHaveText(text);
+  }
+
+  expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(200);
+  expect((await request.get("/docs/data.json")).status()).toBe(404);
+});
