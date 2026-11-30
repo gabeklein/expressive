@@ -14,7 +14,7 @@ function calls(page: Page, path: string) {
   return sent;
 }
 
-test("admits a visitor the gate lets through", async ({ page, context, baseURL, open }) => {
+test("admits a visitor the gate lets through, to a call in the file beside the gated folder", async ({ page, context, baseURL, open }) => {
   await pass(context, baseURL, "ada");
   await open("/gate");
 

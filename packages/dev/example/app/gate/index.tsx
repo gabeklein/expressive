@@ -1,6 +1,6 @@
 import { Model } from "@expressive/mvc";
 
-import { welcome } from "../../api/gate";
+import { welcome } from "../../api/(gate)";
 
 export default class Visit extends Model {
   name = "";
