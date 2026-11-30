@@ -266,7 +266,9 @@ Object.defineProperty(Route.prototype, "catch", {
           resolve();
         };
 
-        this.fallback = <Boundary error={error} retry={retry} />;
+        const instance = DEFAULTS.get(this.is);
+        const shown = <Boundary error={error} retry={retry} />;
+        this.fallback = instance ? <Scope from={Context.get(instance)}>{shown}</Scope> : shown;
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });

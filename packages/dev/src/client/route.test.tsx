@@ -321,6 +321,13 @@ describe("prebuilt defaults", () => {
     await vi.waitFor(() => expect(root.textContent).toBe("page cookieslayout cookies"));
   });
 
+  it("will provide the root default to its Catch", async () => {
+    class Auth extends Model { user = "ada"; }
+    location("/missing");
+    const root = await mount(() => <Route enter={() => Auth} Catch={() => <p>{Auth.get().user}</p>}><Route to="home" as={() => <p>home</p>} /><Route none as={() => { throw new NotFound(); }} fallback={null} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("ada"));
+  });
+
   it("will replace a default after a param change without leaving two in context", async () => {
     const gone = vi.fn();
     let built = 0;
