@@ -87,6 +87,8 @@ describe("Params", () => {
     expect(router.path).toBe("/team/5");
     list.goto({ page: 2 });
     expect(router.path).toBe("/list/all/2");
+    router.goto("/other");
+    expect(() => team.goto({ nope: 1 })).toThrow('app/team/index.tsx: Params has no "nope" - it declares id.');
 
     team.set(null);
     list.set(null);
