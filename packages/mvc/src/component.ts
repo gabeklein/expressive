@@ -22,7 +22,12 @@ type Acceptable<T> = {
 }[keyof T];
 
 type ForProps<T extends Model> = {
-  children?: Component.Node;
+  /**
+   * Rendered as-is - required, since a provider never renders the provided instance.
+   *
+   * Render an instance as `{instance}`.
+   */
+  children: Component.Node;
   /** Shown while children suspend - no boundary unless passed. */
   fallback?: Component.Node | false;
   catch?: (error: Error, instance: Component) => Promise<void> | void;

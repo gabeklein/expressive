@@ -53,7 +53,7 @@ describe('Component for', () => {
 
     const is = vi.fn<(instance: Config) => void>();
 
-    render(<Component for={Config} is={is} _mode="dark" />);
+    render(<Component for={Config} is={is} _mode="dark">{null}</Component>);
 
     expect(is.mock.calls[0][0]._mode).toBe('dark');
   });
@@ -95,7 +95,7 @@ describe('Component for', () => {
 
     const element = render(
       <Component for={Parent}>
-        <Component for={Child} />
+        <Component for={Child}>{null}</Component>
       </Component>
     );
 
@@ -486,7 +486,7 @@ describe('get instruction', () => {
 
     render(
       <Component for={Parent}>
-        <Component for={Child} is={is} />
+        <Component for={Child} is={is}>{null}</Component>
       </Component>
     );
 
@@ -530,8 +530,8 @@ describe('has instruction', () => {
 
     render(
       <Component for={foo}>
-        <Component for={Bar} />
-        <Component for={Bar} />
+        <Component for={Bar}>{null}</Component>
+        <Component for={Bar}>{null}</Component>
       </Component>
     );
 

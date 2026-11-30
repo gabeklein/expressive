@@ -64,7 +64,7 @@ describe('component', () => {
       }
     }
 
-    place(<Component for={Owned} />);
+    place(<Component for={Owned}>{null}</Component>);
 
     expect(effect).not.toBeCalled();
 
@@ -331,18 +331,6 @@ describe('class element', () => {
 
     expect(root.textContent).toBe('panel');
     expect(calls).not.toHaveBeenCalled();
-  });
-
-  it('will render nothing for a self-closing provider of a Component instance', () => {
-    class Panel extends Component {
-      render() {
-        return <section>own</section>;
-      }
-    }
-
-    const root = place(<Component for={Panel.new()} />);
-
-    expect(root.textContent).toBe('');
   });
 
   it('will render children when a method provides its own instance', () => {

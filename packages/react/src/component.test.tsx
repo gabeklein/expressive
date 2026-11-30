@@ -1507,19 +1507,6 @@ describe('for', () => {
     view.unmount();
   });
 
-  it('will render nothing for a self-closing provider of a Component instance', () => {
-    class Panel extends Component {
-      render() {
-        return <section>own</section>;
-      }
-    }
-
-    const view = render(<Component for={Panel.new()} />);
-
-    expect(view.container.textContent).toBe('');
-    view.unmount();
-  });
-
   it('will render children when a method provides its own instance', () => {
     const calls = vi.fn();
 
@@ -1575,7 +1562,7 @@ describe('for', () => {
       }
     }
 
-    render(<Component for={Owned} />);
+    render(<Component for={Owned}>{null}</Component>);
 
     expect(effect).not.toBeCalled();
 
@@ -1688,21 +1675,27 @@ describe('for', () => {
 
     void (() => [
       list,
-      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()} />,
-      <Component for={Typed.new()} age={2} />,
+      <Component for={Typed} name="Ada" is={(typed) => void typed.age.toFixed()}>{null}</Component>,
+      <Component for={Typed.new()} age={2}>{null}</Component>,
       <Component fallback={null} />,
       // @ts-expect-error
-      <Component for={Typed} name={1} />,
+      <Component for={Typed} name={1}>{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed} nope="x" />,
+      <Component for={Typed} nope="x">{null}</Component>,
       // @ts-expect-error
-      <Component for={Typed.new()} is={() => {}} />,
-      <Component for={panel} label="ok" />,
-      <Component for={quiet} fallback={<i />} />,
+      <Component for={Typed.new()} is={() => {}}>{null}</Component>,
+      <Component for={panel} label="ok">{null}</Component>,
+      <Component for={quiet} fallback={<i />}>{null}</Component>,
       // @ts-expect-error
-      <Component for={panel} render={() => null} />,
+      <Component for={panel} render={() => null}>{null}</Component>,
       // @ts-expect-error
-      <Component for={panel} tone="blue" />,
+      <Component for={panel} tone="blue">{null}</Component>,
+      // @ts-expect-error
+      <Component for={Typed} />,
+      // @ts-expect-error
+      <Component for={Typed.new()} />,
+      // @ts-expect-error
+      <Component for={panel} />,
       // @ts-expect-error
       <Sub for={Typed} />
     ]);
@@ -1800,7 +1793,7 @@ describe('owner', () => {
     class Session extends Model {}
     class Host extends Component {
       render() {
-        return <Component for={Session} is={(s) => void (session = s)} />;
+        return <Component for={Session} is={(s) => void (session = s)}>{null}</Component>;
       }
     }
 
