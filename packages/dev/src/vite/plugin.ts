@@ -16,11 +16,11 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { isCall, send, toRequest } from "@expressive/rpc/protocol";
-import { guardScript, isClass, moduleOf, type Sources } from "@expressive/rpc/vite";
+import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, exportKinds, helperAt, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
+import { apiErrors, helperAt, servedBy, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -151,6 +151,17 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   const apiRoute = (file: string) => (file.startsWith(apiDir + sep) ? apiScanned().routes.find(route => route.file === file) : undefined);
 
+  const served = new Map<string, { at: number; verbs: string[] }>();
+
+  const verbsOf = (file: string) => {
+    const at = statSync(file).mtimeMs;
+    let known = served.get(file);
+
+    if (known?.at !== at) served.set(file, (known = { at, verbs: servedBy(file, readFileSync(file, "utf8")) }));
+
+    return known.verbs;
+  };
+
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
 
   const entries = () => [join(root, "index.ts"), join(root, "index.dev.ts")].map(file => existsSync(file) && file);
@@ -280,9 +291,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
-        const { verbs, calls } = exportKinds(file, readFileSync(file, "utf8"));
-
-        if (verbs.length && !calls.length) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
+        if (verbsOf(file).length &&!typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
 
         return resolved;
       }
@@ -436,6 +445,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       server.watcher.on("unlink", moved);
       server.watcher.on("addDir", moved);
       server.watcher.on("unlinkDir", moved);
+      server.watcher.on("change", moved);
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
@@ -612,6 +622,25 @@ const FETCH: UserConfig = {
 };
 
 const sourcesOf = (resolve: Sources["resolve"]): Sources => ({ resolve, read: path => readFileSync(path, "utf8") });
+
+/** Whether `importer` takes only types from `spec` - every import and re-export of it is `type`. */
+function typeOnly(importer: string, spec: string): boolean {
+  let body: Module["body"];
+
+  try {
+    body = moduleOf(importer, readFileSync(importer, "utf8")).body;
+  } catch {
+    return false;
+  }
+
+  type From = Extract<Module["body"][number], { type: "ImportDeclaration" | "ExportNamedDeclaration" | "ExportAllDeclaration" }>;
+  const found = body.filter((node): node is From => (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source?.value === spec);
+
+  return !!found.length && found.every(node =>
+    node.type === "ImportDeclaration" ? node.importKind === "type" || (!!node.specifiers.length && node.specifiers.every(one => one.type === "ImportSpecifier" && one.importKind === "type")) :
+    node.type === "ExportNamedDeclaration" ? node.exportKind === "type" || node.specifiers.every(one => one.exportKind === "type") :
+    node.exportKind === "type");
+}
 
 const resolving = (context: Pick<Rollup.PluginContext, "resolve">) => sourcesOf(async (spec, importer) => (await context.resolve(spec, importer, { skipSelf: true }))?.id.split("?")[0]);
 

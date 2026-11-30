@@ -1139,6 +1139,54 @@ describe("vite host", () => {
       expect((await resolve("../api/(a)", "app/virtual.vue"))?.id).toBe(join(root, "api/(a).ts"));
     });
 
+    it("will refuse a client import from a module exporting verbs, mixed or through export *, unless it takes only types", async () => {
+      const root = realpathSync(project({
+        "app/index.tsx": PAGE,
+        "api/v/index.ts": "export class Gone extends Error {} export const GET = () => 1;",
+        "api/(mixed).ts": "export const GET = () => 1; export async function a() {}",
+        "api/(star).ts": "export * from './h';",
+        "api/h.ts": "export const x = 1;",
+        "app/types.ts": "import type { Gone } from '../api/v/index'; import { type Gone as G } from '../api/v/index'; export type { Gone as X } from '../api/v/index'; export { type Gone as Y } from '../api/v/index'; export type * from '../api/v/index';",
+        "app/mixed.ts": "import Def, { type Gone } from '../api/v/index';",
+        "app/named.ts": "export { type Gone, GET } from '../api/v/index';",
+        "app/all.ts": "export * from '../api/v/index';",
+        "app/bare.ts": "import {} from '../api/v/index';",
+        "app/dynamic.ts": "export const x = () => import('../api/v/index');",
+        "app/calls.ts": "import { a } from '../api/(mixed)'; import '../api/(star)';",
+      }));
+      const server = await serve(root);
+      const resolve = (spec: string, importer: string) => server.environments.client.pluginContainer.resolveId(spec, join(root, importer));
+
+      expect((await resolve("../api/v/index", "app/types.ts"))?.id).toBe(join(root, "api/v/index.ts"));
+
+      for (const importer of ["app/mixed.ts", "app/named.ts", "app/all.ts", "app/bare.ts", "app/dynamic.ts", "app/gone.ts"])
+        await expect(resolve("../api/v/index", importer)).rejects.toThrow(`${importer} imports api/v/index.ts - a module exporting verbs serves HTTP on the server`);
+
+      await expect(resolve("../api/(mixed)", "app/calls.ts")).rejects.toThrow("app/calls.ts imports api/(mixed).ts - a module exporting verbs");
+      await expect(resolve("../api/(star)", "app/calls.ts")).rejects.toThrow("app/calls.ts imports api/(star).ts - a module exporting verbs");
+    });
+
+    it("will scan api/ again when a module changes, so a call file beside its folder that turns to verbs is refused", async () => {
+      const root = realpathSync(project({
+        "app/index.tsx": PAGE,
+        "api/(account).ts": "export async function rename() {}",
+        "api/account/index.ts": "export const GET = () => 'verb';",
+      }));
+      const server = await serve(root);
+      const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+      const at = () => fetch(new URL("/api/account", server.resolvedUrls!.local[0]));
+
+      expect(await (await at()).text()).toBe("verb");
+
+      writeFileSync(join(root, "api/(account).ts"), "export const GET = () => 'shadow';");
+      server.watcher.emit("change", join(root, "api/(account).ts"));
+      const refused = await at();
+
+      expect([refused.status, (await refused.json()).message]).toEqual([500, "api/(account).ts exports `GET` beside api/account/index.ts - a file beside its folder serves calls only. Move them to api/account/index.ts."]);
+      logged.mockRestore();
+    });
+
     it("will fail the build on a call under a param, imported by the client or not", async () => {
       await expect(buildBoth({ "app/index.tsx": PAGE, "api/photo/[id].ts": "export async function like() {}" })).rejects.toThrow("api/photo/[id].ts: like() - a call can't sit under [id]");
       await expect(buildBoth({ "app/index.tsx": PAGE, "api/files/[...].ts": "export async function list() {}" })).rejects.toThrow("api/files/[...].ts: list() - a call can't sit under [...]");

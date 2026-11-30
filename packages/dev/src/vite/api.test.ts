@@ -73,6 +73,8 @@ describe("scanApi", () => {
       "api/dev/index.ts": GET,
       "api/(re).ts": "export { GET, type X, a as 'b c' } from './store'; export type { Y } from './store';",
       "api/re/index.ts": GET,
+      "api/(all).ts": "export * from './store'; export type * from './types';",
+      "api/all/index.ts": GET,
       "api/(two).ts": GET,
       "api/(two).tsx": GET,
       "api/(log).ts": GET,
@@ -94,6 +96,7 @@ describe("scanApi", () => {
       "api/:x.ts: a name starting with : or * reads as a param - name a param [name], the rest of a path [...].",
       "api/[...]: [...] takes the rest of the path - make it a file, [...].ts.",
       "api/[...rest].ts: [...] takes the rest of the path, unnamed - use [...] for a catch-all or [rest] for one segment.",
+      "api/(all).ts exports `*` beside api/all/index.ts - a file beside its folder serves calls only. Move them to api/all/index.ts.",
       "api/(dev).ts exports `GET` beside api/dev/index.ts - a file beside its folder serves calls only. Move them to api/dev/index.ts.",
       "api/item/: one [param] per folder - [id] and [slug] would take the same segment.",
       "api/(re).ts exports `GET` beside api/re/index.ts - a file beside its folder serves calls only. Move them to api/re/index.ts.",
@@ -166,12 +169,15 @@ describe("apiErrors", () => {
       "api/account/(rename).ts": GET,
       "api/account/avatar/index.ts": GET,
       "api/account/[id].ts": GET,
+      "api/(vault).ts": "export class Sealed extends Error {} export class Open extends Error {} export async function open() {}",
+      "api/vault/index.ts": "export class Sealed extends Error {} export default () => {};",
     });
 
     expect(await apiErrors(root, SOURCES)).toEqual([
       "api/(account).ts: rename() matches the route api/account/(rename).ts - rename one. avatar() matches the route api/account/avatar/index.ts - rename one.",
       "api/(desk).ts: exports both verbs (`GET`) and calls (`lock`). Move the verbs to api/desk/index.ts and keep the calls here.",
       "api/gate/index.ts: exports calls (`welcome`), but an index serves its folder's verbs and gate. Move the calls to api/(gate).ts.",
+      "api/(vault).ts: `Sealed` is also exported by api/vault/index.ts, and both would cross as /api/vault#Sealed - rename one.",
     ]);
   });
 });
@@ -229,6 +235,8 @@ describe("problems", () => {
     expect(problems("api/admin/(desk).tsx", ["default", "rename"], false, false, false, declared, ["rename"])).toEqual(["exports both verbs (`default`) and calls (`rename`). Move the verbs to api/admin/desk/index.tsx and keep the calls here."]);
     expect(problems("api/gate/index.ts", ["default", "rename"], true, false, false, declared, ["rename"])).toEqual(["exports calls (`rename`), but an index serves its folder's verbs and gate. Move the calls to api/(gate).ts."]);
     expect(problems("api/(account).ts", ["rename", "Taken"], false, false, false, declared, ["rename"])).toEqual([]);
+    expect(problems("api/photo/[id].ts", ["GET", "rename"], false, false, false, declared, ["rename"])).toEqual(["exports both verbs (`GET`) and calls (`rename`)."]);
+    expect(problems("api/photo/[id]/index.ts", ["default", "rename"], true, false, false, declared, ["rename"])).toEqual(["exports calls (`rename`), but an index serves its folder's verbs and gate."]);
   });
 });
 

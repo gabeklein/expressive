@@ -31,9 +31,9 @@ const notError = (name: string) => `${name} is a class but not an Error - only e
 
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
-const folderOf = (name: string) => name.replace(/\/\(?([^/()]+?)\)?(\.[jt]sx?)$/, "/$1/index$2");
+const folderOf = (name: string) => (/\/\[[^/]*$/.test(name) ? "" : ` Move the verbs to ${name.replace(/\/\(?([^/()]+?)\)?(\.[jt]sx?)$/, "/$1/index$2")} and keep the calls here.`);
 
-const besideOf = (name: string) => name.replace(/\/([^/]+)\/index(\.[jt]sx?)$/, "/($1)$2");
+const besideOf = (name: string) => (/\/\[[^/]*\/index\.[jt]sx?$/.test(name) ? "" : ` Move the calls to ${name.replace(/\/([^/]+)\/index(\.[jt]sx?)$/, "/($1)$2")}.`);
 
 /**
  * What is wrong with module `name`'s exports - `names` its runtime exports, `classDefault` whether its `default` is a class.
@@ -51,8 +51,8 @@ export function problems(name: string, names: Iterable<string>, index: boolean, 
         ? `\`${key}\` - api/index.ts's other exports are reserved; export only verbs and a default gate.`
         : `\`${key}\` is not a route export - export ${OTHER}, and move helpers to a bare-named file beside it, like helpers.ts.`);
 
-  if (index && calls.length) found.push(`exports calls (${ticks(calls)}), but an index serves its folder's verbs and gate. Move the calls to ${besideOf(name)}.`);
-  else if (calls.length && (gate || verbs.length)) found.push(`exports both verbs (${ticks(all.filter(served))}) and calls (${ticks(calls)}). Move the verbs to ${folderOf(name)} and keep the calls here.`);
+  if (index && calls.length) found.push(`exports calls (${ticks(calls)}), but an index serves its folder's verbs and gate.${besideOf(name)}`);
+  else if (calls.length && (gate || verbs.length)) found.push(`exports both verbs (${ticks(all.filter(served))}) and calls (${ticks(calls)}).${folderOf(name)}`);
 
   if (index && classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => { Session.new() }");
   if (!index && gate && verbs.length) found.push("A default answers every method - export it or verbs, not both.");
@@ -86,18 +86,16 @@ const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFun
 
 const isFunction = (value: Value): value is ESTree.Function | ESTree.ArrowFunctionExpression => FUNCTION.has(value?.type ?? "");
 
-/** A module's exports that serve HTTP - verbs and a default, re-exported by name too - and those shaped as calls. */
-export function exportKinds(file: string, source: string): { verbs: string[]; calls: string[] } {
+/** A module's exports that serve HTTP - verbs and a default, re-exported by name too - with `*` for an `export *`, which may hold either. */
+export function servedBy(file: string, source: string): string[] {
   const { exports, body } = moduleOf(file, source);
   const forwarded = body.flatMap(node =>
+    node.type === "ExportAllDeclaration" && node.exportKind !== "type" ? ["*"] :
     node.type === "ExportNamedDeclaration" && node.source && node.exportKind !== "type"
       ? node.specifiers.filter(spec => spec.exportKind !== "type").map(({ exported }) => (exported.type === "Identifier" ? exported.name : String(exported.value)))
       : []);
 
-  return {
-    verbs: [...exports.keys(), ...forwarded].filter(served),
-    calls: [...exports].filter(([name, value]) => !served(name) && isFunction(value)).map(([name]) => name),
-  };
+  return [...exports.keys(), ...forwarded].filter(name => name === "*" || served(name));
 }
 
 /** A route module's calls and error classes, and what is wrong with its exports. */
@@ -141,7 +139,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     else if (other.index === index) found.push(`${other.name} and ${route.name} serve the same path - keep one.`);
     else {
       const [folder, beside] = [route, other].sort((a, b) => +b.index - +a.index);
-      const { verbs } = exportKinds(beside.file, readFileSync(beside.file, "utf8"));
+      const verbs = servedBy(beside.file, readFileSync(beside.file, "utf8"));
 
       if (verbs.length) found.push(`${beside.name} exports ${ticks(verbs)} beside ${folder.name} - a file beside its folder serves calls only. Move them to ${folder.name}.`);
     }
@@ -223,6 +221,7 @@ const STAR = "re-exports with `export *` - list the verbs by name: export { GET 
 export async function apiErrors(root: string, sources: Sources, scanned?: (route: ApiFile, scan: RouteScan) => void): Promise<string[]> {
   const { routes, helpers, problems: found } = scanApi(root);
   const owned = (file: string) => routes.some(route => route.file === file);
+  const classes = new Map<ApiFile, string[]>();
 
   for (const route of routes) {
     const source = readFileSync(route.file, "utf8");
@@ -237,8 +236,16 @@ export async function apiErrors(root: string, sources: Sources, scanned?: (route
       if (other) wrong.push(`${call}() matches the route ${other.name} - rename one.`);
     }
 
+    classes.set(route, scan.errors.map(({ name }) => name));
+
     if (wrong.length) found.push(`${route.name}: ${wrong.join(" ")}`);
   }
+
+  for (const [route, names] of classes)
+    for (const [index, taken] of classes)
+      if (index.index && !route.index && index.path.join("/") === route.path.join("/"))
+        for (const name of names.filter(name => taken.includes(name)))
+          found.push(`${route.name}: \`${name}\` is also exported by ${index.name}, and both would cross as /api/${route.path.join("/")}#${name} - rename one.`);
 
   for (const helper of helpers) found.push(...helperProblems(helper, readFileSync(helper.file, "utf8")));
 
