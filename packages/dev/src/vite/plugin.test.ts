@@ -648,7 +648,7 @@ describe("vite host", () => {
 
   it("will warn of an index default dropping its children at build, bundling no check for it", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const root = project({ "app/index.tsx": `import { Component } from "@expressive/mvc"; export default class Frame extends Component { render() { return <main />; } }\n${PAGE}` });
+    const root = project({ "app/index.tsx": `export default () => <main />;\n${PAGE}` });
     const out: any = await build({ ...clientBuild(root, { write: false }), configFile: false, logLevel: "silent", resolve: SOURCES });
     const client = out.output.map((o: any) => o.code ?? "").join("\n");
 

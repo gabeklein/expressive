@@ -31,3 +31,6 @@ export type { Renderable } from './element';
 
 /** Host-side: owner and key of a bound method - see `model.ts`. */
 export { methodOf } from './model';
+
+/** Host-side: activate an instance with effects parked until released - see `model.ts`. */
+export { hold } from './model';
