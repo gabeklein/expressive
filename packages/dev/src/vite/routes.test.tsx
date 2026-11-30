@@ -1226,6 +1226,21 @@ describe("app/ routing (Params)", () => {
     }
   });
 
+  it("will leave the 404 for a valid segment after an invalid one", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/box/index.tsx": `export const Params = { n: 0 }; export const Page = () => <h1>box {Params.n}</h1>;`,
+      "app/box/(lid).tsx": `import { Params } from "."; export const Page = () => <h1>lid {Params.n}</h1>;`,
+    }, "/box/x");
+
+    await shows(() => view.textContent, "NotFound: ");
+
+    for (const [path, text] of [["/box/3/lid", "lid 3"], ["/box/y/lid", "NotFound: "], ["/box/4/lid", "lid 4"], ["/box/z", "NotFound: "], ["/box/5", "box 5"]]) {
+      window.history.pushState(null, "", path);
+      await shows(() => path + " " + view.textContent, path + " " + text);
+    }
+  });
+
   it("will read the last matched values on a screen held through the next navigation", async () => {
     const { view } = await app({
       "app/index.tsx": ROOT,

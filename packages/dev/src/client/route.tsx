@@ -2,7 +2,7 @@
 
 import { Component, Context, Model, set, unbind } from "@expressive/mvc";
 import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
-import { Redirect } from "@expressive/rpc";
+import { NotFound, Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
 
@@ -13,6 +13,9 @@ type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 type EntryHook = ((route: Route) => Model.Extends | void | Promise<Model.Extends | void>) & { params?: Bound };
 
 let building: Base | undefined;
+
+const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
+const CEDED = Symbol("ceded");
 
 const DEFAULTS = new WeakMap<Route, Model>();
 const DISPOSE = new WeakMap<Route, () => void>();
@@ -70,12 +73,6 @@ export class Route extends Base {
 
     PREFIX.set(this.is, params);
     return params;
-  }
-
-  protected get children(): Component.Node {
-    const { enter } = this.props as { enter?: EntryHook };
-
-    return enter?.params && !valid(this, enter.params) ? null : super.children;
   }
 
   resolve(url: string): string {
@@ -239,7 +236,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
   }
 
   route.redirect = hook && (() => {
-    if (hook.params && !valid(route, hook.params)) return null;
+    if (hook.params && !valid(route, hook.params)) throw Object.assign(new NotFound(), { [UNMATCHED]: true, [CEDED]: route.is });
 
     const token = {};
     TOKENS.set(route.is, token);
@@ -311,6 +308,7 @@ Object.defineProperty(Route.prototype, "catch", {
     };
 
     return (error: Error) => {
+      if ((error as { [CEDED]?: Route })[CEDED] === this.is) return Promise.reject(error);
       if (error instanceof RouterRedirect || (error instanceof Redirect && error.location)) {
         const router = this.router.is;
         if (REDIRECTING.has(router)) return caught(error);
