@@ -1200,6 +1200,88 @@ describe('none', () => {
   });
 });
 
+describe('a Route in its parent\'s catch fallback', () => {
+  class Missing extends Error {}
+
+  it.each([
+    ['will render a catch-all Route', <Route to="*" as={text('star')} />],
+    ['will render a scope with a none Route', <Route><Route none as={text('star')} /></Route>]
+  ])('%s', async (_, fallback) => {
+    let thrown = 0;
+
+    const Throw = () => {
+      if (++thrown > 10) return null;
+      throw new Missing();
+    };
+
+    class Folder extends Route {
+      catch(error: Error) {
+        if (!(error instanceof Missing)) return super.catch(error);
+        this.fallback = fallback;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    location('/anything');
+    const view = await renderAct(
+      <Folder>
+        <Route to="" as={text('home')} />
+        <Route none as={Throw} />
+      </Folder>
+    );
+
+    expect(view.container.textContent).toBe('star');
+    expect(thrown).toBe(1);
+  }, 5000);
+
+  it('will keep it out of the parent\'s routes until recovered', async () => {
+    let parent!: Route;
+    let recover!: () => void;
+    let failed = false;
+
+    const Throw = () => {
+      if (failed) return null;
+      failed = true;
+      throw new Missing();
+    };
+
+    class Folder extends Route {
+      catch() {
+        this.fallback = <Route to="*" as={text('star')} />;
+        return new Promise<void>((resolve) => recover = resolve);
+      }
+    }
+
+    location('/');
+    const view = await renderAct(
+      <Folder is={(r) => void (parent = r)}>
+        <Route to="" as={Throw} />
+      </Folder>
+    );
+
+    expect(view.container.textContent).toBe('star');
+    expect(parent.inner.map((r) => r.path)).toEqual(['']);
+
+    await act(async () => recover());
+    expect(view.container.textContent).toBe('');
+    expect(parent.inner.map((r) => r.path)).toEqual(['']);
+  });
+
+  it('will run a catch declared as a field', async () => {
+    class Folder extends Route {
+      catch = (error: Error) => {
+        this.fallback = <Route to="*" as={text(error.message)} />;
+        return new Promise<void>(() => {});
+      };
+    }
+
+    location('/anything');
+    const view = await renderAct(<Folder><Route none as={() => { throw new Missing('field'); }} /></Folder>);
+
+    expect(view.container.textContent).toBe('field');
+  });
+});
+
 it('will keep match identity when recompute yields equal params', async () => {
   const leaf = leafAt('/posts/foo', '/posts/:id');
   const first = leaf.match;
