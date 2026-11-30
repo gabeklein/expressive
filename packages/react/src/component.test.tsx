@@ -1880,6 +1880,22 @@ it('will render children as members of a given context, leaving it open', async 
   context.pop();
 });
 
+it('will throw when for changes to, from or between contexts', () => {
+  class Session extends Model {}
+
+  const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  for (const at of [1, 2]) {
+    const { rerender, unmount } = render(<Component for={contexts[0] as Context}>child</Component>);
+
+    expect(() => rerender(<Component for={contexts[at] as Context}>child</Component>)).toThrow('cannot change to, from or between contexts');
+    unmount();
+  }
+
+  error.mockRestore();
+});
+
 describe('owner', () => {
   it('will be owned by enclosing Component', () => {
     let outer!: Outer;

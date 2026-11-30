@@ -400,6 +400,35 @@ describe('class element', () => {
     void (() => <Component for={context} />);
   });
 
+  it('will throw when for changes to, from or between contexts', async () => {
+    class Session extends Model {}
+
+    const caught = vi.fn();
+    const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+
+    class Host extends Component {
+      at = 0;
+      catch(error: Error) {
+        caught(error.message);
+      }
+      render() {
+        return <Component for={contexts[this.at] as Context}><b>child</b></Component>;
+      }
+    }
+
+    let host!: Host;
+    place(<Host is={(h: Host) => void (host = h)} />);
+
+    for (const at of [1, 2]) {
+      caught.mockClear();
+      host.at = at;
+      await flushMicrotasks();
+      expect(caught).toHaveBeenCalledWith(expect.stringContaining('cannot change to, from or between contexts'));
+      host.at = 0;
+      await flushMicrotasks();
+    }
+  });
+
   it('will render a Component instance inline', async () => {
     class Panel extends Component {
       label = 'inline';

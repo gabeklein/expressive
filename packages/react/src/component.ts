@@ -129,8 +129,7 @@ function render(from: Component, context: Context) {
   const { is: owner } = from;
   // Read before bootstrap shadows an instance `render` with this host.
   const own = Object.prototype.hasOwnProperty.call(owner, 'render') && owner.render;
-  const given = owner.constructor === Component && (owner.props as { for?: unknown }).for;
-  const members = given instanceof Scope ? given : context;
+  const given = scoped(owner);
   const teardown = () => {
     attempt?.remove();
     context.pop();
@@ -162,10 +161,19 @@ function render(from: Component, context: Context) {
       attempt?.commit();
     }, teardown);
 
-    return createFrame(from, members, createElement(Render));
+    if (scoped(owner) !== given) throw new Error(CHANGED);
+
+    return createFrame(from, given || context, createElement(Render));
   };
 
   return () => createElement(HostComponent);
+}
+
+const CHANGED = '<Component for> cannot change to, from or between contexts - key the element by the context to remount it.';
+
+function scoped(owner: Component) {
+  const given = owner.constructor === Component && (owner.props as { for?: unknown }).for;
+  return given instanceof Scope ? given : undefined;
 }
 
 function wrappable(value: unknown): value is Function {
