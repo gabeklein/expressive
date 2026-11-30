@@ -163,16 +163,19 @@ export const GET = () => legacy.fetch;
 - `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS` answer that method on the module's path. Returned value: `Response` as is, object/array as JSON, string as text, nothing 204. HEAD runs `GET` without the body. Other methods: 405 with `Allow`. OPTIONS is never synthesised - CORS and preflight go in `handle` or a folder gate.
 - HEAD runs `GET`'s side effects, and GETs get prefetched - nothing that changes state on `GET`. Logout is `POST`.
 - A throw other than `HttpError` in a route or gate: logged 500, message in dev only.
-- `default` outside a folder `index.ts`: catch-all for every method on its path. Routes take no arguments, so return the handler - a returned function (from a verb too) is called with `(request, env, ctx)`. The path is not rewritten - give the mounted app its base path (`basePath("/api/legacy")`). Bind a `fetch` that needs `this`.
+- `default` outside a folder `index.ts`: catch-all for every method on its path and below it where no deeper route matches - the rest in `Current.get().params["*"]`. Routes take no arguments, so return the handler - a returned function (from a verb too) is called with `(request, env, ctx)`. The path is not rewritten - give the mounted app its base path (`basePath("/api/legacy")`). Bind a `fetch` that needs `this`.
 - `default` in a folder `index.ts`: the folder's gate, before every route below, outermost first, on unmatched paths too. Finish to pass, throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500), return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's.
 - No route for the path, or an `index.ts` with only a gate: JSON 404, never the shell. In dev, a helper where the path would be (`api/webhook.ts` for `/api/webhook`) is named in the 404, with its `(name).ts` rename.
 - Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/(café).ts`); fixed beats `[param]` beats `[...]`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `users`, even beside `api/[org]/(users).ts`. A bad `%` escape is 400; an empty segment never matches, except inside `[...]`'s rest after its first.
 - Params arrive decoded, slashes included - never join one onto a file path.
-- Calls: any other exported async function in a route. The app imports it and gets a typed stub; it runs on the server. A call is a `POST` to the module's path with `x-expressive-call` naming it and a JSON array of arguments, answered `{ value }`; a `POST` without the header goes to the verbs. Always `POST` - export `GET` to serve a GET.
+- A module serves verbs or calls, never both. Verb module: verbs or a `default`. Call module: async functions, each a call. Either may export `Error` subclasses and types. The app imports a call and gets a typed stub; it runs on the server. A call is a `POST` to the module's path with `x-expressive-call` naming it and a JSON array of arguments, answered `{ value }`; a `POST` without the header goes to the verbs at that path. Always `POST` - export `GET` to serve a GET.
 
   ```ts
-  // api/(account).ts
+  // api/account/index.ts - verbs; its default gates account/ and the call file beside it
+  export default () => void Session.new();
   export const GET = () => Session.get().user;
+
+  // api/(account).ts - calls
   export class Taken extends Error { status = 409; }
   export async function rename(name: string) { /* throw new Taken(...) to refuse */ }
 
@@ -180,15 +183,16 @@ export const GET = () => legacy.fetch;
   import { rename, Taken } from "../../api/(account)";
   ```
 
+  - A call file beside a same-named folder belongs to it: the folder's gates run before its calls, its `index.ts` serves the verbs at the path. A call named like a route in the folder fails the build (dev logs it on save). An `index.ts` is never a call module.
   - Folder gates run before a call as before a verb - a refusal rejects it with the gate's error, gate Models are `X.get()`-able in it, `next` wraps it.
-  - An `Error` subclass any route exports - a gate's too - rejects on the client as the same class, fields kept.
+  - An `Error` subclass a call module exports rejects on the client as the same class, fields kept - a gate's too. One from a verb module arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate.
   - Only calls the client build imports are callable, under per-build hashed ids unless `remote: { opaque: false }`. Dev: every call of a route the browser loaded.
-  - Static paths only: a call under `[param]` or `[...]` fails the build - take the id as an argument. `api/index.ts`'s calls are reserved.
-  - The client may import a route's calls, `Error` subclasses and types - not its verbs or `default`, nothing from a helper.
+  - Static paths only: a call under `[param]` or `[...]` fails the build - take the id as an argument.
+  - The client may import a call module's calls, `Error` subclasses and types - nothing from a verb module or a helper.
   - Guarding a page: its route `default`'s `new()` awaits a call, so the folder gates run before anything renders. A `Redirect` (or any error with a 3xx `status` and `location`) navigates; another refusal reaches `Catch`, whose `retry` builds the default again. A param page passes the id as an argument: `await members(this.route.match!.id)` with `route = get(Route)` - a folder `default`'s `match` holds its params on the pages below it too. Every call still runs its gates.
 - `Cookies` (from `@expressive/dev/server`): a subclass declares cookies as fields; `AppCookies.get()` reads this request's and `AppCookies.set({ ... })` sends `Set-Cookie` with the reply. `Current` is the lower level: `.request`, `.url`, `.cookies`, read-only, and `setHeader(name, value)`.
 - Process-wide state: a module-level `X.new(Context.root)`, found by `get()` from any call.
-- Fail dev and the build: a route with no verbs, no `default` and no calls (a gate-only `index.ts` is fine); `default` beside verbs outside `index.ts`; a class gate; other runtime exports from a route - a sync function, a non-`Error` class, a value, a re-export (types fine; `api/index.ts`'s reserved); a call under a param; `export *` in a route (build only - list verbs by name); a helper exporting a verb-named function (build; dev logs on save) - helpers shouldn't export verb-named handlers, name the file `(name).ts` (values and re-exports not flagged); a nameless `().ts`, `(name)` folders, a `[...]` folder, `[...name]` (use `[...]` or `[name]`), a name starting with `:` or `*`, two `[param]`s in a folder, two modules on one path (`api/(dev).ts` + `api/dev/index.ts`); `app/api/`, `app/(api)/`, `app/(api).tsx`, `public/api/` beside `api/`, any case; a client import of a route's verb or `default`, or of a helper, through aliases too.
+- Fail dev and the build: a route with no verbs, no `default` and no calls (a gate-only `index.ts` is fine); `default` beside verbs outside `index.ts`; a class gate; other runtime exports from a route - a sync function, a non-`Error` class, a value, a re-export (types fine; `api/index.ts`'s reserved); a call under a param; `export *` in a route (build only - list verbs by name); a helper exporting a verb-named function (build; dev logs on save) - helpers shouldn't export verb-named handlers, name the file `(name).ts` (values and re-exports not flagged); a nameless `().ts`, `(name)` folders, a `[...]` folder, `[...name]` (use `[...]` or `[name]`), a name starting with `:` or `*`, two `[param]`s in a folder, two modules on one path (`api/(dev).ts` + `api/(dev).tsx`); verbs or a `default` beside calls in one module, calls in an `index.ts`, verbs in a file beside its folder (`api/(dev).ts` + `api/dev/`); a call named like a route in its folder, or one error class name exported by a call file and its folder's `index.ts` (build; dev logs on save); `app/api/`, `app/(api)/`, `app/(api).tsx`, `public/api/` beside `api/`, any case; a client import from a verb module or a helper, through aliases too.
 - Dev loads routes per request on the module runner - edits to routes and their helpers, and added, removed or renamed files, land on the next one. A save logs these errors; a broken route's requests answer a 500 naming it; a helper that doesn't parse fails only the routes importing it. Never prerendered.
 
 ## env and index.dev.ts

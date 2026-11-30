@@ -64,7 +64,7 @@ test("calls an api/ route's functions from the app, under its folder's gate, kee
   await expect(output).toHaveText("Locked until noon");
 });
 
-test("answers a route's verbs at its calls' URL when the call header is absent", async ({ request }) => {
+test("answers a folder's verbs at the URL of the call file beside it when the call header is absent", async ({ request }) => {
   const admin = { headers: { cookie: "admin=root" } };
   const post = await request.post("/api/admin/desk", { ...admin, data: [] });
 

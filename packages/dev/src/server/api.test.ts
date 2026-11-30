@@ -74,6 +74,28 @@ describe("api routes", () => {
     expect(await (await app(new Request("http://localhost/api/legacy/x"), { env: { KEY: "k" } as object })).json()).toMatchObject({ env: { KEY: "k" } });
   });
 
+  it("will answer below a module's path by its default, the rest in params, behind a static or deeper route", async () => {
+    const fetch = serve([
+      route(["files"], { default: () => Current.get().params }),
+      route(["files", "list"], { GET: () => "list" }),
+      route(["files", "deep", ":id"], { GET: () => "deep" }),
+      route(["files", "deep", "box"], { default: () => {} }, true),
+      route(["files", "deep", "box", "x"], { POST: () => "x" }),
+      route(["photo", ":id"], { GET: () => "photo" }),
+    ]);
+
+    expect(await (await fetch("/api/files")).json()).toEqual({});
+    expect(await (await fetch("/api/files/a/b%2Fc", { method: "PUT" })).json()).toEqual({ "*": "a/b/c" });
+    expect(await (await fetch("/api/files/a//b")).json()).toEqual({ "*": "a//b" });
+    expect(await (await fetch("/api/files/list")).text()).toBe("list");
+    expect(await (await fetch("/api/files/deep/7")).text()).toBe("deep");
+    expect(await (await fetch("/api/files/deep/7/more")).json()).toEqual({ "*": "deep/7/more" });
+    expect(await (await fetch("/api/files/deep")).json()).toEqual({ "*": "deep" });
+    expect(await (await fetch("/api/files/deep/box/y")).json()).toEqual({ "*": "deep/box/y" });
+    expect((await fetch("/api/files/")).status).toBe(404);
+    expect((await fetch("/api/photo/7/more")).status).toBe(404);
+  });
+
   it("will answer a JSON 404 for a path no module serves, an empty segment and a folder index with only a gate", async () => {
     const fetch = serve([route(["admin"], { default: () => {} }, true), route(["hello"], { GET: () => "hi" })]);
 
@@ -295,6 +317,18 @@ describe("api calls", () => {
 
     expect([await signed.json(), signed.headers.get("x-wrapped")]).toEqual([{ value: "ada" }, "200"]);
     expect([refused.status, await refused.json(), refused.headers.get("x-wrapped")]).toEqual([403, expect.objectContaining({ message: "Sign in." }), "403"]);
+  });
+
+  it("will answer verbs from a folder's index and calls from the file beside it, both under the folder's gate", async () => {
+    const seen: string[] = [];
+    const fetch = serve([
+      { ...route(["account"], { default: () => void seen.push("gate"), GET: () => "verb", Taken }, true), calls: {}, classes: { "/api/account#Taken": "Taken" } },
+      callable(["account"], { async rename(name: string) { return `${name}!`; } }, { rename: "rename" }),
+    ]);
+
+    expect(await (await fetch("/api/account", call("rename", ["ada"]))).json()).toEqual({ value: "ada!" });
+    expect(await (await fetch("/api/account")).text()).toBe("verb");
+    expect(seen).toEqual(["gate", "gate"]);
   });
 
   it("will keep a call's error class on its reply, and answer a failure to load as a call's 500", async () => {

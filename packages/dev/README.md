@@ -418,7 +418,8 @@ export async function POST() {
   keep anything that changes state off `GET`. A logout is `POST` in `api/(logout).ts`, not `GET`.
 - A route or gate that throws anything but an `HttpError` answers a logged 500 - its message shows
   in dev only, as with `handle`.
-- A `default` export answers every method on its path - a catch-all, and the place to mount a
+- A `default` export answers every method on its path, and below it wherever no deeper route
+  matches - the rest in `Current.get().params["*"]`. It is a catch-all, and the place to mount a
   fetch handler. Routes take no arguments, so the default is an arrow that returns the handler,
   which is then called with `(request, env, ctx)`:
 
@@ -466,18 +467,21 @@ export async function POST() {
 
 #### Calls
 
-Any other exported async function in a route is a call. The app imports it, gets a typed stub, and
-the function runs on the server:
+A module in `api/` serves verbs or calls, never both. A verb module exports verbs or a `default`; a
+call module exports async functions, each a call. Either may export `Error` subclasses and types.
+The app imports a call, gets a typed stub, and the function runs on the server:
 
 ```ts
-// api/(account).ts
+// api/account/index.ts - verbs, and the gate for account/ and the call file beside it
+export default () => void Session.new();
 export const GET = () => Session.get().user; // REST: GET /api/account
 
+// api/(account).ts - calls
 export class Taken extends Error {
   status = 409;
 }
 
-export async function rename(name: string) { // call
+export async function rename(name: string) {
   if (await db.user.exists(name)) throw new Taken(`${name} is taken.`);
   return db.user.rename(name);
 }
@@ -486,24 +490,28 @@ export async function rename(name: string) { // call
 import { rename, Taken } from "../../api/(account)";
 ```
 
-- A call is a `POST` to its module's path - `api/(account).ts` posts to `/api/account`,
-  `api/admin/index.ts` to `/api/admin` - with the `x-expressive-call` header naming it and a JSON
-  array of arguments. The reply is `{ value }`. A `POST` without the header goes to the module's
-  verbs, so a call and `POST` share a path.
+- A call is a `POST` to its module's path - `api/(account).ts` posts to `/api/account` - with the
+  `x-expressive-call` header naming it and a JSON array of arguments. The reply is `{ value }`. A
+  `POST` without the header goes to the verbs at that path, so a call and `POST` share it.
+- A call file beside a folder of the same name belongs to the folder: the folder's gates run before
+  its calls, and the folder's `index.ts` serves the verbs at its path. A call named like a route in
+  the folder (`rename` beside `api/account/(rename).ts`) fails the build; dev logs it on save.
+- An `index.ts` is never a call module - put its calls in the file beside its folder.
 - Calls are always `POST`. Export `GET` to serve a GET - a call with no parameters can still mutate.
 - The folder gates run before a call as before a verb: a refusal rejects the call with the gate's
   error, Models a gate activates are found by `X.get()` in the call, and `next` wraps it.
-- An exported `Error` subclass crosses with the calls: thrown on the server, it rejects on the
-  client as the same class, its fields kept - one a gate throws too, whichever route exports it.
-  Other errors answer a 500, as with `handle`.
+- An `Error` subclass a call module exports crosses with the calls: thrown on the server, it rejects
+  on the client as the same class, its fields kept - one a gate throws too. One a verb module
+  exports rejects as an `Error` with its message and fields, so declare an error the client must
+  catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
 - Only calls the client build imports are callable; an unimported export is no endpoint. Their ids
   are a per-build hash unless `remote: { opaque: false }`. In dev, the calls of every route module
   the browser loaded are callable.
 - A call reads the request from `Current` - cookies, headers, `env`.
 - Calls sit on static paths: a module under `[param]` or `[...]` with a call fails the build -
-  take the id as an argument. `api/index.ts`'s calls are reserved, like its other exports.
-- The client may import a route's calls, `Error` subclasses and types - not its verbs or its
-  `default`, and nothing from a helper.
+  take the id as an argument.
+- The client may import a call module's calls, `Error` subclasses and types - and nothing from a
+  verb module or a helper.
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
 Model or function in a call: `Current.get().url`, `.cookies`, `.request` (a Web `Request`), and
@@ -577,12 +585,15 @@ The dev server and the build fail on:
   re-export, is not flagged;
 - a `().ts` with no name, `(name)` folders, a `[...]` folder, a named rest (`[...slug]` - use
   `[...]` or `[slug]`), a name starting with `:` or `*`, two `[param]`s in one folder, and two
-  modules on one path (`api/(dev).ts` beside `api/dev/index.ts`);
+  modules on one path (`api/(dev).ts` and `api/(dev).tsx`);
+- a module exporting both verbs (or a `default`) and calls, an `index.ts` exporting calls, and a
+  file beside its folder (`api/(dev).ts` beside `api/dev/`) exporting verbs;
+- a call named like a route in its folder, or an error class exported under one name by a call file
+  and its folder's `index.ts` - the build fails; dev logs it on save;
 - `app/api/`, `app/(api)/`, `app/(api).tsx` or `public/api/` beside `api/`, in any case - `/api`
   belongs to the folder. Without `api/`, the app may own `/api` itself;
 - a call under a `[param]` or `[...]`;
-- a client module importing a verb or a `default` from a route, or anything from a helper, through
-  an alias too.
+- a client module importing anything from a verb module or a helper, through an alias too.
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. A save

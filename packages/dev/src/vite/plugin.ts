@@ -8,7 +8,7 @@ import { createServerModuleRunner, runnerImport, type Plugin, type Rollup, type 
 import type { ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
-import { owns, VERBS, type Api, type ApiRoute } from "../server/api";
+import { owns, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered } from "../server/env";
@@ -20,7 +20,7 @@ import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expr
 import { staticFile } from "../server/listen";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, helperAt, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
+import { apiErrors, helperAt, servedBy, leafOf, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type ApiHelper, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -151,6 +151,17 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   const apiRoute = (file: string) => (file.startsWith(apiDir + sep) ? apiScanned().routes.find(route => route.file === file) : undefined);
 
+  const served = new Map<string, { at: number; verbs: string[] }>();
+
+  const verbsOf = (file: string) => {
+    const at = statSync(file).mtimeMs;
+    let known = served.get(file);
+
+    if (known?.at !== at) served.set(file, (known = { at, verbs: servedBy(file, readFileSync(file, "utf8")) }));
+
+    return known.verbs;
+  };
+
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
 
   const entries = () => [join(root, "index.ts"), join(root, "index.dev.ts")].map(file => existsSync(file) && file);
@@ -280,9 +291,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a helper in api/ is server-only; import a route's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
-        const served = await servedImports(importer.split("?")[0], file, resolving(this));
-
-        if (served.length) this.error(`${relative(root, importer)} imports ${served.join(", ")} from ${relative(root, file)} - verbs and a default answer HTTP on the server; fetch the route, or import its calls.`);
+        if (verbsOf(file).length &&!typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
 
         return resolved;
       }
@@ -436,6 +445,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       server.watcher.on("unlink", moved);
       server.watcher.on("addDir", moved);
       server.watcher.on("unlinkDir", moved);
+      server.watcher.on("change", moved);
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
@@ -613,24 +623,26 @@ const FETCH: UserConfig = {
 
 const sourcesOf = (resolve: Sources["resolve"]): Sources => ({ resolve, read: path => readFileSync(path, "utf8") });
 
-const resolving = (context: Pick<Rollup.PluginContext, "resolve">) => sourcesOf(async (spec, importer) => (await context.resolve(spec, importer, { skipSelf: true }))?.id.split("?")[0]);
-
-/** What `importer` takes from the route in `file` that serves HTTP - its verbs and default. */
-async function servedImports(importer: string, file: string, sources: Sources): Promise<string[]> {
-  const served: string[] = [];
-  let imports: Module["imports"];
+/** Whether `importer` takes only types from `spec` - every import and re-export of it is `type`. */
+function typeOnly(importer: string, spec: string): boolean {
+  let body: Module["body"];
 
   try {
-    imports = moduleOf(importer, sources.read(importer)).imports;
+    body = moduleOf(importer, readFileSync(importer, "utf8")).body;
   } catch {
-    return served;
+    return false;
   }
 
-  for (const { from, name, type } of imports.values())
-    if (!type && (name === "default" || VERBS.includes(name)) && (await sources.resolve(from, importer)) === file) served.push(name);
+  type From = Extract<Module["body"][number], { type: "ImportDeclaration" | "ExportNamedDeclaration" | "ExportAllDeclaration" }>;
+  const found = body.filter((node): node is From => (node.type === "ImportDeclaration" || node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source?.value === spec);
 
-  return served;
+  return !!found.length && found.every(node =>
+    node.type === "ImportDeclaration" ? node.importKind === "type" || (!!node.specifiers.length && node.specifiers.every(one => one.type === "ImportSpecifier" && one.importKind === "type")) :
+    node.type === "ExportNamedDeclaration" ? node.exportKind === "type" || node.specifiers.every(one => one.exportKind === "type") :
+    node.exportKind === "type");
 }
+
+const resolving = (context: Pick<Rollup.PluginContext, "resolve">) => sourcesOf(async (spec, importer) => (await context.resolve(spec, importer, { skipSelf: true }))?.id.split("?")[0]);
 
 async function namedExports(project: Project): Promise<string[]> {
   const { exports } = await scanExports(readFileSync(project.configPath!, "utf8"), project.configPath!);

@@ -8,8 +8,6 @@ export class Locked extends Error {
   }
 }
 
-export const GET = () => ({ desk: Admin.get().name });
-
 export async function whoami() {
   return Admin.get().name;
 }
