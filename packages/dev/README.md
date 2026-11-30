@@ -202,7 +202,8 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   export const Page = () => Params.path.length ? <Legacy /> : <Home />;
   ```
 
-  `/` renders `Home`, a path no route claims renders `Legacy` - a 200, with no `Catch` needed. A
+  `/` renders `Home`, a path no route fits renders `Legacy` - a 200, with no `Catch` needed. A
+  path that fits a param route but fails it - a non-number, a static sibling's name - still 404s. A
   folder with a `Catch` keeps its unmatched paths, unless a param sits on or above it - those
   reach the rest page. The rest stands alone, the index
   exports `Page`, and only the `Page` reads it - not the index's `default` or `Layout`. Named

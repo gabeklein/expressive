@@ -143,7 +143,8 @@ export const Params = { path: [] as string[] };   // rest: /docs → []; /docs/a
   export const Page = () => Params.path.length ? <Legacy/> : <Home/>;
   ```
 
-  - That serves a 200 and needs no `Catch`. A folder below with a `Catch` keeps its unmatched paths, unless a param sits on or above it - the router's 404 route doesn't claim under a param, so those reach the rest page.
+  - That serves a 200 and needs no `Catch`. Only a path no route fits reaches it: one that fits a param route but fails it - a non-number, a static sibling's name - still 404s in the parent's `Catch`.
+  - A folder below with a `Catch` keeps its unmatched paths, unless a param sits on or above it - the router's 404 route doesn't claim under a param, so those reach the rest page.
   - The rest stands alone in the index's `Params`, and the index must export `Page` - otherwise a build error.
   - Only the `Page` reads it, being the route it's bound to. The index's `default` and `Layout` sit above the routes below, so the rest isn't theirs.
 - **On an `api/` verb module,** the same way. Its verbs read `Params`.
