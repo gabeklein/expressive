@@ -64,6 +64,8 @@ export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 
 const SETTLE = 30_000;
 
+const WAITING = 250;
+
 export function bootstrap(appImport: string): string {
   return `\
 import { hydrate, render } from "@expressive/dom";
@@ -132,21 +134,23 @@ export default async function page(path) {
   const stop = Router.on({ setup(self) { router = self; } });
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(new Error("did not settle within ${SETTLE / 1000}s.")), ${SETTLE});
-  const mark = { called: false, abort, path };
+  const waiting = new Error("waits on a call.");
+  let wait;
+  const mark = { abort, path, called() { if (!mark.done) wait ??= setTimeout(() => abort.abort(waiting), ${WAITING}); } };
 
   try {
     const output = await scope.run(mark, () => renderToString(jsx(App, { path }), { signal: abort.signal }));
-    if (mark.called) return null;
     if (mark.failed) throw mark.failed[0];
     return { ...output, path: router ? router.path : path };
   } catch (error) {
-    if (mark.called) return null;
+    if (error === waiting) return null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";
     if (error instanceof Redirect || error instanceof NotFound) return "decided";
     throw error;
   } finally {
     mark.done = true;
     clearTimeout(timer);
+    clearTimeout(wait);
     stop();
   }
 }
@@ -162,22 +166,13 @@ const { AsyncLocalStorage } = process.getBuiltinModule("node:async_hooks");
 
 export const scope = new AsyncLocalStorage();
 
-function halt() {
-  const error = new Error("Remote calls do not run at build.");
+export function call() {
   const mark = scope.getStore();
 
-  if (mark) {
-    mark.called = true;
-    mark.abort?.abort(error);
-  }
+  if (mark?.abort) return mark.called(), new Promise(() => {});
+  if (mark) mark.called = true;
 
-  return error;
-}
-
-export function call() {
-  if (scope.getStore()?.abort) return halt(), new Promise(() => {});
-
-  const refused = Promise.reject(halt());
+  const refused = Promise.reject(new Error("Remote calls do not run at build."));
 
   refused.catch(() => {});
 

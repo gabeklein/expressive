@@ -106,7 +106,7 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
-  it("will render pages beside api/ calls and return null for one whose render or route default calls them", async () => {
+  it("will render pages beside api/ calls and return null for one whose render or route default waits on them", async () => {
     const root = project({
       "api/(user).ts": `
         export async function user() { return "ada"; }
@@ -143,6 +143,21 @@ describe("launch", { timeout: 30_000 }, () => {
         export default class Guard extends Model { protected async new() { await user(); } }
         export const Page = () => <p>guarded</p>;
       `,
+      "app/watch/index.tsx": `
+        import { Model, set } from "@expressive/mvc";
+        import { user } from "../../api/(user)";
+        export default class Watch extends Model {
+          name = set(() => user());
+          protected new() { return this.get(() => void this.name); }
+        }
+        export const Page = () => <p>watched</p>;
+      `,
+      "app/required/index.tsx": `
+        import { Model, set } from "@expressive/mvc";
+        import { user } from "../../api/(user)";
+        export default class Required extends Model { name = set(() => user(), true); }
+        export const Page = () => <p>{Required.get().name}</p>;
+      `,
       "app/(broke).tsx": `export const Page = () => { throw new Error("broke"); };`,
       "app/blog/[slug].tsx": `
         import { slugs } from "../../api/(user)";
@@ -156,9 +171,11 @@ describe("launch", { timeout: 30_000 }, () => {
     expect((await renderer.render("/") as Page).html).toContain("home</button>");
     expect(await renderer.render("/account")).toBeNull();
     expect(await renderer.render("/caught")).toBeNull();
-    expect(await renderer.render("/later")).toBeNull();
+    expect((await renderer.render("/later") as Page).html).toContain("<p>later</p>");
     expect((await renderer.render("/timer") as Page).html).toContain("<p>timer</p>");
     expect(await renderer.render("/guarded")).toBeNull();
+    expect((await renderer.render("/watch") as Page).html).toContain("<p>watched</p>");
+    expect(await renderer.render("/required")).toBeNull();
     await expect(renderer.render("/broke")).rejects.toThrow("broke");
     await new Promise(resolve => setTimeout(resolve, 20));
     renderer.close();
