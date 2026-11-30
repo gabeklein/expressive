@@ -64,7 +64,7 @@ What landed on the trunk. [route-naming.md](route-naming.md) replaces it with pl
 
 ## Provisional: verb params from the signature
 
-Superseded by [route-naming.md](route-naming.md): calls move to their own paths with keyed bodies, and verbs take only a first parameter named `id`.
+Superseded by [route-naming.md](route-naming.md): calls move to their own paths with keyed bodies, and routes declare URL params with a `Params` export.
 
 This is to be checked once the call spike is done. A verb's parameters are path segments:
 
