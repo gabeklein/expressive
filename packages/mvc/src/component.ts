@@ -1,4 +1,4 @@
-import { join } from './context';
+import { Context, join } from './context';
 import { element } from './element';
 import { listener } from './observable';
 import { set } from './field/set';
@@ -51,6 +51,18 @@ type ForProps<T extends Model> = {
       is?: never;
     }
 ) & { [K in Acceptable<Pick<T, Exclude<keyof T, keyof Component>>>]?: T[K] };
+
+type ForContext = {
+  children: Component.Node;
+  /**
+   * Context to render children in, as its members - the host neither pushes, registers nor pops it.
+   *
+   * Read once, when the element mounts - key the element by the context to change it.
+   */
+  for: Context;
+  fallback?: Component.Node | false;
+  catch?: (error: Error, instance: Component) => Promise<void> | void;
+};
 
 declare namespace Component {
   /**
@@ -114,7 +126,7 @@ declare namespace Component {
  *
  * Without `render`, children pass through. Props assign to fields on construction and on every
  * update; a prop omitted later resets its field to `undefined`. Bare `Component` given `for` provides
- * one Model to its children; a provided Component instance renders around them. Provider attributes
+ * one Model to its children, or renders them in a given `Context`; a provided Component instance renders around them. Provider attributes
  * assign to its fields; render-declared props are not forwarded. One provider places an instance at
  * a time - the last writer wins.
  *
@@ -134,7 +146,7 @@ class Component<P = unknown> extends Model {
    * Assigning a new object applies it - field props are written; one passed before and absent now
    * resets to `undefined`. Non-enumerable once active. With `P` a Model, typed for `for`.
    */
-  declare readonly props: [P] extends [Model] ? ForProps<P> : Component.Props<this>;
+  declare readonly props: [P] extends [Model] ? ForProps<P> : [P] extends [Context] ? ForContext : Component.Props<this>;
 
   /**
    * Identity when rendered in a collection - the instance id (`String(this)`) by default.

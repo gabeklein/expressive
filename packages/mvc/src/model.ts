@@ -57,7 +57,10 @@ const CHILDREN = new WeakMap<Model, Set<(child: Model) => void>>();
 const OWNS = new WeakMap<Model, Set<Model>>();
 
 /** Instances mid-activation. */
-const ACTIVE = new WeakMap<Model, { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] }>();
+type Active = { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] };
+
+const ACTIVE = new WeakMap<Model, Active>();
+const PARKED = new WeakMap<Model, Active>();
 const OWNED = new WeakMap<Model, Set<(child: Model) => void>>();
 
 type Got<C extends { get(...args: any[]): any }> = ReturnType<C['get']> extends infer R
@@ -790,6 +793,33 @@ function init(state: Model, ...args: Model.Args) {
   PENDING.add(state);
 }
 
+/**
+ * Activate `state` with its effects and `ready` handlers parked - resolves once setup settles.
+ *
+ * For an instance built with bare `new`. Rejects with the error that destroyed it during setup.
+ * Effects and `ready` handlers start when the resolved function is called - never if it is not, or
+ * if the instance is destroyed first.
+ */
+function hold(state: Model): Promise<() => void> {
+  const up: Active = { waits: [], children: [], held: true, queue: [] };
+
+  PARKED.set(state, up);
+
+  try {
+    event(state);
+  } catch (error) {
+    return Promise.reject(error);
+  } finally {
+    PARKED.delete(state);
+  }
+
+  return Promise.all(up.waits).then(() => {
+    if (observer(state) === null) throw cause(state);
+
+    return () => up.children.splice(0).forEach((release) => release());
+  });
+}
+
 const cause = (state: Model) =>
   CAUSE.has(state) ? CAUSE.get(state) : new Error(`${state} is destroyed.`);
 
@@ -868,7 +898,7 @@ function activate(
 
   const above = PARENT.get(state);
   const owns = above && (OWNS.get(above) || OWNS.set(above, new Set()).get(above)!);
-  const up = above ? ACTIVE.get(above) : undefined;
+  const up = (above && ACTIVE.get(above)) || PARKED.get(state);
 
   if (owns) listener(state, () => void owns.delete(state), null);
 
@@ -1299,4 +1329,4 @@ function parent(child: object, value?: Model | null) {
 }
 
 export type { Got, Handler, Keyed };
-export { adopt, defer, event, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
+export { adopt, defer, event, hold, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };

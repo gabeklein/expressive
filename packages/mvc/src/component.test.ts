@@ -17,6 +17,17 @@ it('will render children by default', () => {
   expect(Component.new({}).render()).toBe(null);
 });
 
+it('will render children and provide nothing for a given context', () => {
+  class Session extends Model {}
+
+  const context = new Context({ Session });
+  const provider = Component.new({ for: context, children: 'members' }, new Context());
+
+  expect(provider.render()).toBe('members');
+  expect(Context.get(provider).get(Session, false)).toBeUndefined();
+  context.pop();
+});
+
 it('will derive key from instance identity', () => {
   const foo = Component.new({});
 

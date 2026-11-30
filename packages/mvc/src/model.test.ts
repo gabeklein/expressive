@@ -4,7 +4,7 @@ import { Context, resolver, within } from './context';
 import { get } from './field/get';
 import { ref } from './field/ref';
 import { set } from './field/set';
-import { Model, methodOf } from './model';
+import { Model, hold, methodOf } from './model';
 import { update } from './store';
 import { event, listener, watch } from './observable';
 
@@ -3827,6 +3827,84 @@ describe('context argument', () => {
 
     expect(context.get(Theme, false)).toBeUndefined();
     expect(() => theme.set(null)).not.toThrow();
+  });
+});
+
+describe('hold', () => {
+  it('will finish setup with effects and ready parked until started', async () => {
+    const order: string[] = [];
+    const promise = mockPromise();
+
+    class Child extends Model {
+      protected new() {
+        this.get(() => void order.push('child effect'));
+      }
+    }
+
+    class Test extends Model {
+      child = new Child();
+
+      protected async new() {
+        this.get(() => void order.push('effect'));
+        await promise;
+        order.push('new');
+      }
+    }
+
+    Test.on({ ready: () => void order.push('ready') });
+
+    const test = new Test();
+    const held = hold(test);
+
+    promise.resolve();
+    const start = await held;
+    await flushMicrotasks();
+    expect(order).toEqual(['new']);
+
+    start();
+    start();
+    await flushMicrotasks();
+    expect(order).toEqual(['new', 'ready', 'child effect', 'effect']);
+  });
+
+  it('will reject with an error thrown or rejected in setup', async () => {
+    const error = new Error('refused');
+
+    class Sync extends Model {
+      protected new() {
+        throw error;
+      }
+    }
+
+    class Async extends Model {
+      protected async new() {
+        throw error;
+      }
+    }
+
+    const stop = Model.on({ catch: () => {} });
+
+    await expect(hold(new Sync())).rejects.toBe(error);
+    await expect(hold(new Async())).rejects.toBe(error);
+    stop();
+  });
+
+  it('will not start effects of an instance destroyed before release', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const test = new Test();
+    const start = await hold(test);
+
+    test.set(null);
+    start();
+    await flushMicrotasks();
+    expect(effect).not.toHaveBeenCalled();
   });
 });
 
