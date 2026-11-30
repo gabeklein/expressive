@@ -69,6 +69,7 @@ interface Fiber {
   claimed?: Claim;
   settled?: Record<string, any>;
   dehydrated?: boolean;
+  parked?: boolean;
   root?: Root;
   dev?: object;
 }

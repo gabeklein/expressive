@@ -99,7 +99,22 @@ describe('Redirect', () => {
     expect(window.location.pathname).toBe('/');
   });
 
-  it.each(['immediately', 'after suspending'])('will hold the screen through a redirect thrown %s', async (when) => {
+  class Sectioned extends Route {
+    render() {
+      return <section>{this.children}</section>;
+    }
+  }
+
+  const Layout = (props: { children?: Component.Node }) => <main>{props.children}</main>;
+
+  it.each([
+    ['immediately', (Me: () => never) => <Route to="/me" as={Me} />],
+    ['after suspending', (Me: () => never) => <Route to="/me" as={Me} />],
+    ['after suspending, under a host node', (Me: () => never) => <Route to="/me"><section><Me /></section></Route>],
+    ['after suspending, beside text', (Me: () => never) => <Route to="/me">hi<Me /></Route>],
+    ['after suspending, under a subclass render', (Me: () => never) => <Sectioned to="/me"><Me /></Sectioned>],
+    ['after suspending, under a layout', (Me: () => never) => <Route to="/me" as={Layout}><Me /></Route>]
+  ])('will hold the screen through a redirect thrown %s', async (when, me) => {
     location('/');
     const page = mockPromise<void>();
     const target = mockPromise<void>();
@@ -120,7 +135,7 @@ describe('Redirect', () => {
     const view = await renderAct(
       <>
         <Route to="/" as={() => <h1>home</h1>} />
-        <Route to="/me" as={Me} />
+        {me(Me)}
         <Route to="/login" as={Login} />
       </>
     );

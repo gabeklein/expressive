@@ -835,6 +835,97 @@ describe('suspense and recovery', () => {
       await until(() => expect(root.textContent).toBe('next'));
     });
 
+    it('will hold through a redirect after suspending under a provider', async () => {
+      const page = mockPromise<void>();
+      const gate = mockPromise<void>();
+      let paged = false;
+      let fixed = false;
+
+      function Page() {
+        if (!paged) throw page.then(() => void (paged = true));
+        if (!fixed) throw redirect();
+        return <p>next</p>;
+      }
+
+      class Box extends Model {}
+
+      class Slot extends Component {
+        box = new Box();
+        next = false;
+        fallback = <i>recovering</i>;
+
+        catch() {
+          return gate.then(() => void (fixed = true));
+        }
+
+        render() {
+          return this.next ? <Component for={this.box}><Page /></Component> : null;
+        }
+      }
+
+      let slot!: Slot;
+      const root = place(
+        <Component catch={() => new Promise<void>(() => {})}>
+          <b>current</b>
+          <Slot is={(self) => void Object.defineProperty(slot = self, HOLD, { value: true })} />
+        </Component>
+      );
+
+      pending(() => (slot.next = true));
+      await flushMicrotasks();
+      page.resolve();
+      await until(() => expect(paged).toBe(true));
+      await flushMicrotasks();
+      expect(root.textContent).toBe('current');
+
+      gate.resolve();
+      await until(() => expect(root.textContent).toBe('currentnext'));
+    });
+
+    it('will show the fallback for a redirect from a provider committed since it suspended', async () => {
+      const page = mockPromise<void>();
+      let paged = false;
+
+      function Page(props: { n?: number }) {
+        if (!paged) throw page.then(() => void (paged = true));
+        if (props.n) throw redirect();
+        return <p>next</p>;
+      }
+
+      class Box extends Model {}
+
+      class Slot extends Component {
+        box = new Box();
+        next = false;
+        n = 0;
+        fallback = <i>recovering</i>;
+
+        catch() {
+          return new Promise<void>(() => {});
+        }
+
+        render() {
+          return this.next ? <Component for={this.box}><Page n={this.n} /></Component> : null;
+        }
+      }
+
+      let slot!: Slot;
+      const root = place(
+        <Component catch={() => new Promise<void>(() => {})}>
+          <b>current</b>
+          <Slot is={(self) => void Object.defineProperty(slot = self, HOLD, { value: true })} />
+        </Component>
+      );
+
+      pending(() => (slot.next = true));
+      await flushMicrotasks();
+      page.resolve();
+      await until(() => expect(root.textContent).toBe('currentnext'));
+
+      pending(() => (slot.n = 1));
+      await until(() => expect(root.textContent).toBe('currentrecovering'));
+    });
+
     it('will show the fallback for a redirect from a view patched in the update', async () => {
       const gate = mockPromise<void>();
       const { app, root, caught } = held('prop');
