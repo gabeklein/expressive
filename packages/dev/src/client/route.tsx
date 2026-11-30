@@ -6,9 +6,13 @@ import { Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
 
+import { bind, boundOf, filled, pathOf, valid, values, type Bound, type Level } from "./params";
+
 type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 
-type EntryHook = (route: Route) => Model.Extends | void | Promise<Model.Extends | void>;
+type EntryHook = ((route: Route) => Model.Extends | void | Promise<Model.Extends | void>) & { params?: Bound };
+
+let building: Base | undefined;
 
 const DEFAULTS = new WeakMap<Route, Model>();
 const DISPOSE = new WeakMap<Route, () => void>();
@@ -67,7 +71,50 @@ export class Route extends Base {
     PREFIX.set(this.is, params);
     return params;
   }
+
+  protected get children(): Component.Node {
+    const { enter } = this.props as { enter?: EntryHook };
+
+    return enter?.params && !valid(this, enter.params) ? null : super.children;
+  }
+
+  resolve(url: string): string {
+    const resolved = super.resolve(url);
+
+    return /^([a-z][a-z\d+.-]*:|[/#?])/i.test(url) ? resolved : filled(this, resolved);
+  }
+
+  /**
+   * Navigate relative to this Route.
+   *
+   * A string resolves against its anchor - below a path that left out a default, the default fills in.
+   * An object sets this route's own params in place - on a route declaring `Params`, its keys, defaults filled.
+   */
+  goto(to: string | Record<string, string | number | string[]> = ".", replace = false) {
+    const bound = boundOf(this);
+    const path = typeof to == "object" && bound && pathOf(this, bound, to);
+
+    if (path) this.router.goto(path, replace);
+    else super.goto(to as Record<string, string>, replace);
+  }
 }
+
+function read(level: Level, key: string): unknown {
+  const from = building ?? Route.get(false);
+
+  if (!from) throw new Error(`${level.tag}: read \`Params\` before awaiting: \`const { ${key} } = Params\``);
+
+  for (let at: Base | undefined = from; at; at = at.parent) {
+    const bound = boundOf(at);
+    const found = bound?.level.tag === level.tag && values(at, bound);
+
+    if (found) return found[key];
+  }
+
+  throw new Error(`${level.tag}: \`Params\` read outside its route - read it in that route or one below it.`);
+}
+
+Object.defineProperty(Route, Symbol.for("@expressive/dev#params"), { value: read });
 
 const PREFIX = new WeakMap<Route, Record<string, string>>();
 
@@ -76,6 +123,8 @@ const WATCHED = new WeakSet<Route>();
 const REDIRECTING = new WeakSet<object>();
 
 function arm(route: Route, hook: EntryHook | undefined) {
+  bind(route, hook?.params);
+
   const refused = (error: unknown, token: object) => {
     if (!route.matched || TOKENS.get(route.is) !== token) return;
     try {
@@ -95,7 +144,14 @@ function arm(route: Route, hook: EntryHook | undefined) {
       console.warn(`${source}: a Model default without Page renders nothing.`);
     }
     const context = new Context(Context.get(route));
-    const instance = (value as Model.Type<Model>).new(context);
+    const outer = building;
+    let instance: Model;
+    building = route;
+    try {
+      instance = (value as Model.Type<Model>).new(context);
+    } finally {
+      building = outer;
+    }
     OWNED.set(instance, () => TOKENS.get(route.is) !== token || !route.matched);
     try {
       await instance.set();
@@ -182,6 +238,8 @@ function arm(route: Route, hook: EntryHook | undefined) {
   }
 
   route.redirect = hook && (() => {
+    if (hook.params && !valid(route, hook.params)) return null;
+
     const token = {};
     TOKENS.set(route.is, token);
     try {

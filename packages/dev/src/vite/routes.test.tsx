@@ -2,7 +2,7 @@
 // @vitest-environment-options { "url": "http://localhost/" }
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
@@ -11,6 +11,7 @@ import { Link, Redirect } from "@expressive/router";
 
 import { browserRouter, location, mount, settle } from "../../test.setup";
 import { Route } from "../client";
+import { declared, paramsModule } from "./params";
 import { generateRoutes, pagePatterns, staticPaths } from "./routes";
 import { scanExports } from "./scan";
 
@@ -334,6 +335,70 @@ describe("app/ routing (codegen)", () => {
   it("[...] is a catch-all → to=\"*\"", async () => {
     const out = await generate({ "docs/[...].tsx": PAGE });
     expect(out).toContain('<Route to="*" as={DocsCatchall} />');
+  });
+
+  it("will route a leaf's Params below its name, one route per path a default leaves out", async () => {
+    const out = await generate({ "index.tsx": PAGE, "(blog).tsx": `${PAGE}; export const Params = { slug: "" };`, "(list).tsx": `${PAGE}; export const Params = { page: 1 };` });
+
+    expect(out).toContain('import { level as BlogParams } from "\\u0000expressive-params:app/(blog).tsx";');
+    expect(out).toContain('<Route to="blog/:slug" as={Blog} enter={watching(() => {}, "app/(blog).tsx", false, { level: BlogParams, names: ["slug"] })} />');
+    expect(out).toContain('<Route to="list" as={List} enter={watching(() => {}, "app/(list).tsx", false, { level: ListParams, names: ["page"] })} />');
+    expect(out).toContain('<Route to="list/:page" as={List}');
+    expect(out).toContain("const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });");
+  });
+
+  it("will move a folder below its index's Params, serving only the index page at a bare path", async () => {
+    const out = await generate({
+      "room/index.tsx": `${PAGE}; export const Params = { id: "new" }; export default class Room extends Model {}`,
+      "room/(notes).tsx": PAGE,
+      "org/index.tsx": `${PAGE}; export const Params = { id: "" }; export default (props) => props.children;`,
+      "org/team/index.tsx": `${PAGE}; export const Params = { id: "" }; export const Catch = () => null;`,
+      "hub/index.tsx": `export const Layout = props => props.children; export const Params = { tab: "home" };`,
+      "hub/(feed).tsx": PAGE,
+      "lazy/index.tsx": `${PAGE}; export const Params = { id: "" }; export { Room as default } from "./room";`,
+    });
+
+    expect(out).toMatch(/<Route to="room" as={Through} enter={watching\(\(\) => RoomScope\(\), "app\/room\/index.tsx", false, { level: RoomParams, names: \["id"\] }\)}>\s*<Route as={Room} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="room\/:id" [^\n]*>\s*<Route as={Room} \/>\s*<Route to="notes" as={RoomNotes} \/>\s*<\/Route>/);
+    expect(out).toContain('<Route to="org/:id" as={OrgScoped} enter={watching(() => {}, "app/org/index.tsx", false, { level: OrgParams, names: ["id"] })}>');
+    expect(out).toContain('{ level: OrgTeamParams, names: ["id~1"] }');
+    expect(out).toContain('<Route to="team/:id~1"');
+    expect(out).not.toContain('<Route to="hub" ');
+    expect(out).toContain('<Route to="hub/:tab" as={HubLayout}');
+    expect(out).toContain('const LazyEnterHook = watching(() => import("../app/lazy/index.tsx").then(m => hook(m.default, "app/lazy/index.tsx")), "app/lazy/index.tsx", false, { level: LazyParams, names: ["id"] });');
+  });
+
+  it("will list a defaulted bare path as a static page, and list paths() below a param", async () => {
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+    const appDir = join(root, "app");
+    const files = {
+      "index.tsx": PAGE,
+      "room/index.tsx": `${PAGE}; export const Params = { id: "new" }; export const paths = () => [];`,
+      "room/(notes).tsx": PAGE,
+      "(issue).tsx": `${PAGE}; export const Params = { n: 0 }; export const paths = () => [];`,
+      "(docs).tsx": `${PAGE}; export const Params = { path: [] as string[] };`,
+    };
+
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(appDir, path)), { recursive: true });
+      writeFileSync(join(appDir, path), source);
+    }
+
+    const { paths, sources } = await staticPaths(appDir, scanExports);
+
+    expect(paths.sort()).toEqual(["/", "/room"]);
+    expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["(issue).tsx", "room/index.tsx"]);
+    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs/*", "/issue/:n", "/room", "/room/:id", "/room/:id/notes"]);
+  });
+
+  it.each([
+    ["at the root", { "index.tsx": `${PAGE}; export const Params = { id: "" };` }, "the root can't declare Params"],
+    ["as a rest in an index", { "docs/index.tsx": `${PAGE}; export const Params = { path: [] as string[] };` }, "a rest param takes the rest of the path, leaving none for the routes below"],
+    ["on a page beside a folder of its name", { "(blog).tsx": `${PAGE}; export const Params = { slug: "" };`, "blog/(archive).tsx": PAGE }, "a page with Params beside the folder blog/"],
+    ["as a spread", { "(blog).tsx": `${PAGE}; const base = {}; export const Params = { ...base };`}, "Params can't spread"],
+  ])("will throw for Params %s", async (_, files, message) => {
+    await expect(generate(files)).rejects.toThrow(message);
   });
 
   it("will declare static segments before params, and params before a catch-all", async () => {
@@ -1017,5 +1082,190 @@ describe("app/ routing (generated)", () => {
     expect(root.textContent).toContain("broken");
     expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: "broken" }));
     logged.mockRestore();
+  });
+});
+
+describe("app/ routing (Params)", () => {
+  browserRouter();
+
+  const dirs: string[] = [];
+  const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
+  const BUILD = join(import.meta.dirname, "../../build");
+
+  beforeAll(() => mkdirSync(BUILD, { recursive: true }));
+  afterAll(() => rmSync(BUILD, { recursive: true, force: true }));
+
+  afterEach(() => {
+    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  });
+
+  /** Generate the tree, then bind each `Params` to its generated module as dev's plugin does. */
+  async function app(files: Record<string, string>, path: string) {
+    const root = mkdtempSync(join(BUILD, "params-"));
+    const out = join(root, "out", "routes.tsx");
+    const moduleOf = (tag: string) => join(root, "out", tag.replaceAll("/", "_"));
+
+    dirs.push(root);
+    mkdirSync(dirname(out), { recursive: true });
+
+    for (const [file, src] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), PRAGMA + src);
+    }
+
+    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), scanExports, tag => "./" + relative(dirname(out), moduleOf(tag))));
+
+    for (const file of Object.keys(files)) {
+      const full = join(root, file);
+      const source = readFileSync(full, "utf8");
+      const found = declared(file, full, source);
+
+      if (!found) continue;
+
+      writeFileSync(moduleOf(file), paramsModule(file, found.keys));
+      writeFileSync(full, source.slice(0, found.start) + `import { Params } from ${JSON.stringify(relative(dirname(full), moduleOf(file)))}; export { Params };` + source.slice(found.end));
+    }
+
+    location(path);
+
+    const { default: App } = await import(/* @vite-ignore */ out);
+
+    return { view: await mount(App) };
+  }
+
+  const shows = (read: () => unknown, expected: string) => vi.waitFor(() => expect(read()).toBe(expected));
+  const ROOT = `export const Page = () => <h1>home</h1>; export const Catch = ({ error }) => <p>{error.constructor.name}: {error.message}</p>;`;
+
+  it("will read three levels, one interleaved, with the same key at two", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/org/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>org</h1>;`,
+      "app/org/staff/team/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>team</h1>;`,
+      "app/org/staff/team/(member).tsx": `
+        import { Params as Org } from "../..";
+        import { Params as Team } from ".";
+        export const Params = { name: "" };
+        export const Page = () => <h1>{Params.name}/{Team.id}/{Org.id}</h1>;`,
+    }, "/org/acme/staff/team/core/member/bob");
+
+    await shows(() => view.querySelector("h1")?.textContent, "bob/core/acme");
+  });
+
+  it("will serve a default's bare path, filling the default for a relative link", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/space/index.tsx": `
+        import { Link } from "@expressive/dev";
+        import { Model } from "@expressive/mvc";
+        export const Params = { id: "lobby" };
+        export default class Space extends Model { name = Params.id; }
+        export const Page = () => <><h1>space {Space.get().name}</h1><Link to="notes">notes</Link><Link to=".">here</Link><Link to="?q=1">query</Link><Link to="../about">about</Link></>;`,
+      "app/space/(notes).tsx": `import { Params } from "."; export const Page = () => <h1>notes {Params.id}</h1>;`,
+      "app/(about).tsx": `import { Link } from "@expressive/dev"; export const Page = () => <><h1>about</h1><Link to="space">space</Link></>;`,
+    }, "/space");
+    const hrefs = () => [...view.querySelectorAll("a")].map(a => a.getAttribute("href"));
+
+    await shows(() => view.querySelector("h1")?.textContent, "space lobby");
+    expect(hrefs()).toEqual(["/space/lobby/notes", "/space/", "/space/?q=1", "/about"]);
+
+    view.querySelector("a")!.click();
+    await shows(() => view.querySelector("h1")?.textContent, "notes lobby");
+    expect(window.location.pathname).toBe("/space/lobby/notes");
+
+    window.history.pushState(null, "", "/space/deck");
+    await shows(() => view.querySelector("h1")?.textContent, "space deck");
+    expect(hrefs()).toEqual(["/space/deck/notes", "/space/deck/", "/space/deck/?q=1", "/space/about"]);
+
+    window.history.pushState(null, "", "/about");
+    await shows(() => view.querySelector("h1")?.textContent, "about");
+    expect(hrefs()).toEqual(["/about/space"]);
+  });
+
+  it("will read a rest param as the path's remaining segments", async () => {
+    const files = { "app/index.tsx": ROOT, "app/(docs).tsx": `import { Route } from "@expressive/dev"; export const Params = { path: [] as string[] }; export const Page = () => { const route = Route.get(); return <><h1>{Params.path.length}:{Params.path.join("+")}</h1><button onClick={() => route.goto({ path: ["x", "y"] })}>go</button></>; };` };
+
+    for (const [path, text] of [["/docs", "0:"], ["/docs/a/b", "2:a+b"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+      await shows(() => view.querySelector("h1")?.textContent, text);
+    }
+
+    document.querySelector("button")!.click();
+    await shows(() => document.querySelector("h1")?.textContent, "2:x+y");
+    expect(window.location.pathname).toBe("/docs/x/y");
+  });
+
+  it("will set a route's Params in place, filling defaults", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/(list).tsx": `
+        import { Route } from "@expressive/dev";
+        export const Params = { tab: "all", page: 1 };
+        export const Page = () => { const route = Route.get(); const { tab, page } = Params; return <><h1>{tab} {page + 1}</h1><button onClick={() => route.goto({ page: 2 })}>next</button><i onClick={() => route.goto({ nope: 1 })}>bad</i></>; };`,
+    }, "/list");
+
+    await shows(() => view.querySelector("h1")?.textContent, "all 2");
+    view.querySelector("button")!.click();
+    await shows(() => view.querySelector("h1")?.textContent, "all 3");
+    expect(window.location.pathname).toBe("/list/all/2");
+    expect(() => (view.querySelector("i") as HTMLElement).click()).toThrow('app/(list).tsx: Params has no "nope" - it declares tab, page.');
+  });
+
+  it("will 404 in the parent's Catch for a segment that isn't a number", async () => {
+    const files = {
+      "app/index.tsx": ROOT,
+      "app/(issue).tsx": `export const Params = { n: 0 }; export const Page = () => <h1>issue {Params.n + 1}</h1>;`,
+      "app/box/index.tsx": `export const Params = { n: 0 }; export const Page = () => <h1>box</h1>; export const Catch = ({ error }) => <p>box catch {Params.n}: {error.message}</p>;`,
+      "app/box/(lid).tsx": `export const Page = () => { throw new Error("lid"); };`,
+    };
+
+    for (const [path, text] of [["/issue/7", "issue 8"], ["/issue/seven", "NotFound: "], ["/box/x", "NotFound: "], ["/box/x/lid", "NotFound: "], ["/box/3/lid", "box catch 3: lid"]]) {
+      document.body.replaceChildren();
+      const { view } = await app(files, path);
+      await shows(() => path + " " + view.textContent, path + " " + text);
+    }
+  });
+
+  it("will read the last matched values on a screen held through the next navigation", async () => {
+    const { view } = await app({
+      "app/index.tsx": ROOT,
+      "app/room/index.tsx": `import { Link } from "@expressive/dev"; export const Params = { id: "" }; export const Page = () => <><h1>room {Params.id}</h1><Link to="/slow">slow</Link></>;`,
+      "app/(slow).tsx": `
+        import { Model } from "@expressive/mvc";
+        import { gate } from "../lib/gate";
+        export default class Slow extends Model { async new() { await gate.held; } }
+        export const Page = () => <h1>slow</h1>;`,
+      "lib/gate.ts": "export const gate = (globalThis as any).paramsGate = {} as { held: Promise<void>, open(): void }; gate.held = new Promise(open => gate.open = open);",
+    }, "/room/1");
+
+    await shows(() => view.querySelector("h1")?.textContent, "room 1");
+    view.querySelector("a")!.click();
+    await vi.waitFor(() => expect((globalThis as any).paramsGate).toBeDefined());
+    await settle();
+    expect(window.location.pathname).toBe("/room/1");
+    expect(view.querySelector("h1")?.textContent).toBe("room 1");
+
+    (globalThis as any).paramsGate.open();
+    await shows(() => view.querySelector("h1")?.textContent, "slow");
+  });
+
+  it("will throw for a read after an await, or from a route that isn't an ancestor", async () => {
+    const files = {
+      "app/index.tsx": ROOT,
+      "app/space/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>space</h1>;`,
+      "app/space/(late).tsx": `
+        import { Model } from "@expressive/mvc";
+        import { Params } from ".";
+        export default class Late extends Model { id = ""; async new() { await null; this.id = Params.id; } }
+        export const Page = () => <h1>late</h1>;`,
+      "app/(about).tsx": `import { Params } from "./space"; export const Page = () => <h1>{Params.id}</h1>;`,
+    };
+
+    const late = await app(files, "/space/a/late");
+    await shows(() => late.view.textContent, "Error: app/space/index.tsx: read `Params` before awaiting: `const { id } = Params`");
+
+    document.body.replaceChildren();
+    const about = await app(files, "/about");
+    await shows(() => about.view.textContent, "Error: app/space/index.tsx: `Params` read outside its route - read it in that route or one below it.");
   });
 });

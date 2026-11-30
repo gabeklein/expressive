@@ -56,6 +56,32 @@ it("will release a prebuilt default without a browser window", async () => {
   router.set(null);
 });
 
+describe("Params", () => {
+  const level = { tag: "app/room/index.tsx", keys: [{ name: "id", kind: "string" as const }] };
+  const read = (Route as unknown as Record<symbol, (level: object, key: string) => unknown>)[Symbol.for("@expressive/dev#params")];
+
+  it("will leave setting params in place to the router off a Params route, or off the current path", () => {
+    const router = Router.new(Context.root);
+    const plain = Route.new({ to: "plain/:id" });
+    const room = Route.new({ to: "room/:id", enter: Object.assign(() => {}, { params: { level, names: ["id"] } }) });
+
+    plain.goto({ id: "1" });
+    expect(router.path).toBe("/plain/1");
+    room.goto({ id: "2" });
+    expect(router.path).toBe("/room/2");
+    room.goto();
+    expect(router.path).toBe("/room/2");
+
+    plain.set(null);
+    room.set(null);
+    router.set(null);
+  });
+
+  it("will throw for a read outside a render or a default being built", () => {
+    expect(() => read(level, "id")).toThrow("app/room/index.tsx: read `Params` before awaiting: `const { id } = Params`");
+  });
+});
+
 it("will leave non-setup and unowned setup reports for other handlers", async () => {
   const seen: string[] = [];
   const stop = Model.on({ catch(_error, kind) { seen.push(kind); } });
