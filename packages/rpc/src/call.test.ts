@@ -87,6 +87,11 @@ describe("argsOf", () => {
     await expect(argsOf(body('{"c": 1}'), ["a", "...b"])).rejects.toThrow("c is not a parameter - expected a, b.");
     await expect(argsOf(body('{"c": 1}'), [])).rejects.toThrow("c is not a parameter - expected none.");
     await expect(argsOf(body('{"b": 1}'), ["...b"])).rejects.toThrow("b is a rest parameter - send an array.");
+    await expect(argsOf(body('{"__proto__": {"admin": true}}'), ["a"])).rejects.toThrow("__proto__ is not a parameter - expected a.");
+  });
+
+  it("will read only a body's own keys, never inherited ones", async () => {
+    expect(await argsOf(body("{}"), ["constructor", "...toString"])).toEqual([undefined]);
   });
 });
 

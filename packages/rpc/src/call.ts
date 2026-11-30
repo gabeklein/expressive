@@ -116,15 +116,16 @@ export async function argsOf(request: Request, signature?: Signature): Promise<u
   if (signature === null) return [body];
 
   const record = body as Record<string, unknown>;
+  const read = (key: string) => (Object.hasOwn(record, key) ? record[key] : undefined);
   const names = signature.map(name => name.replace(/^\.\.\./, ""));
   const unknown = Object.keys(record).find(key => !names.includes(key));
 
   if (unknown !== undefined) throw new BadRequest(`${unknown} is not a parameter - expected ${names.join(", ") || "none"}.`);
 
   return signature.flatMap((name, i) => {
-    if (!name.startsWith("...")) return [record[name]];
+    if (!name.startsWith("...")) return [read(name)];
 
-    const rest = record[names[i]] ?? [];
+    const rest = read(names[i]) ?? [];
 
     if (!Array.isArray(rest)) throw new BadRequest(`${names[i]} is a rest parameter - send an array.`);
 
