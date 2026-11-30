@@ -28,6 +28,7 @@ test("navigates between routes through links", async ({ page, open }) => {
 test("provides a route's default class to its pages", async ({ page, open }) => {
   await open("/blog");
   await expect(page.getByRole("listitem")).toHaveText(["hello", "world"]);
+  await expect(page).toHaveTitle("Blog");
 
   await open("/blog/world");
   await expect(page.getByRole("heading")).toHaveText("Post: world");
@@ -40,6 +41,7 @@ test("shows the blog Catch when a separate page throws NotFound", async ({ page,
   await open("/blog/missing");
   await expect(page.getByRole("alert")).toContainText("Blog post not found");
   await expect(page.getByRole("heading")).toHaveText("Blog post not found");
+  await expect(page.getByRole("alert")).toContainText("2 posts");
 });
 
 test("a default class redirects until it allows the route", async ({ page, open }) => {
@@ -121,5 +123,6 @@ test("prerenders pages, leaving those that call the server to the browser", asyn
 
   expect(await html("/about")).toContain(`<div id="root" data-prerender="/about">`);
   expect(await html("/tally")).toContain(`data-prerender="/tally"`);
+  expect(await html("/blog")).toContain(`data-prerender="/blog"`);
   expect(await html("/gate")).toContain(`<div id="root"></div>`);
 });

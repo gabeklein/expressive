@@ -5,6 +5,7 @@ import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } 
 import { Redirect } from "@expressive/rpc";
 import { childrenOf, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 import { replaced } from "@expressive/mvc/hot";
+import { hold } from "@expressive/mvc/host";
 
 type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
 
@@ -72,6 +73,7 @@ export class Route extends Base {
 const PREFIX = new WeakMap<Route, Record<string, string>>();
 
 const REFUSED = new Set<Route>();
+const DENIED = new WeakSet<Route>();
 const WATCHED = new WeakSet<Route>();
 const REDIRECTING = new WeakSet<object>();
 
@@ -82,6 +84,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return redirected(error);
     } catch (error) {
       remember(route);
+      DENIED.add(route.is);
       throw error;
     }
   };
@@ -95,10 +98,12 @@ function arm(route: Route, hook: EntryHook | undefined) {
       console.warn(`${source}: a Model default without Page renders nothing.`);
     }
     const context = new Context(Context.get(route));
-    const instance = (value as Model.Type<Model>).new(context);
+    const Type = value as Model.Type<Model>;
+    const instance = Component.is(Type) ? new Type({}, context) : new Type(context);
     OWNED.set(instance, () => TOKENS.get(route.is) !== token || !route.matched);
+    let start: () => void;
     try {
-      await instance.set();
+      start = await hold(instance);
     } catch (error) {
       instance.set(null);
       context.pop();
@@ -110,6 +115,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
       return;
     }
     (route.router.navigating ? RETIRE : DISPOSE).get(route.is)?.();
+    if (typeof window !== "undefined") start();
     DEFAULTS.set(route.is, instance);
     const originalNew = methodSource(value, "new");
     let retired = false;
@@ -137,8 +143,10 @@ function arm(route: Route, hook: EntryHook | undefined) {
         DISPOSE.delete(route.is);
         RETIRE.delete(route.is);
       }
-      instance.set(null);
-      context.pop();
+      settle(route, instance, () => {
+        instance.set(null);
+        context.pop();
+      });
     };
     const onHot = (event: Event) => {
       const source = (route.enter as EntryHook & { source?: string } | undefined)?.source;
@@ -172,20 +180,20 @@ function arm(route: Route, hook: EntryHook | undefined) {
 
   if (hook && !WRAPPED.has(route.is)) {
     const original = route.as;
+    const { leaf } = hook as EntryHook & { leaf?: boolean };
     WRAPPED.add(route.is);
     route.as = function DefaultContent(props: { children?: Component.Node }) {
       const Original = original;
-      const content = Original ? <Original>{props.children}</Original> : props.children;
       const instance = DEFAULTS.get(route.is);
-      if (!instance) return content;
-      if (!(instance instanceof Component)) return <Component for={instance}>{content}</Component>;
-      return <Component for={instance}><Around type={instance.constructor as typeof Component}>{content}</Around></Component>;
+      const page = leaf && instance instanceof Component ? instance : props.children;
+      return within(SLOTS, route, Original ? <Original>{page}</Original> : page, instance, Context.get());
     } as typeof route.as;
   }
 
   route.redirect = hook && (() => {
     const token = {};
     TOKENS.set(route.is, token);
+    DENIED.delete(route.is);
     try {
       const verdict = hook(route);
 
@@ -198,9 +206,105 @@ function arm(route: Route, hook: EntryHook | undefined) {
   });
 }
 
-function Around({ type, children }: { type: typeof Component; children?: Component.Node }) {
-  const current = type.get() as Component;
-  return unbind(current.render).call(current, { ...current.props, children });
+interface Slot {
+  context: Context;
+  shown: boolean;
+  current?: Model;
+  release?: () => void;
+  after: Map<Model, () => void>;
+}
+
+const SLOTS = new WeakMap<Route, Slot>();
+const CAUGHT = new WeakMap<Route, Slot>();
+
+function mirror(into: Context, model: Model, explicit: boolean): () => void {
+  const done = new Set<() => void>([into.add(model, explicit)]);
+
+  done.add(model.get(Model, (child: Model) => {
+    if (Context.get(child) !== Context.get(model)) return;
+    const off = mirror(into, child, false);
+    const stop = child.set(null, () => {
+      done.delete(off);
+      done.delete(stop);
+      off();
+    });
+    done.add(off);
+    done.add(stop);
+  }, true));
+
+  return () => done.forEach(off => off());
+}
+
+function slotOf(slots: WeakMap<Route, Slot>, route: Route, parent: Context): Slot {
+  let slot = slots.get(route.is);
+
+  if (!slot) {
+    const made: Slot = { context: new Context(parent), shown: false, after: new Map() };
+    slots.set(route.is, slot = made);
+    route.set(null, () => {
+      swap(made);
+      made.context.pop();
+    });
+  } else if (slot.context.parent !== parent) {
+    swap(slot);
+    slot.context.pop();
+    slot.context = new Context(parent);
+  }
+
+  return slot;
+}
+
+function swap(slot: Slot, next?: Model) {
+  const prev = slot.current;
+
+  if (prev === next) return;
+
+  slot.release?.();
+  slot.current = next;
+  slot.release = next && mirror(slot.context, next, true);
+
+  if (!prev) return;
+
+  const finish = slot.after.get(prev);
+  slot.after.delete(prev);
+  finish?.();
+}
+
+function settle(route: Route, instance: Model, finish: () => void) {
+  const held = [SLOTS.get(route.is), CAUGHT.get(route.is)].filter(slot => slot?.current === instance) as Slot[];
+  let left = held.length;
+
+  if (!left) return finish();
+
+  const done = () => void (--left || finish());
+
+  for (const slot of held) {
+    slot.after.set(instance, done);
+    if (!slot.shown) swap(slot);
+  }
+}
+
+class Shown extends Component {
+  slot = undefined as unknown as Slot;
+
+  protected new() {
+    const { slot } = this;
+    slot.shown = true;
+    return () => {
+      slot.shown = false;
+      swap(slot);
+    };
+  }
+}
+
+function within(slots: WeakMap<Route, Slot>, route: Route, content: Component.Node, instance: Model | undefined, parent: Context) {
+  if (!instance) return content;
+
+  const slot = slotOf(slots, route, parent);
+
+  swap(slot, instance);
+
+  return <Component key={slot.context.id} for={slot.context}><Shown slot={slot} />{content}</Component>;
 }
 
 function remember(route: Route) {
@@ -249,7 +353,8 @@ Object.defineProperty(Route.prototype, "catch", {
           resolve();
         };
 
-        this.fallback = <Boundary error={error} retry={retry} />;
+        const shown = <Boundary error={error} retry={retry} />;
+        this.fallback = DENIED.has(this.is) ? shown : within(CAUGHT, this, shown, DEFAULTS.get(this.is), Context.get(this));
         unwatch = this.router.set("path", () => {
           if (this.router.path !== path) retry();
         });

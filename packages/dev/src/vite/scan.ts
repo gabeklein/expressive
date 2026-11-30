@@ -1,6 +1,6 @@
 import { init, parse } from "es-module-lexer";
 import { parseAst, transformWithOxc } from "vite";
-import { isClass, moduleOf, type Value } from "@expressive/rpc/vite";
+import { moduleOf, type Value } from "@expressive/rpc/vite";
 
 import type { ExportScanner } from "./routes";
 
@@ -16,7 +16,7 @@ export const scanExports: ExportScanner = async (source, path) => {
   const routeParameter = !!value && "params" in value && Array.isArray(value.params) && value.params[0]?.type === "Identifier" && value.params[0].name === "route";
 
   const label = labelOf(code, entries.find(entry => entry.n === "label")?.ln);
-  const dropsChildren = !modelDefault && drops(value);
+  const dropsChildren = isFunction(value) && ignores(value as Node);
 
   return { exports: entries.map(entry => entry.n), classDefault, modelDefault, label, routeParameter, dropsChildren };
 };
@@ -41,13 +41,9 @@ function* walk(value: unknown, parent?: Node): Generator<[Node, Node | undefined
 const CHILDREN = /^(children|arguments)$/;
 
 const mentions = (body: unknown) => {
-  for (const [node, parent] of walk(body)) {
-    const bare = parent?.type !== "MemberExpression" || parent.object !== node;
-
+  for (const [node] of walk(body)) {
     if (node.type === "Identifier" && CHILDREN.test(node.name)) return true;
     if (node.type === "Literal" && node.value === "children") return true;
-    if (node.type === "Super") return true;
-    if (node.type === "MemberExpression" && node.object.type === "ThisExpression" && node.property.name === "props" && bare) return true;
   }
 
   return false;
@@ -66,16 +62,6 @@ function ignores({ params: [first], body }: Node): boolean {
       return false;
 
   return true;
-}
-
-function drops(value: Value): boolean {
-  if (isFunction(value)) return ignores(value as Node);
-  if (!isClass(value)) return false;
-
-  const render = (value.body.body as Node[]).find(member =>
-    (member.type === "MethodDefinition" || member.type === "PropertyDefinition") && !member.computed && member.key.type === "Identifier" && member.key.name === "render");
-
-  return !!render && isFunction(render.value) && ignores(render.value as Node);
 }
 
 function kindOf(value: Value): boolean | undefined {

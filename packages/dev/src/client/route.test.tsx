@@ -7,6 +7,7 @@ import { accept } from "@expressive/mvc/hot";
 import { NavLinks, Redirect as RouterRedirect } from "@expressive/router";
 
 import { browserRouter, location, mount, settle } from "../../test.setup";
+import { propsOf } from "@expressive/jsx/jsx-runtime";
 import { Route } from "./route";
 import { Router } from "./router";
 
@@ -53,6 +54,29 @@ it("will release a prebuilt default without a browser window", async () => {
   route.set(null);
   expect(gone).toHaveBeenCalledOnce();
   vi.unstubAllGlobals();
+  router.set(null);
+});
+
+it("will show Catch with a default whose content never rendered", async () => {
+  const router = Router.new(Context.root);
+  class Guard extends Model {}
+  const route = Route.new({ enter: () => Guard, Catch: () => null });
+  await (route.redirect as () => Promise<unknown>)();
+  void route.catch(new Error("early"));
+  expect(propsOf(route.fallback).for).toBeInstanceOf(Context);
+  route.set(null);
+  router.set(null);
+});
+
+it("will release a default whose content rendered but never mounted", async () => {
+  const router = Router.new(Context.root);
+  const gone = vi.fn();
+  class Guard extends Model { protected new() { return gone; } }
+  const route = Route.new({ enter: () => Guard });
+  await (route.redirect as () => Promise<unknown>)();
+  (route.as as (props: object) => unknown)({ children: null });
+  route.set(null);
+  expect(gone).toHaveBeenCalledOnce();
   router.set(null);
 });
 
@@ -355,6 +379,61 @@ describe("prebuilt defaults", () => {
       expect(destroyed.mock.calls).toEqual([["1"], ["2"]]);
     });
 
+    it("will keep the Layout and nested defaults across a param change", async () => {
+      let inner = 0;
+      let frame!: Frame;
+      class Frame extends Component {
+        clicks = 0;
+        render(props: { children?: Component.Node }) { return <main>{this.clicks}:{props.children}</main>; }
+      }
+      class Inner extends Model { protected new() { inner++; } }
+      const Layout = (props: { children?: Component.Node }) => <Frame is={(f: Frame) => void (frame = f)}>{props.children}</Frame>;
+      const Settings = () => <p>settings {Room.get().id}</p>;
+      location("/room/1/settings");
+      const root = await mount(() => <Route><Route to="room/:id" as={Layout} enter={() => Room}><Route to="settings" enter={() => Inner}><Route as={Settings} /></Route></Route></Route>);
+      await vi.waitFor(() => expect(root.textContent).toBe("0:settings 1"));
+      expect(inner).toBe(1);
+      const first = frame;
+      first.clicks = 7;
+      await vi.waitFor(() => expect(root.textContent).toBe("7:settings 1"));
+      router.goto("/room/2/settings");
+      await vi.waitFor(() => expect(root.textContent).toBe("7:settings 2"));
+      expect(frame).toBe(first);
+      expect(inner).toBe(2);
+    });
+
+    it("will show Catch without the previous param's default after a refused rebuild", async () => {
+      class Note extends Model {
+        route = get(Route);
+        id = "";
+        protected new() {
+          const { id } = this.route.match!;
+          if (id == "2") throw new Error("gone");
+          this.id = id;
+        }
+      }
+      const Catch = ({ error }: { error: Error }) => <p>{error.message} {Note.get(false)?.id ?? "none"}</p>;
+      location("/note/1");
+      const root = await mount(() => <Route><Route to="note/:id" enter={() => Note} Catch={Catch}><Route as={() => <p>note {Note.get().id}</p>} /></Route></Route>);
+      await vi.waitFor(() => expect(root.textContent).toBe("note 1"));
+      router.goto("/note/2");
+      await vi.waitFor(() => expect(root.textContent).toBe("gone none"));
+    });
+
+    it.fails("will build a nested default against the entered parent default", async () => {
+      const seen: string[] = [];
+      class Inner extends Model {
+        room = get(Room);
+        protected new() { seen.push(this.room.id); }
+      }
+      location("/room/1/settings");
+      const root = await mount(() => <Route><Route to="room/:id" enter={() => Room}><Route to="settings" enter={() => Inner}><Route as={() => <p>settings {Room.get().id}</p>} /></Route></Route></Route>);
+      await vi.waitFor(() => expect(root.textContent).toBe("settings 1"));
+      router.goto("/room/2/settings");
+      await vi.waitFor(() => expect(root.textContent).toBe("settings 2"));
+      expect(seen).toEqual(["1", "2"]);
+    });
+
     it.fails("will set up a class page below its index against the entered default", async () => {
       const seen: string[] = [];
       class Page extends Component {
@@ -462,19 +541,144 @@ describe("prebuilt defaults", () => {
     expect(current.get(null)).toBe(false);
   });
 
-  it("will render a prebuilt Component around its page and destroy it on leave", async () => {
+  it("will provide a prebuilt Component without rendering it and destroy it on leave", async () => {
     const gone = vi.fn();
     class Frame extends Component {
+      label = "inside";
       protected new() { return gone; }
-      render(props: { children?: Component.Node }) { return <section>{props.children}</section>; }
+      render() { return <section>frame</section>; }
     }
     location("/x");
-    const root = await mount(() => <Route><Route to="x" enter={() => Frame}><Route as={() => <p>inside</p>} /></Route><Route to="y" as={() => <p>other</p>} /></Route>);
-    await vi.waitFor(() => expect(root.textContent).toBe("inside"));
+    const root = await mount(() => <Route><Route to="x" as={(props: { children?: Component.Node }) => <main>{props.children}</main>} enter={() => Frame}><Route as={() => <p>{Frame.get().label}</p>} /></Route><Route to="y" as={() => <p>other</p>} /></Route>);
+    await vi.waitFor(() => expect(root.querySelector("main")?.textContent).toBe("inside"));
     window.history.pushState(null, "", "/y");
     window.dispatchEvent(new PopStateEvent("popstate"));
     await vi.waitFor(() => expect(root.textContent).toBe("other"));
     expect(gone).toHaveBeenCalledOnce();
+  });
+
+  it("will not provide what a leaf Component default renders to its siblings or Layout", async () => {
+    class Side extends Component { render() { return <i>side</i>; } }
+    class Main extends Component { render() { return <b>main {Side.get(false) ? "sees" : "none"}</b>; } }
+    class Card extends Component { render() { return <><Main /><Side /></>; } }
+    const Layout = (props: { children?: Component.Node }) => <main>{Main.get(false) || Side.get(false) ? "sees" : "none"} {props.children}</main>;
+    location("/");
+    const root = await mount(() => <Route as={Layout} enter={Object.assign(() => Card, { leaf: true })} />);
+    await vi.waitFor(() => expect(root.textContent).toBe("none main noneside"));
+    await settle();
+    expect(root.textContent).toBe("none main noneside");
+  });
+
+  it("will show Catch with the default when a Model below reports NotFound", async () => {
+    class Folder extends Model { name = "folder"; }
+    class Record extends Model { protected async new() { throw new NotFound("missing"); } }
+    const Page = () => <p>{Record.get().is && "record"}</p>;
+    class Holder extends Component {
+      record = new Record();
+      render() { return <Page />; }
+    }
+    const Catch = ({ error }: { error: Error }) => <p>{Folder.get().name}: {error.message}</p>;
+    location("/");
+    const root = await mount(() => <Route enter={() => Folder} Catch={Catch}><Route as={Holder} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("folder: missing"));
+  });
+
+  it.each([false, true])("will render a Route from Catch over a miss without looping, with a default %s", async withDefault => {
+    const miss = vi.fn(() => { throw new NotFound("nope"); });
+    class Folder extends Model { name = "folder"; }
+    const Star = () => <p>star {withDefault ? Folder.get().name : ""}</p>;
+    const Catch = () => <Route to="*" as={Star} />;
+    location("/nope");
+    const root = await mount(() => <Route enter={withDefault ? () => Folder : undefined} Catch={Catch}><Route to="a" as={() => <p>a</p>} /><Route none as={miss} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe(withDefault ? "star folder" : "star "));
+    await settle();
+    await settle();
+    expect(root.textContent).toBe(withDefault ? "star folder" : "star ");
+    expect(miss).toHaveBeenCalledOnce();
+  });
+
+  it("will destroy a default only after its content unmounts", async () => {
+    const order: string[] = [];
+    class Guard extends Model { protected new() { return () => order.push("default"); } }
+    class Page extends Component {
+      guard = get(Guard);
+      protected new() { return () => order.push("page"); }
+      render() { return <p>inside</p>; }
+    }
+    location("/x");
+    const root = await mount(() => <Route><Route to="x" enter={() => Guard}><Route as={Page} /></Route><Route to="y" as={() => <p>other</p>} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("inside"));
+    router.goto("/y");
+    await vi.waitFor(() => expect(root.textContent).toBe("other"));
+    await vi.waitFor(() => expect(order).toEqual(["page", "default"]));
+  });
+
+  it("will destroy a default after a Catch showing alone in its context unmounts", async () => {
+    const order: string[] = [];
+    class Guard extends Model { name = "guard"; protected new() { return () => order.push("default"); } }
+    class Caught extends Component {
+      protected new() { return () => order.push("catch"); }
+      render() { return <p>caught {Guard.get().name}</p>; }
+    }
+    const Page = () => { throw new Error("broken"); };
+    location("/x");
+    const root = await mount(() => <Route><Route to="x" enter={() => Guard} Catch={() => <Caught />}><Route as={Page} /></Route><Route to="y" as={() => <p>other</p>} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("caught guard"));
+    router.goto("/y");
+    await vi.waitFor(() => expect(root.textContent).toBe("other"));
+    await vi.waitFor(() => expect(order.slice(-2)).toEqual(["catch", "default"]));
+  });
+
+  it("will render a leaf Component default as its page inside Layout", async () => {
+    class Card extends Component {
+      title = "card";
+      render() { return <h1>{this.title}</h1>; }
+    }
+    const Layout = (props: { children?: Component.Node }) => <main>{props.children}</main>;
+    location("/");
+    const root = await mount(() => <Route as={Layout} enter={Object.assign(() => Card, { leaf: true })} />);
+    await vi.waitFor(() => expect(root.querySelector("main h1")?.textContent).toBe("card"));
+  });
+
+  it("will give the page the default's owned Models, following a replacement", async () => {
+    class Cookies extends Model { value = "a"; }
+    const built: Session[] = [];
+    class Session extends Model {
+      cookies = new Cookies();
+      protected new() { built.push(this); }
+    }
+    const Page = () => <p>{Cookies.get().value}</p>;
+    location("/");
+    const root = await mount(() => <Route enter={() => Session}><Route as={Page} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("a"));
+    built[0].cookies = new Cookies({ value: "b" });
+    await vi.waitFor(() => expect(root.textContent).toBe("b"));
+  });
+
+  it("will show the folder's Catch inside the default", async () => {
+    class Session extends Model { name = "ada"; }
+    const Catch = ({ error }: { error: Error }) => <p>{Session.get().name}: {error.message}</p>;
+    const Page = () => { throw new Error("broken"); };
+    location("/");
+    const root = await mount(() => <Route enter={() => Session} Catch={Catch}><Route as={Page} /></Route>);
+    await vi.waitFor(() => expect(root.textContent).toBe("ada: broken"));
+  });
+
+  it("will start the default's effects in the browser only", async () => {
+    const effect = vi.fn();
+    class Session extends Model {
+      protected new() { this.get(effect); }
+    }
+    const route = Route.new({ enter: () => Session });
+    vi.stubGlobal("window", undefined);
+    await (route.redirect as () => Promise<unknown>)();
+    await settle();
+    expect(effect).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    location("/");
+    await mount(() => <Route enter={() => Session}><Route as={() => <p>page</p>} /></Route>);
+    await vi.waitFor(() => expect(effect).toHaveBeenCalledOnce());
+    route.set(null);
   });
 
   it.each([false, true])("will keep %s new errors out of render", async asyncNew => {
@@ -581,12 +785,12 @@ describe("prebuilt defaults", () => {
     const version = (tag: string) => class Guard extends Component {
       value = 4;
       protected new() { built++; return gone; }
-      render(props: { children?: Component.Node }) { return <section data-tag={tag}>{props.children}</section>; }
+      render() { return <section data-tag={tag}>{this.value}</section>; }
     };
     const Guard = accept("dev-route-render", { Guard: version("old") }).Guard;
-    const entry = Object.assign(() => Guard, { source: "app/guard.tsx" });
+    const entry = Object.assign(() => Guard, { source: "app/guard.tsx", leaf: true });
     location("/");
-    const root = await mount(() => <Route enter={entry}><Route as={() => <p>{Guard.get().value}</p>} /></Route>);
+    const root = await mount(() => <Route enter={entry} />);
     await vi.waitFor(() => expect(root.textContent).toBe("4"));
     expect(gone).not.toHaveBeenCalled();
     accept("dev-route-render", { Guard: version("new") });

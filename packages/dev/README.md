@@ -34,12 +34,12 @@ Route content nests `default` → `Layout` → `Page`; each is optional, and a m
 
 | Export | Use it for |
 | --- | --- |
-| `default` | Route state as a Model, a Component that also wraps, or the page itself in a leaf. |
+| `default` | Route state as a Model or Component; in a leaf, a Component is the page itself. |
 | `Layout` | A frame around the page. |
 | `Page` | A folder's index page, or a leaf whose state and view are separate. |
 | `Catch` | The folder's error and not-found screen. |
 
-A class `default` is built during the navigation hold. Its `new()` may await and throw `Redirect` or `NotFound` before anything below renders. The route provides the instance below, so `X.get()` finds it; a Component default places `Layout` and `Page` through `props.children`. It is destroyed after navigation settles away from the route, then rebuilt on re-entry or a param change. `new()` runs once per instance: a sign-out guard there does not re-run; read the session in `render()` when the page must react. A function default renders as a wrapper, or as a leaf page. It must return an element; wrap text in a fragment. A leaf Model default without `Page` renders nothing and warns. An index default that never reads `children` - a function's `children` prop, a Component's `this.props.children` in `render` - warns at build and on save in dev when its module has a `Page` or `Layout` or its folder has routes below, since those would never show.
+A class `default` is built during the navigation hold. Its `new()` may await and throw `Redirect` or `NotFound` before anything below renders. Its effects start in the browser only - never during server render or prerender. The folder's `Layout`, pages and `Catch` render in the route's context, where `X.get()` finds it and the Models it constructs in its fields - not an instance it merely holds (`feed = shared`, `cart = Cart.new()`). Its `render()` is unused except in a leaf, where a Component default is the page, inside `Layout`. It is destroyed after navigation settles away from the route, then rebuilt on re-entry or a param change. `new()` runs once per instance: a sign-out guard there does not re-run; read the session while rendering when the page must react. A function default renders as a wrapper, or as a leaf page. It must return an element; wrap text in a fragment. A leaf Model default without `Page` renders nothing and warns. A function index default that never reads its `children` prop warns at build and on save in dev when its module has a `Page` or `Layout` or its folder has routes below, since those would never show.
 
 A route can guard itself:
 

@@ -371,6 +371,60 @@ describe('class element', () => {
   });
 
 
+  it('will render children as members of a given context, leaving it open', async () => {
+    class Session extends Model {
+      name = 'Ada';
+    }
+
+    const context = new Context({ Session });
+
+    function Leaf() {
+      return <b>{Session.get().name}</b>;
+    }
+
+    const root = document.createElement('main');
+    const release = render(<Component for={context}><Leaf /></Component>, root);
+
+    expect(root.textContent).toBe('Ada');
+
+    context.get(Session).name = 'Grace';
+    await flushMicrotasks();
+    expect(root.textContent).toBe('Grace');
+
+    release();
+    expect(context.get(Session).get(null)).toBe(false);
+    context.pop();
+
+    // @ts-expect-error
+    void (() => <Component for={context} />);
+  });
+
+  it('will throw when for changes to, from or between contexts', async () => {
+    class Session extends Model {}
+
+    const caught = vi.fn();
+    const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+
+    class Host extends Component {
+      at = 0;
+      catch(error: Error) {
+        caught(error.message);
+      }
+      render() {
+        return <Component for={contexts[this.at] as Context}><b>child</b></Component>;
+      }
+    }
+
+    for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+      let host!: Host;
+      caught.mockClear();
+      place(<Host at={from} is={(h: Host) => void (host = h)} />);
+      host.at = to;
+      await flushMicrotasks();
+      expect(caught).toHaveBeenCalledWith(expect.stringContaining('cannot change to, from or between contexts'));
+    }
+  });
+
   it('will render a Component instance inline', async () => {
     class Panel extends Component {
       label = 'inline';

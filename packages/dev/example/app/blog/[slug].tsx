@@ -15,7 +15,7 @@ export class Page extends Route {
   render() {
     const { match, blog, shown, where } = this;
     const slug = match?.slug;
-    const known = blog.posts.includes(slug!);
+    const known = blog.feed.posts.includes(slug!);
     return (
       <>
         <h1>Post: {slug}{known ? "" : " (draft)"}</h1>

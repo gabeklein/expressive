@@ -283,7 +283,7 @@ describe("app/ routing (codegen)", () => {
     expect(out).toContain('import RootScope, { Page as Root } from "../app/index.tsx";');
   });
 
-  it("a default class renders around the route's content", async () => {
+  it("a default class enters the route's content", async () => {
     const out = await generate({ "index.tsx": PAGE, "account/index.tsx": `${PAGE}\n${SCOPE}`, "account/[id].tsx": PAGE });
     expect(out).toContain('<Route to="account" enter={watching(() => AccountScope(), "app/account/index.tsx", false)}>');
     expect(out).toContain('<Route as={Account} />');
@@ -444,7 +444,6 @@ describe("app/ routing (codegen)", () => {
     });
     const warned = warn.mock.calls.map(([message]) => String(message).replace(/^.*\/app\//, "app/"));
     expect(warned.sort()).toEqual([
-      "app/a/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
       "app/b/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
       "app/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
     ]);
@@ -833,19 +832,23 @@ describe("app/ routing (generated)", () => {
   const PAGE = `export const Page = () => <h1>page</h1>;`;
   const USER = `import { Session } from "../lib/session"; export const Page = () => <h1>{Session.get().user}</h1>;`;
 
+  const FRAMED = `export const Page = () => <h1>{Frame.get().title}</h1>;`;
+
   it.each([
-    ["at the root", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${PAGE}` }, "/"],
-    ["beside a Layout", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${PAGE} export const Layout = props => <main>{props.children}</main>;` }, "/"],
-    ["on a lazy folder", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${PAGE}` }, "/x"],
-    ["on a lazy folder beside a Layout", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${PAGE} export const Layout = props => <main>{props.children}</main>;` }, "/x"],
-  ])("will render a default Component imported from elsewhere around the page %s", async (_, files, path) => {
+    ["at the root", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${FRAMED}` }, "/"],
+    ["beside a Layout", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${FRAMED} export const Layout = props => <main>{props.children}</main>;` }, "/"],
+    ["on a lazy folder", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${FRAMED}` }, "/x"],
+    ["on a lazy folder beside a Layout", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${FRAMED} export const Layout = props => <main>{props.children}</main>;` }, "/x"],
+  ])("will provide a default Component imported from elsewhere to the page, not render it, %s", async (_, files, path) => {
     const root = await app({ ...files, "lib/frame.tsx": FRAME }, path);
-    await shows(() => root.querySelector("section")?.textContent, "frame:page");
+    await shows(() => root.querySelector("h1")?.textContent, "frame");
+    expect(root.querySelector("section")).toBeNull();
   });
 
-  it("will render a default Component declared in the module around the page", async () => {
-    const root = await app({ "app/index.tsx": PAGE, "app/(x).tsx": `${FRAME.replace("export class", "export default class")} ${PAGE}` }, "/x");
-    await shows(() => root.querySelector("section")?.textContent, "frame:page");
+  it("will provide a default Component declared in the module to the page, not render it", async () => {
+    const root = await app({ "app/index.tsx": PAGE, "app/(x).tsx": `${FRAME.replace("export class", "export default class")} ${FRAMED}` }, "/x");
+    await shows(() => root.querySelector("h1")?.textContent, "frame");
+    expect(root.querySelector("section")).toBeNull();
   });
 
   it("will provide a default Model imported from elsewhere", async () => {
