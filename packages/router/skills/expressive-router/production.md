@@ -32,37 +32,61 @@ router.set(null);
 ## Page data belongs to a Model
 
 No router loaders, actions, fetchers, cache, or revalidation APIs. A page
-`Component` or owned domain `Model` reads the nearest Route and loads in an
-async effect:
+`Component` or owned domain `Model` reads the nearest Route and loads the data
+itself:
 
 ```tsx
 class ProjectPage extends Component {
   route = get(Route);
   project = set<Project>();
+  error = '';
+  fallback = <Spinner />;
+
+  private id?: string;
 
   protected new() {
-    this.get(async ({ route }) => {
-      const response = await fetch(`/api/projects/${route.match!.id}`);
-      this.project = await response.json();
+    this.load(this.route.match!.id);
+
+    this.get(({ route }) => {
+      const id = route.match?.id;
+      if (id) this.load(id);
     });
   }
 
+  async load(id: string) {
+    if (id === this.id) return;
+    this.id = id;
+    this.error = '';
+
+    try {
+      const response = await fetch(`/api/projects/${id}`);
+      if (!response.ok) throw new Error('Project unavailable');
+      const project = await response.json();
+      if (id === this.id) this.project = project;
+    } catch (error) {
+      if (id === this.id) this.error = String(error);
+    }
+  }
+
   render() {
+    const { error } = this;
+    if (error) return <p>{error}</p>;
     return <ProjectView project={this.project} />;
   }
 }
 
-<Route to="projects/:id" fallback={<Spinner />} as={ProjectPage} />;
+<Route to="projects/:id" as={ProjectPage} />;
 ```
 
-The placeholder suspends through the Route boundary until the first load. A
-same-pattern param change re-runs the effect; the previous project stays
-visible until the next one lands. A computed (`set(self => ...)`) cannot be
-async - returning a promise throws.
+`new()` starts the first load and the placeholder suspends the page until it
+lands - an effect alone would wait for placement, which a suspended page never
+reaches. The effect loads each later id; the previous project stays visible
+until the next lands, and a superseded id's result is dropped. A failed load
+renders inline - a rejected effect idles without reaching `Component.catch`.
 
 Navigation latest-wins guards router state and history, not application
 requests. Abort or generation-check expensive and side-effecting work in its
-owning instance. Do not add an async router effect merely to relocate domain work.
+owning instance. Do not add an effect on the Router merely to relocate domain work.
 
 Use an entry guard for entry policy or redirect/not-found arbitration, not as a
 general loader:
@@ -106,8 +130,8 @@ need not call `super`.
 ## Errors and not-found
 
 - A lazy page or async field throwing a Promise suspends into `fallback`.
-- A rejected lazy import or async field is an error - handle it with
-  `Component.catch` on a Route subclass or an ancestor boundary.
+- A rejected lazy import or async factory field (`set(() => ...)`) is an error -
+  handle it with `Component.catch` on a Route subclass or an ancestor boundary.
 - A structural miss reaches the nearest `none` Route.
 - A guard returning `null` force-404s into that same scoped fallback.
 
