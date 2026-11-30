@@ -811,7 +811,7 @@ prerendered home page for client routes.
 | a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
 | `[id].tsx` or `[id]/` | `export const Params = { id: "" }` on the route above - see [Params](#params) |
 | `[...rest].tsx` | `export const Params = { rest: [] as string[] }` |
-| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts` - it answers its path and everything below |
+| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts`, or a rest param there: `export const Params = { path: [] as string[] }` - beside a gate in `api/<folder>/index.ts`, only the rest param |
 | `app/<folder>/[...].tsx` | a rest param, or the folder's `Catch` |
 
 ## Commands
