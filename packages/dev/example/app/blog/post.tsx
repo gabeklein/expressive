@@ -17,7 +17,7 @@ export class Page extends Route {
   render() {
     const { blog, shown, where } = this;
     const { slug } = Params;
-    const known = blog.posts.includes(slug);
+    const known = blog.feed.posts.includes(slug);
 
     return (
       <>

@@ -111,9 +111,12 @@ function mountComponent(
   fiber.props = props;
   fiber.owned = owned;
   fiber.appearance = appearance;
-  fiber.scope = makeScope(childContext, (passive) => run(fiber, passive));
+  const given = members(instance, props);
+  fiber.scope = makeScope(given || childContext, (passive) => run(fiber, passive));
   fiber.render = () => enter(fiber.scope!, () => {
-    return unbind((fiber.value as Component).render).call(fiber.value, fiber.props);
+    const current = fiber.value as Component;
+    if (members(current, fiber.props as Record<string, any>) !== given) throw new Error(CHANGED);
+    return unbind(current.render).call(current, fiber.props);
   });
   probing(fiber);
 
@@ -143,6 +146,13 @@ function mountComponent(
   }
 
   return fiber;
+}
+
+const CHANGED = '<Component for> cannot change to, from or between contexts - key the element by the context to remount it.';
+
+function members(instance: Component, props: Record<string, any>) {
+  const given = instance.constructor === Component && props.for;
+  return given instanceof Context ? given : undefined;
 }
 
 function run(fiber: Fiber, passive: boolean) {

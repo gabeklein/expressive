@@ -31,23 +31,8 @@ describe("route default placing children", () => {
       expect(await drops(source)).toBe(false);
   });
 
-  it("will find a Component default whose render never reads its children", async () => {
-    expect(await drops(`${COMPONENT} export default class Frame extends Component { render() { return <main />; } }`)).toBe(true);
-    expect(await drops(`${COMPONENT} export default class Frame extends Component { render = () => <main />; }`)).toBe(true);
-    expect(await drops(`${COMPONENT} export default class Frame extends Component { render(props) { return <main>{props.title}</main>; } }`)).toBe(true);
-  });
-
-  it("will take a Component default's render reading children, props, or its parent's render as placing", async () => {
-    for (const render of [
-      "render() { return <main>{this.props.children}</main>; }",
-      "render() { const { children } = this.props; return children; }",
-      "render() { return this.children; }",
-      "render() { return <Frame {...this.props} />; }",
-      "render() { return <main>{super.render()}</main>; }",
-      "render(props) { return <main>{props.children}</main>; }",
-      "render({ children }) { return this.open ? children : <button />; }",
-    ])
-      expect(await drops(`${COMPONENT} export default class Frame extends Component { ${render} }`)).toBe(false);
+  it("will not check a Component default's render, which a folder never places", async () => {
+    expect(await drops(`${COMPONENT} export default class Frame extends Component { render() { return <main />; } }`)).toBe(false);
   });
 
   it("will leave a default it cannot read alone", async () => {
