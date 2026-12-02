@@ -50,8 +50,9 @@ Object.assign(Runtime, {
   ]
 });
 
-// Nothing is exported for app code - `Model`, `Component` and the instructions come
-// from `@expressive/mvc`; `has` and `map` collections are adopted in `element.ts`.
+// `Model`, `Component` and the instructions come from `@expressive/mvc`; styling
+// comes from here, so apps never import `@expressive/jsx` directly.
+export { Css, Style, style } from '@expressive/jsx';
 
 // A type-only export, so this entry's .d.ts stays linked to the adapter's
 // `Model`/`Component` augmentations; the bundler drops a bare import.

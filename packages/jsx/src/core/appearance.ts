@@ -32,7 +32,7 @@ const outputs = new WeakSet<object>();
 const bare = new WeakMap<Rendered, Appearance>();
 
 function observe(props: Record<string, any>) {
-  if (!('style' in props) || outputs.has(props)) return props;
+  if (!('style' in props) || outputs.has(props) || [props.style].flat(Infinity as 1).some((part) => typeof part == 'function')) return props;
 
   let output = observed.get(props);
 

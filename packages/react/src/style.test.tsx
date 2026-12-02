@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Component } from '@expressive/mvc';
 import * as hot from '@expressive/mvc/hot';
 import { act } from '@testing-library/react';
-import { Children, Fragment, StrictMode, createElement, Suspense, cloneElement, forwardRef, lazy, memo, use, useMemo, useState } from 'react';
+import { Children, Component as ReactComponent, Fragment, StrictMode, createContext, createElement, Suspense, cloneElement, forwardRef, lazy, memo, use, useId, useMemo, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { jsx as reactJsx } from 'react/jsx-runtime';
 import * as Refresh from 'react-refresh/runtime';
-import '.';
-import { Css, style, wrap } from './style';
+import { Css, style } from '.';
+import { wrap } from './style';
 import { hosted } from './jsx-dev-runtime';
 
 let error: ReturnType<typeof vi.spyOn>;
@@ -727,7 +727,7 @@ describe('third-party handoff', () => {
 
   it('will keep inline declarations and an existing className', () => {
     function Page() {
-      return <Library id="merged" className="external" style={{ margin: 2 }} _accent />;
+      return <><Library id="merged" className="external" style={{ margin: 2 }} _accent /><Library id="inline" style={{ margin: 3 }} /></>;
     }
 
     style(Page, { _accent: { color: 'red' } });
@@ -736,6 +736,8 @@ describe('third-party handoff', () => {
 
     expect(node.className).toMatch(/^Page_accent\S* external$|^external Page_accent/);
     expect(node.style.margin).toBe('2px');
+    expect(document.querySelector('#inline')!.hasAttribute('class')).toBe(false);
+    expect((document.querySelector('#inline') as HTMLElement).style.margin).toBe('3px');
   });
 
   it('will style children passed through a slot', () => {
@@ -786,5 +788,190 @@ describe('third-party handoff', () => {
 
     expect(html).toMatch(/id="served" class="Page_accent[^"]*"/);
     expect(html).toMatch(/\.Page_accent[^{]*\{color: teal;\}/);
+  });
+});
+
+describe('review fixes', () => {
+  it('will hydrate useId under a component with style tags', async () => {
+    function Field() {
+      const id = useId();
+      return <label htmlFor={id} _field>field</label>;
+    }
+
+    class Form extends Component {
+      render() {
+        return <form _form><Field /><Field /></form>;
+      }
+    }
+
+    style(Form, { _form: { padding: '1px' } });
+    style(Field, { _field: { color: 'red' } });
+
+    const html = onServer(() => renderToString(<Form />));
+    const container = document.body.appendChild(document.createElement('div'));
+    container.innerHTML = html;
+    const server = [...container.querySelectorAll('label')].map((node) => node.htmlFor);
+
+    await act(async () => void hydrateRoot(container, <Form />));
+
+    expect([...container.querySelectorAll('label')].map((node) => node.htmlFor)).toEqual(server);
+  });
+
+  it('will keep a caller rule through forwardRef given a ref', () => {
+    const Box = forwardRef<HTMLDivElement, { children?: ReactNode }>(function Box({ children }, ref) {
+      return <div ref={ref}>{children}</div>;
+    });
+
+    function Parent() {
+      const ref = useRef<HTMLDivElement>(null);
+      return <Box ref={ref} _box><span _title>t</span></Box>;
+    }
+
+    style(Parent, { _box: { _title: { color: 'red' } } });
+
+    const node = render(<Parent />).container.querySelector('span')!;
+    expect(getComputedStyle(node).color).toBe('red');
+  });
+
+  it('will apply a rule once when a Component forwards props.style', () => {
+    class Panel extends Component {
+      render(props = {} as { style?: unknown }) {
+        return <section><div style={props.style as any}>x</div></section>;
+      }
+    }
+
+    function App() {
+      return <Panel _hot />;
+    }
+
+    style(App, { _hot: { color: 'red' } });
+
+    const { container } = render(<App />);
+
+    expect(container.querySelector('section')!.hasAttribute('class')).toBe(false);
+    expect(container.querySelector('div')!.className).toMatch(/^App_hot/);
+  });
+
+  it('will walk Fragment children without adding a fallback', () => {
+    function List() {
+      return <Fragment><span _item>a</span></Fragment>;
+    }
+
+    style(List, { _item: { color: 'red' } });
+
+    expect(render(<List />).container.querySelector('span')!.className).toBe('List_item');
+  });
+
+  it('will compose a library\'s function className and style', () => {
+    const received = vi.fn();
+
+    function Link(props: Record<string, any>) {
+      received(props.className({ active: true }), props.style({ active: true }));
+      return null;
+    }
+
+    function Lib(props: Record<string, unknown>) {
+      return createElement(Link, props);
+    }
+
+    function Nav() {
+      return <Lib _accent className={({ active }: any) => active ? 'on' : ''} style={() => ({ margin: 1 })} />;
+    }
+
+    style(Nav, { _accent: { color: 'red' } });
+    render(<Nav />);
+
+    const [className, inline] = received.mock.calls[0];
+    expect(className).toMatch(/^on Nav_accent/);
+    expect(inline).toEqual({ margin: 1 });
+  });
+});
+
+describe('element types', () => {
+  it('will reuse hosted types and walk through a context element', () => {
+    const Badge = memo(function Badge() {
+      return <span _dot>b</span>;
+    });
+
+    const Field = memo(forwardRef<HTMLElement>(function Field(_props, ref) {
+      return <i ref={ref} _dot>f</i>;
+    }));
+
+    const Pill = memo(memo(function Pill() {
+      return <b _dot>p</b>;
+    }));
+
+    const Theme = createContext(0);
+
+    style(Badge, { _dot: { color: 'red' } });
+    style(Field, { _dot: { color: 'blue' } });
+
+    function Page() {
+      const Hosted = (<Badge />).type as typeof Badge;
+      return <Theme value={1}><Badge /><Hosted /><Field /><Pill /></Theme>;
+    }
+
+    const { container } = render(<Page />);
+
+    expect([...container.querySelectorAll('span')].map((node) => getComputedStyle(node).color)).toEqual(['red', 'red']);
+    expect(getComputedStyle(container.querySelector('i')!).color).toBe('blue');
+    expect(container.querySelector('b')!.hasAttribute('_dot')).toBe(false);
+  });
+
+  it('will reject a hosted lazy whose loader fails', async () => {
+    class Catch extends ReactComponent<{ children: ReactNode }, { failed?: boolean }> {
+      state: { failed?: boolean } = {};
+      static getDerivedStateFromError() {
+        return { failed: true };
+      }
+      render() {
+        return this.state.failed ? <p>failed</p> : this.props.children;
+      }
+    }
+
+    const Broken = lazy(() => Promise.reject(new Error('nope')));
+    const Settled = lazy(() => Promise.reject(new Error('nope')));
+    const plain = render(createElement(Catch, null, createElement(Suspense, { fallback: null }, createElement(Settled))));
+
+    await act(async () => {});
+
+    const view = render(<Catch><Suspense fallback={null}><Broken /><Settled /></Suspense></Catch>);
+
+    await act(async () => {});
+
+    expect(plain.container.textContent).toBe('failed');
+    expect(view.container.textContent).toBe('failed');
+    expect(error).toHaveBeenCalled();
+    error.mockClear();
+  });
+
+  it('will leave portals, fragments and library children it does not restyle', () => {
+    const target = document.body.appendChild(document.createElement('aside'));
+    const received = vi.fn();
+
+    function Plain(props: { children?: ReactNode }) {
+      received(props.children);
+      return null;
+    }
+
+    function Lib(props: Record<string, unknown>) {
+      return createElement(Plain, props);
+    }
+
+    function Page() {
+      return (
+        <div>
+          {createPortal('portal', target)}
+          <Fragment>text</Fragment>
+          <Lib _accent>child</Lib>
+        </div>
+      );
+    }
+
+    style(Page, { _accent: { color: 'red' } });
+    render(<Page />);
+
+    expect(target.textContent).toBe('portal');
+    expect(received).toHaveBeenCalledWith('child');
   });
 });

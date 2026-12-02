@@ -398,6 +398,30 @@ describe('props property', () => {
   });
 });
 
+describe('without styled JSX', () => {
+  it('will render props as written', () => {
+    const received = vi.fn();
+    const className = () => 'active';
+
+    function Lib(props: Record<string, unknown>) {
+      received(props);
+      return null;
+    }
+
+    class Card extends Component {
+      render(props = {} as { style?: React.CSSProperties }) {
+        return <section><div style={props.style} /><Lib className={className} __scope={1} /></section>;
+      }
+    }
+
+    const { container } = render(<Card style={{ color: 'red' }} />);
+
+    expect(container.querySelector('section')!.hasAttribute('style')).toBe(false);
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red;');
+    expect(received).toHaveBeenCalledWith({ className, __scope: 1 });
+  });
+});
+
 describe('render method', () => {
   it('will be element output', () => {
     class Control extends Component {

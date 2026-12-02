@@ -11,12 +11,18 @@ const STYLED = '@expressive/react/jsx-dev-runtime';
 const REFRESH_REG = 'function $RefreshReg$(';
 const REFRESH_SIG = 'function $RefreshSig$(';
 
-/**
- * React Refresh for styled components: the JSX runtime renders each function
- * component through a host wrapper, so the wrapper is registered and signed
- * beside the component it wraps. Rewrites the module's own `$RefreshReg$` and
- * `$RefreshSig$` from `@vitejs/plugin-react`.
- */
+function installed(root: string) {
+  const from = createRequire(resolve(root, 'package.json'));
+
+  return (id: string) => {
+    try {
+      return INSTALLED.test(from.resolve(id));
+    } catch {
+      return false;
+    }
+  };
+}
+
 function refresh(code: string) {
   if (!code.includes(STYLED) || !code.includes(REFRESH_REG) || !code.includes(REFRESH_SIG)) return;
 
@@ -183,38 +189,22 @@ function inject(id: string, body: Node[], ssr = false) {
 export default function expressive(): Plugin {
   let root = '';
   let runtime: Promise<string | null | undefined> | undefined;
+  let warned = false;
 
   return {
     name: '@expressive/react:hot',
     apply: 'serve',
     enforce: 'post',
     config(config) {
-      const from = createRequire(resolve(config.root || '', 'package.json'));
-      const include = RUNTIMES.filter((id) => {
-        try {
-          return INSTALLED.test(from.resolve(id));
-        } catch {
-          return false;
-        }
-      });
-
-      return { optimizeDeps: { include } };
+      return { optimizeDeps: { include: RUNTIMES.filter(installed(config.root || '')) } };
     },
     configResolved(config) {
-      const from = createRequire(resolve(config.root, 'package.json'));
-      const installed = (id: string) => {
-        try {
-          return INSTALLED.test(from.resolve(id));
-        } catch {
-          return false;
-        }
-      };
+      const prebundled = installed(config.root);
 
       root = config.root;
 
-      // A linked @expressive package is served from source; prebundling one of its entries alone (plugin-react adds the JSX runtime) would load a second copy.
       if (config.optimizeDeps.include)
-        config.optimizeDeps.include = config.optimizeDeps.include.filter((id) => !id.startsWith('@expressive/') || installed(id));
+        config.optimizeDeps.include = config.optimizeDeps.include.filter((id) => !id.startsWith('@expressive/') || prebundled(id));
     },
     async transform(source, id, options) {
       const [file] = id.split('?');
@@ -224,6 +214,11 @@ export default function expressive(): Plugin {
 
       const styled = options?.ssr ? undefined : refresh(source);
       const code = styled || source;
+
+      if (!styled && !options?.ssr && !warned && source.includes(STYLED) && source.includes('$RefreshReg$')) {
+        warned = true;
+        console.warn('[expressive] Styled components need @vitejs/plugin-react 5 for React Refresh - edits to them will not refresh.');
+      }
 
       if (!code.includes('class'))
         return styled && { code, map: null };

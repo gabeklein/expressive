@@ -394,4 +394,21 @@ describe('host steps', () => {
     expect(wrapped.appearance!.entries).toEqual([{ hops: 0, style: wrapped.appearance!.context!.base }]);
     expect(unknown.appearance!.context).toBeUndefined();
   });
+
+  it('will observe props once and leave a function style alone', () => {
+    const record = { kind: 'function', type: () => null, props: { style: { color: 'red' } } };
+
+    renderComponent(record, () => null);
+    const observed = record.props;
+    renderComponent(record, () => null);
+
+    const fn = () => ({});
+    const passed = { style: [{ color: 'red' }, fn] };
+    const host = { kind: 'function', type: () => null, props: passed };
+
+    renderComponent(host, () => null);
+
+    expect(record.props).toBe(observed);
+    expect(host.props).toBe(passed);
+  });
 });

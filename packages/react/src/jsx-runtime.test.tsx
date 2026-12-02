@@ -3,6 +3,8 @@ import './jsx-runtime';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { createElement, Fragment as ReactFragment } from 'react';
 import { childrenOf, Fragment, isElement, jsx, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
+import { jsx as styledJsx, jsxs as styledJsxs } from './jsx-runtime';
+import { wrap } from './style';
 import type { JSX as ReactJSX } from 'react';
 import type { JSX } from '@expressive/jsx/jsx-runtime';
 
@@ -45,5 +47,16 @@ describe('introspection', () => {
 describe('types', () => {
   it('will accept agnostic element types', () => {
     expectTypeOf<JSX.ElementType>().toExtend<ReactJSX.ElementType>();
+  });
+});
+
+describe('styled runtime', () => {
+  it('will host function components it creates', () => {
+    function Button() {
+      return null;
+    }
+
+    expect(styledJsx(Button, {}).type).toBe(wrap(Button));
+    expect(styledJsxs('div', { children: [] }).type).toBe('div');
   });
 });

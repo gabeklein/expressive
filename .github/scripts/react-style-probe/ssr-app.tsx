@@ -1,4 +1,4 @@
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 import { Suspense, use, useEffect } from 'react';
 import { Button, Lexical, Own, Reveal, Toggle, Toolbar } from './shared';
 

@@ -1,4 +1,4 @@
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 
 export default function Later() {
   return <p id="lazy" _lazy>lazy</p>;

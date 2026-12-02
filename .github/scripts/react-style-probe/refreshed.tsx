@@ -1,4 +1,4 @@
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 import { useState } from 'react';
 
 export function Counter() {

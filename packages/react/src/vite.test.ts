@@ -427,6 +427,19 @@ function $RefreshSig$() { return signature() }`;
     expect(code).not.toContain('__accept(');
   });
 
+  it('will warn once when refresh registration takes another form', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const hook = expressive().transform as Function;
+    const other = STYLED + `\nwindow.$RefreshReg$ = () => {};`;
+    const context = { parse: parseAst, resolve: async () => null };
+
+    expect(await hook.call(context, other, '/src/a.jsx')).toBeUndefined();
+    await hook.call(context, other, '/src/b.jsx');
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it.each([
     ['without the styled runtime', WRAPPER, undefined],
     ['without refresh', STYLED, undefined],

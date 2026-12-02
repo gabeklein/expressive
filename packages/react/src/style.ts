@@ -1,13 +1,10 @@
 import { Component } from '@expressive/mvc';
-import * as React from 'react';
-import { Fragment, forwardRef, isValidElement, lazy, memo } from 'react';
+import { Fragment, forwardRef, isValidElement, lazy, memo, useRef } from 'react';
 import { jsx as base, jsxs } from 'react/jsx-runtime';
 
-import { authorAppearance, placeComponent, renderComponent, styleElement } from './jsx-internals';
-import type { Appearance, Declaration, Rendered as Tracked, Styles } from './jsx-internals';
+import { authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
+import type { Appearance, Declaration, Rendered as Tracked, Styles } from '@expressive/jsx';
 import { SUBS } from './styling';
-
-export { style, Style, Css } from './jsx-internals';
 
 interface Rendered extends Tracked {
   kind: 'component' | 'function';
@@ -30,30 +27,17 @@ const REFS = new WeakMap<object, Appearance | undefined>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
 const FLAG = /^_[A-Za-z]/;
-const noop = () => {};
 
 let author: Rendered | undefined;
 let active = false;
 
-function jsx(type: any, props: Record<string, any>, key: unknown) {
-  return (Array.isArray(props.children) ? jsxs : base)(type, props, key == null ? undefined : String(key));
-}
-
-function activate() {
-  active = true;
-
-  if (Number(React.version?.split('.')[0]) < 19)
-    console.error(`[expressive] Styled JSX needs React 19 - ${React.version} keeps refs off props, so restyled elements would lose them.`);
-}
-
 /** Stamp the rendering author into props; a symbol key survives `cloneElement` and `Children.toArray`. */
 function stamp<P>(props: P): P {
-  if (!active) activate();
+  active = true;
 
-  if (props && typeof props == 'object') {
-    if (author) (props as any)[AUTHOR] = author;
-    else if (AUTHOR in props) delete (props as any)[AUTHOR];
-  }
+  if (author) (props as any)[AUTHOR] = author;
+  else delete (props as any)[AUTHOR];
+
   return props;
 }
 
@@ -74,9 +58,14 @@ function exotic(type: any) {
   if (hosted) return hosted;
 
   switch (type.$$typeof) {
-    case MEMO:
-      hosted = memo(typeof type.type == 'function' ? wrap(type.type, type) : root(type.type), type.compare);
+    case MEMO: {
+      const inner = type.type;
+      hosted = memo(
+        typeof inner == 'function' ? wrap(inner, type) : inner.$$typeof === FORWARD ? forwardRef(hostRender(type, inner.render)) : root(inner),
+        type.compare
+      );
       break;
+    }
     case FORWARD:
       hosted = forwardRef(hostRender(type, type.render));
       break;
@@ -102,11 +91,6 @@ function exotic(type: any) {
   return hosted;
 }
 
-const UNITLESS = new Set(
-  ('animationIterationCount aspectRatio columnCount columns fillOpacity flex flexGrow flexShrink fontWeight gridArea ' +
-  'gridColumn gridRow lineHeight opacity order orphans scale strokeOpacity strokeWidth tabSize widows zIndex zoom').split(' ')
-);
-
 function kebab(key: string) {
   return key.startsWith('--') ? key : key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
 }
@@ -114,11 +98,7 @@ function kebab(key: string) {
 function serialize(declarations: Declaration) {
   return Object.keys(declarations)
     .filter((key) => declarations[key] != null && declarations[key] !== '')
-    .map((key) => {
-      const value = declarations[key];
-      const css = typeof value == 'number' && value !== 0 && !key.startsWith('--') && !UNITLESS.has(key) ? `${value}px` : String(value);
-      return `${kebab(key)}: ${css};`;
-    })
+    .map((key) => `${kebab(key)}: ${declarations[key]};`)
     .join(' ');
 }
 
@@ -133,9 +113,8 @@ const server: Styles = {
   insert(rule, index) {
     const selector = rule.slice(0, rule.lastIndexOf('{', rule.indexOf('}')));
     const name = [...selector.matchAll(/\.([A-Za-z_][\w-]*)/g)].pop()?.[1];
-    if (!name) return;
-    RULES.set(name, (RULES.get(name) ? RULES.get(name) + '\n' : '') + rule);
-    ORDER.splice(index, 0, name);
+    RULES.set(name!, [RULES.get(name!), rule].filter(Boolean).join('\n'));
+    ORDER.splice(index, 0, name!);
   },
   root: (key, css) => void ROOTS.set(key, css),
   serialize
@@ -199,8 +178,8 @@ function tags() {
   for (let depth = 0; depth < DEPTHS; depth++)
     output.push(base('style', { href: `ex-order-${depth}`, precedence: `expressive-${depth}`, children: '/**/' }, `order-${depth}`));
 
-  for (const css of ROOTS.values())
-    if (css) output.push(base('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
+  for (const css of [...ROOTS.values()].filter(Boolean))
+    output.push(base('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
 
   const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
 
@@ -231,20 +210,20 @@ function host(fiber: Rendered, render: () => unknown) {
   }
 
   if (!onServer())
-    return jsxs(Fragment, { children: [null, walk(rendered.output, rendered.appearance)] });
+    return jsxs(Fragment, { children: [null, walk(rendered.output, rendered.appearance!)] });
 
   const outer = used;
   used = new Set();
 
   try {
-    const resolved = walk(rendered.output, rendered.appearance);
+    const resolved = walk(rendered.output, rendered.appearance!);
     return jsxs(Fragment, { children: [tags(), resolved] });
   } finally {
     used = outer;
   }
 }
 
-function walk(value: unknown, appearance: Appearance | undefined): unknown {
+function walk(value: unknown, appearance: Appearance): unknown {
   if (!Array.isArray(value)) return place(value, appearance);
 
   const next = value.map((each) => walk(each, appearance));
@@ -252,14 +231,11 @@ function walk(value: unknown, appearance: Appearance | undefined): unknown {
   return next.every((each, index) => each === value[index]) ? value : next;
 }
 
-function clone(from: any, type: any, props: Record<string, any>) {
-  const output: any = jsx(type, props, from.key);
-
-  if (from._store && output._store) output._store.validated = from._store.validated;
-  return output;
+function clone(from: any, props: Record<string, any>) {
+  return { ...from, props };
 }
 
-function place(value: unknown, inherited: Appearance | undefined): unknown {
+function place(value: unknown, inherited: Appearance): unknown {
   if ((value as any)?.$$typeof === PORTAL) {
     const portal = value as any;
     const children = walk(portal.children, inherited);
@@ -269,7 +245,7 @@ function place(value: unknown, inherited: Appearance | undefined): unknown {
 
   if (!isValidElement(value) || Object.getPrototypeOf(value) !== Object.prototype) return value;
 
-  const appearance = authorAppearance(authorOf(value), inherited);
+  const appearance = authorAppearance(authorOf(value), inherited)!;
   const { type } = value as any;
   const props = value.props as Record<string, any>;
 
@@ -285,17 +261,17 @@ function place(value: unknown, inherited: Appearance | undefined): unknown {
         if (next[key] !== props[key]) changed = true;
       }
 
-    return changed ? clone(value, type, next) : value;
+    return changed ? clone(value, next) : value;
   }
 
-  if (!hosts(type)) return handoff(value, type, props, inherited);
+  if (!hosts(type)) return handoff(value, props, inherited);
 
-  const resolved = placeComponent(typeof type == 'function' ? type : noop, props, appearance);
-  const output: any = resolved.props === props ? value : clone(value, type, { ...resolved.props });
+  const resolved = placeComponent(typeof type == 'function' ? type : Function, props, appearance);
+  const output: any = resolved.props === props ? value : clone(value, { ...resolved.props });
   const { ref } = output.props;
 
   INCOMING.set(output.props, resolved.appearance);
-  if (ref && (typeof ref == 'object' || typeof ref == 'function')) REFS.set(ref, resolved.appearance);
+  if (ref) REFS.set(ref, resolved.appearance);
 
   return output;
 }
@@ -313,24 +289,26 @@ function engineStyle(style: unknown) {
  * engine styling resolves to `className` and a `style` object, flags drop,
  * and children keep their author's rules. A copied author stamp is ignored.
  */
-function handoff(value: unknown, type: unknown, props: Record<string, any>, appearance: Appearance | undefined) {
+function handoff(value: unknown, props: Record<string, any>, appearance: Appearance) {
   const plain: Record<string, any> = {};
-  const entries = appearance?.entries || [];
+  const { author, entries } = appearance;
   let changed = false;
 
   for (const name in props)
     if (FLAG.test(name)) changed = true;
     else plain[name] = props[name];
 
-  const { className, style } = plain;
+  const { className } = plain;
+  const parts = [plain.style].flat(Infinity as 1);
+  const style = parts.find((part) => typeof part == 'function');
 
-  if (entries.length || engineStyle(style)) {
-    const own = { className: typeof className == 'string' ? className : undefined, style: typeof style == 'function' ? undefined : style };
-    const { claim } = styleElement(styles(), '', own, { author: appearance?.author, entries });
+  if (entries.length || engineStyle(plain.style)) {
+    const own = { className: typeof className == 'string' ? className : undefined, style: parts.filter((part) => typeof part != 'function') };
+    const { claim } = styleElement(styles(), '', own, { author, entries });
     const declarations = claim.declarations;
     const added = claim.className;
 
-    if (used) for (const name of added.split(' ')) if (name) used.add(name);
+    if (used) for (const name of added.split(' ')) used.add(name);
 
     if (typeof className == 'function') plain.className = (...args: unknown[]) => [className(...args), added].filter(Boolean).join(' ');
     else if (added) plain.className = added;
@@ -344,14 +322,14 @@ function handoff(value: unknown, type: unknown, props: Record<string, any>, appe
   }
 
   if ('children' in props) {
-    plain.children = walk(props.children, appearance && { author: appearance.author, entries: [] });
+    plain.children = walk(props.children, { author, entries: [] });
     if (plain.children !== props.children) changed = true;
   }
 
-  return changed ? clone(value, type, plain) : value;
+  return changed ? clone(value, plain) : value;
 }
 
-function element(value: unknown, type: string, props: Record<string, any>, appearance: Appearance | undefined) {
+function element(value: unknown, type: string, props: Record<string, any>, appearance: Appearance) {
   const { claim, inner } = styleElement(styles(), type, props, appearance);
   const next: Record<string, any> = {};
   let changed = claim.className !== (props.className || '');
@@ -376,16 +354,16 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
   if (keys.length) next.style = declarations;
 
   if ('children' in props) {
-    next.children = walk(props.children, inner);
+    next.children = walk(props.children, inner!);
     if (next.children !== props.children) changed = true;
   }
 
-  return changed ? clone(value, type, next) : value;
+  return changed ? clone(value, next) : value;
 }
 
 /** One record per mounted component, so elements memoized across renders keep their author. */
 function useRecord(type: object, props: Record<string, any>, ref?: unknown) {
-  const handle: { current?: Rendered } = React.useRef ? React.useRef<Rendered>(undefined) : {};
+  const handle = useRef<Rendered>(undefined);
   const record = (handle.current ||= { kind: 'function', type, props });
 
   record.type = type;

@@ -1,4 +1,4 @@
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 import { Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import { Counter, Plain } from './refreshed';

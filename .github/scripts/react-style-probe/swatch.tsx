@@ -1,5 +1,5 @@
 import { Component } from '@expressive/mvc';
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 
 export class Swatch extends Component {
   render() {

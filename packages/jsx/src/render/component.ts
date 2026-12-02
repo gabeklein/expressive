@@ -96,7 +96,7 @@ function mountComponent(
           const handler = owned && (fiber.props as Placement).catch;
           return (handler || instance.catch)!.call(instance, error, instance);
         } : undefined,
-        fallback: () => instance.fallback,
+        fallback: () => instance.fallback as RenderNode,
         owner: fiber,
         parent: inherited
       }
@@ -113,7 +113,7 @@ function mountComponent(
   fiber.appearance = appearance;
   fiber.scope = makeScope(childContext, (passive) => run(fiber, passive));
   fiber.render = () => enter(fiber.scope!, () => {
-    return unbind((fiber.value as Component).render).call(fiber.value, fiber.props);
+    return unbind((fiber.value as Component).render).call(fiber.value, fiber.props) as RenderNode;
   });
   probing(fiber);
 

@@ -1,5 +1,5 @@
 import { Component } from '@expressive/mvc';
-import { style } from '@expressive/react/style';
+import { style } from '@expressive/react';
 import { forwardRef, memo, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 
