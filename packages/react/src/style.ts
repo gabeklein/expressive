@@ -1,5 +1,5 @@
 import { Component } from '@expressive/mvc';
-import { Fragment, forwardRef, isValidElement, lazy, memo, useRef } from 'react';
+import { Fragment, isValidElement, lazy, memo, useRef } from 'react';
 import { jsx as base, jsxs } from 'react/jsx-runtime';
 
 import { authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
@@ -22,8 +22,9 @@ const LAZY = Symbol.for('react.lazy');
 const PORTAL = Symbol.for('react.portal');
 const CONTEXT = Symbol.for('react.context');
 const PROVIDER = Symbol.for('react.provider');
+const CONSUMER = Symbol.for('react.consumer');
 const INCOMING = new WeakMap<object, Appearance | undefined>();
-const REFS = new WeakMap<object, Appearance | undefined>();
+const INERT = new WeakSet<object>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
 const FLAG = /^_[A-Za-z]/;
@@ -31,7 +32,6 @@ const FLAG = /^_[A-Za-z]/;
 let author: Rendered | undefined;
 let active = false;
 
-/** Stamp the rendering author into props; a symbol key survives `cloneElement` and `Children.toArray`. */
 function stamp<P>(props: P): P {
   active = true;
 
@@ -60,14 +60,15 @@ function exotic(type: any) {
   switch (type.$$typeof) {
     case MEMO: {
       const inner = type.type;
+      const equal = type.compare || shallow;
       hosted = memo(
-        typeof inner == 'function' ? wrap(inner, type) : inner.$$typeof === FORWARD ? forwardRef(hostRender(type, inner.render)) : root(inner),
-        type.compare
+        typeof inner == 'function' ? wrap(inner, type) : inner.$$typeof === FORWARD ? hostRender(type, inner.render) : root(inner),
+        (a: object, b: object) => same(INCOMING.get(a), INCOMING.get(b)) && equal(a, b)
       );
       break;
     }
     case FORWARD:
-      hosted = forwardRef(hostRender(type, type.render));
+      hosted = hostRender(type, type.render);
       break;
     case LAZY:
       hosted = lazy(() => new Promise<{ default: any }>((resolve, reject) => {
@@ -171,7 +172,6 @@ function depthOf(name: string) {
   return Math.min(match ? Number(match[1]) : 0, DEPTHS - 1);
 }
 
-/** Precedence groups lead with a placeholder per depth, so a caller's rule follows the callee's base whatever renders first. */
 function tags() {
   const output: unknown[] = [];
 
@@ -251,13 +251,13 @@ function place(value: unknown, inherited: Appearance): unknown {
 
   if (typeof type == 'string') return element(value, type, props, appearance);
 
-  if (type === Fragment || typeof type == 'symbol' || type?.$$typeof === CONTEXT || type?.$$typeof === PROVIDER) {
+  if (type === Fragment || typeof type == 'symbol' || [CONTEXT, PROVIDER, CONSUMER].includes(type.$$typeof)) {
     const next = { ...props };
     let changed = false;
 
     for (const key of ['children', 'fallback'])
       if (key in props) {
-        next[key] = walk(props[key], appearance);
+        next[key] = scoped(props[key], appearance);
         if (next[key] !== props[key]) changed = true;
       }
 
@@ -267,13 +267,24 @@ function place(value: unknown, inherited: Appearance): unknown {
   if (!hosts(type)) return handoff(value, props, inherited);
 
   const resolved = placeComponent(typeof type == 'function' ? type : Function, props, appearance);
-  const output: any = resolved.props === props ? value : clone(value, { ...resolved.props });
-  const { ref } = output.props;
+  const stale = INCOMING.has(props) && !same(INCOMING.get(props), resolved.appearance);
+  const output: any = resolved.props === props && !stale ? value : clone(value, { ...resolved.props });
 
   INCOMING.set(output.props, resolved.appearance);
-  if (ref) REFS.set(ref, resolved.appearance);
-
   return output;
+}
+
+function same(a: Appearance | undefined, b: Appearance | undefined) {
+  return a === b || !!a && !!b && a.lexical === b.lexical && a.entries.length == b.entries.length && a.entries.every((entry, index) => entry.style === b.entries[index].style);
+}
+
+function shallow(a: Record<string, unknown>, b: Record<string, unknown>) {
+  const keys = Object.keys(a);
+  return keys.length == Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
+}
+
+function scoped(value: unknown, appearance: Appearance): unknown {
+  return typeof value == 'function' ? (...args: unknown[]) => walk(value(...args), appearance) : walk(value, appearance);
 }
 
 function hosts(type: any) {
@@ -284,11 +295,6 @@ function engineStyle(style: unknown) {
   return typeof style == 'string' || Array.isArray(style) || !!style && typeof style == 'object' && Object.getOwnPropertySymbols(style).length > 0;
 }
 
-/**
- * A component a library made with React's own runtime gets plain React props:
- * engine styling resolves to `className` and a `style` object, flags drop,
- * and children keep their author's rules. A copied author stamp is ignored.
- */
 function handoff(value: unknown, props: Record<string, any>, appearance: Appearance) {
   const plain: Record<string, any> = {};
   const { author, entries } = appearance;
@@ -321,10 +327,13 @@ function handoff(value: unknown, props: Record<string, any>, appearance: Appeara
     changed = true;
   }
 
-  if ('children' in props) {
-    plain.children = walk(props.children, { author, entries: [] });
-    if (plain.children !== props.children) changed = true;
-  }
+  const scope = { author, context: appearance.context, entries: [] };
+
+  for (const name in plain)
+    if (name == 'children' || isValidElement(plain[name])) {
+      plain[name] = scoped(plain[name], scope);
+      if (plain[name] !== props[name]) changed = true;
+    }
 
   return changed ? clone(value, plain) : value;
 }
@@ -361,15 +370,14 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
   return changed ? clone(value, next) : value;
 }
 
-/** One record per mounted component, so elements memoized across renders keep their author. */
-function useRecord(type: object, props: Record<string, any>, ref?: unknown) {
+function useRecord(type: object, props: Record<string, any>) {
   const handle = useRef<Rendered>(undefined);
   const record = (handle.current ||= { kind: 'function', type, props });
 
   record.type = type;
   record.props = props;
   record.method = SUBS.get(type as Function);
-  record.appearance = INCOMING.has(props) ? INCOMING.get(props) : ref ? REFS.get(ref as object) : undefined;
+  record.appearance = INCOMING.get(props);
   return record;
 }
 
@@ -383,7 +391,7 @@ function wrap(type: Function, as: object = type) {
       const record = useRecord(as, props);
       return host(record, () => type(record.props));
     };
-    Object.defineProperty(wrapper, 'name', { value: type.name });
+    Object.defineProperties(wrapper, { name: { value: type.name }, displayName: { get: () => (as as any).displayName } });
     WRAPPED.set(as, wrapper);
     WRAPPERS.add(wrapper);
   }
@@ -392,18 +400,24 @@ function wrap(type: Function, as: object = type) {
 }
 
 function hostRender(as: object, render: Function) {
-  const hosted = (props: Record<string, any>, ref: unknown) => {
-    const record = useRecord(as, props, ref);
-    return host(record, () => render(record.props, ref));
+  const hosted = (props: Record<string, any>) => {
+    const record = useRecord(as, props);
+
+    return host(record, () => {
+      const rest = Object.getOwnPropertyDescriptors(record.props);
+      delete rest.ref;
+      return render(Object.defineProperties({}, rest), props.ref);
+    });
   };
 
-  Object.defineProperty(hosted, 'name', { value: render.name });
+  Object.defineProperties(hosted, { name: { value: render.name }, displayName: { get: () => (as as any).displayName } });
+  WRAPPERS.add(hosted);
   return hosted as any;
 }
 
-/** Host a class Component's render; inert until the styled JSX runtime has run. */
 function hostComponent(instance: Component, render: Function, props: Record<string, any>) {
-  if (!active) return render.call(instance, props);
+  if (!active) INERT.add(instance.is);
+  if (INERT.has(instance.is)) return render.call(instance, props);
 
   let record = RECORDS.get(instance.is);
 

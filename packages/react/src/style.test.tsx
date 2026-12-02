@@ -975,3 +975,136 @@ describe('element types', () => {
     expect(received).toHaveBeenCalledWith('child');
   });
 });
+
+describe('scopes through unhosted code', () => {
+  class Boundary extends ReactComponent<{ children: ReactNode; fallback?: ReactNode }> {
+    render() {
+      return <>{this.props.fallback}{this.props.children}</>;
+    }
+  }
+
+  it('will style children and element props passed through a React class', () => {
+    function Page() {
+      return <Boundary fallback={<i _x>f</i>}><main _x>hi</main></Boundary>;
+    }
+
+    style(Page, { _x: { color: 'red' } });
+
+    const { container } = render(<Page />);
+
+    expect(container.querySelector('main')!.className).toBe('Page_x');
+    expect(container.querySelector('i')!.className).toBe('Page_x');
+  });
+
+  it('will style what a context consumer renders', () => {
+    const Theme = createContext('dark');
+
+    function Page() {
+      return <Theme.Consumer>{(mode) => <span _x>{mode}</span>}</Theme.Consumer>;
+    }
+
+    style(Page, { _x: { color: 'red' } });
+
+    expect(render(<Page />).container.querySelector('span')!.className).toBe('Page_x');
+  });
+
+  it('will keep rules apart for elements sharing one ref', () => {
+    const Box = forwardRef<HTMLDivElement, { children?: ReactNode }>(function Box({ children }, ref) {
+      return <div ref={ref}>{children}</div>;
+    });
+
+    function Page() {
+      const register = () => {};
+      return <><Box ref={register} _a><span _t>a</span></Box><Box ref={register} _b><b _t>b</b></Box></>;
+    }
+
+    style(Page, { _a: { _t: { color: 'red' } }, _b: { _t: { color: 'blue' } } });
+
+    const { container } = render(<Page />);
+
+    expect(getComputedStyle(container.querySelector('span')!).color).toBe('red');
+    expect(getComputedStyle(container.querySelector('b')!).color).toBe('blue');
+  });
+
+  it('will restyle a memoized element when its scope changes', async () => {
+    const Child = memo(function Child({ children }: { children: ReactNode }) {
+      return <>{children}</>;
+    });
+
+    let flip!: () => void;
+
+    function Page() {
+      const [on, set] = useState(false);
+      const body = useMemo(() => <Child><span _t>t</span></Child>, []);
+      flip = () => set(true);
+      return <div _on={on}>{body}</div>;
+    }
+
+    style(Page, { _t: { color: 'red' }, _on: { _t: { color: 'blue' } } });
+
+    const { container } = render(<Page />);
+    const span = container.querySelector('span')!;
+
+    expect(getComputedStyle(span).color).toBe('red');
+    await act(async () => flip());
+    expect(getComputedStyle(span).color).toBe('blue');
+  });
+
+  it('will keep memo bailouts while the scope holds', async () => {
+    const renders = vi.fn();
+
+    const Plain = memo(function Plain({ n }: { n: number }) {
+      renders('plain', n);
+      return <i _t>{n}</i>;
+    });
+
+    const Custom = memo(function Custom({ n }: { n: number }) {
+      renders('custom', n);
+      return <b _t>{n}</b>;
+    }, () => true);
+
+    const Framed = memo(function Framed({ n }: { n: number }) {
+      renders('framed', n);
+      return <u>{n}</u>;
+    });
+
+    function Frame({ n }: { n: number }) {
+      return <Framed n={n} />;
+    }
+
+    style(Frame, { color: 'red' });
+
+    let bump!: (n: number) => void;
+
+    function Page() {
+      const [state, set] = useState({ n: 1 });
+      bump = (n) => set({ n });
+      return <div><Plain n={state.n} /><Custom n={state.n} /><Frame n={state.n} /></div>;
+    }
+
+    style(Page, {});
+    render(<Page />);
+
+    await act(async () => bump(1));
+    await act(async () => bump(2));
+
+    expect(renders.mock.calls).toEqual([['plain', 1], ['custom', 1], ['framed', 1], ['plain', 2], ['framed', 2]]);
+  });
+
+  it('will name wrappers after the component', () => {
+    function Card() {
+      return null;
+    }
+
+    Object.assign(Card, { displayName: 'Shown' });
+
+    expect(wrap(Card).name).toBe('Card');
+    expect((wrap(Card) as any).displayName).toBe('Shown');
+
+    const Field = Object.assign(forwardRef(function Field() {
+      return null;
+    }), { displayName: 'Input' });
+
+    expect((hosted(Field) as any).displayName).toBe('Input');
+  });
+});

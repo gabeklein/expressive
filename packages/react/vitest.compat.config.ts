@@ -19,7 +19,7 @@ const skipFiles = [
   'vite.test.ts',
   // react's ErrorBoundary; compat has its own suite beside compat/boundary.ts
   'boundary.test.tsx',
-  // spike: the style host is react-only
+  // the style host is react-only
   'style.test.tsx'
 ];
 
