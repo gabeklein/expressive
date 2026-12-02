@@ -109,9 +109,9 @@ function authored(value: RenderNode, appearance: Appearance | undefined): Appear
 }
 
 /**
- * Appearance for an element `author` wrote, placed under `appearance` - children passed in keep their author's rules.
+ * Appearance for an element `author` wrote, placed under `appearance`.
  *
- * For hosts with their own reconciler, which record authors themselves.
+ * Children passed in keep their author's rules. For hosts with their own reconciler, which record authors themselves.
  */
 function authorAppearance(author: object | undefined, appearance: Appearance | undefined): Appearance | undefined {
   if (!author || !appearance || author === appearance.author) return appearance;
@@ -124,9 +124,9 @@ function authorAppearance(author: object | undefined, appearance: Appearance | u
 }
 
 /**
- * Run a component's render under style tracking; returns its output and the appearance that output renders under.
+ * Run a component render under style tracking; returns its output and that output's appearance.
  *
- * Replaces `fiber.props` with a copy that notes a read of `style` - a component reading it takes over forwarding. `render` should read `fiber.props` when called.
+ * Replaces `fiber.props` with a copy that notes a read of `style` - a component reading it takes over forwarding. `render` reads `fiber.props` when called. A `style` holding a function is left as is.
  */
 function renderComponent<T>(fiber: Rendered, render: () => T) {
   fiber.props &&= observe(fiber.props);

@@ -35,6 +35,7 @@
     "./src/compat/*.ts",
     "./dist/index.js",
     "./dist/adapter.js",
+    "./dist/jsx-runtime.js",
     "./dist/compat.js",
     "./dist/chunk-*.js"
   ],

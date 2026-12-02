@@ -8,7 +8,7 @@
 
 ## Exports
 
-`@expressive/react` exports nothing for app code - import it once, for its side effect, and take `Model`, `Component` and the instructions from `@expressive/mvc`. Subpaths: `@expressive/react/adapter` (`Runtime`, for writing a host) and `@expressive/react/vite` (the hot-reload plugin).
+`@expressive/react` exports `style`, `Style` and `Css` for [Styles](#styles) - import it once, for its side effect, and take `Model`, `Component` and the instructions from `@expressive/mvc`. Never import `@expressive/jsx` directly. Subpaths: `@expressive/react/jsx-runtime` (styled JSX), `@expressive/react/adapter` (`Runtime`, for writing a host) and `@expressive/react/vite` (the hot-reload plugin).
 
 ## Quick Start
 
@@ -102,7 +102,7 @@ To render a specific request's data (a path, a session), provide it per request:
 
 ## React Native
 
-Works with no configuration - beside `react` and `react/jsx-runtime`, the adapter imports only `@expressive/jsx/jsx-runtime`, and Metro resolves it as published. Three boundaries:
+Works with no configuration - beside `react` and `react/jsx-runtime`, the root imports only `@expressive/jsx` (its JSX runtime and, for styles, its root), and Metro resolves it as published. Styled JSX is web-only. Three boundaries:
 
 - **Jest.** The build is ESM-only and `jest-expo` skips `node_modules`, so the import fails to parse until `@expressive` is added to `transformIgnorePatterns`:
 
@@ -145,6 +145,35 @@ export default defineConfig({ plugins: [react(), expressive()] });
 Editing a `Model` or `Component` class patches it in place - instances keep their values and re-render with the new methods, getters, `render` and subcomponents. React Refresh keeps function components. A field, constructor or `new()` change reloads the page, as does any edit to a module declaring a class with `#` private members (`expressive-mvc/state/lifecycle.md#hot-patching`). Dev server only.
 
 A class must be top-level `class X` or `let X = class` - a `const` binding cannot be patched. `export default X;` exports a snapshot, so its importers are not checked for staleness - prefer `export default class X` or `export { X as default }`; likewise an anonymous `export default`.
+
+## Styles
+
+`style(Type, map)` styles a Component or function component through `_rule` attributes, as in `@expressive/dom`. Needs React 19 and the styled JSX runtime - without it nothing is styled and React renders as usual:
+
+```json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@expressive/react" } }
+```
+
+```tsx
+import { style } from '@expressive/react';
+
+function Button(props: { children: ReactNode }) {
+  return <button _primary>{props.children}</button>;
+}
+
+style(Button, { padding: 8, _primary: { color: 'white' } });
+
+const Toolbar = () => <nav><Button _wide>Save</Button></nav>;
+
+style(Toolbar, { _wide: { width: '100%' } }); // a caller's rule beats the callee's
+```
+
+- Bare keys style the component's roots; `_name` applies while the attribute is truthy; nested `_name` opens a descendant scope; JSX resolves in the scope that wrote it, so `children` keep their author's rules. `Css` packs, `$` variables and conditions work as in dom.
+- **SSR** - `renderToString`/`renderToReadableStream` emit React 19 `<style precedence>` groups; hydrate with plain `hydrateRoot`. Class names match on both sides.
+- **Vite** - add `@expressive/react/vite` beside `@vitejs/plugin-react` (5+): it keeps one engine copy and registers styled components with React Refresh.
+- **Library components** (built with React's own runtime) receive plain props - rules become `className` plus a `style` object; a function `className`/`style` is composed. A library that does not forward `className` drops them. Nothing inside it is styled.
+- Function, `memo`, `forwardRef` and `lazy` types render through host wrappers, so `element.type === Button` fails - compare a marker. Plain React class components are not styled.
+- Render props resolve against the component calling them. `memo` re-renders while a caller rule targets it.
 
 ---
 
