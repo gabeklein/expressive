@@ -139,7 +139,7 @@ function arm(route: Route, hook: EntryHook | undefined) {
   const refused = (error: unknown, token: object) => {
     if (!route.matched || TOKENS.get(route.is) !== token) return;
     try {
-      return redirected(error);
+      return redirected(route, error);
     } catch (error) {
       remember(route);
       DENIED.add(route.is);
@@ -393,10 +393,12 @@ export function report(route: Route, error: Error) {
   route.redirect = () => { throw error; };
 }
 
-function redirected(error: unknown): string {
-  const { status, location } = Object(error) as { status?: unknown; location?: unknown };
+function redirected(route: Route, error: unknown): string {
+  if (!(error instanceof Redirect)) throw error;
 
-  if (typeof status == "number" && status >= 300 && status < 400 && typeof location == "string" && location && !EXTERNAL.test(location)) return location;
+  const { location } = error;
+
+  if (location && !EXTERNAL.test(location) && (typeof window == "undefined" || routed(route, new URL(route.resolve(location), window.location.href).pathname))) return location;
 
   throw error;
 }
@@ -473,7 +475,8 @@ function routed(route: Route, path: string): boolean {
     if (!Base.is(Type)) return visit(props.children, base);
     if (props.none) return false;
     const pattern = fullPattern(base, String(props.to ?? ""));
-    return (!!props.as && !props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
+    const page = !!props.as || !!(props.enter as { leaf?: boolean } | undefined)?.leaf;
+    return (page && !props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
   });
   return visit(root.props.children, "");
 }

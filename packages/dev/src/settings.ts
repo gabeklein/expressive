@@ -8,7 +8,7 @@ declare module "@expressive/rpc" {
   interface Env extends Dotenv {}
 }
 
-/** The app below `handle`: remote calls, then pages and static files. */
+/** The app below `handle`: `api/` calls and routes, then pages and static files. */
 export type App = (request: Request, options?: AppOptions) => Promise<Response>;
 
 /** What a host passes the app for one request. */
@@ -33,7 +33,7 @@ export interface HandleArgs {
   env: Env;
   ctx: ExecutionCtx;
   /**
-   * The app below: remote calls, then pages and static files. Resolves a `Response` with mutable headers.
+   * The app below: `api/` calls and routes, then pages and static files. Resolves a `Response` with mutable headers.
    *
    * Forwards `request` if given, else the original; anything other than a `Request` throws.
    * Once per request, and only until `handle` returns. A throw below resolves its error reply.
@@ -63,7 +63,7 @@ export interface Settings {
    */
   env?(): Partial<Env> | null | undefined | Promise<Partial<Env> | null | undefined>;
   /**
-   * Middleware around every request the host forwards - remote calls, pages and static files.
+   * Middleware around every request the host forwards - `api/` calls and routes, pages and static files.
    *
    * Return a `Response` to answer, or nothing to pass: through `next()`'s reply if it was called, else by calling it.
    * Runs outside the request's scope - `Current`, `Cookies` and `get(Model)` throw here, and work inside `next()`.

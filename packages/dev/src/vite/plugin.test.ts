@@ -790,7 +790,7 @@ describe("vite host", () => {
     delete (globalThis as any).hostEnv;
   });
 
-  it("will fail a build and the dev server on a 0.5 setting or a bindings export, by name", async () => {
+  it("will fail a build and the dev server on a 0.6 setting or a bindings export, by name", async () => {
     const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES });
     const old = project({ "index.ts": "export default { around: (next: any) => next() };", "app/index.tsx": PAGE });
     const bindings = project({ "index.ts": "export const bindings = () => ({}); export default {};", "app/index.tsx": PAGE });

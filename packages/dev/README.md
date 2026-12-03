@@ -37,9 +37,7 @@ route (it warns) - list its route exports by name. A file beside a folder whose 
 (`blog.tsx` and `blog/index.tsx`) fails the build - both serve `/blog` - unless the file's
 `Params` has a required key, which puts it below the folder (see Params).
 
-**Migrating from parenthesised and bracketed names.** Before upgrading, prefix every `api/` helper
-with `_` (`api/db.ts` → `api/_db.ts`): a plain `api/` file is a route, and a plain file's `default`
-answers every request below its path. Old names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail
+**Migrating from parenthesised and bracketed names.** Old names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail
 the build in one message naming what each became, followed by the plain files in that folder that
 route once they're gone. Rename the old names; prefix `_` on any listed file that shouldn't route.
 Leaving a listed file's name as it is keeps it as a route. `Page` may be a function,
@@ -59,7 +57,9 @@ Route content nests `default` → `Layout` → `Page`; each is optional, and a m
 
 A class `default` is built during the navigation hold. Its `new()` may await and throw `Redirect` or `NotFound` before anything below renders. Its effects start in the browser only - never during server render or prerender. The folder's `Layout`, pages and `Catch` render in the route's context, where `X.get()` finds it and the Models it constructs in its fields - not an instance it merely holds (`feed = shared`, `cart = Cart.new()`). Its `render()` is unused except in a leaf, where a Component default is the page, inside `Layout`. It is destroyed after navigation settles away from the route, then rebuilt on re-entry or a param change. `new()` runs once per instance: a sign-out guard there does not re-run; read the session while rendering when the page must react. A function default renders as a wrapper, or as a leaf page. It must return an element; wrap text in a fragment. A leaf Model default without `Page` renders nothing and warns. A function index default that never reads its `children` prop warns at build and on save in dev when its module has a `Page` or `Layout` or its folder has routes below, since those would never show.
 
-A route can guard itself:
+A route can guard itself. Wrap a call in `set(() => call())`: a stub's `length` matches its
+source, and `set` calls a zero-length function with the field's name - so a call whose first
+parameter is defaulted or rest would get `"profile"`:
 
 ```tsx
 // app/me/index.tsx
@@ -100,6 +100,24 @@ export function Catch({ error, retry }) {
 ```
 
 `Catch` replaces the folder's `Layout` while showing an error. A folder `Catch` claims every unmatched path below it. A redirect followed immediately by another shows `Catch`: an `a → b → c` chain stops at `b`.
+
+- Throwing `Redirect` or `NotFound` works while a route decides what to show - in render, or in
+  the `new()` of a Model under a matched route, async included. From an event handler or an
+  effect, navigate with `Route.get().goto(path)` instead.
+- A `Redirect` to another origin, or to a path no route serves, loads that page in full
+  (`window.location.assign`).
+- A page that throws `NotFound` was still served with 200 - its URL matched a route. Only a URL no
+  route matches gets the server's 404.
+- A `Catch` showing its own route's refused `default` renders outside the route's context, so
+  `X.get()` there does not find that default.
+- Hot reload keeps a class `default` and its state through edits to render, `Page` or its
+  methods. An edit to its fields, its `new()` or its `Params`, or a changed `default` export,
+  rebuilds it. A hot update retries a `Catch` on screen.
+
+Generation fails on a `NotFound` route export (removed - test `error instanceof NotFound` in
+`Catch`) and on a function `default` taking `route` (0.6's entry hook - throw `Redirect` from a
+class `default`'s `new()`). A class `default` that is neither a Model nor a Component throws, naming
+its route, when the route loads.
 
 `Loading` is the placeholder for the content slot of the `Layout` beside it: any page rendered
 there that cannot show anything yet - its code, its default guard or its data still pending - shows
@@ -397,8 +415,8 @@ export default settings;
 ## Server
 
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
-`dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and falls back
-to `index.html` for client routes. Its default export is `config({ ... })` from `@expressive/dev`,
+`dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and the shell
+for client routes, as [handle](#handle) details. Its default export is `config({ ... })` from `@expressive/dev`,
 an identity function that types the settings: `target`, `port`, `handle` and
 `host`. Any other key fails the dev server and the build by name.
 
@@ -457,7 +475,8 @@ export default config({
   `Router`, a `<Route>` in a `Layout`) gets the shell with 404; a page with a rest `Params` claims
   those paths for a navigation - another request there (`/robots.txt` under a root rest) gets the
   bare 404.
-- Calls honour a non-root Vite `base`; pages don't route under one yet.
+- With a non-root Vite `base`, all of `api/` serves under `<base>api`; pages don't route under one
+  yet.
 - In dev, Vite's own requests skip it: paths outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`,
   `/node_modules/*`, `/.expressive/*` other than calls, `/__inspect`, `/__open-in-editor`,
   `server.proxy`'s prefixes, the bare `?import`, `?url` and `?raw` flags, and source files under
@@ -470,7 +489,7 @@ export default config({
 `env` is the request's bindings - see env and index.dev.ts, below.
 
 `compose(settings)` from `@expressive/dev/server` builds the app without a server, for tests of
-`handle` - pages come from a stubbed `assets`:
+`handle` - pages come from a stubbed `assets`, and options `env` and `ctx` stand in for the host's:
 
 ```ts
 import { compose } from "@expressive/dev/server";
@@ -630,6 +649,8 @@ import { rename, Taken } from "../../api/account";
   on the client as the same class, its fields kept - one a gate throws too. One a verb module
   exports rejects as an `Error` with its message and fields, so declare an error the client must
   catch in the call file and import it into the gate. Other errors answer a 500, as with `handle`.
+- A gate that answers a call with its own `Response` - anything but a 2xx JSON reply or a 204 -
+  rejects the call with an `HttpError` carrying that status and the body's text.
 - Only calls the client build imports are callable; an unimported export is no endpoint. In dev,
   every call of every call module is callable from the first request.
 - A call reads the request from `Current` - cookies, headers, `env`.
@@ -639,10 +660,22 @@ import { rename, Taken } from "../../api/account";
   verb module or a helper.
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
-Model or function in a call: `Current.get().url`, `.cookies`, `.request` (a Web `Request`), and
-`setHeader` for that call's reply. Cookies the app uses are better declared as a `Cookies` subclass.
-Its accessors read the call live, so a reused instance may hold it in a field
-(`current = get(Current)`) but should not copy its values into its own.
+Model or function in a call, a gate or a route: `Current.get().url`, `.cookies`, `.request` (a Web
+`Request`), `.params`, `.env`, and `setHeader` for the reply. Cookies the app uses are better
+declared as a `Cookies` subclass. Its accessors read the request live, so a reused instance may hold
+it in a field (`current = get(Current)`) but should not copy its values into its own.
+
+Gates and routes also read the body and decide the reply through it:
+
+- `json(check?)` parses a JSON body (`undefined` when empty); invalid JSON, another content-type or a
+  throwing `check` rejects with `BadRequest`. `text()` reads it as a string. Both cap the body at
+  1 MB - over it, a 413 (`PayloadTooLarge`).
+- `send(body?)` or `send(status, body?)` sends the reply and resolves once it has left; code after
+  it is after-work, handed to `ctx.waitUntil`. A number is a status, a `Response` the whole reply, a
+  plain value JSON, a string text, a stream streamed. `Current.send(...)` is the same.
+- A second `send`, or `setHeader` after one, throws. A call answers with its return value -
+  `send`, `json`, `text` and `next` throw there.
+- `ctx` is the host's execution context.
 
 #### Guarding a page
 
@@ -688,9 +721,9 @@ export function Page() {
 }
 ```
 
-- A refusal rejects the call, and `new()` with it: `Redirect` - or any error with a 3xx `status` and
-  a `location` - navigates; anything else reaches the nearest `Catch`, whose `retry` builds the
-  class again.
+- A refusal rejects the call, and `new()` with it: a `Redirect` (or a subclass) navigates; anything
+  else - an error with a 3xx `status` and `location` included - reaches the nearest `Catch`, whose
+  `retry` builds the class again.
 - Calls sit on static paths, so a param page passes its params as arguments. A folder `default`
   reads its index's `Params` the same way, on the pages below the index as well.
 - A guard is a data load, not a separate check: every call still runs its gates.
@@ -736,7 +769,7 @@ wrangler's `vars`, say - and `process.env` wins over `.env`. The keys `expressiv
 `expressive dev` reads `index.dev.ts` in place of `index.ts` when it exists. It imports `./index`
 (no extension, so the app's tsconfig needs no extra flag), sets `settings.env` and default-exports
 the settings. The build never reads it, so nothing it imports reaches a bundle. `env` set in
-`index.ts`, a 0.5 `bindings` export, and an `index.dev.ts` without a default export fail the dev
+`index.ts`, a 0.6 `bindings` export, and an `index.dev.ts` without a default export fail the dev
 server and the build.
 
 Dev calls `env()` once per server, and again only after it throws - a change to `env()` needs a
@@ -815,9 +848,32 @@ and `"assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_fi
 `handle` included. Leave `not_found_handling` unset - its single-page mode serves the
 prerendered home page for client routes.
 
-## From 0.5
+## Environment
 
-| 0.5 | 0.6 |
+`.env` files are built in - `@expressive/env` covers files, modes and types.
+
+```ts
+import { env } from "@expressive/dev";
+
+const db = connect(env.DATABASE_URL);
+```
+
+- `env` reads any key on the server; in the browser only `PUBLIC_` keys, read at build - any other
+  throws. For another prefix, add `env({ prefix: "CLIENT" })` from `@expressive/env/vite` to
+  `vite.config.ts`; it replaces the host's.
+- The same files fill `process.env` in dev, during `dev build` and at the built server's boot, for
+  dependencies that read it - keys already set and `NODE_ENV` are left alone. `--no-env` skips
+  this; `env` reads the files either way. A script or tool outside these - or a `--no-env` app
+  opting back in - calls `registerEnv()` from `@expressive/dev/server` first.
+- The mode is `NODE_ENV`, for client and server alike: `development` in dev, `production` for a
+  build and for a built server it is unset for. Files load from the working directory, so a
+  `vite.config.ts` `root` elsewhere splits the two sides.
+- Run `expressive env` to write `env.d.ts` (a `prepare` script fits); dev only refreshes it when
+  `.env` changes. Its keys type `env` and `Env`.
+
+## From 0.6
+
+| 0.6 | 0.7 |
 | --- | --- |
 | `import { config } from "@expressive/dev/server"` | `from "@expressive/dev"` |
 | `around: (next, { env }) => db.session(next, …)` | `handle: ({ env, next }) => db.session(() => next(), …)` |
@@ -832,18 +888,28 @@ prerendered home page for client routes.
 | Node's `Current.get().env` as `{}` | `process.env` over `.env` |
 | `declare module "@expressive/rpc" { interface Env }` | `declare module "@expressive/dev"` |
 | `AppConfig` | `Settings` |
-| `app/blog/remote.ts` exporting calls | `api/blog.ts` or `api/blog/name.ts` - a `remote.ts` or `remote/` left in `app/` fails |
+| `app/blog/remote.ts` exporting calls | `api/blog.ts` or `api/blog/name.ts` - a `remote.ts` or `remote/` left in `app/` with no route in it fails |
 | a remote entry's default gate | `api/<folder>/index.ts`'s default |
 | a call's params filled from the page URL | an argument - calls sit on static paths |
 | `remote: { opaque: false }` | gone - a call posts to `/api/<module>/<name>` on every build |
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
 | `(about).tsx`, `(group)/` | `about.tsx`, `group/` - a plain name routes |
-| a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
+| a bare `app/Button.tsx` exporting `default` or a route role | `_Button.tsx` - `_` keeps a file or folder private; one exporting neither is support code |
 | `<folder>/[id].tsx` | `<folder>.tsx` beside the folder, with `export const Params = { id: "" }` - see [Params](#params) |
 | `[id]/` | `export const Params = { id: "" }` on the folder's `index` |
 | `[...rest].tsx` | `export const Params = { rest: [] as string[] }` on the folder's `index` |
-| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts`, or a rest param there: `export const Params = { path: [] as string[] }` - beside a gate in `api/<folder>/index.ts`, only the rest param |
 | `app/<folder>/[...].tsx`, `app/[...].tsx` | a rest param on the folder's `index`, the root's too, or the folder's `Catch` |
+| a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page). One taking `route` fails generation; one taking nothing (`export default async () => …`) does not - it renders as a wrapper returning no element, so the page goes blank, and one returning a path throws "must not return a string" |
+| an error with a 3xx `status` and `location`, thrown from an entry hook or a route `default` | throw `Redirect` (or a subclass) - only a `Redirect` navigates; another error reaches `Catch` |
+| `export const NotFound`, `Route.NotFound` | `Catch` testing `error instanceof NotFound` |
+| the root's `Redirect` (router's) and `NotFound` (dev's) | rpc's classes - one `instanceof` on client and server |
+| a class `default` rendering around the content | provided to `Layout`, pages and `Catch` - its `render()` unused, except a leaf Component `default`, which is the page |
+| `import { hydrate } from "@expressive/dev"` | `from "@expressive/dom"` |
+| `runDev`, `DevOptions` from `@expressive/dev/vite` | `expressive dev`, or `expressive()` beside `@expressive/dom/vite` in a hand-written config |
+| an `x-expressive-call` header, `{ value }` replies | plain REST - a test double answers `application/json` with the bare value |
+| `serve` from `@expressive/dev/server` | `listen` - generated entry plumbing |
+| Node serving files and the shell for any method and path | GET or HEAD only: the file, else the shell for a page route or navigation, else a bare 404 - [handle](#handle) |
+| the fetch target's `fetch` falling back to `env.ASSETS` by hand | pages come from `env.ASSETS` below `handle` by default |
 
 ## Commands
 
@@ -851,9 +917,12 @@ prerendered home page for client routes.
 expressive dev                  Vite dev server with HMR and inspect's /__inspect relay
 expressive dev --no-inspect     without the relay
 expressive dev --port <n>       listen on <n> - over index.ts's port and Vite's
+expressive dev --no-env         without copying .env into process.env
 expressive dev build            dist/client (static app) and dist/server/index.js (node service, or fetch handler)
 expressive dev build --pretty   unminified client, stable filenames
 expressive dev build --no-html  without prerendered pages
+expressive dev build --no-env   the same, for the build and the built server
+expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
 node dist/server/index.js       run the built service (port from index.ts, default 3000)
 ```

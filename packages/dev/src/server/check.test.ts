@@ -9,7 +9,7 @@ describe("check", () => {
     expect(check(settings, ["default", "Room"])).toBe(settings);
   });
 
-  it("will name where a 0.5 key went", () => {
+  it("will name where a 0.6 key went", () => {
     expect(() => check({ fetch() {} })).toThrow("index.ts: `fetch` and `around` became `handle`. See ");
     expect(() => check({ around() {} })).toThrow("`fetch` and `around` became `handle`.");
     expect(() => check({ scheduled() {} })).toThrow("`scheduled` goes in `host`.");
