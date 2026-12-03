@@ -22,6 +22,9 @@ const ID = new WeakMap<Model, string>();
  *  Also carries work to run at the deadline, which `def` uses to bound its registry. */
 const PENDING = new Set<Model | (() => void)>();
 
+/** Last Model pending as each instruction token was created - bounds what its field built. */
+const BUILT = new Map<unknown, Model | undefined>();
+
 /** External lifecycle listeners for any given Model class. */
 type Handler = Model.On<any>;
 
@@ -737,7 +740,7 @@ function init(state: Model, ...args: Model.Args) {
 
     PENDING.delete(state);
 
-    if (key === null) return null;
+    if (key === null) return abandon(state, rest);
 
     const o = observer(state, true);
     const mark = () => void PENDING.delete(mark);
@@ -1083,6 +1086,43 @@ function trailing(state: object) {
   return rest;
 }
 
+/** Values an instance holds in fields activation would manage - array members included. */
+function held(state: object) {
+  const out: unknown[] = [];
+
+  for (const key in state) {
+    const desc = Object.getOwnPropertyDescriptor(state, key);
+
+    if (desc && 'value' in desc && desc.configurable && key[0] != '_' && key != 'then')
+      out.push(...[desc.value].flat());
+  }
+
+  return out;
+}
+
+/** Destroy pending Models only this instance holds; release what it built before the last of them. */
+function abandon(state: Model, rest: Model[]) {
+  if (!rest.length) return null;
+
+  const values = held(state);
+  let owned = values.filter((item) => rest.includes(item as Model));
+
+  for (let size = -1; size != owned.length; ) {
+    const claimed = new Set([...PENDING].flatMap((item) => (owned.includes(item) ? [] : held(item))));
+
+    size = owned.length;
+    owned = owned.filter((item) => !claimed.has(item));
+  }
+
+  const end = Math.max(...owned.concat(values.map((item) => BUILT.get(item))).map((item) => rest.indexOf(item as Model)));
+
+  for (const item of rest.slice(0, end + 1))
+    if (owned.includes(item)) item.set(null);
+    else PENDING.delete(item);
+
+  return null;
+}
+
 /**
  * Report Models adopted by a parent - those already held, then each one
  * claimed later. Returns a callback to stop watching.
@@ -1299,4 +1339,4 @@ function parent(child: object, value?: Model | null) {
 }
 
 export type { Got, Handler, Keyed };
-export { adopt, defer, event, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
+export { adopt, defer, event, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, BUILT, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
