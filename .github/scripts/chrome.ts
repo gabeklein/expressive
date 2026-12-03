@@ -1,6 +1,12 @@
 export const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
+const running = new Set<ReturnType<typeof Bun.spawn>>();
+
 export class Browser {
+  static kill() {
+    for (const proc of running) proc.kill(9);
+  }
+
   private ws!: WebSocket;
   private id = 0;
   private pending = new Map<number, (value: any) => void>();
@@ -39,6 +45,10 @@ export class Browser {
       CHROME, '--headless=new', '--disable-gpu', '--no-sandbox', `--remote-debugging-port=${port}`,
       `--user-data-dir=${profile}`, 'about:blank'
     ], { stdout: 'ignore', stderr: 'ignore' });
+
+    const proc = this.proc;
+    running.add(proc);
+    proc.exited.then(() => running.delete(proc));
 
     try {
       return await until(async () => {
@@ -98,14 +108,16 @@ export class Browser {
 export async function until<T>(check: () => Promise<T | undefined | false | null>, timeout = 6000): Promise<T> {
   const end = Date.now() + timeout;
   let last: unknown;
+  let settled = false;
 
   while (Date.now() < end) {
-    try {
-      const value = await within('until check', check(), Math.max(end - Date.now(), 0));
-      if (value) return value as T;
-    } catch (error) {
-      last = error;
-    }
+    const outcome = Promise.resolve().then(check).then((value) => ({ value }), (error) => ({ error }));
+    const result: { value?: T | undefined | false | null; error?: unknown; stuck?: true } =
+      await within('until check', outcome, Math.max(end - Date.now(), 5000)).catch((error) => ({ error, stuck: true as const }));
+
+    if (result.value) return result.value as T;
+    if ('error' in result && (!result.stuck || !settled)) last = result.error;
+    if (!result.stuck) settled = true;
     await Bun.sleep(100);
   }
 
