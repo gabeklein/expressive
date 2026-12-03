@@ -5,6 +5,7 @@ export class Browser {
   private id = 0;
   private pending = new Map<number, (value: any) => void>();
   private proc!: ReturnType<typeof Bun.spawn>;
+  private stuck?: Error;
   errors: string[] = [];
   warnings: string[] = [];
 
@@ -50,10 +51,11 @@ export class Browser {
 
   send(method: string, params = {}) {
     return new Promise<any>((done, fail) => {
+      if (this.stuck) return fail(this.stuck);
       const id = ++this.id;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        fail(new Error(`${method} got no reply in 15s - the page may be stuck`));
+        fail(this.stuck = new Error(`${method} got no reply in 15s - the page may be stuck`));
       }, 15000);
       this.pending.set(id, (reply) => {
         clearTimeout(timer);
