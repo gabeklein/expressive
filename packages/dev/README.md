@@ -37,9 +37,7 @@ route (it warns) - list its route exports by name. A file beside a folder whose 
 (`blog.tsx` and `blog/index.tsx`) fails the build - both serve `/blog` - unless the file's
 `Params` has a required key, which puts it below the folder (see Params).
 
-**Migrating from parenthesised and bracketed names.** Before upgrading, prefix every `api/` helper
-with `_` (`api/db.ts` → `api/_db.ts`): a plain `api/` file is a route, and a plain file's `default`
-answers every request below its path. Old names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail
+**Migrating from parenthesised and bracketed names.** Old names - `(about).tsx`, `[id].tsx`, `[...].tsx` - fail
 the build in one message naming what each became, followed by the plain files in that folder that
 route once they're gone. Rename the old names; prefix `_` on any listed file that shouldn't route.
 Leaving a listed file's name as it is keeps it as a route. `Page` may be a function,
@@ -59,8 +57,9 @@ Route content nests `default` → `Layout` → `Page`; each is optional, and a m
 
 A class `default` is built during the navigation hold. Its `new()` may await and throw `Redirect` or `NotFound` before anything below renders. Its effects start in the browser only - never during server render or prerender. The folder's `Layout`, pages and `Catch` render in the route's context, where `X.get()` finds it and the Models it constructs in its fields - not an instance it merely holds (`feed = shared`, `cart = Cart.new()`). Its `render()` is unused except in a leaf, where a Component default is the page, inside `Layout`. It is destroyed after navigation settles away from the route, then rebuilt on re-entry or a param change. `new()` runs once per instance: a sign-out guard there does not re-run; read the session while rendering when the page must react. A function default renders as a wrapper, or as a leaf page. It must return an element; wrap text in a fragment. A leaf Model default without `Page` renders nothing and warns. A function index default that never reads its `children` prop warns at build and on save in dev when its module has a `Page` or `Layout` or its folder has routes below, since those would never show.
 
-A route can guard itself. Wrap a call in `set(() => call())` - `set(call)` hands the field's name to
-a one-argument factory, so a call whose first parameter is optional would get `"profile"`:
+A route can guard itself. Wrap a call in `set(() => call())`: a stub's `length` matches its
+source, and `set` calls a zero-length function with the field's name - so a call whose first
+parameter is defaulted or rest would get `"profile"`:
 
 ```tsx
 // app/me/index.tsx
@@ -102,17 +101,18 @@ export function Catch({ error, retry }) {
 
 `Catch` replaces the folder's `Layout` while showing an error. A folder `Catch` claims every unmatched path below it. A redirect followed immediately by another shows `Catch`: an `a → b → c` chain stops at `b`.
 
-- Throwing `Redirect` or `NotFound` works while a route decides what to show - in render, or in a
-  class `default`'s `new()`. From an event handler or an effect, navigate with
-  `Route.get().goto(path)` instead.
+- Throwing `Redirect` or `NotFound` works while a route decides what to show - in render, or in
+  the `new()` of a Model under a matched route, async included. From an event handler or an
+  effect, navigate with `Route.get().goto(path)` instead.
 - A `Redirect` to another origin, or to a path no route serves, loads that page in full
   (`window.location.assign`).
 - A page that throws `NotFound` was still served with 200 - its URL matched a route. Only a URL no
   route matches gets the server's 404.
 - A `Catch` showing its own route's refused `default` renders outside the route's context, so
   `X.get()` there does not find that default.
-- Hot reload keeps a class `default` and its state; an edit to its `new()` or its `Params` rebuilds
-  it. A hot update retries a `Catch` on screen.
+- Hot reload keeps a class `default` and its state through edits to render, `Page` or its
+  methods. An edit to its fields, its `new()` or its `Params`, or a changed `default` export,
+  rebuilds it. A hot update retries a `Catch` on screen.
 
 Generation fails on a `NotFound` route export (removed - test `error instanceof NotFound` in
 `Catch`) and on a function `default` taking `route` (0.6's entry hook - throw `Redirect` from a
@@ -848,7 +848,7 @@ and `"assets": { "directory": "dist/client", "binding": "ASSETS", "run_worker_fi
 `handle` included. Leave `not_found_handling` unset - its single-page mode serves the
 prerendered home page for client routes.
 
-### Environment
+## Environment
 
 `.env` files are built in - `@expressive/env` covers files, modes and types.
 
@@ -894,13 +894,12 @@ const db = connect(env.DATABASE_URL);
 | `remote: { opaque: false }` | gone - a call posts to `/api/<module>/<name>` on every build |
 | the gate check before a gated page | a route `default` whose `new()` awaits a call - [Guarding a page](#guarding-a-page) |
 | `(about).tsx`, `(group)/` | `about.tsx`, `group/` - a plain name routes |
-| a bare helper (`api/store.ts`, `app/Button.tsx`) | `_store.ts` - `_` keeps a file or folder private |
+| a bare `app/Button.tsx` exporting `default` or a route role | `_Button.tsx` - `_` keeps a file or folder private; one exporting neither is support code |
 | `<folder>/[id].tsx` | `<folder>.tsx` beside the folder, with `export const Params = { id: "" }` - see [Params](#params) |
 | `[id]/` | `export const Params = { id: "" }` on the folder's `index` |
 | `[...rest].tsx` | `export const Params = { rest: [] as string[] }` on the folder's `index` |
-| `api/<folder>/[...].ts` | a `default` in `api/<folder>.ts`, or a rest param there: `export const Params = { path: [] as string[] }` - beside a gate in `api/<folder>/index.ts`, only the rest param |
 | `app/<folder>/[...].tsx`, `app/[...].tsx` | a rest param on the folder's `index`, the root's too, or the folder's `Catch` |
-| a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page) |
+| a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page). One taking `route` fails generation; one taking nothing (`export default async () => …`) does not - it renders as a wrapper component |
 | `export const NotFound`, `Route.NotFound` | `Catch` testing `error instanceof NotFound` |
 | the root's `Redirect` (router's) and `NotFound` (dev's) | rpc's classes - one `instanceof` on client and server |
 | a class `default` rendering around the content | provided to `Layout`, pages and `Catch` - its `render()` unused, except a leaf Component `default`, which is the page |
@@ -908,6 +907,8 @@ const db = connect(env.DATABASE_URL);
 | `runDev`, `DevOptions` from `@expressive/dev/vite` | `expressive dev`, or `expressive()` beside `@expressive/dom/vite` in a hand-written config |
 | an `x-expressive-call` header, `{ value }` replies | plain REST - a test double answers `application/json` with the bare value |
 | `serve` from `@expressive/dev/server` | `listen` - generated entry plumbing |
+| Node serving files and the shell for any method and path | GET or HEAD only: the file, else the shell for a page route or navigation, else a bare 404 - [handle](#handle) |
+| the fetch target's `fetch` falling back to `env.ASSETS` by hand | pages come from `env.ASSETS` below `handle` by default |
 
 ## Commands
 
