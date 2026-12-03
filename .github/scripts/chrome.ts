@@ -13,7 +13,10 @@ export class Browser {
     const targets = await this.launch(profile).catch(() => this.launch(profile));
 
     this.ws = new WebSocket(targets.webSocketDebuggerUrl);
-    await new Promise((ready) => (this.ws.onopen = ready));
+    await within('DevTools socket open', new Promise((ready, fail) => {
+      this.ws.onopen = ready;
+      this.ws.onclose = () => fail(new Error('DevTools socket closed before it opened'));
+    }));
     this.ws.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
       if (message.id) this.pending.get(message.id)?.(message);
@@ -43,8 +46,7 @@ export class Browser {
         return list.find((target: any) => target.type == 'page');
       }, 15000);
     } catch (error) {
-      this.proc.kill();
-      await this.proc.exited;
+      await this.stop();
       throw error;
     }
   }
@@ -81,8 +83,15 @@ export class Browser {
 
   async close() {
     this.ws?.close();
-    this.proc?.kill();
-    await this.proc?.exited;
+    if (this.proc) await this.stop();
+  }
+
+  private async stop() {
+    this.proc.kill();
+    await within('Chrome exit', this.proc.exited, 5000).catch(() => {
+      this.proc.kill(9);
+      return within('Chrome exit after SIGKILL', this.proc.exited, 5000);
+    });
   }
 }
 
@@ -92,7 +101,7 @@ export async function until<T>(check: () => Promise<T | undefined | false | null
 
   while (Date.now() < end) {
     try {
-      const value = await check();
+      const value = await within('until check', check(), Math.max(end - Date.now(), 0));
       if (value) return value as T;
     } catch (error) {
       last = error;
@@ -101,4 +110,13 @@ export async function until<T>(check: () => Promise<T | undefined | false | null
   }
 
   throw new Error(`timed out${last ? `: ${last}` : ''}`);
+}
+
+export function within<T>(step: string, work: Promise<T>, timeout = 15000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const expired = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`${step} did not finish in ${timeout / 1000}s`)), timeout);
+  });
+
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
 }

@@ -2,13 +2,13 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer as listen } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import type { Plugin } from 'vite';
+import type { Plugin, ViteDevServer } from 'vite';
 
 import inspect from '../../packages/inspect/src/vite';
 import domHot from '../../packages/dom/src/vite';
 import reactHot from '../../packages/react/src/vite';
 import { expressive } from '../../packages/dev/src/vite';
-import { Browser, CHROME, until } from './chrome';
+import { Browser, CHROME, until, within } from './chrome';
 
 /**
  * Class and component HMR, end to end: a fixture app per host, on the examples
@@ -610,6 +610,11 @@ async function serve(mode: Mode, dir: string) {
 
 const sleep = (ms: number) => Bun.sleep(ms);
 
+async function shut(vite: ViteDevServer) {
+  vite.httpServer?.closeAllConnections?.();
+  await within('vite.close()', vite.close());
+}
+
 async function run(mode: Mode) {
   const dir = join(ROOT, mode);
   const files = {
@@ -1085,8 +1090,7 @@ async function run(mode: Mode) {
     });
   } finally {
     await browser.close();
-    server.httpServer?.closeAllConnections?.();
-    await Promise.race([server.close(), sleep(5000)]);
+    await shut(server);
   }
 
   for (const error of browser.errors) console.log(`  [${mode}] page error: ${error.split('\n')[0]}`);
@@ -1262,7 +1266,7 @@ export class Session extends Base {
     });
   } finally {
     await runner.close();
-    await vite.close();
+    await shut(vite);
   }
 
   return results.filter((ok) => !ok).length;
@@ -1349,7 +1353,7 @@ export default settings;
   } catch (error) {
     console.log(`FAIL [server] settings edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await vite.close();
+    await shut(vite);
   }
 
   return ok ? 0 : 1;
@@ -1444,7 +1448,7 @@ export const GET = () => label + suffix + ' old';
   } catch (error) {
     console.log(`FAIL [server] api/ edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await vite.close();
+    await shut(vite);
   }
 
   return ok ? 0 : 1;
@@ -1533,7 +1537,7 @@ export class Page extends Component {
     console.log(`FAIL [dev] gate edit - ${error instanceof Error ? error.message : error}`);
   } finally {
     await browser.close();
-    await vite.close();
+    await shut(vite);
   }
 
   return ok ? 0 : 1;
@@ -1620,7 +1624,7 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
     console.log(`FAIL [dev] routed default edit - ${error instanceof Error ? error.message : error}`);
   } finally {
     await browser.close();
-    await vite.close();
+    await shut(vite);
   }
   return ok ? 0 : 1;
 }
@@ -1628,15 +1632,24 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
 
 let failed = 0;
 
+const guard = async (name: string, work: () => Promise<number>) => {
+  try {
+    return await within(`[${name}] case`, work(), 120000);
+  } catch (error) {
+    console.log(`FAIL [${name}] ${error instanceof Error ? error.message : error}`);
+    return 1;
+  }
+};
+
 try {
-  failed += await server();
-  failed += await settings();
-  failed += await api();
+  failed += await guard('server', server);
+  failed += await guard('settings', settings);
+  failed += await guard('api', api);
 
   if (chrome) {
-    failed += await gates();
-    failed += await routeDefault();
-    for (const mode of ['react', 'strict', 'dom'] as const) failed += await run(mode);
+    failed += await guard('gates', gates);
+    failed += await guard('route-default', routeDefault);
+    for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
 } finally {
   rmSync(ROOT, { recursive: true, force: true });
