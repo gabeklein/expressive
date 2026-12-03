@@ -545,6 +545,21 @@ describe("vite host", () => {
     expect(app?.code).toContain("/remote.ts");
   });
 
+  it("will see a file added at the project root in a project without api/", async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE }));
+    const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] } });
+    const added: string[] = [];
+    let n = 0;
+
+    servers.push(server);
+    server.watcher.on("add", file => added.push(file));
+
+    await vi.waitFor(() => {
+      writeFileSync(join(root, `added-${++n}.ts`), "");
+      expect(added).not.toEqual([]);
+    }, { timeout: 3000, interval: 200 });
+  });
+
   it("will reload the page when a file under app/ is added or removed", async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE }));
     const server = await serve(root);
