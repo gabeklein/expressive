@@ -1270,7 +1270,7 @@ export class Session extends Base {
 
 async function settings() {
   const dir = join(ROOT, 'settings');
-  const packages = ['mvc', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1357,7 +1357,7 @@ export default settings;
 
 async function api() {
   const dir = join(ROOT, 'api');
-  const packages = ['mvc', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1463,7 +1463,7 @@ const rpcSource = (): Plugin => ({
 
 async function gates() {
   const dir = join(ROOT, 'gates');
-  const packages = ['mvc', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1588,7 +1588,8 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
       '@expressive/dom': src('dom'),
       '@expressive/jsx': src('jsx'),
       '@expressive/mvc': src('mvc'),
-      '@expressive/router': src('router')
+      '@expressive/router': src('router'),
+      '@expressive/rpc': resolve('packages/rpc/src/client.ts')
     } },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
