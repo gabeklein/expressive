@@ -49,9 +49,17 @@ export class Browser {
   }
 
   send(method: string, params = {}) {
-    return new Promise<any>((done) => {
+    return new Promise<any>((done, fail) => {
       const id = ++this.id;
-      this.pending.set(id, done);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        fail(new Error(`${method} got no reply in 15s - the page may be stuck`));
+      }, 15000);
+      this.pending.set(id, (reply) => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        done(reply);
+      });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
