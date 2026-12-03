@@ -583,6 +583,27 @@ describe("default entry hook via `enter`", () => {
     expect(root.textContent).toBe("caught: Not yours");
   });
 
+  it("will send a default's status-shaped error to Catch without navigating", async () => {
+    class Guard extends Model {
+      protected new() {
+        throw Object.assign(new Error("fake"), { status: 302, location: "/login" });
+      }
+    }
+    const Tree = () => (
+      <Route Catch={Err} fallback={null}>
+        <Route to="login" as={Login} />
+        <Route to="secret" as={Secret} enter={() => Guard} />
+      </Route>
+    );
+
+    location("/secret");
+    const root = await mount(Tree);
+    await settle();
+
+    expect(root.textContent).toBe("caught: fake");
+    expect(window.location.pathname).toBe("/secret");
+  });
+
   it("will throw a redirect with no location to its Catch", async () => {
     const hook = (): undefined => {
       throw new Moved("");
