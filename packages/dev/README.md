@@ -899,7 +899,7 @@ const db = connect(env.DATABASE_URL);
 | `[id]/` | `export const Params = { id: "" }` on the folder's `index` |
 | `[...rest].tsx` | `export const Params = { rest: [] as string[] }` on the folder's `index` |
 | `app/<folder>/[...].tsx`, `app/[...].tsx` | a rest param on the folder's `index`, the root's too, or the folder's `Catch` |
-| a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page). One taking `route` fails generation; one taking nothing (`export default async () => …`) does not - it renders as a wrapper component |
+| a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page). One taking `route` fails generation; one taking nothing (`export default async () => …`) does not - it renders as a wrapper returning no element, so the page goes blank, and one returning a path throws "must not return a string" |
 | `export const NotFound`, `Route.NotFound` | `Catch` testing `error instanceof NotFound` |
 | the root's `Redirect` (router's) and `NotFound` (dev's) | rpc's classes - one `instanceof` on client and server |
 | a class `default` rendering around the content | provided to `Layout`, pages and `Catch` - its `render()` unused, except a leaf Component `default`, which is the page |
