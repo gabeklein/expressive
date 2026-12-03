@@ -1,9 +1,9 @@
 import type { Settings } from "../settings";
 
-const GUIDE = "https://github.com/gabeklein/expressive/tree/main/packages/dev#from-05";
+const GUIDE = "https://github.com/gabeklein/expressive/tree/main/packages/dev#from-06";
 const KEYS = new Set(["target", "port", "handle", "host"]);
 
-/** Throw if `settings` holds a key 0.6 does not read, naming where it went; `exports` are the file's named ones. `env` is read only from `index.dev.ts`. */
+/** Throw if `settings` holds a key 0.7 does not read, naming where it went; `exports` are the file's named ones. `env` is read only from `index.dev.ts`. */
 export function check(settings: unknown, exports: Iterable<string> = [], file: "index.ts" | "index.dev.ts" = "index.ts"): Settings {
   const fail = (message: string): never => {
     throw new Error(`${file}: ${message} See ${GUIDE}`);

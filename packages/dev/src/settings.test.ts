@@ -29,7 +29,7 @@ it("will type handle as middleware taking one object", () => {
   config({ handle: ({ env, next }) => session(next, env) });
   // @ts-expect-error a fetch handler is not middleware
   config({ handle: legacy.fetch });
-  // @ts-expect-error 0.5's keys are gone
+  // @ts-expect-error 0.6's keys are gone
   config({ around: next => next() });
 });
 
