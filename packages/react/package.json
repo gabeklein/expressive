@@ -35,6 +35,7 @@
     "./src/compat/*.ts",
     "./dist/index.js",
     "./dist/adapter.js",
+    "./dist/jsx-runtime.js",
     "./dist/compat.js",
     "./dist/chunk-*.js"
   ],
@@ -48,6 +49,14 @@
     "./adapter": {
       "types": "./dist/adapter.d.ts",
       "default": "./dist/adapter.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "default": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "default": "./dist/jsx-dev-runtime.js"
     },
     "./vite": {
       "types": "./dist/vite.d.ts",
