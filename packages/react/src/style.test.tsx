@@ -388,6 +388,51 @@ describe('probes', () => {
     expect(view.container.querySelector('span')!.className).toBe('Lazy_lazy');
   });
 
+  it('will render a lazy component already loaded without suspending', async () => {
+    function Lazy() {
+      return <span>lazy</span>;
+    }
+
+    style(Lazy, { color: 'red' });
+
+    const Loaded = lazy(async () => ({ default: Lazy }));
+    const first = render(reactJsx(Suspense, { fallback: null, children: reactJsx(Loaded, {}) }));
+
+    await act(async () => {});
+    first.unmount();
+
+    const { container } = render(<Suspense fallback={<i>wait</i>}><main><Loaded /></main></Suspense>);
+
+    expect(container.querySelector('span')!.className).toBe('Lazy');
+    expect(container.querySelector('i')).toBeNull();
+  });
+
+  it('will walk children given as an iterable', () => {
+    function List() {
+      return <ul>{new Set([<li key="a" _x>a</li>])}</ul>;
+    }
+
+    style(List, { _x: { color: 'red' } });
+
+    const item = render(<List />).container.querySelector('li')!;
+
+    expect(item.className).toBe('List_x');
+    expect(item.hasAttribute('_x')).toBe(false);
+  });
+
+  it('will leave an invalid element type for React to report', () => {
+    const Missing = undefined as unknown as () => null;
+
+    function Page() {
+      return <main><Missing /></main>;
+    }
+
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(() => render(<Page />)).toThrow(/Element type is invalid/);
+    quiet.mockRestore();
+  });
+
   it('will resolve a Suspense fallback', () => {
     const never = new Promise(() => {});
 
@@ -522,7 +567,6 @@ describe('ssr probes', () => {
 
     const html = onServer(() => renderToString(<div><Note /><Note /></div>));
 
-    process.stdout.write('\nTOSTRING ' + html + '\n');
     expect(html).toContain('class="Note_note Note_note-hover"');
     expect(html).toContain('ex-Note_note');
   });
@@ -542,7 +586,6 @@ describe('ssr probes', () => {
       return new Response(stream).text();
     });
 
-    process.stdout.write('\nSTREAM ' + html + '\n');
     const head = html.slice(0, html.indexOf('</head>'));
     expect(head).toContain('Card_card');
     expect(html).toContain('class="Card_card"');
@@ -568,9 +611,7 @@ describe('ssr probes', () => {
 
     const html = onServer(() => renderToString(<Bar />));
     const order = [...html.matchAll(/data-href="([^"]+)"/g)].flatMap((match) => match[1].split(' ')).map((href) => href.slice(3));
-    process.stdout.write('\nTAGS ' + html.slice(0, html.indexOf('<nav')) + '\n');
 
-    process.stdout.write('\nORDER ' + order.join(' ') + '\n');
     expect(order.indexOf('Bar_accent-d1')).toBeGreaterThan(order.indexOf('TextButton'));
     expect(order.indexOf('Bar_accent-d1')).toBeGreaterThan(order.indexOf('IconButton'));
   });
@@ -609,7 +650,6 @@ describe('ssr probes', () => {
 
     const html = onServer(() => renderToString(<Tile />));
 
-    process.stdout.write('\nPACK ' + html + '\n');
     expect(html).toContain('--tone: teal');
     expect(html).toMatch(/padding: 8px/);
   });
@@ -637,7 +677,6 @@ describe('ssr probes', () => {
       return text;
     });
 
-    process.stdout.write('\nLATE ' + html + '\n');
     expect(html).toContain('Late_late');
     expect(html).toContain('color: purple');
   });
@@ -759,6 +798,20 @@ describe('third-party handoff', () => {
     expect(node.style.margin).toBe('2px');
     expect(document.querySelector('#inline')!.hasAttribute('class')).toBe(false);
     expect((document.querySelector('#inline') as HTMLElement).style.margin).toBe('3px');
+  });
+
+  it('will style what a library component renders from function children', () => {
+    function Toggle(props: { children: (on: boolean) => ReactNode }) {
+      return props.children(true);
+    }
+
+    function Page() {
+      return <main>{reactJsx(Toggle, { children: (on: boolean) => <span _x>{String(on)}</span> })}</main>;
+    }
+
+    style(Page, { _x: { color: 'red' } });
+
+    expect(render(<Page />).container.querySelector('span')!.className).toBe('Page_x');
   });
 
   it('will style children passed through a slot', () => {
@@ -1027,6 +1080,21 @@ describe('scopes through unhosted code', () => {
     style(Page, { _x: { color: 'red' } });
 
     expect(render(<Page />).container.querySelector('span')!.className).toBe('Page_x');
+  });
+
+  it('will emit rules for what a context consumer renders on the server', () => {
+    const Theme = createContext('dark');
+
+    function Page() {
+      return <section><Theme.Consumer>{(mode) => <span _x>{mode}</span>}</Theme.Consumer></section>;
+    }
+
+    style(Page, { _x: { color: 'red' } });
+
+    const html = onServer(() => renderToString(<Page />));
+
+    expect(html).toContain('<span class="Page_x">dark</span>');
+    expect(html).toContain('.Page_x');
   });
 
   it('will keep rules apart for elements sharing one ref', () => {

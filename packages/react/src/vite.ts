@@ -204,7 +204,7 @@ export default function expressive(): Plugin {
       root = config.root;
 
       if (config.optimizeDeps.include)
-        config.optimizeDeps.include = config.optimizeDeps.include.filter((id) => !id.startsWith('@expressive/') || prebundled(id));
+        config.optimizeDeps.include = config.optimizeDeps.include.filter((id) => !id.startsWith('@expressive/') || prebundled(id.split('>')[0].trim()));
     },
     async transform(source, id, options) {
       const [file] = id.split('?');

@@ -71,17 +71,19 @@ function exotic(type: any) {
       hosted = hostRender(type, type.render);
       break;
     case LAZY:
-      hosted = lazy(() => new Promise<{ default: any }>((resolve, reject) => {
-        const attempt = () => {
-          try {
-            resolve({ default: root(type._init(type._payload)) });
-          } catch (thrown: any) {
-            if (thrown && typeof thrown.then == 'function') thrown.then(attempt, reject);
-            else reject(thrown);
-          }
-        };
-        attempt();
-      }));
+      hosted = lazy(() => ({
+        then(resolve: (module: { default: any }) => void, reject: (error: unknown) => void) {
+          const attempt = () => {
+            try {
+              resolve({ default: root(type._init(type._payload)) });
+            } catch (thrown: any) {
+              if (thrown && typeof thrown.then == 'function') thrown.then(attempt, reject);
+              else reject(thrown);
+            }
+          };
+          attempt();
+        }
+      }) as unknown as Promise<{ default: any }>);
       break;
     default:
       return type;
@@ -195,7 +197,6 @@ function hash(text: string) {
   return (value >>> 0).toString(36);
 }
 
-/** A hosted render returns `[tags, output]` on server and client alike, so `useId` paths match across hydration. */
 function host(fiber: Rendered, render: () => unknown) {
   const previous = author;
 
@@ -209,14 +210,18 @@ function host(fiber: Rendered, render: () => unknown) {
     author = previous;
   }
 
+  return emit(() => walk(rendered.output, rendered.appearance!));
+}
+
+function emit(walked: () => unknown) {
   if (!onServer())
-    return jsxs(Fragment, { children: [null, walk(rendered.output, rendered.appearance!)] });
+    return jsxs(Fragment, { children: [null, walked()] });
 
   const outer = used;
   used = new Set();
 
   try {
-    const resolved = walk(rendered.output, rendered.appearance!);
+    const resolved = walked();
     return jsxs(Fragment, { children: [tags(), resolved] });
   } finally {
     used = outer;
@@ -224,11 +229,15 @@ function host(fiber: Rendered, render: () => unknown) {
 }
 
 function walk(value: unknown, appearance: Appearance): unknown {
-  if (!Array.isArray(value)) return place(value, appearance);
+  if (!Array.isArray(value)) return iterable(value) ? walk([...value], appearance) : place(value, appearance);
 
   const next = value.map((each) => walk(each, appearance));
 
   return next.every((each, index) => each === value[index]) ? value : next;
+}
+
+function iterable(value: any): value is Iterable<unknown> {
+  return !!value && typeof value == 'object' && !isValidElement(value) && typeof value[Symbol.iterator] == 'function';
 }
 
 function clone(from: any, props: Record<string, any>) {
@@ -251,13 +260,13 @@ function place(value: unknown, inherited: Appearance): unknown {
 
   if (typeof type == 'string') return element(value, type, props, appearance);
 
-  if (type === Fragment || typeof type == 'symbol' || [CONTEXT, PROVIDER, CONSUMER].includes(type.$$typeof)) {
+  if (type === Fragment || typeof type == 'symbol' || [CONTEXT, PROVIDER, CONSUMER].includes(type?.$$typeof)) {
     const next = { ...props };
     let changed = false;
 
     for (const key of ['children', 'fallback'])
       if (key in props) {
-        next[key] = scoped(props[key], appearance);
+        next[key] = scoped(props[key], appearance, true);
         if (next[key] !== props[key]) changed = true;
       }
 
@@ -283,8 +292,12 @@ function shallow(a: Record<string, unknown>, b: Record<string, unknown>) {
   return keys.length == Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
 }
 
-function scoped(value: unknown, appearance: Appearance): unknown {
-  return typeof value == 'function' ? (...args: unknown[]) => walk(value(...args), appearance) : walk(value, appearance);
+function scoped(value: unknown, appearance: Appearance, tagged?: boolean): unknown {
+  if (typeof value != 'function') return walk(value, appearance);
+
+  return tagged
+    ? (...args: unknown[]) => emit(() => walk(value(...args), appearance))
+    : (...args: unknown[]) => walk(value(...args), appearance);
 }
 
 function hosts(type: any) {

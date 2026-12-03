@@ -174,7 +174,7 @@ style(Toolbar, { _wide: { width: '100%' } }); // a caller's rule beats the calle
 - **Library components** (built with React's own runtime) receive plain props - rules become `className` plus a `style` object; a function `className`/`style` is composed. A library that does not forward `className` drops them. Nothing inside it is styled.
 - Function, `memo`, `forwardRef` and `lazy` types render through host wrappers, so `element.type === Button` fails - compare a marker. Plain React class components are not styled; JSX passed through them is.
 - A component rendered by type from outside styled JSX - a router's `Component`, a framework's default export, an HOC - is unstyled. Hand over a wrapper: `export default (props: Props) => <Page {...props} />`.
-- Function children of context consumers and library components resolve in the scope that wrote them; other render props resolve against the component calling them. `memo` re-renders while a caller rule targets it.
+- Function children of context consumers and library components resolve in the scope that wrote them - server-rendered, a library's function children get their rules on hydration; other render props resolve against the component calling them. `memo` re-renders while a caller rule targets it.
 - Server output needs `window` undefined - prerendering inside jsdom or happy-dom emits no `<style>` tags.
 
 ---

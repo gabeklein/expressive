@@ -99,6 +99,7 @@ describe('prebundle', () => {
 
     expect(resolved(project(['', 'hot']), asked)).toEqual(['@expressive/mvc', 'react']);
     expect(resolved(project(['', 'hot'], true), asked)).toEqual(['react']);
+    expect(resolved(project(['', 'hot']), ['@expressive/mvc > dep', '@expressive/none > dep'])).toEqual(['@expressive/mvc > dep']);
     expect(resolved(project(['']))).toBeUndefined();
   });
 
