@@ -12,9 +12,11 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { jsx as reactJsx } from 'react/jsx-runtime';
 import * as Refresh from 'react-refresh/runtime';
+import { Portal as NeutralPortal } from '@expressive/jsx';
+import { jsx as neutral } from '@expressive/jsx/jsx-runtime';
 import { Css, style } from '.';
 import { wrap } from './style';
-import { hosted } from './jsx-dev-runtime';
+import { hosted, jsxDEV } from './jsx-dev-runtime';
 
 let error: ReturnType<typeof vi.spyOn>;
 
@@ -1195,5 +1197,67 @@ describe('scopes through unhosted code', () => {
     }), { displayName: 'Input' });
 
     expect((hosted(Field) as any).displayName).toBe('Input');
+  });
+});
+
+describe('Portal', () => {
+  const Portal = NeutralPortal as unknown as (props: { into: Element | DocumentFragment | string; children?: ReactNode }) => ReactNode;
+
+  it('will render into an element, styled by its author', () => {
+    const target = document.body.appendChild(document.createElement('aside'));
+
+    function Page() {
+      return <div><Portal into={target}><p _note>portal</p></Portal></div>;
+    }
+
+    style(Page, { _note: { color: 'green' } });
+
+    const { container } = render(<Page />);
+    const node = target.querySelector('p')!;
+
+    expect(node.className).toBe('Page_note');
+    expect(container.innerHTML).toBe('<div></div>');
+  });
+
+  it('will render a portal a host-neutral library created', () => {
+    const target = document.body.appendChild(document.createElement('aside'));
+
+    render(<div>{neutral(NeutralPortal, { into: target, children: 'neutral' }, 'k') as ReactNode}</div>);
+
+    expect(target.textContent).toBe('neutral');
+  });
+
+  it('will render a portal from the dev runtime', () => {
+    const target = document.body.appendChild(document.createElement('aside'));
+
+    render(jsxDEV(NeutralPortal as any, { into: target, children: 'dev' }, undefined, false));
+
+    expect(target.textContent).toBe('dev');
+  });
+
+  it('will resolve a selector', () => {
+    const target = document.body.appendChild(document.createElement('aside'));
+    target.id = 'modals';
+
+    render(<Portal into="#modals">selected</Portal>);
+
+    expect(target.textContent).toBe('selected');
+    target.remove();
+  });
+
+  it('will throw if a selector matches no element', () => {
+    expect(() => <Portal into="#missing">x</Portal>).toThrow('Portal target "#missing" was not found.');
+  });
+
+  it('will throw if a selector matches several elements', () => {
+    document.body.append(document.createElement('dialog'), document.createElement('dialog'));
+
+    expect(() => <Portal into="dialog">x</Portal>).toThrow('Portal target "dialog" is ambiguous.');
+  });
+
+  it('will drop portal content on the server', () => {
+    const html = onServer(() => renderToString(<div><Portal into="#modals">dropped</Portal></div>));
+
+    expect(html).toBe('<div></div>');
   });
 });

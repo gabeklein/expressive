@@ -2,7 +2,7 @@ import { Component } from '@expressive/mvc';
 import { Fragment, isValidElement, lazy, memo, useRef } from 'react';
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 
-import { authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
+import { PORTAL as JSX_PORTAL, authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
 import type { Appearance, Declaration, Rendered as Tracked, Styles } from '@expressive/jsx';
 import { SUBS } from './styling';
 
@@ -165,6 +165,32 @@ function page(): Styles {
 
 const onServer = () => typeof window == 'undefined';
 let used: Set<string> | undefined;
+
+function locate(into: unknown) {
+  if (typeof into != 'string') return into;
+
+  const found = document.querySelectorAll(into);
+
+  if (found.length != 1) throw new Error(`Portal target "${into}" ${found.length ? 'is ambiguous' : 'was not found'}.`);
+
+  return found[0];
+}
+
+function portal({ into, children }: Record<string, any>, key?: unknown) {
+  if (onServer()) return null;
+
+  return { $$typeof: PORTAL, key: key == null ? null : String(key), children, containerInfo: locate(into), implementation: null };
+}
+
+const PORTALS: WeakMap<Function, Function> = (globalThis as any)[Symbol.for('@expressive/react.portals')] ||= new WeakMap();
+
+function portals<T extends (type: any, props: any, key?: any, ...rest: any[]) => any>(create: T): T {
+  let wrapped = PORTALS.get(create);
+
+  if (!wrapped) PORTALS.set(create, wrapped = (type: unknown, props: any, key?: unknown, ...rest: unknown[]) => type === JSX_PORTAL ? portal(props, key) : create(type, props, key, ...rest));
+
+  return wrapped as T;
+}
 
 function styles(): Styles {
   return onServer() ? server : page();
@@ -444,4 +470,4 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
   return host(record, () => render.call(instance, record!.props));
 }
 
-export { hostComponent, root, stamp, wrap };
+export { hostComponent, portals, root, stamp, wrap };
