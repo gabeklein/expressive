@@ -41,7 +41,7 @@ vite.config.ts        optional, merged under the host's
 - A plain name is a route. `_name`, `_name/` - private at and below: never a route, never callable, not importable by the client from `api/`. `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
 - `app/`: a file is a route when it exports `default`, `Page`, `Layout`, `Loading` or `Catch`; otherwise a support module. `name.tsx` beside `name/index.tsx` fails generation - both serve `/name` - unless `name.tsx` has a required `Params` key (see Params).
 - `app/`: `Params` without a route role fails generation; a module re-exporting with `export *` isn't routed (warns) - list route exports by name.
-- `(name)`, `[id]`, `[...]` names fail generation in one message naming what each became (`about.tsx`, a `Params` export, a `default` or rest param), then the plain files that route once they're gone - prefix `_` on any that shouldn't. Upgrading: prefix `api/` helpers with `_` first - a plain `api/` file is a route, and its `default` answers every request below its path.
+- `(name)`, `[id]`, `[...]` names fail generation in one message naming what each became (`about.tsx`, a `Params` export, a `default` or rest param), then the plain files that route once they're gone - prefix `_` on any that shouldn't.
 
 ## Route modules
 
@@ -63,17 +63,15 @@ export const Catch = ({ error, retry }) => error instanceof NotFound
 
 `Catch` replaces its folder's `Layout`. A folder `Catch` claims unmatched paths below it. A redirect immediately followed by another shows `Catch`; `a → b → c` stops at `b`.
 
-- Throw `Redirect` or `NotFound` only while a route decides - in render or a class `default`'s `new()`. From an event handler or effect, `Route.get().goto(path)`.
+- Throw `Redirect` or `NotFound` while a route decides - in render or a `new()` under it, async included. From an event handler or effect, `Route.get().goto(path)`.
 - A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`).
-- A thrown `NotFound` shows `Catch` on a page served with 200 - only an unmatched URL gets the server's 404.
 - A `Catch` for its route's own refused `default` renders outside the route's context - `X.get()` there does not find the default.
-- Hot reload keeps a class `default`; an edit to its `new()` or `Params` rebuilds it. A hot update retries a shown `Catch`.
+- Hot reload keeps a class `default` and its state through edits to render, `Page` or methods; an edit to its fields, `new()` or `Params`, or a changed `default` export, rebuilds it. A hot update retries a shown `Catch`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`). `const` string literal only - inlined into the tree; anything else fails generation. A folder's `index.tsx` labels the folder - or, with no other routes inside, the one route it collapses to (`Route.get().label`). In dev, an edit shows after a restart.
 - `Router` - root `index.tsx` only: a subclass of `Router` from `@expressive/dev` (not router's `BrowserRouter`), mounted in its place - override `navigate()`, add methods. `Router.get()` and the subclass's `get()` both find it. Prerendering constructs it and runs `new()` without `window` - guard what touches it there.
 - `default` → `Layout` → `Page` is the content order; each is optional. A missing export passes content through. In a leaf, `default` is the page; `Page` still works.
 - A class `default` is built before render, during the navigation hold. It is destroyed after navigation settles away, rebuilt on re-entry or a param change. Guard in `new()`; it may await and throw `Redirect` or `NotFound`. `new()` runs once per instance, so a sign-out guard there does not re-run - read the session while rendering when the page must react. Its effects start in the browser only, never in server render or prerender. `Layout`, the pages below and the folder's `Catch` render in the route's context, where `X.get()` finds it and the Models it constructs in its fields - not an instance it merely holds (`feed = shared`, `cart = Cart.new()`). Its `render()` is unused except in a leaf, where a Component `default` is the page, inside `Layout`. A leaf Model without `Page` renders nothing and warns. A function index default that never reads `children` warns when the module has `Page` or `Layout` or the folder has routes below.
-- A function `default` renders as a wrapper, or as a leaf page. Text-only pages need a fragment; returning a string fails with the module name.
-- Fail generation: a `NotFound` export (handle `instanceof NotFound` in `Catch`); a function `default` taking `route` (0.6's entry hook - throw `Redirect` in a class `default`'s `new()`). A class `default` neither Model nor Component throws when its route loads.
+- A function `default` renders as a wrapper, or as a leaf page. Text-only pages need a fragment; returning a string fails with the module name. A class `default` neither Model nor Component throws when its route loads.
 - `paths` - below a required or rest `Params`, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
 
 Each module is its own chunk, loaded on first entry, unless it is the root or exports `Loading` or `Catch`.
@@ -87,7 +85,7 @@ import * as account from "../../api/account";
 
 export default class Me extends Component {
   session = get(Session);
-  profile = set(() => account.profile()); // set(account.profile) would pass "profile" to an optional first parameter
+  profile = set(() => account.profile()); // set(account.profile) - a defaulted or rest first parameter gets "profile"
 
   protected new() {
     if (!this.session.me) throw new Redirect("/signin");
