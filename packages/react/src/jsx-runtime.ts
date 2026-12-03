@@ -13,9 +13,22 @@ declare module '@expressive/mvc/host' {
   }
 }
 
+const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
+const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
+
+type Runtime = { jsx: typeof _jsx; jsxs: typeof _jsxs };
+
+const SLOT = Symbol.for('@expressive/react.jsx');
+const latest: Runtime & { to?: Runtime } = (globalThis as any)[SLOT] ||= {
+  jsx: ((type, props, key) => latest.to!.jsx(type, props, key)) as typeof _jsx,
+  jsxs: ((type, props, key) => latest.to!.jsxs(type, props, key)) as typeof _jsxs
+};
+
+latest.to = { jsx, jsxs };
+
 host({
-  jsx: portals(_jsx),
-  jsxs: portals(_jsxs),
+  jsx: latest.jsx,
+  jsxs: latest.jsxs,
   Fragment,
   isElement: isValidElement,
   childrenOf: Children.toArray,
@@ -26,9 +39,6 @@ host({
     return isValidElement(node) ? node.props as Record<string, unknown> : {};
   }
 });
-
-const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
-const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
 
 /**
  * Classic JSX factory on the styled runtime - hosts the type and stamps the author as `jsx` does.

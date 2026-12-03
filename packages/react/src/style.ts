@@ -186,20 +186,14 @@ function portal({ into, children }: Record<string, any>, key?: unknown) {
   return { $$typeof: PORTAL, key: key == null ? null : String(key), children, containerInfo: locate(into), implementation: null };
 }
 
-const PORTALS: WeakMap<Function, Function> = (globalThis as any)[Symbol.for('@expressive/react.portals')] ||= new WeakMap();
-
 function portals<T extends (type: any, props: any, key?: any, ...rest: any[]) => any>(create: T): T {
-  let wrapped = PORTALS.get(create);
-
-  if (!wrapped) PORTALS.set(create, wrapped = (type: unknown, props: any, key?: unknown, ...rest: unknown[]) => {
+  return ((type: unknown, props: any, key?: unknown, ...rest: unknown[]) => {
     if (type !== JSX_PORTAL) return create(type, props, key, ...rest);
 
     const { children } = props;
 
     return portal({ ...props, children: Array.isArray(children) ? create(Fragment, { children }, undefined, ...rest) : children }, key);
-  });
-
-  return wrapped as T;
+  }) as T;
 }
 
 function styles(): Styles {
@@ -423,9 +417,11 @@ function useRecord(type: object, props: Record<string, any>) {
   const handle = useRef<Rendered>(undefined);
   const record = (handle.current ||= { kind: 'function', type, props });
 
-  record.type = type;
+  const sub = SUBS.get(type as Function);
+
+  record.type = typeof sub == 'function' ? sub() : type;
   record.props = props;
-  record.method = SUBS.get(type as Function);
+  record.method = typeof sub == 'function' ? undefined : sub;
   record.appearance = INCOMING.get(props);
   return record;
 }
