@@ -610,9 +610,19 @@ async function serve(mode: Mode, dir: string) {
 
 const sleep = (ms: number) => Bun.sleep(ms);
 
-async function shut(vite: ViteDevServer) {
+let stalled = 0;
+
+const shut = (vite: ViteDevServer) => async () => {
   vite.httpServer?.closeAllConnections?.();
   await within('vite.close()', vite.close());
+};
+
+async function teardown(name: string, ...steps: (() => Promise<unknown>)[]) {
+  for (const step of steps)
+    await step().catch((error) => {
+      stalled++;
+      console.log(`FAIL [${name}] teardown: ${error instanceof Error ? error.message : error}`);
+    });
 }
 
 async function run(mode: Mode) {
@@ -1089,8 +1099,7 @@ async function run(mode: Mode) {
       check(reload.value?.class == 'Settings', `reload reason: ${JSON.stringify(reload.value)}`);
     });
   } finally {
-    await browser.close();
-    await shut(server);
+    await teardown(mode, () => browser.close(), shut(server));
   }
 
   for (const error of browser.errors) console.log(`  [${mode}] page error: ${error.split('\n')[0]}`);
@@ -1265,8 +1274,7 @@ export class Session extends Base {
       check(!/sessionStorage|location\.reload|dispatchEvent/.test(code), 'browser-only code in the ssr transform');
     });
   } finally {
-    await runner.close();
-    await shut(vite);
+    await teardown('server', () => within('runner.close()', runner.close()), shut(vite));
   }
 
   return results.filter((ok) => !ok).length;
@@ -1353,7 +1361,7 @@ export default settings;
   } catch (error) {
     console.log(`FAIL [server] settings edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await shut(vite);
+    await teardown('settings', shut(vite));
   }
 
   return ok ? 0 : 1;
@@ -1448,7 +1456,7 @@ export const GET = () => label + suffix + ' old';
   } catch (error) {
     console.log(`FAIL [server] api/ edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await shut(vite);
+    await teardown('api', shut(vite));
   }
 
   return ok ? 0 : 1;
@@ -1536,8 +1544,7 @@ export class Page extends Component {
   } catch (error) {
     console.log(`FAIL [dev] gate edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await browser.close();
-    await shut(vite);
+    await teardown('gates', () => browser.close(), shut(vite));
   }
 
   return ok ? 0 : 1;
@@ -1623,8 +1630,7 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
   } catch (error) {
     console.log(`FAIL [dev] routed default edit - ${error instanceof Error ? error.message : error}`);
   } finally {
-    await browser.close();
-    await shut(vite);
+    await teardown('route-default', () => browser.close(), shut(vite));
   }
   return ok ? 0 : 1;
 }
@@ -1634,7 +1640,7 @@ let failed = 0;
 
 const guard = async (name: string, work: () => Promise<number>) => {
   try {
-    return await within(`[${name}] case`, work(), 120000);
+    return await within(`[${name}] case`, work(), 90000);
   } catch (error) {
     console.log(`FAIL [${name}] ${error instanceof Error ? error.message : error}`);
     return 1;
@@ -1652,8 +1658,11 @@ try {
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
 } finally {
+  Browser.kill();
   rmSync(ROOT, { recursive: true, force: true });
 }
+
+failed += stalled;
 
 console.log(failed ? `\n${failed} hot reload scenario(s) failed.` : '\nHot reload verified.');
 process.exit(failed ? 1 : 0);
