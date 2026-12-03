@@ -473,7 +473,8 @@ function routed(route: Route, path: string): boolean {
     if (!Base.is(Type)) return visit(props.children, base);
     if (props.none) return false;
     const pattern = fullPattern(base, String(props.to ?? ""));
-    return (!!props.as && !props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
+    const page = !!props.as || !!(props.enter as { leaf?: boolean } | undefined)?.leaf;
+    return (page && !props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
   });
   return visit(root.props.children, "");
 }

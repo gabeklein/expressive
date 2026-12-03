@@ -536,6 +536,35 @@ describe("default entry hook via `enter`", () => {
     assign.mockRestore();
   });
 
+  it("will navigate in the app to a leaf whose page is its default", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    class Guard extends Model {
+      protected new() {
+        throw new Moved("/me");
+      }
+    }
+    class Me extends Component {
+      render() {
+        return <p>me</p>;
+      }
+    }
+    const Tree = () => (
+      <Route Catch={Err} fallback={null}>
+        <Route to="me" enter={Object.assign(() => Me, { leaf: true })} fallback={null} />
+        <Route to="secret" as={Secret} enter={() => Guard} />
+      </Route>
+    );
+
+    location("/secret");
+    const root = await mount(Tree);
+    await settle();
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/me");
+    expect(root.textContent).toBe("me");
+    assign.mockRestore();
+  });
+
   it("will throw a hook's error that is not a redirect to its Catch", async () => {
     const hook = (): undefined => {
       throw Object.assign(new Error("Not yours"), { status: 403, location: "/login" });
