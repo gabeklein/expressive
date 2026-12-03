@@ -139,6 +139,27 @@ describe('style engine on react', () => {
     expect(getComputedStyle(button).letterSpacing).toBe('1px');
   });
 
+  it('will style an element keyed after a spread', () => {
+    function Item(props: { label: string }) {
+      return <li>{props.label}</li>;
+    }
+
+    style(Item, { color: 'blue' });
+
+    function List() {
+      const items = [{ id: 1, label: 'one' }];
+
+      return <ul>{items.map(item => <Item {...item} key={item.id} _first />)}</ul>;
+    }
+
+    style(List, { _first: { fontWeight: 700 } });
+
+    const item = render(<List />).container.querySelector('li')!;
+
+    expect(item.className).toBe('List_first-d1 Item');
+    expect(getComputedStyle(item).fontWeight).toBe('700');
+  });
+
   it('will forward style through component roots', () => {
     const Leaf = (_props: any) => <div className="leaf" style={['local', { color: 'blue' }]} />;
     const Middle = (_props: any) => <Leaf style={['inner', { color: 'green', height: 4 }]} />;

@@ -3,7 +3,7 @@ import { Fragment, jsx as base, jsxs as bases } from 'react/jsx-runtime';
 import { host } from '@expressive/jsx/jsx-runtime';
 import { root, stamp } from './style';
 
-import type { Component as ReactComponent, CSSProperties as ReactCSSProperties, JSX as ReactJSX, ReactNode } from 'react';
+import type { Component as ReactComponent, ElementType, CSSProperties as ReactCSSProperties, JSX as ReactJSX, ReactNode } from 'react';
 
 declare module '@expressive/mvc/host' {
   interface Host {
@@ -30,11 +30,26 @@ host({
 const jsx: typeof base = (type, props, key) => base(root(type), stamp(props), key);
 const jsxs: typeof bases = (type, props, key) => bases(root(type), stamp(props), key);
 
+/**
+ * Classic JSX factory on the styled runtime - hosts the type and stamps the author as `jsx` does.
+ *
+ * TypeScript and esbuild compile `<X {...props} key={k} />` to `createElement` from the
+ * `jsxImportSource` root, so a key after a spread lands here. `key` comes off `props`;
+ * children land on `props.children`.
+ */
+function createElement(type: ElementType, props?: Record<string, unknown> | null, ...children: unknown[]) {
+  const { key, ...rest } = props || {};
+
+  if (children.length) rest.children = children.length > 1 ? children : children[0];
+
+  return (children.length > 1 ? jsxs : jsx)(type, rest, key === undefined ? undefined : String(key));
+}
+
 type Styled = { [attribute: `_${string}`]: unknown };
 type StyleProp = string | ReactCSSProperties | false | null | undefined | readonly StyleProp[];
 type Widen<P> = Omit<P, 'style'> & Styled & { style?: StyleProp };
 
-export { Fragment, jsx, jsxs };
+export { createElement, Fragment, jsx, jsxs };
 export declare namespace JSX {
   type ElementType = ReactJSX.ElementType;
   interface Element extends ReactJSX.Element {}

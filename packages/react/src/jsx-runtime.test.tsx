@@ -3,7 +3,7 @@ import './jsx-runtime';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { createElement, Fragment as ReactFragment } from 'react';
 import { childrenOf, Fragment, isElement, jsx, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
-import { jsx as styledJsx, jsxs as styledJsxs } from './jsx-runtime';
+import { createElement as styledCreate, jsx as styledJsx, jsxs as styledJsxs } from './jsx-runtime';
 import { wrap } from './style';
 import type { JSX as ReactJSX } from 'react';
 import type { JSX } from '@expressive/jsx/jsx-runtime';
@@ -58,5 +58,21 @@ describe('styled runtime', () => {
 
     expect(styledJsx(Button, {}).type).toBe(wrap(Button));
     expect(styledJsxs('div', { children: [] }).type).toBe('div');
+  });
+
+  it('will host types through createElement', () => {
+    function Item() {
+      return null;
+    }
+
+    const one = styledCreate(Item, { key: 1, id: 'a' }, 'child');
+    const many = styledCreate('ul', null, 'a', 'b');
+
+    expect(one.type).toBe(wrap(Item));
+    expect(one.key).toBe('1');
+    expect(one.props).toEqual({ id: 'a', children: 'child' });
+    expect(many.key).toBeNull();
+    expect(many.props).toEqual({ children: ['a', 'b'] });
+    expect(styledCreate('br').props).toEqual({});
   });
 });

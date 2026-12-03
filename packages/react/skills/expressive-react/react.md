@@ -8,7 +8,7 @@
 
 ## Exports
 
-`@expressive/react` exports `style`, `Style` and `Css` for [Styles](#styles) - import it once, for its side effect, and take `Model`, `Component` and the instructions from `@expressive/mvc`. Never import `@expressive/jsx` directly. Subpaths: `@expressive/react/jsx-runtime` (styled JSX), `@expressive/react/adapter` (`Runtime`, for writing a host) and `@expressive/react/vite` (the hot-reload plugin).
+`@expressive/react` exports `style`, `Style` and `Css` for [Styles](#styles) - import it once, for its side effect, and take `Model`, `Component` and the instructions from `@expressive/mvc`. Never import `@expressive/jsx` directly. Subpaths: `@expressive/react/jsx-runtime` (styled JSX), `@expressive/react/adapter` (`Runtime`, for writing a host) and `@expressive/react/vite` (the hot-reload plugin). The root `createElement` is for compilers - they emit it for `<X {...props} key={k} />` under styled JSX.
 
 ## Quick Start
 

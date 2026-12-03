@@ -2,7 +2,6 @@ import { Component } from '@expressive/mvc';
 import * as React from 'react';
 
 import { seamElements } from './element';
-import './jsx-runtime';
 import { hostComponent } from './style';
 import { styled } from './styling';
 
@@ -53,6 +52,7 @@ Object.assign(Runtime, {
 // `Model`, `Component` and the instructions come from `@expressive/mvc`; styling
 // comes from here, so apps never import `@expressive/jsx` directly.
 export { Css, Style, style } from '@expressive/jsx';
+export { createElement } from './jsx-runtime';
 
 // A type-only export, so this entry's .d.ts stays linked to the adapter's
 // `Model`/`Component` augmentations; the bundler drops a bare import.
