@@ -10,7 +10,7 @@ const QUIET = ['website/', 'skills/', '.changeset/', '.agents/', '.claude/'];
 
 const CONSUMERS = {
   e2e: { dir: 'examples/', reads: ['examples/package.json', 'examples/vite.config.ts'] },
-  hot: { dir: undefined, reads: ['.github/scripts/hot-probe.ts'] }
+  hot: { dir: undefined, reads: ['.github/scripts/hot-probe.ts', '.github/scripts/chrome.ts'] }
 };
 
 const read = (file: string) => readFileSync(file, 'utf8');
