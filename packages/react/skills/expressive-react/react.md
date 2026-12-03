@@ -177,6 +177,10 @@ style(Toolbar, { _wide: { width: '100%' } }); // a caller's rule beats the calle
 - Function children of context consumers and library components resolve in the scope that wrote them - server-rendered, a library's function children get their rules on hydration; other render props resolve against the component calling them. `memo` re-renders while a caller rule targets it.
 - Server output needs `window` undefined - prerendering inside jsdom or happy-dom emits no `<style>` tags.
 
+## Portals
+
+`<Portal into>` from a library built on `@expressive/jsx` renders as a React portal - into an element, a fragment, or a selector matching one element in the document when it renders. Server output drops its content, so a portal open during hydration forces a client re-render - open it after mount. App code keeps `createPortal`.
+
 ---
 
 ## Model.get() - Context Hook

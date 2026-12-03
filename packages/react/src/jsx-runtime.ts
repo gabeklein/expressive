@@ -1,7 +1,7 @@
 import { Children, isValidElement } from 'react';
 import { Fragment, jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { host } from '@expressive/jsx/jsx-runtime';
-import { root, stamp } from './style';
+import { portals, root, stamp } from './style';
 
 import type { Component as ReactComponent, ElementType, CSSProperties as ReactCSSProperties, JSX as ReactJSX, ReactNode } from 'react';
 
@@ -14,8 +14,8 @@ declare module '@expressive/mvc/host' {
 }
 
 host({
-  jsx: _jsx,
-  jsxs: _jsxs,
+  jsx: portals(_jsx),
+  jsxs: portals(_jsxs),
   Fragment,
   isElement: isValidElement,
   childrenOf: Children.toArray,
@@ -27,8 +27,8 @@ host({
   }
 });
 
-const jsx: typeof _jsx = (type, props, key) => _jsx(root(type), stamp(props), key);
-const jsxs: typeof _jsxs = (type, props, key) => _jsxs(root(type), stamp(props), key);
+const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
+const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
 
 /**
  * Classic JSX factory on the styled runtime - hosts the type and stamps the author as `jsx` does.

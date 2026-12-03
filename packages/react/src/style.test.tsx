@@ -12,9 +12,11 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { jsx as reactJsx } from 'react/jsx-runtime';
 import * as Refresh from 'react-refresh/runtime';
+import { Portal as NeutralPortal } from '@expressive/jsx';
+import { jsx as neutral, jsxs as neutrals } from '@expressive/jsx/jsx-runtime';
 import { Css, style } from '.';
 import { wrap } from './style';
-import { hosted } from './jsx-dev-runtime';
+import { hosted, jsxDEV } from './jsx-dev-runtime';
 
 let error: ReturnType<typeof vi.spyOn>;
 
@@ -1195,5 +1197,92 @@ describe('scopes through unhosted code', () => {
     }), { displayName: 'Input' });
 
     expect((hosted(Field) as any).displayName).toBe('Input');
+  });
+});
+
+describe('Portal', () => {
+  const Portal = NeutralPortal as unknown as (props: { into: Element | DocumentFragment | string; children?: ReactNode }) => ReactNode;
+  let target: HTMLElement;
+
+  beforeEach(() => {
+    target = document.body.appendChild(document.createElement('aside'));
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('will render into an element, styled by its author', () => {
+    function Page() {
+      return <div><Portal into={target}><p _note>portal</p></Portal></div>;
+    }
+
+    style(Page, { _note: { color: 'green' } });
+
+    const { container, unmount } = render(<Page />);
+
+    expect(target.querySelector('p')!.className).toBe('Page_note');
+    expect(container.innerHTML).toBe('<div></div>');
+
+    unmount();
+    expect(target.innerHTML).toBe('');
+  });
+
+  it('will render several children without a key warning', () => {
+    render(<Portal into={target}><h2>title</h2><p>body</p></Portal>);
+
+    expect(target.innerHTML).toBe('<h2>title</h2><p>body</p>');
+  });
+
+  it('will render a portal a host-neutral library created, styled by its author', () => {
+    class Dialog extends Component {
+      render() {
+        return neutrals(NeutralPortal, { into: target, children: [neutral('h2', { _title: true, children: 'title' }), neutral('p', { children: 'body' })] }, 'k') as ReactNode;
+      }
+    }
+
+    style(Dialog, { _title: { color: 'green' } });
+    render(<Dialog />);
+
+    expect(target.innerHTML).toBe('<h2 class="Dialog_title">title</h2><p>body</p>');
+  });
+
+  it('will key a portal', () => {
+    const element = (<Portal key={1} into={target}>keyed</Portal>) as unknown as { key: string };
+
+    expect(element.key).toBe('1');
+  });
+
+  it('will render a portal from the dev runtime', () => {
+    render(jsxDEV(NeutralPortal as any, { into: target, children: [jsxDEV('b', {}, undefined, false), jsxDEV('i', {}, undefined, false)] }, undefined, true));
+
+    expect(target.innerHTML).toBe('<b></b><i></i>');
+  });
+
+  it('will resolve a selector', () => {
+    target.id = 'modals';
+    render(<Portal into="#modals">selected</Portal>);
+
+    expect(target.textContent).toBe('selected');
+  });
+
+  it('will throw if a selector matches no element', () => {
+    expect(() => <Portal into="#missing">x</Portal>).toThrow('Portal target "#missing" was not found.');
+  });
+
+  it('will throw if a selector matches several elements', () => {
+    document.body.append(document.createElement('dialog'), document.createElement('dialog'));
+
+    expect(() => <Portal into="dialog">x</Portal>).toThrow('Portal target "dialog" is ambiguous.');
+  });
+
+  it('will throw if the target is not a node', () => {
+    expect(() => <Portal into={null as any}>x</Portal>).toThrow('Portal target is not an element or a fragment.');
+  });
+
+  it('will drop portal content on the server', () => {
+    const html = onServer(() => renderToString(<div><Portal into="#modals">dropped</Portal></div>));
+
+    expect(html).toBe('<div></div>');
   });
 });
