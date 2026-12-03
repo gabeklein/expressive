@@ -200,8 +200,10 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
   };
 
+  let imported = false;
+
   const built = (context: Pick<Rollup.PluginContext, "error">, importer?: string) => {
-    if (build === "server") return appId;
+    if (build === "server") return ((imported = true), appId);
     if (build) return context.error(`${importer ? relative(root, importer) : "Client code"} imports ${BUILT} - the built server's app, for server.ts only.`);
 
     return context.error(`${BUILT} exists only in \`expressive dev build\`'s server bundle - dev serves the app itself and never runs server.ts.`);
@@ -275,7 +277,16 @@ export function host(dotenv: boolean): Plugin<Host> {
         const client = builds.get(root);
         if (!client) this.error("The server build needs the client build's remote calls - run the client build first.");
         exposure = client;
+        imported = false;
+
+        const named = existsSync(join(root, SERVER)) && settings!.target === "fetch" ? await namedExports(project) : [];
+
+        if (named.length) this.error(`index.ts exports ${named.join(", ")}, which server.ts replaces as the entry - export them from server.ts.`);
       }
+    },
+
+    buildEnd(error) {
+      if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${BUILT}, so the server serves none of the app - \`import app from "${BUILT}"\`.`);
     },
 
     async resolveId(id, importer, options) {

@@ -782,6 +782,7 @@ describe("vite host", () => {
   it("builds a root server.ts as the fetch entry, its exports kept, spreading the app", async () => {
     const root = project({
       ...FETCH,
+      "index.ts": FETCH["index.ts"].replace(`export { Counter } from "./counter";`, ""),
       "server.ts": `
         import app from "@expressive/dev/app";
         export { Counter } from "./counter";
@@ -797,6 +798,25 @@ describe("vite host", () => {
     expect(Object.keys(named).sort()).toEqual(["Counter", "Room"]);
     expect(await (await handler.fetch(post("/api/tally", "add", "[2, 3]"), env)).json()).toEqual(5);
     expect(readdirSync(join(root, "dist/server"))).not.toContain("app.js");
+  });
+
+  it("will fail a fetch build whose index.ts exports what server.ts replaces, by name", async () => {
+    const root = project({ ...FETCH, "server.ts": `import app from "@expressive/dev/app"; export default app;` });
+
+    await expect(built(root)).rejects.toThrow("index.ts exports Counter, which server.ts replaces as the entry - export them from server.ts.");
+  });
+
+  it("will warn when server.ts never imports the app", async () => {
+    const root = project({ "server.ts": `export default { fetch: () => new Response("own") };`, "app/index.tsx": PAGE });
+    const warnings: string[] = [];
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES });
+    const server = serverBuild(root, { write: false });
+
+    server.build!.rollupOptions = { ...server.build!.rollupOptions, external: ["@expressive/dev/server"], onwarn: warning => void warnings.push(warning.message) };
+    await build(quiet(clientBuild(root, { write: false })));
+    await build(quiet(server));
+
+    expect(warnings).toContainEqual(expect.stringContaining("server.ts never imports @expressive/dev/app, so the server serves none of the app"));
   });
 
   it("builds a root server.ts on node, its default the app over dist/client and process.env", async () => {
