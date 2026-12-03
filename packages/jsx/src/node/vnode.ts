@@ -110,7 +110,7 @@ const Fragment = FRAGMENT as unknown as (props: { children?: Node }) => Node;
 /**
  * Render children into another element, keeping their context, ownership and boundaries.
  *
- * `into` is an `Element` or a `DocumentFragment` - or, where the host resolves them (dom), a selector matching exactly one element, resolved at mount and when the string changes.
+ * `into` is an `Element` or a `DocumentFragment` - or, where the host resolves them, a selector matching exactly one element: dom resolves it at mount and when the string changes, React during render.
  */
 const Portal = PORTAL as unknown as (props: { into: Element | DocumentFragment | string; children?: Node }) => Node;
 

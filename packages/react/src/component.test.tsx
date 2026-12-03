@@ -6,6 +6,7 @@ import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, 
 import * as hot from '@expressive/mvc/hot';
 import { Context, Model } from '@expressive/mvc';
 import '.';
+import { jsx as styledJsx } from './jsx-runtime';
 import { Component, pending, set } from '@expressive/mvc';
 import { Redirect, Route, Router } from '@expressive/router';
 
@@ -395,6 +396,60 @@ describe('props property', () => {
     await expect(control!).toHaveUpdated();
 
     expect(didRender).toBeCalledTimes(2);
+  });
+});
+
+describe('without styled JSX', () => {
+  it('will render props as written', () => {
+    const received = vi.fn();
+    const className = () => 'active';
+
+    function Lib(props: Record<string, unknown>) {
+      received(props);
+      return null;
+    }
+
+    let seen: unknown;
+
+    class Card extends Component {
+      render(props = {} as { style?: React.CSSProperties }) {
+        seen = props.style;
+        return <section><div style={props.style} /><Lib className={className} __scope={1} /></section>;
+      }
+    }
+
+    const inline = { color: 'red' };
+    const { container } = render(<Card style={inline} />);
+
+    expect(seen).toBe(inline);
+    expect(container.querySelector('section')!.hasAttribute('style')).toBe(false);
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red;');
+    expect(received).toHaveBeenCalledWith({ className, __scope: 1 });
+  });
+
+  reactOnly.it('will not remount a mounted Component once styled JSX starts', async () => {
+    const created = vi.fn();
+
+    function Leaf() {
+      React.useState(created);
+      return null;
+    }
+
+    class Shell extends Component {
+      tick = 0;
+
+      render() {
+        return <div data-tick={this.tick}><Leaf /></div>;
+      }
+    }
+
+    let shell!: Shell;
+    render(<Shell is={(self) => void (shell = self)} />);
+
+    styledJsx('i', {});
+    await act(async () => void shell.tick++);
+
+    expect(created).toHaveBeenCalledTimes(1);
   });
 });
 

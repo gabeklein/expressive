@@ -9,16 +9,18 @@ const compat = `${src}compat/index.ts`;
 const setup = fileURLToPath(new URL('./test.compat.setup.ts', import.meta.url));
 
 // The react suite runs again against the compat entry: react imports resolve
-// to preact/compat, and its `.` and `../test.setup` imports to the compat
-// entry and its setup. React-only tests are marked in place (`reactOnly`,
-// `preactDiffers`); whole files that don't apply are skipped here.
+// to preact/compat, and its `.`, `./jsx-runtime` and `../test.setup` imports
+// to the compat entry, runtime and setup. React-only tests are marked in place
+// (`reactOnly`, `preactDiffers`); whole files that don't apply are skipped here.
 
 const skipFiles = [
   // react's own JSX host registration and vite plugin
   'jsx-runtime.test.tsx',
   'vite.test.ts',
   // react's ErrorBoundary; compat has its own suite beside compat/boundary.ts
-  'boundary.test.tsx'
+  'boundary.test.tsx',
+  // the style host is react-only
+  'style.test.tsx'
 ];
 
 for (const file of skipFiles)
@@ -38,6 +40,7 @@ export default mergeConfig(base, defineProject({
         if (!importer?.startsWith(src)) return;
         if (/^\.\/?(index(\.tsx?)?)?$/.test(id)) return compat;
         if (id === '../test.setup') return setup;
+        if (id === './jsx-runtime') return `${src}compat/jsx-runtime.ts`;
       }
     }
   ],

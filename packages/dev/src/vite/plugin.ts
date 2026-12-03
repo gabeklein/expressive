@@ -479,7 +479,6 @@ export function host(dotenv: boolean): Plugin<Host> {
         }
       };
 
-      server.watcher.add(apiDir);
       server.watcher.on("add", moved);
       server.watcher.on("unlink", moved);
       server.watcher.on("addDir", moved);
