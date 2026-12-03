@@ -74,6 +74,8 @@ describe("compose", () => {
     expect((await fetch(new Request("http://localhost/robots.txt"))).headers.has("cache-control")).toBe(false);
     expect(await json(fetch(new Request("http://localhost/env")))).toEqual(["file", false]);
     expect(await json(fetch(new Request("http://localhost/env"), { NAME: "bound", LIVE: live } as object))).toEqual(["file", true]);
+    expect(await json(fetch(new Request("http://localhost/env"), Object.assign(Object.create(null), { LIVE: live })))).toEqual(["file", true]);
+    expect(await json(fetch(new Request("http://localhost/env"), new (class Server { LIVE = live; NAME = "server"; })() as object))).toEqual(["file", false]);
     expect((await compose({}, [], null, undefined, { client, env: {} }).fetch(new Request("http://localhost/assets/x.js"))).headers.has("cache-control")).toBe(false);
   });
 
