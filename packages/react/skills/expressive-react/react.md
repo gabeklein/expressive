@@ -161,7 +161,7 @@ function Button(props: { children: ReactNode }) {
   return <button _primary>{props.children}</button>;
 }
 
-style(Button, { padding: 8, _primary: { color: 'white' } });
+style(Button, { padding: '8px', _primary: { color: 'white' } });
 
 const Toolbar = () => <nav><Button _wide>Save</Button></nav>;
 
