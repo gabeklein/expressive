@@ -11,13 +11,14 @@ import { owns, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered } from "../server/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, fetchEntry, serverEntry, type Project } from "./project";
+import { env as envFiles } from "@expressive/env";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
-import { staticFile } from "../server/listen";
+import { staticFile } from "../server/files";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
 import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
@@ -25,6 +26,9 @@ import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type A
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
 const SERVER = "server.ts";
+const APP = "app.ts";
+const BUILT = "@expressive/dev/app";
+const UNBUILT = `${BUILT} is the built app`;
 const PRERENDER = "prerender.tsx";
 const SETTINGS = "settings.ts";
 const INDEX = "settings-index.ts";
@@ -59,7 +63,7 @@ const builds = new Map<string, Exposure>();
 const BOOT = "index.js";
 
 const boot = (app: string, dotenv: boolean) =>
-  [`process.env.NODE_ENV ||= "production";`, dotenv && `(await import("@expressive/dev/server")).registerEnv();`, `await import(${JSON.stringify(`./${app}`)});`]
+  [`process.env.NODE_ENV ||= "production";`, dotenv && `(await import("@expressive/dev/server")).registerEnv();`, `export default (await import(${JSON.stringify(`./${app}`)})).default;`]
     .filter(Boolean)
     .join("\n") + "\n";
 
@@ -83,6 +87,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let mainId: string;
   let routesId: string;
   let serverId: string;
+  let appId: string;
   let prerenderId: string;
   let callId: string;
   let settingsId: string;
@@ -195,6 +200,13 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
   };
 
+  const built = (context: Pick<Rollup.PluginContext, "error">, importer?: string) => {
+    if (build === "server") return appId;
+    if (build) return context.error(`${importer ? relative(root, importer) : "Client code"} imports ${BUILT} - the built server's app, for server.ts only.`);
+
+    return context.error(`${BUILT} exists only in \`expressive dev build\`'s server bundle - dev serves the app itself and never runs server.ts.`);
+  };
+
   const readShell = () =>
     project.htmlPath ? ensureBootstrap(readFileSync(project.htmlPath, "utf8")) : SHELL;
 
@@ -227,7 +239,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         resolve: { alias: hosted() },
         environments: { ssr: { resolve: { external: SHARED } } },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
-        ...(build === "server" && settings!.target === "fetch" && FETCH),
+        ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
     },
 
@@ -237,6 +249,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       mainId = join(generatedDir, MAIN);
       routesId = join(generatedDir, ROUTES);
       serverId = join(generatedDir, SERVER);
+      appId = join(generatedDir, APP);
       prerenderId = join(generatedDir, PRERENDER);
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
@@ -268,10 +281,13 @@ export function host(dotenv: boolean): Plugin<Host> {
     async resolveId(id, importer, options) {
       const generated = generatedPath(id, importer);
 
+      if (id === BUILT) return built(this, importer);
+
       switch (generated) {
         case mainId:
         case routesId:
         case serverId:
+        case appId:
         case prerenderId:
         case callId:
         case settingsId:
@@ -336,12 +352,12 @@ export function host(dotenv: boolean): Plugin<Host> {
           routes = await generate();
           failing = false;
           return routes;
-        case serverId: {
+        case serverId:
+          return serverEntry(project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
+        case appId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
 
-          return settings?.target === "fetch"
-            ? fetchEntry(project, generatedDir, await namedExports(project), api, await pages())
-            : serverEntry(project, generatedDir, api, await pages());
+          return appModule(project, generatedDir, api, await pages(), settings?.target);
         }
         case prerenderId: {
           if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), []);
@@ -368,6 +384,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async transform(code, id, options) {
+      if (code.includes(UNBUILT)) return { code: `export { default } from ${JSON.stringify(built(this))};\n`, map: null };
+
       const path = id.split("?")[0];
       const problem = !options?.ssr && (await guardScript(code, path));
 
@@ -503,10 +521,10 @@ export function host(dotenv: boolean): Plugin<Host> {
         }
       };
 
-      const unbound = layered();
+      const unbound = layered(envFiles);
       let bound: ReturnType<typeof bindings> | undefined;
 
-      const bindings = async (settings: Settings) => layered((await settings.env!()) ?? {});
+      const bindings = async (settings: Settings) => layered(envFiles, (await settings.env!()) ?? {});
 
       const view = (settings: Settings) => {
         if (!settings.env) return unbound;

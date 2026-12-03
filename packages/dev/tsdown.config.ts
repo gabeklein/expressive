@@ -10,6 +10,7 @@ export default defineConfig({
     index: 'src/index.ts',
     settings: 'src/settings.ts',
     'server/index': 'src/server/index.ts',
+    app: 'src/app.ts',
     fetch: 'src/fetch.ts',
     cli: 'src/cli.ts',
     'jsx-runtime': 'src/jsx-runtime.ts',

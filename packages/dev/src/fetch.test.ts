@@ -1,8 +1,11 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { Current, HttpError } from "@expressive/rpc";
 
 import { compose, type ApiRefs } from "./fetch";
-import type { App } from "./settings";
+import type { HandleArgs } from "./settings";
 
 class Taken extends HttpError {
   status = 409;
@@ -42,15 +45,36 @@ describe("compose", () => {
 
   it("will serve pages from env.ASSETS by default, with the shell for a page route", async () => {
     const ASSETS = { fetch: vi.fn(async (request: Request) => new URL(request.url).pathname === "/200.html" ? new Response("shell") : new Response(null, { status: 404 })) };
-    let app!: App;
-    const { fetch } = compose({ target: "fetch", host: composed => ((app = composed), {}) }, [], null, { patterns: ["/blog/:slug"] });
+    const { fetch } = compose({ target: "fetch" }, [], null, { patterns: ["/blog/:slug"] });
     const blog = new Request("http://localhost/blog/a");
 
     expect(await (await fetch(blog, { ASSETS } as object)).text()).toBe("shell");
-    expect(await (await app(blog, { env: { ASSETS } as object, assets: { fetch: async () => new Response("own") } })).text()).toBe("own");
     expect((await fetch(blog, { ASSETS: {} } as object)).status).toBe(404);
-    expect((await app(blog)).status).toBe(404);
+    expect((await fetch(blog)).status).toBe(404);
     expect(ASSETS.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("will serve the node target's files and shell, with env over the given files", async () => {
+    const client = mkdtempSync(join(tmpdir(), "client-"));
+    mkdirSync(join(client, "static"));
+    writeFileSync(join(client, "200.html"), "shell");
+    writeFileSync(join(client, "static", "app.js"), "1");
+    writeFileSync(join(client, "robots.txt"), "robots");
+
+    const settings = { handle: ({ request, env }: HandleArgs) => (new URL(request.url).pathname === "/env" ? Response.json([(env as Record<string, unknown>).NAME, (env as Record<string, unknown>).LIVE === live]) : undefined) };
+    const live = {};
+    const { fetch } = compose(settings, [], null, { patterns: ["/blog/:slug"], assetsDir: "static" }, { client, env: { NAME: "file" } });
+    const html = { headers: { accept: "text/html" } };
+    const read = async (reply: Promise<Response>) => `${(await reply).status} ${await (await reply).text()}`;
+
+    expect(await read(fetch(new Request("http://localhost/blog/a")))).toBe("200 shell");
+    expect(await read(fetch(new Request("http://localhost/nope", html)))).toBe("404 shell");
+    expect(await read(fetch(new Request("http://localhost/robots.txt")))).toBe("200 robots");
+    expect((await fetch(new Request("http://localhost/static/app.js"))).headers.get("cache-control")).toContain("immutable");
+    expect((await fetch(new Request("http://localhost/robots.txt"))).headers.has("cache-control")).toBe(false);
+    expect(await json(fetch(new Request("http://localhost/env")))).toEqual(["file", false]);
+    expect(await json(fetch(new Request("http://localhost/env"), { NAME: "bound", LIVE: live } as object))).toEqual(["file", true]);
+    expect((await compose({}, [], null, undefined, { client, env: {} }).fetch(new Request("http://localhost/assets/x.js"))).headers.has("cache-control")).toBe(false);
   });
 
   it("will serve api/ routes from the modules in the entry's order", async () => {
@@ -66,6 +90,13 @@ describe("compose", () => {
     expect(await json(fetch(new Request("http://localhost/api/a")))).toEqual({ hello: "a" });
     expect((await fetch(new Request("http://localhost/api/a/b"))).status).toBe(404);
     expect(await json(fetch(post("rename", { name: "ada" }, "/api/account")))).toEqual("ada!");
+  });
+
+  it("will answer a call from a route without error classes, and 404 with nothing composed", async () => {
+    const { fetch } = compose({}, [{ where: async () => "here" }], { prefix: "/api", routes: [{ name: "api/where.ts", path: ["where"], index: false, calls: { where: [] } }] });
+
+    expect(await json(fetch(post("where", [], "/api/where")))).toEqual("here");
+    expect((await compose({}).fetch(new Request("http://localhost/"))).status).toBe(404);
   });
 
   it("will reply a thrown error class with its status", async () => {
@@ -91,29 +122,4 @@ describe("compose", () => {
     expect(ctx.waitUntil).toHaveBeenCalledTimes(2);
   });
 
-  it("will export host's value, with the default fetch where it has none", async () => {
-    const scheduled = () => {};
-    const own = { fetch: async () => new Response("own") };
-    const host = vi.fn((_app: unknown) => ({ scheduled }));
-    const exported = compose({ target: "fetch", host }) as { fetch(request: Request): Promise<Response>; scheduled?: unknown };
-
-    expect(Object.keys(exported).sort()).toEqual(["fetch", "scheduled"]);
-    expect(exported.scheduled).toBe(scheduled);
-    expect(typeof host.mock.calls[0][0]).toBe("function");
-    expect((await exported.fetch(new Request("http://localhost/"))).status).toBe(404);
-    expect(compose({ target: "fetch", host: () => own }).fetch).toBe(own.fetch);
-  });
-
-  it("will keep host's value itself - its prototype, or a class as is", () => {
-    class Worker {
-      scheduled() {}
-    }
-    class Entry {}
-    const worker = new Worker();
-    const exported = compose({ target: "fetch", host: () => worker }) as Worker & { fetch: unknown };
-
-    expect(exported).toBe(worker);
-    expect(typeof exported.fetch).toBe("function");
-    expect(compose({ target: "fetch", host: () => Entry })).toBe(Entry);
-  });
 });

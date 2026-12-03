@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import type { Pages } from "../server/compose";
+import type { Settings } from "../settings";
 import type { ApiFile } from "./api";
 
 export interface Project {
@@ -215,35 +216,41 @@ const apiRef = ({ name, path, index, calls, classes, numeric }: ApiFile) => {
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, index: ${index}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
 };
 
-export function serverEntry(project: Project, from: string, api: ApiEntry, pages: Pages): string {
-  const configSpec = project.configPath && JSON.stringify(importRel(from, project.configPath));
+const apiArgs = ({ prefix, routes }: ApiEntry) =>
+  `[${(routes ?? []).map((_, i) => `a${i}`).join(", ")}], ${routes ? `{ prefix: ${JSON.stringify(prefix)}, routes: [${routes.map(apiRef).join(", ")}] }` : "null"}`;
+
+const settingsImport = (project: Project, from: string) =>
+  project.configPath ? `import settings from ${JSON.stringify(importRel(from, project.configPath))};` : `const settings = {};`;
+
+/** `@expressive/dev/app` in the server build: the settings, `api/` modules and pages composed for the target. */
+export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages, target: Settings["target"] = "node"): string {
+  const node = target !== "fetch";
 
   return [
-    `import { fileURLToPath } from "node:url";`,
-    `import { listen } from "@expressive/dev/server";`,
-    configSpec ? `import settings from ${configSpec};` : `const settings = {};`,
+    ...(node ? [`import { fileURLToPath } from "node:url";`, `import { env } from "@expressive/dev";`] : []),
+    `import { compose } from "@expressive/dev/fetch";`,
+    settingsImport(project, from),
     ...apiImports(from, api),
     "",
-    "listen({",
-    "  settings,",
-    `  client: fileURLToPath(new URL("../client/", import.meta.url)),`,
-    ...(api.routes ? [`  api: { prefix: ${JSON.stringify(api.prefix)}, routes: [`, ...api.routes.map((route, i) => `    { ...${apiRef(route)}, module: a${i} },`), "  ] },"] : []),
-    `  pages: ${JSON.stringify(pages)},`,
-    "});",
+    `export default compose(settings, ${apiArgs(api)}, ${JSON.stringify(pages)}${node ? `, { client: fileURLToPath(new URL("../client/", import.meta.url)), env }` : ""});`,
     "",
   ].join("\n");
 }
 
-export function fetchEntry(project: Project, from: string, named: string[], api: ApiEntry, pages: Pages): string {
-  const configSpec = JSON.stringify(importRel(from, project.configPath!));
+/** The server build's entry without a root `server.ts`: node listens on `port`; fetch exports the app and `index.ts`'s named exports. */
+export function serverEntry(project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {
+  if (target === "fetch")
+    return [`export { default } from "@expressive/dev/app";`, ...(named.length ? [`export { ${named.join(", ")} } from ${JSON.stringify(importRel(from, project.configPath!))};`] : []), ""].join("\n");
 
   return [
-    `import { compose } from "@expressive/dev/fetch";`,
-    `import settings from ${configSpec};`,
-    ...apiImports(from, api),
-    `export { ${named.join(", ")} } from ${configSpec};`,
+    `import { createServer } from "node:http";`,
+    `import { toNode } from "@expressive/dev/server";`,
+    `import app from "@expressive/dev/app";`,
+    settingsImport(project, from),
     "",
-    `export default compose(settings, [${(api.routes ?? []).map((_, i) => `a${i}`).join(", ")}], ${api.routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${api.routes.map(apiRef).join(", ")}] }` : "null"}, ${JSON.stringify(pages)});`,
+    "const port = settings.port ?? 3000;",
+    "",
+    "createServer(toNode(app.fetch)).listen(port, () => console.log(`Expressive running at http://localhost:${port}/`));",
     "",
   ].join("\n");
 }
