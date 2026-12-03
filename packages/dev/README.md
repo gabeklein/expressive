@@ -721,9 +721,9 @@ export function Page() {
 }
 ```
 
-- A refusal rejects the call, and `new()` with it: `Redirect` - or any error with a 3xx `status` and
-  a `location` - navigates; anything else reaches the nearest `Catch`, whose `retry` builds the
-  class again.
+- A refusal rejects the call, and `new()` with it: a `Redirect` (or a subclass) navigates; anything
+  else - an error with a 3xx `status` and `location` included - reaches the nearest `Catch`, whose
+  `retry` builds the class again.
 - Calls sit on static paths, so a param page passes its params as arguments. A folder `default`
   reads its index's `Params` the same way, on the pages below the index as well.
 - A guard is a data load, not a separate check: every call still runs its gates.
@@ -900,6 +900,7 @@ const db = connect(env.DATABASE_URL);
 | `[...rest].tsx` | `export const Params = { rest: [] as string[] }` on the folder's `index` |
 | `app/<folder>/[...].tsx`, `app/[...].tsx` | a rest param on the folder's `index`, the root's too, or the folder's `Catch` |
 | a function `default` entry hook, returning a path to redirect | a class `default` whose `new()` throws `Redirect` - [Guarding a page](#guarding-a-page). One taking `route` fails generation; one taking nothing (`export default async () => …`) does not - it renders as a wrapper returning no element, so the page goes blank, and one returning a path throws "must not return a string" |
+| an error with a 3xx `status` and `location`, thrown from an entry hook or a route `default` | throw `Redirect` (or a subclass) - only a `Redirect` navigates; another error reaches `Catch` |
 | `export const NotFound`, `Route.NotFound` | `Catch` testing `error instanceof NotFound` |
 | the root's `Redirect` (router's) and `NotFound` (dev's) | rpc's classes - one `instanceof` on client and server |
 | a class `default` rendering around the content | provided to `Layout`, pages and `Catch` - its `render()` unused, except a leaf Component `default`, which is the page |
