@@ -1,5 +1,5 @@
 import { Children, isValidElement } from 'react';
-import { Fragment, jsx as base, jsxs as bases } from 'react/jsx-runtime';
+import { Fragment, jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { host } from '@expressive/jsx/jsx-runtime';
 import { root, stamp } from './style';
 
@@ -14,8 +14,8 @@ declare module '@expressive/mvc/host' {
 }
 
 host({
-  jsx: base,
-  jsxs: bases,
+  jsx: _jsx,
+  jsxs: _jsxs,
   Fragment,
   isElement: isValidElement,
   childrenOf: Children.toArray,
@@ -27,8 +27,8 @@ host({
   }
 });
 
-const jsx: typeof base = (type, props, key) => base(root(type), stamp(props), key);
-const jsxs: typeof bases = (type, props, key) => bases(root(type), stamp(props), key);
+const jsx: typeof _jsx = (type, props, key) => _jsx(root(type), stamp(props), key);
+const jsxs: typeof _jsxs = (type, props, key) => _jsxs(root(type), stamp(props), key);
 
 /**
  * Classic JSX factory on the styled runtime - hosts the type and stamps the author as `jsx` does.
@@ -49,7 +49,6 @@ type Styled = { [attribute: `_${string}`]: unknown };
 type StyleProp = string | ReactCSSProperties | false | null | undefined | readonly StyleProp[];
 type Widen<P> = Omit<P, 'style'> & Styled & { style?: StyleProp };
 
-export { createElement, Fragment, jsx, jsxs };
 export declare namespace JSX {
   type ElementType = ReactJSX.ElementType;
   interface Element extends ReactJSX.Element {}
@@ -63,3 +62,5 @@ export declare namespace JSX {
     [K in keyof ReactJSX.IntrinsicElements]: Widen<ReactJSX.IntrinsicElements[K]>;
   };
 }
+
+export { createElement, Fragment, jsx, jsxs };

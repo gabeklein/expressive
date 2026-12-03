@@ -209,8 +209,7 @@ export default function expressive(): Plugin {
     async transform(source, id, options) {
       const [file] = id.split('?');
 
-      if (!SOURCE.test(file) || file.includes('/node_modules/'))
-        return;
+      if (!SOURCE.test(file) || file.includes('/node_modules/')) return;
 
       const styled = options?.ssr ? undefined : refresh(source);
       const code = styled || source;
@@ -220,8 +219,7 @@ export default function expressive(): Plugin {
         console.warn('[expressive] Styled components need @vitejs/plugin-react 5 for React Refresh - edits to them will not refresh.');
       }
 
-      if (!code.includes('class'))
-        return styled && { code, map: null };
+      if (!code.includes('class')) return styled && { code, map: null };
 
       runtime ||= this.resolve('@expressive/mvc/hot').then((found) => found && dirname(found.id));
 

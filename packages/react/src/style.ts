@@ -1,6 +1,6 @@
 import { Component } from '@expressive/mvc';
 import { Fragment, isValidElement, lazy, memo, useRef } from 'react';
-import { jsx as base, jsxs } from 'react/jsx-runtime';
+import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 
 import { authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
 import type { Appearance, Declaration, Rendered as Tracked, Styles } from '@expressive/jsx';
@@ -12,10 +12,6 @@ interface Rendered extends Tracked {
   props: Record<string, any>;
 }
 
-const AUTHOR = Symbol('author');
-const RECORDS = new WeakMap<object, Rendered>();
-const EXOTIC = new WeakMap<object, object>();
-const HOSTED = new WeakSet<object>();
 const MEMO = Symbol.for('react.memo');
 const FORWARD = Symbol.for('react.forward_ref');
 const LAZY = Symbol.for('react.lazy');
@@ -23,6 +19,11 @@ const PORTAL = Symbol.for('react.portal');
 const CONTEXT = Symbol.for('react.context');
 const PROVIDER = Symbol.for('react.provider');
 const CONSUMER = Symbol.for('react.consumer');
+
+const AUTHOR = Symbol('author');
+const RECORDS = new WeakMap<object, Rendered>();
+const EXOTIC = new WeakMap<object, object>();
+const HOSTED = new WeakSet<object>();
 const INCOMING = new WeakMap<object, Appearance | undefined>();
 const INERT = new WeakSet<object>();
 const WRAPPED = new WeakMap<object, Function>();
@@ -178,15 +179,15 @@ function tags() {
   const output: unknown[] = [];
 
   for (let depth = 0; depth < DEPTHS; depth++)
-    output.push(base('style', { href: `ex-order-${depth}`, precedence: `expressive-${depth}`, children: '/**/' }, `order-${depth}`));
+    output.push(_jsx('style', { href: `ex-order-${depth}`, precedence: `expressive-${depth}`, children: '/**/' }, `order-${depth}`));
 
   for (const css of [...ROOTS.values()].filter(Boolean))
-    output.push(base('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
+    output.push(_jsx('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
 
   const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
 
   for (const name of names)
-    output.push(base('style', { href: `ex-${name}`, precedence: `expressive-${depthOf(name)}`, children: RULES.get(name) }, name));
+    output.push(_jsx('style', { href: `ex-${name}`, precedence: `expressive-${depthOf(name)}`, children: RULES.get(name) }, name));
 
   return names.length ? output : null;
 }
@@ -214,15 +215,14 @@ function host(fiber: Rendered, render: () => unknown) {
 }
 
 function emit(walked: () => unknown) {
-  if (!onServer())
-    return jsxs(Fragment, { children: [null, walked()] });
+  if (!onServer()) return _jsxs(Fragment, { children: [null, walked()] });
 
   const outer = used;
   used = new Set();
 
   try {
     const resolved = walked();
-    return jsxs(Fragment, { children: [tags(), resolved] });
+    return _jsxs(Fragment, { children: [tags(), resolved] });
   } finally {
     used = outer;
   }
