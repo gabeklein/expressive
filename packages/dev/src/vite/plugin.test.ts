@@ -514,7 +514,7 @@ describe("vite host", () => {
     expect(app?.code).toContain("/remote.ts");
   });
 
-  it("will see a file added beside index.ts in a project without api/", async () => {
+  it("will see a file added at the project root in a project without api/", async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE }));
     const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] } });
     const added: string[] = [];
