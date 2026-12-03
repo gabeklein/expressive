@@ -1286,3 +1286,43 @@ describe('Portal', () => {
     expect(html).toBe('<div></div>');
   });
 });
+
+describe('host-neutral libraries', () => {
+  it('will style a function component a library renders', () => {
+    function Badge() {
+      return neutral('b', { _on: true, children: 'badge' });
+    }
+
+    style(Badge, { _on: { color: 'green' } });
+
+    class Card extends Component {
+      render() {
+        return neutrals('div', { children: [neutral(Badge, {}), neutral('i', {})] }) as ReactNode;
+      }
+    }
+
+    const { container } = render(<Card />);
+
+    expect(container.querySelector('b')!.className).toBe('Badge_on');
+  });
+
+  it('will style a piece held in a field by its own map', () => {
+    function Piece() {
+      return <span _on>piece</span>;
+    }
+
+    style(Piece, { _on: { color: 'green' } });
+
+    class Owner extends Component {
+      Piece = Piece;
+
+      render() {
+        return <this.Piece />;
+      }
+    }
+
+    const { container } = render(<Owner />);
+
+    expect(container.querySelector('span')!.className).toBe('Piece_on');
+  });
+});

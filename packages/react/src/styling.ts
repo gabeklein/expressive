@@ -2,7 +2,7 @@ import type { Component, Model } from '@expressive/mvc';
 
 type Host = (instance: Component, render: Function, props: Record<string, any>) => unknown;
 
-const SUBS = new WeakMap<Function, { owner: Model; key: string }>();
+const SUBS = new WeakMap<Function, { owner: Model; key: string } | (() => Function)>();
 let host: Host | undefined;
 
 function styled(next: Host) {
@@ -13,8 +13,8 @@ function rendered(instance: Component, render: Function, props: Record<string, a
   return host ? host(instance, render, props) : render.call(instance, props);
 }
 
-function subcomponent(fn: Function, owner: Model, key: string) {
-  SUBS.set(fn, { owner, key });
+function subcomponent(fn: Function, owner: Model, key: string, field?: () => Function) {
+  SUBS.set(fn, field || { owner, key });
 }
 
 export { SUBS, rendered, styled, subcomponent };
