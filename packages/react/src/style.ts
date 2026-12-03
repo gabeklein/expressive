@@ -166,14 +166,18 @@ function page(): Styles {
 const onServer = () => typeof window == 'undefined';
 let used: Set<string> | undefined;
 
-function locate(into: unknown) {
-  if (typeof into != 'string') return into;
+function locate(into: any) {
+  if (typeof into == 'string') {
+    const found = document.querySelectorAll(into);
 
-  const found = document.querySelectorAll(into);
+    if (found.length != 1) throw new Error(`Portal target "${into}" ${found.length ? 'is ambiguous' : 'was not found'}.`);
 
-  if (found.length != 1) throw new Error(`Portal target "${into}" ${found.length ? 'is ambiguous' : 'was not found'}.`);
+    return found[0];
+  }
 
-  return found[0];
+  if ([1, 9, 11].includes(into?.nodeType)) return into;
+
+  throw new Error('Portal target is not an element or a fragment.');
 }
 
 function portal({ into, children }: Record<string, any>, key?: unknown) {
@@ -187,7 +191,13 @@ const PORTALS: WeakMap<Function, Function> = (globalThis as any)[Symbol.for('@ex
 function portals<T extends (type: any, props: any, key?: any, ...rest: any[]) => any>(create: T): T {
   let wrapped = PORTALS.get(create);
 
-  if (!wrapped) PORTALS.set(create, wrapped = (type: unknown, props: any, key?: unknown, ...rest: unknown[]) => type === JSX_PORTAL ? portal(props, key) : create(type, props, key, ...rest));
+  if (!wrapped) PORTALS.set(create, wrapped = (type: unknown, props: any, key?: unknown, ...rest: unknown[]) => {
+    if (type !== JSX_PORTAL) return create(type, props, key, ...rest);
+
+    const { children } = props;
+
+    return portal({ ...props, children: Array.isArray(children) ? create(Fragment, { children }, undefined, ...rest) : children }, key);
+  });
 
   return wrapped as T;
 }

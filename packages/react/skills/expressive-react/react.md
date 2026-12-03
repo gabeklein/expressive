@@ -179,7 +179,7 @@ style(Toolbar, { _wide: { width: '100%' } }); // a caller's rule beats the calle
 
 ## Portals
 
-A host-neutral library's `<Portal into>` (from `@expressive/jsx`) renders as a React portal - into an element, a fragment, or a selector matching exactly one element, else it throws. Server output drops its content, as dom's does. App code keeps `createPortal`.
+`<Portal into>` from a library built on `@expressive/jsx` renders as a React portal - into an element, a fragment, or a selector matching one element in the document when it renders. Server output drops its content, so a portal open during hydration forces a client re-render - open it after mount. App code keeps `createPortal`.
 
 ---
 
