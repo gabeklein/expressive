@@ -31,7 +31,7 @@ app/                  file-based routes - frontend only; a remote.ts or remote/ 
   _ui/                -            private, at and below
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
-index.ts              optional server settings: export default config({ port, handle, target })
+index.ts              optional server settings: export default config({ port, handle, target }) - see Settings
 server.ts             optional server entry over the built app (server.ts, below)
 index.dev.ts          optional, dev only: index.ts's settings plus env() - see env and index.dev.ts
 index.html            optional shell (#root and the entry script injected if missing)
@@ -155,12 +155,12 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   same, for the build and the built server
 expressive env                  write env.d.ts, warn of unset keys - expressive-env
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000)
+node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
 ```
 
 Nothing is written into the project - the shell, entry and route tree are virtual under `/.expressive/`. `@expressive/dev/vite` exports `expressive()` for a hand-written Vite config - add `@expressive/dom/vite` for hot reload and `inspect()` from `@expressive/inspect/vite` for the relay. Server code runs on Vite's module runner in dev, with Node's `import.meta`.
 
-## Server entry
+## Settings
 
 `index.ts` default-exports `config({ ... })` from `@expressive/dev` - identity, types the settings: `target`, `port`, `handle`. Any other key fails dev and the build by name.
 
@@ -195,16 +195,27 @@ Without it, `dist/server/index.js` is a server on `port` (Node) or the app plus 
 - Pages and files: `env.ASSETS` on the fetch target; `dist/client` on Node, `env` over `process.env` and `.env`.
 - `target` still picks the bundling - Node keeps `node_modules` installed, fetch bundles every dependency.
 - Server build only: a client import fails the build, any import fails `expressive dev` (dev never runs `server.ts`), elsewhere `fetch` throws - unit-test `handle` through `compose`.
-- Node: `dist/server/index.js` fills `process.env` from `.env` unless `--no-env`, then re-exports `server.ts`'s default - Bun serves it. Other exports stay in `app.js`.
+- Node: `dist/server/index.js` fills `process.env` from `.env` unless `--no-env`, then re-exports `server.ts`'s default. Other exports stay in `app.js`.
+- `node dist/server/index.js` serves only what `server.ts` starts - `export default app` alone exits. It is for hosts that serve a default export: Bun, on its own port (`PORT`, else 3000), not `settings.port`. Bun passes its `Server` as `env`; the app ignores it.
 
 ```ts
-// server.ts
+// server.ts - Bun
+import app from "@expressive/dev/app";
+
+export default app;
+```
+
+```ts
+// server.ts - Node; toNode is a (req, res, next?) listener, Express middleware too
+import { createServer } from "node:http";
 import app from "@expressive/dev/app";
 import { toNode } from "@expressive/dev/server";
 
-export default app;                                  // Bun
-createServer(toNode(app.fetch)).listen(8080);        // Node - a (req, res, next?) listener, Express middleware too
+createServer(toNode(app.fetch)).listen(8080);
 ```
+
+- A `server.ts` that never imports `@expressive/dev/app` builds with a warning - it serves none of the app.
+- On the fetch target, `index.ts` exporting anything besides its default fails the build once `server.ts` exists - export those from `server.ts`.
 
 ## api/ routes
 
@@ -287,7 +298,7 @@ export default () => legacy.fetch;
 
 - Platform handlers (`scheduled`) go in `server.ts`'s default beside `...app`. Dev never runs it.
 - `env` is the host's second `fetch` argument - in `handle` and `Current.get().env` - with no `process.env` or `.env` layer.
-- Without `server.ts`, named exports of `index.ts` are re-exported - listed ones, not `export *`; types need `export type`. With it, `server.ts` exports them.
+- Without `server.ts`, named exports of `index.ts` are re-exported - listed ones, not `export *`; types need `export type`. With it, `server.ts` exports them, and one left in `index.ts` fails the build.
 - `index.ts` also loads in Node (build, dev) - import host-only modules lazily, list them in `vite.config.ts`'s `build.rollupOptions.external`; resolve conditions go there too.
 - The bundle imports `node:async_hooks` and `node:crypto`.
 - No boot file - `.env` does not fill `process.env`; the host's bindings are the environment.

@@ -439,10 +439,15 @@ over `handle`, `api/` calls and routes, pages and the shell - what the default e
   fails - dev serves the app itself and never runs `server.ts`. Elsewhere, such as a unit test, its
   `fetch` throws.
 - On Node, `dist/server/index.js` fills `process.env` from `.env` (unless `--no-env`), then loads
-  `server.ts` and re-exports its default - what `bun dist/server/index.js` serves. Other exports
-  stay in the bundled `app.js`.
+  `server.ts` and re-exports its default. Other exports stay in the bundled `app.js`.
+- `node dist/server/index.js` serves only what `server.ts` starts - with `export default app` alone it
+  exits. That form is for hosts that serve a default export, such as Bun.
+- A `server.ts` that never imports `@expressive/dev/app` builds with a warning - it serves none of
+  the app.
 
-Bun serves a default export with `fetch`:
+Bun serves a default export with `fetch` - `bun dist/server/index.js`, on Bun's port (`PORT`, else
+3000), not `settings.port`. Bun passes its `Server` as `env`; the app takes only a plain object as
+bindings, so it is ignored:
 
 ```ts
 // server.ts
@@ -837,7 +842,8 @@ a server.
 - `env` is the host's second `fetch` argument, as `handle` and `Current.get().env` read it - no
   `process.env` or `.env` layer.
 - Without `server.ts`, `index.ts`'s named exports are re-exported (Durable Object classes) - listed
-  ones only, not `export *`; export types with `export type`. With it, `server.ts` exports them.
+  ones only, not `export *`; export types with `export type`. With it, `server.ts` exports them, and
+  one left in `index.ts` fails the build by name.
 - `index.ts` also loads in Node, at build and in dev - import a module only the host resolves lazily,
   and list it in `build.rollupOptions.external` of `vite.config.ts`. Resolve conditions go there too.
 - The bundle imports `node:async_hooks` and `node:crypto` (rpc's request scope).
@@ -978,7 +984,7 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000)
+node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
 ```
 
 Nothing is written into the project. The shell, the client entry and the generated router module

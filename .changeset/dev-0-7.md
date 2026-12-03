@@ -46,7 +46,7 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 
 - `index.ts` default-exports `config({ target, port, handle })`, with `config` from `@expressive/dev`. Any other key fails by name.
 - `handle({ request, env, ctx, next })` wraps every request the host forwards - calls, routes, pages, static files. Return a `Response` to answer, nothing to pass, or wrap `next()`. It replaces `fetch` and `around`.
-- `@expressive/dev/app` is the built app, `{ fetch(request, env?, ctx?) }`: `handle`, `api/`, pages and the shell. A root `server.ts` importing it becomes the server bundle's entry, its exports kept - `export default app` for Bun, `{ ...app, scheduled }` for Workers, `createServer(toNode(app.fetch))` on Node. On Node it serves `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has it - a client import fails the build, and any import fails `expressive dev`. Without `server.ts`, the default entries are unchanged.
+- `@expressive/dev/app` is the built app, `{ fetch(request, env?, ctx?) }`: `handle`, `api/`, pages and the shell. A root `server.ts` importing it becomes the server bundle's entry, its exports kept - `export default app` for Bun, `{ ...app, scheduled }` for Workers, `createServer(toNode(app.fetch))` on Node. On Node it serves `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has it - a client import fails the build, any import fails `expressive dev`, and a `server.ts` not importing it warns. On the fetch target, `index.ts` named exports beside a `server.ts` fail the build. Without `server.ts`, the default entries are unchanged.
 - `toNode` from `/server` adapts the app's `fetch` to a Node listener or Express middleware.
 - `index.dev.ts`, when present, is read by `expressive dev` instead of `index.ts`: it imports the settings and sets `env()`, the bindings a host would pass. The build never reads it. `env` in `index.ts` or a `bindings` export fails.
 - On Node and in dev, `handle`'s `env` and `Current.get().env` are a read-only view over `env()`, `process.env` and `.env` (was `{}`); live objects from `env()` always come through. The fetch target passes the host's `env` as is.
@@ -66,6 +66,7 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 - Calls are plain REST: no `x-expressive-call` header or `{ value }` envelope; call URLs no longer depend on the build.
 - Pages on every host: a GET or HEAD outside `build.assetsDir` gets its file or `<path>/index.html`, else the shell - 200 on a page route's path, 404 for a navigation no route matches, a bare 404 otherwise. A built app answers other methods with 404. Node served files and the shell for any method and path.
 - On the fetch target, pages come from `env.ASSETS` by default.
+- Node `^20.19.0 || >=22.12.0`, as Vite 8 requires.
 - `expressive dev` loads dom hot reload. In dev, Vite's own requests skip `handle`, and a request it passes that is neither a file nor a navigation goes on to Vite's middlewares.
 - In dev, errors from `api/` routes and gates show their message, and a 5xx after a `handle` that returned nothing warns to `return next()` inside the wrapper.
 - A custom `index.html`'s relative links resolve from the root in dev on a nested path, as in the build.
