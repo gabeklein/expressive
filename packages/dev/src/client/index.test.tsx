@@ -513,6 +513,29 @@ describe("default entry hook via `enter`", () => {
     assign.mockRestore();
   });
 
+  it("will load a local path no route serves in full for a default's thrown Redirect", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    class Guard extends Model {
+      protected new() {
+        throw new Moved("/api/auth/start");
+      }
+    }
+    const Tree = () => (
+      <Route Catch={Err} fallback={null}>
+        <Route to="secret" as={Secret} enter={() => Guard} />
+      </Route>
+    );
+
+    location("/secret");
+    const root = await mount(Tree);
+    await settle();
+
+    expect(assign).toHaveBeenCalledWith("http://localhost/api/auth/start");
+    expect(window.location.pathname).toBe("/secret");
+    expect(root.textContent).toBe("");
+    assign.mockRestore();
+  });
+
   it("will throw a hook's error that is not a redirect to its Catch", async () => {
     const hook = (): undefined => {
       throw Object.assign(new Error("Not yours"), { status: 403, location: "/login" });
