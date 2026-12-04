@@ -170,7 +170,7 @@ class Component<P = unknown> extends Model {
   fallback: Component.Node = set(null);
 
   /**
-   * Construct from props - assigned to fields before `is`, then `new()`.
+   * Construct from props - assigned to fields before `is`, then child Models start, then `new()`.
    *
    * `rest` are Model arguments - a context places the instance there. A leading function in place of
    * props runs as a Model init callback. Two instances built from one props object are twins - the

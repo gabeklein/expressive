@@ -8,8 +8,10 @@ import {
   observer,
   queued,
   REFRESH,
+  release,
   touch,
-  watch
+  watch,
+  withhold
 } from './observable';
 import { access, apply, compute, entries, HELD, manage, store, values, type Config } from './store';
 
@@ -57,10 +59,11 @@ const CHILDREN = new WeakMap<Model, Set<(child: Model) => void>>();
 const OWNS = new WeakMap<Model, Set<Model>>();
 
 /** Instances mid-activation. */
-type Active = { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] };
+type Active = { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[]; adopted?: Model[] };
 
 const ACTIVE = new WeakMap<Model, Active>();
 const PARKED = new WeakMap<Model, Active>();
+const PRIME = new WeakMap<Model, () => void>();
 const OWNED = new WeakMap<Model, Set<(child: Model) => void>>();
 
 type Got<C extends { get(...args: any[]): any }> = ReturnType<C['get']> extends infer R
@@ -280,7 +283,7 @@ abstract class Model {
   }
 
   /**
-   * Lifecycle hook - runs once at activation, after fields, child Models and constructor args.
+   * Lifecycle hook - runs once at activation, after fields, constructor args and child Models.
    *
    * `this` is the instance. Return a cleanup to run on destroy. Async: `ready` handlers and effects wait
    * for it; a rejection reports to `catch` as `setup` and destroys the instance. Runs wherever the
@@ -721,7 +724,7 @@ function callback<T extends Model>(
  * Apply state arguments, run callbacks and observe properties.
  * Accumulate and handle cleanup events.
  **/
-function init(state: Model, ...args: Model.Args) {
+function init(state: Model, args: Model.Args, create?: Model.Init) {
   const T = state.constructor as Model.Extends;
 
   if (T === Model) throw new Error('Cannot create base Model.');
@@ -735,20 +738,16 @@ function init(state: Model, ...args: Model.Args) {
 
   ID.set(state, `${T}-${uid()}`);
 
-  listener(state, (key) => {
-    const rest = trailing(state);
+  let resume: (() => void) | void;
 
-    PENDING.delete(state);
-
-    if (key === null) return null;
-
+  function guard<R>(step: () => R, rest: Model[]): R {
     const o = observer(state, true);
     const mark = () => void PENDING.delete(mark);
 
     PENDING.add(mark);
 
     try {
-      activate(state, args, before, after);
+      return step();
     } catch (error) {
       const built = rest.filter((item) => PENDING.has(item)).concat(trailing(mark));
 
@@ -766,12 +765,32 @@ function init(state: Model, ...args: Model.Args) {
     } finally {
       mark();
     }
+  }
 
+  function begin(pause?: boolean) {
+    const rest = trailing(state);
+
+    PRIME.delete(state);
+    PENDING.delete(state);
+
+    const next = guard(() => activate(state, args, create, before, after, pause), rest);
     let end = rest.length;
 
     while (end-- > 0 && PENDING.has(rest[end]));
 
     for (let i = 0; i < end; i++) PENDING.delete(rest[i]);
+
+    return next;
+  }
+
+  PRIME.set(state, () => (resume = begin(true)));
+
+  listener(state, (key) => {
+    if (key === null) {
+      PRIME.delete(state);
+      PENDING.delete(state);
+    } else if (resume) guard(resume, []);
+    else begin();
 
     return null;
   });
@@ -819,7 +838,7 @@ function hold(state: Model): Promise<() => void> {
 
     Promise.all(up.waits).then(() => {
       destroyed();
-      resolve(() => up.children.splice(0).forEach((release) => release()));
+      resolve(() => up.children.splice(0).forEach((start) => start()));
     });
   });
 }
@@ -859,13 +878,16 @@ function defer(state: Model, fn: () => Promise<unknown> | void) {
 function activate(
   state: Model,
   args: Model.Args,
+  create: Model.Init | undefined,
   before: Set<Model.Init>,
-  after: Set<NonNullable<Model.On['ready']>>
-) {
+  after: Set<NonNullable<Model.On['ready']>>,
+  pause?: boolean
+): (() => void) | void {
   const waits: Promise<unknown>[] = [];
   const children: (() => void)[] = [];
-  const queue: unknown[] = [...before, observe, ...args];
-  const active = { waits, children, held: false, queue };
+  const adopted: Model[] = [];
+  const queue: unknown[] = [...before, observe, ...args, start, create];
+  const active: Active = { waits, children, held: false, queue, adopted };
 
   function observe() {
     if (waits.length) active.held = true;
@@ -873,15 +895,22 @@ function activate(
     manage(state);
   }
 
+  function start() {
+    if (waits.length) active.held = true;
+
+    active.adopted = undefined;
+    adopted.forEach((child) => release(child));
+  }
+
   function settle() {
     const o = observer(state, true);
     const { wait } = o;
 
     o.wait = undefined;
-    children.forEach((release) => release());
+    children.forEach((done) => done());
 
-    capture((release) => {
-      listener(state, () => release(null), null);
+    capture((done) => {
+      listener(state, () => done(null), null);
 
       for (const handler of after) {
         const out = handler.call(state, state);
@@ -891,6 +920,62 @@ function activate(
     });
 
     wait?.forEach((resolve) => resolve());
+  }
+
+  function run(from: number) {
+    let paused: number | undefined;
+
+    capture((done) => {
+      listener(state, () => done(null), null);
+
+      for (let i = from; i < queue.length; i++) {
+        const arg = queue[i];
+
+        if (arg === start && pause) return void (paused = i);
+
+        const called = typeof arg == 'function';
+        const out = called ? arg.call(state, state) : arg;
+
+        if (out instanceof Context) continue;
+
+        if (out instanceof Promise) {
+          waits.push(out);
+          out.catch((err) => report('setup', state, err));
+        } else if (Array.isArray(out)) queue.splice(i + 1, 0, ...out);
+        else if (typeof out == 'function') listener(state, out, null);
+        else if (called ? plain(out) : typeof out == 'object') assign(state, out as Model.Assign<Model>, true);
+      }
+    });
+
+    return paused;
+  }
+
+  function finish() {
+    const settled = waits.length ? Promise.all(waits) : undefined;
+    const hold = active.held || !!settled;
+    const failed = (error: unknown) => {
+      CAUSE.set(state, error);
+      event(state, null);
+    };
+    const ready = () => {
+      if (observer(state) !== null) settle();
+    };
+
+    ACTIVE.delete(state);
+
+    if (hold) observer(state, true).wait = new Set();
+
+    if (up && hold) {
+      if (settled) up.waits.push(settled.then(undefined, failed));
+      up.children.push(ready);
+    }
+    else if (settled) settled.then(ready, failed);
+    else settle();
+
+    if (owns) {
+      owns.add(state);
+      OWNED.get(above)?.forEach((cb) => cb(state));
+    }
   }
 
   args.forEach(function find(arg) {
@@ -909,50 +994,16 @@ function activate(
   active.held = !!up?.held;
   ACTIVE.set(state, active);
 
-  capture((release) => {
-    listener(state, () => release(null), null);
+  const paused = run(0);
 
-    for (let i = 0; i < queue.length; i++) {
-      const arg = queue[i];
-      const called = typeof arg == 'function';
-      const out = called ? arg.call(state, state) : arg;
+  if (paused === undefined) return finish();
 
-      if (out instanceof Context) continue;
-
-      if (out instanceof Promise) {
-        waits.push(out);
-        out.catch((err) => report('setup', state, err));
-      } else if (Array.isArray(out)) queue.splice(i + 1, 0, ...out);
-      else if (typeof out == 'function') listener(state, out, null);
-      else if (called ? plain(out) : typeof out == 'object') assign(state, out as Model.Assign<Model>, true);
-    }
-  });
-
-  const settled = waits.length ? Promise.all(waits) : undefined;
-  const hold = active.held || !!settled;
-  const failed = (error: unknown) => {
-    CAUSE.set(state, error);
-    event(state, null);
+  return () => {
+    pause = false;
+    active.held ||= !!up?.held;
+    run(paused);
+    finish();
   };
-  const release = () => {
-    if (observer(state) !== null) settle();
-  };
-
-  ACTIVE.delete(state);
-
-  if (hold) observer(state, true).wait = new Set();
-
-  if (up && hold) {
-    if (settled) up.waits.push(settled.then(undefined, failed));
-    up.children.push(release);
-  }
-  else if (settled) settled.then(release, failed);
-  else settle();
-
-  if (owns) {
-    owns.add(state);
-    OWNED.get(above)?.forEach((cb) => cb(state));
-  }
 }
 
 /**
@@ -1275,7 +1326,14 @@ function adopt(state: Model, key: unknown, value: unknown) {
       cleanup = join(state, value);
     }
 
-    event(value);
+    const adopted = ACTIVE.get(state)?.adopted;
+    const prime = adopted && PRIME.get(value);
+
+    if (prime) {
+      withhold(value);
+      prime();
+      adopted.push(value);
+    } else event(value);
 
     CHILDREN.get(state)?.forEach((cb) => cb(value));
   };

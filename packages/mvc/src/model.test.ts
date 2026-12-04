@@ -3467,6 +3467,281 @@ describe('new method', () => {
 
     expect(didDestroy).toBeCalledTimes(1);
   });
+
+  it('will start field children after args, before new()', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      parent = get(Parent);
+
+      protected new() {
+        log.push(`child sees ${this.parent.value}`);
+      }
+    }
+
+    class Parent extends Model {
+      value = 'default';
+      child = new Child();
+
+      protected new() {
+        log.push('parent new');
+      }
+    }
+
+    Parent.new({ value: 'arg' });
+
+    expect(log).toEqual(['child sees arg', 'parent new']);
+  });
+
+  it('will start a child an arg assigns after later args', () => {
+    const seen = vi.fn();
+
+    class Child extends Model {
+      parent = get(Parent);
+
+      protected new() {
+        seen(this.parent.value);
+      }
+    }
+
+    class Parent extends Model {
+      value = 'default';
+      child?: Child = undefined;
+    }
+
+    Parent.new({ child: new Child() }, { value: 'later' });
+
+    expect(seen).toBeCalledWith('later');
+  });
+
+  it('will not start a field child destroyed by an arg', () => {
+    const didCreate = vi.fn();
+
+    class Child extends Model {
+      protected new() {
+        didCreate();
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const parent = Parent.new((self) => void self.child.set(null));
+
+    expect(didCreate).not.toBeCalled();
+    expect(parent.child.get(null)).toBe(true);
+  });
+
+  it('will run a field child set() callback for an arg write', () => {
+    const didSet = vi.fn();
+
+    class Child extends Model {
+      label = set('a', didSet);
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.label = 'b';
+    });
+
+    parent.child.label = 'c';
+
+    expect(didSet.mock.calls.map(([value]) => value)).toEqual(['b', 'c']);
+  });
+
+  it('will give an arg the values of a field child', () => {
+    const seen = vi.fn();
+
+    class Child extends Model {
+      label = 'a';
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => void seen(self.child.get()));
+
+    expect(seen).toBeCalledWith({ label: 'a' });
+  });
+
+  it('will not start a field child an arg activates', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.set();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new']);
+  });
+
+  it('will start effects of a field child after its new()', async () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      label = 'a';
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+
+      protected new() {
+        log.push('parent new');
+      }
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.get((child) => void log.push(`effect ${child.label}`));
+      self.child.label = 'b';
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new']);
+
+    parent.child.label = 'c';
+    await expect(parent.child).toHaveUpdated();
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new', 'effect c']);
+  });
+
+  it('will start a child adopted by a held child before its new()', () => {
+    const log: string[] = [];
+
+    class Grand extends Model {
+      protected new() {
+        log.push('grand new');
+      }
+    }
+
+    class Child extends Model {
+      grand?: Grand = undefined;
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.grand = new Grand();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'grand new', 'child new']);
+  });
+
+  it('will hold ready of a field child for an async arg', async () => {
+    const promise = mockPromise();
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+    Parent.new(() => promise);
+
+    await flushMicrotasks();
+    expect(ready).not.toBeCalled();
+
+    promise.resolve();
+    await flushMicrotasks();
+    expect(ready).toBeCalledTimes(1);
+  });
+
+  it('will destroy a field child an arg replaces without starting it', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      constructor(public name: string) {
+        super();
+      }
+
+      protected new() {
+        log.push(`${this.name} new`);
+        return () => log.push(`${this.name} destroyed`);
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child('first');
+    }
+
+    const parent = Parent.new((self) => {
+      const first = self.child;
+
+      self.child = new Child('second');
+      log.push(`first ${first.get(null) ? 'gone' : 'alive'}`);
+    });
+
+    expect(log).toEqual(['first gone', 'second new']);
+    expect(parent.child.name).toBe('second');
+  });
+
+  it('will destroy a field child whose first effect throws in its start', () => {
+    const destroyed = vi.fn();
+
+    class Child extends Model {
+      protected new() {
+        return destroyed;
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const create = () =>
+      Parent.new((self) => {
+        self.child.get(() => {
+          throw new Error('boom');
+        });
+      });
+
+    expect(create).toThrow('boom');
+    expect(destroyed).toBeCalledTimes(1);
+  });
+
+  it('will destroy the parent if new() of a field child throws', () => {
+    class Child extends Model {
+      protected new() {
+        throw new Error('child failed');
+      }
+    }
+
+    let self!: Parent;
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    expect(() => Parent.new((x) => void (self = x))).toThrow('child failed');
+    expect(self.get(null)).toBe(true);
+    expect(self.child.get(null)).toBe(true);
+  });
 });
 
 describe('new method (static)', () => {
@@ -3865,6 +4140,24 @@ describe('hold', () => {
     start();
     await flushMicrotasks();
     expect(order).toEqual(['new', 'ready', 'child effect', 'effect']);
+  });
+
+  it('will park ready of a field child until started', async () => {
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Test extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+
+    const start = await hold(new Test());
+    expect(ready).not.toBeCalled();
+
+    start();
+    expect(ready).toBeCalledTimes(1);
   });
 
   it('will reject with an error thrown or rejected in setup', async () => {
@@ -4622,7 +4915,7 @@ describe('on setup / ready stages (static)', () => {
     await expect(Promise.resolve(settled)).rejects.toThrow('failed');
   });
 
-  it('will destroy what was built if an init callback throws', async () => {
+  it('will not start field children if an init callback throws', async () => {
     const log: string[] = [];
     const handler = vi.fn();
     let self!: Level;
@@ -4652,7 +4945,7 @@ describe('on setup / ready stages (static)', () => {
       );
 
     expect(create).toThrow('abort');
-    expect(log).toEqual(['logger new', 'logger destroyed', 'level destroyed']);
+    expect(log).toEqual(['level destroyed']);
     expect(self.get(null)).toBe(true);
     expect(self.logger.get(null)).toBe(true);
 
@@ -4685,12 +4978,12 @@ describe('on setup / ready stages (static)', () => {
   });
 
   it('will rethrow if an init callback destroys the instance then throws', () => {
-    const destroyed = vi.fn();
+    const didCreate = vi.fn();
     let self!: Test;
 
     class Child extends Model {
       protected new() {
-        return destroyed;
+        didCreate();
       }
     }
 
@@ -4706,8 +4999,9 @@ describe('on setup / ready stages (static)', () => {
       });
 
     expect(create).toThrow('abort');
-    expect(destroyed).toBeCalledTimes(1);
     expect(self.get(null)).toBe(true);
+    expect(self.child.get(null)).toBe(true);
+    expect(didCreate).not.toBeCalled();
   });
 
   it('will destroy the instance if a setup handler throws', async () => {
@@ -4911,8 +5205,8 @@ describe('on setup / ready stages (static)', () => {
       );
 
     expect(create).toThrow('abort');
-    expect(log).toEqual(['leaf', 'root']);
-    expect(built.map((x) => x.get(null))).toEqual([true, true, true]);
+    expect(log).toEqual(['root']);
+    expect(built.map((x) => x.get(null))).toEqual([true, true]);
 
     await flushMicrotasks();
     expect(warn).not.toBeCalled();
