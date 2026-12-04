@@ -32,6 +32,10 @@ vi.mock('@nativescript/core', () => {
       return this.children[index];
     }
 
+    getChildIndex(child: View) {
+      return this.children.indexOf(child);
+    }
+
     getChildrenCount() {
       return this.children.length;
     }

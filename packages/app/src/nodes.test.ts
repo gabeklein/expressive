@@ -167,3 +167,28 @@ it('will keep one node per view', () => {
 
   expect(element(view)).toBe(element(view));
 });
+
+it('will place rendered views after those a layout already holds', () => {
+  const layout = new StackLayout();
+  const existing = new Image();
+
+  layout.insertChild(existing, 0);
+
+  const root = element(layout);
+  const first = element(new Image());
+
+  root.appendChild(first);
+  root.insertBefore(element(new Image()), first);
+
+  expect(children(layout)[0]).toBe(existing);
+  expect(children(layout)[2]).toBe(first.view);
+});
+
+it('will show a text child of a content view as a label', () => {
+  const view = new ContentView();
+
+  element(view).append(marker('start'), text('hello'));
+
+  expect(view.content).toBeInstanceOf(Label);
+  expect(view.content).toMatchObject({ text: 'hello' });
+});

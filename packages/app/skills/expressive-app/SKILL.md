@@ -44,7 +44,7 @@ import { Home } from './home';
 run(<Home />);
 ```
 
-`run(node)` starts the app on a root `GridLayout`. To mount into an existing layout or `ContentView` - a `Page` built elsewhere - use `render(node, view)`, which returns an unmount function and replaces a root rendered into that view before.
+`run(node)` starts the app on a root `GridLayout`. To mount into an existing layout or `ContentView` - a `Page` built elsewhere - use `render(node, view)`, which returns an unmount function and replaces a root rendered into that view before. A layout keeps views it already holds, ahead of rendered ones; a `ContentView`'s content is replaced. Each time NativeScript recreates the root (Android activity recreation), `run` remounts from scratch - Model state does not carry over.
 
 ## Tags and props
 
@@ -54,8 +54,8 @@ Tags are NativeScript view classes with a lowercase first letter:
 
 Props and children:
 
-- Props set view properties of the same name (`text`, `hint`, `isEnabled`, `src`). `null` or `undefined` resets one to its default.
-- `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's event data, `object` typed as the view - cast to `PropertyChangeData` or a gesture type for its fields.
+- Props set view properties of the same name (`text`, `hint`, `isEnabled`, `src`). `null` or `undefined` resets one to its default; `false` is assigned as-is, so `text={cond && 'x'}` shows "false".
+- `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's event data, `object` typed as the view; other fields are untyped.
 - Text children of a layout render as `label`s. Text children of a text view (`label`, `button`, `textField`) become its `text`.
 - `ref` takes a callback or `{ current }` object and receives the view once it is attached.
 
@@ -86,7 +86,7 @@ Under `ns run`, edits to `render()`, methods and `style()` rules patch in place 
 
 ## Portals
 
-`<Portal into={view}>` renders children into another view - a NativeScript `View`, not a selector.
+`<Portal into={view}>` renders children into a layout or `ContentView` - a view, not a selector. Content goes after what a layout already holds.
 
 ## Not supported
 

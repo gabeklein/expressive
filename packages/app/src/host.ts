@@ -119,7 +119,7 @@ function applyRef(ref: unknown, value: View | null) {
 /**
  * Render `node` into a NativeScript layout or `ContentView`, returning an idempotent unmount.
  *
- * Replaces any root rendered into the same view before. Views already in the container stay, ahead of rendered ones.
+ * Replaces any root rendered into the same view before. A layout keeps views it already holds, ahead of rendered ones; a `ContentView`'s content is replaced.
  */
 function render(node: RenderNode, container: LayoutBase | ContentView): () => void {
   return renderWith(node, element(container) as unknown as Container, native);

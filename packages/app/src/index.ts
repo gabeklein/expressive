@@ -1,5 +1,5 @@
 import { Application, GridLayout } from '@nativescript/core';
-import type { View } from '@nativescript/core';
+import type { ContentView, LayoutBase } from '@nativescript/core';
 import { Portal as Portal$ } from '@expressive/jsx';
 import type { RenderNode } from '@expressive/jsx';
 
@@ -33,7 +33,7 @@ function run(node: RenderNode) {
 }
 
 /** Render children into another view, keeping their context, ownership and boundaries. */
-const Portal = Portal$ as unknown as (props: { into: View; children?: RenderNode }) => RenderNode;
+const Portal = Portal$ as unknown as (props: { into: LayoutBase | ContentView; children?: RenderNode }) => RenderNode;
 
 export { Fragment, Style, style } from '@expressive/jsx';
 export { render } from './host';

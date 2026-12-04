@@ -136,14 +136,16 @@ function labelOf(node: NativeNode) {
 }
 
 function attach(parent: NativeNode, node: NativeNode) {
-  const { view } = parent;
+  const { view, childNodes } = parent;
   const own = view instanceof LayoutBase && viewOf(node);
 
   if (own) {
-    const before = parent.childNodes.slice(0, parent.childNodes.indexOf(node));
-    const index = before.filter((sibling) => sibling.view || sibling.nodeType == 3).length;
+    const next = childNodes
+      .slice(childNodes.indexOf(node) + 1)
+      .map((sibling) => sibling.view || labels.get(sibling))
+      .find((sibling) => sibling?.parent === view);
 
-    view.insertChild(own, index);
+    view.insertChild(own, next ? view.getChildIndex(next) : view.getChildrenCount());
   }
 
   syncText(parent);
@@ -168,7 +170,8 @@ function syncContent(node: NativeNode) {
 
   if (!(view instanceof ContentView)) return;
 
-  const first = node.childNodes.map(viewOf).find(Boolean) || null;
+  const child = node.childNodes.find((child) => child.view || child.nodeType == 3);
+  const first = child ? viewOf(child)! : null;
 
   if (view.content !== first) view.content = first!;
 }
