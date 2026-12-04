@@ -1,5 +1,11 @@
 # @expressive/mvc
 
+## 0.99.0
+
+### Minor Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) `<Component for={context}>` renders its children in an existing `Context`, which the host neither registers nor pops. `hold()` on `@expressive/mvc/host` activates an instance with its effects and `ready` handlers parked until released.
+
 ## 0.98.0
 
 ### Minor Changes
