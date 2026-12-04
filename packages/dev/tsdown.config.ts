@@ -19,6 +19,7 @@ export default defineConfig({
     'vite/index': 'src/vite/index.ts'
   },
   platform: 'node',
+  noExternal: ['@expressive/rpc/http'],
   format: ['esm'],
   outputOptions: {
     exports: 'named',

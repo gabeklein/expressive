@@ -261,16 +261,10 @@ export function fetchModule(target: Settings["target"] = "node"): string {
   return [`import app from "./app.ts";`, `import options from "./local.ts";`, "", "export default { fetch: (request, env, ctx) => app(request, options(env, ctx)) };", ""].join("\n");
 }
 
-/** `@expressive/dev/node` in the server build: the app as a Node request listener. */
-export const NODE_MODULE = `\
-import { toNode } from "@expressive/rpc/http";
-import app from "./app.ts";
-import options from "./local.ts";
-
-const listener = toNode(request => app(request, options()));
-
-export default (req, res) => listener(req, res);
-`;
+/** `@expressive/dev/node` in the server build: the app as a Node request listener, from `runtime`'s `listener`. */
+export function nodeModule(runtime: string): string {
+  return [`import { listener } from ${JSON.stringify(runtime)};`, `import app from "./app.ts";`, `import options from "./local.ts";`, "", "export default listener(app, options);", ""].join("\n");
+}
 
 /** The server build's entry without a root `server.ts`: node listens on `port`; fetch exports the app and `index.ts`'s named exports. */
 export function serverEntry(project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {

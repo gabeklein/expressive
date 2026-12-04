@@ -12,7 +12,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, NODE_MODULE, serverEntry, type Project } from "./project";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
@@ -32,7 +32,15 @@ const LOCAL = "local.ts";
 const BUILT = ["@expressive/dev/fetch", "@expressive/dev/node"];
 const UNBUILT = " is the built server app";
 
-const runtime = () => [new URL("./server/local.js", import.meta.url), new URL("../server/local.ts", import.meta.url)].map(url => fileURLToPath(url)).find(file => existsSync(file))!;
+export const RUNTIME = ["./server/local.js", "../server/local.js", "../server/local.ts"];
+
+export function runtime(from = import.meta.url): string {
+  const found = RUNTIME.map(path => fileURLToPath(new URL(path, from))).find(file => existsSync(file));
+
+  if (!found) throw new Error(`@expressive/dev is missing its node runtime, server/local.js, beside ${fileURLToPath(from)} - reinstall the package.`);
+
+  return found;
+}
 const PRERENDER = "prerender.tsx";
 const SETTINGS = "settings.ts";
 const INDEX = "settings-index.ts";
@@ -134,8 +142,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   const own = (id: string, importer?: string) =>
     (id === "@expressive/dom" && importer === mainId) ||
     (id === "@expressive/dom/server" && importer === prerenderId) ||
-    (id === "@expressive/rpc" && importer === callId) ||
-    (id === "@expressive/rpc/http" && importer === nodeId);
+    (id === "@expressive/rpc" && importer === callId);
 
   const generatedPath = (id: string, importer?: string) => {
     if (id.startsWith(`/${GENERATED}/`)) return join(root, id);
@@ -395,7 +402,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case fetchId:
           return fetchModule(settings?.target);
         case nodeId:
-          return NODE_MODULE;
+          return nodeModule(runtime());
         case localId:
           return localModule(runtime(), await pages());
         case prerenderId: {

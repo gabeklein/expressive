@@ -9,7 +9,7 @@ import { build, createServer, createServerModuleRunner, optimizeDeps, resolveCon
 import { Current } from "@expressive/rpc";
 
 import { clientBuild, serverBuild } from "./build";
-import { expressive } from "./plugin";
+import { expressive, runtime } from "./plugin";
 
 const PAGE = "export function Page(){ return <h1>hi</h1> }";
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
@@ -250,6 +250,7 @@ describe("vite host", () => {
     expect(server).toMatch(/import \{ compose \} from "@expressive\/dev\/server"/);
     expect(server).toMatch(/createServer\(\w+\)\.listen\(port/);
     expect(server).toMatch(/toNode\(\(request\) => \w+\(request, \w+\(\)\)\)/);
+    expect(server).not.toContain("@expressive/rpc");
     expect(server).toMatch(/import \{ env \} from "@expressive\/dev"/);
     expect(server).toMatch(/port: 4(000|e3)/);
     expect(server).toContain('new URL("../client/", import.meta.url)');
@@ -327,12 +328,10 @@ describe("vite host", () => {
     expect(await hook.call({ resolve }, "@expressive/dom/server", at("prerender.tsx"), {})).toEqual({ id: "own:@expressive/dom/server" });
     expect(await hook.call({ resolve }, "@expressive/dom", at("main.tsx"), {})).toEqual({ id: "own:@expressive/dom" });
     expect(await hook.call({ resolve }, "@expressive/rpc", at("call.ts"), {})).toEqual({ id: "own:@expressive/rpc" });
-    expect(await hook.call({ resolve }, "@expressive/rpc/http", at("node.ts"), {})).toEqual({ id: "own:@expressive/rpc/http" });
     expect(resolve.mock.calls.map(([id, from, options]: any[]) => [id, /plugin\.ts$/.test(from), options])).toEqual([
       ["@expressive/dom/server", true, { skipSelf: true }],
       ["@expressive/dom", true, { skipSelf: true }],
       ["@expressive/rpc", true, { skipSelf: true }],
-      ["@expressive/rpc/http", true, { skipSelf: true }],
     ]);
   });
 
@@ -684,7 +683,7 @@ describe("vite host", () => {
     const { server } = await buildBoth({ "app.tsx": "export default () => <h1>hi</h1>" }, { assetsDir: "static/" });
 
     expect(server).toContain('from "@expressive/dev/server"');
-    expect(server).toContain(`null, { "assetsDir": "static" });`);
+    expect(server).toContain(`compose({}, null, { "assetsDir": "static" })`);
     expect(server).toMatch(/import\.meta\.url\)\), env, "static"\)/);
   });
 
@@ -868,6 +867,11 @@ describe("vite host", () => {
     expect(await (await app.fetch(new Request("http://localhost/name"))).json()).toBe("node");
     expect(readFileSync(join(root, "dist/server/index.js"), "utf8")).toContain('export default (await import("./app.js")).default;');
     vi.unstubAllEnvs();
+  });
+
+  it("will find the node runtime beside the plugin, else name what is missing", () => {
+    expect(runtime()).toBe(join(PACKAGES, "dev/src/server/local.ts"));
+    expect(() => runtime("file:///nowhere/chunk.js")).toThrow("@expressive/dev is missing its node runtime, server/local.js, beside /nowhere/chunk.js - reinstall the package.");
   });
 
   it("will fail a client import of /fetch or /node at build, and any import of either in dev", async () => {
