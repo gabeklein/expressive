@@ -150,6 +150,30 @@ it('will wrap a group via an overridden Group slot', async () => {
   expect(section.dataset.active).toBe('false');
 });
 
+it('will mark an anonymous group active while a route in it matches', async () => {
+  class Sectioned extends NavLinks {
+    Group({ active, children }: { active: boolean; children?: Component.Node }) {
+      return <section data-active={active}>{children}</section>;
+    }
+  }
+
+  router.current.goto('/a');
+
+  const view = await renderAct(
+    <Route as={page(Sectioned)}>
+      <Route label="G">
+        <Route to="a" />
+      </Route>
+      <Route label="H">
+        <Route to="b" />
+      </Route>
+    </Route>
+  );
+  const [g, h] = view.container.querySelectorAll('section');
+
+  expect([g.dataset.active, h.dataset.active]).toEqual(['true', 'false']);
+});
+
 it('will suspend the whole nav, not one row, when an Item suspends', async () => {
   const pending = mockPromise();
   let ready = false;
