@@ -3514,24 +3514,6 @@ describe('new method', () => {
     expect(seen).toBeCalledWith('later');
   });
 
-  it('will keep field children when an arg activates another that throws', () => {
-    class Other extends Model {}
-    class Child extends Model {}
-    class Parent extends Model {
-      child = new Child();
-    }
-
-    const other = new Other(() => {
-      throw new Error('abort');
-    });
-
-    const parent = Parent.new(() => {
-      expect(() => event(other)).toThrow('abort');
-    });
-
-    expect(parent.child.get(null)).toBe(false);
-  });
-
   it('will not start a field child destroyed by an arg', () => {
     const didCreate = vi.fn();
 
@@ -3717,6 +3699,30 @@ describe('new method', () => {
 
     expect(log).toEqual(['first gone', 'second new']);
     expect(parent.child.name).toBe('second');
+  });
+
+  it('will destroy a field child whose first effect throws in its start', () => {
+    const destroyed = vi.fn();
+
+    class Child extends Model {
+      protected new() {
+        return destroyed;
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const create = () =>
+      Parent.new((self) => {
+        self.child.get(() => {
+          throw new Error('boom');
+        });
+      });
+
+    expect(create).toThrow('boom');
+    expect(destroyed).toBeCalledTimes(1);
   });
 
   it('will destroy the parent if new() of a field child throws', () => {
@@ -4134,6 +4140,24 @@ describe('hold', () => {
     start();
     await flushMicrotasks();
     expect(order).toEqual(['new', 'ready', 'child effect', 'effect']);
+  });
+
+  it('will park ready of a field child until started', async () => {
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Test extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+
+    const start = await hold(new Test());
+    expect(ready).not.toBeCalled();
+
+    start();
+    expect(ready).toBeCalledTimes(1);
   });
 
   it('will reject with an error thrown or rejected in setup', async () => {

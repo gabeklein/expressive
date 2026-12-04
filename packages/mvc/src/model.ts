@@ -749,7 +749,7 @@ function init(state: Model, args: Model.Args, create?: Model.Init) {
     try {
       return step();
     } catch (error) {
-      const built = rest.concat(trailing(mark)).filter((item) => PENDING.has(item));
+      const built = rest.filter((item) => PENDING.has(item)).concat(trailing(mark));
 
       ACTIVE.delete(state);
       CAUSE.set(state, error);
@@ -786,10 +786,10 @@ function init(state: Model, args: Model.Args, create?: Model.Init) {
   PRIME.set(state, () => (resume = begin(true)));
 
   listener(state, (key) => {
-    PRIME.delete(state);
-
-    if (key === null) PENDING.delete(state);
-    else if (resume) guard(resume, []);
+    if (key === null) {
+      PRIME.delete(state);
+      PENDING.delete(state);
+    } else if (resume) guard(resume, []);
     else begin();
 
     return null;
@@ -838,7 +838,7 @@ function hold(state: Model): Promise<() => void> {
 
     Promise.all(up.waits).then(() => {
       destroyed();
-      resolve(() => up.children.splice(0).forEach((release) => release()));
+      resolve(() => up.children.splice(0).forEach((start) => start()));
     });
   });
 }
