@@ -611,6 +611,25 @@ describe('cmd', () => {
       ]);
     });
 
+    it('will start field children after argv fills the path', async () => {
+      class Logger extends Model {
+        parent = get(Test);
+
+        new() {
+          lines.push(`verbose=${this.parent.verbose}`);
+        }
+      }
+
+      class Test extends Model {
+        verbose = flag();
+        logger = new Logger();
+        child = cmd({ from: Leaf });
+      }
+
+      expect(await call(Test, '--verbose', 'child')).toBe(0);
+      expect(lines).toEqual(['verbose=true']);
+    });
+
     it('will wait for async new() on the path before run', async () => {
       class Child extends Model {
         ready = false;
