@@ -46,7 +46,7 @@ class Timer extends Model {
 How an instance settles:
 
 ```
-activate   setup handlers → fields → args → children activate → new()
+activate   setup handlers → fields (children set up) → args → children start → new()
 collect    own promises + each owned child's settle
 parent activating?
   yes      waits join the parent's; the parent releases this instance
@@ -85,7 +85,7 @@ settle     release children → ready handlers → parked effects replay
 - `Context` - home context; the first one wins, ignored if already placed ([context.md](context.md#context-arguments))
 - `Promise` (returned by a callback) - a rejection is reported with kind `setup` ([Error Handling](#error-handling))
 
-> **Timing:** args (and assigned props, in adapters) apply during activation, *after* field initializers and `Model.on` setup. A trailing arg callback, a Model held in a field, `new()` and an `on({ ready })` handler see applied values - an arg that throws stops the instance before those children start. `map`/`has` members start when added. The JS constructor body and `on({ setup })` run *before* the merge and see only field defaults; don't read an applied prop there.
+> **Timing:** args (and assigned props, in adapters) apply during activation, *after* field initializers and `Model.on` setup. A trailing arg callback, a Model held in a field, `new()` and an `on({ ready })` handler see applied values. A field child is set up before args - an arg reads and writes it like any Model - but its `new()`, `ready` and effects wait for its parent's args; an arg that throws destroys it unstarted. `map`/`has` members start when added. The JS constructor body and `on({ setup })` run *before* the merge and see only field defaults; don't read an applied prop there.
 
 ```ts
 const test = Test.new(
