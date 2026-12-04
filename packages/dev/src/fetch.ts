@@ -1,42 +1,22 @@
 import type { Env, ExecutionCtx } from "@expressive/rpc";
-import { install } from "@expressive/rpc/protocol";
 
-import type { App, AppOptions, Settings } from "./settings";
-import type { ApiRoute } from "./server/api";
-import { compose as app, type Pages } from "./server/compose";
-
-/** The `api/` folder's modules as the entry imports them, and the prefix they serve under. */
-export interface ApiRefs {
-  prefix: string;
-  routes: Omit<ApiRoute, "load">[];
-}
+const UNBUILT = "@expressive/dev/fetch is the built server app - `expressive dev build` makes it for server.ts. Dev serves the app itself and never runs server.ts.";
 
 /**
- * Entry plumbing, not app API: the `target: "fetch"` bundle's default export, which the generated entry builds.
+ * The built server app as a fetch handler, for `server.ts`.
  *
- * `settings.host`'s value given the app - an object without a `fetch` method gets the default `fetch(request, env, ctx)`; a class is exported as is.
- * The app's `assets` default to `env.ASSETS` when it has a `fetch`.
- * `api/` modules come in `apiModules`, described by `apiRefs` in the same order - a ref's `calls` and `classes` name the exports a client may call and the error classes it may get; `null` without an `api/` folder.
+ * Covers `handle`, then `api/` calls and routes, then pages and static files - `env` is the request's bindings, `ctx` the host's execution context.
+ * The name is the interface, not the deploy target: Bun imports it on the node target too.
+ * Pages and files come from `env.ASSETS` on the fetch target, from `dist/client` on node, where `env` - a plain object - layers over `process.env` and the `.env` files.
+ * Only `expressive dev build`'s server bundle has it: a client import fails the build, any import fails `expressive dev`, and elsewhere - a unit test - `fetch` throws.
+ *
+ * @example
+ * const worker = { ...app, scheduled: (event: unknown, env: Env) => sweep(env) };
  */
-export function compose(settings: Settings, apiModules: Record<string, unknown>[] = [], apiRefs: ApiRefs | null = null, pages?: Pages): { fetch(request: Request, env?: Env, ctx?: Partial<ExecutionCtx>): Promise<Response> } {
-  install();
+const app: { fetch(request: Request, env?: Env, ctx?: Partial<ExecutionCtx>): Promise<Response> } = {
+  async fetch() {
+    throw new Error(UNBUILT);
+  },
+};
 
-  const routes = apiRefs?.routes.map((ref, i) => ({ ...ref, load: () => apiModules[i] }));
-  const api = routes && { prefix: apiRefs!.prefix, routes: () => routes };
-  const inner = app(settings, { api, pages });
-  const composed: App = (request, options = {}) => inner(request, { ...options, assets: options.assets ?? bound(options.env) });
-
-  const fetch = (request: Request, env?: Env, ctx?: Partial<ExecutionCtx>) => composed(request, { env, ctx });
-  const exported = settings.host?.(composed) as { fetch?: unknown } | undefined;
-
-  if (!exported) return { fetch };
-  if (typeof exported == "function" || typeof exported.fetch == "function") return exported as ReturnType<typeof compose>;
-
-  return Object.assign(exported, { fetch });
-}
-
-function bound(env: object = {}): AppOptions["assets"] {
-  const { ASSETS } = env as { ASSETS?: AppOptions["assets"] };
-
-  if (typeof ASSETS?.fetch == "function") return ASSETS;
-}
+export default app;

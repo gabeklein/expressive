@@ -57,6 +57,50 @@ it("will release a prebuilt default without a browser window", async () => {
   router.set(null);
 });
 
+describe("Params", () => {
+  const level = { tag: "app/room/index.tsx", keys: [{ name: "id", kind: "string" as const }] };
+  const read = (Route as unknown as Record<symbol, (level: object, key: string) => unknown>)[Symbol.for("@expressive/dev#params")];
+
+  it("will leave setting params in place to the router off a Params route, or off the current path", () => {
+    const router = Router.new(Context.root);
+    const plain = Route.new({ to: "plain/:id" });
+    const room = Route.new({ to: "room/:id", enter: Object.assign(() => {}, { params: { level, names: ["id"] } }) });
+
+    plain.goto({ id: "1" });
+    expect(router.path).toBe("/plain/1");
+    room.goto({ id: "2" });
+    expect(router.path).toBe("/room/2");
+    room.goto();
+    expect(router.path).toBe("/room/2");
+
+    plain.set(null);
+    room.set(null);
+    router.set(null);
+  });
+
+  it("will set params off the current path under the names they match as, numbers and defaults filled", () => {
+    const router = Router.new(Context.root);
+    const team = Route.new({ to: "team/:id~1", enter: Object.assign(() => {}, { params: { level: { tag: "app/team/index.tsx", keys: [{ name: "id", kind: "number" as const }] }, names: ["id~1"] } }) });
+    const list = Route.new({ to: "list", enter: Object.assign(() => {}, { params: { level: { tag: "app/(list).tsx", keys: [{ name: "tab", kind: "string" as const, value: "all" }, { name: "page", kind: "number" as const, value: 1 }, { name: "rest", kind: "rest" as const }] }, names: ["tab", "page", "rest"] } }) });
+
+    router.goto("/other");
+    team.goto({ id: 5 });
+    expect(router.path).toBe("/team/5");
+    list.goto({ page: 2 });
+    expect(router.path).toBe("/list/all/2");
+    router.goto("/other");
+    expect(() => team.goto({ nope: 1 })).toThrow('app/team/index.tsx: Params has no "nope" - it declares id.');
+
+    team.set(null);
+    list.set(null);
+    router.set(null);
+  });
+
+  it("will throw for a read outside a render or a default being built", () => {
+    expect(() => read(level, "id")).toThrow("app/room/index.tsx: `Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
+  });
+});
+
 it("will show Catch with a default whose content never rendered", async () => {
   const router = Router.new(Context.root);
   class Guard extends Model {}
@@ -815,6 +859,22 @@ describe("prebuilt defaults", () => {
     } }).Guard;
     window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: ["/app/new.tsx"] }));
     await vi.waitFor(() => expect(built).toBe(3));
+  });
+
+  it("will rebuild when a hot update changes its Params", async () => {
+    let built = 0;
+    class Guard extends Model { protected new() { built++; } }
+    const level = { tag: "app/params.tsx", keys: [{ name: "id", kind: "string" as const, value: "a" }] };
+    const entry = Object.assign(() => Guard, { source: "app/params.tsx", current: () => Guard, params: { level, names: ["id"] } });
+    location("/");
+    await mount(() => <Route enter={entry}><Route as={() => <p>ready</p>} /></Route>);
+    await vi.waitFor(() => expect(built).toBe(1));
+    window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: ["/app/params.tsx"] }));
+    await settle();
+    expect(built).toBe(1);
+    level.keys = [{ name: "id", kind: "string", value: "b" }];
+    window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: ["/app/params.tsx"] }));
+    await vi.waitFor(() => expect(built).toBe(2));
   });
 
   it("will rebuild when hot replacement retires the default class", async () => {

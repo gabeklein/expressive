@@ -34,7 +34,38 @@ describe("calls", () => {
       export { e as f };
     `);
 
-    expect(found).toEqual({ calls: ["list", "add", "complete", "all", "b", "c", "f"], errors: [], gate: false, problems: [] });
+    expect(found).toEqual({ calls: ["list", "add", "complete", "all", "b", "c", "f"], signatures: { list: [], add: ["title"], complete: [], all: [], b: [], c: [], f: [] }, errors: [], gate: false, problems: [] });
+  });
+
+  it("will read each call's parameter names, a rest one's marked and one destructured object as the body", async () => {
+    const { signatures, problems } = await scan(`
+      export async function rename(this: void, name: string, tags = [], ...rest: string[]) {}
+      export const create = async ({ title, done }: { title: string; done: boolean } = { title: "", done: false }) => title;
+      export const get = async (id?: string) => id;
+      export const find = async ({ id }: { id: string }) => id;
+      export async function scoped(this: void, { id }: { id: string } = { id: "" }) {}
+      export async function none() {}
+    `);
+
+    expect(signatures).toEqual({ rename: ["name", "tags=", "...rest"], create: "=", get: ["id"], find: null, scoped: "=", none: [] });
+    expect(problems).toEqual([]);
+  });
+
+  it("will refuse a parameter the body could not key", async () => {
+    const { calls, problems } = await scan(`
+      export async function mixed(id: string, { title }: { title: string }) {}
+      export async function late(id: string, { title }: { title: string } = { title: "" }) {}
+      export async function pair([a, b]: [string, string]) {}
+      export async function spread(...[a]: string[]) {}
+    `);
+
+    expect(calls).toEqual([]);
+    expect(problems).toEqual([
+      "mixed() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.",
+      "late() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.",
+      "pair() destructures an array or rest parameter - the body keys each argument by name, so name it.",
+      "spread() destructures an array or rest parameter - the body keys each argument by name, so name it.",
+    ]);
   });
 
   it("will refuse a sync function, a value, and anything but functions and classes", async () => {
@@ -316,12 +347,12 @@ describe("error classes", () => {
 describe("gates", () => {
   it("will take an index's default Model as its folder's gate", async () => {
     expect(await scan(`${MVC} export default class Gate extends Model {} export async function ping() {}`, "/app/api/index.ts"))
-      .toEqual({ calls: ["ping"], errors: [], gate: true, problems: [] });
+      .toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], gate: true, problems: [] });
   });
 
   it("will take a gate extending a root class that is not an http error, as Current", async () => {
     expect(await scan(`import { Current } from "@expressive/rpc"; export default class Gate extends Current {}`, "/app/api/index.ts"))
-      .toEqual({ calls: [], errors: [], gate: true, problems: [] });
+      .toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
   });
 
   it("will follow a gate's default through a local name and an imported base", async () => {
@@ -336,7 +367,7 @@ describe("gates", () => {
   });
 
   it("will take an index's default function as its gate", async () => {
-    expect(await scan(`export default async function () {} export async function ping() {}`, "/app/api/index.ts")).toEqual({ calls: ["ping"], errors: [], gate: true, problems: [] });
+    expect(await scan(`export default async function () {} export async function ping() {}`, "/app/api/index.ts")).toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], gate: true, problems: [] });
     expect((await scan(`const gate = () => {}; export default gate;`, "/app/api/index.ts")).gate).toBe(true);
   });
 
@@ -374,7 +405,7 @@ describe("only", () => {
       export default async function () {}
     `, ["list"]);
 
-    expect(found).toEqual({ calls: ["list"], errors: [], gate: false, problems: [] });
+    expect(found).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [], gate: false, problems: [] });
   });
 
   it("will still take every Error class, leaf or not, under its parent", async () => {
@@ -385,7 +416,19 @@ describe("only", () => {
       export class Odd extends Undeclared {}
     `, ["Over"]);
 
-    expect(found).toEqual({ calls: [], errors: [{ name: "Over", parent: { id: "http:HttpError" } }, { name: "Late", parent: { file: "/app/api/base.ts", name: "Base" } }], gate: false, problems: [] });
+    expect(found).toEqual({ calls: [], signatures: {}, errors: [{ name: "Over", parent: { id: "http:HttpError" } }, { name: "Late", parent: { file: "/app/api/base.ts", name: "Base" } }], gate: false, problems: [] });
+  });
+
+  it("will refuse an error class declaring a field an error reply keeps, leaf or not", async () => {
+    const source = `${HTTP}
+      export class Typed extends HttpError { type = "x"; static detail = 1; }
+      export class Detailed extends Error { constructor(public detail: string, readonly level = 1, plain?: string) { super(); } }
+      export class Fine extends Error { ["type"] = 1; label() {} }
+    `;
+    const message = (name: string, fields: string) => `${name} declares ${fields} - an error reply keeps those for its class and message; name the field otherwise.`;
+
+    expect((await scan(source)).problems).toEqual([message("Typed", "`type`"), message("Detailed", "`detail`")]);
+    expect((await only(source, [])).problems).toEqual([message("Typed", "`type`"), message("Detailed", "`detail`")]);
   });
 
   it("will still refuse a leaf the client could not call", async () => {
@@ -400,9 +443,9 @@ describe("only", () => {
   });
 
   it("will take an index's default as its gate only when named", async () => {
-    expect(await only(`${MVC} export default class Gate extends Model {} export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], errors: [], gate: true, problems: [] });
-    expect(await only(`export default () => {}; export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], errors: [], gate: true, problems: [] });
+    expect(await only(`${MVC} export default class Gate extends Model {} export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
+    expect(await only(`export default () => {}; export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
     expect((await only(`export default 1;`, ["default"], "/app/api/index.ts")).problems).toEqual(["An index's default is its folder's gate - a function run before each call, or a Model subclass whose static key() admits each call."]);
-    expect(await only(`export default function Page() {}`, [], "/app/api/index.ts")).toEqual({ calls: [], errors: [], gate: false, problems: [] });
+    expect(await only(`export default function Page() {}`, [], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: false, problems: [] });
   });
 });

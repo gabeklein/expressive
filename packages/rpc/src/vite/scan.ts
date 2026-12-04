@@ -1,6 +1,7 @@
 import { basename, isAbsolute } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
+import type { Signature } from "../call";
 import { ERRORS } from "../errors";
 
 export interface Sources {
@@ -15,8 +16,11 @@ export interface ErrorClass {
   parent?: Parent;
 }
 
+export type { Signature };
+
 export interface Scan {
   calls: string[];
+  signatures: Record<string, Signature>;
   errors: ErrorClass[];
   gate: boolean;
   problems: string[];
@@ -72,7 +76,7 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
   const modules = new Map([[file, module]]);
-  const scan: Scan = { calls: [], errors: [], gate: false, problems: [...module.errors] };
+  const scan: Scan = { calls: [], signatures: {}, errors: [], gate: false, problems: [...module.errors] };
   const found: [ErrorClass, number][] = [];
 
   for (const node of only ? [] : module.body) {
@@ -89,7 +93,10 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (only && !only.has(name)) {
       const end = isClass(value) ? await endOf({ cls: value, module }, name, sources, owned, modules) : undefined;
 
-      if (end?.kind === "error") found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
+      if (end?.kind === "error") {
+        found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
+        scan.problems.push(...reservedFields(name, value as ESTree.Class));
+      }
       continue;
     }
 
@@ -105,14 +112,24 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
     if (isFunction(value)) {
       if (value.generator) scan.problems.push(`${name}() is a generator - a call answers one value; return an array, or stream it from a route.`);
-      else if (value.async) scan.calls.push(name);
+      else if (value.async) {
+        const signature = signatureOf(name, value, scan.problems);
+
+        if (signature !== undefined) {
+          scan.calls.push(name);
+          scan.signatures[name] = signature;
+        }
+      }
       else scan.problems.push(notAsync(name));
       continue;
     }
 
     const end = await endOf({ cls: value, module }, name, sources, owned, modules);
 
-    if (end.kind === "error") found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
+    if (end.kind === "error") {
+      found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
+      scan.problems.push(...reservedFields(name, value));
+    }
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
@@ -120,6 +137,44 @@ export async function scanModule(file: string, source: string, sources: Sources,
   scan.errors = found.sort((a, b) => a[1] - b[1]).map(([error]) => error);
 
   return scan;
+}
+
+const RESERVED = ["type", "detail"];
+
+const nameOfParam = (param: ESTree.Node) => (param.type === "AssignmentPattern" ? param.left : param);
+
+function reservedFields(name: string, { body }: ESTree.Class): string[] {
+  const fields = body.body.flatMap(member => {
+    if (member.type === "PropertyDefinition" && !member.static && member.key.type === "Identifier") return [member.key.name];
+    if (member.type !== "MethodDefinition" || member.kind !== "constructor") return [];
+
+    return member.value.params.flatMap(param => {
+      const named = param.type === "TSParameterProperty" && nameOfParam(param.parameter);
+      return named && named.type === "Identifier" ? [named.name] : [];
+    });
+  });
+  const taken = fields.filter(field => RESERVED.includes(field));
+
+  return taken.length ? [`${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`] : [];
+}
+
+function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression, problems: string[]): Signature | undefined {
+  const named = params.filter(param => !(param.type === "Identifier" && param.name === "this"));
+  const names: (string | undefined)[] = named.map(param => {
+    const mark = param.type === "AssignmentPattern" ? "=" : "";
+    const target = param.type === "AssignmentPattern" ? param.left : param;
+
+    if (target.type === "Identifier") return target.name + mark;
+    if (target.type === "RestElement" && target.argument.type === "Identifier") return "..." + target.argument.name;
+
+    return target.type === "ObjectPattern" ? undefined : "";
+  });
+
+  if (names.includes("")) return void problems.push(`${name}() destructures an array or rest parameter - the body keys each argument by name, so name it.`);
+  if (!names.includes(undefined)) return names as string[];
+  if (names.length === 1) return named[0].type === "AssignmentPattern" ? "=" : null;
+
+  problems.push(`${name}() destructures a parameter beside others - the body keys each argument by name, so name it, or take one object.`);
 }
 
 async function gate(scan: Scan, value: Value, module: Module, sources: Sources, owned: (file: string) => boolean, modules: Map<string, Module>): Promise<void> {

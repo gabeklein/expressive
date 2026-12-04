@@ -51,6 +51,19 @@ describe("api routes", () => {
     expect(await (await fetch("/api/files/a/b%2Fc")).json()).toEqual({ "*": "a/b/c" });
   });
 
+  it("will 404 a segment that must be a number and isn't, at the route or a gate above it", async () => {
+    const gate = vi.fn();
+    const fetch = serve([
+      { ...route(["org", ":id"], { default: gate }, true), numeric: ["id"] },
+      { ...route(["org", ":id", "page", ":n"], { GET: () => Current.get().params }), numeric: ["n"] },
+    ]);
+
+    expect(await (await fetch("/api/org/1/page/2")).json()).toEqual({ id: "1", n: "2" });
+    expect((await fetch("/api/org/1/page/two")).status).toBe(404);
+    expect((await fetch("/api/org/one/page/2")).status).toBe(404);
+    expect(gate).toHaveBeenCalledOnce();
+  });
+
   it("will answer HEAD by GET without a body, and list HEAD in Allow beside GET", async () => {
     const GET = vi.fn(() => "body");
     const fetch = serve([route(["item"], { GET, PUT: () => {} }), route(["other"], { POST: () => {} })]);
@@ -72,6 +85,41 @@ describe("api routes", () => {
     expect(await (await fetch("/api/any", { method: "PATCH" })).text()).toBe("PATCH");
     expect(await (await fetch("/api/legacy/users/1", { method: "POST" })).json()).toEqual({ method: "POST", path: "/api/legacy/users/1", env: {} });
     expect(await (await app(new Request("http://localhost/api/legacy/x"), { env: { KEY: "k" } as object })).json()).toMatchObject({ env: { KEY: "k" } });
+  });
+
+  it("will answer a static name over a param beside it, under the folder's gate, never as the param", async () => {
+    const seen: string[] = [];
+    const fetch = serve([
+      route(["convoy"], { default: () => void seen.push("gate"), GET: () => "list" }, true),
+      route(["convoy", ":id"], { GET: () => `detail ${Current.get().params.id}` }),
+      route(["convoy", "maker", ":id"], { GET: () => `maker ${Current.get().params.id}` }),
+    ]);
+
+    expect(await Promise.all(["/api/convoy", "/api/convoy/7", "/api/convoy/maker/3"].map(async path => (await fetch(path)).text()))).toEqual(["list", "detail 7", "maker 3"]);
+    expect((await fetch("/api/convoy/maker")).status).toBe(404);
+    expect(seen).toEqual(["gate", "gate", "gate", "gate"]);
+  });
+
+  it("will answer below a module's path by its default, the rest in params, behind a static or deeper route", async () => {
+    const fetch = serve([
+      route(["files"], { default: () => Current.get().params }),
+      route(["files", "list"], { GET: () => "list" }),
+      route(["files", "deep", ":id"], { GET: () => "deep" }),
+      route(["files", "deep", "box"], { default: () => {} }, true),
+      route(["files", "deep", "box", "x"], { POST: () => "x" }),
+      route(["photo", ":id"], { GET: () => "photo" }),
+    ]);
+
+    expect(await (await fetch("/api/files")).json()).toEqual({});
+    expect(await (await fetch("/api/files/a/b%2Fc", { method: "PUT" })).json()).toEqual({ "*": "a/b/c" });
+    expect(await (await fetch("/api/files/a//b")).json()).toEqual({ "*": "a//b" });
+    expect(await (await fetch("/api/files/list")).text()).toBe("list");
+    expect(await (await fetch("/api/files/deep/7")).text()).toBe("deep");
+    expect(await (await fetch("/api/files/deep/7/more")).json()).toEqual({ "*": "deep/7/more" });
+    expect(await (await fetch("/api/files/deep")).json()).toEqual({ "*": "deep" });
+    expect(await (await fetch("/api/files/deep/box/y")).json()).toEqual({ "*": "deep/box/y" });
+    expect((await fetch("/api/files/")).status).toBe(404);
+    expect((await fetch("/api/photo/7/more")).status).toBe(404);
   });
 
   it("will answer a JSON 404 for a path no module serves, an empty segment and a folder index with only a gate", async () => {
@@ -247,27 +295,72 @@ describe("api routes", () => {
 });
 
 describe("api calls", () => {
-  const callable = (path: string[], exports: Exports, calls: Record<string, string>, classes: Record<string, string> = {}, index = false): ApiRoute => ({ ...route(path, exports, index), calls, classes });
+  const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}, index = false): ApiRoute => ({ ...route(path, exports, index), calls, classes });
 
-  const call = (name: string, body: unknown = []) => ({
+  const call = (body?: unknown, headers: Record<string, string> = {}) => ({
     method: "POST",
-    headers: { "content-type": "application/json", "x-expressive-call": name },
-    body: JSON.stringify(body),
+    headers: { "content-type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 
   class Taken extends Error {
     status = 409;
   }
 
-  it("will run the call the header names, and the verbs without it, at the same URL", async () => {
-    const fetch = serve([callable(["account"], { POST: () => "verb", async rename(name: string) { return `${name}!`; } }, { r1: "rename" })]);
-    const missing = await fetch("/api/account", call("nope"));
-    const malformed = await fetch("/api/account", call("r1", { name: "ada" }));
+  it("will answer a call at its module's path and name, keyed by parameter name or by position, and verbs at the module's own path", async () => {
+    const fetch = serve([
+      route(["account"], { POST: () => "verb", GET: () => "get" }, true),
+      callable(["account"], { async rename(name: string, suffix = "!") { return `${name}${suffix}`; } }, { rename: ["name", "suffix"] }),
+    ]);
 
-    expect(await (await fetch("/api/account", call("r1", ["ada"]))).json()).toEqual({ value: "ada!" });
-    expect(await (await fetch("/api/account", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).text()).toBe("verb");
-    expect([missing.status, await missing.json()]).toEqual([404, { message: "Not found." }]);
-    expect([malformed.status, await malformed.json()]).toEqual([400, { message: "Expected a JSON array of arguments." }]);
+    expect(await (await fetch("/api/account/rename", call({ name: "ada" }))).json()).toBe("ada!");
+    expect(await (await fetch("/api/account/rename", call(["ada", "?"]))).json()).toBe("ada?");
+    expect(await (await fetch("/api/account", call([]))).text()).toBe("verb");
+    expect((await fetch("/api/account/nope", call([]))).status).toBe(404);
+  });
+
+  it("will answer a call URL itself, refusing what is not a JSON POST from this site", async () => {
+    const fetch = serve([callable(["account"], { async rename() { return 1; }, default: () => "fallback" }, { rename: [] })]);
+    const get = await fetch("/api/account/rename");
+    const text = await fetch("/api/account/rename", { method: "POST", headers: { "content-type": "text/plain" }, body: "[]" });
+    const bare = await fetch("/api/account/rename", { method: "POST" });
+    const cross = await fetch("/api/account/rename", call(undefined, { "sec-fetch-site": "cross-site" }));
+
+    expect([get.status, get.headers.get("allow"), get.headers.get("content-type")]).toEqual([405, "POST", "application/problem+json"]);
+    expect([text.status, bare.status, cross.status]).toEqual([415, 415, 403]);
+    expect([(await fetch("/api/account/rename", call(undefined, { "sec-fetch-site": "same-site" }))).status]).toEqual([200]);
+  });
+
+  it("will refuse a HEAD to a call URL with no body", async () => {
+    const fetch = serve([callable(["account"], { async rename() { return 1; } }, { rename: [] })]);
+    const head = await fetch("/api/account/rename", { method: "HEAD" });
+
+    expect([head.status, head.headers.get("allow"), await head.text()]).toEqual([405, "POST", ""]);
+  });
+
+  it("will take a call URL before a sibling folder's Params or a catch-all default above it", async () => {
+    const fetch = serve([
+      route(["room", ":id"], { GET: () => "room", POST: () => "room" }, true),
+      callable(["room"], { async enter() { return "entered"; } }, { enter: [] }),
+      route(["files"], { default: () => "caught" }),
+      callable(["files", "share"], { async send() { return "sent"; } }, { send: [] }),
+    ]);
+
+    expect(await (await fetch("/api/room/enter", call())).json()).toBe("entered");
+    expect((await fetch("/api/room/enter")).status).toBe(405);
+    expect(await (await fetch("/api/room/7")).text()).toBe("room");
+    expect(await (await fetch("/api/files/share/send", call())).json()).toBe("sent");
+    expect(await (await fetch("/api/files/share/other", call())).text()).toBe("caught");
+  });
+
+  it("will refuse a verb other than GET, HEAD or OPTIONS from another site", async () => {
+    const fetch = serve([route(["hook"], { GET: () => "read", POST: () => "write" })]);
+    const cross = { "sec-fetch-site": "cross-site" };
+    const refused = await fetch("/api/hook", { method: "POST", headers: cross });
+
+    expect(await (await fetch("/api/hook", { headers: cross })).text()).toBe("read");
+    expect([refused.status, await refused.json()]).toEqual([403, { message: "POST /api/hook is refused from another site." }]);
+    expect(await (await fetch("/api/hook", { method: "POST" })).text()).toBe("write");
   });
 
   it("will run the folder gates before a call, keeping their Models in context, and let a gate wrap it with next", async () => {
@@ -288,43 +381,57 @@ describe("api calls", () => {
         return reply;
       } }, true),
       route(["account"], { default: () => void Session.new() }, true),
-      callable(["account", "me"], { async who() { return Session.get().user; } }, { who: "who" }),
+      callable(["account", "me"], { async who() { return Session.get().user; } }, { who: [] }),
     ]);
-    const signed = await fetch("/api/account/me", { ...call("who"), headers: { ...call("who").headers, "x-user": "ada" } });
-    const refused = await fetch("/api/account/me", call("who"));
+    const signed = await fetch("/api/account/me/who", call(undefined, { "x-user": "ada" }));
+    const refused = await fetch("/api/account/me/who", call());
 
-    expect([await signed.json(), signed.headers.get("x-wrapped")]).toEqual([{ value: "ada" }, "200"]);
-    expect([refused.status, await refused.json(), refused.headers.get("x-wrapped")]).toEqual([403, expect.objectContaining({ message: "Sign in." }), "403"]);
+    expect([await signed.json(), signed.headers.get("x-wrapped")]).toEqual(["ada", "200"]);
+    expect([refused.status, await refused.json(), refused.headers.get("x-wrapped")]).toEqual([403, expect.objectContaining({ detail: "Sign in." }), "403"]);
+  });
+
+  it("will answer verbs from a folder's index and calls from the file beside it, both under the folder's gate", async () => {
+    const seen: string[] = [];
+    const fetch = serve([
+      { ...route(["account"], { default: () => void seen.push("gate"), GET: () => "verb", Taken }, true), calls: {}, classes: { "/api/account#Taken": "Taken" } },
+      callable(["account"], { async rename(name: string) { return `${name}!`; } }, { rename: ["name"] }),
+    ]);
+
+    expect(await (await fetch("/api/account/rename", call({ name: "ada" }))).json()).toBe("ada!");
+    expect(await (await fetch("/api/account")).text()).toBe("verb");
+    expect(seen).toEqual(["gate", "gate"]);
   });
 
   it("will keep a call's error class on its reply, and answer a failure to load as a call's 500", async () => {
-    const fetch = serve([callable(["shop"], { async buy() { throw new Taken("Sold out."); }, Taken }, { buy: "buy" }, { "/api/shop#Taken": "Taken" })]);
-    const broken = compose({}, { api: { prefix: "/api", routes: () => { throw new Error("misnamed"); } }, dev: true });
-    const taken = await fetch("/api/shop", call("buy"));
-    const failed = await broken(new Request("http://localhost/api/shop", call("buy")));
+    const fetch = serve([callable(["shop"], { async buy() { throw new Taken("Sold out."); }, Taken }, { buy: [] }, { "/api/shop#Taken": "Taken" })]);
+    let loads = 0;
+    const broken = compose({}, { api: { prefix: "/api", routes: () => { if (loads++) throw new Error("misnamed"); return [callable(["shop"], {}, { buy: [] })]; } }, dev: true });
+    const taken = await fetch("/api/shop/buy", call());
+    const failed = await broken(new Request("http://localhost/api/shop/buy", call()));
 
-    expect([taken.status, await taken.json()]).toEqual([409, { error: "/api/shop#Taken", message: "Sold out.", status: 409 }]);
-    expect([failed.status, (await failed.json()).message]).toEqual([500, "misnamed"]);
+    expect([taken.status, await taken.json()]).toEqual([409, { type: "/api/shop#Taken", detail: "Sold out.", status: 409 }]);
+    expect([failed.status, (await failed.json()).detail]).toEqual([500, "misnamed"]);
   });
 
   it("will match a call's route by its decoded path, under a gate whose folder needs encoding too", async () => {
     const seen: string[] = [];
     const fetch = serve([
       route(["café"], { default: () => void seen.push("gate") }, true),
-      callable(["café", "my notes"], { async list() { return "notes"; } }, { list: "list" }),
-      callable(["(x)"], { async x() { return "x"; } }, { x: "x" }),
+      callable(["café", "my notes"], { async list() { return "notes"; } }, { list: [] }),
+      callable(["(x)"], { async x() { return "x"; } }, { x: [] }),
     ]);
 
-    expect(await (await fetch("/api/caf%C3%A9/my%20notes", call("list"))).json()).toEqual({ value: "notes" });
-    expect(await (await fetch("/api/(x)", call("x"))).json()).toEqual({ value: "x" });
-    expect((await fetch("/api/caf%C3%A9/%E0%A4%A", call("list"))).status).toBe(404);
+    expect(await (await fetch("/api/caf%C3%A9/my%20notes/list", call())).json()).toBe("notes");
+    expect(await (await fetch("/api/(x)/x", call())).json()).toBe("x");
+    expect((await fetch("/api/caf%C3%A9/%E0%A4%A/list", call())).status).toBe(400);
     expect(seen).toEqual(["gate"]);
   });
 
   it("will answer a call under another prefix, and none for a route with only error classes", async () => {
-    const fetch = serve([callable(["shop"], { async buy() { return 1; } }, { buy: "buy" }), { ...route(["plain"], { POST: () => "verb", Taken }), classes: { Taken: "Taken" } }], "/base/api");
+    const fetch = serve([callable(["shop"], { async buy() { return 1; } }, { buy: [] }), { ...route(["plain"], { POST: () => "verb", Taken }), classes: { Taken: "Taken" } }], "/base/api");
 
-    expect(await (await fetch("/base/api/shop", call("buy"))).json()).toEqual({ value: 1 });
-    expect((await fetch("/base/api/plain", call("buy"))).status).toBe(404);
+    expect(await (await fetch("/base/api/shop/buy", call())).json()).toBe(1);
+    expect((await fetch("/base/api/plain/buy", call())).status).toBe(404);
+    expect((await fetch("/base/api", call())).status).toBe(404);
   });
 });

@@ -1,5 +1,7 @@
-import { BadRequest, NotFound } from "@expressive/rpc";
+import { BadRequest, Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
+
+import { NUMBER } from "../number";
 
 export type Exports = Record<string, unknown>;
 
@@ -8,10 +10,12 @@ export interface ApiRoute {
   name: string;
   path: string[];
   index: boolean;
-  /** The calls the client may make, export name by id. */
-  calls?: Record<string, string>;
+  /** The calls the client may make, each export's parameter names - `...name` a rest one, `name=` one defaulted, `null` (`"="` defaulted) one destructured. */
+  calls?: Endpoint["signatures"];
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
+  /** Params that match only a number. */
+  numeric?: string[];
   load(): Exports | Promise<Exports>;
 }
 
@@ -33,6 +37,8 @@ interface Node {
 type Gate = { route: ApiRoute; params: Record<string, string> };
 
 export const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+const SAFE = ["GET", "HEAD", "OPTIONS"];
 
 const trees = new WeakMap<ApiRoute[], Node>();
 
@@ -56,24 +62,41 @@ function treeOf(routes: ApiRoute[]): Node {
       else node = node.fixed.get(segment) ?? (node.fixed.set(segment, { fixed: new Map() }).get(segment)!);
 
     if (splat) node.splat = route;
-    else node.route = route;
+    else if (!node.route?.index) node.route = route;
   }
 
   return root;
 }
 
-function match(root: Node, segments: string[]) {
+type Below = { route: ApiRoute; params: Record<string, string> };
+
+interface Match {
+  gates: Gate[];
+  route?: ApiRoute;
+  params?: Record<string, string>;
+  /** Modules above an unmatched path, deepest first, whose `default` may answer it. */
+  below?: Below[];
+}
+
+function match(root: Node, segments: string[]): Match {
   const params: Record<string, string> = {};
   const gates: Gate[] = [];
   const gate = ({ route }: Node) => route?.index && gates.push({ route, params: { ...params } });
+  const above: (Below & { at: number })[] = [];
   let node = root;
+
+  const fall = (at: number): Match => ({
+    gates,
+    below: above.filter(up => at > up.at).reverse().map(({ route, at, params }) => ({ route, params: { ...params, "*": segments.slice(at).join("/") } })),
+  });
 
   gate(node);
 
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
 
-    if (segment === "") return { gates };
+    if (node.route && !node.route.index) above.push({ route: node.route, at: i, params: { ...params } });
+    if (segment === "") return fall(i);
 
     const fixed = node.fixed.get(segment);
 
@@ -84,12 +107,20 @@ function match(root: Node, segments: string[]) {
     } else if (node.splat) {
       params["*"] = segments.slice(i).join("/");
       return { gates, route: node.splat, params };
-    } else return { gates };
+    } else return fall(i + 1);
 
     gate(node);
   }
 
-  return { gates, route: node.route, params };
+  return node.route ? { gates, route: node.route, params } : fall(segments.length);
+}
+
+/** The deepest module in `below` with a `default`, and its exports. */
+async function catchAll(below: Below[]) {
+  for (const up of below) {
+    const exports = await up.route.load();
+    if (exports.default) return { ...up, exports };
+  }
 }
 
 /** Answer a request under the folder: its gates outermost first, then the matching module's verb or catch-all. */
@@ -98,21 +129,27 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const { method } = request;
   let segments: string[];
 
+  if (!SAFE.includes(method) && request.headers.get("sec-fetch-site") === "cross-site") throw new Forbidden(`${method} ${pathname} is refused from another site.`);
+
   try {
     segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decodeURIComponent);
   } catch {
     throw new BadRequest(`${pathname} has a malformed escape.`);
   }
 
-  const { gates, route, params } = match(treeOf(await api.routes()), segments);
+  const { gates, route, params, below = [] } = match(treeOf(await api.routes()), segments);
+  const numeric = (at: { route: ApiRoute; params: Record<string, string> }) => at.route.numeric?.every(name => at.params[name] === undefined || NUMBER.test(at.params[name])) ?? true;
+
+  if (![...gates, ...(route ? [{ route, params: params! }] : [])].every(numeric)) throw new NotFound(`${pathname} - a segment there must be a number.`);
   const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as (() => unknown) | undefined })));
   const active = loaded.filter(gate => gate.run);
   const exports = route && (await route.load());
   const verbs = exports ? VERBS.filter(verb => verb in exports) : [];
-  const handler = exports && ((VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || (!route!.index && exports.default));
+  const caught = await catchAll(below);
+  const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || (!route!.index && exports.default) : caught?.exports.default;
 
   const last = async (): Promise<Response> => {
-    if (handler) return layer(handler as () => unknown, undefined, params, dev);
+    if (handler) return layer(handler as () => unknown, undefined, caught?.params ?? params, dev);
     if (!verbs.length) throw new NotFound(api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`);
 
     const allow = verbs.flatMap(verb => (verb === "GET" ? [verb, "HEAD"] : [verb])).join(", ");
@@ -128,7 +165,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   return within(request, [], () => chain(0));
 }
 
-const pick = (ids: Record<string, string> | undefined, exports: Exports) => Object.fromEntries(Object.entries(ids ?? {}).map(([id, name]) => [id, exports[name]]));
+const pick = (names: string[], exports: Exports) => Object.fromEntries(names.map(name => [name, exports[name]]));
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((part, i) => part === b[i]);
 
@@ -144,11 +181,35 @@ const decoded = (segment: string) => {
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path): Endpoint[] {
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
-    .map(route => ({ pattern: same(route.path, path) ? raw : route.path, exports: async () => { const exports = await route.load(); return { calls: pick(route.calls, exports), classes: pick(route.classes, exports) }; } }));
+    .sort((a, b) => +a.index - +b.index)
+    .map(({ path: at, calls = {}, classes = {}, load }) => ({
+      pattern: same(at, path) ? raw : at,
+      signatures: calls,
+      exports: async () => {
+        const exports = await load();
+        return { calls: pick(Object.keys(calls), exports), classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])) };
+      },
+    }));
+}
+
+/** Whether `request`'s path names a call: a call module's path, then the call. */
+export async function isCall(api: Api, request: Request): Promise<boolean> {
+  const { pathname } = new URL(request.url);
+
+  if (!owns(api, pathname)) return false;
+
+  const path = pathname.slice(api.prefix.length).split("/").filter(Boolean).map(decoded);
+  const name = path.pop() ?? "";
+
+  try {
+    return (await api.routes()).some(route => !!route.calls && Object.hasOwn(route.calls, name) && same(route.path, path));
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Answer a call to a module under the folder: its folder gates outermost first, then the export its `x-expressive-call` names.
+ * Answer a call to a module under the folder: its folder gates outermost first, then the export its path names.
  * A route matches its decoded path, as in `serveApi`.
  */
 export async function callApi(request: Request, api: Api, dev: boolean): Promise<Response> {
@@ -157,7 +218,7 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
   try {
     const routes = await api.routes();
     const skip = api.prefix.split("/").filter(Boolean).length;
-    const raw = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip);
+    const raw = new URL(request.url).pathname.split("/").filter(Boolean).slice(skip, -1);
     const path = raw.map(decoded);
 
     endpoints = endpointsOf(routes, path, raw);

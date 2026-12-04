@@ -4,17 +4,18 @@ import { check } from "./check";
 
 describe("check", () => {
   it("will return settings it reads", () => {
-    const settings = { target: "fetch", port: 1, remote: {}, handle() {}, host: () => ({}) };
+    const settings = { target: "fetch", port: 1, handle() {} };
 
     expect(check(settings, ["default", "Room"])).toBe(settings);
   });
 
-  it("will name where a 0.5 key went", () => {
+  it("will name where a 0.6 key went", () => {
     expect(() => check({ fetch() {} })).toThrow("index.ts: `fetch` and `around` became `handle`. See ");
     expect(() => check({ around() {} })).toThrow("`fetch` and `around` became `handle`.");
-    expect(() => check({ scheduled() {} })).toThrow("`scheduled` goes in `host`.");
+    expect(() => check({ scheduled() {} })).toThrow("`scheduled` goes in server.ts, beside the app it exports.");
     expect(() => check({ ports: 1 })).toThrow("`ports` is not a setting.");
     expect(() => check({ env: () => ({}) })).toThrow("`env` is set in index.dev.ts, never index.ts.");
+    expect(() => check({ remote: { opaque: false } })).toThrow("`remote` is gone - a call is named by its path on every build.");
   });
 
   it("will throw for a bindings export, pointing at index.dev.ts", () => {
@@ -32,8 +33,9 @@ describe("check", () => {
     expect(() => check(undefined, [], "index.dev.ts")).toThrow("index.dev.ts: no default export");
   });
 
-  it("will throw for host off the fetch target", () => {
-    expect(() => check({ host: () => ({}) })).toThrow("`host` is for the fetch target only");
+  it("will throw for host, pointing at server.ts", () => {
+    expect(() => check({ target: "fetch", host: () => ({}) })).toThrow("index.ts: `host` became server.ts beside index.ts");
+    expect(() => check({ host: () => ({}) })).toThrow("packages/dev#server-entry");
   });
 
   it("will throw for a default export that is not settings", () => {

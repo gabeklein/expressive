@@ -2,19 +2,20 @@ import { Manifest, type Exposed } from "@expressive/rpc/vite";
 
 export type { Exposed };
 
+type Signature = Exposed["signatures"][string];
+
 export class Exposure extends Manifest<Exposed> {
   readonly api = new Map<string, Exposed>();
 
-  /** The calls and error classes of an `api/` route the client imports, export name by id. */
-  idsOf(file: string): { calls: Record<string, string>; classes: Record<string, string> } {
+  /** The signatures of an `api/` route's calls the client imports, by name, and its error classes' export names by id. */
+  idsOf(file: string): { calls: Record<string, Signature>; classes: Record<string, string> } {
     const exposed = this.api.get(file);
-    const ids = (names: string[], id: (name: string) => string) => Object.fromEntries(names.map(name => [id(name), name]));
 
     if (!exposed) return { calls: {}, classes: {} };
 
     return {
-      calls: ids(exposed.calls, name => this.callId(exposed, name)),
-      classes: ids(exposed.errors.map(error => error.name), name => this.classId(exposed, name)),
+      calls: Object.fromEntries(exposed.calls.map(name => [name, exposed.signatures[name]])),
+      classes: Object.fromEntries(exposed.errors.map(({ name }) => [this.classId(exposed, name), name])),
     };
   }
 }

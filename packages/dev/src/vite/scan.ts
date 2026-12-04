@@ -2,6 +2,7 @@ import { init, parse } from "es-module-lexer";
 import { parseAst, transformWithOxc } from "vite";
 import { moduleOf, type Value } from "@expressive/rpc/vite";
 
+import { declared } from "./params";
 import type { ExportScanner } from "./routes";
 
 export const scanExports: ExportScanner = async (source, path) => {
@@ -18,7 +19,9 @@ export const scanExports: ExportScanner = async (source, path) => {
   const label = labelOf(code, entries.find(entry => entry.n === "label")?.ln);
   const dropsChildren = isFunction(value) && ignores(value as Node);
 
-  return { exports: entries.map(entry => entry.n), classDefault, modelDefault, label, routeParameter, dropsChildren };
+  const params = declared(path, path, source)?.keys;
+
+  return { exports: entries.map(entry => entry.n), classDefault, modelDefault, label, routeParameter, dropsChildren, ...(params && { params }) };
 };
 
 type Node = { type: string; [key: string]: any };

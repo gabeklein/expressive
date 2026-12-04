@@ -1,5 +1,5 @@
-import { isCodec, parse, stringify } from "./codec";
-import { registry } from "./registry";
+import { parse, stringify } from "./codec";
+import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
 
 export {
@@ -58,9 +58,8 @@ export function client<T = any>(initial: ClientOptions = {}) {
     if (next.errors) add(next.errors);
   }
 
-  async function send(path: string, headers: Record<string, string>, body: unknown, { signal, timeout }: CallOptions = {}): Promise<any> {
-    const { base = "", transport } = options;
-    const url = base + path;
+  async function send(url: string, body: unknown, { signal, timeout }: CallOptions = {}): Promise<unknown> {
+    const { transport } = options;
 
     if (!ABSOLUTE.test(url) && !globalThis.location)
       throw new Error(`Cannot send to ${url} - a relative base needs a page location to resolve against. Pass an absolute base: configure({ base: "https://api.example.com" }).`);
@@ -68,8 +67,8 @@ export function client<T = any>(initial: ClientOptions = {}) {
     const signals = [signal, timeout === undefined ? undefined : AbortSignal.timeout(timeout)].filter(s => s !== undefined);
     const init: RequestInit = {
       method: "POST",
-      headers: { "content-type": "application/json", ...options.headers?.(), ...headers },
-      body: stringify(body),
+      headers: { "content-type": "application/json", ...options.headers?.() },
+      body: body === undefined ? undefined : stringify(body),
       signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
     };
     const res = await (transport ? transport(new Request(new URL(url, globalThis.location?.href), init)) : fetch(url, init));
@@ -79,21 +78,19 @@ export function client<T = any>(initial: ClientOptions = {}) {
     return settle(res);
   }
 
-  async function settle(res: Response): Promise<any> {
-    if (!isCodec(res))
-      throw Object.assign(new HttpError(await res.text()), { status: res.status });
+  async function settle(res: Response): Promise<unknown> {
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 
-    const body = parse(await res.text()) as any;
+    if (res.status === 204) return undefined;
+    if (type === "application/problem+json") throw rebuild(parse(await res.text()) as Problem);
+    if (res.ok && type === "application/json") return parse(await res.text());
 
-    if (res.ok) return body;
-
-    throw rebuild(body);
+    throw Object.assign(new HttpError(await res.text()), { status: res.status });
   }
 
-  async function call(path: string, name: string, args: unknown[], options?: CallOptions): Promise<unknown> {
-    const reply = await send(path, { "x-expressive-call": name }, args, options);
-
-    return reply.value;
+  /** Send a call to `name` under `path`: `body` keyed by parameter name, or an array by position - `undefined` sends none. */
+  function call(path: string, name: string, body?: unknown, scope?: CallOptions): Promise<unknown> {
+    return send(`${options.base ?? ""}${path.replace(/\/$/, "")}/${name}`, body, scope);
   }
 
   function node(path: string[], scope: CallOptions): any {
@@ -101,7 +98,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
     const run = (...args: unknown[]) => {
       if (!path.length) throw new Error("The client's root is not a call - name one: api.list().");
 
-      return call("/" + path.slice(0, -1).join("/"), path.at(-1)!, args, scope);
+      return call("/" + path.slice(0, -1).join("/"), path.at(-1)!, args.length ? args : undefined, scope);
     };
 
     return new Proxy(run, {

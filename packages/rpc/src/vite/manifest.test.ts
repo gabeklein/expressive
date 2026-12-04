@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { route } from "../route";
-import { addressOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
+import type { Signature } from "../call";
+import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
 
 const DIR = "/app/api";
 const at = (file: string) => locate(DIR, file);
 
 function exposed(file: string, fields: Partial<Exposed> = {}): Exposed {
-  return { ...at(file)!, calls: [], errors: [], ...fields };
+  return { ...at(file)!, calls: [], signatures: {}, errors: [], ...fields };
 }
 
 describe("locate", () => {
@@ -30,28 +31,50 @@ describe("locate", () => {
 });
 
 describe("ids", () => {
-  const todos = at("/app/api/todos.ts")!;
-  const root = at("/app/api/index.ts")!;
-  const users = at("/app/api/admin/users.ts")!;
-
-  it("will name calls readably, an index's by export alone, and classes by folder", () => {
+  it("will name classes by folder and module, an index's by export alone", () => {
     const manifest = new Manifest();
 
-    expect(manifest.callId(todos, "list")).toBe("todos:list");
-    expect(manifest.callId(root, "ping")).toBe("ping");
-    expect(manifest.callId(users, "list")).toBe("users:list");
-    expect(manifest.classId(todos, "Payment")).toBe("/#todos:Payment");
-    expect(manifest.classId(users, "Banned")).toBe("/admin#users:Banned");
+    expect(manifest.classId(at("/app/api/todos.ts")!, "Payment")).toBe("/#todos:Payment");
+    expect(manifest.classId(at("/app/api/admin/users.ts")!, "Banned")).toBe("/admin#users:Banned");
+    expect(manifest.classId(at("/app/api/admin/index.ts")!, "Banned")).toBe("/admin#Banned");
+  });
+});
+
+describe("callOf", () => {
+  const stub = (signature?: Signature) => {
+    const call = vi.fn();
+    const fn = new Function("call", "at", `return ${callOf("x", signature)}`)(call, "/at");
+    const sent = (...args: unknown[]) => (fn(...args), call.mock.lastCall);
+
+    return { fn, sent };
+  };
+
+  it("will key each argument by name, a rest one as an array, and take one destructured as the body", () => {
+    const { sent } = stub(["name", "...tags"]);
+
+    expect(sent("a", "b", "c")).toEqual(["/at", "x", { name: "a", tags: ["b", "c"] }]);
+    expect(sent("a")).toEqual(["/at", "x", { name: "a", tags: [] }]);
+    expect(stub(null).sent({ id: 1 })).toEqual(["/at", "x", { id: 1 }]);
+    expect(stub(null).sent()).toEqual(["/at", "x", undefined]);
+    expect(stub(["at", "call"]).sent(1, 2)).toEqual(["/at", "x", { at: 1, call: 2 }]);
+    expect(stub(["page="]).sent()).toEqual(["/at", "x", { page: undefined }]);
+    expect(stub([]).sent()).toEqual(["/at", "x"]);
+    expect(stub().sent()).toEqual(["/at", "x"]);
   });
 
-  it("will hash every id with a salt", () => {
-    const a = new Manifest("a");
-    const b = new Manifest("b");
+  it("will match the source's arity", () => {
+    const pairs: [Signature, Function][] = [
+      [["id"], (id: string) => id],
+      [["a", "b"], (a: number, b: number) => a + b],
+      [["...ids"], (...ids: string[]) => ids],
+      [["page="], (page = 1) => page],
+      [["id", "page=", "size"], (id: string, page = 1, size: number) => [id, page, size]],
+      [null, ({ id }: { id: string }) => id],
+      ["=", ({ id } = { id: "" }) => id],
+      [[], () => 0],
+    ];
 
-    expect(a.callId(todos, "list")).toMatch(/^[\w-]{16}$/);
-    expect(a.classId(todos, "Payment")).toMatch(/^[\w-]{16}$/);
-    expect(a.callId(todos, "list")).not.toBe(a.callId(users, "list"));
-    expect(a.callId(todos, "list")).not.toBe(b.callId(todos, "list"));
+    for (const [signature, source] of pairs) expect(stub(signature).fn.length).toBe(source.length);
   });
 });
 
@@ -59,7 +82,8 @@ describe("stub", () => {
   it("will export each call through the shared client, and define each error under its parent", () => {
     const manifest = new Manifest();
     const stub = manifest.stub(exposed("/app/api/todos.ts", {
-      calls: ["list"],
+      calls: ["list", "add"],
+      signatures: { list: [], add: ["title"] },
       errors: [
         { name: "Over" },
         { name: "Payment", parent: { id: "http:HttpError" } },
@@ -69,8 +93,9 @@ describe("stub", () => {
 
     expect(stub).toBe([
       `import { call, define } from "@expressive/rpc";`,
-      `const at = "/";`,
-      `export const list = (...args) => call(at, "todos:list", args);`,
+      `const at = "/todos";`,
+      `export const list = () => call(at, "list");`,
+      `export const add = (a0) => call(at, "add", { "title": a0 });`,
       `export const Over = define("/#todos:Over", "Over");`,
       `export const Payment = define("/#todos:Payment", "Payment", "http:HttpError");`,
       `export const Pro = define("/#todos:Pro", "Pro", "/#todos:Payment");`,
@@ -88,7 +113,7 @@ describe("stub", () => {
       ],
     }), at);
 
-    expect(stub).toContain(`import "./errors.ts";\nimport "../errors.ts";\nconst at = "/admin";`);
+    expect(stub).toContain(`import "./errors.ts";\nimport "../errors.ts";\nconst at = "/admin/users";`);
     expect(stub).toContain(`define("/admin#users:Banned", "Banned", "/admin#errors:Denied")`);
     expect(stub).toContain(`define("/admin#users:Late", "Late", "/#errors:Billing")`);
   });
@@ -96,36 +121,25 @@ describe("stub", () => {
 
 describe("stub for a host", () => {
   it("will import from the host's runtime, with its own path", () => {
-    const stub = new Manifest().stub(exposed("/app/api/todos.ts", { calls: ["list"], errors: [{ name: "Over" }] }), at, {
+    const stub = new Manifest().stub(exposed("/app/api/todos.ts", { calls: ["list"], signatures: { list: null }, errors: [{ name: "Over" }] }), at, {
       from: "/runtime.ts",
-      at: ["blog", ":slug"],
+      at: "/api/todos",
     });
 
     expect(stub).toBe([
       `import { call, define } from "/runtime.ts";`,
-      `const at = ["blog",":slug"];`,
-      `export const list = (...args) => call(at, "todos:list", args);`,
+      `const at = "/api/todos";`,
+      `export const list = (a0) => call(at, "list", a0);`,
       `export const Over = define("/#todos:Over", "Over");`,
       "",
     ].join("\n"));
   });
 });
 
-describe("stub", () => {
-  it("will stub each call through the shared client's call, at the folder's path, and each error class by define", () => {
-    const stub = new Manifest().stub(exposed("/app/api/admin/todos.ts", { calls: ["list"], errors: [{ name: "Late", parent: { file: "/app/api/errors.ts", name: "Billing" } }, { name: "Over" }] }), at);
-
-    expect(stub).toContain(`import { call, define } from "@expressive/rpc";`);
-    expect(stub).toContain(`import "../errors.ts";`);
-    expect(stub).toContain(`const at = "/admin";\nexport const list = (...args) => call(at, "todos:list", args);`);
-    expect(stub).toContain(`export const Late = define("/admin#todos:Late", "Late", "/#errors:Billing");\nexport const Over = define("/admin#todos:Over", "Over");`);
-  });
-});
-
 describe("calls", () => {
-  const TODOS = exposed("/app/api/todos.ts", { calls: ["list"], errors: [{ name: "Over", parent: { id: "http:HttpError" } }] });
-  const ROOT = exposed("/app/api/index.ts", { calls: ["ping"] });
-  const USERS = exposed("/app/api/admin/users.ts", { calls: ["ban"] });
+  const TODOS = exposed("/app/api/todos.ts", { calls: ["list"], signatures: { list: [] }, errors: [{ name: "Over", parent: { id: "http:HttpError" } }] });
+  const ROOT = exposed("/app/api/index.ts", { calls: ["ping"], signatures: { ping: [] } });
+  const USERS = exposed("/app/api/admin/users.ts", { calls: ["ban"], signatures: { ban: ["id"] } });
 
   function calls(...modules: Exposed[]) {
     const manifest = new Calls();
@@ -139,22 +153,21 @@ describe("calls", () => {
     expect(addressOf(USERS)).toEqual(["admin", "users"]);
   });
 
-  it("will name a call and an error class as exported, sealing only a call's under a salt", () => {
-    expect(calls().callId(TODOS, "list")).toBe("list");
+  it("will name an error class as exported", () => {
     expect(calls().classId(TODOS, "Over")).toBe("Over");
-    expect(new Calls("salt").callId(TODOS, "list")).toMatch(/^[\w-]{16}$/);
-    expect(new Calls("salt").callId(TODOS, "list")).not.toBe(new Calls("salt").callId(USERS, "list"));
-    expect(new Calls("salt").classId(TODOS, "Over")).toBe("Over");
   });
 
-  it("will stub a module as members of the shared client's tree", () => {
-    const stub = calls().stub(USERS, at, { at: "/api/admin/users" });
+  it("will stub a module's calls at its address, its groups after", () => {
+    const stub = calls().stub(USERS, at, { at: "/api/admin/users", lines: ["export {};"] });
 
-    expect(stub).toContain(`import { api, define } from "@expressive/rpc";`);
-    expect(stub).toContain("const at = api.api.admin.users;\nexport const ban = at.ban;");
-    expect(calls().stub(ROOT, at)).toContain("const at = api;\nexport const ping = at.ping;");
-    expect(new Calls("salt").stub(TODOS, at, { at: "/my-api/todos" })).toMatch(/const at = api\["my-api"\]\.todos;\nexport const list = at(\.[\w$]+|\["[\w-]+"\]);/);
+    expect(stub).toContain(`import { call, define } from "@expressive/rpc";`);
+    expect(stub).toContain(`const at = "/api/admin/users";\nexport const ban = (a0) => call(at, "ban", { "id": a0 });\nexport {};\n`);
+    expect(calls().stub(ROOT, at)).toContain(`const at = "/";\nexport const ping = () => call(at, "ping");`);
     expect(calls().stub(TODOS, at)).toContain(`export const Over = define("Over", "Over", "http:HttpError");`);
+  });
+
+  it("will list each call's signature by its path", () => {
+    expect(calls(TODOS, ROOT, USERS).signatures()).toEqual({ "todos/list": [], ping: [], "admin/users/ban": ["id"] });
   });
 
   it("will throw if a module, folder or call takes a reserved name", () => {
@@ -188,8 +201,8 @@ describe("calls", () => {
     expect(entry).toContain(
       `const api = route(m1.default, {\n  "ping": m1.ping,\n  "todos": {\n    "list": m0.list,\n  },\n  "admin": route(m3.default, {\n    "users": {\n      "ban": m2.ban,\n    },\n  }),\n});`,
     );
-    expect(entry).toContain(`export const handle = handler(api, { errors, base: "/api" });`);
-    expect(calls().source([])).toContain(`const api = {};\n\nexport const handle = handler(api, { errors });`);
+    expect(entry).toContain(`export const handle = handler(api, { errors, signatures: {"todos/list":[],"ping":[],"admin/users/ban":["id"]}, base: "/api" });`);
+    expect(calls().source([])).toContain(`const api = {};\n\nexport const handle = handler(api, { errors, signatures: {} });`);
   });
 
   it("will build the same tree from loaded modules, with their error classes", async () => {
@@ -204,11 +217,12 @@ describe("calls", () => {
       "/app/api/admin/users.ts": { ban },
     };
     const verify = vi.fn();
-    const { tree, errors } = await calls(TODOS, ROOT, USERS).build(new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify);
+    const { tree, errors, signatures } = await calls(TODOS, ROOT, USERS).build(new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify);
 
     expect(tree).toEqual({ ping, todos: { list }, admin: { users: { ban } } });
     expect(Object.getOwnPropertySymbols(tree.admin)).toHaveLength(1);
     expect(errors).toEqual({ Over });
+    expect(signatures).toEqual({ "todos/list": [], ping: [], "admin/users/ban": ["id"] });
     expect(verify).toHaveBeenCalledWith("/app/api/todos.ts", { calls: {}, classes: { Over } });
   });
 });

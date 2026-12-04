@@ -8,13 +8,13 @@ function calls(page: Page, path: string) {
   const sent: string[] = [];
 
   page.on("request", request => {
-    if (new URL(request.url()).pathname == path && request.headers()["x-expressive-call"]) sent.push(request.postData()!);
+    if (new URL(request.url()).pathname.startsWith(path + "/")) sent.push(request.postData()!);
   });
 
   return sent;
 }
 
-test("admits a visitor the gate lets through", async ({ page, context, baseURL, open }) => {
+test("admits a visitor the gate lets through, to a call in the file beside the gated folder", async ({ page, context, baseURL, open }) => {
   await pass(context, baseURL, "ada");
   await open("/gate");
 
@@ -27,7 +27,7 @@ test("holds the current page until the gate admits a navigation", async ({ page,
   const held = new Promise<void>(done => (release = done));
 
   await pass(context, baseURL, "ada");
-  await page.route(url => url.pathname == "/api/gate", async route => {
+  await page.route(url => url.pathname == "/api/gate/welcome", async route => {
     await held;
     await route.continue();
   });
@@ -66,7 +66,7 @@ test("redirects a visitor the gate refuses for now", async ({ page, context, bas
 
 test("leaves the gate for another page while its admission is still pending", async ({ page, context, baseURL, open: _ }) => {
   await pass(context, baseURL, "ada");
-  await page.route(url => url.pathname == "/api/gate", () => {});
+  await page.route(url => url.pathname == "/api/gate/welcome", () => {});
 
   await page.goto("/gate");
   await expect(page.getByText("Loading…")).toBeVisible();
@@ -89,14 +89,14 @@ test("calls once on entry with the id, none inside the folder, and once on a par
   await open("/");
   await page.getByRole("link", { name: "Room 1" }).click();
   await expect(page.getByRole("heading")).toHaveText("Room 1");
-  expect(sent).toEqual(['["1"]']);
+  expect(sent).toEqual(['{"id":"1"}']);
 
   await page.getByRole("link", { name: "Notes" }).click();
   await expect(page.getByRole("heading")).toHaveText("Notes");
   await page.goBack();
   await page.getByRole("link", { name: "Room 2" }).click();
   await expect(page.getByRole("heading")).toHaveText("Room 2");
-  expect(sent).toEqual(['["1"]', '["2"]']);
+  expect(sent).toEqual(['{"id":"1"}', '{"id":"2"}']);
 });
 
 test("guards a param folder's page below its index by the folder's id", async ({ page, open }) => {
@@ -104,12 +104,16 @@ test("guards a param folder's page below its index by the folder's id", async ({
 
   await open("/room/3/notes");
   await expect(page.getByRole("heading")).toHaveText("Notes");
-  expect(sent).toEqual(['["3"]']);
+  expect(sent).toEqual(['{"id":"3"}']);
 });
 
-test("calls nothing for a static page beside a guarded param folder, or outside it", async ({ page, open }) => {
+test("calls nothing at a guarded folder's default param, or outside it", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
+  await open("/");
+  await page.getByRole("link", { name: "New room" }).click();
+  await expect(page).toHaveURL("/room");
+  await expect(page.getByRole("heading")).toHaveText("New room");
   await open("/room/new");
   await expect(page.getByRole("heading")).toHaveText("New room");
   await page.getByRole("link", { name: "Blog", exact: true }).click();
@@ -126,7 +130,7 @@ test("shows a refusal in Catch, and calls again on retry", async ({ page, open }
   await expect(page.getByRole("alert")).toContainText("This room is locked.");
 
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect.poll(() => sent).toEqual(['["locked"]', '["locked"]']);
+  await expect.poll(() => sent).toEqual(['{"id":"locked"}', '{"id":"locked"}']);
   await expect(page.getByRole("alert")).toContainText("This room is locked.");
 });
 
@@ -160,14 +164,14 @@ test("enters another room from a page below the folder's index", async ({ page, 
   await page.getByRole("link", { name: "Room 2" }).click();
 
   await expect(page.getByRole("heading")).toHaveText("Room 2");
-  expect(sent).toEqual(['["1"]', '["2"]']);
+  expect(sent).toEqual(['{"id":"1"}', '{"id":"2"}']);
 });
 
 test("drops a superseded call's refusal", async ({ page, open }) => {
   let release!: () => void;
   const held = new Promise<void>(done => (release = done));
 
-  await page.route(url => url.pathname == "/api/room", async route => {
+  await page.route(url => url.pathname == "/api/room/enter", async route => {
     await held;
     await route.continue();
   });

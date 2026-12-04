@@ -81,9 +81,27 @@ export async function send(res: NodeResponse, response: Response): Promise<void>
   res.end();
 }
 
+/**
+ * A Node `(req, res, next?)` listener over a fetch handler - for `createServer`, or as Express middleware.
+ *
+ * A reply of `undefined` goes to `next`, else 404. A throw goes to `next`, else 500.
+ * A request it cannot read, such as a malformed `Host`, gets 400 without reaching `handler`.
+ *
+ * @example
+ * createServer(toNode(server.fetch)).listen(3000);
+ */
 export function toNode(handler: (request: Request) => Promise<Response | undefined>) {
   return (req: NodeRequest, res: NodeResponse, next?: (error?: unknown) => void): void => {
-    handler(toRequest(req, res))
+    let request: Request;
+
+    try {
+      request = toRequest(req, res);
+    } catch {
+      res.statusCode = 400;
+      return void res.end();
+    }
+
+    handler(request)
       .then(response => {
         if (response) return send(res, response);
         if (next) return next();

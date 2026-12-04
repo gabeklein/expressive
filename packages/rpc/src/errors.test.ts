@@ -62,10 +62,10 @@ describe("http errors", () => {
 
   it("will reply with an error's status and fixed id", async () => {
     const handle = handler({ fn: throws(new NotFound("No such cart")) });
-    const response = await handle(new Request("http://localhost/", { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": "fn" }, body: "[]" }));
+    const response = await handle(new Request("http://localhost/fn", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }));
 
     expect(response!.status).toBe(404);
-    expect(await response!.json()).toEqual({ error: "http:NotFound", message: "No such cart", status: 404 });
+    expect(await response!.json()).toEqual({ type: "http:NotFound", detail: "No such cart", status: 404 });
   });
 
   it("will rebuild each on the client as the same class, unexported", async () => {
@@ -111,10 +111,10 @@ describe("Redirect", () => {
   it("will reply 400 with its status and location, and rebuild as a Redirect", async () => {
     serve(throws(new Redirect("/login", 303)));
 
-    const response = await fetch("/shop", { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": "fn" }, body: "[]" });
+    const response = await fetch("/shop/fn", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
 
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "http:Redirect", message: "/login", status: 303, location: "/login" });
+    expect(await response.json()).toEqual({ type: "http:Redirect", detail: "/login", status: 303, location: "/login" });
 
     const error = await caught(throws(new Redirect("/login", 303)));
 

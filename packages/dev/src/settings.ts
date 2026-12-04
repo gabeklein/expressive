@@ -8,7 +8,7 @@ declare module "@expressive/rpc" {
   interface Env extends Dotenv {}
 }
 
-/** The app below `handle`: remote calls, then pages and static files. */
+/** The app below `handle`: `api/` calls and routes, then pages and static files. */
 export type App = (request: Request, options?: AppOptions) => Promise<Response>;
 
 /** What a host passes the app for one request. */
@@ -18,7 +18,7 @@ export interface AppOptions {
   /** The host's execution context. Default: a stand-in whose `waitUntil` runs the promise and logs a rejection. */
   ctx?: Partial<ExecutionCtx>;
   /**
-   * Serves pages and static files - the last step of the chain. Default on the fetch target: `env.ASSETS`; without either, that step is a 404.
+   * Serves pages and static files - the last step of the chain. Default: a 404. The built app passes `env.ASSETS` on the fetch target, `dist/client`'s files on node.
    *
    * In a build, its 404 for a GET or HEAD outside `build.assetsDir` falls back to the shell - its `/200.html`, else `/index.html` - with 200 on a page route's path and 404 for a navigation no route matches; other methods skip it for a 404.
    * The public `compose(settings)` has no shell rule - it returns this reply as is.
@@ -33,7 +33,7 @@ export interface HandleArgs {
   env: Env;
   ctx: ExecutionCtx;
   /**
-   * The app below: remote calls, then pages and static files. Resolves a `Response` with mutable headers.
+   * The app below: `api/` calls and routes, then pages and static files. Resolves a `Response` with mutable headers.
    *
    * Forwards `request` if given, else the original; anything other than a `Request` throws.
    * Once per request, and only until `handle` returns. A throw below resolves its error reply.
@@ -44,15 +44,14 @@ export interface HandleArgs {
 /** Server settings - the default export of the app's `index.ts`. */
 export interface Settings {
   /**
-   * What `dist/server/index.js` is - default `"node"`, a server on `port` serving `dist/client`.
+   * How the server builds - default `"node"`: dependencies stay installed, and the app serves `dist/client`.
    *
-   * `"fetch"` bundles every dependency into a module exporting `host`'s value, else `{ fetch(request, env, ctx) }` over the app.
+   * `"fetch"` bundles every dependency, and the app serves pages from `env.ASSETS`.
+   * Without a root `server.ts`, `dist/server/index.js` is a server on `port` (node), or a module exporting the app and `index.ts`'s named exports (fetch).
    */
   target?: "node" | "fetch";
-  /** Port to listen on, on Node and in dev - production defaults to 3000, dev to Vite's, where `--port` wins. */
+  /** Port for dev and the default node server - production defaults to 3000, dev to Vite's, where `--port` wins. A `server.ts` listens where it likes. */
   port?: number;
-  /** `opaque: false` keeps readable call names in a build, for clients that must outlive a deploy. Default hashed per build. */
-  remote?: { opaque?: boolean };
   /**
    * Dev only, set in `index.dev.ts`: what the host would pass as `env`, such as a local database for `DB`.
    *
@@ -65,7 +64,7 @@ export interface Settings {
    */
   env?(): Partial<Env> | null | undefined | Promise<Partial<Env> | null | undefined>;
   /**
-   * Middleware around every request the host forwards - remote calls, pages and static files.
+   * Middleware around every request the host forwards - `api/` calls and routes, pages and static files.
    *
    * Return a `Response` to answer, or nothing to pass: through `next()`'s reply if it was called, else by calling it.
    * Runs outside the request's scope - `Current`, `Cookies` and `get(Model)` throw here, and work inside `next()`.
@@ -75,15 +74,6 @@ export interface Settings {
    * config({ handle: ({ next }) => db.session(() => next()) });
    */
   handle?(args: HandleArgs): Response | void | Promise<Response | void>;
-  /**
-   * Fetch target only: the bundle's default export, built from the app. Platform handlers (`scheduled`) go here.
-   *
-   * A returned object without `fetch` gets the default one. Dev never calls it.
-   *
-   * @example
-   * config({ target: "fetch", host: () => ({ scheduled: (event: ScheduledController, env: Env) => sweep(env) }) });
-   */
-  host?(app: App): object;
 }
 
 /** Types the server entry's settings - returns them unchanged. */
