@@ -214,7 +214,7 @@ class SideNav extends NavLinks {
 }
 ```
 
-`Item` and `Group` receive `route` as a `NavLinks.Entry` - `path`, `to`, `label` and `meta`. Routes are read from the declared JSX until they mount, so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. Before mount only `<Route>` elements and their JSX props are visible: class-field props, routes rendered inside other components, and routes a nested scope adds through `get children()` appear later.
+`Item` and `Group` receive `route` as a `NavLinks.Entry` - `path`, `label` and `meta` - and `active`. Routes with `none` or a string `redirect` are left out; a function guard is listed. Routes are read from the declared JSX until they mount, so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. Before mount only `<Route>` elements and their JSX props are visible: class-field props, routes rendered inside other components, and routes a nested scope adds through `get children()` appear later. A `NavLinks` placed between sibling routes lists only those before it until the rest mount.
 
 These members are overridable reactive subcomponents bound to the live instance - the same mechanism `Component` provides, via [subcomponents](https://github.com/gabeklein/expressive/blob/main/packages/react/README.md#subcomponents).
 

@@ -300,7 +300,7 @@ class NavLink extends Link {
 
 Renders a navigation tree from the route hierarchy. Subclass and override `Item`, `List`, and `Group` to control rendering - `Group` is transparent by default (flattens), override it to turn tree structure into nav sections with headings.
 
-`Item` and `Group` receive `route` as a `NavLinks.Entry` (`path`, `to`, `label`, `meta`), not a live `Route`. Routes are read from the declared JSX until they mount, so a NavLinks placed before its routes lists them on the first render, server render included. Before mount only `<Route>` elements and their JSX props are visible - class-field props, routes rendered inside other components, and a nested scope's `get children()` additions appear later.
+`Item` and `Group` receive `route` as a `NavLinks.Entry` (`path`, `label`, `meta`), not a live `Route`, and `active`. Routes with `none` or a string `redirect` are skipped; function guards are listed. Routes are read from the declared JSX until they mount, so a NavLinks placed before its routes lists them on the first render, server render included. Before mount only `<Route>` elements and their JSX props are visible - class-field props, routes rendered inside other components, and a nested scope's `get children()` additions appear later. A NavLinks between sibling routes lists only those before it until the rest mount.
 
 ```tsx
 class SideNav extends NavLinks {

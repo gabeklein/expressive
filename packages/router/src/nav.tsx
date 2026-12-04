@@ -15,8 +15,6 @@ declare namespace NavLinks {
   interface Entry {
     /** Absolute path, as `Route.path`. */
     path: string;
-    /** The route's own `to` segment. */
-    to: string;
     label?: string;
     meta?: Record<string, any>;
   }
@@ -24,6 +22,7 @@ declare namespace NavLinks {
 
 interface Listing {
   entry: NavLinks.Entry;
+  to: string;
   base: string;
   page: boolean;
   skip: boolean;
@@ -57,7 +56,7 @@ class NavLinks extends Component {
    * (the node's `label`/`meta` describe it), turning tree structure into nav
    * sections with no explicit navigation layer.
    */
-  Group(props: { route: NavLinks.Entry; children?: Component.Node }): Component.Node {
+  Group(props: { route: NavLinks.Entry; active: boolean; children?: Component.Node }): Component.Node {
     return props.children;
   }
 
@@ -67,7 +66,7 @@ class NavLinks extends Component {
     return this.branch(listings(route, effective(route), scopeBase(route)));
   }
 
-  protected branch(listings: Listing[]): Component.Node {
+  private branch(listings: Listing[]): Component.Node {
     const { Item, List, Group } = this;
     const { router } = this.route;
 
@@ -78,12 +77,10 @@ class NavLinks extends Component {
 
           const inner = listing.inner.length ? this.branch(listing.inner) : null;
 
-          return listing.page || !inner ? (
-            <Row key={i} listing={listing} router={router} Item={Item}>
+          return (
+            <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
               {inner}
             </Row>
-          ) : (
-            <Group key={i} route={listing.entry}>{inner}</Group>
           );
         })}
       </List>
@@ -117,16 +114,18 @@ function listing(base: string, to: string, route: Route | undefined, children: C
   const routes = allRoutes(children);
 
   return {
-    entry: { path, to, label: props.label, meta: props.meta },
+    entry: { path, label: props.label, meta: props.meta },
+    to,
     base,
     page: !!props.as || own || (!routes && !!children),
-    skip: !!props.none || !!props.redirect,
+    skip: !!props.none || typeof props.redirect == 'string',
     scope: routes ? children : undefined,
     inner: listings(route, children, path)
   };
 }
 
 type ItemType = (props: { route: NavLinks.Entry; active: boolean; label?: string; meta: NavLinks.Entry['meta'] }) => Component.Node;
+type GroupType = (props: { route: NavLinks.Entry; active: boolean; children?: Component.Node }) => Component.Node;
 
 /**
  * Per-item reactive wrapper. `router` arrives as a prop and becomes a managed
@@ -137,25 +136,30 @@ class Row extends Component {
   listing?: Listing = undefined;
   router?: Router = undefined;
   Item?: ItemType = undefined;
+  Group?: GroupType = undefined;
 
   /** Row never suspends itself; no boundary here - a suspending custom
    * `Item` bubbles to NavLinks (or above) rather than blanking one row. */
   fallback = false;
 
   get active(): boolean {
-    const { base, entry, scope } = this.listing!;
+    const { base, entry, scope, to } = this.listing!;
     const { match, path } = this.router!;
 
-    return scope ? scopeResolves(scope, entry.path, path) : !!match(base, entry.to);
+    return scope ? scopeResolves(scope, entry.path, path) : !!match(base, to);
   }
 
   render() {
     const { entry } = this.listing!;
+    const { Group, active } = this;
     const Item = this.Item!;
+
+    if (Group)
+      return <Group route={entry} active={active}>{this.props.children}</Group>;
 
     return (
       <>
-        <Item route={entry} active={this.active} label={entry.label} meta={entry.meta} />
+        <Item route={entry} active={active} label={entry.label} meta={entry.meta} />
         {this.props.children}
       </>
     );

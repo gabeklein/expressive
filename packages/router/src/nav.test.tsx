@@ -35,7 +35,7 @@ it('will mirror the route tree, labelling by label then path', async () => {
   expect(view.container.textContent).toBe('Alpha/b');
 });
 
-it('will skip redirect and none rows', async () => {
+it('will skip static redirect and none rows', async () => {
   const view = await renderAct(
     <Route as={Page}>
       <Route to="a" />
@@ -44,6 +44,27 @@ it('will skip redirect and none rows', async () => {
     </Route>
   );
   expect(links(view)).toEqual(['/a']);
+});
+
+it('will list a route guarded after mount as it rendered on the server', async () => {
+  class Guarded extends Route {
+    new() {
+      this.redirect = () => undefined;
+    }
+  }
+
+  const tree = (
+    <Route as={Page}>
+      <Route to="a" />
+      <Guarded to="b" />
+    </Route>
+  );
+
+  const server = document.createElement('div');
+  server.innerHTML = (await renderToString(tree)).html;
+
+  expect(links({ container: server })).toEqual(['/a', '/b']);
+  expect(links(await renderAct(tree))).toEqual(['/a', '/b']);
 });
 
 it('will treat a headless scope as a section, not a link', async () => {
@@ -104,20 +125,29 @@ it('will render an anonymous group transparently', async () => {
 
 it('will wrap a group via an overridden Group slot', async () => {
   class Sectioned extends NavLinks {
-    Group({ route, children }: { route: NavLinks.Entry; children?: Component.Node }) {
-      return <section data-group>{route.label}{children}</section>;
+    Group({ route, active, children }: { route: NavLinks.Entry; active: boolean; children?: Component.Node }) {
+      return <section data-active={active}>{route.label}{children}</section>;
     }
   }
 
+  router.current.goto('/docs/a');
+
   const view = await renderAct(
     <Route as={page(Sectioned)}>
-      <Route label="Docs">
+      <Route to="docs" label="Docs">
         <Route to="a" />
       </Route>
+      <Route to="b" />
     </Route>
   );
-  expect(view.container.querySelector('section[data-group]')!.textContent).toBe('Docs/a');
-  expect(links(view)).toEqual(['/a']);
+  const section = view.container.querySelector('section')!;
+
+  expect(section.textContent).toBe('Docs/docs/a');
+  expect(section.dataset.active).toBe('true');
+  expect(links(view)).toEqual(['/docs/a', '/b']);
+
+  await act(() => router.current.goto('/b'));
+  expect(section.dataset.active).toBe('false');
 });
 
 it('will suspend the whole nav, not one row, when an Item suspends', async () => {
@@ -339,7 +369,7 @@ it('will render the same nav in a single pass as after mount', async () => {
   server.innerHTML = (await renderToString(tree)).html;
 
   expect(nav((await renderAct(tree)).container)).toBe(nav(server));
-  expect(links({ container: server })).toEqual(['/docs', '/docs/a', '/api/model']);
+  expect(links({ container: server })).toEqual(['/docs', '/docs/a', '/docs/old', '/api/model']);
   expect(server.querySelector('a[aria-current="page"]')!.getAttribute('href')).toBe('/docs');
 });
 
