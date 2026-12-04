@@ -23,7 +23,8 @@ api/                  optional HTTP routes under /api: verbs, calls, catch-alls,
   hello.ts            /api/hello   names as in app/
   photo.ts            /api/photo/:id
   _store.ts           helper       private, as in app/
-index.ts              optional server entry: export default config({ port, handle, target, host })
+index.ts              optional server settings: export default config({ port, handle, target })
+server.ts             optional server entry over the built app from @expressive/dev/fetch or /node (Server entry, below)
 index.dev.ts          optional, dev only: index.ts's settings plus env(), the bindings a host would pass
 index.html            optional custom shell (#root and the entry script are injected if missing)
 vite.config.ts        optional, merged under the host's config
@@ -417,8 +418,61 @@ export default settings;
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
 `dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and the shell
 for client routes, as [handle](#handle) details. Its default export is `config({ ... })` from `@expressive/dev`,
-an identity function that types the settings: `target`, `port`, `handle` and
-`host`. Any other key fails the dev server and the build by name.
+an identity function that types the settings: `target`, `port` and `handle`. Any other key fails
+the dev server and the build by name.
+
+### Server entry
+
+Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server on
+`port` serving the app; on the fetch target, a module exporting the app and `index.ts`'s named
+exports.
+
+A root `server.ts` beside `index.ts` replaces it - the build bundles it as `dist/server/index.js`,
+keeping its exports. It imports the app - `handle`, `api/` calls and routes, pages and the shell,
+what the default entry serves - in one of two shapes:
+
+- `@expressive/dev/fetch`: `{ fetch(request, env?, ctx?) }`. The name is the interface, not the
+  deploy target - Bun on the node target imports it too. Pages and files come from `env.ASSETS` on
+  the fetch target, from `dist/client` on Node.
+- `@expressive/dev/node`: a Node request listener, `(req, res)`, over `dist/client`. Node target
+  only. It answers every request - as Express middleware, `express().use(handler)`, nothing after
+  it runs. A request it cannot read gets 400.
+
+On Node, `env` is the host's - a plain object; anything else is ignored - over `process.env` and
+`.env`.
+
+- `target` still picks the bundling: Node keeps `node_modules` installed, fetch bundles every
+  dependency.
+- Only the server build has them. A client import fails the build; under `expressive dev`, any
+  import fails - dev serves the app itself and never runs `server.ts`. Elsewhere, such as a unit
+  test, they throw.
+- On Node, `dist/server/index.js` fills `process.env` from `.env` (unless `--no-env`), then loads
+  `server.ts` and re-exports its default. Other exports stay in the bundled `app.js`.
+- `node dist/server/index.js` serves only what `server.ts` starts - with `export default app` alone it
+  exits. That form is for hosts that serve a default export, such as Bun.
+- A `server.ts` importing neither builds with a warning - it serves none of the app.
+
+Node:
+
+```ts
+// server.ts
+import { createServer } from "node:http";
+import handler from "@expressive/dev/node";
+
+createServer(handler).listen(8080);
+```
+
+Bun serves a default export with `fetch` - `bun dist/server/index.js`, on Bun's port (`PORT`, else
+3000), not `settings.port`. Bun passes its `Server` as `env`, which the app ignores:
+
+```ts
+// server.ts
+import app from "@expressive/dev/fetch";
+
+export default app;
+```
+
+Workers spread the app beside platform handlers - see Deploying to a fetch host.
 
 ### handle
 
@@ -787,13 +841,13 @@ Workers binding, see the example under Deploying to a fetch host.
 bundled, for a host that calls its default export's `fetch(request, env, ctx)` rather than running
 a server.
 
-- `host(app)` returns that default export, for platform handlers dev does not model; one without
-  `fetch` gets `{ fetch: (request, env, ctx) => app(request, { env, ctx }) }`. Dev never calls it, and
-  on the Node target it fails the build.
+- Platform handlers dev does not model (`scheduled`) go in a [`server.ts`](#server-entry) default
+  export beside the app's `fetch`. Dev never runs it.
 - `env` is the host's second `fetch` argument, as `handle` and `Current.get().env` read it - no
   `process.env` or `.env` layer.
-- `index.ts`'s named exports are re-exported (Durable Object classes) - listed ones only, not
-  `export *`; export types with `export type`.
+- Without `server.ts`, `index.ts`'s named exports are re-exported (Durable Object classes) - listed
+  ones only, not `export *`; export types with `export type`. With it, `server.ts` exports them, and
+  one left in `index.ts` fails the build by name.
 - `index.ts` also loads in Node, at build and in dev - import a module only the host resolves lazily,
   and list it in `build.rollupOptions.external` of `vite.config.ts`. Resolve conditions go there too.
 - The bundle imports `node:async_hooks` and `node:crypto` (rpc's request scope).
@@ -803,25 +857,35 @@ binding:
 
 ```ts
 // index.ts
-import { config, type Env } from "@expressive/dev";
+import { config } from "@expressive/dev";
 import { db } from "./db";   // SQLiteConnection.new(types) - no source
 import { d1 } from "./d1";   // the app's adapter from a D1 binding to sql's Engine
-import { sweep } from "./jobs";
 
 declare module "@expressive/dev" { interface Env { DB: D1Database } }
 
 export default config({
   target: "fetch",
   handle: ({ env, next }) => db.session(() => next(), d1(env.DB)),
-  host: () => ({
-    scheduled: (event: ScheduledController, bound: Env) => db.session(() => sweep(), d1(bound.DB)),
-  }),
 });
+```
+
+```ts
+// server.ts
+import type { Env } from "@expressive/dev";
+import app from "@expressive/dev/fetch";
+import { db } from "./db";
+import { d1 } from "./d1";
+import { sweep } from "./jobs";
+
+export default {
+  ...app,
+  scheduled: (event: ScheduledController, env: Env) => db.session(() => sweep(), d1(env.DB)),
+};
 ```
 
 Pages and files come from the `ASSETS` binding, the shell included - the binding must be named
 `ASSETS`. Under another name, pass it yourself:
-`host: app => ({ fetch: (r, env, ctx) => app(r, { env, ctx, assets: env.STATIC }) })`. `scheduled`
+`fetch: (request, env, ctx) => app.fetch(request, { ...env, ASSETS: env.STATIC }, ctx)`. `scheduled`
 runs outside any request, so it reads the platform's `env` argument and opens its own session.
 
 In dev, `index.dev.ts` gives `handle` the same bindings from wrangler's local platform, read from
@@ -879,7 +943,7 @@ const db = connect(env.DATABASE_URL);
 | `around: (next, { env }) => db.session(next, …)` | `handle: ({ env, next }) => db.session(() => next(), …)` |
 | `fetch(request, env, ctx, next)` answering paths | an `api/` route, or `handle` returning a `Response` |
 | `fetch` returning nothing to fall through | `handle` returning nothing |
-| `scheduled` (and other members) | `host`'s return value |
+| `scheduled` (and other members) | `server.ts`'s default export, beside `...app` - [Server entry](#server-entry) |
 | `around` wrapping calls only (no `fetch`) | `handle` wraps pages and static files too |
 | a throw in `fetch` reaching the host | an `HttpError`'s status, else a logged 500 |
 | `Cookies.set` or `X.get()` inside `fetch` | `Set-Cookie` on `handle`'s `Response` |
@@ -907,7 +971,7 @@ const db = connect(env.DATABASE_URL);
 | `import { hydrate } from "@expressive/dev"` | `from "@expressive/dom"` |
 | `runDev`, `DevOptions` from `@expressive/dev/vite` | `expressive dev`, or `expressive()` beside `@expressive/dom/vite` in a hand-written config |
 | an `x-expressive-call` header, `{ value }` replies | plain REST - a test double answers `application/json` with the bare value |
-| `serve` from `@expressive/dev/server` | `listen` - generated entry plumbing |
+| `serve` from `@expressive/dev/server` | `createServer(handler)` over `@expressive/dev/node` in `server.ts` - [Server entry](#server-entry) |
 | Node serving files and the shell for any method and path | GET or HEAD only: the file, else the shell for a page route or navigation, else a bare 404 - [handle](#handle) |
 | the fetch target's `fetch` falling back to `env.ASSETS` by hand | pages come from `env.ASSETS` below `handle` by default |
 
@@ -924,7 +988,7 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   the same, for the build and the built server
 expressive env                  write env.d.ts and warn of unset keys (@expressive/env)
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (port from index.ts, default 3000)
+node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
 ```
 
 Nothing is written into the project. The shell, the client entry and the generated router module
@@ -935,8 +999,8 @@ vanish under `app/`, or an edit changes what it generates.
 `@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
 It also exports `runBuild`, which the CLI's build calls.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/dev/server`;
-the generated server entry imports `listen` from there. Under `target: "fetch"` it calls
-`@expressive/dev/fetch`'s `compose` instead - entry plumbing, not an API to call by hand.
+the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build generates them over
+`compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.
 
 ### Prerendering
 

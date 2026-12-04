@@ -15,7 +15,10 @@ async function layeredIn(files: Record<string, string>) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   vi.spyOn(process, "cwd").mockReturnValue(dir);
 
-  return (await import("./env")).layered;
+  const { env } = await import("@expressive/env");
+  const { layered } = await import("./env");
+
+  return (bound?: object) => layered(env, bound);
 }
 
 it("will read live bindings, then process.env, then .env files, then bound strings", async () => {

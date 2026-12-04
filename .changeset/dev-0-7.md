@@ -42,11 +42,11 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 - Read with `import { Params } from "."` during render (subscribing) or while the level's `default` is built; a read elsewhere throws. `api/` verb modules declare and read `Params` the same way, across `await`.
 - A defaulted bare path prerenders like a static page. Edited `Params` hot-update.
 
-**`index.ts`, `handle`, `host`, `index.dev.ts`**
+**`index.ts`, `handle`, `server.ts`, `index.dev.ts`**
 
-- `index.ts` default-exports `config({ target, port, handle, host })`, with `config` from `@expressive/dev`. Any other key fails by name.
+- `index.ts` default-exports `config({ target, port, handle })`, with `config` from `@expressive/dev`. Any other key fails by name.
 - `handle({ request, env, ctx, next })` wraps every request the host forwards - calls, routes, pages, static files. Return a `Response` to answer, nothing to pass, or wrap `next()`. It replaces `fetch` and `around`.
-- `host(app)` builds the fetch target's default export, for handlers such as `scheduled`; one without `fetch` gets a default.
+- The built app - `handle`, `api/`, pages and the shell - comes in two shapes: `@expressive/dev/fetch`, `{ fetch(request, env?, ctx?) }`, and `@expressive/dev/node`, a Node request listener (node target). A root `server.ts` importing one becomes the server bundle's entry, its exports kept - `{ ...app, scheduled }` for Workers, `export default app` for Bun, `createServer(handler)` on Node. On Node they serve `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has them - a client import fails the build, any import fails `expressive dev`, and a `server.ts` importing neither warns. On the fetch target, `index.ts` named exports beside a `server.ts` fail the build. Without `server.ts`, the default entries are unchanged.
 - `index.dev.ts`, when present, is read by `expressive dev` instead of `index.ts`: it imports the settings and sets `env()`, the bindings a host would pass. The build never reads it. `env` in `index.ts` or a `bindings` export fails.
 - On Node and in dev, `handle`'s `env` and `Current.get().env` are a read-only view over `env()`, `process.env` and `.env` (was `{}`); live objects from `env()` always come through. The fetch target passes the host's `env` as is.
 - `Env` from `@expressive/dev` carries the keys `expressive env` declares; augment it with `declare module "@expressive/dev" { interface Env { … } }`.
@@ -55,17 +55,18 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 **Removed and moved exports**
 
 - Root: `hydrate` (import it from `@expressive/dom`) and the `NotFound` component. `Redirect` and `NotFound` are now rpc's error classes, beside the other `HttpError` classes; `config`, `Settings`, `HandleArgs` and `Env` join the root.
-- `/server`: `config` (now root), `AppConfig` (now `Settings`), `serve` (now `listen`, entry plumbing).
+- `/server`: `config` (now root), `AppConfig` (now `Settings`), `serve` (a `server.ts` with `createServer(handler)` over `/node`).
 - `/vite`: `runDev` and `DevOptions` - run `expressive dev`, or add `expressive()` with `@expressive/dom/vite` to a hand-written config.
 - The route exports `NotFound` and `Route.NotFound` - test `error instanceof NotFound` in `Catch`.
-- `index.ts`'s `fetch`, `around`, `scheduled`, `remote` and `bindings`.
+- `index.ts`'s `fetch`, `around`, `scheduled` (now in `server.ts`), `remote` and `bindings`.
 
 **Behavior changes**
 
 - Calls are plain REST: no `x-expressive-call` header or `{ value }` envelope; call URLs no longer depend on the build.
 - Pages on every host: a GET or HEAD outside `build.assetsDir` gets its file or `<path>/index.html`, else the shell - 200 on a page route's path, 404 for a navigation no route matches, a bare 404 otherwise. A built app answers other methods with 404. Node served files and the shell for any method and path.
 - On the fetch target, pages come from `env.ASSETS` by default.
+- Node `^20.19.0 || >=22.12.0`, as Vite 8 requires.
 - `expressive dev` loads dom hot reload. In dev, Vite's own requests skip `handle`, and a request it passes that is neither a file nor a navigation goes on to Vite's middlewares.
 - In dev, errors from `api/` routes and gates show their message, and a 5xx after a `handle` that returned nothing warns to `return next()` inside the wrapper.
 - A custom `index.html`'s relative links resolve from the root in dev on a nested path, as in the build.
-- The generated entries resolve `@expressive/dom` and `@expressive/rpc` through dev, so pnpm and other isolated installs build with only `@expressive/dev` and `@expressive/mvc`.
+- The generated entries resolve `@expressive/dom` and `@expressive/rpc` through dev, and the built node server imports neither, so pnpm and other isolated installs build and run with only `@expressive/dev` and `@expressive/mvc`.
