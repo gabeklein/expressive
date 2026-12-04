@@ -69,4 +69,4 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 - `expressive dev` loads dom hot reload. In dev, Vite's own requests skip `handle`, and a request it passes that is neither a file nor a navigation goes on to Vite's middlewares.
 - In dev, errors from `api/` routes and gates show their message, and a 5xx after a `handle` that returned nothing warns to `return next()` inside the wrapper.
 - A custom `index.html`'s relative links resolve from the root in dev on a nested path, as in the build.
-- The generated entries resolve `@expressive/dom` and `@expressive/rpc` through dev, so pnpm and other isolated installs build with only `@expressive/dev` and `@expressive/mvc`.
+- The generated entries resolve `@expressive/dom` and `@expressive/rpc` through dev, and the built node server imports neither, so pnpm and other isolated installs build and run with only `@expressive/dev` and `@expressive/mvc`.
