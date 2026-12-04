@@ -1775,6 +1775,40 @@ describe('for', () => {
   });
 });
 
+it('will render children as members of a given context, leaving it open', async () => {
+  class Session extends Model {
+    name = 'Ada';
+  }
+
+  const context = new Context({ Session });
+  const Leaf = () => Session.get().name;
+  const { unmount } = render(<Component for={context}><Leaf /></Component>);
+
+  expect(screen).toHaveText('Ada');
+
+  await act(async () => {
+    context.get(Session).name = 'Grace';
+  });
+  expect(screen).toHaveText('Grace');
+
+  unmount();
+  expect(context.get(Session).get(null)).toBe(false);
+  context.pop();
+});
+
+it('will throw when for changes to, from or between contexts', () => {
+  class Session extends Model {}
+
+  const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+
+  for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+    const { rerender, unmount } = render(<Component for={contexts[from] as Context}>child</Component>);
+
+    expect(() => rerender(<Component for={contexts[to] as Context}>child</Component>)).toThrow('cannot change to, from or between contexts');
+    unmount();
+  }
+});
+
 describe('owner', () => {
   it('will be owned by enclosing Component', () => {
     let outer!: Outer;
@@ -2298,6 +2332,46 @@ describe('router Redirect', () => {
 
     expect(caught).toEqual([failure]);
     expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    error.mockClear();
+  });
+
+  it('will not render a guarded scope\'s page when its async redirect rejects in-app', async () => {
+    const gate = mockPromise<string | void>();
+    const failure = new Error('refused');
+    const page = vi.fn(() => <h1>secret</h1>);
+    const caught: Error[] = [];
+    const router = Router.new();
+
+    class App extends Route {
+      catch(error: Error) {
+        caught.push(error);
+        this.fallback = <span>refused</span>;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const view = render(
+      <Component for={router}>
+        <App>
+          <Route to="" as={() => <h1>home</h1>} />
+          <Route to="admin" redirect={() => gate}>
+            <Route as={page} />
+          </Route>
+        </App>
+      </Component>
+    );
+    await act(flushMicrotasks);
+
+    await act(async () => router.goto('/admin'));
+    await act(async () => {
+      gate.reject(failure);
+      await gate.catch(() => {});
+    });
+    await act(flushMicrotasks);
+
+    expect(caught).toEqual([failure]);
+    expect(view).toHaveText('refused');
+    expect(page).not.toHaveBeenCalled();
     error.mockClear();
   });
 

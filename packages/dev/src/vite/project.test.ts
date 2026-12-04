@@ -126,9 +126,9 @@ describe("bootstrap", () => {
 
 describe("prerenderEntry", () => {
   it("will list each dynamic module's paths", () => {
-    const entry = prerenderEntry("./routes.tsx", ["../app/blog/[slug].tsx"]);
+    const entry = prerenderEntry("./routes.tsx", ["../app/blog.tsx"]);
 
-    expect(entry).toContain(`import { paths as p0 } from "../app/blog/[slug].tsx";`);
+    expect(entry).toContain(`import { paths as p0 } from "../app/blog.tsx";`);
     expect(entry).toContain("for (const list of [p0])");
     expect(entry).toContain(`renderToString(jsx(App, { path }), { signal: abort.signal })`);
     expect(entry).toContain("[await scope.run(mark, list)].flat()");

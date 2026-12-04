@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
 import { build, type InlineConfig } from "vite";
@@ -49,7 +52,7 @@ export function serverBuild(root: string, options: BuildOptions = {}): InlineCon
     plugins: host(options),
     build: {
       write,
-      ssr: "/.expressive/server.ts",
+      ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
       outDir: "dist/server",
       copyPublicDir: false,
       rollupOptions: { output: { entryFileNames: "app.js" } },
@@ -81,7 +84,7 @@ export function prerenderBuild(root: string, outDir: string, options: BuildOptio
   };
 }
 
-/** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js`, then any prerendered pages. */
+/** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
 export async function runBuild(root = process.cwd(), options: BuildOptions = {}): Promise<void> {
   if (options.env !== false) register();
 

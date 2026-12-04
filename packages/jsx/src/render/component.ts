@@ -8,7 +8,7 @@ import { placeComponent, placed } from '../style/claim';
 import type { Appearance } from '../style/claim';
 import { call, enter } from '../core/adapter';
 import { inserted } from './commits';
-import { makeScope, range } from './fiber';
+import { enclose, makeScope, range } from './fiber';
 import type { Boundary, Fiber, Placement } from './fiber';
 import { latest, track, untrack } from '../core/hot';
 import { complete } from './mount';
@@ -111,9 +111,12 @@ function mountComponent(
   fiber.props = props;
   fiber.owned = owned;
   fiber.appearance = appearance;
-  fiber.scope = makeScope(childContext, (passive) => run(fiber, passive));
+  const given = members(instance, props);
+  fiber.scope = makeScope(given || childContext, (passive) => run(fiber, passive));
   fiber.render = () => enter(fiber.scope!, () => {
-    return unbind((fiber.value as Component).render).call(fiber.value, fiber.props) as RenderNode;
+    const current = fiber.value as Component;
+    if (members(current, fiber.props as Record<string, any>) !== given) throw new Error(CHANGED);
+    return unbind(current.render).call(current, fiber.props) as RenderNode;
   });
   probing(fiber);
 
@@ -145,6 +148,13 @@ function mountComponent(
   return fiber;
 }
 
+const CHANGED = '<Component for> cannot change to, from or between contexts - key the element by the context to remount it.';
+
+function members(instance: Component, props: Record<string, any>) {
+  const given = instance.constructor === Component && props.for;
+  return given instanceof Context ? given : undefined;
+}
+
 function run(fiber: Fiber, passive: boolean) {
   const result = attempt(fiber, passive, fiber.render!);
 
@@ -155,6 +165,7 @@ function probing(fiber: Fiber) {
   const scope = fiber.scope!;
 
   scope.empty = () => !fiber.children.length;
+  scope.enclosed = (into) => enclose(fiber, into);
   scope.probe = () => {
     try {
       scope.probed = { output: consume(fiber, fiber.render!) };

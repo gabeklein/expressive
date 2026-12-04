@@ -131,15 +131,15 @@ async function serve(root: string, config: InlineConfig = {}) {
   return server;
 }
 
-async function listen(root: string, config?: InlineConfig) {
-  const server = await serve(root, config);
+async function listen(root: string, config: InlineConfig = {}, watch = false) {
+  const server = await serve(root, watch ? config : { ...config, server: { host: "127.0.0.1", watch: null, ...config.server } });
 
   await server.listen(0);
 
-  const post = async (path: string, name: string, args: unknown[] = [], token?: string) => {
-    const response = await fetch(new URL(path, server.resolvedUrls!.local[0]), {
+  const post = async (path: string, name: string, args: unknown = [], token?: string) => {
+    const response = await fetch(new URL(`${path.replace(/\/$/, "")}/${name}`, server.resolvedUrls!.local[0]), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-expressive-call": name, ...(token && { authorization: `Bearer ${token}` }) },
+      headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
       body: JSON.stringify(args),
     });
 
@@ -154,22 +154,22 @@ describe("client", () => {
     const server = await serve(project());
     const stub = (await server.transformRequest("/api/todos.ts"))!.code;
 
-    expect(stub).toContain("const at = api.todos;");
-    expect(stub).toContain("export const list = at.list;");
+    expect(stub).toContain('const at = "/todos";');
+    expect(stub).toContain('export const list = () => call(at, "list");');
     expect(stub).toContain('define("Over", "Over", "http:HttpError")');
     expect(stub).toContain('import "/api/errors.ts";');
     expect(stub).toContain('define("Late", "Late", "Billing")');
-    expect(stub).toMatch(/import \{ api, define \} from ".*rpc\/src\/index\.ts"/);
+    expect(stub).toMatch(/import \{ call, define \} from ".*rpc\/src\/index\.ts"/);
     expect(stub).not.toContain("Too long");
-    expect((await server.transformRequest("/api/admin/stats.ts"))!.code).toContain("const at = api.admin.stats;");
-    expect((await server.transformRequest("/api/index.ts"))!.code).toContain("const at = api;");
+    expect((await server.transformRequest("/api/admin/stats.ts"))!.code).toContain('const at = "/admin/stats";');
+    expect((await server.transformRequest("/api/index.ts"))!.code).toContain('const at = "/";');
   });
 
   it("will send to the folder's path under a base", async () => {
     const server = await serve(project(), { plugins: [rpc({ base: "api/" })] });
 
-    expect((await server.transformRequest("/api/todos.ts"))!.code).toContain("const at = api.api.todos;");
-    expect((await server.transformRequest("/api/admin/stats.ts"))!.code).toContain("const at = api.api.admin.stats;");
+    expect((await server.transformRequest("/api/todos.ts"))!.code).toContain('const at = "/api/todos";');
+    expect((await server.transformRequest("/api/admin/stats.ts"))!.code).toContain('const at = "/api/admin/stats";');
   });
 
   it("will throw if a server module exports what the client cannot use", async () => {
@@ -241,10 +241,10 @@ describe("dev server", () => {
     await server.transformRequest("/api/todos.ts");
     await server.transformRequest("/api/admin/stats.ts");
 
-    expect(await post("/todos", "list")).toEqual({ status: 401, body: { error: "http:Unauthorized", message: "Refused.", status: 401 } });
-    expect(await post("/todos", "list", [], "alice")).toEqual({ status: 200, body: { value: ["one"] } });
-    expect(await post("/admin/stats", "stats", [], "alice")).toEqual({ status: 403, body: { error: "http:Forbidden", message: "Refused.", status: 403 } });
-    expect(await post("/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
+    expect(await post("/todos", "list")).toEqual({ status: 401, body: { type: "http:Unauthorized", detail: "Refused.", status: 401 } });
+    expect(await post("/todos", "list", [], "alice")).toEqual({ status: 200, body: ["one"] });
+    expect(await post("/admin/stats", "stats", [], "alice")).toEqual({ status: 403, body: { type: "http:Forbidden", detail: "Refused.", status: 403 } });
+    expect(await post("/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { total: 1 } });
   });
 
   it("will give a call the dev bindings through Current", async () => {
@@ -258,8 +258,8 @@ describe("dev server", () => {
     await server.transformRequest("/api/bound.ts");
     await bare.server.transformRequest("/api/bound.ts");
 
-    expect(await post("/bound", "bound", [], "a")).toEqual({ status: 200, body: { value: "dev" } });
-    expect(await bare.post("/bound", "bound", [], "a")).toEqual({ status: 200, body: { value: null } });
+    expect(await post("/bound", "bound", [], "a")).toEqual({ status: 200, body: "dev" });
+    expect(await bare.post("/bound", "bound", [], "a")).toEqual({ status: 200, body: null });
   });
 
   it("will rebuild a thrown error as its id", async () => {
@@ -267,19 +267,20 @@ describe("dev server", () => {
 
     await server.transformRequest("/api/todos.ts");
 
-    expect(await post("/todos", "add", ["long"], "a")).toEqual({ status: 409, body: { error: "Over", message: "Too long", status: 409 } });
-    expect(await post("/todos", "done", ["x"], "a")).toEqual({ status: 404, body: { error: "http:NotFound", message: "No todo x", status: 404 } });
+    expect(await post("/todos", "add", ["long"], "a")).toEqual({ status: 409, body: { type: "Over", detail: "Too long", status: 409 } });
+    expect(await post("/todos", "done", ["x"], "a")).toEqual({ status: 404, body: { type: "http:NotFound", detail: "No todo x", status: 404 } });
+    expect(await post("/todos", "add", { title: "ok" }, "a")).toEqual({ status: 200, body: "ok" });
   });
 
   it("will answer only what the client imported", async () => {
     const { server, post } = await listen(project());
 
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/todos", "list", [], "a")).toEqual({ status: 404, body: undefined });
 
     await server.transformRequest("/api/todos.ts");
 
     expect(await post("/todos", "list", [], "a")).toMatchObject({ status: 200 });
-    expect(await post("/admin/stats", "stats", [], "admin")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/admin/stats", "stats", [], "admin")).toEqual({ status: 404, body: undefined });
   });
 
   it("will answer calls under a base, leaving the rest to Vite", async () => {
@@ -288,8 +289,8 @@ describe("dev server", () => {
     await server.transformRequest("/api/todos.ts");
     await server.transformRequest("/api/admin/stats.ts");
 
-    expect(await post("/api/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["one"] } });
-    expect(await post("/api/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
+    expect(await post("/api/todos", "list", [], "a")).toEqual({ status: 200, body: ["one"] });
+    expect(await post("/api/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { total: 1 } });
     expect(await post("/todos", "list", [], "a")).not.toMatchObject({ status: 200 });
   });
 
@@ -302,15 +303,15 @@ describe("dev server", () => {
 
   it("will take an edit to a server module on the next call", async () => {
     const root = project();
-    const { server, post } = await listen(root);
+    const { server, post } = await listen(root, {}, true);
 
     await server.transformRequest("/api/todos.ts");
-    expect(await post("/todos", "list", [], "a")).toMatchObject({ body: { value: ["one"] } });
+    expect(await post("/todos", "list", [], "a")).toMatchObject({ body: ["one"] });
 
     await new Promise(ready => setTimeout(ready, 300));
     writeFileSync(join(root, "api/todos.ts"), readFileSync(join(root, "api/todos.ts"), "utf8").replace(`["one"]`, `["two"]`));
 
-    await vi.waitFor(async () => expect(await post("/todos", "list", [], "a")).toMatchObject({ body: { value: ["two"] } }), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await post("/todos", "list", [], "a")).toMatchObject({ body: ["two"] }), { timeout: 5000 });
   }, 15_000);
 
   it("will keep one copy of installed @expressive packages across a reload", async () => {
@@ -318,19 +319,21 @@ describe("dev server", () => {
 
     await install(root);
 
-    const { server, post } = await listen(root, { resolve: {} });
+    const { server, post } = await listen(root, { resolve: {} }, true);
     const edit = (file: string, from: string, to: string) => writeFileSync(join(root, file), readFileSync(join(root, file), "utf8").replace(from, to));
 
     await server.transformRequest("/api/todos.ts");
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["one"] });
 
     await new Promise(ready => setTimeout(ready, 300));
     edit("api/todos.ts", `["one"]`, `["two"]`);
-    await vi.waitFor(async () => expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["two"] } }), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["two"] }), { timeout: 5000 });
 
     edit("api/index.ts", `"Refused."`, `"Sign in."`);
-    await vi.waitFor(async () => expect(await post("/todos", "list")).toMatchObject({ status: 401, body: { message: "Sign in." } }), { timeout: 5000 });
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["two"] } });
+    await vi.waitFor(async () => {
+      expect(await post("/todos", "list")).toMatchObject({ status: 401, body: { detail: "Sign in." } });
+      expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["two"] });
+    }, { timeout: 5000 });
   }, 30_000);
 
   it("will run a folder's function gate, its Models in reach of the call", async () => {
@@ -338,8 +341,8 @@ describe("dev server", () => {
 
     await server.transformRequest("/api/whoami.ts");
 
-    expect(await post("/whoami", "whoami")).toEqual({ status: 401, body: { error: "http:Unauthorized", message: "Sign in.", status: 401 } });
-    expect(await post("/whoami", "whoami", [], "ada")).toEqual({ status: 200, body: { value: "ada" } });
+    expect(await post("/whoami", "whoami")).toEqual({ status: 401, body: { type: "http:Unauthorized", detail: "Sign in.", status: 401 } });
+    expect(await post("/whoami", "whoami", [], "ada")).toEqual({ status: 200, body: "ada" });
   });
 
   it("will refuse a call through a folder whose gate is not a Model", async () => {
@@ -347,7 +350,7 @@ describe("dev server", () => {
 
     await server.transformRequest("/api/odd/ping.ts");
 
-    expect(await post("/odd/ping", "ping", [], "a")).toMatchObject({ status: 500, body: { message: expect.stringContaining("api/odd/index.ts: An index's default is its folder's gate") } });
+    expect(await post("/odd/ping", "ping", [], "a")).toMatchObject({ status: 500, body: { detail: expect.stringContaining("api/odd/index.ts: An index's default is its folder's gate") } });
   });
 
   it("will fail a call to a folder exporting a class that is not an Error", async () => {
@@ -429,9 +432,9 @@ describe("build", () => {
     const assets = join(root, "dist/client/assets");
     const client = readdirSync(assets).map(file => readFileSync(join(assets, file), "utf8")).join("\n");
     const post = async (path: string, name: string, token?: string, env?: unknown) => {
-      const request = new Request(new URL(path, "http://localhost"), {
+      const request = new Request(new URL(`${path.replace(/\/$/, "")}/${name}`, "http://localhost"), {
         method: "POST",
-        headers: { "content-type": "application/json", "x-expressive-call": name, ...(token && { authorization: `Bearer ${token}` }) },
+        headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
         body: "[]",
       });
       const response: Response = await server.fetch(request, env);
@@ -442,61 +445,59 @@ describe("build", () => {
     return { server, client, post };
   }
 
-  it("will emit the client and a server bundle answering the calls the client imports, by hashed id when opaque", async () => {
+  it("will emit the client and a server bundle answering the calls the client imports", async () => {
     const root = project();
-    const { server, client, post } = await build(root, { opaque: true });
-    const ids = [...client.matchAll(/[`"'.]([\w-]{16})(?![\w-])/g)].map(([, id]) => id);
+    const { server, client, post } = await build(root);
 
     expect(existsSync(join(root, "dist/client/index.html"))).toBe(true);
-    expect(client).not.toContain("todos:list");
+    expect(client).toContain("/todos");
     expect(client).not.toContain("Too long");
-
-    const answers = await Promise.all(ids.map(id => post("/todos", id, "a")));
-    const list = ids[answers.findIndex(answer => answer.status === 200 && answer.body.value?.[0] === "one")];
-
-    expect(list).toBeDefined();
-    expect(await post("/todos", list)).toMatchObject({ status: 401 });
-    expect(await post("/todos", "list", "a")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/todos", "list")).toMatchObject({ status: 401 });
+    expect((await server.fetch(new Request("http://localhost/todos/nope", { method: "POST" }))).status).toBe(404);
     expect((await server.fetch(new Request("http://localhost/"))).status).toBe(404);
   });
 
-  it("will keep readable ids, and hand a request that is not a call to the Worker's assets", async () => {
-    const { server, post } = await build(project(), { opaque: false });
+  it("will hand a request that is not a call to the Worker's assets", async () => {
+    const { server, post } = await build(project(), {});
     const ASSETS = { fetch: async () => new Response("asset") };
 
-    expect(await post("/todos", "list", "a")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await post("/todos", "list", "a")).toEqual({ status: 200, body: ["one"] });
     expect(await post("/admin/stats", "stats", "a")).toMatchObject({ status: 403 });
-    expect(await post("/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
+    expect(await post("/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { total: 1 } });
     expect(await (await server.fetch(new Request("http://localhost/"), { ASSETS })).text()).toBe("asset");
+
+    const keyed = new Request("http://localhost/todos/add", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer a" }, body: '{"title":"ok"}' });
+
+    expect(await (await server.fetch(keyed)).json()).toBe("ok");
   });
 
   it("will give a call the Worker's env through Current", async () => {
     const { post } = await build(project({
       "src/main.ts": `import { bound } from "../api/bound"; console.log(bound);`,
       "api/bound.ts": `import { Current } from "@expressive/rpc"; export async function bound() { return (Current.get().env as any).NAME; }`,
-    }), { opaque: false });
+    }), {});
 
-    expect(await post("/bound", "bound", "a", { NAME: "prod" })).toEqual({ status: 200, body: { value: "prod" } });
+    expect(await post("/bound", "bound", "a", { NAME: "prod" })).toEqual({ status: 200, body: "prod" });
   });
 
   it("will answer calls under a base, handing the rest to the Worker's assets", async () => {
-    const { server, client, post } = await build(project(), { opaque: false, base: "/api" });
+    const { server, client, post } = await build(project(), { base: "/api" });
     const ASSETS = { fetch: async () => new Response("asset") };
 
-    expect(client).toContain(".api.admin.stats.stats");
-    expect(await post("/api/todos", "list", "a")).toEqual({ status: 200, body: { value: ["one"] } });
-    expect(await post("/api/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
-    expect(await (await server.fetch(new Request("http://localhost/", { method: "POST", headers: { "content-type": "application/json", "x-expressive-call": "list" }, body: "[]" }), { ASSETS })).text()).toBe("asset");
+    expect(client).toContain("/api/admin/stats");
+    expect(await post("/api/todos", "list", "a")).toEqual({ status: 200, body: ["one"] });
+    expect(await post("/api/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { total: 1 } });
+    expect(await (await server.fetch(new Request("http://localhost/", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), { ASSETS })).text()).toBe("asset");
   });
 
   it("will keep the client's rollup options out of the server bundle", async () => {
     const root = project({ "other.html": APP["index.html"] });
     const rollupOptions = { input: { main: join(root, "index.html"), other: join(root, "other.html") }, output: { entryFileNames: "assets/[name]-entry.js" } };
-    const { post } = await build(root, { opaque: false }, { build: { rollupOptions } });
+    const { post } = await build(root, {}, { build: { rollupOptions } });
 
     expect(readdirSync(join(root, "dist/client")).sort()).toEqual(["assets", "index.html", "other.html"]);
     expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
-    expect(await post("/todos", "list", "a")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await post("/todos", "list", "a")).toEqual({ status: 200, body: ["one"] });
   });
 
   it("will guard only scripts that mention @expressive/rpc", async () => {
@@ -519,10 +520,10 @@ describe("build", () => {
 
     it("will bundle every dependency into the server by default", async () => {
       const root = project(LOUD);
-      const { post } = await build(root, { opaque: false });
+      const { post } = await build(root, {});
       const code = readFileSync(join(root, "dist/server/index.js"), "utf8");
 
-      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: { value: "HI" } });
+      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: "HI" });
       expect(code).not.toMatch(/from\s*"shout"/);
     });
 
@@ -531,10 +532,10 @@ describe("build", () => {
 
       await install(root);
 
-      const { post } = await build(root, { opaque: false }, { resolve: {}, environments: { rpc: { resolve: { noExternal: [] } } } });
+      const { post } = await build(root, {}, { resolve: {}, environments: { rpc: { resolve: { noExternal: [] } } } });
       const code = readFileSync(join(root, "dist/server/index.js"), "utf8");
 
-      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: { value: "HI" } });
+      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: "HI" });
       expect(await post("/loud", "loud")).toMatchObject({ status: 401 });
       expect(code).toMatch(/from\s*"shout"/);
       expect(code).toMatch(/from\s*"@expressive\/rpc\/http"/);
@@ -546,10 +547,10 @@ describe("build", () => {
 
       await install(root);
 
-      const { post } = await build(root, { opaque: false }, { resolve: {}, environments: { rpc: { resolve: { noExternal: ["@expressive/rpc"] } } } });
+      const { post } = await build(root, {}, { resolve: {}, environments: { rpc: { resolve: { noExternal: ["@expressive/rpc"] } } } });
       const code = readFileSync(join(root, "dist/server/index.js"), "utf8");
 
-      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: { value: "HI" } });
+      expect(await post("/loud", "loud", "a")).toEqual({ status: 200, body: "HI" });
       expect(code).toMatch(/from\s*"shout"/);
       expect(code).not.toMatch(/from\s*"@expressive\/rpc[/"]/);
     }, 30_000);
@@ -557,26 +558,26 @@ describe("build", () => {
 
   it("will build a function gate, its Models in reach of the call", async () => {
     const root = project({ ...FUNCTION_GATE, "src/main.ts": `import { whoami } from "../api/whoami"; whoami();` });
-    const { post } = await build(root, { opaque: false });
+    const { post } = await build(root, {});
 
-    expect(await post("/whoami", "whoami")).toEqual({ status: 401, body: { error: "http:Unauthorized", message: "Sign in.", status: 401 } });
-    expect(await post("/whoami", "whoami", "ada")).toEqual({ status: 200, body: { value: "ada" } });
+    expect(await post("/whoami", "whoami")).toEqual({ status: 401, body: { type: "http:Unauthorized", detail: "Sign in.", status: 401 } });
+    expect(await post("/whoami", "whoami", "ada")).toEqual({ status: 200, body: "ada" });
   });
 
   it("will build calls with no gate in their folders", async () => {
     const root = project({ "api/index.ts": `export async function ping() { return "pong"; }`, "src/main.ts": `import { ping } from "../api"; ping();` });
-    const { post } = await build(root, { opaque: false });
+    const { post } = await build(root, {});
 
-    expect(await post("/", "ping")).toEqual({ status: 200, body: { value: "pong" } });
+    expect(await post("/", "ping")).toEqual({ status: 200, body: "pong" });
   });
 
   it("will bundle the entry as the server, sharing its modules with the calls", async () => {
     const root = project(ENTRY);
-    const { server, post } = await build(root, { entry: "server.ts", opaque: false });
+    const { server, post } = await build(root, { entry: "server.ts" });
     const bundled = await import(pathToFileURL(join(root, "dist/server/index.js")).href);
     const code = readFileSync(join(root, "dist/server/index.js"), "utf8");
 
-    expect(await post("/tally", "tick", "a")).toEqual({ status: 200, body: { value: 1 } });
+    expect(await post("/tally", "tick", "a")).toEqual({ status: 200, body: 1 });
     expect(await (await server.fetch(new Request("http://localhost/count"))).json()).toEqual({ count: 1, name: null });
     expect((await server.fetch(new Request("http://localhost/"))).status).toBe(404);
     expect(await server.scheduled()).toBe("ran");
@@ -614,24 +615,24 @@ describe("a folder beside the root", () => {
 
     const stub = (await server.transformRequest(`/@fs${root}/api/todos.ts`))!.code;
 
-    expect(stub).toContain("export const list = at.list;");
+    expect(stub).toContain(`export const list = () => call(at, "list");`);
     expect(stub).not.toContain("Too long");
     expect(await post("/todos", "list")).toMatchObject({ status: 401 });
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["one"] });
   });
 
   it("will build calls from a folder outside the Vite root", async () => {
     const { app } = beside();
-    const builder = await createBuilder({ root: app, configFile: false, logLevel: "silent", plugins: [rpc({ dir: "../api", opaque: false })], resolve: SOURCES }, null);
+    const builder = await createBuilder({ root: app, configFile: false, logLevel: "silent", plugins: [rpc({ dir: "../api" })], resolve: SOURCES }, null);
 
     await builder.buildApp();
 
     const server = (await import(pathToFileURL(join(app, "dist/server/index.js")).href)).default;
     const call = async (path: string, name: string, token: string) => {
       const response: Response = await server.fetch(
-        new Request(new URL(path, "http://localhost"), {
+        new Request(new URL(`${path.replace(/\/$/, "")}/${name}`, "http://localhost"), {
           method: "POST",
-          headers: { "content-type": "application/json", "x-expressive-call": name, authorization: `Bearer ${token}` },
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
           body: "[]",
         }),
       );
@@ -639,9 +640,9 @@ describe("a folder beside the root", () => {
       return { status: response.status, body: await response.json() };
     };
 
-    expect(await call("/todos", "list", "a")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await call("/todos", "list", "a")).toEqual({ status: 200, body: ["one"] });
     expect(await call("/admin/stats", "stats", "a")).toMatchObject({ status: 403 });
-    expect(await call("/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
+    expect(await call("/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { total: 1 } });
   });
 
   it("will resolve the folder's own tsconfig paths with resolve.tsconfigPaths", async () => {
@@ -658,7 +659,7 @@ describe("a folder beside the root", () => {
     await server.transformRequest("/src/main.ts");
     await server.transformRequest(`/@fs${root}/api/todos.ts`);
 
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: { value: ["seeded"] } });
+    expect(await post("/todos", "list", [], "a")).toEqual({ status: 200, body: ["seeded"] });
   });
 });
 
@@ -670,7 +671,7 @@ describe("entry", () => {
 
     await server.transformRequest("/api/tally.ts");
 
-    expect(await post("/tally", "tick", [], "a")).toEqual({ status: 200, body: { value: 1 } });
+    expect(await post("/tally", "tick", [], "a")).toEqual({ status: 200, body: 1 });
     expect(await post("/tally", "tick")).toMatchObject({ status: 401 });
     expect(await (await get(server, "/count")).json()).toEqual({ count: 1, name: "dev" });
     expect(await (await get(server, "/env")).json()).toBe("dev");
@@ -682,7 +683,7 @@ describe("entry", () => {
 
     await server.transformRequest("/api/tally.ts");
 
-    expect(await post("/api/tally", "tick", [], "a")).toEqual({ status: 200, body: { value: 1 } });
+    expect(await post("/api/tally", "tick", [], "a")).toEqual({ status: 200, body: 1 });
     expect(await post("/tally", "tick", [], "a")).not.toMatchObject({ status: 200 });
     expect(await (await get(server, "/count")).json()).toEqual({ count: 1, name: null });
   });
@@ -696,9 +697,9 @@ describe("entry", () => {
 
     await server.transformRequest("/api/tally.ts");
 
-    const call = await fetch(new URL("/tally", server.resolvedUrls!.local[0]), {
+    const call = await fetch(new URL("/tally/dark", server.resolvedUrls!.local[0]), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-expressive-call": "dark", authorization: "Bearer a" },
+      headers: { "content-type": "application/json", authorization: "Bearer a" },
       body: "[]",
     });
 
@@ -727,7 +728,7 @@ describe("entry", () => {
 
   it("will take an edit to the entry on the next request", async () => {
     const root = project(ENTRY);
-    const { server } = await listen(root, { plugins: [rpc({ entry: "server.ts" })] });
+    const { server } = await listen(root, { plugins: [rpc({ entry: "server.ts" })] }, true);
 
     expect(await (await get(server, "/count")).json()).toEqual({ count: 0, name: null });
 
@@ -745,7 +746,7 @@ describe("entry", () => {
     servers.splice(servers.indexOf(older.server), 1);
     await older.server.close();
 
-    expect(await post("/tally", "tick", [], "a")).toEqual({ status: 200, body: { value: 1 } });
+    expect(await post("/tally", "tick", [], "a")).toEqual({ status: 200, body: 1 });
   });
 
   it("will fail a request when the entry has no default fetch", async () => {
@@ -792,12 +793,12 @@ describe("groups", () => {
 
     expect(shop).toMatch(/import \{ list as t0, add as t1, Over as t2 \} from "\/api\/shop\/cart\.ts\?rpc";/);
     expect(shop).toMatch(/import \{ stats as t3 \} from "\/api\/shop\/admin\/stats\.ts\?rpc";/);
-    expect(shop).toContain("export const hours = at.hours;");
+    expect(shop).toContain(`export const hours = () => call(at, "hours"`);
     expect(shop).not.toContain("Closed.");
     expect(shop.replace(/\s+/g, "")).toContain(`constg0={"list":t0,"add":t1,"errors":{"Over":t2}};export{g0as"cart",t3as"stats"};`);
-    expect(cart).toContain("const at = api.shop.cart;");
-    expect(cart).toContain("export const list = at.list;");
-    expect(cart).toContain("export const add = at.add;");
+    expect(cart).toContain(`const at = "/shop/cart";`);
+    expect(cart).toContain(`export const list = () => call(at, "list"`);
+    expect(cart).toContain(`export const add = (a0) => call(at, "add"`);
     expect(cart).toMatch(/import "\/api\/shop\/errors\.ts\?rpc";/);
     expect(cart).not.toContain("internal");
     expect(cart).not.toContain("PAGE");
@@ -817,7 +818,7 @@ describe("groups", () => {
     const cart = (await server.transformRequest("/api/shop/cart.ts"))!.code;
 
     expect(shop).toMatch(/import \{ list as t0, add as t1, Over as t2 \} from "\/api\/shop\/cart\.ts";/);
-    expect(cart).toContain("export const internal = at.internal;");
+    expect(cart).toContain(`export const internal = () => call(at, "internal"`);
   });
 
   it("will answer only reached leaves, each through the gates of selected indexes along its folder", async () => {
@@ -828,21 +829,21 @@ describe("groups", () => {
     await server.transformRequest("/api/shop/cart.ts?rpc");
     await server.transformRequest("/api/shop/admin/stats.ts?rpc");
 
-    const closed = await fetch(new URL("/shop/cart", server.resolvedUrls!.local[0]), {
+    const closed = await fetch(new URL("/shop/cart/list", server.resolvedUrls!.local[0]), {
       method: "POST",
-      headers: { "content-type": "application/json", "x-expressive-call": "list", authorization: "Bearer a", "x-closed": "1" },
+      headers: { "content-type": "application/json", authorization: "Bearer a", "x-closed": "1" },
       body: "[]",
     });
 
     expect(closed.status).toBe(403);
     expect(await post("/shop/cart", "list")).toMatchObject({ status: 401 });
-    expect(await post("/shop/cart", "list", [], "a")).toEqual({ status: 200, body: { value: ["one"] } });
-    expect(await post("/shop", "hours", [], "a")).toEqual({ status: 200, body: { value: "9-5" } });
-    expect(await post("/shop/cart", "add", ["long"], "a")).toMatchObject({ status: 409, body: { error: "Over" } });
-    expect(await post("/shop/cart", "internal", [], "a")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/shop/cart", "list", [], "a")).toEqual({ status: 200, body: ["one"] });
+    expect(await post("/shop", "hours", [], "a")).toEqual({ status: 200, body: "9-5" });
+    expect(await post("/shop/cart", "add", ["long"], "a")).toMatchObject({ status: 409, body: { type: "Over" } });
+    expect(await post("/shop/cart", "internal", [], "a")).toEqual({ status: 404, body: undefined });
     expect(await post("/shop/admin/stats", "stats", [], "a")).toMatchObject({ status: 403 });
-    expect(await post("/shop/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
-    expect(await post("/todos", "list", [], "a")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/shop/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { total: 1 } });
+    expect(await post("/todos", "list", [], "a")).toEqual({ status: 404, body: undefined });
   });
 
   it("will take a folder's gate only from an index the test selects", async () => {
@@ -851,7 +852,7 @@ describe("groups", () => {
     await server.transformRequest("/api/shop/index.ts");
     await server.transformRequest("/api/shop/cart.ts?rpc");
 
-    expect(await post("/shop/cart", "list")).toEqual({ status: 200, body: { value: ["one"] } });
+    expect(await post("/shop/cart", "list")).toEqual({ status: 200, body: ["one"] });
   });
 
   const REACH = {
@@ -864,27 +865,27 @@ describe("groups", () => {
   it("will stub a plain module for every server module reaching it, whichever loads first", async () => {
     const root = project({ ...REACH, "api/c/index.ts": `export const c = {};` });
     const skip = new Set<string>();
-    const { server, post } = await listen(root, { plugins: [rpc({ test: path => /(^|\/)index\.ts$/.test(path) && !skip.has(path) })] });
+    const { server, post } = await listen(root, { plugins: [rpc({ test: path => /(^|\/)index\.ts$/.test(path) && !skip.has(path) })] }, true);
     const stub = async () => (await server.transformRequest("/api/lib/p.ts?rpc"))!.code;
 
     await server.transformRequest("/api/a/index.ts");
-    expect(await stub()).toContain("export const y = at.y;");
-    expect(await stub()).not.toContain("at.z");
+    expect(await stub()).toContain(`export const y = () => call(at, "y"`);
+    expect(await stub()).not.toContain(`call(at, "z"`);
 
     await server.transformRequest("/api/b/index.ts");
-    expect(await post("/lib/p", "y", [], "a")).toEqual({ status: 200, body: { value: "y" } });
+    expect(await post("/lib/p", "y", [], "a")).toEqual({ status: 200, body: "y" });
 
     await new Promise(ready => setTimeout(ready, 300));
     writeFileSync(join(root, "api/c/index.ts"), `import { z } from "../lib/p"; export const c = { z };`);
 
     await vi.waitFor(async () => {
       await server.transformRequest("/api/c/index.ts");
-      expect(await stub()).toContain("export const z = at.z;");
+      expect(await stub()).toContain(`export const z = () => call(at, "z"`);
     }, { timeout: 5000 });
 
     skip.add("b/index.ts");
     server.environments.client.moduleGraph.invalidateAll();
-    expect(await stub()).not.toContain("at.y");
+    expect(await stub()).not.toContain(`call(at, "y"`);
   }, 15_000);
 
   it("will build a plain module's stub with every server module's leaves, however late one is found", async () => {
@@ -894,15 +895,15 @@ describe("groups", () => {
       "src/deep.ts": `export { deeper as deep } from "./deeper";`,
       "src/deeper.ts": `import { b } from "../api/b"; export const deeper = b;`,
     });
-    const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ opaque: false, test: /(^|\/)index\.ts$/g })], resolve: SOURCES }, null);
+    const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ test: /(^|\/)index\.ts$/g })], resolve: SOURCES }, null);
 
     await builder.buildApp();
 
     const server = (await import(pathToFileURL(join(root, "dist/server/index.js")).href)).default;
     const post = async (name: string) => {
-      const response: Response = await server.fetch(new Request("http://localhost/lib/p", {
+      const response: Response = await server.fetch(new Request(`http://localhost/lib/p/${name}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-expressive-call": name, authorization: "Bearer a" },
+        headers: { "content-type": "application/json", authorization: "Bearer a" },
         body: "[]",
       }));
 
@@ -914,18 +915,18 @@ describe("groups", () => {
 
   it("will stop answering a leaf its module drops", async () => {
     const root = project(GROUPS);
-    const { server, post } = await listen(root, INDEXES());
+    const { server, post } = await listen(root, INDEXES(), true);
 
     await server.transformRequest("/api/shop/index.ts");
     await server.transformRequest("/api/shop/cart.ts?rpc");
-    expect(await post("/shop/cart", "add", ["a"], "a")).toEqual({ status: 200, body: { value: "a" } });
+    expect(await post("/shop/cart", "add", ["a"], "a")).toEqual({ status: 200, body: "a" });
 
     await new Promise(ready => setTimeout(ready, 300));
     writeFileSync(join(root, "api/shop/index.ts"), GROUPS["api/shop/index.ts"].replace("list, add, Over }", "list, Over }").replace("list, add, errors", "list, errors"));
 
     await vi.waitFor(async () => {
       await server.transformRequest("/api/shop/index.ts");
-      expect(await post("/shop/cart", "add", ["a"], "a")).toEqual({ status: 404, body: { message: "Not found." } });
+      expect(await post("/shop/cart", "add", ["a"], "a")).toEqual({ status: 404, body: undefined });
     }, { timeout: 5000 });
     expect(await post("/shop/cart", "list", [], "a")).toMatchObject({ status: 200 });
   }, 15_000);
@@ -962,27 +963,27 @@ describe("groups", () => {
 
   it("will build a server answering only reached leaves, behind their folders' gates", async () => {
     const root = project(GROUPS);
-    const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ opaque: false, test: /(^|\/)index\.ts$/ })], resolve: SOURCES }, null);
+    const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ test: /(^|\/)index\.ts$/ })], resolve: SOURCES }, null);
 
     await builder.buildApp();
 
     const server = (await import(pathToFileURL(join(root, "dist/server/index.js")).href)).default;
     const post = async (path: string, name: string, token?: string) => {
-      const response: Response = await server.fetch(new Request(new URL(path, "http://localhost"), {
+      const response: Response = await server.fetch(new Request(new URL(`${path.replace(/\/$/, "")}/${name}`, "http://localhost"), {
         method: "POST",
-        headers: { "content-type": "application/json", "x-expressive-call": name, ...(token && { authorization: `Bearer ${token}` }) },
+        headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
         body: "[]",
       }));
 
-      return { status: response.status, body: await response.json() };
+      return { status: response.status, body: response.status === 404 ? undefined : await response.json() };
     };
 
     expect(await post("/shop/cart", "list")).toMatchObject({ status: 401 });
-    expect(await post("/shop/cart", "list", "a")).toEqual({ status: 200, body: { value: ["one"] } });
-    expect(await post("/shop/cart", "internal", "a")).toEqual({ status: 404, body: { message: "Not found." } });
-    expect(await post("/shop", "hours", "a")).toEqual({ status: 200, body: { value: "9-5" } });
+    expect(await post("/shop/cart", "list", "a")).toEqual({ status: 200, body: ["one"] });
+    expect(await post("/shop/cart", "internal", "a")).toEqual({ status: 404, body: undefined });
+    expect(await post("/shop", "hours", "a")).toEqual({ status: 200, body: "9-5" });
     expect(await post("/shop/admin/stats", "stats", "a")).toMatchObject({ status: 403 });
-    expect(await post("/shop/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { value: { total: 1 } } });
-    expect(await post("/todos", "list", "a")).toEqual({ status: 404, body: { message: "Not found." } });
+    expect(await post("/shop/admin/stats", "stats", "admin")).toEqual({ status: 200, body: { total: 1 } });
+    expect(await post("/todos", "list", "a")).toEqual({ status: 404, body: undefined });
   });
 });
