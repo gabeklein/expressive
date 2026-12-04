@@ -1,5 +1,12 @@
 # @expressive/steps
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [[`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b)]:
+  - @expressive/mvc@0.99.0
+
 ## 0.1.7
 
 ### Patch Changes

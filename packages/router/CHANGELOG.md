@@ -1,5 +1,14 @@
 # @expressive/router
 
+## 0.11.1
+
+### Patch Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) An index route and a catch-all beside it no longer both render at the index's path - the first declared wins, as for other siblings, so a catch-all declared before an index shadows it.
+- Updated dependencies [[`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1), [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b)]:
+  - @expressive/jsx@0.2.0
+  - @expressive/mvc@0.99.0
+
 ## 0.11.0
 
 ### Minor Changes

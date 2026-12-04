@@ -1,5 +1,22 @@
 # @expressive/react
 
+## 0.96.0
+
+### Minor Changes
+
+- [#848](https://github.com/gabeklein/expressive/pull/848) [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1) Style React components with `style()` maps and `_rule` attributes. Set `jsxImportSource: "@expressive/react"` (React 19) and import `style`, `Style` or `Css` from `@expressive/react`. Server rendering emits React's precedence `<style>` groups and hydrates with plain `hydrateRoot`; components from other libraries receive the rules as `className`. `@expressive/react/vite` keeps one copy of the style engine and registers styled components with React Refresh. Apps without the styled runtime render as before.
+
+### Patch Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) `<Component for={context}>` renders its children in the given `Context`; changing `for` to, from or between contexts throws.
+
+- [#885](https://github.com/gabeklein/expressive/pull/885) [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d) Style components from libraries built on `@expressive/jsx`: elements they create render through the styled runtime, so their function components and pieces get their own `style()` maps, while the app's own JSX is left alone. Without the styled runtime, the app's own elements render as written, and a component is tracked when it has a `style()` map, a caller's rules, or writes library JSX. A PascalCase field holding a function styles itself with `style(fn, …)`, as in dom, instead of taking its owner's `_Name` scope; a function assigned over a method subcomponent does too, so the owner's `_Name` rule no longer reaches it.
+
+- [#882](https://github.com/gabeklein/expressive/pull/882) [`2dd7a8b`](https://github.com/gabeklein/expressive/commit/2dd7a8b064976e9a14ed8999443fc7830599bd67) Render `<Portal>` from host-neutral libraries built on `@expressive/jsx` as a React portal - into an element, a fragment or a selector matching one element. Server output drops its content.
+- Updated dependencies [[`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1), [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b)]:
+  - @expressive/jsx@0.2.0
+  - @expressive/mvc@0.99.0
+
 ## 0.95.1
 
 ### Patch Changes

@@ -1,5 +1,21 @@
 # @expressive/jsx
 
+## 0.2.0
+
+### Minor Changes
+
+- [#848](https://github.com/gabeklein/expressive/pull/848) [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1) Add `placeComponent`, `renderComponent` and `authorAppearance` - the component-side style steps, for hosts with their own reconciler - and `Rendered.method` for a subcomponent rendered through a host's wrapper.
+
+### Patch Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) - `<Component for={context}>` renders its children in the given `Context`; changing `for` to, from or between contexts throws.
+  - When a `catch` boundary handles a component's render error, content inside it no longer renders before the error reaches `catch` or while it recovers - updates queued inside wait until it renders again.
+  - A transition no longer runs a scope ahead of an enclosing scope leaving in the same update, so content on its way out does not render against the next state.
+
+- [#885](https://github.com/gabeklein/expressive/pull/885) [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d) Add `styled(type)` for hosts: whether `style()` has registered maps on a component or a class it extends.
+- Updated dependencies [[`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b)]:
+  - @expressive/mvc@0.99.0
+
 ## 0.1.0
 
 ### Minor Changes
