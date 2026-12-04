@@ -179,8 +179,9 @@ function subcomponents(target: object) {
           configurable: true,
           get: () => Component,
           set(fn: unknown) {
-            if (wrappable(fn)) render = fn;
-            else assign(owner, key, fn);
+            if (!wrappable(fn)) return assign(owner, key, fn);
+            render = fn;
+            subcomponent(Component, owner, key, () => render);
           }
         });
 

@@ -5,7 +5,7 @@ type Host = (instance: Component, render: Function, props: Record<string, any>) 
 const SUBS = new WeakMap<Function, { owner: Model; key: string } | (() => Function)>();
 let host: Host | undefined;
 
-function styled(next: Host) {
+function hostWith(next: Host) {
   host = next;
 }
 
@@ -17,4 +17,4 @@ function subcomponent(fn: Function, owner: Model, key: string, field?: () => Fun
   SUBS.set(fn, field || { owner, key });
 }
 
-export { SUBS, rendered, styled, subcomponent };
+export { SUBS, hostWith, rendered, subcomponent };

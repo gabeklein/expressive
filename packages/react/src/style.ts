@@ -2,7 +2,7 @@ import { Component } from '@expressive/mvc';
 import { Fragment, isValidElement, lazy, memo, useRef } from 'react';
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 
-import { PORTAL as JSX_PORTAL, authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
+import { PORTAL as JSX_PORTAL, authorAppearance, placeComponent, renderComponent, styleElement, styled } from '@expressive/jsx';
 import type { Appearance, Declaration, Rendered as Tracked, Styles } from '@expressive/jsx';
 import { SUBS } from './styling';
 
@@ -28,6 +28,7 @@ const INCOMING = new WeakMap<object, Appearance | undefined>();
 const INERT = new WeakSet<object>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
+const ORIGINAL = new WeakMap<object, object>();
 const FLAG = /^_[A-Za-z]/;
 
 let author: Rendered | undefined;
@@ -35,11 +36,24 @@ let active = false;
 
 function stamp<P>(props: P): P {
   active = true;
+  return mark(props);
+}
+
+function mark<P>(props: P): P {
+  if (!Object.isExtensible(props)) props = { ...props };
 
   if (author) (props as any)[AUTHOR] = author;
   else delete (props as any)[AUTHOR];
 
   return props;
+}
+
+function wanted(type: unknown, props: object) {
+  return active || styled(type) || INCOMING.get(props) !== undefined;
+}
+
+function original(type: unknown) {
+  return ORIGINAL.get(type as object) || type;
 }
 
 function authorOf(value: any): Rendered | undefined {
@@ -92,6 +106,7 @@ function exotic(type: any) {
 
   HOSTED.add(hosted!);
   EXOTIC.set(type, hosted!);
+  ORIGINAL.set(hosted!, type);
   return hosted;
 }
 
@@ -414,15 +429,22 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
 }
 
 function useRecord(type: object, props: Record<string, any>) {
-  const handle = useRef<Rendered>(undefined);
-  const record = (handle.current ||= { kind: 'function', type, props });
-
+  const handle = useRef<Rendered | null>(undefined);
   const sub = SUBS.get(type as Function);
+  const method = typeof sub == 'function' ? undefined : sub;
+  const own = typeof sub == 'function' ? sub() : type;
 
-  record.type = typeof sub == 'function' ? sub() : type;
-  record.props = props;
-  record.method = typeof sub == 'function' ? undefined : sub;
-  record.appearance = INCOMING.get(props);
+  if (handle.current === undefined) handle.current = wanted(own, props) ? { kind: 'function', type, props } : null;
+
+  const record = handle.current;
+
+  if (record) {
+    record.type = own;
+    record.props = props;
+    record.method = method;
+    record.appearance = INCOMING.get(props);
+  }
+
   return record;
 }
 
@@ -434,11 +456,12 @@ function wrap(type: Function, as: object = type) {
   if (!wrapper) {
     wrapper = (props: Record<string, any>) => {
       const record = useRecord(as, props);
-      return host(record, () => type(record.props));
+      return record ? host(record, () => type(record.props)) : type(props);
     };
     Object.defineProperties(wrapper, { name: { value: type.name }, displayName: { get: () => (as as any).displayName } });
     WRAPPED.set(as, wrapper);
     WRAPPERS.add(wrapper);
+    ORIGINAL.set(wrapper, as);
   }
 
   return wrapper;
@@ -447,12 +470,13 @@ function wrap(type: Function, as: object = type) {
 function hostRender(as: object, render: Function) {
   const hosted = (props: Record<string, any>) => {
     const record = useRecord(as, props);
-
-    return host(record, () => {
-      const rest = Object.getOwnPropertyDescriptors(record.props);
+    const call = (given: Record<string, any>) => {
+      const rest = Object.getOwnPropertyDescriptors(given);
       delete rest.ref;
       return render(Object.defineProperties({}, rest), props.ref);
-    });
+    };
+
+    return record ? host(record, () => call(record.props)) : call(props);
   };
 
   Object.defineProperties(hosted, { name: { value: render.name }, displayName: { get: () => (as as any).displayName } });
@@ -461,12 +485,18 @@ function hostRender(as: object, render: Function) {
 }
 
 function hostComponent(instance: Component, render: Function, props: Record<string, any>) {
-  if (!active) INERT.add(instance.is);
-  if (INERT.has(instance.is)) return render.call(instance, props);
+  const { is } = instance;
 
-  let record = RECORDS.get(instance.is);
+  if (INERT.has(is)) return render.call(instance, props);
 
-  if (!record) RECORDS.set(instance.is, (record = { kind: 'component', type: instance.constructor, props }));
+  let record = RECORDS.get(is);
+
+  if (!record)
+    if (wanted(instance.constructor, props)) RECORDS.set(is, (record = { kind: 'component', type: instance.constructor, props }));
+    else {
+      INERT.add(is);
+      return render.call(instance, props);
+    }
 
   record.type = instance.constructor;
   record.props = props;
@@ -476,4 +506,4 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
   return host(record, () => render.call(instance, record!.props));
 }
 
-export { hostComponent, portals, root, stamp, wrap };
+export { hostComponent, mark, original, portals, root, stamp, wrap };
