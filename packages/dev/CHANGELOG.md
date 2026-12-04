@@ -1,5 +1,96 @@
 # @expressive/dev
 
+## 0.6.0
+
+### Minor Changes
+
+- [#837](https://github.com/gabeklein/expressive/pull/837) [`65b13a0`](https://github.com/gabeklein/expressive/commit/65b13a0a7319b9dd1e67b53e255a07f0fbc7820e) `Redirect` from `@expressive/dev` is now the router's error rather than a component: `throw new Redirect(to)` from a page, a class `Page` or a Component's `new()`, and the route navigates - before reaching the folder's `Catch`.
+
+- [#814](https://github.com/gabeklein/expressive/pull/814) [`d34e149`](https://github.com/gabeklein/expressive/commit/d34e149d176032b5dc16376f057aabdcba038e4f) Remove twins. A remote entry's default no longer reaches the client: there is no twin of it, no `route.remote`, no pooled Model classes, and no stream at `/.expressive/stream`. Methods on a default Model are no longer callable from the client, and a remote that exports a Model class now fails the build. A remote entry's default is now a function gate, run before each call through its folder: it refuses by throwing or by activating a Model whose `new()` fails, and the Models it activates are found by `get()` in the call. A class default - including a Model with `static key()`/`ttl` - fails the build.
+
+### Patch Changes
+
+- [#845](https://github.com/gabeklein/expressive/pull/845) [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f) `@expressive/dev` declares no import side effects, now that `@expressive/dom` registers nothing on import.
+
+- [#845](https://github.com/gabeklein/expressive/pull/845) [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f) The JSX runtime moves from `@expressive/mvc/jsx-runtime` to `@expressive/jsx/jsx-runtime`. This covers:
+  - `jsx`, `jsxs` and `jsxDEV`;
+  - `Fragment`;
+  - `host()` and `onElement`;
+  - `childrenOf`, `isElement`, `typeOf` and `propsOf`;
+  - the `JSX`, `Element` and `HostRuntime` types.
+
+  `@expressive/mvc/jsx-runtime` becomes `@expressive/mvc/host`, keeping only the `Host` manifest and the host seams `resolver`, `methodOf` and `elements` - a custom host renames `declare module '@expressive/mvc/jsx-runtime'` and its imports of `resolver`, `methodOf` and `elements` to `@expressive/mvc/host`. `@expressive/mvc/jsx-dev-runtime` is removed. Portable components set `"jsxImportSource": "@expressive/jsx"` in place of `@expressive/mvc`.
+
+  Every copy of `@expressive/jsx` in a realm shares one host registry, so an app that resolves two copies still has one host - and so do separately bundled apps on one page or in one process; a React app beside a dom app is not supported, and dom reports the foreign elements. A host that registers with the same `jsx` replaces its members; another `jsx` throws.
+
+  Without a registered host, the runtime creates its own element instead of throwing "No JSX host is registered", and the introspection functions read it. `jsxDEV` marks the element with the compiler's `source`, and `onElement(hook)` reports each element as it is created.
+
+  DOM element typing - intrinsics, events, `style`, and Model props through `LibraryManagedAttributes` - now comes from `@expressive/dom/jsx-runtime`. Apps on `@expressive/dom`, `@expressive/dev` or `@expressive/react` change nothing.
+
+- Updated dependencies [[`03df04e`](https://github.com/gabeklein/expressive/commit/03df04efb4944132d9dbd94c321ed0adfa07e65a), [`0e07bda`](https://github.com/gabeklein/expressive/commit/0e07bda082b1a125d996236d501a202e880130f5), [`65b13a0`](https://github.com/gabeklein/expressive/commit/65b13a0a7319b9dd1e67b53e255a07f0fbc7820e), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`bd33e34`](https://github.com/gabeklein/expressive/commit/bd33e34af218dee798dcbca862b1ee8f21754393), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`1afeb40`](https://github.com/gabeklein/expressive/commit/1afeb40298921c57a3990a31e6ebdae5630fc152), [`1b9ca5e`](https://github.com/gabeklein/expressive/commit/1b9ca5e831c2e22f9f848a4d4840957640bf92de), [`b11932a`](https://github.com/gabeklein/expressive/commit/b11932a1c29ecfdb41a74f7418547ceb8675a48b), [`bd33e34`](https://github.com/gabeklein/expressive/commit/bd33e34af218dee798dcbca862b1ee8f21754393), [`65b13a0`](https://github.com/gabeklein/expressive/commit/65b13a0a7319b9dd1e67b53e255a07f0fbc7820e), [`3600c49`](https://github.com/gabeklein/expressive/commit/3600c493cffab48675bc6dbb4d47070a261e9942)]:
+  - @expressive/mvc@0.98.0
+  - @expressive/dom@0.14.0
+  - @expressive/inspect@0.6.8
+  - @expressive/jsx@0.1.0
+  - @expressive/router@0.11.0
+  - @expressive/rpc@0.5.2
+  - @expressive/cli@0.3.1
+  - @expressive/env@0.2.1
+
+## 0.5.0
+
+### Minor Changes
+
+- [#759](https://github.com/gabeklein/expressive/pull/759) [`98cae4b`](https://github.com/gabeklein/expressive/commit/98cae4b03ae79d9d3da9b5835ab8c1bd198ce733) `.env` built in: `env` re-exported from `@expressive/dev` (prefixed keys in the browser), the same files fill `process.env` in dev, during `dev build` and at the built server's boot (`registerEnv` from `@expressive/dev/server` for scripts), Vite's mode follows `NODE_ENV`, and `expressive env` joins the command. `--no-env` on `expressive dev` and `dev build` skips filling `process.env`; `env` still reads the files. The built server's `dist/server/index.js` is now a boot file that defaults `NODE_ENV` to `production` and imports the app from `dist/server/app.js`.
+
+- [#794](https://github.com/gabeklein/expressive/pull/794) [`c32f25f`](https://github.com/gabeklein/expressive/commit/c32f25f0ca27f58897f2a5b0eaf457fa09c81b49) The app's `fetch` gets `next()` as a fourth argument, resolving what the request gets without it - to return or rewrite. On Node it is the file, page or shell from `dist/client`, else 404; in dev, a `public/` file, else the shell as Vite transforms it; on the `fetch` target, 404, since static files are the host's there.
+
+- [#792](https://github.com/gabeklein/expressive/pull/792) [`52e5bb8`](https://github.com/gabeklein/expressive/commit/52e5bb87b042bb40429c1d5388bba77308ffeda8) `expressive dev --port <n>` sets the dev server's port, over `index.ts`'s `port` and Vite's default.
+
+- [#789](https://github.com/gabeklein/expressive/pull/789) [`6a9bf78`](https://github.com/gabeklein/expressive/commit/6a9bf7850d4af0087a38ef92c91abdd2db5738df) Route modules may export `label`, a string literal set as the generated Route's `label` for breadcrumbs, and the root `index.tsx` may export `Router`, a subclass of dev's `Router` mounted in its place.
+
+### Patch Changes
+
+- [#796](https://github.com/gabeklein/expressive/pull/796) [`0d6873a`](https://github.com/gabeklein/expressive/commit/0d6873a44c9e8e2bf3acf3f18fe97035c96e60f7) The Node server serves `.xml` and `.webmanifest` with their types, and a malformed path falls through to the shell instead of failing the request.
+
+- [#790](https://github.com/gabeklein/expressive/pull/790) [`93e1dcb`](https://github.com/gabeklein/expressive/commit/93e1dcb6b76be66f34b6461afa76563ce4bd9fd0) `expressive dev` reloads the route tree when an edit changes it - an export added to or removed from a route module - not only when a file under `app/` is added or removed.
+
+- [#793](https://github.com/gabeklein/expressive/pull/793) [`ab9838c`](https://github.com/gabeklein/expressive/commit/ab9838c3fadec5fafef6a4b01fd54291a88126fd) The server build no longer copies `public/` into `dist/server` - it is served from `dist/client`, where the client build puts it. Server code reading a public file resolves it from `../client/`.
+
+- [#767](https://github.com/gabeklein/expressive/pull/767) [`7d7714b`](https://github.com/gabeklein/expressive/commit/7d7714bd6fb2e55a0c552ede262ac4c8b60142fc) `expressive` finds installed `@expressive/*` commands instead of a hard-coded list - help no longer lists packages that are not installed, and running one is an unknown command rather than an install hint.
+- Updated dependencies [[`7d7714b`](https://github.com/gabeklein/expressive/commit/7d7714bd6fb2e55a0c552ede262ac4c8b60142fc), [`5c8e600`](https://github.com/gabeklein/expressive/commit/5c8e600b096550afafda77240dc037fbd2ceb88f), [`01bb54e`](https://github.com/gabeklein/expressive/commit/01bb54e41d6eedcbd769d4a30dc0ed93f7c6a5a5), [`c14891a`](https://github.com/gabeklein/expressive/commit/c14891a4eb16467f0f5b75ffe3e5622677b32863), [`92dcc2d`](https://github.com/gabeklein/expressive/commit/92dcc2d68a5751d9b344f044c11bab09a01d9bda), [`7d7714b`](https://github.com/gabeklein/expressive/commit/7d7714bd6fb2e55a0c552ede262ac4c8b60142fc), [`0d6873a`](https://github.com/gabeklein/expressive/commit/0d6873a44c9e8e2bf3acf3f18fe97035c96e60f7)]:
+  - @expressive/cli@0.3.0
+  - @expressive/dom@0.13.4
+  - @expressive/env@0.2.0
+  - @expressive/rpc@0.5.1
+
+## 0.4.0
+
+### Minor Changes
+
+- [#777](https://github.com/gabeklein/expressive/pull/777) [`fd081ec`](https://github.com/gabeklein/expressive/commit/fd081eca6f5d898eb52da67c480f9fd657270f94) `config({ around(next, { request, env, ctx }) })` wraps every remote call and the app's `fetch` on each host - Node, the `fetch` target and dev - for per-request context such as a database session: `around: next => db.session(next)`.
+
+- [#773](https://github.com/gabeklein/expressive/pull/773) [`5b5c802`](https://github.com/gabeklein/expressive/commit/5b5c8022f8d653aa35b2141e024d03c54a470971) Prerendering skips by page, not by folder. A `remote.ts` or `remote/` no longer leaves its folder and everything below it unrendered: every page renders at build, and remote stubs stop at the server there - calling a remote function or twin method, or reading a twin's values, aborts that page's render and leaves that page to the browser. A remote at the root of `app/`, shared by many screens, no longer disables prerendering for static pages beside it, and a seat no longer blocks pages under it that never read it. The build never runs server code.
+
+- [#774](https://github.com/gabeklein/expressive/pull/774) [`54a571e`](https://github.com/gabeklein/expressive/commit/54a571e8a6902e0baedd38fac03239024fb92b46) `config({ fetch })` in `index.ts` gives the app its own routes, after remote calls and before static files, in the request's scope - on Node, in a build and in `expressive dev`. `config({ target: "fetch" })` builds `dist/server/index.js` as `export default { fetch }` with every dependency bundled, for a host that calls a module's `fetch`: remote calls, then the app's `fetch`, else 404. Its runtime ships as `@expressive/dev/fetch`, which the generated entry calls. Static files are the host's, forwarded by the app's `fetch`. The config's other members join the default export and `index.ts`'s named exports are re-exported; a named `bindings` export supplies `env` in dev and is left out of the build. The target serves remote functions only - a remote that default-exports a seat or exports a Model class fails the dev server and the build.
+
+### Patch Changes
+
+- Updated dependencies [[`54a571e`](https://github.com/gabeklein/expressive/commit/54a571e8a6902e0baedd38fac03239024fb92b46)]:
+  - @expressive/rpc@0.5.0
+
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`340759c`](https://github.com/gabeklein/expressive/commit/340759c8fa3a4b2b6b759e9082f8a731ee338ac2), [`b8fdacf`](https://github.com/gabeklein/expressive/commit/b8fdacf549835549513a899c49aee6122a494256)]:
+  - @expressive/mvc@0.97.0
+  - @expressive/router@0.10.7
+  - @expressive/cli@0.2.3
+  - @expressive/dom@0.13.2
+  - @expressive/inspect@0.6.7
+  - @expressive/rpc@0.4.4
+
 ## 0.3.0
 
 ### Minor Changes

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Browser, CHROME, until } from './chrome';
 
-const target = join(import.meta.dir, '../../packages/dom/src/style/numeric.ts');
+const target = join(import.meta.dir, '../../packages/jsx/src/style/numeric.ts');
 const ambiguous = ['animation', 'webkitAnimation'];
 const check = process.argv.includes('--check');
 
@@ -75,12 +75,21 @@ const { numeric, unitless, single } = JSON.parse(out!) as Record<string, string[
 const union = (doc: string, name: string, names: string[]) =>
   [`/** ${doc} */`, `type ${name} =`, ...names.map((key, index) => `  | '${key}'${index == names.length - 1 ? ';' : ''}`), ''];
 
+const list = (doc: string, name: string, constant: string, names: string[]) =>
+  [`const ${constant} = [`, names.map((key) => `  '${key}'`).join(',\n'), `] as const;`, ``, `/** ${doc} */`, `type ${name} = typeof ${constant}[number];`, ''];
+
 const source = [
   `// Generated from Chrome by .github/scripts/numeric-properties.ts - rerun it rather than editing.`,
   ``,
   ...union('Properties where a number is valid CSS once `Css` gives it px.', 'Numeric', numeric),
-  ...union('Properties where a bare number is valid CSS.', 'Unitless', unitless),
-  ...union('Properties where a lone number is valid but a number inside a sequence is not.', 'Single', single),
+  ...list('Properties where a bare number is valid CSS.', 'Unitless', 'UNITLESS', unitless),
+  ...list('Properties where a lone number is valid but a number inside a sequence is not.', 'Single', 'SINGLE', single),
+  `/** Does the renderer write a number to this property as is, without \`px\`? */`,
+  `function isBare(property: string) {`,
+  `  return (UNITLESS as readonly string[]).includes(property) || (SINGLE as readonly string[]).includes(property);`,
+  `}`,
+  ``,
+  `export { isBare };`,
   `export type { Numeric, Single, Unitless };`,
   ``
 ].join('\n');
@@ -89,7 +98,7 @@ if (check) {
   const current = readFileSync(target, 'utf8');
 
   if (current != source) {
-    console.log(`::warning file=packages/dom/src/style/numeric.ts::numeric.ts differs from Chrome ${await Bun.$`${CHROME} --version`.text()} - rerun .github/scripts/numeric-properties.ts.`);
+    console.log(`::warning file=packages/jsx/src/style/numeric.ts::numeric.ts differs from Chrome ${await Bun.$`${CHROME} --version`.text()} - rerun .github/scripts/numeric-properties.ts.`);
     process.exit(1);
   }
 

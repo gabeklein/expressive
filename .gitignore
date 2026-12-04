@@ -16,4 +16,5 @@ node_modules
 package-lock.json
 yarn-error.log
 yarn.lock
-tsconfig.tsbuildinfo
+*.tsbuildinfo
+.react-style-probe

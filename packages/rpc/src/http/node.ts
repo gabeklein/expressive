@@ -8,9 +8,13 @@ interface NodeResponse {
   statusCode: number;
   setHeader(name: string, value: string | string[]): unknown;
   on(event: "close", listener: () => void): unknown;
+  once(event: "close" | "drain", listener: () => void): unknown;
   flushHeaders(): void;
   write(chunk: Uint8Array): unknown;
   end(chunk?: Uint8Array): unknown;
+  destroy(): unknown;
+  destroyed?: boolean;
+  stream?: { destroyed?: boolean };
 }
 
 export function toRequest(req: NodeRequest, res: NodeResponse): Request {
@@ -56,15 +60,48 @@ export async function send(res: NodeResponse, response: Response): Promise<void>
   res.flushHeaders();
 
   const reader = response.body.getReader();
+  let wake = () => {};
 
-  for (let read = await reader.read(); !read.done; read = await reader.read()) res.write(read.value);
+  const stop = () => {
+    wake();
+    reader.cancel().catch(() => {});
+  };
+
+  if (res.destroyed || res.stream?.destroyed) stop();
+  else res.once("close", stop);
+
+  try {
+    for (let read = await reader.read(); !read.done; read = await reader.read())
+      if (res.write(read.value) === false) await new Promise<void>(done => res.once("drain", (wake = done)));
+  } catch (error) {
+    res.destroy();
+    throw error;
+  }
 
   res.end();
 }
 
+/**
+ * A Node `(req, res, next?)` listener over a fetch handler - for `createServer`, or as Express middleware.
+ *
+ * A reply of `undefined` goes to `next`, else 404. A throw goes to `next`, else 500.
+ * A request it cannot read, such as a malformed `Host`, gets 400 without reaching `handler`.
+ *
+ * @example
+ * createServer(toNode(server.fetch)).listen(3000);
+ */
 export function toNode(handler: (request: Request) => Promise<Response | undefined>) {
   return (req: NodeRequest, res: NodeResponse, next?: (error?: unknown) => void): void => {
-    handler(toRequest(req, res))
+    let request: Request;
+
+    try {
+      request = toRequest(req, res);
+    } catch {
+      res.statusCode = 400;
+      return void res.end();
+    }
+
+    handler(request)
       .then(response => {
         if (response) return send(res, response);
         if (next) return next();

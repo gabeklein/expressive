@@ -90,7 +90,7 @@ describe("types", () => {
     ts.createProgram([join(SRC, "index.ts"), join(SRC, "http.ts")], { ...options, types: ["node"], declaration: true, emitDeclarationOnly: true, outDir: "/decl", rootDir: SRC }).emit(undefined, (file, text) => emitted.set(file, text));
 
     const fixture = "/app/main.ts";
-    const files = new Map([...emitted, [fixture, `import { configure, Current, NotFound } from "../decl/index";\nimport { handler, toNode } from "../decl/http";\nconfigure({ base: "https://api.example.com" });\nexport const node = toNode(handler([]));\nexport const current = Current;\nexport const err: Error = new NotFound("x");\n`]]);
+    const files = new Map([...emitted, [fixture, `import { configure, Current, NotFound } from "../decl/index";\nimport { handler, toNode } from "../decl/http";\nconfigure({ base: "https://api.example.com" });\nexport const node = toNode(handler({}));\nexport const current = Current;\nexport const err: Error = new NotFound("x");\n`]]);
     const host = ts.createCompilerHost({});
     const program = ts.createProgram([fixture], { ...options, types: [], lib: ["lib.es2023.d.ts", "lib.dom.d.ts"], noEmit: true }, {
       ...host,
@@ -177,6 +177,6 @@ describe("build", () => {
     const runtime = ["index.server.js", "index.client.js", "http.js", "protocol.js"];
     const external = [...reach(runtime)].flatMap(importsOf).filter(spec => !spec.startsWith("."));
 
-    expect([...new Set(external)].sort()).toEqual(["@expressive/mvc", "@expressive/mvc/jsx-runtime", "node:async_hooks", "node:crypto"]);
+    expect([...new Set(external)].sort()).toEqual(["@expressive/mvc", "@expressive/mvc/host", "node:async_hooks", "node:crypto"]);
   });
 });

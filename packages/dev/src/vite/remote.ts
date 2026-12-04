@@ -1,53 +1,21 @@
-import { Manifest, type Exposed as Plain } from "@expressive/rpc/vite";
+import { Manifest, type Exposed } from "@expressive/rpc/vite";
 
-import type { Remote } from "./routes";
-import type { Shape } from "../server/connection";
-import type { Twin } from "./scan";
+export type { Exposed };
 
-export interface Definition {
-  name: string;
-  fields: string[];
-  methods: Record<string, string>;
-  children?: Record<string, Definition>;
-}
-
-export function pathsOf(twin: Twin, prefix = ""): string[] {
-  return [
-    ...twin.methods.map(name => prefix + name),
-    ...Object.entries(twin.children ?? {}).flatMap(([field, child]) => pathsOf(child, `${prefix}${field}.`)),
-  ];
-}
-
-export function shapeOf({ fields, children }: Twin): Shape {
-  return children ? { fields, children: Object.fromEntries(Object.entries(children).map(([field, child]) => [field, shapeOf(child)])) } : { fields };
-}
-
-export interface Exposed extends Remote, Plain {
-  pooled: Twin[];
-  seat?: Twin;
-}
+type Signature = Exposed["signatures"][string];
 
 export class Exposure extends Manifest<Exposed> {
-  methodIds(remote: Remote, twin: Twin, pooled: boolean): Record<string, string> {
-    return Object.fromEntries(pathsOf(twin).map(path => [this.methodId(remote, twin, pooled, path), path]));
-  }
+  readonly api = new Map<string, Exposed>();
 
-  definition(remote: Remote, twin: Twin, pooled: boolean, root = twin, prefix = ""): Definition {
-    const definition: Definition = {
-      name: twin.name,
-      fields: twin.fields,
-      methods: Object.fromEntries(twin.methods.map(name => [name, this.methodId(remote, root, pooled, prefix + name)])),
+  /** The signatures of an `api/` route's calls the client imports, by name, and its error classes' export names by id. */
+  idsOf(file: string): { calls: Record<string, Signature>; classes: Record<string, string> } {
+    const exposed = this.api.get(file);
+
+    if (!exposed) return { calls: {}, classes: {} };
+
+    return {
+      calls: Object.fromEntries(exposed.calls.map(name => [name, exposed.signatures[name]])),
+      classes: Object.fromEntries(exposed.errors.map(({ name }) => [this.classId(exposed, name), name])),
     };
-
-    if (twin.children)
-      definition.children = Object.fromEntries(
-        Object.entries(twin.children).map(([field, child]) => [field, this.definition(remote, child, pooled, root, `${prefix}${field}.`)]),
-      );
-
-    return definition;
-  }
-
-  private methodId(remote: Remote, twin: Twin, pooled: boolean, path: string): string {
-    return pooled ? this.classId(remote, `${twin.name}.${path}`) : this.callId(remote, `default.${path}`);
   }
 }

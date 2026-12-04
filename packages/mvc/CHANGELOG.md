@@ -1,5 +1,52 @@
 # @expressive/mvc
 
+## 0.98.0
+
+### Minor Changes
+
+- [#873](https://github.com/gabeklein/expressive/pull/873) [`03df04e`](https://github.com/gabeklein/expressive/commit/03df04efb4944132d9dbd94c321ed0adfa07e65a) A bare `<Component for={instance}>` no longer types a provided Component's own members (`render`, `fallback`, …) as attributes - `fallback` and `catch` type as the provider's own, and `render` is rejected.
+
+  A bare `<Component for={x}>` now requires children, so a self-closing `<Component for={x} />` is a type error. The provider only renders its children, never `x` - render an instance as `{x}`.
+
+- [#875](https://github.com/gabeklein/expressive/pull/875) [`0e07bda`](https://github.com/gabeklein/expressive/commit/0e07bda082b1a125d996236d501a202e880130f5) A computed `set((self) => ...)` that returns a Promise or other thenable (a Model excepted) now throws a TypeError instead of storing the Promise as its value - on first read, or reported to `catch` as `getter` on a later run. Load async data with a factory `set(() => ...)`, or assign a field from an async effect.
+
+- [#845](https://github.com/gabeklein/expressive/pull/845) [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f) The JSX runtime moves from `@expressive/mvc/jsx-runtime` to `@expressive/jsx/jsx-runtime`. This covers:
+  - `jsx`, `jsxs` and `jsxDEV`;
+  - `Fragment`;
+  - `host()` and `onElement`;
+  - `childrenOf`, `isElement`, `typeOf` and `propsOf`;
+  - the `JSX`, `Element` and `HostRuntime` types.
+
+  `@expressive/mvc/jsx-runtime` becomes `@expressive/mvc/host`, keeping only the `Host` manifest and the host seams `resolver`, `methodOf` and `elements` - a custom host renames `declare module '@expressive/mvc/jsx-runtime'` and its imports of `resolver`, `methodOf` and `elements` to `@expressive/mvc/host`. `@expressive/mvc/jsx-dev-runtime` is removed. Portable components set `"jsxImportSource": "@expressive/jsx"` in place of `@expressive/mvc`.
+
+  Every copy of `@expressive/jsx` in a realm shares one host registry, so an app that resolves two copies still has one host - and so do separately bundled apps on one page or in one process; a React app beside a dom app is not supported, and dom reports the foreign elements. A host that registers with the same `jsx` replaces its members; another `jsx` throws.
+
+  Without a registered host, the runtime creates its own element instead of throwing "No JSX host is registered", and the introspection functions read it. `jsxDEV` marks the element with the compiler's `source`, and `onElement(hook)` reports each element as it is created.
+
+  DOM element typing - intrinsics, events, `style`, and Model props through `LibraryManagedAttributes` - now comes from `@expressive/dom/jsx-runtime`. Apps on `@expressive/dom`, `@expressive/dev` or `@expressive/react` change nothing.
+
+- [#845](https://github.com/gabeklein/expressive/pull/845) [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f) `@expressive/mvc/host` exports `methodOf(fn)` - the instance and key a bound method was read from. Hosts use it to render a capitalized method as a component tracking its owner, whenever the method was first read.
+
+- [#832](https://github.com/gabeklein/expressive/pull/832) [`3600c49`](https://github.com/gabeklein/expressive/commit/3600c493cffab48675bc6dbb4d47070a261e9942) `set()` factories are writable without a callback. `set(() => x)`, `set(async () => x)` and their `true`/`false` forms accept assignment like value forms, so a no-op callback kept only for writability can go. Dropping it changes timing: `set(f, () => {})` runs on activation and lets the async result overwrite a write made while pending; `set(f)` runs on first read and the write wins - use `set(f, true)` to keep activation timing. A write takes over from the factory: before first access the factory never runs; while pending its result is discarded, suspended reads settle to the written value, a later rejection is dropped and a required factory's `ready` hold releases. A constructor arg seeds a required factory the same way, skipping it. A `readonly` field rejects direct assignment at compile time; constructor args and `set({...})` still write it. The computed form, `set(self => ...)`, stays read-only.
+
+### Patch Changes
+
+- [#859](https://github.com/gabeklein/expressive/pull/859) [`bd33e34`](https://github.com/gabeklein/expressive/commit/bd33e34af218dee798dcbca862b1ee8f21754393) A getter read inside an effect or a `new()` keeps updating after that effect stops or that instance is destroyed. Listeners on longer-lived models are now released immediately when a model is destroyed, or when a React or jsx reader unmounts. An effect that stops itself while running stays stopped.
+
+- [#834](https://github.com/gabeklein/expressive/pull/834) [`1afeb40`](https://github.com/gabeklein/expressive/commit/1afeb40298921c57a3990a31e6ebdae5630fc152) A `set()` factory that throws on its first read no longer logs a warning. The error is still rethrown to every read, so the code that read it can handle it. A computed or getter that throws on its first compute still warns.
+
+## 0.97.1
+
+### Patch Changes
+
+- [#768](https://github.com/gabeklein/expressive/pull/768) [`1116f78`](https://github.com/gabeklein/expressive/commit/1116f784670ca1e94628884904ab99f11315d261) `Model.Values` no longer fails with "circularly references itself" on classes that reference each other and inherit a getter returning a mapped type over `this`, such as an ORM entity's `columns`. A regression in 0.97.0.
+
+## 0.97.0
+
+### Minor Changes
+
+- [#762](https://github.com/gabeklein/expressive/pull/762) [`340759c`](https://github.com/gabeklein/expressive/commit/340759c8fa3a4b2b6b759e9082f8a731ee338ac2) A value is left out of `get()` snapshots when its `get()` throws `false` (`get(): never { throw false }`), replacing `get: null`, which is now ordinary data and exports as is. The opt-out is meant for instruction values with nothing to export. Any other throw from that `get()`, such as a suspense Promise or an `Error`, propagates. `Model.Export` gives `never` for a value whose `get()` returns `never`, so `Model.Values`, `Model.Partial` and `Model.Value` type such a field `never`. `ref(this)` and `ref(this, fn)` proxies move to the new form. `map()` and `has()` snapshots now leave such values out too, so a snapshot's indices or size can differ from the live collection's. A `get()` snapshot taken after an earlier one threw no longer returns stale nested values.
+
 ## 0.96.0
 
 ### Minor Changes

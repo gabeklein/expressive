@@ -1,8 +1,9 @@
 import { Component } from '@expressive/mvc';
 import * as React from 'react';
 
-import './element';
-import './jsx-runtime';
+import { seamElements } from './element';
+import { hostComponent } from './style';
+import { hostWith } from './styling';
 
 import { Runtime } from './adapter';
 import { weak } from './runtime';
@@ -25,6 +26,9 @@ Object.defineProperty(Component.prototype, '_reactInternals', {
   }
 });
 
+seamElements();
+hostWith(hostComponent);
+
 Object.assign(Runtime, {
   idle: idle(React),
   dedupe,
@@ -45,8 +49,10 @@ Object.assign(Runtime, {
   ]
 });
 
-// Nothing is exported for app code - `Model`, `Component` and the instructions come
-// from `@expressive/mvc`; `has` and `map` collections are adopted in `element.ts`.
+// `Model`, `Component` and the instructions come from `@expressive/mvc`; styling
+// comes from here, so apps never import `@expressive/jsx` directly.
+export { Css, Style, style } from '@expressive/jsx';
+export { createElement } from './jsx-runtime';
 
 // A type-only export, so this entry's .d.ts stays linked to the adapter's
 // `Model`/`Component` augmentations; the bundler drops a bare import.

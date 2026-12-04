@@ -32,6 +32,7 @@ const PARENT = new WeakMap<object, Model | null>();
 
 /** Reference bound instance methods, or their getter, to real one. */
 const UNBIND = new WeakMap<any, any>();
+const OWNER = new WeakMap<Function, { owner: Model; key: string }>();
 
 /** List of methods defined by a given type. */
 const METHODS = new WeakMap<Function, Map<string, (value: any) => void>>();
@@ -56,7 +57,10 @@ const CHILDREN = new WeakMap<Model, Set<(child: Model) => void>>();
 const OWNS = new WeakMap<Model, Set<Model>>();
 
 /** Instances mid-activation. */
-const ACTIVE = new WeakMap<Model, { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] }>();
+type Active = { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] };
+
+const ACTIVE = new WeakMap<Model, Active>();
+const PARKED = new WeakMap<Model, Active>();
 const OWNED = new WeakMap<Model, Set<(child: Model) => void>>();
 
 type Got<C extends { get(...args: any[]): any }> = ReturnType<C['get']> extends infer R
@@ -162,9 +166,13 @@ declare namespace Model {
   /** What a listener receives - an event, or `true` ready, `false` flush done, `null` destroyed. */
   type Signal<T = Model> = Event<T> | true | false | null;
 
-  /** Exported form of a value - a Model as its `Values`, anything with `get()` as what that returns. */
+  /** Exported form of a value - a Model as its `Values`, anything with `get()` as what that returns; `never` if that `get()` never returns. */
   type Export<R> = R extends Model
     ? Values<R>
+    : R extends { get: infer G } & { get(): never }
+    ? 0 extends 1 & G
+      ? R
+      : never
     : R extends { get(): infer T }
     ? T
     : R;
@@ -172,12 +180,12 @@ declare namespace Model {
   /**
    * Plain snapshot of managed fields, child Models and `ref`-like values unwrapped - from `get()`.
    *
-   * A field whose every type member has `get: null` is `never` - the snapshot omits it.
+   * A field whose `get()` returns `never` is `never` - the snapshot omits it.
    */
-  type Values<T> = { [P in Field<T>]: T[P] extends { get: null } ? never : Export<T[P]> };
+  type Values<T> = { [P in Field<T>]: Export<T[P]> };
 
   /** Some fields of `T`, in exported form. */
-  type Partial<T> = { [P in Field<T>]?: T[P] extends { get: null } ? never : Export<T[P]> };
+  type Partial<T> = { [P in Field<T>]?: Export<T[P]> };
 
   /** Exported value of one field, `unknown` for a custom event. */
   type Value<T extends Model, K extends Model.Event<T>> = K extends keyof T
@@ -785,6 +793,37 @@ function init(state: Model, ...args: Model.Args) {
   PENDING.add(state);
 }
 
+/**
+ * Activate `state` with its effects and `ready` handlers parked - resolves once setup settles.
+ *
+ * For an instance built with bare `new`. Rejects with the error that destroys it before setup
+ * settles. Effects and `ready` handlers start when the resolved function is called - never if it
+ * is not, or if the instance is destroyed first. Until then `await state.set()` stays pending. An
+ * instance already active - by a first `hold` or otherwise - resolves at once with a no-op.
+ */
+function hold(state: Model): Promise<() => void> {
+  const up: Active = { waits: [], children: [], held: true, queue: [] };
+
+  PARKED.set(state, up);
+
+  try {
+    event(state);
+  } catch (error) {
+    return Promise.reject(error);
+  } finally {
+    PARKED.delete(state);
+  }
+
+  return new Promise((resolve, reject) => {
+    const destroyed = listener(state, () => reject(cause(state)), null);
+
+    Promise.all(up.waits).then(() => {
+      destroyed();
+      resolve(() => up.children.splice(0).forEach((release) => release()));
+    });
+  });
+}
+
 const cause = (state: Model) =>
   CAUSE.has(state) ? CAUSE.get(state) : new Error(`${state} is destroyed.`);
 
@@ -863,7 +902,7 @@ function activate(
 
   const above = PARENT.get(state);
   const owns = above && (OWNS.get(above) || OWNS.set(above, new Set()).get(above)!);
-  const up = above ? ACTIVE.get(above) : undefined;
+  const up = (above && ACTIVE.get(above)) || PARKED.get(state);
 
   if (owns) listener(state, () => void owns.delete(state), null);
 
@@ -1021,6 +1060,7 @@ function classify(
       const bound = fn.bind(is);
 
       UNBIND.set(bound, fn);
+      OWNER.set(bound, { owner: is, key });
       define(is, key, { value: bound, writable: true, configurable: true });
 
       for (const handler of stages(is.constructor as Model.Extends, 'method')) handler.call(is, key, bound, is);
@@ -1253,6 +1293,15 @@ function uid() {
 }
 
 /**
+ * Instance and key a bound method was read from - undefined for any other function.
+ *
+ * For hosts: a capitalized method rendered as a component reads its owner through this.
+ */
+function methodOf(fn: Function): { owner: Model; key: string } | undefined {
+  return OWNER.get(fn);
+}
+
+/**
  * Original function behind a bound Model method - any other function returns as given.
  *
  * Unwraps an instance's bound method, a prototype method's binding getter, and a `_` method's wrapper.
@@ -1284,4 +1333,4 @@ function parent(child: object, value?: Model | null) {
 }
 
 export type { Got, Handler, Keyed };
-export { adopt, defer, event, plain, unbind, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
+export { adopt, defer, event, hold, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };

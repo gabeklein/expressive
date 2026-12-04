@@ -1,5 +1,25 @@
 # @expressive/cli
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`03df04e`](https://github.com/gabeklein/expressive/commit/03df04efb4944132d9dbd94c321ed0adfa07e65a), [`0e07bda`](https://github.com/gabeklein/expressive/commit/0e07bda082b1a125d996236d501a202e880130f5), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`bd33e34`](https://github.com/gabeklein/expressive/commit/bd33e34af218dee798dcbca862b1ee8f21754393), [`54b60e9`](https://github.com/gabeklein/expressive/commit/54b60e923a827e31b34f88013f0ce05280a2314f), [`1afeb40`](https://github.com/gabeklein/expressive/commit/1afeb40298921c57a3990a31e6ebdae5630fc152), [`3600c49`](https://github.com/gabeklein/expressive/commit/3600c493cffab48675bc6dbb4d47070a261e9942)]:
+  - @expressive/mvc@0.98.0
+
+## 0.3.0
+
+### Minor Changes
+
+- [#767](https://github.com/gabeklein/expressive/pull/767) [`7d7714b`](https://github.com/gabeklein/expressive/commit/7d7714bd6fb2e55a0c552ede262ac4c8b60142fc) `main(import.meta, Type, { as })` makes a package a member of a command shared across packages: run as the entry, it roots `as` with its own command plus every installed package of its scope whose `bin` has an `as` entry - `filter` matches other names, `priority` orders the listing. Each member parses with its own copy of `@expressive/cli`. `main` now returns `Type` instead of a promise, for the bin to `export default`. A command class's own `static help` describes it in listings and atop its help; `help` is no longer required on `lazy` and `peer` commands.
+
+## 0.2.3
+
+### Patch Changes
+
+- Updated dependencies [[`340759c`](https://github.com/gabeklein/expressive/commit/340759c8fa3a4b2b6b759e9082f8a731ee338ac2)]:
+  - @expressive/mvc@0.97.0
+
 ## 0.2.2
 
 ### Patch Changes

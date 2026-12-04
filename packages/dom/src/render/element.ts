@@ -1,48 +1,28 @@
-import { Context } from '@expressive/mvc';
+import { afterPass, afterFlush, hostOf, inserted, unmountFiber } from '@expressive/jsx';
+import { activeDocument } from '../host';
+import { adopt, adopted, touch } from '../hydrate';
+import { applyClaim } from '../style';
+import { ALIASES, SVG, isEvent, isStringified } from '../tags';
+import type { Claim, Fiber, VNode } from '@expressive/jsx';
 
-import { ALIASES, isEvent, isStringified } from '../node/props';
-import type { VNode } from '../node/vnode';
-import { applyClaim, claim } from '../style/claim';
-import type { Appearance } from '../style/claim';
-import { unmatched } from '../style/diagnose';
-import { reserved } from '../style/protocol';
-import { inserted } from './commits';
-import type { Boundary, Fiber } from './fiber';
-import { complete, unmountFiber } from './mount';
-import { reconcileChildren } from './reconcile';
-import { focusing } from './render';
-import { afterFlush } from '../core/scheduler';
-import { adopt, adopted, touch } from './hydrate';
-import { hostOf } from './suspense';
-
-const SVG = 'http://www.w3.org/2000/svg';
 const CONTROLS = ['checked', 'value'];
 const CONTENT = ['dangerouslySetInnerHTML', 'innerHTML', 'innerText', 'textContent'];
 const controlled = new WeakMap<Element, Fiber>();
-const restoring = new WeakSet<Document>();
+const attached = new WeakMap<Fiber, unknown>();
+const restoring = new WeakSet<Document | ShadowRoot>();
+const mounting = new WeakMap<Fiber, boolean>();
 
-function mountElement(value: VNode, parent: globalThis.Node, before: globalThis.Node | null, context: Context, boundary?: Boundary, appearance?: Appearance) {
+function mountElement(fiber: Fiber, value: VNode, parent: globalThis.Node, before: globalThis.Node | null) {
   const tag = value.type as string;
-  const host = hostOf(parent);
-  const namespace = tag == 'svg' || host instanceof SVGElement && host.localName != 'foreignObject' ? SVG : undefined;
+  const host = hostOf(parent) as Element;
+  const namespace = tag == 'svg' || host.namespaceURI == SVG && host.localName != 'foreignObject' ? SVG : undefined;
   const element = adopt(
     parent,
     before,
-    () => namespace ? document.createElementNS(SVG, tag) : document.createElement(tag),
+    () => namespace ? activeDocument().createElementNS(SVG, tag) : activeDocument().createElement(tag),
     (node) => node.nodeType == 1 && (node as Element).localName == tag && ((node as Element).namespaceURI == SVG) == !!namespace
   );
-  const fiber: Fiber = {
-    kind: 'element',
-    key: value.key,
-    type: tag,
-    props: {},
-    context,
-    boundary,
-    start: element,
-    end: element,
-    children: [],
-    events: new Map()
-  };
+  fiber.events = new Map();
 
   const adopting = adopted(element);
 
@@ -52,12 +32,8 @@ function mountElement(value: VNode, parent: globalThis.Node, before: globalThis.
     if (tag != 'textarea' && !CONTENT.some((key) => key in value.props)) touch(element);
   }
 
-  complete(fiber, () => {
-    patchProps(fiber, value.props, appearance, adopting);
-  });
-
-  if (!adopting && (value.props.autofocus || value.props.autoFocus)) focusing.push(element);
-  return fiber;
+  mounting.set(fiber, adopting);
+  return element;
 }
 
 function attributeOf(key: string) {
@@ -80,13 +56,21 @@ function prune(element: Element, props: Record<string, any>) {
     if (name == 'style' || !expected.has(name.toLowerCase())) element.removeAttribute(name);
 }
 
-function patchProps(fiber: Fiber, next: Record<string, any>, appearance?: Appearance, adopting?: boolean) {
+function patchProps(fiber: Fiber, value: VNode, previousClaim?: Claim) {
+  const next = value.props as Record<string, any>;
   const element = fiber.start as Element;
+  const adopting = mounting.get(fiber);
+  const fresh = adopting === false;
+
+  mounting.delete(fiber);
+
+  if (fresh && (next.autofocus || next.autoFocus))
+    inserted(fiber, () => {
+      afterPass(() => element.isConnected && (element as HTMLElement).focus());
+    });
+
   const previous = fiber.props!;
   const raw = 'dangerouslySetInnerHTML' in next;
-  const resolved = appearance?.context?.resolve(next, fiber.type as string);
-
-  unmatched(next, [appearance?.context], appearance?.author, undefined, fiber.type as string);
 
   if (raw) {
     for (let index = fiber.children.length - 1; index >= 0; index--)
@@ -95,37 +79,20 @@ function patchProps(fiber: Fiber, next: Record<string, any>, appearance?: Appear
   }
 
   for (const key of Object.keys({ ...previous, ...next })) {
-    if (key[0] == '_') {
-      reserved(key);
-      continue;
-    }
-
-    if (key == 'children' || key == 'className' || key == 'key' || key == 'ref' || key == 'style' || CONTROLS.includes(key)) continue;
+    if (key[0] == '_' || key == 'children' || key == 'className' || key == 'key' || key == 'ref' || key == 'style' || CONTROLS.includes(key)) continue;
     if (previous[key] === next[key]) continue;
     if (adopting && unchanged(element, key, next[key])) continue;
     patchProp(fiber, element, key, previous[key], next[key]);
   }
 
-  const claimed = claim(element.ownerDocument, appearance, resolved, next.className, next.style);
+  applyClaim(element, previousClaim, fiber.claimed!);
 
-  applyClaim(element, fiber.claimed, claimed);
-  fiber.claimed = claimed;
-  fiber.props = next;
-  fiber.appearance = appearance;
+  return !raw;
+}
 
-  if (!raw) {
-    reconcileChildren(
-      fiber,
-      element,
-      null,
-      next.children,
-      fiber.context,
-      fiber.boundary,
-      claimed.context || appearance?.author
-        ? { author: appearance?.author, context: claimed.context, entries: [] }
-        : undefined
-    );
-  }
+function settleProps(fiber: Fiber, value: VNode, previous: Record<string, any>) {
+  const next = value.props as Record<string, any>;
+  const element = fiber.start as Element;
 
   for (const key of CONTROLS) {
     const value = next[key];
@@ -138,14 +105,14 @@ function patchProps(fiber: Fiber, next: Record<string, any>, appearance?: Appear
   }
 
   if (CONTROLS.some((key) => next[key] != null)) {
-    const document = element.ownerDocument;
+    const root = fiber.root!.target!;
 
     controlled.set(element, fiber);
 
-    if (!restoring.has(document)) {
-      restoring.add(document);
-      document.addEventListener('input', restoreTarget);
-      document.addEventListener('change', restoreTarget);
+    if (!restoring.has(root)) {
+      restoring.add(root);
+      root.addEventListener('input', restoreTarget);
+      root.addEventListener('change', restoreTarget);
     }
   }
 
@@ -154,8 +121,12 @@ function patchProps(fiber: Fiber, next: Record<string, any>, appearance?: Appear
 
 function patchProp(fiber: Fiber, element: Element, key: string, previous: any, next: any) {
   if (key == 'ref') {
-    applyRef(previous, null);
-    inserted(fiber, () => applyRef(next, element));
+    detachRef(fiber);
+    inserted(fiber, () => {
+      if (fiber.props!.ref !== next) return;
+      attached.set(fiber, next);
+      applyRef(next, element);
+    });
     return;
   }
 
@@ -255,12 +226,17 @@ function applyRef(ref: unknown, value: Element | null) {
   else if (ref && typeof ref == 'object' && 'current' in ref) (ref as { current: Element | null }).current = value;
 }
 
+function detachRef(fiber: Fiber) {
+  applyRef(attached.get(fiber), null);
+  attached.delete(fiber);
+}
+
 function unmountElement(fiber: Fiber) {
-  applyRef(fiber.props?.ref, null);
+  detachRef(fiber);
   for (const [id, listener] of fiber.events!) {
     const [name, capture] = id.split(':');
     (fiber.start as Element).removeEventListener(name, listener, capture === 'true');
   }
 }
 
-export { mountElement, patchProps, unmountElement };
+export { mountElement, patchProps, settleProps, unmountElement };

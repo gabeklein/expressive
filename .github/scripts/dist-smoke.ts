@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
  * published declarations with `skipLibCheck` off, bundled and minified so
  * `sideEffects` tree-shaking applies, then driven under happy-dom.
  */
-const PACKAGES = ['mvc', 'react', 'dom', 'router', 'inspect', 'steps', 'rpc', 'cli', 'env', 'dev'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'rpc', 'cli', 'env', 'dev'];
 
 function run(cmd: string[], cwd: string) {
   const { exitCode, stdout, stderr } = Bun.spawnSync(cmd, { cwd, stdout: 'pipe', stderr: 'pipe' });
@@ -55,6 +55,8 @@ try {
           ...tarballs,
           react: '^19',
           'react-dom': '^19',
+          preact: '^10',
+          'preact-render-to-string': '^6',
           'happy-dom': ROOT.devDependencies['happy-dom'],
           typescript: ROOT.devDependencies.typescript
         },
@@ -69,7 +71,7 @@ try {
 
   cpSync(resolve('.github/scripts/dist-smoke'), fixture, { recursive: true });
 
-  for (const name of PACKAGES)
+  for (const name of [...PACKAGES, 'compat'])
     process.stdout.write(run(['node', `probes/${name}.mjs`], fixture));
 
   const consumer = join(fixture, 'consumer');

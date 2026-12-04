@@ -1,6 +1,7 @@
-import { Component, unbind } from '@expressive/mvc';
+import { Component, Context as Scope, unbind } from '@expressive/mvc';
 import { createProvider, type Context } from './context';
 import { Runtime, useWatch } from './runtime';
+import { rendered, subcomponent } from './styling';
 
 declare module '@expressive/mvc' {
   interface Component {
@@ -33,6 +34,7 @@ Object.defineProperties(Component.prototype, {
 /**
  * On the root Component, host own-property keys are trapped so each lands as a
  * plain own property (out of observed state); each adapter assigns its own set.
+ * A subclass getter on a public one drops the host's write.
  */
 Component.on({
   type(type) {
@@ -41,13 +43,21 @@ Component.on({
     if (typeof render?.value == 'function')
       Object.defineProperty(type.prototype, 'render', { ...render, configurable: false });
 
-    if (type === Component)
-      for (const key of Runtime.ignore)
+    for (const key of Runtime.ignore) {
+      if (type === Component) {
         Object.defineProperty(Component.prototype, key, {
           set(value) {
             Object.defineProperty(this, key, { value, writable: true });
           }
         });
+        continue;
+      }
+
+      const own = Object.getOwnPropertyDescriptor(type.prototype, key);
+
+      if (own?.get && !own.set && key[0] != '_')
+        Object.defineProperty(type.prototype, key, { ...own, set() {} });
+    }
 
     subcomponents(type.prototype);
   },
@@ -116,22 +126,32 @@ function render(from: Component, context: Context) {
   const { is: owner } = from;
   // Read before bootstrap shadows an instance `render` with this host.
   const own = Object.prototype.hasOwnProperty.call(owner, 'render') && owner.render;
+  const given = scoped(owner);
   const teardown = () => {
     attempt?.remove();
     context.pop();
   };
 
-  const Render = () => (own || Object.getPrototypeOf(owner).render).call(from, from.props);
+  const Render = () => rendered(from, own || Object.getPrototypeOf(owner).render, from.props);
   const Component = () => {
     from = useWatch(from, () => {
       PLACING.get(owner)!.place();
       attempt?.commit();
     }, teardown);
 
-    return createFrame(from, context, createElement(Render));
+    if (scoped(owner) !== given) throw new Error(CHANGED);
+
+    return createFrame(from, given || context, createElement(Render));
   };
 
   return () => createElement(Component);
+}
+
+const CHANGED = '<Component for> cannot change to, from or between contexts - key the element by the context to remount it.';
+
+function scoped(owner: Component) {
+  const given = owner.constructor === Component && (owner.props as { for?: unknown }).for;
+  return given instanceof Scope ? given : undefined;
 }
 
 function wrappable(value: unknown): value is Function {
@@ -149,6 +169,8 @@ function assign(target: object, key: string, value: unknown) {
 
 /** Rewrite each own capitalized function on `target` into a subcomponent; a class renders as itself. */
 function subcomponents(target: object) {
+  const field = !Object.prototype.hasOwnProperty.call(target, 'constructor');
+
   for (const key of Object.getOwnPropertyNames(target)) {
     if (!/^[A-Z]/.test(key)) continue;
     const { value } = Object.getOwnPropertyDescriptor(target, key)!;
@@ -161,12 +183,15 @@ function subcomponents(target: object) {
         const Component = (props: unknown) =>
           render.call(useWatch(owner), props);
 
+        subcomponent(Component, owner, key, field ? () => render : undefined);
+
         Object.defineProperty(owner, key, {
           configurable: true,
           get: () => Component,
           set(fn: unknown) {
-            if (wrappable(fn)) render = fn;
-            else assign(owner, key, fn);
+            if (!wrappable(fn)) return assign(owner, key, fn);
+            render = fn;
+            subcomponent(Component, owner, key, () => render);
           }
         });
 

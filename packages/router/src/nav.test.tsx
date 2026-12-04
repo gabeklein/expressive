@@ -1,8 +1,8 @@
-import { act } from '@testing-library/react';
-import { renderToString } from 'react-dom/server';
+import { renderToString } from '@expressive/dom/server';
 import { expect, it } from 'vitest';
+import { Component } from '@expressive/mvc';
 
-import { browserRouter, mockPromise, renderAct } from '../test.setup';
+import { act, browserRouter, mockPromise, renderAct } from '../test.setup';
 import { NavLinks } from './nav';
 import { Route } from './route';
 
@@ -14,7 +14,7 @@ const current = (view: any) =>
 const links = (view: any) =>
   Array.from(view.container.querySelectorAll('a')).map((a: any) => a.getAttribute('href'));
 
-const page = (Nav: typeof NavLinks = NavLinks) => ({ children }: { children?: React.ReactNode }) => (
+const page = (Nav: typeof NavLinks = NavLinks) => ({ children }: { children?: Component.Node }) => (
   <div>
     <span data-page />
     <Nav />
@@ -104,7 +104,7 @@ it('will render an anonymous group transparently', async () => {
 
 it('will wrap a group via an overridden Group slot', async () => {
   class Sectioned extends NavLinks {
-    Group({ route, children }: { route: NavLinks.Entry; children?: React.ReactNode }) {
+    Group({ route, children }: { route: NavLinks.Entry; children?: Component.Node }) {
       return <section data-group>{route.label}{children}</section>;
     }
   }
@@ -171,8 +171,8 @@ it('will show NavLinks fallback while an Item suspends', async () => {
   expect(links(view)).toEqual(['/a']);
 });
 
-it('will list routes declared after it in a single-pass render', () => {
-  const html = renderToString(
+it('will list routes declared after it in a single-pass render', async () => {
+  const { html } = await renderToString(
     <Route as={Page}>
       <Route to="a" label="Alpha" />
       <Route to="b" />
@@ -188,7 +188,7 @@ it('will mark a scope with a page active while a child matches', async () => {
 
   const view = await renderAct(
     <Route as={Page}>
-      <Route to="docs" as={({ children }: { children?: React.ReactNode }) => <>{children}</>}>
+      <Route to="docs" as={({ children }: { children?: Component.Node }) => <>{children}</>}>
         <Route to="a" />
       </Route>
       <Route to="b" />
@@ -200,14 +200,14 @@ it('will mark a scope with a page active while a child matches', async () => {
   expect(marked).toEqual(['/docs', '/docs/a']);
 });
 
-it('will list routes its own scope contributes in a single-pass render', () => {
+it('will list routes its own scope contributes in a single-pass render', async () => {
   class Docs extends Route {
-    protected get children(): React.ReactNode {
+    protected get children(): Component.Node {
       return <><Route to="intro" />{super.children}</>;
     }
   }
 
-  const html = renderToString(
+  const { html } = await renderToString(
     <Docs as={Page}>
       <Route to="api" />
     </Docs>
@@ -219,7 +219,7 @@ it('will list routes its own scope contributes in a single-pass render', () => {
 
 it('will list routes a nested scope contributes once it mounts', async () => {
   class Generated extends Route {
-    protected get children(): React.ReactNode {
+    protected get children(): Component.Node {
       return <>{super.children}<Route to="made" /></>;
     }
   }
@@ -232,7 +232,7 @@ it('will list routes a nested scope contributes once it mounts', async () => {
     </Route>
   );
 
-  expect(renderToString(tree)).not.toContain('href="/g/made"');
+  expect((await renderToString(tree)).html).not.toContain('href="/g/made"');
   expect(links(await renderAct(tree))).toEqual(['/g/declared', '/g/made']);
 });
 
@@ -289,7 +289,7 @@ it('will link a scope that renders its own content, before and after mount', asy
   const expected = ['/docs', '/docs/a', '/guide', '/guide/b'];
   const server = document.createElement('div');
 
-  server.innerHTML = renderToString(tree);
+  server.innerHTML = (await renderToString(tree)).html;
 
   expect(links({ container: server })).toEqual(expected);
   expect(links(await renderAct(tree))).toEqual(expected);
@@ -309,7 +309,7 @@ it('will list a Route subclass that sets to as a field once it mounts', async ()
   );
 
   const server = document.createElement('div');
-  server.innerHTML = renderToString(tree);
+  server.innerHTML = (await renderToString(tree)).html;
 
   expect(links({ container: server })).toEqual(['/b']);
   expect(links(await renderAct(tree))).toEqual(['/docs', '/b']);
@@ -321,7 +321,7 @@ it('will render the same nav in a single pass as after mount', async () => {
   const tree = (
     <Route as={Page}>
       <>
-        <Route to="docs" label="Docs" as={({ children }: { children?: React.ReactNode }) => <>{children}</>}>
+        <Route to="docs" label="Docs" as={({ children }: { children?: Component.Node }) => <>{children}</>}>
           <Route to="a" label="A" />
           <Route to="old" redirect={() => undefined} />
         </Route>
@@ -336,7 +336,7 @@ it('will render the same nav in a single pass as after mount', async () => {
   const nav = (root: Element) => root.querySelector('ul')!.outerHTML.replace(/<!--[^>]*-->/g, '');
   const server = document.createElement('div');
 
-  server.innerHTML = renderToString(tree);
+  server.innerHTML = (await renderToString(tree)).html;
 
   expect(nav((await renderAct(tree)).container)).toBe(nav(server));
   expect(links({ container: server })).toEqual(['/docs', '/docs/a', '/api/model']);
@@ -344,27 +344,39 @@ it('will render the same nav in a single pass as after mount', async () => {
 });
 
 it('will follow routes added and removed after mount', async () => {
-  const tree = (extra: boolean) => (
-    <Route as={Page}>
-      <Route to="a" />
-      {extra && <Route to="b" />}
-    </Route>
-  );
+  let tree!: Tree;
 
-  const view = await renderAct(tree(true));
+  class Tree extends Component {
+    extra = true;
+
+    new() {
+      tree = this;
+    }
+
+    render() {
+      return (
+        <Route as={Page}>
+          <Route to="a" />
+          {this.extra && <Route to="b" />}
+        </Route>
+      );
+    }
+  }
+
+  const view = await renderAct(<Tree />);
   expect(links(view)).toEqual(['/a', '/b']);
 
-  await act(async () => view.rerender(tree(false)));
+  await act(() => (tree.extra = false));
   expect(links(view)).toEqual(['/a']);
 
-  await act(async () => view.rerender(tree(true)));
+  await act(() => (tree.extra = true));
   expect(links(view)).toEqual(['/a', '/b']);
 });
 
-it('will list a Route subclass declared with props in a single pass', () => {
+it('will list a Route subclass declared with props in a single pass', async () => {
   class Host extends Route {}
 
-  const html = renderToString(
+  const { html } = await renderToString(
     <Host as={Page}>
       <Host as={() => <p>home</p>} label="Home" />
       <Host to="guide" label="Guide">

@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { basename, dirname, relative, sep } from "node:path";
 
-import type { Exports } from "../call";
+import type { Exports, Signature } from "../call";
 import { RESERVED, type Tree as CallTree } from "../route";
 import type { ErrorClass, Parent } from "./scan";
 import type { Leaf, Tree } from "./surface";
@@ -16,7 +15,30 @@ export interface Located {
 
 export interface Exposed extends Located {
   calls: string[];
+  signatures: Record<string, Signature>;
   errors: ErrorClass[];
+}
+
+/**
+ * A stub calling `name`, one parameter per argument of `signature` - its `length` matches the source's.
+ *
+ * Parameters are numbered, so a server parameter cannot shadow `call` or `at`.
+ */
+export function callOf(name: string, signature: Signature = []): string {
+  const json = JSON.stringify;
+
+  if (signature === null) return `(a0) => call(at, ${json(name)}, a0)`;
+  if (signature === "=") return `(a0 = undefined) => call(at, ${json(name)}, a0)`;
+  if (!signature.length) return `() => call(at, ${json(name)})`;
+
+  const pairs = signature.map((arg, i) => {
+    if (arg.startsWith("...")) return [`...a${i}`, `${json(arg.slice(3))}: a${i}`];
+    if (arg.endsWith("=")) return [`a${i} = undefined`, `${json(arg.slice(0, -1))}: a${i}`];
+
+    return [`a${i}`, `${json(arg)}: a${i}`];
+  });
+
+  return `(${pairs.map(([param]) => param).join(", ")}) => call(at, ${json(name)}, { ${pairs.map(([, key]) => key).join(", ")} })`;
 }
 
 export type Locate = (file: string) => Located | undefined;
@@ -24,8 +46,6 @@ export type Locate = (file: string) => Located | undefined;
 export interface Stub {
   from?: string;
   at?: unknown;
-  imports?: string[];
-  lines?: string[];
 }
 
 export function locate(dir: string, file: string): Located | undefined {
@@ -42,47 +62,26 @@ export function locate(dir: string, file: string): Located | undefined {
 
 export const pathOf = ({ pattern }: Located) => "/" + pattern.join("/");
 
-const localId = ({ module }: Located, name: string) => (module ? `${module}:${name}` : name);
-const globalId = (at: Located, name: string) => `${pathOf(at)}#${localId(at, name)}`;
-
 export class Manifest<E extends Exposed = Exposed> {
   readonly modules = new Map<string, E>();
 
-  constructor(readonly salt?: string) {}
-
-  callId(at: Located, name: string): string {
-    return this.salt ? this.seal(globalId(at, name)) : localId(at, name);
-  }
-
   classId(at: Located, name: string): string {
-    return this.seal(globalId(at, name));
+    return `${pathOf(at)}#${at.module ? `${at.module}:${name}` : name}`;
   }
 
-  parentId(parent: Parent, locate: Locate): string {
+  protected parentId(parent: Parent, locate: Locate): string {
     return "id" in parent ? parent.id : this.classId(locate(parent.file)!, parent.name);
   }
 
-  byPattern(): E[][] {
-    const groups = new Map<string, E[]>();
-
-    for (const exposed of this.modules.values()) {
-      const key = pathOf(exposed);
-      groups.set(key, [...(groups.get(key) ?? []), exposed]);
-    }
-
-    return [...groups.values()];
-  }
-
-  stub(exposed: E, locate: Locate, { from = "@expressive/rpc", at = pathOf(exposed), imports = [], lines = [] }: Stub = {}): string {
+  stub(exposed: E, locate: Locate, { from = "@expressive/rpc", at = "/" + addressOf(exposed).join("/") }: Stub = {}): string {
     const json = JSON.stringify;
 
     return [
-      `import { ${["call", "define", ...imports].join(", ")} } from ${json(from)};`,
+      `import { call, define } from ${json(from)};`,
       ...this.parentImports(exposed),
       `const at = ${json(at)};`,
-      ...exposed.calls.map(name => `export const ${name} = (...args) => call(at, ${json(this.callId(exposed, name))}, args);`),
+      ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name])};`),
       ...this.errorLines(exposed, locate),
-      ...lines,
       "",
     ].join("\n");
   }
@@ -103,38 +102,6 @@ export class Manifest<E extends Exposed = Exposed> {
       const args = [json(this.classId(exposed, name)), json(name), ...(parent ? [json(this.parentId(parent, locate))] : [])];
       return `export const ${name} = define(${args.join(", ")});`;
     });
-  }
-
-  table(group: E[], alias: (file: string) => string): string {
-    const pick = (names: (exposed: E) => string[], id: (exposed: E, name: string) => string) =>
-      group.flatMap(exposed => names(exposed).map(name => `${JSON.stringify(id(exposed, name))}: ${alias(exposed.file)}.${name}`)).join(", ");
-
-    const calls = pick(exposed => exposed.calls, (exposed, name) => this.callId(exposed, name));
-    const classes = pick(exposed => exposed.errors.map(error => error.name), (exposed, name) => this.classId(exposed, name));
-
-    return `calls: { ${calls} }, classes: { ${classes} }`;
-  }
-
-  async exports(group: E[], load: (file: string) => Promise<Record<string, unknown>>, check: (file: string, exports: Exports) => void): Promise<Exports> {
-    const calls: Record<string, unknown> = {};
-    const classes: Record<string, unknown> = {};
-
-    for (const exposed of group) {
-      const mod = await load(exposed.file);
-      const own: Record<string, unknown> = {};
-
-      for (const name of exposed.calls) calls[this.callId(exposed, name)] = mod[name];
-      for (const { name } of exposed.errors) own[this.classId(exposed, name)] = mod[name];
-
-      check(exposed.file, { calls, classes: own });
-      Object.assign(classes, own);
-    }
-
-    return { calls, classes };
-  }
-
-  protected seal(id: string): string {
-    return this.salt ? createHash("sha256").update(this.salt + id).digest("base64url").slice(0, 16) : id;
   }
 }
 
@@ -174,8 +141,6 @@ export const addressOf = ({ pattern, module }: Located): string[] => (module ? [
 
 const labelOf = ({ pattern, file }: Located) => [...pattern, basename(file)].join("/");
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
-const member = (key: string) => (IDENTIFIER.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`);
 
 export interface Layer<G> {
   gate?: G;
@@ -188,28 +153,19 @@ type Load = (file: string) => Promise<Record<string, unknown>>;
 type Route = (gate: never, children: CallTree) => CallTree;
 
 export class Calls extends Manifest {
-  callId(at: Located, name: string): string {
-    return this.salt ? this.seal(`/${addressOf(at).join("/")}#${name}`) : name;
-  }
-
   classId(_at: Located, name: string): string {
     return name;
   }
 
-  stub(exposed: Exposed, locate: Locate, { from = "@expressive/rpc", at = pathOf(exposed), lines = [] }: Stub = {}): string {
+  stub(exposed: Exposed, locate: Locate, { lines = [], ...stub }: Stub & { lines?: string[] } = {}): string {
     this.check(exposed);
 
-    const node = "api" + String(at).split("/").filter(Boolean).map(member).join("");
+    return super.stub(exposed, locate, stub) + lines.map(line => line + "\n").join("");
+  }
 
-    return [
-      `import { api, define } from ${JSON.stringify(from)};`,
-      ...this.parentImports(exposed),
-      `const at = ${node};`,
-      ...exposed.calls.map(name => `export const ${name} = at${member(this.callId(exposed, name))};`),
-      ...this.errorLines(exposed, locate),
-      ...lines,
-      "",
-    ].join("\n");
+  /** Each call's signature by its path. */
+  signatures(): Record<string, Signature> {
+    return Object.fromEntries([...this.modules.values()].flatMap(exposed => exposed.calls.map(name => [[...addressOf(exposed), name].join("/"), exposed.signatures[name]])));
   }
 
   check(exposed: Exposed) {
@@ -252,7 +208,7 @@ export class Calls extends Manifest {
 
       if (exposed.module) layer = child(layer, exposed.module, addressOf(exposed), exposed);
 
-      for (const name of exposed.calls) layer.calls.set(this.callId(exposed, name), { exposed, name });
+      for (const name of exposed.calls) layer.calls.set(name, { exposed, name });
     }
 
     const clashes = (layer: Layer<G>, path: string[]) => {
@@ -302,7 +258,7 @@ export class Calls extends Manifest {
       "",
       `const api = ${render(layout, "")};`,
       "",
-      `export const handle = handler(api, { errors${base ? `, base: ${json(base)}` : ""} });`,
+      `export const handle = handler(api, { errors, signatures: ${json(this.signatures())}${base ? `, base: ${json(base)}` : ""} });`,
       "",
     ].join("\n");
   }
@@ -328,6 +284,6 @@ export class Calls extends Manifest {
       Object.assign(errors, classes);
     }
 
-    return { tree: await make(layout), errors };
+    return { tree: await make(layout), errors, signatures: this.signatures() };
   }
 }

@@ -1,9 +1,10 @@
 import { Component } from '@expressive/mvc';
-import { elements } from '@expressive/mvc/jsx-runtime';
-import type { Renderable } from '@expressive/mvc/jsx-runtime';
+import { elements } from '@expressive/mvc/host';
+import type { Renderable } from '@expressive/mvc/host';
 import { useAmbient } from './context';
 import { Runtime, useFactory, useWatch } from './runtime';
 import { createFrame } from './component';
+import { rendered } from './styling';
 
 declare module '@expressive/mvc' {
   interface Component {
@@ -52,27 +53,39 @@ export function seam(
 /**
  * Every class the core declares renderable - `Component`, `has` lists and
  * pools, `map` collections - gets the one getter. `is` resolves a derived view
- * to its instance; a Component renders through its ownership frame, anything
- * else through `render()`.
+ * to its instance.
  */
-elements((Type) => {
-  Object.defineProperty(Type.prototype, '$$typeof', {
-    get(this: Renderable) {
-      const self = this.is;
+export function seamElements() {
+  elements((Type) => {
+    Object.defineProperty(Type.prototype, '$$typeof', {
+      get(this: Renderable) {
+        const self = this.is;
+        const type = elementType(self);
 
-      return self instanceof Component
-        ? seam(self, false, Element.bind(self), self.key)
-        : seam(self, {}, Members.bind(self), null);
-    }
+        return self instanceof Component
+          ? seam(self, false, type, self.key)
+          : seam(self, {}, type, null);
+      }
+    });
   });
-});
+}
+
+/**
+ * Host component rendering an element instance - a Component through its
+ * ownership frame, a collection through `render()`. A new function per call.
+ */
+export function elementType(from: Renderable) {
+  const self = from.is;
+
+  return self instanceof Component ? Element.bind(self) : Members.bind(self);
+}
 
 function Element(this: Component){
   const outer = useAmbient();
   const render = useFactory(() => {
     let from = this;
     const context = outer.push(this);
-    const Content = () => from.render(from.props);
+    const Content = () => rendered(from, from.render, from.props);
 
     return () => {
       from = useWatch(this, () => () => context.pop());
