@@ -132,7 +132,7 @@ waits to itself.
 literal (`export const label = "Blog"`) - the generated tree inlines it, so a lazy module's label is
 on hand before its chunk loads; anything else fails generation. A leaf labels itself, a folder's
 `index.tsx` its folder: the parent of its page, or, with no other routes inside, the one route it
-collapses to - its page's own `Route.get().label`. In dev, an edited label shows after a restart.
+collapses to - its page's own `Route.get().label`.
 
 The root `index.tsx` may export `Router`, a subclass of dev's `Router`, mounted in its place - to
 override `navigate()` for View Transitions, or add methods. Subclass dev's, not router's
