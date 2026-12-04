@@ -4,7 +4,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as react from '@expressive/react';
 import { Model, Component, get, set, ref, def, has, map } from '@expressive/mvc';
 
-assert.deepEqual(Object.keys(react), [], 'the react dist re-exports something');
+assert.deepEqual(Object.keys(react).sort(), ['Css', 'Style', 'createElement', 'style'], 'the react dist exports more than styling');
+
+const runtime = await import('@expressive/react/jsx-runtime');
+const { jsxDEV } = await import('@expressive/react/jsx-dev-runtime');
+
+assert.equal(typeof jsxDEV, 'function', 'jsxDEV is not exported by the dev runtime');
+assert.equal(
+  renderToStaticMarkup(runtime.jsx('i', { children: react.createElement('b', { key: 1 }, 'styled') })),
+  '<i><b>styled</b></i>'
+);
 
 for (const [name, value] of Object.entries({ Model, Component, get, set, ref, def, has, map }))
   assert.equal(typeof value, 'function', name + ' is not exported by the core dist');

@@ -1,6 +1,6 @@
 {
   "name": "@expressive/mvc",
-  "version": "0.97.1",
+  "version": "0.98.0",
   "description": "Class-based reactive state management - framework-agnostic core of Expressive MVC.",
   "sideEffects": false,
   "keywords": [
@@ -42,13 +42,9 @@
       "types": "./dist/hot.d.ts",
       "default": "./dist/hot.js"
     },
-    "./jsx-runtime": {
-      "types": "./dist/jsx-runtime.d.ts",
-      "default": "./dist/jsx-runtime.js"
-    },
-    "./jsx-dev-runtime": {
-      "types": "./dist/jsx-dev-runtime.d.ts",
-      "default": "./dist/jsx-dev-runtime.js"
+    "./host": {
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
     }
   },
   "engines": {

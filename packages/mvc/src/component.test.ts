@@ -16,6 +16,17 @@ it('will render children by default', () => {
   expect(Component.new({}).render()).toBe(null);
 });
 
+it('will render children and provide nothing for a given context', () => {
+  class Session extends Model {}
+
+  const context = new Context({ Session });
+  const provider = Component.new({ for: context, children: 'members' }, new Context());
+
+  expect(provider.render()).toBe('members');
+  expect(Context.get(provider).get(Session, false)).toBeUndefined();
+  context.pop();
+});
+
 it('will derive key from instance identity', () => {
   const foo = Component.new({});
 
@@ -364,6 +375,15 @@ describe('for', () => {
   class Session extends Model {
     name = 'none';
   }
+
+  it('will render children, not a provided Component', () => {
+    class Panel extends Component {}
+
+    const panel = Panel.new();
+    const provider = Component.new({ for: panel, children: 'kids' } as any);
+
+    expect(provider.render()).toBe('kids');
+  });
 
   it('will provide a class swapped in for once', async () => {
     class Other extends Model {}

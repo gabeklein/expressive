@@ -4,7 +4,7 @@ import { Context, resolver, within } from './context';
 import { get } from './field/get';
 import { ref } from './field/ref';
 import { set } from './field/set';
-import { Model } from './model';
+import { Model, hold, methodOf } from './model';
 import { update } from './store';
 import { event, listener, watch } from './observable';
 
@@ -361,6 +361,22 @@ it('will destroy parent after child property cleared', () => {
 });
 
 describe('methods', () => {
+  it('will record the owner of a bound method', () => {
+    class Test extends Model {
+      Header() {
+        return null;
+      }
+    }
+
+    const test = Test.new();
+    const { Header } = test;
+
+    expect(methodOf(Header)!.owner).toBe(test.is);
+    expect(methodOf(Header)!.key).toBe('Header');
+    expect(methodOf(() => null)).toBeUndefined();
+
+  });
+
   it('will auto bind', async () => {
     class FooBar extends Model {
       method() {
@@ -3897,6 +3913,125 @@ describe('context argument', () => {
   });
 });
 
+describe('hold', () => {
+  it('will finish setup with effects and ready parked until started', async () => {
+    const order: string[] = [];
+    const promise = mockPromise();
+
+    class Child extends Model {
+      protected new() {
+        this.get(() => void order.push('child effect'));
+      }
+    }
+
+    class Test extends Model {
+      child = new Child();
+
+      protected async new() {
+        this.get(() => void order.push('effect'));
+        await promise;
+        order.push('new');
+      }
+    }
+
+    Test.on({ ready: () => void order.push('ready') });
+
+    const test = new Test();
+    const held = hold(test);
+
+    promise.resolve();
+    const start = await held;
+    await flushMicrotasks();
+    expect(order).toEqual(['new']);
+
+    start();
+    start();
+    await flushMicrotasks();
+    expect(order).toEqual(['new', 'ready', 'child effect', 'effect']);
+  });
+
+  it('will reject with an error thrown or rejected in setup', async () => {
+    const error = new Error('refused');
+
+    class Sync extends Model {
+      protected new() {
+        throw error;
+      }
+    }
+
+    class Async extends Model {
+      protected async new() {
+        throw error;
+      }
+    }
+
+    const stop = Model.on({ catch: () => {} });
+
+    await expect(hold(new Sync())).rejects.toBe(error);
+    await expect(hold(new Async())).rejects.toBe(error);
+    stop();
+  });
+
+  it('will reject once destroyed while setup is still pending', async () => {
+    class Test extends Model {
+      protected new() {
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const test = new Test();
+    const held = hold(test);
+
+    test.set(null);
+    await expect(held).rejects.toThrow(`${test} is destroyed.`);
+  });
+
+  it('will resolve a no-op for an active instance or a second hold', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const active = Test.new();
+    await flushMicrotasks();
+    (await hold(active))();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    const test = new Test();
+    const first = hold(test);
+    const second = await hold(test);
+
+    second();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    (await first)();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(2);
+  });
+
+  it('will not start effects of an instance destroyed before release', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const test = new Test();
+    const start = await hold(test);
+
+    test.set(null);
+    start();
+    await flushMicrotasks();
+    expect(effect).not.toHaveBeenCalled();
+  });
+});
+
 describe('activation', () => {
   // e.g. React element internals like `_owner`, installed before activation
   it('will ignore non-configurable own value properties', () => {
@@ -5752,6 +5887,88 @@ describe('on catch stage (static)', () => {
 });
 
 describe('computed (getters)', () => {
+  it.each([
+    ['an effect which stops', (create: () => void) => {
+      class Other extends Model {}
+
+      Other.new().get(create)();
+    }],
+    ['a new() which is destroyed', (create: () => void) => {
+      class Reader extends Model {
+        new() {
+          create();
+        }
+      }
+
+      Reader.new().set(null);
+    }]
+  ])('will keep deriving when read in its own new(), created inside %s', async (_, within) => {
+    class Leaf extends Model {
+      value = 1;
+    }
+
+    class Source extends Model {
+      foo = 1;
+      leaf = new Leaf();
+
+      get double() {
+        return this.foo * 2 + this.leaf.value;
+      }
+
+      new() {
+        void this.double;
+      }
+    }
+
+    let source!: Source;
+
+    within(() => void (source = Source.new()));
+
+    source.foo = 2;
+    await expect(source).toHaveUpdated();
+    expect(source.double).toBe(5);
+
+    source.leaf.value = 2;
+    await expect(source).toHaveUpdated();
+    expect(source.double).toBe(6);
+  });
+
+  it.each([
+    ['first', false],
+    ['again after its input changes', true]
+  ])('will keep deriving after a new() which read it %s is destroyed', async (_, again) => {
+    class Child extends Model {
+      value = 1;
+    }
+
+    class Source extends Model {
+      child = new Child();
+      get double() {
+        return this.child.value * 2;
+      }
+    }
+
+    const source = Source.new();
+    const next = Child.new();
+
+    class Reader extends Model {
+      new() {
+        void source.double;
+      }
+    }
+
+    if (again) void source.double;
+
+    source.child = next;
+    Reader.new().set(null);
+    await expect(source).toHaveUpdated();
+
+    next.value = 5;
+    await expect(source).toHaveUpdated();
+
+    expect(source.double).toBe(10);
+  });
+
   it.each([
     ['will read last value after destroy', true, 4],
     ['will read undefined if never evaluated before destroy', false, undefined]

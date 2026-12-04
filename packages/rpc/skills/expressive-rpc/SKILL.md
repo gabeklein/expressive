@@ -46,7 +46,7 @@ A server module under `dir` may export:
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
-Anything else fails the build: a sync function, a value, `export *`, a non-Error class, a default outside an index. Twin-shaped exports (Model classes) are refused - stateful twins are `@expressive/dev`'s. `with` and `then` are the client's - no call, module or folder takes them.
+Anything else fails the build: a sync function, a value, `export *`, a non-Error class, a default outside an index. `with` and `then` are the client's - no call, module or folder takes them.
 
 Only calls the client build imports are served. Helpers belong outside `dir` (`server/`, `shared/`), or in a module `test` leaves plain; a type a call's signature names must be importable by the client.
 
@@ -97,9 +97,22 @@ const found: types.Result[] = await claim.search(query);
 
 ## Addressing
 
-A call's address is its place in the tree: folders, then the module - an index is its folder. `api/todos.ts#list` → `POST /todos` with `x-expressive-call: list`; `api/admin/users.ts#ban` → `POST /admin/users`, `ban`; `api/index.ts#hello` → `POST /`, `hello`. Folders are static names only (`[param]` folders throw). A module and a folder of one name (`todos.ts` beside `todos/`), or a call named as a sibling path, fail the build.
+A call's address is its place in the tree: folders, the module - an index is its folder - then its name. `api/todos.ts#list` → `POST /todos/list`; `api/admin/users.ts#ban` → `POST /admin/users/ban`; `api/index.ts#hello` → `POST /hello`. Folders are static names only (`[param]` folders throw). A module and a folder of one name (`todos.ts` beside `todos/`), or a call named as a sibling path, fail the build.
 
-Addresses are readable and stable across deploys. `opaque: true` seals call names in a build - paths stay readable - so a client from an older deploy fails instead of calling changed code.
+## Wire
+
+```
+POST /todos/add
+content-type: application/json
+
+{ "title": "milk" }
+```
+
+- Body: an object keyed by parameter name, read from the source at build. One destructured parameter is the body itself; a destructured parameter beside others fails the build; a rest parameter is one key holding an array; an `undefined` argument is left out; no parameters, no body. A stub declares the source's parameters, defaults included, so its `length` matches.
+- An array by position also works - provisional, for the `client().api` proxy, which has no build to read names from; revisited when the client surface is pruned. `handler(tree)` knows positions only: it takes arrays and refuses an object with a 400.
+- Reply: the value as JSON, 204 for `undefined`. An error: `application/problem+json` with `status`, `detail` (the message), `type` (the class's name, see [Errors](#errors)) and the error's own fields.
+- A call URL is always the call's: another method replies 405, another content-type than `application/json` 415 (no body included). The JSON content-type forces a cross-origin preflight, so another origin calls only where the app answers it - CORS is the app's, in a [server entry](#server-entry) or [your own server](#your-own-server). `@expressive/dev` also refuses `Sec-Fetch-Site: cross-site`; rpc leaves it to the app.
+- Parameter names are part of the wire - renaming one changes the request.
 
 `rpc({ base: "/api" })` serves the tree under a path - `api/todos.ts` → `POST /api/todos`. Stubs send there and `handle` answers only beneath it, given the full request - for a host that routes a prefix to the server (Firebase Hosting rewrites, a shared origin).
 
@@ -109,9 +122,9 @@ Arguments and results cross as JSON plus what JSON loses: `Date` (an invalid one
 
 ## Errors
 
-`HttpError` and its subclasses map to statuses: `BadRequest` 400, `Unauthorized` 401, `PaymentRequired` 402, `Forbidden` 403, `NotFound` 404, `MethodNotAllowed` 405, `Conflict` 409, `Gone` 410, `PayloadTooLarge` 413, `UnprocessableEntity` 422, `TooManyRequests` 429, `InternalError` 500, `NotImplemented` 501, `ServiceUnavailable` 503. A status outside 400-599 replies 500 with the error's fields intact - `Redirect(location, status = 302)` arrives as a `Redirect` carrying both, for the client to act on. Extend one, or set `status` on your own, to add a kind.
+`HttpError` and its subclasses map to statuses: `BadRequest` 400, `Unauthorized` 401, `PaymentRequired` 402, `Forbidden` 403, `NotFound` 404, `MethodNotAllowed` 405, `Conflict` 409, `Gone` 410, `PayloadTooLarge` 413, `UnprocessableEntity` 422, `TooManyRequests` 429, `InternalError` 500, `NotImplemented` 501, `ServiceUnavailable` 503. A 3xx status replies 400, and any other outside 400-599 replies 500, with the error's fields and its own `status` in the body - `Redirect(location, status = 302)` arrives as a `Redirect` carrying both, for the client to act on. Extend one, or set `status` on your own, to add a kind.
 
-An exported Error class crosses by the name it is exported under - `"error": "Duplicate"` on the wire, and the rebuilt error's `name`. Names are app-wide: two classes exported under one name fail the build - rename at the export (`export { Taken as ClaimTaken }`); one class reached twice is fine. Keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves. Any other thrown error replies 500 - its message in dev, with a warning naming its class, a generic one in build.
+An exported Error class crosses by the name it is exported under - `"type": "Duplicate"` on the wire, and the rebuilt error's `name`. Its own fields ride beside `type`, `status` and `detail`; `type` and `detail` are the reply's, so an error class declaring either fails the build. `status` crosses only when the error has one. Names are app-wide: two classes exported under one name fail the build - rename at the export (`export { Taken as ClaimTaken }`); one class reached twice is fine. Keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves. Any other thrown error replies 500 - its message in dev, with a warning naming its class, a generic one in build.
 
 ## Gates and Current
 
@@ -150,8 +163,33 @@ export default () => {
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
 - A class gate below a function gate is per call too - its `key()` and `ttl` cache nothing.
-- The gate returns nothing - a returned Model is not handed on.
+- Finishing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value is ignored - a returned Model is not handed on.
+- `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on:
+
+  ```ts
+  export default async () => {
+    const reply = await Current.get().next();
+    if (reply.status >= 500) await audit(reply.status);
+  };
+  ```
 - An index declares its gate itself: share one as `export default () => guard()`, not by exporting the import.
+
+### Replying from a gate or route
+
+In a gate, and in a [server entry](#server-entry)'s routes, `Current.get()` also reads the body and decides the reply:
+
+```ts
+const { json, send } = Current.get();
+const event = await json(Event.parse);   // the check types it; a throw refuses with BadRequest
+await send(200);                         // the reply leaves
+await process(event);                    // after-work
+```
+
+- `json(check?)` parses a `application/json` or `+json` body, `undefined` when empty; anything else, invalid JSON or a throwing `check` rejects with `BadRequest` (an `HttpError` from `check` keeps its status). `text()` reads it as a string. Both cap the body at 1 MB (`PayloadTooLarge`). `request` reads the same once-buffered body, uncapped.
+- `send(body?)` or `send(status, body?)` decides the reply and resolves once it has left; code after it is after-work, handed to the host's `ctx.waitUntil`. A number is a status, a `Response` the whole reply; plain objects, arrays, numbers, booleans and `null` go as JSON, a string as text, bytes, `Blob`, `FormData`, `URLSearchParams` as `Response` takes them, a `ReadableStream` or async iterable streamed, each pull in the request's scope, which stays open until the stream ends - a returned `Response`'s own stream does not hold it. Nothing is 204. A Model, a class instance, a `Map` or a `bigint` throws - send its values. `Current.send(...)` is sugar.
+- A second `send`, or `setHeader` after one, throws. In a call `send`, `json`, `text` and `next` throw - a call answers with its return value.
+- `ctx` is the host's execution context, with stand-ins where it lacks a member - `waitUntil` logs a rejection. `params` is what the host matched, `{}` in a call.
+- Headers and cookies join the reply of the layer that set them - a gate's set after `await next()` reach its own reply once.
 
 ### Cookies
 
@@ -194,7 +232,7 @@ export async function logout() {
 
 Set-Cookie reaches a browser's cookie jar on its own; a cross-origin client needs `credentials: "include"` in its `transport`.
 
-`Current` is the lower level, for adapters and libraries: `.request`, `.url`, `.cookies` (every cookie as sent, undeclared ones included), `.env` (the built server's second `fetch` argument, the plugin's `env` in dev, `{}` without; type it with `declare module "@expressive/rpc" { interface Env { API_KEY: string } }`) and `setHeader(name, value)` for any other reply header - the reply's own (`content-type` and the like) win; read one on the client through `configure({ reply })`.
+`Current` is the lower level, for adapters and libraries: `.request`, `.url`, `.cookies` (every cookie as sent, undeclared ones included), `.env` (the built server's second `fetch` argument, the plugin's `env` in dev, `{}` without; type it with `declare module "@expressive/rpc" { interface Env { API_KEY: string } }`), `.ctx` (the third) and `setHeader(name, value)` for any other reply header - the reply's own (`content-type` and the like) win; read one on the client through `configure({ reply })`.
 
 ## Client
 
@@ -211,14 +249,14 @@ configure({
 });
 ```
 
-`client(options)` builds a separate one. Without a `location`, a relative `base` throws - pass an absolute one. `configure({ base })` goes in front of the plugin's `base` - an origin, not the path again. `errors: { Duplicate }` rebuilds a thrown error as the class given for its name, not a stand-in.
+`client(options)` builds a separate one. Without a `location`, a relative `base` throws - pass an absolute one. `configure({ base })` goes in front of the plugin's `base` - an origin, not the path again. `errors: { Duplicate }` rebuilds a thrown error as the class given for its name, not a stand-in. A reply other than 2xx JSON, a 204 or `application/problem+json` - a host error page, say - rejects with an `HttpError` carrying its status and text; a test double replies `application/json` with the bare value.
 
-Every stub is a member of the client's `api` tree - `api.admin.users.ban` is `ban` from `api/admin/users.ts`, the same function each access. Any node or call takes `.with({ signal, timeout })` for the calls under it; nested, the inner extend the outer:
+For `signal` or `timeout`, call through the client's `api` tree - `api.admin.users.ban` is `ban` from `api/admin/users.ts`. Any node or call takes `.with({ signal, timeout })` for the calls under it; nested, the inner extend the outer. The tree sends arguments by position (provisional):
 
 ```ts
-import { list } from "../api/todos";
+import { api } from "@expressive/rpc";
 
-await list.with({ signal: controller.signal, timeout: 10_000 })();
+await api.todos.list.with({ signal: controller.signal, timeout: 10_000 })();
 ```
 
 An abort rejects with the signal's reason, a timeout with a `TimeoutError`.
@@ -252,7 +290,7 @@ export { Room } from "./room";   // a Durable Object, say
 
 - `handle(request)` answers a call and gives anything else `undefined`. Pass the request as received - under `rpc({ base })` it matches the prefix itself.
 - The entry and the calls share one copy of every module, in dev and in the build.
-- The entry's `fetch` runs in the request's scope, as a call does: `Current.get()` is the request and a `Cookies` subclass reads and sets cookies in any route, what it sets joining the route's response. A folder's gate is the calls' - a route checks its own access.
+- The entry's `fetch` runs in the request's scope, as a call does: `Current.get()` is the request and a `Cookies` subclass reads and sets cookies in any route, what it sets joining the route's response. `json`, `text` and `send` work there ([Replying](#replying-from-a-gate-or-route)); returning nothing passes on, and `next` throws. A folder's gate is the calls' - a route checks its own access.
 - `vite build` bundles the entry as `dist/server/index.js`, its other exports included.
 - In dev the entry's `fetch` runs on every request before Vite, with `ctx.waitUntil` logging a rejection. `env` is `rpc({ env })`'s result (say, wrangler's `getPlatformProxy().env`) plus an `ASSETS` that hands the request back to Vite.
 - In Hono, `handle` is middleware - `undefined` falls through to `next()`. Hono's `mount()` would strip the prefix and wants a handler that always returns a `Response`; neither fits, so skip it:
@@ -267,6 +305,7 @@ export { Room } from "./room";   // a Durable Object, say
   export default app;
   ```
 - `@expressive/rpc/calls` is the server's: a client import fails the build, and a call to `handle` outside a server the plugin builds or runs throws. One rpc dev server per process serves it.
+- `@expressive/rpc/protocol`, and `@expressive/rpc/vite`'s named exports beside the plugin, are for hosts and generated code, not app API.
 
 ## Your own server
 
@@ -307,7 +346,7 @@ export const { api } = client<typeof Api>({ base: "/api", errors: { Duplicate } 
 await api.admin.users.ban(7);
 ```
 
-- `handler(tree)` gives a request that is not a call `undefined`. `Current`, `Cookies` and gates work in its calls as under the plugin; `scoped(app)` gives the app's own routes the same scope, what they set joining their response.
+- `handler(tree)` gives a request that is not a call `undefined`. It knows calls by position only: the typed `api` client sends arrays, and an object body gets a 400 (provisional). `Current`, `Cookies` and gates work in its calls as under the plugin; `scoped(app)` gives the app's own routes the same scope, what they set joining their response.
 - The process loads its call modules itself - a long-lived job queue, db handle or `bun:sqlite` is shared with the calls.
 - Import the tree as a type only - a value import ships server code to the client. Error classes come from a module both sides import.
 - In dev, proxy the base to the server: `server: { proxy: { "/api": "http://localhost:8787" } }` in `vite.config.ts`.
@@ -339,6 +378,5 @@ Use `vite build` or `createBuilder().buildApp()` - the legacy `build()` API buil
 ## Limits
 
 - Binary goes base64 inside the JSON body - fine for documents and images, not for large uploads; take those through a [server entry](#server-entry). No `Blob`, `File` or streams as arguments.
-- Worker bindings (`env`) and `ctx` do not reach calls - import `env` and `waitUntil` from `cloudflare:workers`, or handle the request in the entry.
 - Module state lives per isolate or process - keep shared state in a store.
 - An error class extending a package's export (`extends ZodError`) is not followed; the server checks it is an `Error` at startup.

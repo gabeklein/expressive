@@ -1,70 +1,22 @@
-import type { Env } from "@expressive/rpc";
-import { isCall, scoped } from "@expressive/rpc/http";
-import { bind, dispatch, failure, install, verify, type Endpoint } from "@expressive/rpc/protocol";
+import type { Env, ExecutionCtx } from "@expressive/rpc";
 
-import { wrap, type AppConfig, type Ctx } from "./server/config";
-
-/** An export of a server module - its index in the module list, and its name. */
-export type Ref = [module: number, name: string];
-
-/** One folder of remotes: its route pattern, and its calls and error classes by id. */
-export interface FolderRefs {
-  pattern: string[];
-  calls: Record<string, Ref>;
-  classes: Record<string, Ref>;
-}
-
-type Handlers<T> = Omit<T, "port" | "remote" | "target" | "fetch" | "around">;
+const UNBUILT = "@expressive/dev/fetch is the built server app - `expressive dev build` makes it for server.ts. Dev serves the app itself and never runs server.ts.";
 
 /**
- * The `target: "fetch"` server - the generated `dist/server/index.js` default-exports it.
+ * The built server app as a fetch handler, for `server.ts`.
  *
- * Answers remote calls, then `config.fetch`, else 404, with `env` bound for `Current.get().env`.
- * `config.fetch`'s `next` resolves that 404.
- * Calls and `config.fetch` each run inside `config.around`.
- * `env` defaults to `{}`; `ctx` to a stand-in whose `waitUntil` logs a rejection.
- * Members of `config` other than `port`, `remote`, `target`, `fetch` and `around` join the result.
- * Throws on creation if a ref names no export or a folder's class is not an Error - a bad build fails at module load.
+ * Covers `handle`, then `api/` calls and routes, then pages and static files - `env` is the request's bindings, `ctx` the host's execution context.
+ * The name is the interface, not the deploy target: Bun imports it on the node target too.
+ * Pages and files come from `env.ASSETS` on the fetch target, from `dist/client` on node, where `env` - a plain object - layers over `process.env` and the `.env` files.
+ * Only `expressive dev build`'s server bundle has it: a client import fails the build, any import fails `expressive dev`, and elsewhere - a unit test - `fetch` throws.
+ *
+ * @example
+ * const worker = { ...app, scheduled: (event: unknown, env: Env) => sweep(env) };
  */
-export function fetchHandler<T extends AppConfig>(config: T, modules: Record<string, unknown>[], manifest: FolderRefs[]): Handlers<T> & {
-  fetch(request: Request, env?: Env, ctx?: Ctx): Promise<Response>;
-} {
-  install();
+const app: { fetch(request: Request, env?: Env, ctx?: Partial<ExecutionCtx>): Promise<Response> } = {
+  async fetch() {
+    throw new Error(UNBUILT);
+  },
+};
 
-  const sidecars: Endpoint[] = manifest.map(({ pattern, calls, classes }) => {
-    const path = "/" + pattern.join("/");
-    const pick = (refs: Record<string, Ref>) =>
-      Object.fromEntries(Object.entries(refs).map(([id, [module, name]]) => {
-        const value = modules[module]?.[name];
-        if (value === undefined) throw new Error(`${path} has no export ${name}.`);
-        return [id, value];
-      }));
-    const exports = { calls: pick(calls), classes: pick(classes) };
-
-    verify(path, exports);
-    return { pattern, exports: async () => exports };
-  });
-
-  const app = scoped(config);
-  const { port, remote, target, fetch: _, around: __, ...handlers } = config;
-
-  const later: Ctx = { waitUntil: promise => void promise.catch(error => console.error("waitUntil:", error)) };
-
-  const missing = async () => new Response("Not found.", { status: 404 });
-
-  const respond = async (request: Request, env: Env, ctx: Ctx): Promise<Response> => {
-    const scope = { request, env, ctx };
-
-    if (isCall(request)) return wrap(config, scope, () => dispatch(request, () => sidecars, false)).catch(error => failure(error, sidecars, false));
-
-    return (app.fetch && (await wrap(config, scope, async () => app.fetch!(request, env, ctx, missing)))) ?? missing();
-  };
-
-  return {
-    ...handlers,
-    fetch(request, env = {}, ctx = later) {
-      bind(request, env);
-      return respond(request, env, ctx);
-    },
-  };
-}
+export default app;

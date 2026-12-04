@@ -17,7 +17,7 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 | `@expressive/router` | Published | Host-agnostic, class-based router built on MVC.                   |
 | `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
 | `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
-| `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, sidecar calls, server Models. |
+| `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
 | `@expressive/steps`  | Preview   | Multi-step processes as Models: steps, resets, waits, retries, concurrency gates. In-process. |
 
 ### Installing
@@ -334,6 +334,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 
 ### JSX
 
+- `expressive-jsx` - writing a host on the shared reconciler and style engine: the `Host` contract, `plain`, styles, hydration, host typing, portable components
 - `expressive-dom` - client DOM render/unmount, stateless FC scopes, MVC snapshots, native events, portals, lazy boundaries, transitions, Vite hot reload, exclusions
 
 ### Router
@@ -348,7 +349,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 ### Server
 
 - `expressive-rpc` - `@expressive/rpc`: the api folder, module rules, http errors, gates and `Current`, client `configure`, Worker/Node deploy, limits
-- `expressive-dev` - `@expressive/dev`: app layout, route module exports, sidecars, server Model and seats, twins (experimental), commands
+- `expressive-dev` - `@expressive/dev`: app layout, route module exports, `api/` routes, calls and gates, commands
 
 ### Steps
 

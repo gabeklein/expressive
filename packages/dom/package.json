@@ -1,6 +1,6 @@
 {
   "name": "@expressive/dom",
-  "version": "0.13.4",
+  "version": "0.14.0",
   "description": "MVC-native DOM renderer.",
   "license": "MIT",
   "author": {
@@ -17,15 +17,7 @@
     "skills"
   ],
   "type": "module",
-  "sideEffects": [
-    "./src/*.ts",
-    "./src/core/adapter.ts",
-    "./src/core/placement.ts",
-    "./dist/index.js",
-    "./dist/jsx-runtime.js",
-    "./dist/jsx-dev-runtime.js",
-    "./dist/server.js"
-  ],
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -62,8 +54,11 @@
     "coverage": "vitest run --coverage",
     "test": "bun run typecheck && bun run coverage"
   },
+  "dependencies": {
+    "@expressive/jsx": "^0.1.0"
+  },
   "peerDependencies": {
-    "@expressive/mvc": "^0.97.1",
+    "@expressive/mvc": "^0.98.0",
     "vite": ">=5"
   },
   "peerDependenciesMeta": {

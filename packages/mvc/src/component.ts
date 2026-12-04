@@ -1,10 +1,10 @@
-import { join } from './context';
+import { Context, join } from './context';
 import { element } from './element';
 import { listener } from './observable';
 import { set } from './field/set';
 import { Model, adopt, plain, stray, trailing } from './model';
 
-import type { Host } from './jsx-runtime';
+import type { Host } from './host';
 
 const PENDING = new WeakMap<object, Component<any>>();
 
@@ -22,7 +22,12 @@ type Acceptable<T> = {
 }[keyof T];
 
 type ForProps<T extends Model> = {
-  children?: Component.Node;
+  /**
+   * Rendered as-is - required, since a provider never renders the provided instance.
+   *
+   * Render an instance as `{instance}`.
+   */
+  children: Component.Node;
   /** Shown while children suspend - no boundary unless passed. */
   fallback?: Component.Node | false;
   catch?: (error: Error, instance: Component) => Promise<void> | void;
@@ -47,13 +52,27 @@ type ForProps<T extends Model> = {
       for: T | undefined;
       is?: never;
     }
-) & { [K in Acceptable<Pick<T, Exclude<keyof T, keyof Model>>>]?: T[K] };
+) & { [K in Acceptable<Pick<T, Exclude<keyof T, keyof Component>>>]?: T[K] };
+
+type ForContext = {
+  children: Component.Node;
+  /**
+   * Context to render children in, as its members - the host neither pushes, registers nor pops it.
+   *
+   * Lookups below resolve through this context and its own parents, not the render tree's. Read
+   * once, when the element mounts - changing `for` to, from or between contexts throws; key the
+   * element by the context instead.
+   */
+  for: Context;
+  fallback?: Component.Node | false;
+  catch?: (error: Error, instance: Component) => Promise<void> | void;
+};
 
 declare namespace Component {
   /**
    * What `render` returns - the host's node type.
    *
-   * Read from the `Host` manifest on `@expressive/mvc/jsx-runtime`; `any` until an adapter augments
+   * Read from the `Host` manifest on `@expressive/mvc/host`; `any` until an adapter augments
    * it with `node`. `any`, not `unknown` - an un-annotated `render` in a host-agnostic package stays
    * assignable to every host's node type.
    */
@@ -111,7 +130,7 @@ declare namespace Component {
  *
  * Without `render`, children pass through. Props assign to fields on construction and on every
  * update; a prop omitted later resets its field to `undefined`. Bare `Component` given `for` provides
- * one Model to its children.
+ * one Model to its children, or renders them in a given `Context`.
  *
  * @example
  * class Counter extends Component {
@@ -129,7 +148,9 @@ class Component<P = unknown> extends Model {
    * Assigning a new object applies it - field props are written; one passed before and absent now
    * resets to `undefined`. Non-enumerable once active. With `P` a Model, typed for `for`.
    */
-  declare readonly props: [P] extends [Model] ? ForProps<P> : Component.Props<this>;
+  declare readonly props: [P] extends [Model]
+    ? ForProps<P>
+    : [P] extends [Context] ? ForContext : Component.Props<this>;
 
   /**
    * Identity when rendered in a collection - the instance id (`String(this)`) by default.

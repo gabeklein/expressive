@@ -1,9 +1,10 @@
 import { Component } from '@expressive/mvc';
-import { elements } from '@expressive/mvc/jsx-runtime';
-import type { Renderable } from '@expressive/mvc/jsx-runtime';
+import { elements } from '@expressive/mvc/host';
+import type { Renderable } from '@expressive/mvc/host';
 import { useAmbient } from './context';
 import { Runtime, useFactory, useWatch } from './runtime';
 import { createFrame } from './component';
+import { rendered } from './styling';
 
 declare module '@expressive/mvc' {
   interface Component {
@@ -84,7 +85,7 @@ function Element(this: Component){
   const render = useFactory(() => {
     let from = this;
     const context = outer.push(this);
-    const Content = () => from.render(from.props);
+    const Content = () => rendered(from, from.render, from.props);
 
     return () => {
       from = useWatch(this, () => () => context.pop());

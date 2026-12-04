@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Component, unbind } from '@expressive/mvc';
-import { typeOf } from '@expressive/mvc/jsx-runtime';
+import { typeOf } from '@expressive/jsx/jsx-runtime';
 
 import { act, browserRouter, getByText, location, mockPromise, render, renderAct } from '../test.setup';
 import { Route } from './route';
@@ -190,7 +190,10 @@ describe('Route', () => {
       ['will let a first-declared literal win', '/posts/new', <Route>{literal}{dynamic}</Route>, 'literal'],
       ['will let a first-declared :param shadow a later catch-all', '/posts/foo', <Route>{dynamic}<Route to="*" as={text('catch-all')} /></Route>, 'dynamic'],
       ['will let a last catch-all catch what earlier siblings miss', '/anything/at/all', <Route><Route to="/" as={text('home')} /><Route to="*" as={text('not-found')} /></Route>, 'not-found'],
-      ['will let the first of equal matches win', '/posts/foo', <Route><Route to="/posts/:a" as={text('a')} /><Route to="/posts/:b" as={text('b')} /></Route>, 'a']
+      ['will let the first of equal matches win', '/posts/foo', <Route><Route to="/posts/:a" as={text('a')} /><Route to="/posts/:b" as={text('b')} /></Route>, 'a'],
+      ['will let an index shadow a later catch-all at its path', '/', <Route><Route as={text('index')} /><Route to="*" as={text('rest')} /></Route>, 'index'],
+      ['will let a catch-all take what an index beside it misses', '/x', <Route><Route as={text('index')} /><Route to="*" as={text('rest')} /></Route>, 'rest'],
+      ['will let a catch-all take its own path without an index', '/', <Route><Route to="about" as={text('about')} /><Route to="*" as={text('rest')} /></Route>, 'rest']
     ])('%s', async (_, path, ui, expected) => {
       expect(await at(path, ui)).toBe(expected);
     });
@@ -387,9 +390,11 @@ describe('Route', () => {
     it.each([
       ['will throw if a later sibling is shadowed by a section none Route', '/docs/team/roster', <Route>{docs}<Route to="docs/team/roster" as={text('roster')} /></Route>, /Route "\/docs\/team\/roster" is unreachable/],
       ['will throw if a param section none Route shadows a later sibling', '/', <Route><Route to=":section" as={Chrome}><Route none as={SectionMissing} /></Route><Route to="docs/intro" as={Detail} /></Route>, /unreachable/]
-    ])('%s', (_, path, ui, error) => {
+    ])('%s', async (_, path, ui, error) => {
+      const caught: Error[] = [];
       location(path);
-      expect(() => render(ui)).toThrow(error);
+      await renderAct(<Component catch={(e) => { caught.push(e); return new Promise(() => {}); }}>{ui}</Component>);
+      expect(caught[0].message).toMatch(error);
     });
   });
 
@@ -421,6 +426,42 @@ describe('Route', () => {
         </>
       );
       expect(window.location.pathname).toBe('/posts/foo/edit');
+    });
+
+    it('will push when entered by navigation', async () => {
+      location('/');
+      await renderAct(
+        <>
+          <Route to="/" as={Home} />
+          <Route to="/old" redirect="/new" />
+          <Route to="/new" as={() => null} />
+        </>
+      );
+      const before = window.history.length;
+
+      await act(() => router.current.goto('/old'));
+      expect(window.location.pathname).toBe('/new');
+      expect(window.history.length).toBe(before + 1);
+    });
+
+    it('will navigate once per verdict', async () => {
+      class Shell extends Component {
+        label = 'a';
+
+        render() {
+          return <Route to="/admin/*" label={this.label} redirect="/admin/login" as={Layout} />;
+        }
+      }
+
+      let shell!: Shell;
+      location('/admin');
+      const write = vi.spyOn(window.history, 'replaceState');
+      await renderAct(<Shell is={(s) => void (shell = s)} />);
+      expect(window.location.pathname).toBe('/admin/login');
+
+      await act(() => { shell.label = 'b'; });
+      expect(write).toHaveBeenCalledTimes(1);
+      write.mockRestore();
     });
 
     describe('functional guard', () => {
@@ -487,6 +528,29 @@ describe('Route', () => {
         expect(getByText('login')).toBeDefined();
       });
 
+      it.each([
+        ['sync, on load', false, false],
+        ['async, on load', true, false],
+        ['async, in-app', true, true]
+      ])('will redirect to another value of its own param (%s)', async (_, async, inApp) => {
+        location(inApp ? '/' : '/room/old');
+        const verdict = () => router.current.path == '/room/old' ? '/room/1' : undefined;
+        const redirect = async ? () => Promise.resolve(verdict()) : verdict;
+        const view = await renderAct(
+          <Route>
+            <Route to="" as={Home} />
+            <Route to="room/:id" redirect={redirect}>
+              <Route as={Post} />
+            </Route>
+          </Route>
+        );
+
+        if (inApp) await visit('/room/old');
+
+        expect(window.location.pathname).toBe('/room/1');
+        expect(view.container.textContent).toBe('id: 1');
+      });
+
       describe('async', () => {
         it('will show fallback while pending, then allow', async () => {
           location('/admin');
@@ -526,6 +590,7 @@ describe('Route', () => {
           expect(window.location.pathname).toBe('/login');
           expect(getByText('login')).toBeDefined();
         });
+
         it('will rethrow the pending verdict to a render retried before it settles', async () => {
           location('/admin');
           let ran = 0;
@@ -1136,6 +1201,90 @@ describe('none', () => {
     await visit('/missing');
     expect(view.container.textContent).toBe('F');
   });
+
+  it.each([
+    ['beside a none Route', (Throw: () => null) => <><Route to="" as={text('home')} /><Route none as={Throw} /></>],
+    ['beside an earlier rival', (Throw: () => null) => <><Route to=":id" as={Throw} /><Route to="*" as={text('all')} /></>]
+  ])('will not count a Route in its parent\'s catch fallback as a child, %s', async (_, routes) => {
+    let parent!: Route;
+    let thrown = 0;
+
+    const Throw = () => {
+      if (++thrown > 10) return null;
+      throw new Error('missing');
+    };
+
+    class Folder extends Route {
+      catch() {
+        this.fallback = <Route to="*" as={text('star')} />;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    location('/anything');
+    const view = await renderAct(<Folder is={(r) => void (parent = r)}>{routes(Throw)}</Folder>);
+
+    expect(view.container.textContent).toBe('star');
+    expect(thrown).toBe(1);
+    expect(parent.inner).toHaveLength(2);
+  });
+
+  it.each([
+    ['its content', '/missing', false, 3, '404'],
+    ['its guard', '/b', true, 0, 'b']
+  ])('will not count a Route in a fallback while %s loads as a child', async (_, path, guarded, inner, loaded) => {
+    const module = mockPromise<{ default: () => any }>();
+    const gate = mockPromise<string | void>();
+    let parent!: Route;
+    let loads = 0;
+    const Loading = () => ++loads > 10 ? null : <Route to="*" as={text('loading')} />;
+
+    location(path);
+    const view = await renderAct(
+      <Route is={(r) => void (parent = r)} redirect={guarded ? () => gate : undefined} fallback={<Loading />}>
+        <Route to="" as={text('home')} />
+        <Route to="b" as={text('b')} />
+        <Route none fallback={false} as={() => module} />
+      </Route>
+    );
+
+    expect(view.container.textContent).toBe('loading');
+    expect(parent.inner).toHaveLength(inner);
+
+    await settled(module, { default: text('404') });
+    await settled(gate, undefined);
+    expect(view.container.textContent).toBe(loaded);
+  });
+
+  it('will not wrap boolean content in a provider', async () => {
+    const view = await renderAct(<><Route>{false}</Route><Route>{true}</Route><Route><b /></Route></>);
+    expect(view.container.innerHTML.match(/<!--component-->/g)).toHaveLength(4);
+  });
+
+  it('will register children again when its content returns', async () => {
+    let parent!: Route;
+
+    location('/a/x');
+    const view = await renderAct(
+      <Route>
+        <Route to="a" is={(r) => void (parent = r)}>
+          <Route to="x" as={text('x')} />
+          <Route none as={text('404')} />
+        </Route>
+      </Route>
+    );
+    expect(view.container.textContent).toBe('x');
+
+    await visit('/b');
+    expect(view.container.textContent).toBe('');
+
+    await visit('/a/x');
+    expect(view.container.textContent).toBe('x');
+
+    await visit('/a/y');
+    expect(view.container.textContent).toBe('404');
+    expect(parent.inner).toHaveLength(2);
+  });
 });
 
 it('will keep match identity when recompute yields equal params', async () => {
@@ -1363,6 +1512,43 @@ describe('a lazy page as `as`', () => {
 
     expect(caught).toEqual([failure]);
     expect(view.container.textContent).toBe('refused');
+  });
+
+  it('will not render a guarded scope\'s page when its async redirect rejects in-app', async () => {
+    location('/');
+    const gate = mockPromise<string | void>();
+    const failure = new Error('refused');
+    const page = vi.fn(text('secret'));
+    const caught: Error[] = [];
+
+    class App extends Route {
+      async catch(error: Error) {
+        caught.push(error);
+        this.fallback = <span>refused</span>;
+        await new Promise(() => {});
+      }
+    }
+
+    const view = await renderAct(
+      <App>
+        <Route to="" as={Home} />
+        <Route to="admin" redirect={() => gate}>
+          <Route as={page} />
+        </Route>
+      </App>
+    );
+
+    await visit('/admin');
+    expect(view.container.textContent).toBe('Home');
+
+    await act(async () => {
+      gate.reject(failure);
+      await gate.catch(() => {});
+    });
+
+    expect(caught).toEqual([failure]);
+    expect(view.container.textContent).toBe('refused');
+    expect(page).not.toHaveBeenCalled();
   });
 
   it('will reach the Route catch when the module rejects', async () => {

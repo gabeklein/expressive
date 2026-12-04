@@ -18,8 +18,14 @@ import { dirname, join, relative, resolve } from 'node:path';
  *    rolldown-plugin-dts strips side-effect imports between declaration chunks,
  *    so a `declare module` augmentation split into its own chunk ships orphaned
  *    and consumers never see it.
+ *
+ * 4. `@expressive/dev`'s node runtime, `dist/server/local.js`, is bundled by path
+ *    into an app's server, where a bare import resolves from the app's own
+ *    `node_modules` - absent under an isolated install. It and every chunk it
+ *    reaches import only `node:` builtins, and carry no `AsyncLocalStorage`:
+ *    rpc's request scope must stay the installed one, never a second copy.
  */
-const PACKAGES = ['mvc', 'react', 'dom', 'router', 'inspect', 'steps'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps'];
 
 const IMPORTS = /(?:^|;)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]/gm;
 const SIDE_EFFECT = /(?:^|;)\s*import\s*['"]([^'"]+)['"]/gm;
@@ -133,6 +139,26 @@ for (const name of PACKAGES) {
     `@expressive/${name}: ${files.length} emitted modules, ${declarations.length} declarations checked`
   );
 }
+
+const runtime = resolve('packages/dev/dist/server/local.js');
+const reached = [runtime];
+
+for (const file of reached) {
+  const source = readFileSync(file, 'utf8');
+  const from = relative(resolve('packages/dev'), file);
+
+  if (source.includes('AsyncLocalStorage'))
+    problems.push(`@expressive/dev: ${from}, reached from the node runtime, carries AsyncLocalStorage - a second request scope.`);
+
+  for (const [, specifier] of [...source.matchAll(IMPORTS), ...source.matchAll(SIDE_EFFECT)])
+    if (specifier.startsWith('.')) {
+      const next = resolve(dirname(file), specifier);
+      if (!reached.includes(next)) reached.push(next);
+    } else if (!specifier.startsWith('node:'))
+      problems.push(`@expressive/dev: ${from}, reached from the node runtime, imports "${specifier}" - an app's server resolves it from its own node_modules.`);
+}
+
+console.log(`@expressive/dev: node runtime reaches ${reached.length} modules, all self-contained`);
 
 if (problems.length)
   throw new Error(`Built dist is not consumable:\n\n${problems.map((p) => `  ${p}`).join('\n')}`);

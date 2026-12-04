@@ -10,7 +10,7 @@ import { withWorkspaceLinks } from './workspace-links';
  * in SKILL.md after #289 deleted it), and a link to an anchor that was removed
  * with it.
  */
-const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/router', '@expressive/steps', '@expressive/dom', '@expressive/inspect', '@expressive/rpc', '@expressive/env', '@expressive/dev'];
+const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/router', '@expressive/steps', '@expressive/dom', '@expressive/jsx', '@expressive/inspect', '@expressive/rpc', '@expressive/env', '@expressive/dev'];
 
 /** Written at build time by the serve-llm plugin, so it has no source file. */
 const GENERATED_LLM = 'examples/index.md';
@@ -121,11 +121,13 @@ for (const { path, text } of docs) {
     const [, clause, scope] = match;
     const names = exported.get(scope);
 
-    if (!names) continue;
+    if (!names || /^type\s/.test(clause)) continue;
 
     const named = /\{([^}]*)\}/.exec(clause)?.[1] ?? '';
 
     for (const entry of named.split(',')) {
+      if (/^\s*type\s/.test(entry)) continue;
+
       const name = entry.trim().split(/\s+as\s+/)[0].trim();
 
       if (name && !names.has(name))
