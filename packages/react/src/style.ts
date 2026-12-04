@@ -27,7 +27,6 @@ const HOSTED = new WeakSet<object>();
 const INCOMING = new WeakMap<object, Appearance | undefined>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
-const INERT = new WeakSet<object>();
 const WROTE = new WeakSet<object>();
 const ORIGINAL = new WeakMap<object, object>();
 const FLAG = /^_[A-Za-z]/;
@@ -489,28 +488,21 @@ function hostRender(as: object, render: Function) {
 }
 
 function hostComponent(instance: Component, render: Function, props: Record<string, any>) {
-  const { is } = instance;
-
-  if (INERT.has(is)) return render.call(instance, props);
-
-  let record = RECORDS.get(is);
+  let record = RECORDS.get(instance.is);
 
   if (!record) {
-    record = { kind: 'component', type: instance.constructor, props, instance, appearance: INCOMING.get(props) };
+    const pending: Rendered = { kind: 'component', type: instance.constructor, props, instance };
 
     if (!wanted(instance.constructor, props)) {
-      const output = authoring(record, () => render.call(instance, props));
+      const output = authoring(pending, () => render.call(instance, props));
 
-      if (!WROTE.has(record)) {
-        INERT.add(is);
-        return output;
-      }
+      if (!WROTE.has(pending)) return emit(() => output);
 
-      RECORDS.set(is, record);
-      return settle(renderComponent(record, () => output));
+      RECORDS.set(instance.is, pending);
+      return settle(renderComponent(pending, () => (pending.props!.style, output)));
     }
 
-    RECORDS.set(is, record);
+    RECORDS.set(instance.is, (record = pending));
   }
 
   record.type = instance.constructor;

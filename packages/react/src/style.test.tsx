@@ -1406,6 +1406,75 @@ describe('host-neutral libraries', () => {
     expect(container.querySelector('p')!.getAttribute('style')).toBe('color: blue;');
   });
 
+  it('will leave a forwarded style off the roots of a library class', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    class Box extends Component {
+      render(props: { style?: object }) {
+        return lib('div', { children: lib('p', { style: props.style }) });
+      }
+    }
+
+    const { container } = render(reactJsx(Box as any, { style: { color: 'red' } }));
+
+    expect(container.querySelector('div')!.hasAttribute('style')).toBe(false);
+    expect(container.querySelector('p')!.getAttribute('style')).toBe('color: red;');
+  });
+
+  it('will track a class once it writes library JSX or gains a map', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    const { style } = await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+    const created = vi.fn();
+
+    function Leaf() {
+      useState(created);
+      return null;
+    }
+
+    class Loader extends Component {
+      ready = false;
+
+      render() {
+        return [reactJsx(Leaf, {}, 'leaf'), this.ready ? lib('div', { style: [{ color: 'red' }, { margin: 0 }] }, 'div') : null];
+      }
+    }
+
+    const icon = lib('i', {}, 'icon');
+
+    class Late extends Component {
+      tick = 0;
+
+      render() {
+        return [this.tick, icon];
+      }
+    }
+
+    let loader!: InstanceType<typeof Loader>;
+    let late!: InstanceType<typeof Late>;
+    const { container } = render(reactJsx('main', { children: [
+      reactJsx(Loader as any, { is: (self: any) => void (loader = self) }, 'a'),
+      reactJsx(Late as any, { is: (self: any) => void (late = self) }, 'b')
+    ] }));
+
+    style(Late, { color: 'green' });
+
+    await act(async () => {
+      loader.ready = true;
+      late.tick++;
+    });
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
+    expect(container.querySelector('i')!.className).toBe('Late');
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
   it('will style a library class the app places with React JSX', async () => {
     vi.resetModules();
 
