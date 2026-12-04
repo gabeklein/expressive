@@ -19,5 +19,6 @@ export { hostOf } from './render/suspense';
 export { flatten, placeComponent, styleElement } from './style/claim';
 export { authorAppearance, renderComponent } from './core/appearance';
 export { isBare } from './style/numeric';
+export { styled } from './style/appearance';
 export { documentOf } from './style/protocol';
 export { syncRoots } from './style/root';
