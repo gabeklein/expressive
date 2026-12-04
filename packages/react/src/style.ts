@@ -25,9 +25,10 @@ const RECORDS = new WeakMap<object, Rendered>();
 const EXOTIC = new WeakMap<object, object>();
 const HOSTED = new WeakSet<object>();
 const INCOMING = new WeakMap<object, Appearance | undefined>();
-const INERT = new WeakSet<object>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
+const INERT = new WeakSet<object>();
+const WROTE = new WeakSet<object>();
 const ORIGINAL = new WeakMap<object, object>();
 const FLAG = /^_[A-Za-z]/;
 
@@ -36,16 +37,23 @@ let active = false;
 
 function stamp<P>(props: P): P {
   active = true;
-  return mark(props);
-}
-
-function mark<P>(props: P): P {
-  if (!Object.isExtensible(props)) props = { ...props };
+  props = extensible(props);
 
   if (author) (props as any)[AUTHOR] = author;
   else delete (props as any)[AUTHOR];
 
   return props;
+}
+
+function mark<P>(props: P): P {
+  props = extensible(props);
+  (props as any)[AUTHOR] = author || null;
+  if (author) WROTE.add(author);
+  return props;
+}
+
+function extensible<P>(props: P): P {
+  return Object.isExtensible(props) ? props : { ...props };
 }
 
 function wanted(type: unknown, props: object) {
@@ -57,7 +65,7 @@ function original(type: unknown) {
 }
 
 function authorOf(value: any): Rendered | undefined {
-  return value?.props?.[AUTHOR];
+  return value?.props?.[AUTHOR] || undefined;
 }
 
 function root(type: unknown): any {
@@ -244,19 +252,23 @@ function hash(text: string) {
 }
 
 function host(fiber: Rendered, render: () => unknown) {
+  return settle(authoring(fiber, () => renderComponent(fiber, render)));
+}
+
+function authoring<T>(fiber: Rendered, render: () => T) {
   const previous = author;
 
   author = fiber;
 
-  let rendered: { output: unknown; appearance: Appearance | undefined };
-
   try {
-    rendered = renderComponent(fiber, render);
+    return render();
   } finally {
     author = previous;
   }
+}
 
-  return emit(() => walk(rendered.output, rendered.appearance!));
+function settle({ output, appearance }: { output: unknown; appearance: Appearance | undefined }) {
+  return emit(() => walk(output, appearance!));
 }
 
 function emit(walked: () => unknown) {
@@ -298,6 +310,7 @@ function place(value: unknown, inherited: Appearance): unknown {
   }
 
   if (!isValidElement(value) || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  if (!active && !(AUTHOR in (value.props as object))) return value;
 
   const appearance = authorAppearance(authorOf(value), inherited)!;
   const { type } = value as any;
@@ -429,22 +442,14 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
 }
 
 function useRecord(type: object, props: Record<string, any>) {
-  const handle = useRef<Rendered | null>(undefined);
+  const handle = useRef<Rendered>(undefined);
+  const record = (handle.current ||= { kind: 'function', type, props });
   const sub = SUBS.get(type as Function);
-  const method = typeof sub == 'function' ? undefined : sub;
-  const own = typeof sub == 'function' ? sub() : type;
 
-  if (handle.current === undefined) handle.current = wanted(own, props) ? { kind: 'function', type, props } : null;
-
-  const record = handle.current;
-
-  if (record) {
-    record.type = own;
-    record.props = props;
-    record.method = method;
-    record.appearance = INCOMING.get(props);
-  }
-
+  record.type = typeof sub == 'function' ? sub() : type;
+  record.props = props;
+  record.method = typeof sub == 'function' ? undefined : sub;
+  record.appearance = INCOMING.get(props);
   return record;
 }
 
@@ -456,7 +461,7 @@ function wrap(type: Function, as: object = type) {
   if (!wrapper) {
     wrapper = (props: Record<string, any>) => {
       const record = useRecord(as, props);
-      return record ? host(record, () => type(record.props)) : type(props);
+      return host(record, () => type(record.props));
     };
     Object.defineProperties(wrapper, { name: { value: type.name }, displayName: { get: () => (as as any).displayName } });
     WRAPPED.set(as, wrapper);
@@ -470,13 +475,12 @@ function wrap(type: Function, as: object = type) {
 function hostRender(as: object, render: Function) {
   const hosted = (props: Record<string, any>) => {
     const record = useRecord(as, props);
-    const call = (given: Record<string, any>) => {
-      const rest = Object.getOwnPropertyDescriptors(given);
+
+    return host(record, () => {
+      const rest = Object.getOwnPropertyDescriptors(record.props);
       delete rest.ref;
       return render(Object.defineProperties({}, rest), props.ref);
-    };
-
-    return record ? host(record, () => call(record.props)) : call(props);
+    });
   };
 
   Object.defineProperties(hosted, { name: { value: render.name }, displayName: { get: () => (as as any).displayName } });
@@ -491,12 +495,23 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
 
   let record = RECORDS.get(is);
 
-  if (!record)
-    if (wanted(instance.constructor, props)) RECORDS.set(is, (record = { kind: 'component', type: instance.constructor, props }));
-    else {
-      INERT.add(is);
-      return render.call(instance, props);
+  if (!record) {
+    record = { kind: 'component', type: instance.constructor, props, instance, appearance: INCOMING.get(props) };
+
+    if (!wanted(instance.constructor, props)) {
+      const output = authoring(record, () => render.call(instance, props));
+
+      if (!WROTE.has(record)) {
+        INERT.add(is);
+        return output;
+      }
+
+      RECORDS.set(is, record);
+      return settle(renderComponent(record, () => output));
     }
+
+    RECORDS.set(is, record);
+  }
 
   record.type = instance.constructor;
   record.props = props;

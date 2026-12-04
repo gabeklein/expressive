@@ -1351,6 +1351,61 @@ describe('host-neutral libraries', () => {
     expect(container.querySelector('span')!.getAttribute('_x')).toBe('1');
   });
 
+  it('will not apply library rules to app JSX passed into it', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    const { style } = await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+    const received = vi.fn();
+
+    class Card extends Component {
+      render(props: { children?: unknown }) {
+        return lib('section', { _x: true, children: props.children });
+      }
+    }
+
+    style(Card, { _x: { color: 'red' }, _flag: { color: 'blue' } });
+
+    function Thing(props: Record<string, unknown>) {
+      received(props);
+      return null;
+    }
+
+    const { container } = render(reactJsx(Card as any, {
+      children: [reactJsx('span', { _x: '1' }, 'a'), reactJsx(Thing, { _Name: 'x', _flag: 'y' }, 'b')]
+    }));
+
+    expect(container.querySelector('section')!.className).toBe('Card_x');
+    expect(container.querySelector('span')!.getAttribute('_x')).toBe('1');
+    expect(container.querySelector('span')!.className).toBe('');
+    expect(received).toHaveBeenCalledWith({ _Name: 'x', _flag: 'y' });
+  });
+
+  it('will resolve style values in a library class without a map', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    function Inner() {
+      return lib('p', { style: ['note', { color: 'blue' }] });
+    }
+
+    class Box extends Component {
+      render() {
+        return lib('div', { style: [{ color: 'red' }, { margin: 0 }], children: lib(Inner, {}) });
+      }
+    }
+
+    const { container } = render(reactJsx(Box as any, {}));
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
+    expect(container.querySelector('p')!.className).toBe('note');
+    expect(container.querySelector('p')!.getAttribute('style')).toBe('color: blue;');
+  });
+
   it('will style a library class the app places with React JSX', async () => {
     vi.resetModules();
 
