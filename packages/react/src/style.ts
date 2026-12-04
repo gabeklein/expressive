@@ -2,7 +2,7 @@ import { Component } from '@expressive/mvc';
 import { Fragment, isValidElement, lazy, memo, useRef } from 'react';
 import { jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 
-import { PORTAL as JSX_PORTAL, authorAppearance, placeComponent, renderComponent, styleElement } from '@expressive/jsx';
+import { PORTAL as JSX_PORTAL, authorAppearance, placeComponent, renderComponent, styleElement, styled } from '@expressive/jsx';
 import type { Appearance, Declaration, Rendered as Tracked, Styles } from '@expressive/jsx';
 import { SUBS } from './styling';
 
@@ -25,9 +25,10 @@ const RECORDS = new WeakMap<object, Rendered>();
 const EXOTIC = new WeakMap<object, object>();
 const HOSTED = new WeakSet<object>();
 const INCOMING = new WeakMap<object, Appearance | undefined>();
-const INERT = new WeakSet<object>();
 const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
+const WROTE = new WeakSet<object>();
+const ORIGINAL = new WeakMap<object, object>();
 const FLAG = /^_[A-Za-z]/;
 
 let author: Rendered | undefined;
@@ -35,15 +36,36 @@ let active = false;
 
 function stamp<P>(props: P): P {
   active = true;
+  props = extensible(props);
 
   if (author) (props as any)[AUTHOR] = author;
   else delete (props as any)[AUTHOR];
 
+  if (author) WROTE.add(author);
   return props;
 }
 
+function mark<P>(props: P): P {
+  props = extensible(props);
+  (props as any)[AUTHOR] = author || null;
+  if (author) WROTE.add(author);
+  return props;
+}
+
+function extensible<P>(props: P): P {
+  return Object.isExtensible(props) ? props : { ...props };
+}
+
+function wanted(type: unknown, props: object) {
+  return active || styled(type) || INCOMING.get(props) !== undefined;
+}
+
+function original(type: unknown) {
+  return ORIGINAL.get(type as object) || type;
+}
+
 function authorOf(value: any): Rendered | undefined {
-  return value?.props?.[AUTHOR];
+  return value?.props?.[AUTHOR] || undefined;
 }
 
 function root(type: unknown): any {
@@ -92,6 +114,7 @@ function exotic(type: any) {
 
   HOSTED.add(hosted!);
   EXOTIC.set(type, hosted!);
+  ORIGINAL.set(hosted!, type);
   return hosted;
 }
 
@@ -186,20 +209,14 @@ function portal({ into, children }: Record<string, any>, key?: unknown) {
   return { $$typeof: PORTAL, key: key == null ? null : String(key), children, containerInfo: locate(into), implementation: null };
 }
 
-const PORTALS: WeakMap<Function, Function> = (globalThis as any)[Symbol.for('@expressive/react.portals')] ||= new WeakMap();
-
 function portals<T extends (type: any, props: any, key?: any, ...rest: any[]) => any>(create: T): T {
-  let wrapped = PORTALS.get(create);
-
-  if (!wrapped) PORTALS.set(create, wrapped = (type: unknown, props: any, key?: unknown, ...rest: unknown[]) => {
+  return ((type: unknown, props: any, key?: unknown, ...rest: unknown[]) => {
     if (type !== JSX_PORTAL) return create(type, props, key, ...rest);
 
     const { children } = props;
 
     return portal({ ...props, children: Array.isArray(children) ? create(Fragment, { children }, undefined, ...rest) : children }, key);
-  });
-
-  return wrapped as T;
+  }) as T;
 }
 
 function styles(): Styles {
@@ -212,6 +229,10 @@ function depthOf(name: string) {
 }
 
 function tags() {
+  const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+
+  if (!names.length) return null;
+
   const output: unknown[] = [];
 
   for (let depth = 0; depth < DEPTHS; depth++)
@@ -220,12 +241,10 @@ function tags() {
   for (const css of [...ROOTS.values()].filter(Boolean))
     output.push(_jsx('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
 
-  const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-
   for (const name of names)
     output.push(_jsx('style', { href: `ex-${name}`, precedence: `expressive-${depthOf(name)}`, children: RULES.get(name) }, name));
 
-  return names.length ? output : null;
+  return output;
 }
 
 function hash(text: string) {
@@ -235,19 +254,23 @@ function hash(text: string) {
 }
 
 function host(fiber: Rendered, render: () => unknown) {
+  return settle(authoring(fiber, () => renderComponent(fiber, render)));
+}
+
+function authoring<T>(fiber: Rendered, render: () => T) {
   const previous = author;
 
   author = fiber;
 
-  let rendered: { output: unknown; appearance: Appearance | undefined };
-
   try {
-    rendered = renderComponent(fiber, render);
+    return render();
   } finally {
     author = previous;
   }
+}
 
-  return emit(() => walk(rendered.output, rendered.appearance!));
+function settle({ output, appearance }: { output: unknown; appearance: Appearance | undefined }) {
+  return emit(() => walk(output, appearance!));
 }
 
 function emit(walked: () => unknown) {
@@ -289,6 +312,7 @@ function place(value: unknown, inherited: Appearance): unknown {
   }
 
   if (!isValidElement(value) || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  if (!active && !(AUTHOR in (value.props as object))) return value;
 
   const appearance = authorAppearance(authorOf(value), inherited)!;
   const { type } = value as any;
@@ -422,10 +446,11 @@ function element(value: unknown, type: string, props: Record<string, any>, appea
 function useRecord(type: object, props: Record<string, any>) {
   const handle = useRef<Rendered>(undefined);
   const record = (handle.current ||= { kind: 'function', type, props });
+  const sub = SUBS.get(type as Function);
 
-  record.type = type;
+  record.type = typeof sub == 'function' ? sub() : type;
   record.props = props;
-  record.method = SUBS.get(type as Function);
+  record.method = typeof sub == 'function' ? undefined : sub;
   record.appearance = INCOMING.get(props);
   return record;
 }
@@ -443,6 +468,7 @@ function wrap(type: Function, as: object = type) {
     Object.defineProperties(wrapper, { name: { value: type.name }, displayName: { get: () => (as as any).displayName } });
     WRAPPED.set(as, wrapper);
     WRAPPERS.add(wrapper);
+    ORIGINAL.set(wrapper, as);
   }
 
   return wrapper;
@@ -465,12 +491,24 @@ function hostRender(as: object, render: Function) {
 }
 
 function hostComponent(instance: Component, render: Function, props: Record<string, any>) {
-  if (!active) INERT.add(instance.is);
-  if (INERT.has(instance.is)) return render.call(instance, props);
-
   let record = RECORDS.get(instance.is);
 
-  if (!record) RECORDS.set(instance.is, (record = { kind: 'component', type: instance.constructor, props }));
+  if (!record) {
+    const pending: Rendered = { kind: 'component', type: instance.constructor, props, instance };
+
+    if (!wanted(instance.constructor, props)) {
+      let read = false;
+      const given = 'style' in props ? Object.defineProperty({ ...props }, 'style', { enumerable: true, get: () => (read = true, props.style) }) : props;
+      const output = authoring(pending, () => render.call(instance, given));
+
+      if (!WROTE.has(pending)) return emit(() => output);
+
+      RECORDS.set(instance.is, pending);
+      return settle(renderComponent(pending, () => (read && pending.props!.style, output)));
+    }
+
+    RECORDS.set(instance.is, (record = pending));
+  }
 
   record.type = instance.constructor;
   record.props = props;
@@ -480,4 +518,4 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
   return host(record, () => render.call(instance, record!.props));
 }
 
-export { hostComponent, portals, root, stamp, wrap };
+export { hostComponent, mark, original, portals, root, stamp, wrap };

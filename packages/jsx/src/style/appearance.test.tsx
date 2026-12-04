@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Component } from '@expressive/mvc';
 import * as hot from '@expressive/mvc/hot';
 
-import { createAppearanceRoute, createStyleScope, resolveAppearance } from './appearance';
-import { Style } from './stylesheet';
+import { createAppearanceRoute, createStyleScope, resolveAppearance, styled as hasStyles } from './appearance';
+import { Style, style as register } from './stylesheet';
 import { attached, flushMicrotasks, mount, render, rules, styled, useHost } from '../../test.setup';
 
 useHost(styled);
@@ -1591,5 +1591,20 @@ describe('conditions', () => {
 
     expect(() => place(<Bare />)).toThrow('Condition ":hover" must be an object.');
     expect(() => place(<Classy />)).toThrow('Classes are not supported inside ":hover".');
+  });
+});
+
+describe('styled', () => {
+  it('will report types with style maps, own or inherited', () => {
+    class Plain extends Component {}
+    class Styled extends Component {}
+    class Sub extends Styled {}
+    const Memo = { $$typeof: Symbol.for('react.memo') };
+
+    register(Styled, { color: 'red' });
+    register(Memo, { color: 'blue' });
+
+    expect([Styled, Sub, Memo].map(hasStyles)).toEqual([true, true, true]);
+    expect([Plain, {}, 'div', null].map(hasStyles)).toEqual([false, false, false, false]);
   });
 });

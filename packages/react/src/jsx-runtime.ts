@@ -1,7 +1,7 @@
 import { Children, isValidElement } from 'react';
 import { Fragment, jsx as _jsx, jsxs as _jsxs } from 'react/jsx-runtime';
 import { host } from '@expressive/jsx/jsx-runtime';
-import { portals, root, stamp } from './style';
+import { mark, original, portals, root, stamp } from './style';
 
 import type { Component as ReactComponent, ElementType, CSSProperties as ReactCSSProperties, JSX as ReactJSX, ReactNode } from 'react';
 
@@ -13,22 +13,37 @@ declare module '@expressive/mvc/host' {
   }
 }
 
+const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
+const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
+
+const neutral = {
+  jsx: portals<typeof _jsx>((type, props, key) => _jsx(root(type), mark(props), key)),
+  jsxs: portals<typeof _jsxs>((type, props, key) => _jsxs(root(type), mark(props), key))
+};
+
+type Runtime = { jsx: typeof _jsx; jsxs: typeof _jsxs };
+
+const SLOT = Symbol.for('@expressive/react.jsx');
+const latest: Runtime & { to?: Runtime } = (globalThis as any)[SLOT] ||= {
+  jsx: ((type, props, key) => latest.to!.jsx(type, props, key)) as typeof _jsx,
+  jsxs: ((type, props, key) => latest.to!.jsxs(type, props, key)) as typeof _jsxs
+};
+
+latest.to = neutral;
+
 host({
-  jsx: portals(_jsx),
-  jsxs: portals(_jsxs),
+  jsx: latest.jsx,
+  jsxs: latest.jsxs,
   Fragment,
   isElement: isValidElement,
   childrenOf: Children.toArray,
   typeOf(node){
-    return isValidElement(node) ? node.type : undefined;
+    return isValidElement(node) ? original(node.type) : undefined;
   },
   propsOf(node){
     return isValidElement(node) ? node.props as Record<string, unknown> : {};
   }
 });
-
-const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
-const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
 
 /**
  * Classic JSX factory on the styled runtime - hosts the type and stamps the author as `jsx` does.

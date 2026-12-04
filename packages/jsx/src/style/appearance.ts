@@ -314,6 +314,15 @@ function style<T extends object>(type: T, rules: StyleMap, pack?: Pack): T {
   return type;
 }
 
+/**
+ * Whether `style()` has registered maps on a component, or on a class it extends.
+ *
+ * For hosts deciding which components to track before they render.
+ */
+function styled(type: unknown): boolean {
+  return (typeof type == 'function' || !!type && typeof type == 'object') && STYLES in (type as object);
+}
+
 function createAppearanceRoute(
   scope: StyleScope | undefined,
   props: Record<string, unknown>,
@@ -650,5 +659,5 @@ function isObject(value: unknown): value is Declaration {
   return !!value && typeof value == 'object' && !Array.isArray(value);
 }
 
-export { createAppearanceRoute, createStyleScope, resolveAppearance, style };
+export { createAppearanceRoute, createStyleScope, resolveAppearance, style, styled };
 export type { AppearanceRoute, Pack, StyleMap, StyleScope };

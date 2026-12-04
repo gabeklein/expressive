@@ -13,7 +13,7 @@ import { renderToReadableStream, renderToString } from 'react-dom/server';
 import { jsx as reactJsx } from 'react/jsx-runtime';
 import * as Refresh from 'react-refresh/runtime';
 import { Portal as NeutralPortal } from '@expressive/jsx';
-import { jsx as neutral, jsxs as neutrals } from '@expressive/jsx/jsx-runtime';
+import { jsx as neutral, jsxs as neutrals, typeOf } from '@expressive/jsx/jsx-runtime';
 import { Css, style } from '.';
 import { wrap } from './style';
 import { hosted, jsxDEV } from './jsx-dev-runtime';
@@ -1284,5 +1284,302 @@ describe('Portal', () => {
     const html = onServer(() => renderToString(<div><Portal into="#modals">dropped</Portal></div>));
 
     expect(html).toBe('<div></div>');
+  });
+});
+
+describe('host-neutral libraries', () => {
+  it('will style a function component a library renders', () => {
+    function Badge() {
+      return neutral('b', { _on: true, children: 'badge' });
+    }
+
+    style(Badge, { _on: { color: 'green' } });
+
+    class Card extends Component {
+      render() {
+        return neutrals('div', { children: [neutral(Badge, {}), neutral('i', {})] }) as ReactNode;
+      }
+    }
+
+    const { container } = render(<Card />);
+
+    expect(container.querySelector('b')!.className).toBe('Badge_on');
+  });
+
+  it('will style a piece held in a field by its own map', () => {
+    function Piece() {
+      return <span _on>piece</span>;
+    }
+
+    style(Piece, { _on: { color: 'green' } });
+
+    class Owner extends Component {
+      Piece = Piece;
+
+      render() {
+        return <this.Piece />;
+      }
+    }
+
+    const { container } = render(<Owner />);
+
+    expect(container.querySelector('span')!.className).toBe('Piece_on');
+  });
+
+  it('will leave app JSX alone when only a library uses the host', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    function Link(props: { children?: unknown }) {
+      return lib('a', { children: props.children });
+    }
+
+    const Forward = forwardRef((props: { children?: unknown }, ref) => lib('em', { ref, children: props.children }));
+
+    class App extends Component {
+      render() {
+        return reactJsx('div', { _flag: '1', children: lib(Link, { children: lib(Forward, { children: reactJsx('span', { _x: '1' }) }) }) });
+      }
+    }
+
+    const { container } = render(reactJsx(App as any, {}));
+
+    expect(container.querySelector('div')!.getAttribute('_flag')).toBe('1');
+    expect(container.querySelector('span')!.getAttribute('_x')).toBe('1');
+  });
+
+  it('will not apply library rules to app JSX passed into it', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    const { style } = await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+    const received = vi.fn();
+
+    class Card extends Component {
+      render(props: { children?: unknown }) {
+        return lib('section', { _x: true, children: props.children });
+      }
+    }
+
+    style(Card, { _x: { color: 'red' }, _flag: { color: 'blue' } });
+
+    function Thing(props: Record<string, unknown>) {
+      received(props);
+      return null;
+    }
+
+    const { container } = render(reactJsx(Card as any, {
+      children: [reactJsx('span', { _x: '1' }, 'a'), reactJsx(Thing, { _Name: 'x', _flag: 'y' }, 'b')]
+    }));
+
+    expect(container.querySelector('section')!.className).toBe('Card_x');
+    expect(container.querySelector('span')!.getAttribute('_x')).toBe('1');
+    expect(container.querySelector('span')!.className).toBe('');
+    expect(received).toHaveBeenCalledWith({ _Name: 'x', _flag: 'y' });
+  });
+
+  it('will resolve style values in a library class without a map', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    function Inner() {
+      return lib('p', { style: ['note', { color: 'blue' }] });
+    }
+
+    class Box extends Component {
+      render() {
+        return lib('div', { style: [{ color: 'red' }, { margin: 0 }], children: lib(Inner, {}) });
+      }
+    }
+
+    const { container } = render(reactJsx(Box as any, {}));
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
+    expect(container.querySelector('p')!.className).toBe('note');
+    expect(container.querySelector('p')!.getAttribute('style')).toBe('color: blue;');
+  });
+
+  it('will leave a forwarded style off the roots of a library class', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    class Box extends Component {
+      render(props: { style?: object }) {
+        return lib('div', { children: lib('p', { style: props.style }) });
+      }
+    }
+
+    class Plain extends Component {
+      render() {
+        return lib('section', {});
+      }
+    }
+
+    const { container } = render(reactJsx('main', { children: [
+      reactJsx(Box as any, { style: { color: 'red' } }, 'a'),
+      reactJsx(Plain as any, { style: { color: 'blue' } }, 'b')
+    ] }));
+
+    expect(container.querySelector('div')!.hasAttribute('style')).toBe(false);
+    expect(container.querySelector('p')!.getAttribute('style')).toBe('color: red;');
+    expect(container.querySelector('section')!.getAttribute('style')).toBe('color: blue;');
+  });
+
+  it('will walk the render that first uses styled JSX', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: styled } = await import('./jsx-runtime');
+
+    class First extends Component {
+      render() {
+        return styled('div', { style: [{ color: 'red' }, { margin: 0 }] });
+      }
+    }
+
+    const { container } = render(reactJsx(First as any, {}));
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
+  });
+
+  it('will track a class once it writes library JSX or gains a map', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    const { style } = await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+    const created = vi.fn();
+
+    function Leaf() {
+      useState(created);
+      return null;
+    }
+
+    class Loader extends Component {
+      ready = false;
+
+      render() {
+        return [reactJsx(Leaf, {}, 'leaf'), this.ready ? lib('div', { style: [{ color: 'red' }, { margin: 0 }] }, 'div') : null];
+      }
+    }
+
+    const icon = lib('i', {}, 'icon');
+
+    class Late extends Component {
+      tick = 0;
+
+      render() {
+        return [this.tick, icon];
+      }
+    }
+
+    let loader!: InstanceType<typeof Loader>;
+    let late!: InstanceType<typeof Late>;
+    const { container } = render(reactJsx('main', { children: [
+      reactJsx(Loader as any, { is: (self: any) => void (loader = self) }, 'a'),
+      reactJsx(Late as any, { is: (self: any) => void (late = self) }, 'b')
+    ] }));
+
+    style(Late, { color: 'green' });
+
+    await act(async () => {
+      loader.ready = true;
+      late.tick++;
+    });
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
+    expect(container.querySelector('i')!.className).toBe('Late');
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+
+  it('will style a library class the app places with React JSX', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    const { style } = await import('.');
+    const { jsx: lib } = await import('@expressive/jsx/jsx-runtime');
+
+    class Chip extends Component {
+      Label() {
+        return lib('i', { children: 'label' });
+      }
+
+      render() {
+        return lib('b', { _on: true, children: lib(this.Label, {}) });
+      }
+    }
+
+    style(Chip, { _on: { color: 'green' }, _Label: { color: 'blue' } });
+
+    const { container } = render(reactJsx(Chip as any, {}));
+
+    expect(container.querySelector('b')!.className).toBe('Chip_on');
+    expect(container.querySelector('i')!.className).toBe('Chip_Label');
+  });
+
+  it('will report the original type of a hosted element', () => {
+    function Badge() {
+      return null;
+    }
+
+    const Memo = memo(Badge);
+
+    expect(typeOf(neutral(Badge, {}))).toBe(Badge);
+    expect(typeOf(neutral(Memo, {}))).toBe(Memo);
+  });
+
+  it('will place frozen props', () => {
+    class Card extends Component {
+      render() {
+        return neutral('i', Object.freeze({ id: 'frozen' })) as ReactNode;
+      }
+    }
+
+    expect(render(<Card />).container.querySelector('#frozen')).not.toBeNull();
+  });
+
+  it('will style a replaced method subcomponent by its own map', async () => {
+    function Replacement() {
+      return <h2>replaced</h2>;
+    }
+
+    style(Replacement, { color: 'green' });
+
+    class Panel extends Component {
+      tick = 0;
+
+      Title() {
+        return <h1>title</h1>;
+      }
+
+      render() {
+        return <div data-tick={this.tick}><this.Title /></div>;
+      }
+    }
+
+    style(Panel, { _Title: { color: 'purple' } });
+
+    let panel!: Panel;
+    const { container } = render(<Panel is={(self) => void (panel = self)} />);
+
+    expect(container.querySelector('h1')!.className).toBe('Panel_Title');
+
+    await act(async () => {
+      panel.Title = Replacement;
+      panel.tick++;
+    });
+
+    expect(container.querySelector('h2')!.className).toBe('Replacement');
   });
 });

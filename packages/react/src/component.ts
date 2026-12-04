@@ -159,6 +159,8 @@ function assign(target: object, key: string, value: unknown) {
 
 /** Rewrite each own capitalized function on `target` into a subcomponent; a class renders as itself. */
 function subcomponents(target: object) {
+  const field = !Object.prototype.hasOwnProperty.call(target, 'constructor');
+
   for (const key of Object.getOwnPropertyNames(target)) {
     if (!/^[A-Z]/.test(key)) continue;
     const { value } = Object.getOwnPropertyDescriptor(target, key)!;
@@ -171,14 +173,15 @@ function subcomponents(target: object) {
         const Component = (props: unknown) =>
           render.call(useWatch(owner), props);
 
-        subcomponent(Component, owner, key);
+        subcomponent(Component, owner, key, field ? () => render : undefined);
 
         Object.defineProperty(owner, key, {
           configurable: true,
           get: () => Component,
           set(fn: unknown) {
-            if (wrappable(fn)) render = fn;
-            else assign(owner, key, fn);
+            if (!wrappable(fn)) return assign(owner, key, fn);
+            render = fn;
+            subcomponent(Component, owner, key, () => render);
           }
         });
 
