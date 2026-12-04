@@ -32,7 +32,7 @@ app/                  file-based routes - frontend only; a remote.ts or remote/ 
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
 index.ts              optional server settings: export default config({ port, handle, target }) - see Settings
-server.ts             optional server entry over the built app (server.ts, below)
+server.ts             optional server entry over the built app, /fetch or /node (server.ts, below)
 index.dev.ts          optional, dev only: index.ts's settings plus env() - see env and index.dev.ts
 index.html            optional shell (#root and the entry script injected if missing)
 vite.config.ts        optional, merged under the host's
@@ -190,31 +190,32 @@ Tests: `compose(settings)` from `@expressive/dev/server` - `handle` over a stubb
 
 ## server.ts
 
-Without it, `dist/server/index.js` is a server on `port` (Node) or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. `import app from "@expressive/dev/app"`: `{ fetch(request, env?, ctx?) }` over `handle`, `api/`, pages and the shell.
+Without it, `dist/server/index.js` is a server on `port` (Node) or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. It imports the app (`handle`, `api/`, pages, the shell):
 
-- Pages and files: `env.ASSETS` on the fetch target; `dist/client` on Node, `env` over `process.env` and `.env`.
+- `@expressive/dev/fetch` - `{ fetch(request, env?, ctx?) }`. Names the interface, not the deploy target: Bun on the node target imports it too. Pages from `env.ASSETS` on the fetch target, `dist/client` on Node.
+- `@expressive/dev/node` - a Node listener `(req, res)` over `dist/client`, node target only. Answers every request - `express().use(handler)` runs nothing after it. An unreadable request gets 400.
+- On Node, `env` is the host's plain object (anything else ignored) over `process.env` and `.env`.
 - `target` still picks the bundling - Node keeps `node_modules` installed, fetch bundles every dependency.
-- Server build only: a client import fails the build, any import fails `expressive dev` (dev never runs `server.ts`), elsewhere `fetch` throws - unit-test `handle` through `compose`.
+- Server build only: a client import fails the build, any import fails `expressive dev` (dev never runs `server.ts`), elsewhere they throw - unit-test `handle` through `compose`.
 - Node: `dist/server/index.js` fills `process.env` from `.env` unless `--no-env`, then re-exports `server.ts`'s default. Other exports stay in `app.js`.
 - `node dist/server/index.js` serves only what `server.ts` starts - `export default app` alone exits. It is for hosts that serve a default export: Bun, on its own port (`PORT`, else 3000), not `settings.port`. Bun passes its `Server` as `env`; the app ignores it.
 
 ```ts
+// server.ts - Node
+import { createServer } from "node:http";
+import handler from "@expressive/dev/node";
+
+createServer(handler).listen(8080);
+```
+
+```ts
 // server.ts - Bun
-import app from "@expressive/dev/app";
+import app from "@expressive/dev/fetch";
 
 export default app;
 ```
 
-```ts
-// server.ts - Node; toNode is a (req, res, next?) listener, Express middleware too
-import { createServer } from "node:http";
-import app from "@expressive/dev/app";
-import { toNode } from "@expressive/dev/server";
-
-createServer(toNode(app.fetch)).listen(8080);
-```
-
-- A `server.ts` that never imports `@expressive/dev/app` builds with a warning - it serves none of the app.
+- A `server.ts` importing neither builds with a warning - it serves none of the app.
 - On the fetch target, `index.ts` exporting anything besides its default fails the build once `server.ts` exists - export those from `server.ts`.
 
 ## api/ routes
@@ -318,7 +319,7 @@ export default config({
 
 // server.ts
 import type { Env } from "@expressive/dev";
-import app from "@expressive/dev/app";
+import app from "@expressive/dev/fetch";
 
 export { Room } from "./room";   // a Durable Object class
 

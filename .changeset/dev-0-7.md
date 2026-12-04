@@ -46,8 +46,7 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 
 - `index.ts` default-exports `config({ target, port, handle })`, with `config` from `@expressive/dev`. Any other key fails by name.
 - `handle({ request, env, ctx, next })` wraps every request the host forwards - calls, routes, pages, static files. Return a `Response` to answer, nothing to pass, or wrap `next()`. It replaces `fetch` and `around`.
-- `@expressive/dev/app` is the built app, `{ fetch(request, env?, ctx?) }`: `handle`, `api/`, pages and the shell. A root `server.ts` importing it becomes the server bundle's entry, its exports kept - `export default app` for Bun, `{ ...app, scheduled }` for Workers, `createServer(toNode(app.fetch))` on Node. On Node it serves `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has it - a client import fails the build, any import fails `expressive dev`, and a `server.ts` not importing it warns. On the fetch target, `index.ts` named exports beside a `server.ts` fail the build. Without `server.ts`, the default entries are unchanged.
-- `toNode` from `/server` adapts the app's `fetch` to a Node listener or Express middleware.
+- The built app - `handle`, `api/`, pages and the shell - comes in two shapes: `@expressive/dev/fetch`, `{ fetch(request, env?, ctx?) }`, and `@expressive/dev/node`, a Node request listener (node target). A root `server.ts` importing one becomes the server bundle's entry, its exports kept - `{ ...app, scheduled }` for Workers, `export default app` for Bun, `createServer(handler)` on Node. On Node they serve `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has them - a client import fails the build, any import fails `expressive dev`, and a `server.ts` importing neither warns. On the fetch target, `index.ts` named exports beside a `server.ts` fail the build. Without `server.ts`, the default entries are unchanged.
 - `index.dev.ts`, when present, is read by `expressive dev` instead of `index.ts`: it imports the settings and sets `env()`, the bindings a host would pass. The build never reads it. `env` in `index.ts` or a `bindings` export fails.
 - On Node and in dev, `handle`'s `env` and `Current.get().env` are a read-only view over `env()`, `process.env` and `.env` (was `{}`); live objects from `env()` always come through. The fetch target passes the host's `env` as is.
 - `Env` from `@expressive/dev` carries the keys `expressive env` declares; augment it with `declare module "@expressive/dev" { interface Env { … } }`.
@@ -56,7 +55,7 @@ Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one 
 **Removed and moved exports**
 
 - Root: `hydrate` (import it from `@expressive/dom`) and the `NotFound` component. `Redirect` and `NotFound` are now rpc's error classes, beside the other `HttpError` classes; `config`, `Settings`, `HandleArgs` and `Env` join the root.
-- `/server`: `config` (now root), `AppConfig` (now `Settings`), `serve` (a `server.ts` with `toNode(app.fetch)`).
+- `/server`: `config` (now root), `AppConfig` (now `Settings`), `serve` (a `server.ts` with `createServer(handler)` over `/node`).
 - `/vite`: `runDev` and `DevOptions` - run `expressive dev`, or add `expressive()` with `@expressive/dom/vite` to a hand-written config.
 - The route exports `NotFound` and `Route.NotFound` - test `error instanceof NotFound` in `Catch`.
 - `index.ts`'s `fetch`, `around`, `scheduled` (now in `server.ts`), `remote` and `bindings`.
