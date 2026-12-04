@@ -5,11 +5,11 @@ description: Expressive MVC's native app renderer (@expressive/app) - renders Co
 
 # Native app renderer
 
-`@expressive/app` renders MVC components to NativeScript views - `@nativescript/core` is a peer. It is /dom's counterpart: same core (expressive-jsx), same `style()`, native views instead of DOM.
+`@expressive/app` renders MVC components to NativeScript views - `@nativescript/core` is a peer. Same core as expressive-dom, native views instead of DOM.
 
 ## Status
 
-Pre-1.0 and early. Verified on the iOS simulator; Android is untested. Import only the package root, its JSX runtime entries and `/webpack`.
+Verified on the iOS simulator; Android is untested. Import only the package root, its JSX runtime entries and `/webpack`.
 
 ```jsonc
 {
@@ -32,7 +32,7 @@ module.exports = (env) => {
 };
 ```
 
-`expressive(webpack)` compiles `.tsx` and, under `ns run`, adds hot reload.
+`expressive(webpack)` compiles `.tsx` and, under `ns run`, adds hot reload to `.ts`/`.tsx` modules.
 
 ## Run
 
@@ -44,14 +44,18 @@ import { Home } from './home';
 run(<Home />);
 ```
 
-`run(node)` starts the app on a root `GridLayout`; a second call is ignored. To mount into an existing NativeScript layout or `ContentView` - a `Page` built elsewhere, a plugin's container - use `render(node, view)`, which returns an unmount function.
+`run(node)` starts the app on a root `GridLayout`. To mount into an existing layout or `ContentView` - a `Page` built elsewhere - use `render(node, view)`, which returns an unmount function and replaces a root rendered into that view before.
 
 ## Tags and props
 
-Tags are NativeScript view classes with a lowercase first letter: `absoluteLayout`, `activityIndicator`, `button`, `contentView`, `dockLayout`, `flexboxLayout`, `gridLayout`, `image`, `label`, `scrollView`, `stackLayout`, `switch`, `textField`, `textView`, `wrapLayout`.
+Tags are NativeScript view classes with a lowercase first letter:
+- layouts: `absoluteLayout`, `dockLayout`, `flexboxLayout`, `gridLayout`, `stackLayout`, `wrapLayout`, `contentView`, `scrollView`;
+- views: `activityIndicator`, `button`, `datePicker`, `htmlView`, `image`, `label`, `listPicker`, `placeholder`, `progress`, `searchBar`, `segmentedBar`, `slider`, `switch`, `textField`, `textView`, `timePicker`, `webView`.
 
-- Props set view properties of the same name (`text`, `hint`, `editable`, `src`). `null`, `undefined` or `false` resets one to its default.
-- `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's `EventData`, `object` typed as the view.
+Props and children:
+
+- Props set view properties of the same name (`text`, `hint`, `isEnabled`, `src`). `null` or `undefined` resets one to its default.
+- `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's event data, `object` typed as the view - cast to `PropertyChangeData` or a gesture type for its fields.
 - Text children of a layout render as `label`s. Text children of a text view (`label`, `button`, `textField`) become its `text`.
 - `ref` takes a callback or `{ current }` object and receives the view once it is attached.
 
@@ -72,15 +76,19 @@ class Counter extends Component {
 
 ## Styles
 
-`style(Component, map)`, `_rule` props and the `style` prop work as in expressive-jsx - see expressive-dom's Styles section for the grammar. Declarations land on `view.style`, so keys and values are NativeScript style properties (`fontSize: 32`, `color: '#3a4ee0'`, `margin: '12'`). `className` sets the view's NativeScript CSS class.
+`style(Component, map)`, `_rule` props and the `style` prop work as in expressive-jsx - see expressive-dom's Styles section for the grammar. Declarations land on `view.style`, so values are NativeScript style values (`fontSize: 32`, `color: '#3a4ee0'`, `margin: '12'`). `style()` maps are typed on CSS property names - pass NativeScript-only properties (`horizontalAlignment`, `placeholderColor`) through the `style` prop. `className` sets the view's NativeScript CSS class.
 
 Rules with conditions - `:state`, `@media`, `$` conditions - have no native equivalent and are dropped; dev builds warn once per rule. There is no unit pack yet - `Css` is the web pack and is not exported here.
 
 ## Hot reload
 
-Under `ns run`, edits to `render()`, methods and `style()` rules patch in place - Model state and `map` rows survive. A changed class shape (a new field), a class with `#private` members, or a changed non-component export restarts the app, logging why. `run()` stops NativeScript remounting the root on each edit.
+Under `ns run`, edits to `render()`, methods and `style()` rules patch in place - Model state and `map` rows survive. A Model class that cannot be patched - a new field, `#private` members - fails the update, logging why, and the CLI restarts the app. A changed export that is neither a Model class nor a component re-runs its importers. In dev, `run()` stops NativeScript remounting the root on each edit.
+
+## Portals
+
+`<Portal into={view}>` renders children into another view - a NativeScript `View`, not a selector.
 
 ## Not supported
 
-- `Portal` takes a view node, not a selector.
+- `listView` and other template-driven views; plugin and custom view classes.
 - Server rendering and hydration.
