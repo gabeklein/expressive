@@ -4,7 +4,7 @@ import { Current, HttpError } from "@expressive/rpc";
 import * as dev from "../index";
 
 import * as server from ".";
-import { compose, type ApiRefs } from ".";
+import { compose } from ".";
 
 it("will re-export rpc's HTTP error family from both entry points", () => {
   for (const name of ["HttpError", "BadRequest", "Unauthorized", "PaymentRequired", "Forbidden", "NotFound", "MethodNotAllowed", "Conflict", "Gone", "PayloadTooLarge", "UnprocessableEntity", "TooManyRequests", "InternalError", "NotImplemented", "ServiceUnavailable", "Redirect"] as const) {
@@ -36,7 +36,7 @@ const tally = {
   Taken,
 };
 
-const refs: ApiRefs = {
+const refs: NonNullable<Parameters<typeof compose>[1]> = {
   prefix: "/api",
   routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], name: [] }, classes: { Taken: "Taken" }, module: tally }],
 };
