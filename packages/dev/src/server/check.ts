@@ -23,7 +23,7 @@ export function check(settings: unknown, exports: Iterable<string> = [], file: "
     if (key === "fetch" || key === "around") fail("`fetch` and `around` became `handle`.");
     if (key === "env") fail("`env` is set in index.dev.ts, never index.ts.");
     if (key === "remote") fail("`remote` is gone - a call is named by its path on every build.");
-    if (key === "host") fail("`host` became server.ts beside index.ts: `import app from \"@expressive/dev/app\"` and export it with what the host needs.", "server-entry");
+    if (key === "host") fail("`host` became server.ts beside index.ts: import the app from `@expressive/dev/fetch` (or a Node listener from `@expressive/dev/node`) and export what the host needs.", "server-entry");
     if (typeof value == "function") fail(`\`${key}\` goes in server.ts, beside the app it exports.`);
 
     fail(`\`${key}\` is not a setting.`);

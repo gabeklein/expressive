@@ -10,15 +10,14 @@ import type { Settings } from "../settings";
 import { owns, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
-import { layered } from "../server/env";
+import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, serverEntry, type Project } from "./project";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, NODE_MODULE, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths, type ExportScanner, type Scan } from "./routes";
 import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
-import { staticFile } from "../server/files";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
 import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
@@ -27,8 +26,13 @@ const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
 const SERVER = "server.ts";
 const APP = "app.ts";
-const BUILT = "@expressive/dev/app";
-const UNBUILT = `${BUILT} is the built app`;
+const FETCH_MODULE = "fetch.ts";
+const NODE = "node.ts";
+const LOCAL = "local.ts";
+const BUILT = ["@expressive/dev/fetch", "@expressive/dev/node"];
+const UNBUILT = " is the built server app";
+
+const runtime = () => [new URL("./server/local.js", import.meta.url), new URL("../server/local.ts", import.meta.url)].map(url => fileURLToPath(url)).find(file => existsSync(file))!;
 const PRERENDER = "prerender.tsx";
 const SETTINGS = "settings.ts";
 const INDEX = "settings-index.ts";
@@ -88,6 +92,9 @@ export function host(dotenv: boolean): Plugin<Host> {
   let routesId: string;
   let serverId: string;
   let appId: string;
+  let fetchId: string;
+  let nodeId: string;
+  let localId: string;
   let prerenderId: string;
   let callId: string;
   let settingsId: string;
@@ -127,7 +134,8 @@ export function host(dotenv: boolean): Plugin<Host> {
   const own = (id: string, importer?: string) =>
     (id === "@expressive/dom" && importer === mainId) ||
     (id === "@expressive/dom/server" && importer === prerenderId) ||
-    (id === "@expressive/rpc" && importer === callId);
+    (id === "@expressive/rpc" && importer === callId) ||
+    (id === "@expressive/rpc/http" && importer === nodeId);
 
   const generatedPath = (id: string, importer?: string) => {
     if (id.startsWith(`/${GENERATED}/`)) return join(root, id);
@@ -202,11 +210,19 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   let imported = false;
 
-  const built = (context: Pick<Rollup.PluginContext, "error">, importer?: string) => {
-    if (build === "server") return ((imported = true), appId);
-    if (build) return context.error(`${importer ? relative(root, importer) : "Client code"} imports ${BUILT} - the built server's app, for server.ts only.`);
+  const built = (context: Pick<Rollup.PluginContext, "error">, name: string, importer?: string) => {
+    const node = name === BUILT[1];
 
-    return context.error(`${BUILT} exists only in \`expressive dev build\`'s server bundle - dev serves the app itself and never runs server.ts.`);
+    if (build === "server") {
+      if (node && settings!.target === "fetch") return context.error(`${name} is a Node listener - on the fetch target, import ${BUILT[0]}.`);
+
+      imported = true;
+      return node ? nodeId : fetchId;
+    }
+
+    if (build) return context.error(`${importer ? relative(root, importer) : "Client code"} imports ${name} - the built server app, for server.ts only.`);
+
+    return context.error(`${name} exists only in \`expressive dev build\`'s server bundle - dev serves the app itself and never runs server.ts.`);
   };
 
   const readShell = () =>
@@ -252,6 +268,9 @@ export function host(dotenv: boolean): Plugin<Host> {
       routesId = join(generatedDir, ROUTES);
       serverId = join(generatedDir, SERVER);
       appId = join(generatedDir, APP);
+      fetchId = join(generatedDir, FETCH_MODULE);
+      nodeId = join(generatedDir, NODE);
+      localId = join(generatedDir, LOCAL);
       prerenderId = join(generatedDir, PRERENDER);
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
@@ -286,19 +305,22 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     buildEnd(error) {
-      if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${BUILT}, so the server serves none of the app - \`import app from "${BUILT}"\`.`);
+      if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${BUILT.join(" or ")}, so the server serves none of the app - \`import app from "${BUILT[0]}"\`.`);
     },
 
     async resolveId(id, importer, options) {
       const generated = generatedPath(id, importer);
 
-      if (id === BUILT) return built(this, importer);
+      if (BUILT.includes(id)) return built(this, id, importer);
 
       switch (generated) {
         case mainId:
         case routesId:
         case serverId:
         case appId:
+        case fetchId:
+        case nodeId:
+        case localId:
         case prerenderId:
         case callId:
         case settingsId:
@@ -368,8 +390,14 @@ export function host(dotenv: boolean): Plugin<Host> {
         case appId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
 
-          return appModule(project, generatedDir, api, await pages(), settings?.target);
+          return appModule(project, generatedDir, api, await pages());
         }
+        case fetchId:
+          return fetchModule(settings?.target);
+        case nodeId:
+          return NODE_MODULE;
+        case localId:
+          return localModule(runtime(), await pages());
         case prerenderId: {
           if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), []);
 
@@ -395,7 +423,9 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async transform(code, id, options) {
-      if (code.includes(UNBUILT)) return { code: `export { default } from ${JSON.stringify(built(this))};\n`, map: null };
+      const stub = BUILT.find(name => code.includes(name + UNBUILT));
+
+      if (stub) return { code: `export { default } from ${JSON.stringify(built(this, stub))};\n`, map: null };
 
       const path = id.split("?")[0];
       const problem = !options?.ssr && (await guardScript(code, path));
