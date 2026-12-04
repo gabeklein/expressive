@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { config } from '@expressive/dev';
-import { compose, listen, Cookies } from '@expressive/dev/server';
+import { compose, Cookies } from '@expressive/dev/server';
+import app from '@expressive/dev/fetch';
+import handler from '@expressive/dev/node';
 import { expressive, runBuild } from '@expressive/dev/vite';
 
-for (const [name, value] of Object.entries({ config, compose, listen, Cookies, expressive, runBuild }))
+for (const [name, value] of Object.entries({ config, compose, Cookies, expressive, runBuild, handler, 'app.fetch': app.fetch }))
   assert.equal(typeof value, 'function', name + ' is not exported by the built dist');
 
 const manifest = JSON.parse(readFileSync('node_modules/@expressive/dev/package.json', 'utf8'));
