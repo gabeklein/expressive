@@ -611,7 +611,7 @@ describe("layer", () => {
   });
 
   it("will show a 500's message with dev", async () => {
-    const broken = await within(request(), [], () => layer(() => { throw new Error("boom"); }, undefined, {}, true));
+    const broken = await within(request(), [], () => layer(() => { throw new Error("boom"); }, undefined, { dev: true }));
 
     expect([broken.status, await broken.json()]).toEqual([500, { message: "boom" }]);
   });
@@ -634,7 +634,7 @@ describe("layer", () => {
     const seen: unknown[] = [];
 
     await within(request(), [], () =>
-      layer(() => void seen.push(Current.get().params), () => layer(() => void seen.push(Current.get().params), undefined, { id: "7" }), { org: "a" }));
+      layer(() => void seen.push(Current.get().params), () => layer(() => void seen.push(Current.get().params), undefined, { params: { id: "7" } }), { params: { org: "a" } }));
 
     expect(seen).toEqual([{ org: "a" }, { id: "7" }]);
     expect(await call([], () => Current.get().params)).toEqual({});

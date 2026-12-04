@@ -10,7 +10,7 @@ export { HttpError, BadRequest, Unauthorized, PaymentRequired, Forbidden, NotFou
 export { register as registerEnv } from "@expressive/env";
 
 /** Entry plumbing: the `api/` folder's modules as the build imports them, and the prefix they serve under. */
-export interface ApiRefs {
+interface ApiRefs {
   prefix: string;
   routes: (Omit<ApiRoute, "load"> & { module: Exports })[];
 }

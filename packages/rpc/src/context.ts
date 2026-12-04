@@ -450,7 +450,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
  * reads in `run`. A throw answers its `HttpError` status, else a logged 500 - its message with `dev`.
  * Throws outside a request.
  */
-export function layer(run: () => unknown, below?: () => Promise<Response>, params: Record<string, string> = EMPTY, dev = false): Promise<Response> {
+export function layer(run: () => unknown, below?: () => Promise<Response>, { params = EMPTY, dev = false }: { params?: Record<string, string>; dev?: boolean } = {}): Promise<Response> {
   return stage(frame(), run, below && (() => below()), params, error => refusal(error, dev), true);
 }
 
