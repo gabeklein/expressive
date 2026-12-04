@@ -41,6 +41,7 @@ function stamp<P>(props: P): P {
   if (author) (props as any)[AUTHOR] = author;
   else delete (props as any)[AUTHOR];
 
+  if (author) WROTE.add(author);
   return props;
 }
 
@@ -228,6 +229,10 @@ function depthOf(name: string) {
 }
 
 function tags() {
+  const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+
+  if (!names.length) return null;
+
   const output: unknown[] = [];
 
   for (let depth = 0; depth < DEPTHS; depth++)
@@ -236,12 +241,10 @@ function tags() {
   for (const css of [...ROOTS.values()].filter(Boolean))
     output.push(_jsx('style', { href: `ex-root-${hash(css)}`, precedence: 'expressive-0', children: css }, `root-${hash(css)}`));
 
-  const names = [...used!].filter((name) => RULES.has(name)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-
   for (const name of names)
     output.push(_jsx('style', { href: `ex-${name}`, precedence: `expressive-${depthOf(name)}`, children: RULES.get(name) }, name));
 
-  return names.length ? output : null;
+  return output;
 }
 
 function hash(text: string) {
@@ -494,12 +497,14 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
     const pending: Rendered = { kind: 'component', type: instance.constructor, props, instance };
 
     if (!wanted(instance.constructor, props)) {
-      const output = authoring(pending, () => render.call(instance, props));
+      let read = false;
+      const given = 'style' in props ? Object.defineProperty({ ...props }, 'style', { enumerable: true, get: () => (read = true, props.style) }) : props;
+      const output = authoring(pending, () => render.call(instance, given));
 
       if (!WROTE.has(pending)) return emit(() => output);
 
       RECORDS.set(instance.is, pending);
-      return settle(renderComponent(pending, () => (pending.props!.style, output)));
+      return settle(renderComponent(pending, () => (read && pending.props!.style, output)));
     }
 
     RECORDS.set(instance.is, (record = pending));

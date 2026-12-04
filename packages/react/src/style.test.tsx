@@ -1419,10 +1419,38 @@ describe('host-neutral libraries', () => {
       }
     }
 
-    const { container } = render(reactJsx(Box as any, { style: { color: 'red' } }));
+    class Plain extends Component {
+      render() {
+        return lib('section', {});
+      }
+    }
+
+    const { container } = render(reactJsx('main', { children: [
+      reactJsx(Box as any, { style: { color: 'red' } }, 'a'),
+      reactJsx(Plain as any, { style: { color: 'blue' } }, 'b')
+    ] }));
 
     expect(container.querySelector('div')!.hasAttribute('style')).toBe(false);
     expect(container.querySelector('p')!.getAttribute('style')).toBe('color: red;');
+    expect(container.querySelector('section')!.getAttribute('style')).toBe('color: blue;');
+  });
+
+  it('will walk the render that first uses styled JSX', async () => {
+    vi.resetModules();
+
+    const { Component } = await import('@expressive/mvc');
+    await import('.');
+    const { jsx: styled } = await import('./jsx-runtime');
+
+    class First extends Component {
+      render() {
+        return styled('div', { style: [{ color: 'red' }, { margin: 0 }] });
+      }
+    }
+
+    const { container } = render(reactJsx(First as any, {}));
+
+    expect(container.querySelector('div')!.getAttribute('style')).toBe('color: red; margin: 0px;');
   });
 
   it('will track a class once it writes library JSX or gains a map', async () => {
