@@ -3,17 +3,27 @@ import {
   ActivityIndicator,
   Button,
   ContentView,
+  DatePicker,
   DockLayout,
   FlexboxLayout,
   GridLayout,
+  HtmlView,
   Image,
   Label,
+  ListPicker,
+  Placeholder,
+  Progress,
   ScrollView,
+  SearchBar,
+  SegmentedBar,
+  Slider,
   StackLayout,
   Switch,
   TextField,
   TextView,
+  TimePicker,
   View,
+  WebView,
   WrapLayout
 } from '@nativescript/core';
 import type { EventData } from '@nativescript/core';
@@ -26,16 +36,26 @@ const TAGS = {
   activityIndicator: ActivityIndicator,
   button: Button,
   contentView: ContentView,
+  datePicker: DatePicker,
   dockLayout: DockLayout,
   flexboxLayout: FlexboxLayout,
   gridLayout: GridLayout,
+  htmlView: HtmlView,
   image: Image,
   label: Label,
+  listPicker: ListPicker,
+  placeholder: Placeholder,
+  progress: Progress,
   scrollView: ScrollView,
+  searchBar: SearchBar,
+  segmentedBar: SegmentedBar,
+  slider: Slider,
   stackLayout: StackLayout,
   switch: Switch,
   textField: TextField,
   textView: TextView,
+  timePicker: TimePicker,
+  webView: WebView,
   wrapLayout: WrapLayout
 };
 
@@ -58,7 +78,7 @@ type Attributes<T extends View> = Settable<T> & {
   key?: string | number | null;
   ref?: ((view: T | null) => unknown) | { current: T | null };
   style?: Style;
-  [event: `on${Capitalize<string>}`]: ((data: EventData & { object: T }) => unknown) | undefined;
+  [event: `on${Capitalize<string>}`]: ((data: EventData & { object: T } & Record<string, any>) => unknown) | undefined;
   [rule: `_${string}`]: unknown;
 };
 

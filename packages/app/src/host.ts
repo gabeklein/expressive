@@ -1,5 +1,5 @@
 import { ContentView, LayoutBase, View, unsetValue } from '@nativescript/core';
-import { flatten, inserted, render as renderWith } from '@expressive/jsx';
+import { PORTAL, flatten, inserted, isVNode, render as renderWith, vnode } from '@expressive/jsx';
 import type { Claim, Container, Fiber, Host, RenderNode, Styles, StyleTarget } from '@expressive/jsx';
 
 import { NativeNode, element, fragment, marker, text } from './nodes';
@@ -62,8 +62,13 @@ const native: Host = {
     for (const [name, listener] of listeners.get(view) || []) view.off(name, listener);
     listeners.delete(view);
   },
+  hoist(value) {
+    if (!isVNode(value) || value.type !== PORTAL || !(value.props.into instanceof View)) return value;
+
+    return vnode(PORTAL, { ...value.props, into: element(value.props.into) }, value.key);
+  },
   locate() {
-    throw new Error('Portal targets must be nodes on a native host.');
+    throw new Error('Portal targets must be views on a native host.');
   }
 };
 
@@ -73,7 +78,7 @@ function viewOf(fiber: Fiber) {
 
 function prop(view: View, key: string, next: unknown) {
   if (!/^on[A-Z]/.test(key)) {
-    (view as any)[key] = next == null || next === false ? unsetValue : next;
+    (view as any)[key] = next ?? unsetValue;
     return;
   }
 
@@ -111,6 +116,11 @@ function applyRef(ref: unknown, value: View | null) {
   else if (ref && typeof ref == 'object' && 'current' in ref) (ref as { current: View | null }).current = value;
 }
 
+/**
+ * Render `node` into a NativeScript layout or `ContentView`, returning an idempotent unmount.
+ *
+ * Replaces any root rendered into the same view before. Views already in the container stay, ahead of rendered ones.
+ */
 function render(node: RenderNode, container: LayoutBase | ContentView): () => void {
   return renderWith(node, element(container) as unknown as Container, native);
 }

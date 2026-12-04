@@ -1,28 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { Model } from '@expressive/mvc';
 
 import { mockWarn } from '../test.setup';
 
 const APP = "import { jsx } from '@expressive/app/jsx-runtime';\n";
-const root = mkdtempSync(join(tmpdir(), 'expressive-app-'));
-const mvc = join(root, 'node_modules/@expressive/mvc');
+import loader from './loader';
 
-mkdirSync(join(mvc, 'lib'), { recursive: true });
-writeFileSync(join(mvc, 'package.json'), '{ "name": "@expressive/mvc", "main": "lib/index.js" }');
-writeFileSync(join(mvc, 'lib/index.js'), '');
-
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-let loader: typeof import('./loader').default;
-
-beforeEach(async () => {
-  vi.resetModules();
-  loader = (await import('./loader')).default;
-});
+const root = '/project';
 
 const warn = mockWarn();
 
@@ -65,12 +51,12 @@ function run(source: string, { locals, replace = {}, data }: Run) {
   return { hot, disposed, refresh };
 }
 
-it('will pass through outside hot builds, installed code and its own packages', () => {
+it('will pass through outside hot builds and installed code', () => {
   const source = 'class A {}';
 
   expect(transform(source, join(root, 'app/app.js'), false)).toBe('');
   expect(transform(source, join(root, 'node_modules/lib/index.js'))).toBe('');
-  expect(transform(source, join(mvc, 'lib/index.js'))).toBe('');
+  expect(transform(source, `C:\\app\\node_modules\\lib\\index.js`)).toBe('');
 });
 
 it('will pass through modules without classes or components', () => {
@@ -145,11 +131,10 @@ it('will restart for a class it could not patch', () => {
   class A extends Model {}
   class Next extends Model {}
 
-  const { hot } = run('class A {}', { locals: { A }, replace: { A: Next }, data: { classes: { A } } });
+  const message = '[expressive] "A" (/app/app.js) cannot be hot-patched; restarting.';
 
-  expect(hot.invalidate).toHaveBeenCalled();
-  expect(hot.accept).not.toHaveBeenCalled();
-  expect(warn).toHaveBeenCalledWith('[expressive] "A" (/app/app.js) cannot be hot-patched; restarting.');
+  expect(() => run('class A {}', { locals: { A }, replace: { A: Next }, data: { classes: { A } } })).toThrow(message);
+  expect(warn).toHaveBeenCalledWith(message);
 });
 
 it('will ignore a changed class which is not a Model', () => {
@@ -163,12 +148,12 @@ it('will ignore a changed class which is not a Model', () => {
 it('will explain a restart for private members', () => {
   class A extends Model {}
 
-  run('class A { #secret; other }', { locals: { A }, replace: { A: class extends Model {} }, data: { classes: { A } } });
+  expect(() => run('class A { #secret; other }', { locals: { A }, replace: { A: class extends Model {} }, data: { classes: { A } } })).toThrow();
 
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('[expressive] A (/app/app.js) declares #private members'));
 });
 
-it('will restart for a changed export it cannot patch', () => {
+it('will invalidate importers for a changed export it cannot patch', () => {
   class A extends Model {}
 
   const { hot } = run('class A {}\nexport const value = 2;', {

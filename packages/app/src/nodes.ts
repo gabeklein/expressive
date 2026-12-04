@@ -22,7 +22,7 @@ class NativeNode {
     const label = labels.get(this);
 
     if (label) label.text = value!;
-    sync(this.parentNode);
+    syncText(this.parentNode);
   }
 
   get data() {
@@ -58,7 +58,7 @@ class NativeNode {
     else this.childNodes.splice(at, 0, node);
 
     node.parentNode = this;
-    sync(this);
+    attach(this, node);
     return node;
   }
 
@@ -79,9 +79,15 @@ class NativeNode {
     const parent = this.parentNode;
     if (!parent) return;
 
+    const view = parent.view;
+    const own = this.view || labels.get(this);
+
+    if (view instanceof LayoutBase && own?.parent === view) view.removeChild(own);
+
     parent.childNodes.splice(parent.childNodes.indexOf(this), 1);
     this.parentNode = null;
-    sync(parent);
+    syncText(parent);
+    syncContent(parent);
   }
 
   replaceChildren() {
@@ -91,9 +97,14 @@ class NativeNode {
 
 const labels = new WeakMap<NativeNode, Label>();
 const holding = new WeakSet<View>();
+const elements = new WeakMap<View, NativeNode>();
 
 function element(view: View) {
-  return new NativeNode(1, null, view);
+  let node = elements.get(view);
+
+  if (!node) elements.set(view, (node = new NativeNode(1, null, view)));
+
+  return node;
 }
 
 function text(value: string) {
@@ -108,10 +119,9 @@ function fragment() {
   return new NativeNode(11);
 }
 
-function viewOf(node: NativeNode): View[] {
-  if (node.view) return [node.view];
-  if (node.nodeType == 3) return [labelOf(node)];
-  return [];
+function viewOf(node: NativeNode) {
+  if (node.view) return node.view;
+  if (node.nodeType == 3) return labelOf(node);
 }
 
 function labelOf(node: NativeNode) {
@@ -125,35 +135,42 @@ function labelOf(node: NativeNode) {
   return label;
 }
 
-function sync(node: NativeNode | null) {
+function attach(parent: NativeNode, node: NativeNode) {
+  const { view } = parent;
+  const own = view instanceof LayoutBase && viewOf(node);
+
+  if (own) {
+    const before = parent.childNodes.slice(0, parent.childNodes.indexOf(node));
+    const index = before.filter((sibling) => sibling.view || sibling.nodeType == 3).length;
+
+    view.insertChild(own, index);
+  }
+
+  syncText(parent);
+  syncContent(parent);
+}
+
+function syncText(node: NativeNode | null) {
   const view = node?.view;
 
-  if (!view) return;
+  if (!(view instanceof TextBase)) return;
 
-  const { childNodes } = node;
+  const { childNodes } = node!;
 
-  if (view instanceof TextBase) {
-    if (childNodes.some((child) => child.nodeType == 3) || holding.has(view)) {
-      holding.add(view);
-      view.text = childNodes.map((child) => (child.nodeType == 3 ? child.nodeValue : '')).join('');
-    }
-    return;
+  if (childNodes.some((child) => child.nodeType == 3) || holding.has(view)) {
+    holding.add(view);
+    view.text = childNodes.map((child) => (child.nodeType == 3 ? child.nodeValue : '')).join('');
   }
+}
 
-  const desired = childNodes.flatMap(viewOf);
+function syncContent(node: NativeNode) {
+  const { view } = node;
 
-  if (view instanceof LayoutBase) {
-    desired.forEach((child, index) => {
-      if (view.getChildAt(index) === child) return;
-      if (child.parent === view) view.removeChild(child);
-      view.insertChild(child, index);
-    });
+  if (!(view instanceof ContentView)) return;
 
-    while (view.getChildrenCount() > desired.length)
-      view.removeChild(view.getChildAt(desired.length));
-  }
-  else if (view instanceof ContentView && view.content !== desired[0])
-    view.content = desired[0] || null!;
+  const first = node.childNodes.map(viewOf).find(Boolean) || null;
+
+  if (view.content !== first) view.content = first!;
 }
 
 export { NativeNode, element, fragment, marker, text };

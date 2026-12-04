@@ -1,5 +1,5 @@
 import { ContentView, Image, Label, StackLayout } from '@nativescript/core';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { children } from '../test.setup';
 import { element, fragment, marker, text } from './nodes';
@@ -128,4 +128,42 @@ it('will ignore children of views which hold none', () => {
   text('loose').nodeValue = 'still loose';
 
   expect(root.childNodes).toHaveLength(1);
+});
+
+it('will touch only the views that change', () => {
+  const layout = new StackLayout();
+  const root = element(layout);
+  const nodes = [0, 1, 2, 3, 4].map(() => element(new Image()));
+
+  root.append(...nodes);
+
+  const insert = vi.spyOn(layout, 'insertChild');
+  const remove = vi.spyOn(layout, 'removeChild');
+
+  nodes[0].remove();
+  root.appendChild(nodes[1]);
+
+  expect(remove.mock.calls.map(([view]) => view)).toEqual([nodes[0].view, nodes[1].view]);
+  expect(insert.mock.calls).toEqual([[nodes[1].view, 3]]);
+  expect(children(layout)).toEqual([2, 3, 4, 1].map((index) => nodes[index].view));
+});
+
+it('will keep a text node\'s label when it moves', () => {
+  const layout = new StackLayout();
+  const root = element(layout);
+  const first = text('first');
+  const second = text('second');
+
+  root.append(first, second);
+
+  const label = children(layout)[0];
+
+  root.appendChild(first);
+  expect(children(layout)[1]).toBe(label);
+});
+
+it('will keep one node per view', () => {
+  const view = new StackLayout();
+
+  expect(element(view)).toBe(element(view));
 });

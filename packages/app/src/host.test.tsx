@@ -59,7 +59,7 @@ it('will update and unset properties', async () => {
   field.editable = false;
   await flushMicrotasks();
 
-  expect(view).toMatchObject({ hint: unsetValue, editable: unsetValue });
+  expect(view).toMatchObject({ hint: unsetValue, editable: false });
 });
 
 it('will attach, swap and remove event listeners', async () => {
@@ -235,6 +235,57 @@ it('will attach only the latest ref once a suspended view shows', async () => {
   expect(first).not.toHaveBeenCalled();
 });
 
+it('will render a portal into a view', async () => {
+  class Modal extends Component {
+    open = true;
+
+    render() {
+      return this.open && <Portal into={target}><label text="modal" /></Portal>;
+    }
+  }
+
+  const target = new StackLayout();
+  const { instance, root } = create(Modal);
+
+  expect(children(root)).toEqual([]);
+  expect(children(target)[0]).toMatchObject({ text: 'modal' });
+
+  instance.open = false;
+  await flushMicrotasks();
+
+  expect(children(target)).toEqual([]);
+});
+
 it('will reject a selector as a portal target', () => {
-  expect(() => mount(<Portal into="#modal"><label /></Portal>)).toThrow('Portal targets must be nodes on a native host.');
+  const Any = Portal as any;
+
+  expect(() => mount(<Any into="#modal"><label /></Any>)).toThrow('Portal targets must be views on a native host.');
+});
+
+it('will replace a root rendered into the same view', async () => {
+  class Count extends Component {
+    value = 0;
+
+    render() {
+      return <label text={String(this.value)} />;
+    }
+  }
+
+  const root = new GridLayout();
+  let first!: Count;
+
+  render(<Count is={(value) => { first = value; }} />, root);
+  render(<label text="second" />, root);
+
+  first.value = 1;
+  await flushMicrotasks();
+
+  expect(children(root)).toHaveLength(1);
+  expect(children(root)[0]).toMatchObject({ text: 'second' });
+});
+
+it('will render other nodes untouched', () => {
+  const { root } = mount(<>{'plain'}{null}</>);
+
+  expect(children(root)[0]).toMatchObject({ text: 'plain' });
 });
