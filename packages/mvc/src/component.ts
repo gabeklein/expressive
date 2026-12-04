@@ -2,7 +2,7 @@ import { Context, join } from './context';
 import { element } from './element';
 import { listener } from './observable';
 import { set } from './field/set';
-import { Model, adopt, plain, stray, trailing } from './model';
+import { Model, adopt, plain, trailing } from './model';
 
 import type { Host } from './host';
 
@@ -181,7 +181,6 @@ class Component<P = unknown> extends Model {
 
     const seen = {} as Record<string, undefined>;
     const twin = PENDING.get(props);
-    const stale = twin && trailing(twin);
     const provider = new.target === Component && 'for' in props;
 
     if (typeof props == 'object') merge(props);
@@ -198,7 +197,7 @@ class Component<P = unknown> extends Model {
         const other = twin || PENDING.get(props)!;
 
         if (other !== this) {
-          (stale || trailing(other)).filter(stray).forEach((orphan) => orphan.set(null));
+          trailing(other).forEach((orphan) => orphan.set(null));
           other.set(null);
         }
 

@@ -4,6 +4,7 @@ import { Component } from './component';
 import { Context } from './context';
 import { Model, event } from './model';
 import { map } from './field/map';
+import { set } from './field/set';
 
 it('will default fallback to null and accept it as prop', () => {
   expect(Component.new().fallback).toBe(null);
@@ -96,6 +97,22 @@ it('will not assign an instance is returns', () => {
   const foo = Foo.new({ is: (x: Foo) => (held = x) } as any);
 
   expect(held).toBe(foo);
+});
+
+it('will run a field child set() callback for a write from is', () => {
+  const didSet = vi.fn();
+
+  class Child extends Model {
+    label = set('a', didSet);
+  }
+
+  class Foo extends Component {
+    child = new Child();
+  }
+
+  Foo.new({ is: (x: Foo) => void (x.child.label = 'b') } as any);
+
+  expect(didSet).toBeCalledWith('b', 'a');
 });
 
 it('will merge state and reset omitted props when reassigned', async () => {

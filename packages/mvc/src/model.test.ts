@@ -3550,6 +3550,192 @@ describe('new method', () => {
     expect(didCreate).not.toBeCalled();
     expect(parent.child.get(null)).toBe(true);
   });
+
+  it('will run a field child set() callback for an arg write', () => {
+    const didSet = vi.fn();
+
+    class Child extends Model {
+      label = set('a', didSet);
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.label = 'b';
+    });
+
+    parent.child.label = 'c';
+
+    expect(didSet.mock.calls.map(([value]) => value)).toEqual(['b', 'c']);
+  });
+
+  it('will give an arg the values of a field child', () => {
+    const seen = vi.fn();
+
+    class Child extends Model {
+      label = 'a';
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => void seen(self.child.get()));
+
+    expect(seen).toBeCalledWith({ label: 'a' });
+  });
+
+  it('will not start a field child an arg activates', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.set();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new']);
+  });
+
+  it('will start effects of a field child after its new()', async () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      label = 'a';
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+
+      protected new() {
+        log.push('parent new');
+      }
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.get((child) => void log.push(`effect ${child.label}`));
+      self.child.label = 'b';
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new']);
+
+    parent.child.label = 'c';
+    await expect(parent.child).toHaveUpdated();
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new', 'effect c']);
+  });
+
+  it('will start a child adopted by a held child before its new()', () => {
+    const log: string[] = [];
+
+    class Grand extends Model {
+      protected new() {
+        log.push('grand new');
+      }
+    }
+
+    class Child extends Model {
+      grand?: Grand = undefined;
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.grand = new Grand();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'grand new', 'child new']);
+  });
+
+  it('will hold ready of a field child for an async arg', async () => {
+    const promise = mockPromise();
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+    Parent.new(() => promise);
+
+    await flushMicrotasks();
+    expect(ready).not.toBeCalled();
+
+    promise.resolve();
+    await flushMicrotasks();
+    expect(ready).toBeCalledTimes(1);
+  });
+
+  it('will destroy a field child an arg replaces without starting it', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      constructor(public name: string) {
+        super();
+      }
+
+      protected new() {
+        log.push(`${this.name} new`);
+        return () => log.push(`${this.name} destroyed`);
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child('first');
+    }
+
+    const parent = Parent.new((self) => {
+      const first = self.child;
+
+      self.child = new Child('second');
+      log.push(`first ${first.get(null) ? 'gone' : 'alive'}`);
+    });
+
+    expect(log).toEqual(['first gone', 'second new']);
+    expect(parent.child.name).toBe('second');
+  });
+
+  it('will destroy the parent if new() of a field child throws', () => {
+    class Child extends Model {
+      protected new() {
+        throw new Error('child failed');
+      }
+    }
+
+    let self!: Parent;
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    expect(() => Parent.new((x) => void (self = x))).toThrow('child failed');
+    expect(self.get(null)).toBe(true);
+    expect(self.child.get(null)).toBe(true);
+  });
 });
 
 describe('new method (static)', () => {

@@ -37,6 +37,8 @@ interface Observer {
   ready?: true;
   /** Resolvers parked until the subject settles. */
   wait?: Set<() => void>;
+  /** Signals held back, the initial event included, until `release`. */
+  held?: Set<Observer.Signal>;
   listeners: Map<Observer.Notify, Set<Observer.Signal> | undefined>;
   /** Recursion guard for an in-progress emit pass. */
   pending: Set<Observer.Signal>;
@@ -225,9 +227,15 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 }
 
 function emit(o: Observer, key: Observer.Signal, subject: object): void {
-  const { listeners, pending, ready } = o;
+  const { pending, ready, held } = o;
 
   if (key === ready) return;
+
+  if (held) {
+    if (key !== null) return void held.add(key);
+
+    o.held = undefined;
+  }
 
   if (pending.size) {
     pending.add(key);
@@ -237,6 +245,11 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
   if (!ready && key !== null) pending.add(true);
 
   pending.add(key);
+  flush(o, key, subject);
+}
+
+function flush(o: Observer, key: Observer.Signal, subject: object) {
+  const { listeners, pending } = o;
 
   for (const k of pending)
     for (const [callback, filter] of listeners)
@@ -250,6 +263,24 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
   else if (key === true) o.ready = true;
 
   pending.clear();
+}
+
+/** Hold every signal but `null` for `subject` until `release`. */
+function withhold(subject: object) {
+  observer(subject, true).held = new Set();
+}
+
+/** Send the initial event, then the signals held since `withhold`, in one pass. */
+function release(subject: object) {
+  const o = observer(subject);
+  const held = o && o.held;
+
+  if (!held) return;
+
+  o.held = undefined;
+  o.pending.add(true);
+  held.forEach((key) => o.pending.add(key));
+  flush(o, true, subject);
 }
 
 /**
@@ -502,5 +533,7 @@ export {
   queued,
   observer,
   watch,
-  capture
+  capture,
+  withhold,
+  release
 };
