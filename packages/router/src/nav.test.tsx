@@ -46,6 +46,21 @@ it('will skip static redirect and none rows', async () => {
   expect(links(view)).toEqual(['/a']);
 });
 
+it('will skip param and catch-all routes with their children', async () => {
+  const view = await renderAct(
+    <Route as={Page}>
+      <Route to="blog" as={Page}>
+        <Route to=":slug">
+          <Route to="edit" />
+        </Route>
+      </Route>
+      <Route to="users/:id" />
+      <Route to="*" as={() => <div>missing</div>} />
+    </Route>
+  );
+  expect(links(view)).toEqual(['/blog']);
+});
+
 it('will list a route guarded after mount as it rendered on the server', async () => {
   class Guarded extends Route {
     new() {

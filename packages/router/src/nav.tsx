@@ -151,7 +151,7 @@ function listing(base: string, to: string, route: Route | undefined, children: C
     to,
     base,
     page: !!props.as || own || (!routes && !!children),
-    skip: !!props.none || typeof props.redirect == 'string',
+    skip: !!props.none || typeof props.redirect == 'string' || to.includes(':') || (!routes && to.includes('*')),
     scope: routes ? children : undefined,
     inner: listings(route, children, path)
   };
