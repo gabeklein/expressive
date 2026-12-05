@@ -349,24 +349,40 @@ it('will link a scope that renders its own content, before and after mount', asy
   expect(links(await renderAct(tree))).toEqual(expected);
 });
 
-it('will list a Route subclass that sets to as a field once it mounts', async () => {
+it('will read a Route subclass shape from its fields, not from runtime writes', async () => {
+  const Layout = ({ children }: { children?: Component.Node }) => <>{children}</>;
+
   class Docs extends Route {
     to = 'docs';
     label = 'Docs';
+    as = Layout;
+  }
+
+  class Folder extends Route {
+    to = 'f';
+
+    new() {
+      this.as = Layout;
+    }
   }
 
   const tree = (
     <Route as={Page}>
-      <Docs />
-      <Route to="b" />
+      <Docs>
+        <Route to="a" />
+      </Docs>
+      <Folder>
+        <Route to="x" />
+      </Folder>
     </Route>
   );
 
   const server = document.createElement('div');
   server.innerHTML = (await renderToString(tree)).html;
 
-  expect(links({ container: server })).toEqual(['/b']);
-  expect(links(await renderAct(tree))).toEqual(['/docs', '/b']);
+  expect(links({ container: server })).toEqual(['/docs', '/docs/a', '/f/x']);
+  expect(server.querySelector('a')!.textContent).toBe('Docs');
+  expect(links(await renderAct(tree))).toEqual(['/docs', '/docs/a', '/f/x']);
 });
 
 it('will render the same nav in a single pass as after mount', async () => {

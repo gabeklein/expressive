@@ -9,8 +9,8 @@ declare namespace NavLinks {
   /**
    * A route as NavLinks lists it.
    *
-   * Read from the declared `<Route>` JSX until that route mounts, then from the mounted Route -
-   * so the first render, on a server too, lists routes declared after the NavLinks.
+   * Shape follows the declaration - JSX props over class field defaults - so the first render,
+   * on a server too, lists routes declared after the NavLinks. `label` and `meta` go live on mount.
    */
   interface Entry {
     /** Absolute path, as `Route.path`. */
@@ -32,7 +32,7 @@ interface Listing {
 
 const DECLARES = ['to', 'as', 'label', 'none', 'redirect'];
 
-type Declared = { label?: string; meta?: Record<string, any>; as?: unknown; redirect?: unknown; none?: boolean };
+type Declared = { to?: string; children?: Component.Node; label?: string; meta?: Record<string, any>; as?: unknown; redirect?: unknown; none?: boolean };
 
 class NavLinks extends Component {
   route = get(Route);
@@ -101,12 +101,47 @@ function rendersOwn(type: typeof Route): boolean {
 
 function listings(route: Route | undefined, children: Component.Node, base: string): Listing[] {
   if (route?.inner.length)
-    return route.inner.map((child) =>
-      listing(child.base, child.to, child, effective(child), child, rendersOwn(child.constructor as typeof Route)));
+    return route.inner.map((child) => {
+      const type = child.constructor as typeof Route;
+      const { props } = child as unknown as { props: Declared };
+      const { label, meta } = child;
+
+      return listing(child.base, child.to, child, effective(child), { ...shape(type, props), label, meta }, rendersOwn(type));
+    });
 
   return lexicalRoutes(children)
-    .filter(({ props, type }) => type === Route || DECLARES.some((key) => key in props))
-    .map(({ props, to, type }) => listing(base, to, undefined, props.children, props, rendersOwn(type)));
+    .filter(({ props, type }) => type === Route || DECLARES.some((key) => key in props || (defaults(type) as Record<string, unknown>)[key]))
+    .map(({ props, type }) => {
+      const declared = shape(type, props);
+
+      return listing(base, declared.to!, undefined, props.children, declared, rendersOwn(type));
+    });
+}
+
+const DEFAULTS = new WeakMap<typeof Route, Declared>();
+
+function defaults(type: typeof Route): Declared {
+  let found = DEFAULTS.get(type);
+
+  if (!found) {
+    const route = new type();
+    const values: Record<string, unknown> = {};
+
+    for (const key of [...DECLARES, 'meta']) {
+      const value = (route as unknown as Record<string, unknown>)[key];
+
+      if (value !== undefined && typeof value != 'symbol') values[key] = value;
+    }
+
+    route.set(null);
+    DEFAULTS.set(type, found = values);
+  }
+
+  return found;
+}
+
+function shape(type: typeof Route, props: Declared): Declared {
+  return { ...defaults(type), ...props };
 }
 
 function listing(base: string, to: string, route: Route | undefined, children: Component.Node, props: Declared, own: boolean): Listing {
