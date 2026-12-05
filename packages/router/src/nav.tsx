@@ -1,4 +1,4 @@
-import { Component, get } from '@expressive/mvc';
+import { Component, get, Model } from '@expressive/mvc';
 
 import { Link } from './link';
 import { allRoutes, lexicalRoutes, Route, scopeBase, scopeResolves } from './route';
@@ -10,7 +10,7 @@ declare namespace NavLinks {
    * A route as NavLinks lists it.
    *
    * Shape follows the declaration - JSX props over class field defaults - so the first render,
-   * on a server too, lists routes declared after the NavLinks. `label` and `meta` go live on mount.
+   * on a server too, lists routes declared after the NavLinks. `to`, `label` and `meta` go live on mount.
    */
   interface Entry {
     /** Absolute path, as `Route.path`. */
@@ -30,7 +30,7 @@ interface Listing {
   inner: Listing[];
 }
 
-const DECLARES = ['to', 'as', 'label', 'none', 'redirect'];
+const SHAPE = ['to', 'as', 'label', 'meta', 'none', 'redirect'];
 
 type Declared = { to?: string; children?: Component.Node; label?: string; meta?: Record<string, any>; as?: unknown; redirect?: unknown; none?: boolean };
 
@@ -109,13 +109,11 @@ function listings(route: Route | undefined, children: Component.Node, base: stri
       return listing(child.base, child.to, child, effective(child), { ...shape(type, props), label, meta }, rendersOwn(type));
     });
 
-  return lexicalRoutes(children)
-    .filter(({ props, type }) => type === Route || DECLARES.some((key) => key in props || (defaults(type) as Record<string, unknown>)[key]))
-    .map(({ props, type }) => {
-      const declared = shape(type, props);
+  return lexicalRoutes(children).map(({ props, type }) => {
+    const declared = shape(type, props);
 
-      return listing(base, declared.to!, undefined, props.children, declared, rendersOwn(type));
-    });
+    return listing(base, declared.to!, undefined, props.children, declared, rendersOwn(type));
+  });
 }
 
 const DEFAULTS = new WeakMap<typeof Route, Declared>();
@@ -125,19 +123,26 @@ function defaults(type: typeof Route): Declared {
 
   if (!found) {
     const route = new type();
-    const values: Record<string, unknown> = {};
+    const values: Record<string, unknown> = { to: '' };
 
-    for (const key of [...DECLARES, 'meta']) {
+    for (const key of SHAPE) {
       const value = (route as unknown as Record<string, unknown>)[key];
 
       if (value !== undefined && typeof value != 'symbol') values[key] = value;
     }
 
-    route.set(null);
+    release(route);
     DEFAULTS.set(type, found = values);
   }
 
   return found;
+}
+
+function release(model: Model) {
+  for (const value of Object.values(model))
+    if (value instanceof Model) release(value);
+
+  model.set(null);
 }
 
 function shape(type: typeof Route, props: Declared): Declared {
