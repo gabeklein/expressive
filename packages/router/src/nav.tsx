@@ -1,4 +1,4 @@
-import { Component, get, Model } from '@expressive/mvc';
+import { Component, get } from '@expressive/mvc';
 
 import { Link } from './link';
 import { allRoutes, lexicalRoutes, Route, scopeBase, scopeResolves } from './route';
@@ -131,18 +131,11 @@ function defaults(type: typeof Route): Declared {
       if (value !== undefined && typeof value != 'symbol') values[key] = value;
     }
 
-    release(route);
+    route.set(null);
     DEFAULTS.set(type, found = values);
   }
 
   return found;
-}
-
-function release(model: Model) {
-  for (const value of Object.values(model))
-    if (value instanceof Model) release(value);
-
-  model.set(null);
 }
 
 function shape(type: typeof Route, props: Declared): Declared {

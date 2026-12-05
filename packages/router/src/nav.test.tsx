@@ -354,11 +354,14 @@ it('will read a Route subclass shape from its fields, not from runtime writes', 
 
   class Store extends Model {}
 
+  const shared = Store.new();
+
   class Docs extends Route {
     to = 'docs';
     label = set('Docs');
     as = Layout;
     store = new Store();
+    shared = shared;
   }
 
   class Folder extends Route {
@@ -401,6 +404,7 @@ it('will read a Route subclass shape from its fields, not from runtime writes', 
   expect(server.querySelectorAll('a')[1].textContent).toBe('/docs');
   expect(links(await renderAct(tree))).toEqual(expected);
   expect(warn).not.toBeCalled();
+  expect(shared.get(null)).toBe(false);
   warn.mockRestore();
 });
 
