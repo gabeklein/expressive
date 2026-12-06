@@ -15,8 +15,14 @@ on:
     - cron: '0 9 1 * *'
 
 concurrency:
-  group: native-${{ github.ref }}
+  group: >-
+    native-${{ github.ref }}-${{
+      github.event.action == 'labeled' && github.event.label.name != 'react-native' && github.run_id || 'run'
+    }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   gauntlet:
