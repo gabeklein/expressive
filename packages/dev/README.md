@@ -1008,7 +1008,10 @@ the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build ge
 `@expressive/dom/server` after the build, and writes it to `dist/client/<path>/index.html`: the
 markup goes in `#root`, its hoisted `<title>`, `<meta>` and `<link>` go ahead of the shell's own
 `<title>`, and the style rules it used go in a `<style>`. The client hydrates a page prerendered
-for its own path, adopting the markup in place, and renders anything else fresh.
+for its own path, adopting the markup in place, and renders anything else fresh. Before hydrating
+it loads the route modules that page's render used, so a lazy page or layout renders without
+suspending, and a layout part reading state its page sets - a table of contents beside the page -
+adopts the markup too. A route with a `default` export still pauses a tick on entry.
 
 `--no-html` (or `runBuild(root, { html: false })`) leaves every page to the browser. If
 prerendering fails as a whole - a shell without an empty `<div id="root">`, a bundle that will not

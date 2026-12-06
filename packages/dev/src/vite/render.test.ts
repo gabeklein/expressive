@@ -54,7 +54,12 @@ describe("launch", { timeout: 30_000 }, () => {
     const renderer = await launch(root);
 
     expect(await renderer.paths()).toEqual(["/blog/a", "/blog/b"]);
-    expect((await renderer.render("/blog/b") as Page).html).toContain("<h3>b</h3>");
+    expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/blog.tsx"] });
+
+    const b = await renderer.render("/blog/b") as Page;
+
+    expect(b.html).toContain("<h3>b</h3>");
+    expect(b.files).toEqual(["app/blog.tsx"]);
 
     const about = await renderer.render("/about") as Page;
 

@@ -302,7 +302,7 @@ describe("vite host", () => {
     const entry = await server.pluginContainer.load(join(server.config.root, ".expressive/prerender.tsx"));
     const code = typeof entry == "string" ? entry : entry!.code;
 
-    expect(code).toContain(`import App from "./routes.tsx";`);
+    expect(code).toContain(`import * as routes from "./routes.tsx";`);
     expect(code).toContain(`import { paths as p0 } from "../app/blog.tsx";`);
     expect(code).not.toContain("app/index.tsx");
     expect(await server.transformRequest("/.expressive/prerender.tsx")).toBeTruthy();

@@ -10,6 +10,7 @@ export interface Page {
   css: string;
   head: string;
   path: string;
+  files?: string[];
 }
 
 export interface Renderer {
