@@ -812,9 +812,13 @@ function ready(state: Model, wait: Set<() => void>) {
   );
 }
 
-/** Run `fn` while `state` activates, after its arguments - a returned promise holds `ready`. */
+/** Run `fn` while `state` activates, after its arguments - a returned promise holds `ready`. False if not activating. */
 function defer(state: Model, fn: () => Promise<unknown> | void) {
-  ACTIVE.get(state)!.queue.push(fn);
+  const active = ACTIVE.get(state);
+
+  if (active) active.queue.push(fn);
+
+  return !!active;
 }
 
 /**

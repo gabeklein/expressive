@@ -575,6 +575,86 @@ describe('fetch mode', () => {
         /Required Other not found in context for Leaf-[\w-]+\./
       );
     });
+
+    it('will destroy the activating ancestor if not found', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+      class Top extends Model {
+        leaf = new Leaf();
+      }
+
+      let top!: Top;
+
+      expect(() => Top.new((x) => void (top = x))).toThrow(
+        /Required Other not found in context for Leaf-[\w-]+\./
+      );
+      expect(top.get(null)).toBe(true);
+    });
+
+    it('will resolve a sibling assigned with the child by an effect from new()', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+      class Top extends Model {
+        leaf?: Leaf = undefined;
+        other?: Other = undefined;
+
+        protected new() {
+          this.get(() => {
+            if (this.leaf) return;
+
+            this.leaf = new Leaf();
+            this.other = new Other();
+          });
+        }
+      }
+
+      const top = Top.new();
+
+      expect(top.leaf!.other).toBe(top.other);
+    });
+
+    it('will not throw for a child removed before activation ends', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+      class Top extends Model {
+        leaf?: Leaf = new Leaf();
+
+        protected new() {
+          this.leaf = undefined;
+        }
+      }
+
+      const top = Top.new();
+
+      expect(top.get(null)).toBe(false);
+    });
+
+    it('will throw for the child of a Model an effect from new() adopts', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+      class Mid extends Model {
+        leaf = new Leaf();
+      }
+      class Top extends Model {
+        mid?: Mid = undefined;
+
+        protected new() {
+          this.get(() => void (this.mid ||= new Mid()));
+        }
+      }
+
+      expect(() => Top.new()).toThrow(
+        /Required Other not found in context for Leaf-[\w-]+\./
+      );
+    });
   });
 
   it('will not register upstream into own context', () => {
