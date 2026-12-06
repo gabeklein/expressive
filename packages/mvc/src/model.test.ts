@@ -3357,6 +3357,31 @@ describe('new method', () => {
     expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new', 'effect c']);
   });
 
+  it('will rerun effects for writes before start, as for own args', async () => {
+    const runs: string[] = [];
+
+    class Child extends Model {
+      label = 'a';
+
+      protected new() {
+        this.get((self) => void runs.push(self.label));
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Child.new((self) => void (self.label = 'b'));
+    await flushMicrotasks();
+    expect(runs).toEqual(['b', 'b']);
+
+    runs.length = 0;
+    Parent.new((self) => void (self.child.label = 'b'));
+    await flushMicrotasks();
+    expect(runs).toEqual(['b', 'b']);
+  });
+
   it('will start a child adopted by a held child before its new()', () => {
     const log: string[] = [];
 
