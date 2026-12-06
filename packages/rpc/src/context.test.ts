@@ -9,7 +9,6 @@ const request = (url = "/", cookie = "") => new Request(`http://localhost${url}`
 const call = <T>(segments: string[], run: () => T) => within(request("/" + segments.join("/")), segments, run);
 
 beforeAll(() => install());
-afterEach(() => vi.useRealTimers());
 
 const walk = <T>(req: Request, segments: string[], seats: (Seat | Gate | undefined)[], run: () => T) => within(req, segments, run, seats);
 
@@ -45,7 +44,7 @@ describe("seats", () => {
     const ready = new Promise<void>(resolve => (entered = resolve));
     const done = walk(req, segments, seats, () => (entered(), open));
 
-    await ready;
+    await Promise.race([ready, done]);
 
     return () => (end(), done);
   }
@@ -270,6 +269,20 @@ describe("seats", () => {
     await expect(walk(request(), ["bad"], [undefined, Bad], () => {})).rejects.toThrow("Bad.key() returned [object Object] - a key is a string, a number or undefined.");
   });
 
+  it("will leave no layers behind once a call through seatless segments ends, or fails partway", async () => {
+    class Leaf extends Model {}
+    class Bad extends Model { static key(): string { throw new Error("Denied"); } }
+    const count = (context: Context): number => [...context.scope].reduce((sum, child) => sum + count(child), 1);
+
+    await walk(request(), [], [], () => {});
+    const before = count(Context.root);
+
+    await walk(request(), ["p", "q", "r"], [undefined, undefined, undefined, Leaf], () => Leaf.get());
+    await expect(walk(request(), ["p", "x", "y"], [undefined, undefined, undefined, Bad], () => {})).rejects.toThrow("Denied");
+
+    expect(count(Context.root)).toBe(before);
+  });
+
   it("will evict a seat's layer and everything below when it ends", async () => {
     class Blog extends Model {}
     class Post extends Model {}
@@ -279,11 +292,11 @@ describe("seats", () => {
     blog.set(null);
 
     expect(post.get(null)).toBe(true);
-    await release();
 
     const [again, fresh] = await walk(request(), ["blog", "a"], [undefined, Blog, Post], () => [Blog.get(), Post.get()]);
     expect(again).not.toBe(blog);
     expect(fresh).not.toBe(post);
+    await release();
   });
 });
 
