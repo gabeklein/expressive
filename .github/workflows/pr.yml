@@ -27,8 +27,14 @@ jobs:
       any: ${{ steps.affected.outputs.any }}
       e2e: ${{ steps.affected.outputs.e2e }}
       hot: ${{ steps.affected.outputs.hot }}
-      dev: ${{ steps.affected.outputs.dev }}
-      rpc: ${{ steps.affected.outputs.rpc }}
+      examples: ${{ steps.affected.outputs.examples }}
+      release: ${{ github.base_ref == 'main' || github.event.pull_request.stack != null }}
+      top: >-
+        ${{
+          github.event.pull_request.stack == null && github.base_ref == 'main' ||
+          github.event.pull_request.stack != null &&
+          github.event.pull_request.stack.position == github.event.pull_request.stack.size
+        }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,7 +48,7 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: bun .github/scripts/affected.ts "origin/$BASE"
 
-  verify:
+  test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
@@ -79,7 +85,7 @@ jobs:
         run: bun .github/scripts/example-check.ts
 
       - name: Changeset reminder
-        if: github.base_ref == 'main' || github.event.pull_request.stack != null
+        if: needs.changes.outputs.release != 'false'
         continue-on-error: true
         env:
           BASE: ${{ github.base_ref }}
@@ -88,8 +94,8 @@ jobs:
   size:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.any != 'false' &&
-      (github.base_ref == 'main' || github.event.pull_request.stack != null)
+      !cancelled() && needs.changes.result != 'skipped' &&
+      needs.changes.outputs.any != 'false' && needs.changes.outputs.release != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -115,11 +121,7 @@ jobs:
   dist-smoke:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.any != 'false' && (
-        github.event.pull_request.stack == null && github.base_ref == 'main' ||
-        github.event.pull_request.stack != null &&
-        github.event.pull_request.stack.position == github.event.pull_request.stack.size
-      )
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.any != 'false' && needs.changes.outputs.top != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,11 +148,7 @@ jobs:
   e2e:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.e2e != 'false' && (
-        github.event.pull_request.stack == null && github.base_ref == 'main' ||
-        github.event.pull_request.stack != null &&
-        github.event.pull_request.stack.position == github.event.pull_request.stack.size
-      )
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.e2e != 'false' && needs.changes.outputs.top != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -171,9 +169,16 @@ jobs:
           path: examples/test-results
           retention-days: 7
 
-  dev:
+  examples:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.dev != 'false' }}
+    if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
+      needs.changes.outputs.examples != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.changes.outputs.examples || '["dev", "rpc"]') }}
+    name: examples (${{ matrix.package }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -188,57 +193,23 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Example specs on the dev and built servers
+      - name: Example specs
         env:
           CHROME: /usr/bin/google-chrome
-        working-directory: packages/dev
+        working-directory: packages/${{ matrix.package }}
         run: bun run example:e2e
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: dev-playwright-report
-          path: packages/dev/example/test-results
-          retention-days: 7
-
-  rpc:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.rpc != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: ./.github/actions/setup
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-
-      - name: Build
-        run: bun run build
-
-      - name: Example specs on vite dev, Node and wrangler dev
-        env:
-          CHROME: /usr/bin/google-chrome
-        working-directory: packages/rpc
-        run: bun run example:e2e
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: rpc-playwright-report
-          path: packages/rpc/example/test-results
+          name: ${{ matrix.package }}-playwright-report
+          path: packages/${{ matrix.package }}/example/test-results
           retention-days: 7
 
   hot:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.hot != 'false' && (
-        github.event.pull_request.stack == null && github.base_ref == 'main' ||
-        github.event.pull_request.stack != null &&
-        github.event.pull_request.stack.position == github.event.pull_request.stack.size
-      )
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.hot != 'false' && needs.changes.outputs.top != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -261,9 +232,18 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && needs.changes.result != 'skipped' &&
-      contains(github.event.pull_request.labels.*.name, 'react-native') && (
-        github.event.pull_request.stack == null && github.base_ref == 'main' ||
-        github.event.pull_request.stack != null &&
-        github.event.pull_request.stack.position == github.event.pull_request.stack.size
-      )
+      contains(github.event.pull_request.labels.*.name, 'react-native') && needs.changes.outputs.top != 'false'
     uses: ./.github/workflows/native.yml
+
+  verify:
+    needs: [changes, test, e2e]
+    if: ${{ always() && needs.changes.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Required jobs passed or skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          if grep -qE 'failure|cancelled' <<< "$RESULTS"; then exit 1; fi
