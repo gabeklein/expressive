@@ -47,6 +47,7 @@ vi.mock('@nativescript/core', () => {
     }
 
     removeChild(child: View) {
+      if (child.parent !== this) throw new Error("View is not a child.");
       this.children.splice(this.children.indexOf(child), 1);
       child.parent = null;
     }

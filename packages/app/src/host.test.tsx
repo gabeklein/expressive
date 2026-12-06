@@ -62,7 +62,7 @@ it('will update and unset properties', async () => {
   expect(view).toMatchObject({ hint: unsetValue, editable: false });
 });
 
-it('will attach, swap and remove event listeners', async () => {
+it('will attach, swap and remove event listeners through one native listener', async () => {
   const first = vi.fn();
   const second = vi.fn();
 
@@ -77,6 +77,8 @@ it('will attach, swap and remove event listeners', async () => {
   const { instance: tap, root, done } = create(Tap);
   const button = children(root)[0] as Button & { notify(name: string): void; listeners: Map<string, Set<unknown>> };
 
+  const [listener] = button.listeners.get('tap')!;
+
   button.notify('tap');
   expect(first).toHaveBeenCalledWith(expect.objectContaining({ eventName: 'tap', object: button }));
 
@@ -85,6 +87,7 @@ it('will attach, swap and remove event listeners', async () => {
   button.notify('tap');
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).toHaveBeenCalledTimes(1);
+  expect([...button.listeners.get('tap')!]).toEqual([listener]);
 
   tap.handler = undefined;
   await flushMicrotasks();
@@ -94,7 +97,86 @@ it('will attach, swap and remove event listeners', async () => {
   tap.handler = second;
   await flushMicrotasks();
   done();
-  expect(button.listeners.get('tap')!.size).toBe(0);
+  button.notify('tap');
+  expect(second).toHaveBeenCalledTimes(2);
+});
+
+it('will skip an empty handler', () => {
+  const { root } = mount(<button onTap={null as any} />);
+
+  expect((children(root)[0] as any).listeners.size).toBe(0);
+});
+
+it('will set up a view before showing it', async () => {
+  class List extends Component {
+    more = false;
+
+    render() {
+      return <stackLayout>{this.more && <label text="late" onLoaded={() => {}} />}</stackLayout>;
+    }
+  }
+
+  const { instance: list, root } = create(List);
+  const layout = children(root)[0] as StackLayout;
+  const inserted: unknown[] = [];
+  const insert = layout.insertChild.bind(layout);
+
+  layout.insertChild = (view: any, index) => {
+    inserted.push({ text: view.text, loaded: view.listeners.get('loaded')?.size });
+    return insert(view, index);
+  };
+
+  list.more = true;
+  await flushMicrotasks();
+
+  expect(inserted).toEqual([{ text: 'late', loaded: 1 }]);
+});
+
+it('will reset parsed grid specs to empty', async () => {
+  class Grid extends Component {
+    rows: string | undefined = '*, *';
+
+    render() {
+      return <gridLayout rows={this.rows} />;
+    }
+  }
+
+  const { instance: grid, root } = create(Grid);
+  const view = children(root)[0] as GridLayout;
+
+  grid.rows = undefined;
+  await flushMicrotasks();
+
+  expect(view.rows).toBe('');
+});
+
+it('will drop style values native views reject', async () => {
+  class Card extends Component {
+    color = 'var(--brand)';
+
+    render() {
+      return <label style={{ color: this.color }} />;
+    }
+  }
+
+  const { instance: card, root } = create(Card);
+  const label = children(root)[0] as Label;
+
+  expect(label.style.color).toBe(unsetValue);
+  expect(warn).toHaveBeenCalledWith('Style "color: var(--brand)" is not a value native views accept - dropped.');
+
+  Object.defineProperty(label.style, 'color', { set(value) { if (value != unsetValue) throw new Error('Invalid color'); } });
+  card.color = 'nope';
+  await flushMicrotasks();
+
+  expect(warn).toHaveBeenCalledWith('Style "color: nope" is not a value native views accept - dropped.');
+
+  (globalThis as any).__DEV__ = false;
+  warn.mockClear();
+  card.color = 'still nope';
+  await flushMicrotasks();
+
+  expect(warn).not.toHaveBeenCalled();
 });
 
 it('will apply style rules and inline styles to views', async () => {

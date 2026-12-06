@@ -96,6 +96,7 @@ class NativeNode {
 }
 
 const labels = new WeakMap<NativeNode, Label>();
+const pending = new WeakSet<NativeNode>();
 const holding = new WeakSet<View>();
 const elements = new WeakMap<View, NativeNode>();
 
@@ -105,6 +106,15 @@ function element(view: View) {
   if (!node) elements.set(view, (node = new NativeNode(1, null, view)));
 
   return node;
+}
+
+function hold(node: NativeNode) {
+  pending.add(node);
+  return node;
+}
+
+function release(node: NativeNode) {
+  if (pending.delete(node) && node.parentNode) attach(node.parentNode, node);
 }
 
 function text(value: string) {
@@ -120,6 +130,7 @@ function fragment() {
 }
 
 function viewOf(node: NativeNode) {
+  if (pending.has(node)) return;
   if (node.view) return node.view;
   if (node.nodeType == 3) return labelOf(node);
 }
@@ -170,10 +181,10 @@ function syncContent(node: NativeNode) {
 
   if (!(view instanceof ContentView)) return;
 
-  const child = node.childNodes.find((child) => child.view || child.nodeType == 3);
+  const child = node.childNodes.find((child) => !pending.has(child) && (child.view || child.nodeType == 3));
   const first = child ? viewOf(child)! : null;
 
   if (view.content !== first) view.content = first!;
 }
 
-export { NativeNode, element, fragment, marker, text };
+export { NativeNode, element, fragment, hold, marker, release, text };

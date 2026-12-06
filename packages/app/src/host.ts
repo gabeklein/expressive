@@ -2,12 +2,13 @@ import { ContentView, LayoutBase, View, unsetValue } from '@nativescript/core';
 import { PORTAL, flatten, inserted, isVNode, render as renderWith, vnode } from '@expressive/jsx';
 import type { Claim, Container, Fiber, Host, RenderNode, Styles, StyleTarget } from '@expressive/jsx';
 
-import { NativeNode, element, fragment, marker, text } from './nodes';
+import { NativeNode, element, fragment, hold, marker, release, text } from './nodes';
 import { create } from './tags';
 
 const RESERVED = ['children', 'className', 'key', 'ref', 'style'];
 const TARGET = {} as StyleTarget;
-const listeners = new WeakMap<View, Map<string, (data: any) => void>>();
+const PARSED = ['rows', 'columns'];
+const listeners = new WeakMap<View, Map<string, { handler: Function; listener: (data: any) => void }>>();
 const refs = new WeakMap<Fiber, unknown>();
 
 const PLAIN = /^\.[\w-]+\{/;
@@ -34,7 +35,7 @@ const native: Host = {
   text: (_, value) => text(value) as never,
   marker: (_, kind) => marker(kind) as never,
   fragment: () => fragment() as never,
-  mount: (fiber, value, parent, before) => parent.insertBefore(element(create(value.type as string)) as never, before),
+  mount: (fiber, value, parent, before) => parent.insertBefore(hold(element(create(value.type as string))) as never, before),
   patch(fiber, value, previous) {
     const view = viewOf(fiber);
     const last = fiber.props!;
@@ -55,13 +56,8 @@ const native: Host = {
       inserted(fiber, () => refs.get(fiber) === ref && applyRef(ref, view));
     }
   },
-  unmount(fiber) {
-    const view = viewOf(fiber);
-
-    applyRef(fiber.props!.ref, null);
-    for (const [name, listener] of listeners.get(view) || []) view.off(name, listener);
-    listeners.delete(view);
-  },
+  settle: (fiber) => release(fiber.start as unknown as NativeNode),
+  unmount: (fiber) => applyRef(fiber.props!.ref, null),
   hoist(value) {
     if (!isVNode(value) || value.type !== PORTAL || !(value.props.into instanceof View)) return value;
 
@@ -78,7 +74,7 @@ function viewOf(fiber: Fiber) {
 
 function prop(view: View, key: string, next: unknown) {
   if (!/^on[A-Z]/.test(key)) {
-    (view as any)[key] = next ?? unsetValue;
+    (view as any)[key] = next ?? (PARSED.includes(key) ? '' : unsetValue);
     return;
   }
 
@@ -89,13 +85,16 @@ function prop(view: View, key: string, next: unknown) {
 
   const current = map.get(name);
 
-  if (current) view.off(name, current);
-  if (typeof next != 'function') return void map.delete(name);
+  if (typeof next != 'function') {
+    if (current) view.off(name, current.listener);
+    map.delete(name);
+  } else if (current) current.handler = next;
+  else {
+    const entry = { handler: next, listener: (data: any) => entry.handler(data) };
 
-  const listener = (data: any) => (next as (data: any) => void)(data);
-
-  map.set(name, listener);
-  view.on(name, listener);
+    map.set(name, entry);
+    view.on(name, entry.listener);
+  }
 }
 
 function style(view: View, previous: Claim | undefined, next: Claim) {
@@ -105,10 +104,23 @@ function style(view: View, previous: Claim | undefined, next: Claim) {
   if ((previous?.className || '') !== next.className) view.className = next.className;
 
   for (const key of Object.keys(before))
-    if (!(key in after)) (view.style as any)[key] = unsetValue;
+    if (!(key in after)) assign(view, key, undefined);
 
   for (const [key, value] of Object.entries(after))
-    if (before[key] !== value) (view.style as any)[key] = value ?? unsetValue;
+    if (before[key] !== value) assign(view, key, value);
+}
+
+function assign(view: View, key: string, value: unknown) {
+  const style = view.style as any;
+  const variable = typeof value == 'string' && value.includes('var(');
+
+  if (!variable)
+    try {
+      return void (style[key] = value ?? unsetValue);
+    } catch {}
+
+  style[key] = unsetValue;
+  if (__DEV__) console.warn(`Style "${key}: ${value}" is not a value native views accept - dropped.`);
 }
 
 function applyRef(ref: unknown, value: View | null) {
