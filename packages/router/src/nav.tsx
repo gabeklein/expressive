@@ -21,8 +21,6 @@ interface Listing {
   inner: Listing[];
 }
 
-const SHAPE = ['to', 'as', 'label', 'meta', 'none', 'redirect'];
-
 type Declared = { to?: string; children?: Component.Node; label?: string; meta?: Record<string, any>; as?: unknown; redirect?: unknown; none?: boolean };
 
 class NavLinks extends Component {
@@ -97,40 +95,11 @@ function listings(route: Route | undefined, children: Component.Node, base: stri
       const { props } = child as unknown as { props: Declared };
       const { label, meta } = child;
 
-      return listing(child.base, child.to, child, effective(child), { ...shape(type, props), label, meta }, rendersOwn(type));
+      return listing(child.base, child.to, child, effective(child), { ...props, label, meta }, rendersOwn(type));
     });
 
-  return lexicalRoutes(children).map(({ props, type }) => {
-    const declared = shape(type, props);
-
-    return listing(base, declared.to!, undefined, props.children, declared, rendersOwn(type));
-  });
-}
-
-const DEFAULTS = new WeakMap<typeof Route, Declared>();
-
-function defaults(type: typeof Route): Declared {
-  let found = DEFAULTS.get(type);
-
-  if (!found) {
-    const route = new type();
-    const values: Record<string, unknown> = { to: '' };
-
-    for (const key of SHAPE) {
-      const value = (route as unknown as Record<string, unknown>)[key];
-
-      if (value !== undefined && typeof value != 'symbol') values[key] = value;
-    }
-
-    route.set(null);
-    DEFAULTS.set(type, found = values);
-  }
-
-  return found;
-}
-
-function shape(type: typeof Route, props: Declared): Declared {
-  return { ...defaults(type), ...props };
+  return lexicalRoutes(children).map(({ props, to, type }) =>
+    listing(base, to, undefined, (props as Declared).children, props, rendersOwn(type)));
 }
 
 function listing(base: string, to: string, route: Route | undefined, children: Component.Node, props: Declared, own: boolean): Listing {

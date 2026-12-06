@@ -1,6 +1,6 @@
 import { renderToString } from '@expressive/dom/server';
-import { expect, it, vi } from 'vitest';
-import { Component, Model, set } from '@expressive/mvc';
+import { expect, it } from 'vitest';
+import { Component } from '@expressive/mvc';
 
 import { act, browserRouter, mockPromise, renderAct } from '../test.setup';
 import { NavLinks } from './nav';
@@ -364,24 +364,14 @@ it('will link a scope that renders its own content, before and after mount', asy
   expect(links(await renderAct(tree))).toEqual(expected);
 });
 
-it('will read a Route subclass shape from its fields, not from runtime writes', async () => {
+it('will read shape from JSX props and a render() override, not fields or runtime writes', async () => {
   const Layout = ({ children }: { children?: Component.Node }) => <>{children}</>;
 
-  class Store extends Model {}
-
-  const shared = Store.new();
-
   class Docs extends Route {
-    to = 'docs';
-    label = set('Docs');
     as = Layout;
-    store = new Store();
-    shared = shared;
   }
 
   class Folder extends Route {
-    to = 'f';
-
     new() {
       this.as = Layout;
     }
@@ -393,50 +383,24 @@ it('will read a Route subclass shape from its fields, not from runtime writes', 
     }
   }
 
-  class Section extends Route {}
-
   const tree = (
     <Route as={Page}>
       <Home />
-      <Docs>
+      <Docs to="docs">
         <Route to="a" />
       </Docs>
-      <Folder>
+      <Folder to="f">
         <Route to="x" />
       </Folder>
-      <Section>
-        <Route to="s" />
-      </Section>
     </Route>
   );
 
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const server = document.createElement('div');
   server.innerHTML = (await renderToString(tree)).html;
-  const expected = ['/', '/docs', '/docs/a', '/f/x', '/s'];
+  const expected = ['/', '/docs/a', '/f/x'];
 
   expect(links({ container: server })).toEqual(expected);
-  expect(server.querySelectorAll('a')[1].textContent).toBe('/docs');
   expect(links(await renderAct(tree))).toEqual(expected);
-  expect(warn).not.toBeCalled();
-  expect(shared.get(null)).toBe(false);
-  warn.mockRestore();
-});
-
-it('will list a route with a computed to at its base before mount', async () => {
-  class Lazy extends Route {
-    to = set(() => 'lazy');
-  }
-
-  const { html } = await renderToString(
-    <Route as={Page}>
-      <Lazy />
-    </Route>
-  );
-  const server = document.createElement('div');
-  server.innerHTML = html;
-
-  expect(links({ container: server })).toEqual(['/']);
 });
 
 it('will render the same nav in a single pass as after mount', async () => {
