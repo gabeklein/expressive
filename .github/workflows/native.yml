@@ -27,6 +27,7 @@ permissions:
 jobs:
   gauntlet:
     if: >-
+      github.workflow != 'Native' ||
       github.event_name != 'pull_request' ||
       github.event.action != 'labeled' ||
       github.event.label.name == 'react-native'

@@ -56,10 +56,9 @@ Playwright jobs launch the runner image's Google Chrome through `CHROME`
 rather than a cached Playwright Chromium - no `install-deps` apt step. Every
 job has `timeout-minutes`, so a stall fails instead of running to the 6h default.
 
-`verify` runs last and fails if `test` or `e2e` failed or was cancelled - the
-blocking set. It and `major` are the required checks, matched by job name. To
-make another job blocking, add it to `verify`'s `needs`, not to branch
-protection.
+`verify` fails if `test` or `e2e` failed or was cancelled - the blocking set.
+It is this workflow's required check, matched by job name. To make another job
+blocking, add it to `verify`'s `needs`, not to branch protection.
 
 `test` runs for a PR into any branch, so a PR into a trunk (a long-lived
 feature branch, see AGENTS.md) is checked without naming the trunk here. The

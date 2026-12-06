@@ -237,7 +237,7 @@ jobs:
 
   verify:
     needs: [changes, test, e2e]
-    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
+    if: ${{ always() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -246,4 +246,4 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          ! grep -qE 'failure|cancelled' <<< "$RESULTS"
+          if grep -qE 'failure|cancelled' <<< "$RESULTS"; then exit 1; fi
