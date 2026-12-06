@@ -2,9 +2,11 @@ name: PR
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
 
 concurrency:
-  group: pr-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -12,6 +14,9 @@ permissions:
 
 jobs:
   changes:
+    if: >-
+      !github.event.pull_request.draft && github.head_ref != 'changeset-release/main' ||
+      contains(github.event.pull_request.labels.*.name, 'ci')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -36,7 +41,7 @@ jobs:
 
   verify:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -80,7 +85,7 @@ jobs:
   size:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.any != 'false' &&
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.any != 'false' &&
       (github.base_ref == 'main' || github.event.pull_request.stack != null)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -107,7 +112,7 @@ jobs:
   dist-smoke:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.any != 'false' && (
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.any != 'false' && (
         github.event.pull_request.stack == null && github.base_ref == 'main' ||
         github.event.pull_request.stack != null &&
         github.event.pull_request.stack.position == github.event.pull_request.stack.size
@@ -138,7 +143,7 @@ jobs:
   e2e:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.e2e != 'false' && (
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.e2e != 'false' && (
         github.event.pull_request.stack == null && github.base_ref == 'main' ||
         github.event.pull_request.stack != null &&
         github.event.pull_request.stack.position == github.event.pull_request.stack.size
@@ -165,7 +170,7 @@ jobs:
 
   dev:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.dev != 'false' }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.dev != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -195,7 +200,7 @@ jobs:
 
   rpc:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.rpc != 'false' }}
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.rpc != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -226,7 +231,7 @@ jobs:
   hot:
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.hot != 'false' && (
+      !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.hot != 'false' && (
         github.event.pull_request.stack == null && github.base_ref == 'main' ||
         github.event.pull_request.stack != null &&
         github.event.pull_request.stack.position == github.event.pull_request.stack.size
@@ -250,7 +255,9 @@ jobs:
         run: bun .github/scripts/numeric-properties.ts --check
 
   native:
+    needs: changes
     if: >-
+      !cancelled() && needs.changes.result != 'skipped' &&
       contains(github.event.pull_request.labels.*.name, 'react-native') && (
         github.event.pull_request.stack == null && github.base_ref == 'main' ||
         github.event.pull_request.stack != null &&

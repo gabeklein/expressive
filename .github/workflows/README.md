@@ -2,6 +2,16 @@
 
 ## pr.yml (pull requests)
 
+Nothing runs on a draft PR or the Version Packages PR
+(`changeset-release/main`) - every job skips, and a skipped required check
+counts as passed. Marking a draft ready (`gh pr ready`, once its review is
+done) fires `ready_for_review` and runs everything on the head. The Version
+Packages PR only bumps versions over a `main` that already passed. Label either
+`ci` to run anyway: `ci-label.yml` calls this workflow when the label is added,
+and every later push runs it. Those runs show as `CI label / <job>` and don't
+satisfy required checks - a draft cannot merge, and the version PR's skips
+already pass.
+
 `changes` runs first - `affected.ts` diffs the PR against its base
 (`--no-renames`, so a move marks both sides) and names what the change can reach:
 packages touched under `packages/<x>/` plus their dependents through
@@ -12,7 +22,8 @@ tsconfig, `.github/**` - reaches every package. `e2e` and `hot` read their
 consumers (`examples/package.json` and `vite.config.ts`, `hot-probe.ts`) for
 `@expressive/*` names, so a new import is picked up without editing the script.
 Jobs gate on its outputs with `!= 'false'` under `!cancelled()`: if `changes`
-fails, everything runs - required checks never pass by skipping.
+fails, everything runs - required checks pass by skipping only when `changes`
+itself skipped.
 
 Blocking: typecheck and coverage on the affected packages (skipped when none
 are), `bun run build` and `dist-check.ts` (static invariants on the emitted dist - relative specifiers
@@ -95,9 +106,10 @@ PR builds the packages, runs `dist-smoke.ts` and `native-check.ts`, then
 The PR is opened and pushed with a GitHub App installation token
 (`vars.RELEASE_APP_ID`, `secrets.RELEASE_APP_PRIVATE_KEY`; the app needs
 Contents and Pull requests read/write on this repo). Events from `GITHUB_TOKEN`
-start no workflow runs - GitHub instead holds them for approval, and `pr.yml`
-would never check the bumped versions. `GITHUB_TOKEN` stays in the step's env for
-`@changesets/changelog-github`'s PR lookups.
+start no workflow runs - GitHub instead holds them for approval, and its
+required checks would never report. `pr.yml` skips the PR unless labeled `ci`.
+`GITHUB_TOKEN` stays in the step's env for `@changesets/changelog-github`'s PR
+lookups.
 
 `dist-smoke.ts` packs each publishable package, installs the tarballs into a
 throwaway project outside the repo and executes the probes and consumer app in
