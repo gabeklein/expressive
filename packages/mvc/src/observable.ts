@@ -241,7 +241,8 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
 
   pending.add(key);
 
-  let failed: { error: unknown } | undefined;
+  let failed = false;
+  let error: unknown;
 
   try {
     for (const k of pending)
@@ -251,14 +252,15 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
             const after = callback(k);
             if (after === null) listeners.delete(callback);
             else if (typeof after == 'function') enqueue(after, undefined, subject);
-          } catch (error) {
-            if (!pending.has(null)) throw error;
-            failed ||= { error };
+          } catch (e) {
+            if (!pending.has(null)) throw e;
+            if (!failed) error = e;
+            failed = true;
           }
 
-    if (failed) throw failed.error;
+    if (failed) throw error;
   } finally {
-    if (key === null) listeners.clear();
+    if (pending.has(null)) listeners.clear();
     else if (key === true) o.ready = true;
 
     pending.clear();

@@ -1531,6 +1531,7 @@ describe('emit', () => {
 
   it('will destroy when a later listener in the same pass throws', () => {
     const test = {};
+    const later = vi.fn();
     const destroyed = vi.fn();
 
     event(test);
@@ -1538,10 +1539,25 @@ describe('emit', () => {
     listener(test, () => {
       throw new Error('boom');
     }, 'a');
+    listener(test, later, 'a');
     listener(test, destroyed, null);
 
     expect(() => event(test, 'a')).toThrow('boom');
+    expect(later).toBeCalled();
     expect(destroyed).toBeCalled();
+  });
+
+  it('will drop listeners for a destroy queued mid-pass', () => {
+    const test = {};
+
+    event(test);
+    listener(test, () => void event(test, null), 'a');
+    listener(test, () => {}, null);
+
+    const o = observer(test)!;
+
+    event(test, 'a');
+    expect(o.listeners.size).toBe(0);
   });
 
   it('will run every cleanup when one throws and rethrow the first', () => {
