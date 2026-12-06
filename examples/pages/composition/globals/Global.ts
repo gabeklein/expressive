@@ -44,7 +44,7 @@ export class Theme extends Model {
   }
 
   protected new() {
-    return this.get(({ dark }) => {
+    this.get(({ dark }) => {
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     });
   }

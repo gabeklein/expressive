@@ -175,7 +175,7 @@ get selected() {
 
 ## Form Chips in a Pool
 
-Same shape for form entries with their own async lifecycle - an upload, a pending download, an applied filter. The chip owns that lifecycle: started by an effect declared in `new()`, which returns its stop function as cleanup - so it runs once the chip mounts, never on the server. The form owns the pool and readiness, reading DTOs back out at the API boundary:
+Same shape for form entries with their own async lifecycle - an upload, a pending download, an applied filter. The chip owns that lifecycle: started by an effect declared in `new()` when the chip is added, its stop function returned as cleanup for destroy. The form owns the pool and readiness, reading DTOs back out at the API boundary:
 
 ```tsx
 class Attachment extends Component {

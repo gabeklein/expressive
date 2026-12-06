@@ -84,16 +84,16 @@ export class Panel extends Control {
   collapsed = false;
 
   protected new() {
+    const narrow = window.matchMedia(NARROW);
+    const fit = () => {
+      this.row = !narrow.matches;
+      this.collapsed = narrow.matches;
+    };
+
+    fit();
+
     this.get(() => {
-      const narrow = window.matchMedia(NARROW);
-      const fit = () => {
-        this.row = !narrow.matches;
-        this.collapsed = narrow.matches;
-      };
-
-      fit();
       narrow.addEventListener('change', fit);
-
       return () => narrow.removeEventListener('change', fit);
     });
   }

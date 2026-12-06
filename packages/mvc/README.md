@@ -91,7 +91,7 @@ const timer = Timer.new();   // construct + activate
 timer.set(null);             // destroy - runs cleanup, freezes state
 ```
 
-`new()` runs wherever the instance is built, server render included. Effects wait until the instance is ready - under a host, until its component commits - so they never run on the server. Timers, listeners and requests belong in them.
+`new()` runs wherever the instance is built, server render included. Effects wait until the instance is ready; one a host renders also waits for its component to commit, so its effects never run on the server. Timers, listeners and requests belong in effects.
 
 ## Context & composition
 
