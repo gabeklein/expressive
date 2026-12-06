@@ -42,7 +42,7 @@ function built(files: Record<string, string>, shell = SHELL) {
   return root;
 }
 
-function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatched" | null, listed: string[] = []) {
+function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatched" | "visitor" | null, listed: string[] = []) {
   const close = vi.fn();
 
   launch.mockResolvedValueOnce({
@@ -75,7 +75,7 @@ describe("prerender", () => {
   });
 
   it("will summarize route decisions and warn for empty, failed or unmatched pages", async () => {
-    const root = built({ "app/a.tsx": PAGE, "app/b.tsx": PAGE, "app/c.tsx": PAGE, "app/d.tsx": PAGE, "app/e.tsx": PAGE, "app/f.tsx": PAGE });
+    const root = built({ "app/a.tsx": PAGE, "app/b.tsx": PAGE, "app/c.tsx": PAGE, "app/d.tsx": PAGE, "app/e.tsx": PAGE, "app/f.tsx": PAGE, "app/g.tsx": PAGE });
 
     renderer(path => {
       if (path == "/a") return { path: "/" };
@@ -83,6 +83,7 @@ describe("prerender", () => {
       if (path == "/c") throw new Error("broke");
       if (path == "/d") return "decided";
       if (path == "/e") return null;
+      if (path == "/g") return "visitor";
       if (path == "/typo") return "unmatched";
       return {};
     }, ["/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
@@ -98,7 +99,7 @@ describe("prerender", () => {
       "/%E0%A4%A is not an absolute path - not prerendered.",
       "7 is not an absolute path - not prerendered.",
     ]);
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 needs the server and renders in the browser - 2 redirect or not-found pages render in the browser.");
+    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 needs the server and renders in the browser - 1 reads browser storage and renders in the browser - 2 redirect or not-found pages render in the browser.");
   });
 
   it("will count pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
@@ -149,14 +150,14 @@ describe("prerender", () => {
     expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 redirect or not-found page renders in the browser.");
   });
 
-  it("will leave pages that call the server to the client quietly", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/a.tsx": PAGE, "app/b.tsx": PAGE });
+  it("will leave pages that call the server or read browser storage to the client quietly", async () => {
+    const root = built({ "app/index.tsx": PAGE, "app/a.tsx": PAGE, "app/b.tsx": PAGE, "app/c.tsx": PAGE, "app/d.tsx": PAGE });
 
-    renderer(path => (path == "/" ? {} : null));
+    renderer(path => (path == "/" ? {} : path < "/c" ? null : "visitor"));
 
     expect(await prerender(root)).toEqual(["/"]);
     expect(warn).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser.");
+    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser - 2 read browser storage and render in the browser.");
   });
 
   it("will not bundle the app when it has no page", async () => {

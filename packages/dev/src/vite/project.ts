@@ -137,11 +137,11 @@ export default async function page(path) {
 
   try {
     const output = await scope.run(mark, () => renderToString(jsx(App, { path }), { signal: abort.signal }));
-    if (mark.called) return null;
+    if (mark.called) return mark.called == "visitor" ? "visitor" : null;
     if (mark.failed) throw mark.failed[0];
     return { ...output, path: router ? router.path : path };
   } catch (error) {
-    if (mark.called) return null;
+    if (mark.called) return mark.called == "visitor" ? "visitor" : null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";
     if (error instanceof Redirect || error instanceof NotFound) return "decided";
     throw error;
@@ -163,12 +163,12 @@ const { AsyncLocalStorage } = process.getBuiltinModule("node:async_hooks");
 
 export const scope = new AsyncLocalStorage();
 
-function halt() {
-  const error = new Error("Remote calls do not run at build.");
+function halt(reason = "server", message = "Remote calls do not run at build.") {
+  const error = new Error(message);
   const mark = scope.getStore();
 
   if (mark) {
-    mark.called = true;
+    mark.called ||= reason;
     mark.abort?.abort(error);
   }
 
@@ -184,6 +184,24 @@ export function call() {
 
   return refused;
 }
+
+const send = globalThis.fetch;
+
+globalThis.fetch = function fetch(...args) {
+  if (!scope.getStore()?.abort) return send(...args);
+
+  halt("server", "Network requests do not run at build.");
+
+  return new Promise(() => {});
+};
+
+for (const name of ["localStorage", "sessionStorage"])
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    get() {
+      if (scope.getStore()?.abort) halt("visitor", name + " is not read at build.");
+    },
+  });
 `;
 
 export function ensureBootstrap(html: string): string {

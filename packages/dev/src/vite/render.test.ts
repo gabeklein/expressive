@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -163,6 +165,51 @@ describe("launch", { timeout: 30_000 }, () => {
     await expect(renderer.render("/broke")).rejects.toThrow("broke");
     await new Promise(resolve => setTimeout(resolve, 20));
     renderer.close();
+  });
+
+  it("will leave a page to the browser when its render fetches or reads browser storage, letting paths() fetch", async () => {
+    const urls: string[] = [];
+    const server = createServer((request, response) => {
+      urls.push(request.url!);
+      response.end(JSON.stringify(["/post/a"]));
+    });
+
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const root = project({
+      "app/index.tsx": `export const Page = () => <p>home</p>;`,
+      "app/fetched.tsx": `
+        import { Component } from "@expressive/mvc";
+        export class Page extends Component { admin = false; async new() { this.admin = (await fetch("${origin}/me")).ok; } render() { return <p>{String(this.admin)}</p>; } }
+      `,
+      "app/loaded.tsx": `
+        import { Component, set } from "@expressive/mvc";
+        export class Page extends Component { admin = set(() => fetch("${origin}/me").then(r => r.ok)); render() { return <p>{String(this.admin)}</p>; } }
+      `,
+      "app/stored.tsx": `
+        import { Component } from "@expressive/mvc";
+        export class Page extends Component { admin = typeof localStorage != "undefined" && localStorage.getItem("role") == "admin"; render() { return <p>{String(this.admin)}</p>; } }
+      `,
+      "app/session.tsx": `export const Page = () => <p>{sessionStorage.getItem("role")}</p>;`,
+      "app/post.tsx": `
+        export const Params = { slug: "" };
+        export const Page = () => <p>post</p>;
+        export const paths = () => fetch("${origin}/posts").then(r => r.json());
+      `,
+    });
+    const renderer = await launch(root);
+
+    expect(await renderer.paths()).toEqual(["/post/a"]);
+    expect((await renderer.render("/") as Page).html).toContain("<p>home</p>");
+    expect(await renderer.render("/fetched")).toBeNull();
+    expect(await renderer.render("/loaded")).toBeNull();
+    expect(await renderer.render("/stored")).toBe("visitor");
+    expect(await renderer.render("/session")).toBe("visitor");
+    expect(urls).toEqual(["/posts"]);
+
+    renderer.close();
+    server.close();
   });
 
   it("will render a page importing an api/ route's calls, and return null for one whose render calls them", async () => {
