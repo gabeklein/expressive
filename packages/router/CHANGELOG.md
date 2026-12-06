@@ -1,5 +1,22 @@
 # @expressive/router
 
+## 0.12.0
+
+### Minor Changes
+
+- [#761](https://github.com/gabeklein/expressive/pull/761) [`05ccee0`](https://github.com/gabeklein/expressive/commit/05ccee0cf21c619febd5a77f2031d60f32c8891e) `NavLinks` lists routes declared after it on its first render, so a sidebar ahead of the page is complete in server-rendered and prerendered HTML instead of an empty list. A scope with content of its own is always listed as a link.
+
+  `Group` receives `active`.
+
+  Breaking: `Item` and `Group` receive the route's `path`, `label` and `meta` as props instead of a live `route` - read `props.path` where overrides read `props.route.path`. Whether a route lists as a page link or a group, and whether it is skipped, follows its JSX props and a `render()` override, as matching does, and no longer changes with class fields or values assigned at runtime; pass `as` as a prop or override `render()` instead of assigning `as` in a field or `new()`. Routes with a function `redirect` are now listed; `none` and string redirects are skipped, and now `:param` routes (with their children) and catch-alls, which listed as literal paths like `/blog/:slug`. `branch()` is now private.
+
+### Patch Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) An index route and a catch-all beside it no longer both render at the index's path - the first declared wins, as for other siblings, so a catch-all declared before an index shadows it.
+- Updated dependencies [[`e947b02`](https://github.com/gabeklein/expressive/commit/e947b022bb5f2155967263ccc1a96118bb76bbb5), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1), [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d), [`7f5357b`](https://github.com/gabeklein/expressive/commit/7f5357be5e398e14c31df40604e1b1fdd4ff2e36), [`10138a9`](https://github.com/gabeklein/expressive/commit/10138a9081376ff1ffe09d1b80b74323cc92c0ea), [`bc06d57`](https://github.com/gabeklein/expressive/commit/bc06d5716887df2f2a2f0a5a101d16e8aaa51fa3), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ee29a80`](https://github.com/gabeklein/expressive/commit/ee29a8044c2bfe03b17e55ce5d53aab491cf1900), [`e3ec763`](https://github.com/gabeklein/expressive/commit/e3ec7633195b84715596d54a659ff5bfc70dd31f), [`dcbc5fe`](https://github.com/gabeklein/expressive/commit/dcbc5fe5fea1461540ac2d948731780584bde88c)]:
+  - @expressive/mvc@0.99.0
+  - @expressive/jsx@0.2.0
+
 ## 0.11.0
 
 ### Minor Changes

@@ -1,5 +1,27 @@
 # @expressive/mvc
 
+## 0.99.0
+
+### Minor Changes
+
+- [#900](https://github.com/gabeklein/expressive/pull/900) [`7f5357b`](https://github.com/gabeklein/expressive/commit/7f5357be5e398e14c31df40604e1b1fdd4ff2e36) Breaking: `get(null, callback)` is removed. Listen for destroy with `set(null, callback)`, which matches `set(key, callback)` for other keys. A leftover `get(null, callback)` is a type error; untyped, it returns the status and the callback never runs. `get(null)` still reads whether the instance is destroyed.
+
+- [#901](https://github.com/gabeklein/expressive/pull/901) [`10138a9`](https://github.com/gabeklein/expressive/commit/10138a9081376ff1ffe09d1b80b74323cc92c0ea) Breaking: three instance overloads are removed. `get(Type, callback, downstream?)` is gone - watch with the `get(Type, callback)` instruction (`get(Type, true, callback)` below), or `Context.get(model).get(Type, callback, downstream)` outside a class. `get(key, required?)` is gone - read untracked with `this.is.key`; to check for a value without suspending, declare the field `set(factory, false)` or catch the thrown promise; for an original method, `unbind(this.method)`. `set(key, config)` is gone, with the `Model.Define` type and writing past a setter - use a `map()` field for dynamic keys. Leftover untyped calls throw.
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) `<Component for={context}>` renders its children in an existing `Context`, which the host neither registers nor pops. `hold()` on `@expressive/mvc/host` activates an instance with its effects and `ready` handlers parked until released.
+
+- [#810](https://github.com/gabeklein/expressive/pull/810) [`e3ec763`](https://github.com/gabeklein/expressive/commit/e3ec7633195b84715596d54a659ff5bfc70dd31f) Models held in a parent's fields now start after the parent's constructor args, before its `new()`. A child's `new()` sees the props and values its parent was given, and a parent whose args throw never starts its children. A function arg - and Component's `is` - sees field children set up, with their fields and instructions in place, but not yet started: their `new()`, `ready` handlers and effects run after it. An async arg holds field children's `ready` handlers and effects until it settles. In `@expressive/cli`, a command's field Models start once argv has filled the whole path.
+
+### Patch Changes
+
+- [#906](https://github.com/gabeklein/expressive/pull/906) [`e947b02`](https://github.com/gabeklein/expressive/commit/e947b022bb5f2155967263ccc1a96118bb76bbb5) A listener or effect that throws no longer stops the others or jams its Model: the rest of the pass, later updates, batch flushes and destroy still dispatch, the first error is rethrown and the rest reported as `effect` errors.
+
+- [#905](https://github.com/gabeklein/expressive/pull/905) [`bc06d57`](https://github.com/gabeklein/expressive/commit/bc06d5716887df2f2a2f0a5a101d16e8aaa51fa3) A Model whose activation throws no longer destroys an unrelated Model constructed after it in the same tick - only the Models its own fields built, and those built during the failed activation.
+
+- [#902](https://github.com/gabeklein/expressive/pull/902) [`ee29a80`](https://github.com/gabeklein/expressive/commit/ee29a8044c2bfe03b17e55ce5d53aab491cf1900) Destroying a Model before it activates also releases the child Models its fields built, instead of each warning that it was never activated. Models it holds but did not build are left alone.
+
+- [#911](https://github.com/gabeklein/expressive/pull/911) [`dcbc5fe`](https://github.com/gabeklein/expressive/commit/dcbc5fe5fea1461540ac2d948731780584bde88c) A required `get` that finds nothing now fails the activation that's waiting on it. The activating ancestor is destroyed, its cleanups run, and then the error is thrown. A child removed before that point no longer throws.
+
 ## 0.98.0
 
 ### Minor Changes
