@@ -8,6 +8,10 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   const bar = page.locator('.bar');
   const box = page.getByRole('checkbox', { name: /hold the screen/ });
 
+  const pause = async () => {
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 100);
+  };
   const hold = async (heading: string, path: string) => {
     for (let t = 0; t < 600; t += 100) {
       await page.clock.runFor(100);
@@ -25,9 +29,11 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   await expect(bar).not.toHaveAttribute('data-busy');
   await expect(box).toBeChecked();
 
+  await pause();
   await page.getByRole('link', { name: 'Paintings' }).click();
   await hold('Foyer', '/');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(address).toHaveText('museum.example/paintings');
   await expect(view).toHaveText('PaintingsThe paintings wing, fully loaded.');
   await expect(view.locator('section')).toHaveClass('room rose');
@@ -49,9 +55,11 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   await box.check();
   await expect(box).toBeChecked();
 
+  await pause();
   await page.getByRole('link', { name: 'Archives' }).click();
   await hold('Sculpture', '/sculpture');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(address).toHaveText('museum.example/archives');
   await expect(view).toHaveText('ArchivesThe archives wing, fully loaded.');
   await expect(view.locator('section')).toHaveClass('room teal');
