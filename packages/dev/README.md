@@ -850,7 +850,7 @@ a server.
   one left in `index.ts` fails the build by name.
 - `index.ts` also loads in Node, at build and in dev - import a module only the host resolves lazily,
   and list it in `build.rollupOptions.external` of `vite.config.ts`. Resolve conditions go there too.
-- The bundle imports `node:async_hooks` and `node:crypto` (rpc's request scope).
+- The bundle imports `node:async_hooks` (rpc's request scope).
 
 Cloudflare Workers with static assets, for example - a cron and a session per request on a D1
 binding:
