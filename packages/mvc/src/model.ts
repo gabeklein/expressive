@@ -739,13 +739,14 @@ function init(state: Model, ...args: Model.Args) {
 
     const o = observer(state, true);
     const mark = () => void PENDING.delete(mark);
+    const owned = rest.length ? held(state, rest) : rest;
 
     PENDING.add(mark);
 
     try {
       activate(state, args, before, after);
     } catch (error) {
-      const built = held(state, rest).concat(trailing(mark));
+      const built = owned.filter((item) => PENDING.has(item)).concat(trailing(mark));
 
       ACTIVE.delete(state);
       CAUSE.set(state, error);

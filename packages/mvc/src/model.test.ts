@@ -4079,7 +4079,7 @@ describe('activation', () => {
     class Other extends Model {}
 
     class Parent extends Model {
-      child = new Child();
+      _child = new Child();
 
       new() {
         throw new Error('boom');
@@ -4090,7 +4090,7 @@ describe('activation', () => {
     const other = new Other();
 
     expect(() => event(parent)).toThrow('boom');
-    expect(parent.child.get(null)).toBe(true);
+    expect(parent._child.get(null)).toBe(true);
     expect(other.get(null)).toBe(false);
 
     other.set(null);
