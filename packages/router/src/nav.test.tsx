@@ -431,6 +431,24 @@ it('will render the same nav in a single pass as after mount', async () => {
   expect(server.querySelector('a[aria-current="page"]')!.getAttribute('href')).toBe('/docs');
 });
 
+it('will show a label set on the class once the route mounts', async () => {
+  class Docs extends Route {
+    label = 'Docs';
+  }
+
+  const tree = (
+    <Route as={Page}>
+      <Docs to="docs" as={Page} />
+    </Route>
+  );
+
+  const server = document.createElement('div');
+  server.innerHTML = (await renderToString(tree)).html;
+
+  expect(server.querySelector('a')!.textContent).toBe('/docs');
+  expect((await renderAct(tree)).container.querySelector('a')!.textContent).toBe('Docs');
+});
+
 it('will follow routes added and removed after mount', async () => {
   let tree!: Tree;
 

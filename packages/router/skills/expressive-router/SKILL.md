@@ -305,7 +305,7 @@ Renders a navigation tree from the route hierarchy. Subclass and override `Item`
 ```tsx
 class SideNav extends NavLinks {
   List = (p) => <ul className="side">{p.children}</ul>;
-  Group = (p) => <section><h3>{p.route.label}</h3>{p.children}</section>;
+  Group = (p) => <section><h3>{p.label}</h3>{p.children}</section>;
 }
 ```
 
