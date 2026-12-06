@@ -298,8 +298,10 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
 
   if (node.rest && !node.exports.has("Page")) walk.found.push(`${nameOf(appDir, node.file!)}: a rest param on an index is what its Page gets - export Page.`);
 
-  const content = contentIndex(node);
+  const contents = node.children.filter(child => child.content && !child.segment).map(child => child.file);
+  const content = contents[0];
 
+  if (contents.length > 1) throw new Error(`${contents.join(" and ")} both serve the folder's page - keep one.`);
   if (content && (node.exports.has("Page") || node.rest)) throw new Error(`${content} and ${node.file} both serve the folder's page - keep one.`);
 
   for (const leaf of [...node.children]) {

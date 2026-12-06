@@ -17,7 +17,7 @@ it("will compile to the app's JSX runtime and Mdx components", async () => {
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
   expect(code).toContain("shiki");
-  expect(code).toContain("_documentJsx(_Document, { toc, frontmatter, children: _documentJsx(MDXContent, props) })");
+  expect(code).toContain("_contentJsx(_Content, { toc, frontmatter, children: _contentJsx(MDXContent, props) })");
   expect(code).not.toContain("export default function MDXContent");
 });
 
@@ -25,6 +25,7 @@ it("will skip files it does not compile", async () => {
   const hook = mdx().transform as unknown as (code: string, id: string) => Promise<unknown>;
 
   expect(await hook.call({}, "x", "/app/page.ts")).toBeUndefined();
+  expect(await hook.call({}, "# Hi", "/app/page.mdx?raw")).toBeUndefined();
 });
 
 it("will leave code unhighlighted, and take extra plugins", async () => {

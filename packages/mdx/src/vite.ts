@@ -24,10 +24,10 @@ const CONTENT = "export default function MDXContent(";
 
 function publish(code: string) {
   return code.replace(CONTENT, "function MDXContent(") + [
-    `import { Document as _Document } from "@expressive/mdx";`,
-    `import { jsx as _documentJsx } from "@expressive/dev/jsx-runtime";`,
+    `import { Content as _Content } from "@expressive/mdx";`,
+    `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
     `export default function MDXPage(props) {`,
-    `  return _documentJsx(_Document, { toc, frontmatter, children: _documentJsx(MDXContent, props) });`,
+    `  return _contentJsx(_Content, { toc, frontmatter, children: _contentJsx(MDXContent, props) });`,
     `}`,
   ].join("\n");
 }
@@ -63,6 +63,8 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
   return {
     ...base,
     async transform(code: string, id: string) {
+      if (id.includes("?")) return;
+
       const out = await base.transform.call(this, code, id);
       return out && { ...out, code: publish(out.code) };
     },

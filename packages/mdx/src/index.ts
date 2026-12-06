@@ -63,27 +63,39 @@ export class Mdx extends Model {
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
 
+const OWNER = new WeakMap<Mdx, Content>();
+
 /**
  * Renders a compiled page, publishing its `toc` and `frontmatter` to the nearest `Mdx` while it shows.
  *
- * A document inside another - an imported `.mdx` partial - publishes nothing.
+ * Content inside other content - an imported `.mdx` partial - publishes nothing, whichever `Mdx` is nearer.
  */
-export class Document extends Component {
+export class Content extends Component {
+  /** Headings of this page. */
   toc: Entry[] = [];
+
+  /** Frontmatter of this page. */
   frontmatter?: Record<string, unknown> = undefined;
 
   protected new() {
     const mdx = this.get(Mdx, false);
-    const { toc, frontmatter } = this;
+    const self = this.is;
 
-    if (!mdx || this.get(Document, false)) return;
+    if (!mdx || this.get(Content, false)) return;
 
-    mdx.toc = toc;
-    mdx.frontmatter = frontmatter;
+    const publish = ({ toc, frontmatter }: Content) => {
+      OWNER.set(mdx, self);
+      mdx.toc = toc;
+      mdx.frontmatter = frontmatter;
+    };
+
+    publish(this);
+    this.get(publish);
 
     return () => {
-      if (mdx.toc !== toc) return;
+      if (OWNER.get(mdx) !== self) return;
 
+      OWNER.delete(mdx);
       mdx.toc = [];
       mdx.frontmatter = undefined;
     };

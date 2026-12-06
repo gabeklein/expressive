@@ -131,7 +131,7 @@ describe("app/ routing (codegen)", () => {
       }
 
       const compile = (source: string, path: string) => ({ code: source, ...about[relative(appDir, path)] });
-      const scan = routeScanner([{ api: { expressive: { routes: { extensions: [".md"], compile } } } }]);
+      const scan = routeScanner([{ api: { expressive: { routes: { extensions: [".md", ".mdx"], compile } } } }]);
 
       return generateRoutes(appDir, join(root, "out"), scan);
     }
@@ -142,6 +142,7 @@ describe("app/ routing (codegen)", () => {
       await expect(scanned({ "guide/index.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve the folder's page");
       await expect(scanned({ "guide.md": MD, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
       await expect(scanned({ "guide.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
+      await expect(scanned({ "guide/index.md": MD, "guide/index.mdx": MD })).rejects.toThrow("both serve the folder's page");
     });
 
     it("will take an exported label over the frontmatter title", async () => {

@@ -1,10 +1,13 @@
+// @vitest-environment happy-dom
+
 import { evaluate } from "@mdx-js/mdx";
-import { Component } from "@expressive/mvc";
+import { Component, Model } from "@expressive/mvc";
+import { render } from "@expressive/dom";
 import { renderToString } from "@expressive/dom/server";
 import * as runtime from "@expressive/dev/jsx-runtime";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { Document, Mdx, useMDXComponents } from ".";
+import { Content, Mdx, useMDXComponents } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
@@ -60,9 +63,9 @@ it("will publish the outermost document's contents while it shows", async () => 
 
   const { html } = await renderToString(
     <Component for={docs}>
-      <Document toc={page} frontmatter={{ title: "T" }}>
-        <Document toc={partial}><p>partial</p></Document>
-      </Document>
+      <Content toc={page} frontmatter={{ title: "T" }}>
+        <Content toc={partial}><p>partial</p></Content>
+      </Content>
       <Contents />
     </Component>
   );
@@ -71,7 +74,7 @@ it("will publish the outermost document's contents while it shows", async () => 
   expect(html).toContain("<aside>TA</aside>");
   expect(docs.toc).toEqual([]);
   expect(docs.frontmatter).toBeUndefined();
-  expect((await renderToString(<Document toc={page}><p>alone</p></Document>)).html).toContain("<p>alone</p>");
+  expect((await renderToString(<Content toc={page}><p>alone</p></Content>)).html).toContain("<p>alone</p>");
 });
 
 it("will leave the Mdx to the document that published last", async () => {
@@ -82,12 +85,60 @@ it("will leave the Mdx to the document that published last", async () => {
 
   const { html } = await renderToString(
     <Component for={docs}>
-      <Document toc={[{ depth: 2, id: "a", title: "A" }]} />
-      <Document toc={[{ depth: 2, id: "b", title: "B" }]} />
+      <Content toc={[{ depth: 2, id: "a", title: "A" }]} />
+      <Content toc={[{ depth: 2, id: "b", title: "B" }]} />
       <Contents />
     </Component>
   );
 
   expect(html).toContain("<aside>B</aside>");
   expect(docs.toc).toEqual([]);
+});
+
+describe("in the browser", () => {
+  class Docs extends Mdx {}
+
+  class Shown extends Model {
+    toc = [{ depth: 2, id: "a", title: "A" }];
+    key = 1;
+  }
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+
+  async function mount() {
+    const docs = Docs.new();
+    const shown = Shown.new();
+    const Page = () => {
+      const { toc, key } = Shown.get();
+      return <Content key={key} toc={toc}><p>page</p></Content>;
+    };
+    const root = document.createElement("div");
+    const unmount = render(<Component for={docs}><Component for={shown}><Page /></Component></Component>, root);
+
+    await settle();
+
+    return { docs, shown, unmount };
+  }
+
+  it("will keep a remounted page's contents published", async () => {
+    const { docs, shown, unmount } = await mount();
+
+    shown.key = 2;
+    await settle();
+
+    expect(docs.toc.map(entry => entry.title)).toEqual(["A"]);
+    unmount();
+  });
+
+  it("will publish a page's changed contents", async () => {
+    const { docs, shown, unmount } = await mount();
+
+    shown.toc = [{ depth: 2, id: "b", title: "B" }];
+    await settle();
+
+    expect(docs.toc.map(entry => entry.title)).toEqual(["B"]);
+    unmount();
+    await settle();
+    expect(docs.toc).toEqual([]);
+  });
 });
