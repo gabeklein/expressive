@@ -174,6 +174,7 @@ function release(entry: Entry) {
   const ttl = entry.Type.ttl ?? TTL;
 
   if (ttl <= 0) return drop(entry);
+  if (ttl * 1000 > 2 ** 31 - 1) return;
 
   entry.timer = setTimeout(() => drop(entry), ttl * 1000);
   entry.timer.unref();

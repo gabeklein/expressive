@@ -88,6 +88,17 @@ describe("seats", () => {
     expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).not.toBe(first);
   });
 
+  it("will keep a seat with an infinite ttl until it ends", async () => {
+    class Tally extends Model { static ttl = Infinity; }
+
+    const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(first.get(null)).toBe(false);
+    expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).toBe(first);
+    first.set(null);
+  });
+
   it("will drop a seat after its call with a ttl of zero", async () => {
     class Tally extends Model { static ttl = 0; }
 
