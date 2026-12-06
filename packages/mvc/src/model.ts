@@ -282,15 +282,17 @@ abstract class Model {
   /**
    * Lifecycle hook - runs once at activation, after fields, child Models and constructor args.
    *
-   * `this` is the instance. Return a cleanup to run on destroy. Async: `ready` handlers and effects wait
-   * for it; a rejection reports to `catch` as `setup` and destroys the instance. Runs wherever the
-   * instance is built, the server included - put browser-only work in an effect. An instance field
-   * named `new` is ignored.
+   * `this` is the instance. Runs wherever the instance is built, the server included - declare side
+   * effects as effects here, not in the body. A returned function runs on destroy, for undoing
+   * synchronous bookkeeping. Async: `ready` handlers and effects wait for it; a rejection reports to
+   * `catch` as `setup` and destroys the instance. An instance field named `new` is ignored.
    *
    * @example
    * protected new() {
-   *   const id = setInterval(() => this.tick(), 1000);
-   *   return () => clearInterval(id);
+   *   this.get(() => {
+   *     const id = setInterval(() => this.tick(), 1000);
+   *     return () => clearInterval(id);
+   *   });
    * }
    */
   protected new?(): void | (() => void) | Promise<void>;

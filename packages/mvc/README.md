@@ -79,9 +79,11 @@ class Cart extends Model {
 class Timer extends Model {
   seconds = 0;
 
-  new() {                              // runs once on activation
-    const id = setInterval(() => this.seconds++, 1000);
-    return () => clearInterval(id);    // returned cleanup runs on destroy
+  new() {                                // runs once on activation
+    this.get(() => {                     // effect - starts once ready
+      const id = setInterval(() => this.seconds++, 1000);
+      return () => clearInterval(id);    // runs on destroy
+    });
   }
 }
 
@@ -89,7 +91,7 @@ const timer = Timer.new();   // construct + activate
 timer.set(null);             // destroy - runs cleanup, freezes state
 ```
 
-Under a host that renders on the server, `new()` still runs there but its cleanup never does - so client resources like this interval go in `mount()` instead, which runs only on the client; see the host's docs.
+`new()` runs wherever the instance is built, server render included. Effects wait until the instance is ready - under a host, until its component commits - so they never run on the server. Timers, listeners and requests belong in them.
 
 ## Context & composition
 

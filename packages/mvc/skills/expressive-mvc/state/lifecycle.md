@@ -19,7 +19,7 @@ class Cart extends Model {
   updatedAt = 0;
 
   protected new() {
-    return this.set('items', () => {
+    this.set('items', () => {
       this.updatedAt = Date.now();
     });
   }
@@ -38,7 +38,7 @@ class Timer extends Model {
 ```
 
 - Runs once, after all properties and child instances are set up.
-- Return nothing, or `() => void` to run on destruction.
+- Its body runs wherever the instance is built, server render included - declare side effects as effects, not in the body. A returned function runs on destroy, as `this.get(null, cb)` does - for undoing bookkeeping `new()` did synchronously, not for releasing resources.
 - `async new()` is allowed: `on({ ready })` handlers and effects registered before it resolves wait for it, as for a promise from any activation step. Its rejection reports to `catch` as `setup`, then destroys the instance; awaited effects and pending reads reject with that error - recovery belongs inside `new()`, around the await. Setup cannot lean on an effect or `await this.set()` to finish - both wait for the ready it blocks. Its cleanup cannot be returned - a promise's value is ignored.
 - Readiness is per tree. A parent is ready once its own steps and every child it owned at activation have settled - a child whose setup rejects is destroyed and the parent settles without it. A hold already on the parent when its children activate (an async `setup` handler, a host's placement) reaches them: their `ready` and effects wait for the root. The parent's own `async new()` runs after its children and does not hold them. Children settle before their parent; effects run after the `ready` handlers. A child adopted later settles on its own.
 - Readiness gates effects and `ready` only - never render, getters or `set(key, cb)` listeners, so a held instance still renders from the values it has. A render that must wait names the field it waits for: `data = set(() => this.load())` suspends reads until the async factory resolves. A required factory, `set(() => this.load(), true)`, also holds `ready` - its parent's too, not its children's - but its rejection keeps the instance ([set.md](../field/set.md#factory)). To wait for an instance from outside, `await state.set()` ([set.md](set.md#await-pending-flush)) or an empty effect, `await state.get(() => {})` ([get.md](get.md#tracked-effect)).
@@ -112,7 +112,7 @@ Children always go before parents; nested contexts destroy inner-to-outer. A cle
 Afterward:
 
 - Assignment is stored without dispatch - the writer reads back what it wrote, so a continuation runs to its end. Each such write is reported to `catch` handlers with kind `dead` (`Tried to update {state}.{key} but state is destroyed.`); unhandled, it outputs nothing. Silent updates (`state.set(assign, true)`) store without a report. `_` fields are unmanaged and never report ([state.md](state.md#unmanaged-instance-data)).
-- A one-shot completion writing late is harmless. Repeated late writes mean work outlived its owner - an interval or subscription never cleaned up. Cancel it in a cleanup (`new()`'s returned function, an effect's cleanup); do not guard writes. Inspect counts destroyed writes per instance.
+- A one-shot completion writing late is harmless. Repeated late writes mean work outlived its owner - an interval or subscription never cleaned up. Cancel it in the cleanup of the effect that started it; do not guard writes. Inspect counts destroyed writes per instance.
 - To enforce cleanup in tests, escalate from a handler: `Model.on({ catch: (e) => { throw e } })` fails the run on a destroyed write, as on any report.
 - Subscribing (`get(effect)`, `set(callback)`) still throws.
 

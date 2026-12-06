@@ -234,7 +234,7 @@ Once ownership is settled:
 
 - Values written by user input, browser events, timers, or network callbacks -> mutable class fields.
 - `useMemo` values and effects that only sync state -> class getters.
-- `useEffect` setup/teardown -> `protected new()` returning cleanup; browser-only resources -> an effect declared in `new()`, which waits for commit.
+- `useEffect` setup/teardown -> an effect declared in `protected new()` (`this.get(() => { …; return cleanup })`), which waits for commit and never runs on the server.
 - Chains of `useEffect`s reacting to each other -> tracked reactions (`this.get($ => ...)`) registered in `new()`; updates batch, one re-run per flush however many trigger fields changed.
 - `useCallback` handlers -> auto-bound class methods - pass directly to timers and listeners: `setInterval(this.tick, 1000)`, not `() => this.tick()`.
 - `useRef` handles - unsubscribe functions, snapshots, timer ids -> unmanaged fields (`expressive-mvc/state/state.md#unmanaged-instance-data`) - never reactive, never `#private`.
