@@ -770,7 +770,7 @@ describe("vite host", () => {
     expect([(await page("/shop")).status, (await page("/nope")).status, await (await page("/nope")).text()]).toEqual([200, 404, "shell"]);
     expect(Object.keys(handler)).toEqual(["fetch"]);
     expect(Object.keys(named)).toEqual(["Counter"]);
-    expect([...new Set(imports)].sort()).toEqual(["node:async_hooks", "node:crypto"]);
+    expect([...new Set(imports)].sort()).toEqual(["node:async_hooks"]);
     expect(code).not.toContain("createServer");
     expect(code).not.toMatch(/octet-stream|immutable|function (layered|served|fileResponse|staticFile|local)\b/);
   });
@@ -932,7 +932,7 @@ describe("vite host", () => {
     const env = ((globalThis as any).hostEnv = { NAME: "prod" });
 
     expect(await (await handler.fetch(new Request("http://localhost/"), env)).json()).toEqual({ same: true });
-    expect([...new Set(imports)].sort()).toEqual(["node:async_hooks", "node:crypto"]);
+    expect([...new Set(imports)].sort()).toEqual(["node:async_hooks"]);
     expect(code).not.toContain("index-dev-only");
     expect(code).toMatch(/\/\/#region \S*rpc\/src\//);
     expect(code).not.toMatch(/(from|import)\s*"node:(fs|path|util)"/);

@@ -190,7 +190,7 @@ async function gate(scan: Scan, value: Value, module: Module, sources: Sources, 
 
   if (end?.kind === "problem") scan.problems.push(end.problem);
   else if (end?.kind === "model") scan.gate = true;
-  else scan.problems.push("An index's default is its folder's gate - a function run before each call, or a Model subclass whose static key() admits each call.");
+  else scan.problems.push("An index's default is its folder's gate - a function run before each call, or a Model subclass built for each call.");
 }
 
 function unsupported(node: Statement): string | undefined {
