@@ -110,8 +110,8 @@ it('will mark the active link and update on navigation', async () => {
 
 it('will pass route and meta to an overridden Item', async () => {
   class MyNav extends NavLinks {
-    Item({ route, meta }: { route: NavLinks.Entry; meta: NavLinks.Entry['meta'] }) {
-      return <a href={route.path} data-custom>{meta?.label ?? route.path}</a>;
+    Item({ path, meta }: { path: string; meta?: Record<string, any> }) {
+      return <a href={path} data-custom>{meta?.label ?? path}</a>;
     }
   }
 
@@ -140,8 +140,8 @@ it('will render an anonymous group transparently', async () => {
 
 it('will wrap a group via an overridden Group slot', async () => {
   class Sectioned extends NavLinks {
-    Group({ route, active, children }: { route: NavLinks.Entry; active: boolean; children?: Component.Node }) {
-      return <section data-active={active}>{route.label}{children}</section>;
+    Group({ label, active, children }: { label?: string; active: boolean; children?: Component.Node }) {
+      return <section data-active={active}>{label}{children}</section>;
     }
   }
 
@@ -195,9 +195,9 @@ it('will suspend the whole nav, not one row, when an Item suspends', async () =>
   pending.then(() => (ready = true));
 
   class MyNav extends NavLinks {
-    Item({ route }: { route: NavLinks.Entry }) {
-      if (route.path === '/b' && !ready) throw pending;
-      return <a href={route.path}>{route.path}</a>;
+    Item({ path }: { path: string }) {
+      if (path === '/b' && !ready) throw pending;
+      return <a href={path}>{path}</a>;
     }
   }
 
@@ -222,9 +222,9 @@ it('will show NavLinks fallback while an Item suspends', async () => {
   class MyNav extends NavLinks {
     fallback = (<span data-pending />);
 
-    Item({ route }: { route: NavLinks.Entry }) {
+    Item({ path }: { path: string }) {
       if (!ready) throw pending;
-      return <a href={route.path}>{route.path}</a>;
+      return <a href={path}>{path}</a>;
     }
   }
 
@@ -309,9 +309,9 @@ it('will re-render only the rows whose match changes on navigation', async () =>
   const renders: string[] = [];
 
   class Counted extends NavLinks {
-    Item({ route, active }: { route: NavLinks.Entry; active: boolean }) {
-      renders.push(route.path);
-      return <a href={route.path} aria-current={active ? 'page' : undefined}>{route.path}</a>;
+    Item({ path, active }: { path: string; active: boolean }) {
+      renders.push(path);
+      return <a href={path} aria-current={active ? 'page' : undefined}>{path}</a>;
     }
   }
 

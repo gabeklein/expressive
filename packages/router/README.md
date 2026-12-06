@@ -207,14 +207,14 @@ class SideNav extends NavLinks {
   List = (props) => <ul className="side">{props.children}</ul>;
   Group = (props) => (
     <section>
-      <h3>{props.route.label}</h3>
+      <h3>{props.label}</h3>
       {props.children}
     </section>
   );
 }
 ```
 
-`Item` and `Group` receive `active` and `route` - a `NavLinks.Entry` with `path`, `label` and `meta`. A `Group` is `active` when a route below it matches, as `Route.matched`. A route's shape comes from its declaration - JSX props over the class's field defaults - so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. A route is a page link if it declares `as`, overrides `render()`, or has content of its own; otherwise its routes form a `Group`. Routes with `none` or a string `redirect` are left out, as are `:param` routes and catch-alls with their children - their URLs need data, so render those links yourself; a function guard is listed. Values assigned at runtime - in `new()`, instruction fields, getters - don't change whether a route is a page or skipped; a computed `to`, `label` or `meta` shows once the route mounts. Routes rendered inside other components, routes a nested scope adds through `get children()`, and siblings after a `NavLinks` placed between routes appear once they mount.
+`Item` and `Group` receive the route's `path`, `label` and `meta` as props, plus `active`. A `Group` is `active` when a route below it matches, as `Route.matched`. A route's shape comes from its declaration - JSX props over the class's field defaults - so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. A route is a page link if it declares `as`, overrides `render()`, or has content of its own; otherwise its routes form a `Group`. Routes with `none` or a string `redirect` are left out, as are `:param` routes and catch-alls with their children - their URLs need data, so render those links yourself; a function guard is listed. Values assigned at runtime - in `new()`, instruction fields, getters - don't change whether a route is a page or skipped; a computed `to`, `label` or `meta` shows once the route mounts. Routes rendered inside other components, routes a nested scope adds through `get children()`, and siblings after a `NavLinks` placed between routes appear once they mount.
 
 These members are overridable reactive subcomponents bound to the live instance - the same mechanism `Component` provides, via [subcomponents](https://github.com/gabeklein/expressive/blob/main/packages/react/README.md#subcomponents).
 

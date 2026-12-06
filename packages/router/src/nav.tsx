@@ -5,23 +5,14 @@ import { allRoutes, lexicalRoutes, Route, scopeBase, scopeResolves } from './rou
 import type { Router } from './router';
 import { patternSegment } from './url';
 
-declare namespace NavLinks {
-  /**
-   * A route as NavLinks lists it.
-   *
-   * Shape follows the declaration - JSX props over class field defaults - so the first render,
-   * on a server too, lists routes declared after the NavLinks. `to`, `label` and `meta` go live on mount.
-   */
-  interface Entry {
-    /** Absolute path, as `Route.path`. */
-    path: string;
-    label?: string;
-    meta?: Record<string, any>;
-  }
+interface Entry {
+  path: string;
+  label?: string;
+  meta?: Record<string, any>;
 }
 
 interface Listing {
-  entry: NavLinks.Entry;
+  entry: Entry;
   to: string;
   base: string;
   page: boolean;
@@ -41,11 +32,11 @@ class NavLinks extends Component {
     return <ul>{props.children}</ul>;
   }
 
-  Item(props: { route: NavLinks.Entry; active: boolean; label?: string; meta: NavLinks.Entry['meta'] }): Component.Node {
-    const { route, active, label } = props;
+  Item(props: { path: string; active: boolean; label?: string; meta?: Record<string, any> }): Component.Node {
+    const { path, active, label } = props;
     return (
-      <Link to={route.path} aria-current={active ? 'page' : undefined}>
-        {label ?? route.path}
+      <Link to={path} aria-current={active ? 'page' : undefined}>
+        {label ?? path}
       </Link>
     );
   }
@@ -56,7 +47,7 @@ class NavLinks extends Component {
    * (the node's `label`/`meta` describe it), turning tree structure into nav
    * sections with no explicit navigation layer.
    */
-  Group(props: { route: NavLinks.Entry; active: boolean; children?: Component.Node }): Component.Node {
+  Group(props: { path: string; active: boolean; label?: string; meta?: Record<string, any>; children?: Component.Node }): Component.Node {
     return props.children;
   }
 
@@ -157,8 +148,8 @@ function listing(base: string, to: string, route: Route | undefined, children: C
   };
 }
 
-type ItemType = (props: { route: NavLinks.Entry; active: boolean; label?: string; meta: NavLinks.Entry['meta'] }) => Component.Node;
-type GroupType = (props: { route: NavLinks.Entry; active: boolean; children?: Component.Node }) => Component.Node;
+type ItemType = (props: Entry & { active: boolean }) => Component.Node;
+type GroupType = (props: Entry & { active: boolean; children?: Component.Node }) => Component.Node;
 
 /**
  * Per-item reactive wrapper. `router` arrives as a prop and becomes a managed
@@ -188,11 +179,11 @@ class Row extends Component {
     const Item = this.Item!;
 
     if (Group)
-      return <Group route={entry} active={active}>{this.props.children}</Group>;
+      return <Group {...entry} active={active}>{this.props.children}</Group>;
 
     return (
       <>
-        <Item route={entry} active={active} label={entry.label} meta={entry.meta} />
+        <Item {...entry} active={active} />
         {this.props.children}
       </>
     );
