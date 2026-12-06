@@ -1028,7 +1028,7 @@ it('will skip self when traversing downstream', () => {
   child.add(example);
 
   const cb = vi.fn();
-  example.get(Example, cb);
+  parent.get(Example, cb, undefined, example);
 
   expect(cb).not.toBeCalled();
 });

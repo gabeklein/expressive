@@ -58,22 +58,11 @@ function unmanaged(target: object, key: string, value: unknown) {
 }
 
 /**
- * Define or update a managed property using a descriptor config.
- * If the property already is managed, config will only accept value.
- * If the property does not exist, it will be created and made reactive.
+ * Define a managed, reactive property using a descriptor config.
  *
  * @param silent - If an update does occur, listeners will not be refreshed automatically.
  */
 function apply(target: object, key: string, config: Config, silent?: boolean) {
-  const desc = Object.getOwnPropertyDescriptor(target, key);
-
-  if (desc && 'get' in desc) {
-    if (Object.keys(config).some((k) => k != 'value'))
-      throw new Error(`Property ${key} on ${target} is already defined.`);
-    if ('value' in config) update(target, key, config.value, silent);
-    return;
-  }
-
   function set(value: unknown, silent?: boolean) {
     update(target, key, value, silent, true);
   }
