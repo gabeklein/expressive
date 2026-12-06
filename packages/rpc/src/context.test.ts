@@ -40,6 +40,7 @@ describe("seats", () => {
   it("will seat a layer's default as a call walks through it, found by get() there and below", async () => {
     class Blog extends Model {}
 
+    expect(await walk(request(), ["blog"], [undefined, Blog], () => Blog.get())).toBeInstanceOf(Blog);
     expect(await walk(request(), ["blog", "a"], [undefined, Blog], () => Blog.get())).toBeInstanceOf(Blog);
     await expect(walk(request(), ["docs"], [], () => Blog.get())).rejects.toThrow("Could not find Blog in context.");
   });
@@ -66,16 +67,19 @@ describe("seats", () => {
     let finish!: () => void;
     const open = new Promise<void>(resolve => (finish = resolve));
 
+    let first!: Tally;
     const held = walk(request(), ["tally"], [undefined, Tally], async () => {
-      const tally = Tally.get();
+      first = Tally.get();
       await open;
-      return tally;
     });
     const quick = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
 
+    expect(quick).not.toBe(first);
     expect(quick.get(null)).toBe(true);
+    expect(first.get(null)).toBe(false);
     finish();
-    expect(await held).not.toBe(quick);
+    await held;
+    expect(first.get(null)).toBe(true);
   });
 
   it("will share a seat among one request's calls, a deeper layer's over one above", async () => {
@@ -184,6 +188,25 @@ describe("seats", () => {
 
     expect(run).not.toHaveBeenCalled();
     expect(failed).not.toHaveBeenCalled();
+  });
+
+  it.each(["key", "ttl"])("will throw for a seat that still declares %s", async name => {
+    class Old extends Model {}
+    Object.assign(Old, { [name]: () => "x" });
+
+    await expect(walk(request(), ["old"], [undefined, Old], () => {})).rejects.toThrow(`Old.${name} was removed - a gate is built per request, and refuses by throwing from new().`);
+  });
+
+  it("will end a request's late nested call with it, on a path it walked before", async () => {
+    class Tally extends Model {}
+    const req = request();
+    let late!: Promise<Tally>;
+
+    await within(req, ["a", "b"], () => {
+      late = new Promise(resolve => setTimeout(resolve)).then(() => within(req, ["a", "b"], () => Tally.get(), [undefined, undefined, Tally]));
+    }, [undefined, undefined, Tally]);
+
+    expect((await late).get(null)).toBe(true);
   });
 
   it("will report a seat's other errors as usual", async () => {
@@ -347,6 +370,22 @@ describe("gates", () => {
     class Temp extends Model {}
 
     expect(await walk(request(), [], [() => void Temp.new().set(null)], () => "ok")).toBe("ok");
+  });
+
+  it("will end the seats below a gate before the Models it built", async () => {
+    class Session extends Model {}
+    class Panel extends Model {
+      session = get(Session);
+
+      protected new() {
+        return () => void ended.push(this.session.get(null));
+      }
+    }
+    const ended: boolean[] = [];
+
+    await walk(request(), ["admin", "panel"], [undefined, () => void Session.new(), Panel], () => Panel.get());
+
+    expect(ended).toEqual([false]);
   });
 
   it("will end each call's gate layer with it, overlapping calls keeping their own", async () => {

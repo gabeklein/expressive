@@ -101,6 +101,7 @@ function drop(entry: Entry) {
   if (layer.seat !== entry) return;
 
   layer.seat = undefined;
+  layer.children.forEach(child => child.context.pop());
   layer.children.clear();
   entry.remove();
   entry.context.pop();
@@ -126,8 +127,8 @@ async function settleAll(built: Model[]) {
 }
 
 function ungate(layer: Layer, built: Model[]) {
-  built.forEach(model => model.set(null));
   layer.context.pop();
+  built.forEach(model => model.set(null));
 }
 
 const rethrow = (error: unknown): never => {
@@ -149,8 +150,9 @@ function open(request: Request): Exchange {
 function close(exchange: Exchange) {
   if (--exchange.open) return;
 
-  exchange.done.reverse().forEach(done => done());
+  exchange.done.splice(0).reverse().forEach(done => done());
   exchange.root.context.pop();
+  exchange.root.children.clear();
 
   const late = new Headers();
 
@@ -410,6 +412,9 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
 }
 
 function create(Type: Model.Type, layer: Layer): Entry {
+  for (const name of ["key", "ttl"])
+    if (name in Type) throw new Error(`${Type.name}.${name} was removed - a gate is built per request, and refuses by throwing from new().`);
+
   if (!SEATED.has(Type)) {
     SEATED.add(Type);
     Type.on({ catch: (error, kind) => (kind == "setup" ? undefined : error) });
