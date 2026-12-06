@@ -19,7 +19,7 @@ const values = state.get();
 
 ### Single property
 
-No key form. `this.is.key` reads untracked - an unset field suspends the same as a tracked read. To check for a value without suspending, declare the field `set(factory, false)` ([set.md](../field/set.md)) or catch the thrown promise.
+`this.is.key` reads untracked - an unset field suspends the same as a tracked read. To check for a value without suspending, declare the field `set(factory, false)` ([set.md](../field/set.md)) or catch the thrown promise.
 
 ### Tracked effect
 
@@ -109,8 +109,6 @@ const user = session.get(User, 5); // User.get(5) from session's context
 ```
 
 ### Watch context
-
-No callback form for a class - watch instances in context with the `get(Type, callback)` instruction ([get.md](../field/get.md#upstream-with-callback)), or `Context.get(this).get(Type, callback, downstream)` ([context.md](context.md)).
 
 ### Owner
 

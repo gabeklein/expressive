@@ -415,8 +415,9 @@ abstract class Model {
 
         return unbind(arg1).call(this, current, update);
       });
+    if (arg1 === null) return observer(self) === null;
 
-    return observer(self) === null;
+    throw new Error(`get() does not accept ${String(arg1)}.`);
   }
 
   /**
@@ -509,6 +510,8 @@ abstract class Model {
 
     if (arg1 === undefined && observer(self) === null)
       return settled(Promise.reject(cause(self))) as Model.Updated<this>;
+
+    if (arg2 && typeof arg2 == 'object') throw new Error(`set() does not accept an object after ${String(arg1)}.`);
 
     if (arg1 && typeof arg1 == 'object') assign(self, arg1, arg2 === true);
     else event(self, arg1);

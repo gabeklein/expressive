@@ -44,7 +44,7 @@ function manage(target: object) {
     if (!('value' in desc) || !desc.configurable) continue;
 
     if (key[0] == '_' || key == 'then') unmanaged(target, key, desc.value);
-    else apply(target, key, desc, true);
+    else apply(target, key, desc);
   }
 }
 
@@ -57,12 +57,8 @@ function unmanaged(target: object, key: string, value: unknown) {
   });
 }
 
-/**
- * Define a managed, reactive property using a descriptor config.
- *
- * @param silent - If an update does occur, listeners will not be refreshed automatically.
- */
-function apply(target: object, key: string, config: Config, silent?: boolean) {
+/** Define a managed, reactive property using a descriptor config. */
+function apply(target: object, key: string, config: Config) {
   function set(value: unknown, silent?: boolean) {
     update(target, key, value, silent, true);
   }
@@ -99,7 +95,7 @@ function apply(target: object, key: string, config: Config, silent?: boolean) {
     }
   });
 
-  if ('value' in config) set(config.value, silent);
+  if ('value' in config) set(config.value, true);
 }
 
 /**
@@ -181,7 +177,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
     return access(target, key, suspended);
   }
 
-  apply(target, key, { get, set: false, enumerable: true }, true);
+  apply(target, key, { get, set: false, enumerable: true });
 }
 
 /**

@@ -97,7 +97,7 @@ Model.on({
       if (desc.destroy) listener(self, desc.destroy, null);
       if (desc.init) defer(self, desc.init);
 
-      apply(self, key, desc, true);
+      apply(self, key, desc);
     }
   }
 });

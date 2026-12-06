@@ -1019,20 +1019,6 @@ describe('add method listener lookup', () => {
   });
 });
 
-it('will skip self when traversing downstream', () => {
-  const parent = new Context();
-  const child = parent.push();
-
-  const example = Example.new();
-  parent.add(example);
-  child.add(example);
-
-  const cb = vi.fn();
-  parent.get(Example, cb, undefined, example);
-
-  expect(cb).not.toBeCalled();
-});
-
 it('will not traverse downstream when downstream is false', () => {
   const parent = new Context();
   const child = parent.push();

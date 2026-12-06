@@ -143,8 +143,6 @@ state.set(null, (key, source) => {
 
 ### Dynamic keys
 
-No descriptor form - keys unknown at class definition belong in a `map()` field ([map.md](../field/map.md)).
-
 ## Type Signatures
 
 Per-overload contract and `Model.OnEvent` / `Model.Assign` / `Model.Updated`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/model.d.ts`.

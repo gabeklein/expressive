@@ -782,6 +782,14 @@ describe('get method', () => {
   });
 
   describe('fetch', () => {
+    it('will throw for a key', () => {
+      class Test extends Model {
+        foo = 'foo';
+      }
+
+      expect(() => (Test.new() as any).get('foo')).toThrow('get() does not accept foo.');
+    });
+
     it('will read undefined for pending value after destroyed', () => {
       class Test extends Model {
         foo = set(() => new Promise<string>(() => {}), true);
@@ -2036,6 +2044,13 @@ describe('set method', () => {
       test.set(key);
 
       await expect(test).toHaveUpdated(key);
+      expect(test.foo).toBe('foo');
+    });
+
+    it('will throw for an object after a key', () => {
+      const test = Test.new();
+
+      expect(() => (test as any).set('foo', { value: 'bar' })).toThrow('set() does not accept an object after foo.');
       expect(test.foo).toBe('foo');
     });
   });
