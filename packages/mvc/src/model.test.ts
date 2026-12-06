@@ -4074,6 +4074,28 @@ describe('activation', () => {
     expect(shared.get(null)).toBe(false);
   });
 
+  it('will keep a state built after one whose activation fails', () => {
+    class Child extends Model {}
+    class Other extends Model {}
+
+    class Parent extends Model {
+      _child = new Child();
+
+      new() {
+        throw new Error('boom');
+      }
+    }
+
+    const parent = new Parent();
+    const other = new Other();
+
+    expect(() => event(parent)).toThrow('boom');
+    expect(parent._child.get(null)).toBe(true);
+    expect(other.get(null)).toBe(false);
+
+    other.set(null);
+  });
+
   describe('warning', () => {
     const warn = mockWarn();
 
