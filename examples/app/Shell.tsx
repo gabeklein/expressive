@@ -64,20 +64,20 @@ class Navigation extends NavLinks {
     return <div className={styles.links}>{props.children}</div>;
   }
 
-  Item(props: { route: Route; active: boolean; label?: string }) {
-    const { route, active, label } = props;
+  Item(props: { path: string; active: boolean; label?: string }) {
+    const { path, active, label } = props;
 
     return (
-      <Link to={route.path} aria-current={active ? 'page' : undefined}>
-        {label ? renderLabel(label) : route.path}
+      <Link to={path} aria-current={active ? 'page' : undefined}>
+        {label ? renderLabel(label) : path}
       </Link>
     );
   }
 
-  Group(props: { route: Route; children?: React.ReactNode }) {
+  Group(props: { label?: string; children?: React.ReactNode }) {
     return (
       <div className={styles.group}>
-        <h4 className={styles.groupLabel}>{props.route.label}</h4>
+        <h4 className={styles.groupLabel}>{props.label}</h4>
         <div className={styles.groupItems}>{props.children}</div>
       </div>
     );
@@ -108,26 +108,28 @@ class ExampleFrame extends Component {
   frame = ref<HTMLIFrameElement>();
 
   protected new() {
-    const settle = () => (this.ready = true);
+    this.get(() => {
+      const settle = () => (this.ready = true);
 
-    const onReady = (event: MessageEvent) => {
-      if (
-        event.data === 'example:ready' &&
-        event.source === this.frame.current?.contentWindow
-      )
-        settle();
-    };
+      const onReady = (event: MessageEvent) => {
+        if (
+          event.data === 'example:ready' &&
+          event.source === this.frame.current?.contentWindow
+        )
+          settle();
+      };
 
-    window.addEventListener('message', onReady);
+      window.addEventListener('message', onReady);
 
-    // Safety net if the example never signals. Cleared on teardown, so a
-    // navigation before it fires can't write to a destroyed state.
-    const timer = setTimeout(settle, 2000);
+      // Safety net if the example never signals. Cleared on teardown, so a
+      // navigation before it fires can't write to a destroyed state.
+      const timer = setTimeout(settle, 2000);
 
-    return () => {
-      window.removeEventListener('message', onReady);
-      clearTimeout(timer);
-    };
+      return () => {
+        window.removeEventListener('message', onReady);
+        clearTimeout(timer);
+      };
+    });
   }
 
   render() {

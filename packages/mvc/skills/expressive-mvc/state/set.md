@@ -1,6 +1,6 @@
 # `state.set()` - Write & Listen
 
-Instance method for writing values, dispatching events, listening to updates, destroying the instance, and defining properties - every write-side operation on one verb, dispatched on the first argument's kind, each form individually typed (see [design.md](../design.md)).
+Instance method for writing values, dispatching events, listening to updates, and destroying the instance - every write-side operation on one verb, dispatched on the first argument's kind, each form individually typed (see [design.md](../design.md)).
 
 ## Overloads
 
@@ -129,7 +129,7 @@ state.set(null);
 set<K extends Model.Event<this>>(event: K | null, callback: Model.OnEvent<this>): () => boolean
 ```
 
-Callback for one property key or event; `null` listens for destruction. Return `null` from the callback to unsubscribe after the first call.
+Callback for one property key or event; `null` listens for destruction. Throws if the instance is already destroyed. Return `null` from the callback to unsubscribe after the first call.
 
 ```ts
 const stop = state.set('count', (key, source) => {
@@ -141,28 +141,8 @@ state.set(null, (key, source) => {
 });
 ```
 
-### Define property (descriptor)
-
-```ts
-set<K extends Model.Event<this>>(key: K, config: Model.Define<this, K>): Model.Updated<this>
-```
-
-Defines or updates a managed property from a descriptor. On an already-managed property only `value` is accepted (other fields throw); a missing property is created fully reactive and trackable.
-
-```ts
-state.set('foo', { value: 'bar' }); // update value (bypasses setter)
-state.set('bar', { value: 'hello', set: false }); // read-only property
-state.set('baz', { value: 'hidden', enumerable: false }); // non-enumerable property
-state.set('child', { value: new Child() }); // registers child instance
-```
-
-| Field        | Meaning                                                       |
-| ------------ | ------------------------------------------------------------- |
-| `value`      | initial or updated value                                      |
-| `get`        | custom getter, `true` (required/suspense), or `false` (optional) |
-| `set`        | custom setter, or `false` (read-only)                         |
-| `enumerable` | appears in `Object.keys()` (default `true`)                   |
+### Dynamic keys
 
 ## Type Signatures
 
-Per-overload contract and `Model.OnEvent` / `Model.Assign` / `Model.Updated` / `Model.Apply`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/model.d.ts`.
+Per-overload contract and `Model.OnEvent` / `Model.Assign` / `Model.Updated`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/model.d.ts`.

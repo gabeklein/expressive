@@ -440,7 +440,7 @@ describe('accept', () => {
       }
     });
 
-    expect(sub.get('added')()).toBe('added');
+    expect(sub.added()).toBe('added');
     expect(sub.own()).toBe('sub');
     expect(sub.shadowed).toBe('sub');
 

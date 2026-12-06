@@ -300,10 +300,12 @@ class NavLink extends Link {
 
 Renders a navigation tree from the route hierarchy. Subclass and override `Item`, `List`, and `Group` to control rendering - `Group` is transparent by default (flattens), override it to turn tree structure into nav sections with headings.
 
+`Item` and `Group` receive `path`, `label`, `meta` and `active` as props, not a live `Route`. A Group is `active` when a route below it matches, as `Route.matched`. Shape comes from JSX props and a `render()` override - class fields are not read, as in [matching](#lexical-matching---the-limits) - so a NavLinks placed before its routes lists them on the first render, server render included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise a `Group`. `none`, string `redirect`, `:param` and catch-all routes are skipped, params with their children - render data-driven links yourself; function guards are listed. Fields and runtime values don't change page or skip; a computed `to`, `label` or `meta` shows after mount. Routes rendered inside other components, `get children()` additions, and siblings after a NavLinks placed between routes appear once mounted.
+
 ```tsx
 class SideNav extends NavLinks {
   List = (p) => <ul className="side">{p.children}</ul>;
-  Group = (p) => <section><h3>{p.route.label}</h3>{p.children}</section>;
+  Group = (p) => <section><h3>{p.label}</h3>{p.children}</section>;
 }
 ```
 

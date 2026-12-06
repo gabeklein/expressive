@@ -430,7 +430,7 @@ function install<T extends Steps>(self: T) {
   wire();
   listener(self, (key) => void (key === REFRESH && wire()));
 
-  self.get(null, () => control.stop());
+  self.set(null, () => control.stop());
 }
 
 class Aborted extends Error {

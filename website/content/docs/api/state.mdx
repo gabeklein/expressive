@@ -181,17 +181,6 @@ const values = state.get();
 
 Returns a frozen plain object of current values. Exotic values (refs, computed) are unwrapped via their internal `.get()`. Recursive - exports child instances too. Handles circular references.
 
-### `get(key, required?)` - single property
-
-```ts
-state.get('count'); // returns the value
-state.get('foo', true); // suspends if undefined
-state.get('foo', false); // returns undefined without suspense
-state.get('method'); // returns the unbound method
-```
-
-For exotic values like `ref.Object`, returns the unwrapped value. Method keys return the original, unbound function - the counterpart to auto-binding on normal access.
-
 ### `get(effect)` - tracked effect
 
 ```ts
@@ -211,12 +200,13 @@ const stop = state.get((current, changed) => {
 
 > To watch a single property or event instead of tracking reads, use `set(event, callback)` below.
 
-### `get(null)` / `get(null, callback)` - destruction
+### `get(null)` - destruction
 
 ```ts
 state.get(null); // true if destroyed
-state.get(null, () => console.log('destroyed')); // register callback
 ```
+
+To run code on destroy, use `set(null, callback)` below.
 
 ### `get(Type, required?)` - context lookup
 
@@ -226,17 +216,7 @@ const maybe = child.get(Parent, false); // undefined if not found
 const user = session.get(User, 5); // User.get(5), from session's context
 ```
 
-### `get(Type, callback, downstream?)` - subscribe to context availability
-
-```ts
-state.get(Parent, (parent, downstream) => {
-  return () => {
-    /* cleanup */
-  };
-});
-```
-
-Fires immediately if available; otherwise fires when the type becomes available. Searches both directions by default - pass `downstream: true` to only watch children, `false` to only watch parents.
+To watch instances of a type as they arrive, use the [`get(Type, callback)` instruction](/docs/api/instructions), or `Context.get(state).get(Type, callback)` outside a class.
 
 ### `get(Model)` - owner
 
@@ -366,23 +346,7 @@ The way to watch a single property. Fires on every assignment that changes the v
 
 Return semantics match `set(callback)`: return a function to run once at settle (deduped), return `null` to auto-unsubscribe after one invocation, and `stop()` reports `true`/`false`.
 
-### `set(key, descriptor)` - define a property
-
-```ts
-state.set('foo', { value: 'bar' });
-state.set('bar', { value: 'x', set: false }); // read-only
-state.set('baz', { value: 'y', enumerable: false }); // non-enumerable
-state.set('child', { value: new Child() }); // registers child
-```
-
-Creates or updates a managed property. If it already exists with a reactive getter/setter, only `value` is accepted.
-
-Descriptor fields:
-
-- `value` - initial value.
-- `get` - custom getter, `true` (required/suspense), or `false` (optional).
-- `set` - custom setter function or `false` (read-only).
-- `enumerable` - default `true`.
+For keys not known when the class is written, use a [`map()`](/docs/api/instructions) field.
 
 <br />
 
@@ -393,7 +357,7 @@ Descriptor fields:
 Non-enumerable self-reference. Two purposes:
 
 1. **Write access after destructuring** - `const { is: counter, count } = state; counter.count = 5;`
-2. **Silent reads inside tracking contexts** - `current.is.value` reads without subscribing.
+2. **Silent reads inside tracking contexts** - `current.is.value` reads without subscribing. An unset field still suspends; declare it `set(factory, false)` to read `undefined` instead.
 
 `state.is === state` always, likewise `state.is.is === state.is`.
 

@@ -421,7 +421,7 @@ function SidebarItems() {
 
 ## Lifecycle
 
-- `new()` - once after init, synchronously; runs during server render. Return cleanup for teardown.
+- `new()` - once after init, synchronously; runs during server render. Declare side effects in it as effects, not in its body.
 - `render(props)` - every render.
 - an effect declared in `new()` - first runs once `<MyComponent />` commits, client only; its cleanup runs on destroy. Not held for an instance placed as `{instance}` - the placing component does not own it.
 - `catch(error, instance)` - error boundary for render failures; lifecycle failures go to `Model.on({ catch })`.
