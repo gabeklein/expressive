@@ -1529,6 +1529,21 @@ describe('emit', () => {
     expect(caught).toHaveLength(1);
   });
 
+  it.fails('will destroy when a later listener in the same pass throws', () => {
+    const test = {};
+    const destroyed = vi.fn();
+
+    event(test);
+    listener(test, () => void event(test, null), 'a');
+    listener(test, () => {
+      throw new Error('boom');
+    }, 'a');
+    listener(test, destroyed, null);
+
+    expect(() => event(test, 'a')).toThrow('boom');
+    expect(destroyed).toBeCalled();
+  });
+
   it('will not resend the initial event after a listener throws on it', () => {
     const test = {};
     const ready = vi.fn(() => {
