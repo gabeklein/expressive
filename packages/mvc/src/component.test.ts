@@ -153,7 +153,7 @@ describe('twin construction', () => {
       const [kept, other] = keep == 'first' ? [a, b] : [b, a];
       const released = vi.fn();
 
-      other.get(null, released);
+      other.set(null, released);
       event(kept);
 
       await flushMicrotasks();

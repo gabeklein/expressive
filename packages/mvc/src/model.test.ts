@@ -111,8 +111,8 @@ it('will destroy children before self', () => {
   const test = Test.new();
   const order: string[] = [];
 
-  test.get(null, () => order.push('parent'));
-  test.nested.get(null, () => order.push('child'));
+  test.set(null, () => void order.push('parent'));
+  test.nested.set(null, () => void order.push('child'));
 
   expect(test.nested.get(null)).toBe(false);
 
@@ -1464,21 +1464,16 @@ describe('get method', () => {
     });
   });
 
-  it('will return and callback whether state is destroyed', () => {
+  it('will return whether state is destroyed', () => {
     class Test extends Model {}
 
     const test = Test.new();
-    const cb = vi.fn();
-
-    test.get(null, cb);
 
     expect(test.get(null)).toBe(false);
-    expect(cb).not.toBeCalled();
 
     test.set(null);
 
     expect(test.get(null)).toBe(true);
-    expect(cb).toBeCalled();
   });
 
   describe('effect', () => {
