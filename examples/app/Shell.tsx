@@ -108,26 +108,28 @@ class ExampleFrame extends Component {
   frame = ref<HTMLIFrameElement>();
 
   protected new() {
-    const settle = () => (this.ready = true);
+    this.get(() => {
+      const settle = () => (this.ready = true);
 
-    const onReady = (event: MessageEvent) => {
-      if (
-        event.data === 'example:ready' &&
-        event.source === this.frame.current?.contentWindow
-      )
-        settle();
-    };
+      const onReady = (event: MessageEvent) => {
+        if (
+          event.data === 'example:ready' &&
+          event.source === this.frame.current?.contentWindow
+        )
+          settle();
+      };
 
-    window.addEventListener('message', onReady);
+      window.addEventListener('message', onReady);
 
-    // Safety net if the example never signals. Cleared on teardown, so a
-    // navigation before it fires can't write to a destroyed state.
-    const timer = setTimeout(settle, 2000);
+      // Safety net if the example never signals. Cleared on teardown, so a
+      // navigation before it fires can't write to a destroyed state.
+      const timer = setTimeout(settle, 2000);
 
-    return () => {
-      window.removeEventListener('message', onReady);
-      clearTimeout(timer);
-    };
+      return () => {
+        window.removeEventListener('message', onReady);
+        clearTimeout(timer);
+      };
+    });
   }
 
   render() {

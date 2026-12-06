@@ -91,9 +91,11 @@ export class Panel extends Control {
     };
 
     fit();
-    narrow.addEventListener('change', fit);
 
-    return () => narrow.removeEventListener('change', fit);
+    this.get(() => {
+      narrow.addEventListener('change', fit);
+      return () => narrow.removeEventListener('change', fit);
+    });
   }
 
   render() {

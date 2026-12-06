@@ -26,11 +26,13 @@ class Invite extends Component {
   status = 'Not sent';
 
   protected new() {
-    const timer = setTimeout(() => {
-      this.link = 'https://expressive.dev/join/7f3a';
-    }, 2000);
+    this.get(() => {
+      const timer = setTimeout(() => {
+        this.link = 'https://expressive.dev/join/7f3a';
+      }, 2000);
 
-    return () => clearTimeout(timer);
+      return () => clearTimeout(timer);
+    });
   }
 
   async send() {
