@@ -1,6 +1,6 @@
 import { compile, type CompileOptions } from "@mdx-js/mdx";
 import rollup, { type Options as MdxOptions } from "@mdx-js/rollup";
-import rehypeShiki from "@shikijs/rehype";
+import rehypeShiki, { type RehypeShikiOptions } from "@shikijs/rehype";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkMdxFrontmatter from "remark-mdx-frontmatter";
@@ -11,11 +11,12 @@ import { remarkToc, type Options as TocOptions } from "./toc";
 
 export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerImportSource"> {
   toc?: TocOptions;
-  /** Shiki's rehype options; `false` leaves code blocks unhighlighted. */
-  highlight?: false | Record<string, unknown>;
+  /** Shiki's rehype options, over light and dark GitHub themes; `false` leaves code blocks unhighlighted. */
+  highlight?: false | RehypeShikiOptions;
 }
 
-const SHIKI = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false, lazy: true, fallbackLanguage: "text" };
+const SHIKI = { lazy: true, fallbackLanguage: "text" };
+const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false } as const;
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 
@@ -23,16 +24,17 @@ const CONTENT = "export default function MDXContent(";
 
 function publish(code: string) {
   return code.replace(CONTENT, "function MDXContent(") + [
-    `import { usePage as _usePage } from "@expressive/mdx";`,
+    `import { Document as _Document } from "@expressive/mdx";`,
+    `import { jsx as _documentJsx } from "@expressive/dev/jsx-runtime";`,
     `export default function MDXPage(props) {`,
-    `  _usePage(toc, frontmatter);`,
-    `  return MDXContent(props);`,
+    `  return _documentJsx(_Document, { toc, frontmatter, children: _documentJsx(MDXContent, props) });`,
     `}`,
   ].join("\n");
 }
 
 function about(source: string) {
-  const { title, ...meta } = parse(FRONTMATTER.exec(source)?.[1] ?? "") ?? {};
+  const data = parse(FRONTMATTER.exec(source)?.[1] ?? "");
+  const { title, ...meta } = data && typeof data == "object" && !Array.isArray(data) ? data : {};
 
   return { label: typeof title == "string" ? title : undefined, meta: Object.keys(meta).length ? meta : undefined };
 }
@@ -45,11 +47,12 @@ function about(source: string) {
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
   const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkToc, toc], ...(remarkPlugins ?? [])];
-  const rehype: CompileOptions["rehypePlugins"] = highlight === false ? [] : [[rehypeShiki, { ...SHIKI, ...highlight }]];
+  const rehype: CompileOptions["rehypePlugins"] = highlight === false ? [] : [[rehypeShiki, { ...SHIKI, ...(highlight && "theme" in highlight ? {} : THEMES), ...highlight }]];
 
   rehype.push(...(rehypePlugins ?? []));
 
   const base = rollup({
+    mdExtensions: [],
     ...options,
     jsxImportSource: "@expressive/dev",
     providerImportSource: "@expressive/mdx",

@@ -1,12 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { resolveConfig } from "vite";
 
-import { clientBuild, type BuildOptions } from "./build";
-import { LOADED, PRERENDERED, resolveProject } from "./project";
+import type { BuildOptions } from "./build";
+import { LOADED, PRERENDERED } from "./project";
 import { launch, type Page } from "./render";
-import { staticPaths } from "./routes";
-import { routeScanner } from "./scan";
 
 export const FALLBACK = "200.html";
 
@@ -16,7 +13,6 @@ const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
 export async function prerender(root: string, options: BuildOptions = {}): Promise<string[]> {
-  const project = resolveProject(root);
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
   const written: string[] = [];
@@ -27,17 +23,10 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
 
   writeFileSync(join(dir, FALLBACK), shell);
 
-  const { paths: listed, sources } = project.appDir ? await staticPaths(project.appDir, routeScanner((await resolveConfig(clientBuild(root, options), "build")).plugins)) : { paths: ["/"], sources: [] };
-
-  if (!listed.length && !sources.length) {
-    console.log("Prerendered 0 pages.");
-    return written;
-  }
-
   const { paths, render, close } = await launch(root, options);
 
   try {
-    const queue = new Set<unknown>([...listed, ...(await paths())]);
+    const queue = new Set<unknown>(await paths());
 
     for (const entry of queue) {
       const path = canonical(entry);

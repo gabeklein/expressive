@@ -411,8 +411,8 @@ export function host(dotenv: boolean): Plugin<Host> {
         case prerenderId: {
           if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), []);
 
-          const { sources } = await staticPaths(project.appDir, scanRoute);
-          return prerenderEntry(`./${ROUTES}`, sources.map(file => importRel(generatedDir, file)), true);
+          const { paths, sources } = await staticPaths(project.appDir, scanRoute);
+          return prerenderEntry(`./${ROUTES}`, sources.map(file => importRel(generatedDir, file)), true, paths);
         }
         case settingsId: {
           const [index, dev] = entries();

@@ -17,7 +17,7 @@ it("will compile to the app's JSX runtime and Mdx components", async () => {
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
   expect(code).toContain("shiki");
-  expect(code).toContain("_usePage(toc, frontmatter);");
+  expect(code).toContain("_documentJsx(_Document, { toc, frontmatter, children: _documentJsx(MDXContent, props) })");
   expect(code).not.toContain("export default function MDXContent");
 });
 
@@ -52,4 +52,16 @@ it("will give a route its frontmatter, the title as its label", async () => {
   expect(await routes.compile("---\ntitle: Hi\norder: 2\n---\n# Hi", "/a.mdx")).toMatchObject({ label: "Hi", meta: { order: 2 } });
   expect(await routes.compile("---\ntitle: 3\n---\n# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
   expect(await routes.compile("# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
+});
+
+it("will take a single highlight theme in place of the light and dark pair", async () => {
+  const code = await transform(mdx({ highlight: { theme: "nord" } }));
+
+  expect(code).toContain("shiki nord");
+});
+
+it("will ignore frontmatter that is not a mapping", async () => {
+  const { routes } = mdx().api.expressive;
+
+  expect(await routes.compile("---\n- a\n- b\n---\n# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
 });

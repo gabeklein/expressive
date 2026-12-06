@@ -141,10 +141,11 @@ api: { expressive: { routes: { extensions: [".mdx"], compile: (source, path) => 
 ```
 
 `compile` returns the module as JavaScript, for reading its exports, or that plus the `label` and
-`meta` its route gets; `meta.order` sorts siblings. Such a file is a route by its plain name and its
-`default` export is the page. An `index.mdx` beside `index.tsx` is the folder's page while
-`index.tsx` keeps the folder's `Layout`. A project with no Vite config gets `@expressive/mdx`'s
-plugin added when it is installed.
+`meta` its route gets - an `export const label` in the file wins; `meta.order` sorts siblings. Such
+a file is a route by its plain name and its `default` export is the page. Its `index` is the
+folder's page, beside an `index.tsx` that keeps the folder's `Layout`; a path served twice fails
+generation. A project with no Vite config gets `@expressive/mdx`'s plugin added when it is
+installed; with one, add `mdx()` from `@expressive/mdx/vite` to it.
 
 The root `index.tsx` may export `Router`, a subclass of dev's `Router`, mounted in its place - to
 override `navigate()` for View Transitions, or add methods. Subclass dev's, not router's

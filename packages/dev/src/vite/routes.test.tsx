@@ -118,6 +118,41 @@ describe("app/ routing (codegen)", () => {
   const PAGE = "export function Page(){ return null }";
   const LAYOUT = "export function Layout({ children }){ return children }";
 
+  describe("content modules", () => {
+    async function scanned(files: Record<string, string>, about: Record<string, { label?: string }> = {}) {
+      const root = mkdtempSync(join(tmpdir(), "routes-"));
+      dirs.push(root);
+
+      const appDir = join(root, "app");
+
+      for (const [path, src] of Object.entries(files)) {
+        mkdirSync(dirname(join(appDir, path)), { recursive: true });
+        writeFileSync(join(appDir, path), src);
+      }
+
+      const compile = (source: string, path: string) => ({ code: source, ...about[relative(appDir, path)] });
+      const scan = routeScanner([{ api: { expressive: { routes: { extensions: [".md"], compile } } } }]);
+
+      return generateRoutes(appDir, join(root, "out"), scan);
+    }
+
+    const MD = "export default () => null;";
+
+    it("will throw when a content index and another page serve one path", async () => {
+      await expect(scanned({ "guide/index.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve the folder's page");
+      await expect(scanned({ "guide.md": MD, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
+      await expect(scanned({ "guide.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
+    });
+
+    it("will take an exported label over the frontmatter title", async () => {
+      const out = await scanned({ "a.md": MD + ' export const label = "Export";', "b.md": MD }, { "a.md": { label: "Title" }, "b.md": { label: "Title" } });
+
+      expect(out).toContain('<Route to="a" label={"Export"}');
+      expect(out).toContain('<Route to="b" label={"Title"}');
+      await expect(scanned({ "c.md": MD + " const x = 'a'; export const label = x + x;" }, { "c.md": { label: "Title" } })).rejects.toThrow("not a string literal");
+    });
+  });
+
   it("will route a plugin's content modules, with their label, meta and order", async () => {
     const root = mkdtempSync(join(tmpdir(), "routes-"));
     dirs.push(root);

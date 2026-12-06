@@ -1,4 +1,4 @@
-import { Model } from "@expressive/mvc";
+import { Component, Model } from "@expressive/mvc";
 import type { JSX } from "@expressive/dev";
 
 import type { Entry } from "./toc";
@@ -63,13 +63,30 @@ export class Mdx extends Model {
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
 
-/** Called by a compiled page during render: publishes its `toc` and `frontmatter` to the nearest `Mdx`. */
-export function usePage(toc: Entry[], frontmatter?: Record<string, unknown>): void {
-  const mdx = Mdx.get(false);
+/**
+ * Renders a compiled page, publishing its `toc` and `frontmatter` to the nearest `Mdx` while it shows.
+ *
+ * A document inside another - an imported `.mdx` partial - publishes nothing.
+ */
+export class Document extends Component {
+  toc: Entry[] = [];
+  frontmatter?: Record<string, unknown> = undefined;
 
-  if (mdx) {
+  protected new() {
+    const mdx = this.get(Mdx, false);
+    const { toc, frontmatter } = this;
+
+    if (!mdx || this.get(Document, false)) return;
+
     mdx.toc = toc;
     mdx.frontmatter = frontmatter;
+
+    return () => {
+      if (mdx.toc !== toc) return;
+
+      mdx.toc = [];
+      mdx.frontmatter = undefined;
+    };
   }
 }
 

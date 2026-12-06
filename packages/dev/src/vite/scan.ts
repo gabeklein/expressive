@@ -34,7 +34,9 @@ export function routeScanner(plugins: readonly { api?: any }[], base: ExportScan
     const { code: js, ...about } = typeof compiled == "string" ? { code: compiled } : compiled;
     const scanned = await base(js, path + ".js");
 
-    return { ...scanned, label: about.label ?? scanned.label, meta: about.meta, content: true };
+    const label = [...scanned.exports].includes("label") ? scanned.label : about.label;
+
+    return { ...scanned, label, meta: about.meta, content: true };
   };
 
   return Object.assign(scan, { extensions: new Set([...ROUTE_EXT, ...sources.keys()]) });

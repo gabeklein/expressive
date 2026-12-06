@@ -4,7 +4,7 @@ import { renderToString } from "@expressive/dom/server";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { expect, it } from "vitest";
 
-import { Mdx, useMDXComponents, usePage } from ".";
+import { Document, Mdx, useMDXComponents } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
@@ -46,23 +46,48 @@ it("will export a table of contents to the given depth", async () => {
   expect(deep.toc).toHaveLength(3);
 });
 
-it("will publish a page's contents to the nearest Mdx", async () => {
-  const toc = [{ depth: 2, id: "a", title: "A" }];
-
+it("will publish the outermost document's contents while it shows", async () => {
   class Docs extends Mdx {}
 
-  const Page = () => {
-    usePage(toc, { title: "T" });
-    return <p>page</p>;
-  };
+  const docs = Docs.new();
+  const page = [{ depth: 2, id: "a", title: "A" }];
+  const partial = [{ depth: 2, id: "b", title: "B" }];
 
   const Contents = () => {
     const { toc, frontmatter } = Docs.get();
     return <aside>{frontmatter?.title as string}{toc.map(entry => entry.title)}</aside>;
   };
 
-  const { html } = await renderToString(<Component for={Docs}><Page /><Contents /></Component>);
+  const { html } = await renderToString(
+    <Component for={docs}>
+      <Document toc={page} frontmatter={{ title: "T" }}>
+        <Document toc={partial}><p>partial</p></Document>
+      </Document>
+      <Contents />
+    </Component>
+  );
 
+  expect(html).toContain("<p>partial</p>");
   expect(html).toContain("<aside>TA</aside>");
-  expect((await renderToString(<Page />)).html).toContain("<p>page</p>");
+  expect(docs.toc).toEqual([]);
+  expect(docs.frontmatter).toBeUndefined();
+  expect((await renderToString(<Document toc={page}><p>alone</p></Document>)).html).toContain("<p>alone</p>");
+});
+
+it("will leave the Mdx to the document that published last", async () => {
+  class Docs extends Mdx {}
+
+  const docs = Docs.new();
+  const Contents = () => <aside>{Docs.get().toc.map(entry => entry.title)}</aside>;
+
+  const { html } = await renderToString(
+    <Component for={docs}>
+      <Document toc={[{ depth: 2, id: "a", title: "A" }]} />
+      <Document toc={[{ depth: 2, id: "b", title: "B" }]} />
+      <Contents />
+    </Component>
+  );
+
+  expect(html).toContain("<aside>B</aside>");
+  expect(docs.toc).toEqual([]);
 });
