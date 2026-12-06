@@ -215,8 +215,11 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 
   if (!o.events.size && !silent)
     enqueue(() => {
-      emit(o, false, state);
-      o.events = new Set();
+      try {
+        emit(o, false, state);
+      } finally {
+        o.events = new Set();
+      }
     }, undefined, state);
 
   o.events.add(key);
@@ -238,18 +241,30 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
 
   pending.add(key);
 
+  let failed = false;
+  let error: unknown;
+
   for (const k of pending)
     for (const [callback, filter] of listeners)
-      if (!filter || filter.has(k)) {
-        const after = callback(k);
-        if (after === null) listeners.delete(callback);
-        else if (typeof after == 'function') enqueue(after, undefined, subject);
-      }
+      if (!filter || filter.has(k))
+        try {
+          const after = callback(k);
+          if (after === null) listeners.delete(callback);
+          else if (typeof after == 'function') enqueue(after, undefined, subject);
+        } catch (e) {
+          if (failed) REPORT.as('effect', subject, e);
+          else {
+            failed = true;
+            error = e;
+          }
+        }
 
-  if (key === null) listeners.clear();
+  if (pending.has(null)) listeners.clear();
   else if (key === true) o.ready = true;
 
   pending.clear();
+
+  if (failed) throw error;
 }
 
 /**
