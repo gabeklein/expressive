@@ -124,7 +124,7 @@ test("prerenders pages, leaving those that call the server to the browser", asyn
 
   const html = async (path: string) => (await request.get(path, { headers: { accept: "text/html" } })).text();
 
-  expect(await html("/about")).toContain(`<div id="root" data-prerender="/about">`);
+  expect(await html("/about")).toContain(`<div id="root" data-prerender="/about" data-prerender-load="[&quot;app/about.tsx&quot;]">`);
   expect(await html("/tally")).toContain(`data-prerender="/tally"`);
   expect(await html("/blog")).toContain(`data-prerender="/blog"`);
   expect(await html("/gate")).toContain(`<div id="root"></div>`);
