@@ -1027,7 +1027,7 @@ export const paths = () => Object.keys(posts).map(file => `/blog/${file.split("/
 ```
 
 `paths()` is bundled with the client code, so it has no Node APIs - list from static imports,
-`import.meta.glob` or an absolute-URL `fetch`. A listed path no route matches warns and is skipped.
+`import.meta.glob` or an absolute-URL `fetch` (`paths()` alone may fetch at build). A listed path no route matches warns and is skipped.
 
 A page that needs the server while it renders stays client-rendered, and the build never runs
 server code. In the build, `api/` call stubs stop at the server: a call aborts that page's render
@@ -1035,9 +1035,15 @@ and leaves that page to the browser, counted in the build's summary. So a module
 still lets `/privacy` and `/terms` prerender, while a dashboard that loads its data on render does
 not.
 
-- A call from `new()` counts; one from an event handler or effect never runs.
-- A default class or `Layout` that calls the server leaves every page below it to the browser.
-- A `paths()` that calls the server lists nothing.
+A page that reads its visitor is left to the browser the same way: a `fetch()` during its render
+aborts it without sending, and so does touching `localStorage` or `sessionStorage` - guarded with
+`typeof` or not. A header that loads the session this way leaves its pages to the browser instead
+of baking the signed-out version for everyone.
+
+- A call or `fetch()` from `new()` counts; one from an event handler or effect never runs.
+- A default class or `Layout` that calls the server, fetches or reads storage leaves every page
+  below it to the browser.
+- A `paths()` that calls the server lists nothing; `paths()` may `fetch()`.
 
 A page that throws `Redirect` or `NotFound` stays client-rendered and is counted once in the build summary. Rendering nothing, another throw or taking over 30 seconds warns per page.
 An async `new()` on a default class settles before render; a rejection fails that page. A class built during render may reject after its page renders and warn.
