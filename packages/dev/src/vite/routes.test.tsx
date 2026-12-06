@@ -1030,19 +1030,28 @@ describe("app/ routing (generated)", () => {
       expect(loading).toBe(true);
     });
 
-    it("will record a class page and hand a failed load to Catch", async () => {
-      let recorded: any;
+    it("will record a class page it enters", async () => {
+      let module: any;
       const view = await app({
         "app/index.tsx": `export const Catch = ({ error }) => <p>{error.message}</p>;`,
         "app/docs.tsx": `import { Component } from "@expressive/mvc"; export default class Docs extends Component { render() { return <h1>docs</h1>; } }`,
-        "app/broken.tsx": `throw new Error("boom"); export const Page = () => <h1>never</h1>;`,
-      }, "/docs", module => (recorded = module));
+      }, "/docs", loaded => (module = loaded));
 
       await shows(() => view.querySelector("h1")?.textContent, "docs");
-      expect(recorded.used.has("app/docs.tsx")).toBe(true);
+      expect(module.used.has("app/docs.tsx")).toBe(true);
+    });
 
-      location("/broken");
+    it("will hand a load that fails or resolves no component to Catch", async () => {
+      const view = await app({
+        "app/index.tsx": `export const Catch = ({ error }) => <p>{error.message}</p>;`,
+        "app/broken.tsx": `throw new Error("boom"); export const Page = () => <h1>never</h1>;`,
+        "app/empty.tsx": `export let Page;`,
+      }, "/broken");
+
       await shows(() => view.querySelector("p")?.textContent, "boom");
+
+      location("/empty");
+      await shows(() => view.querySelector("p")?.textContent, "app/empty.tsx resolved no component.");
     });
 
     it("will render a preloaded file without suspending", async () => {

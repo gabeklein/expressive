@@ -76,7 +76,8 @@ const el = document.getElementById("root");
 if (!el) throw new Error("Missing #root element");
 
 const adopt = el.getAttribute("${PRERENDERED}") === location.pathname.replace(/(.)\\/$/, "$1");
-${routed ? `const files = JSON.parse(el.getAttribute("${LOADED}") ?? "[]");
+${routed ? `let files = [];
+try { files = JSON.parse(el.getAttribute("${LOADED}") ?? "[]"); } catch {}
 
 el.removeAttribute("${LOADED}");
 

@@ -307,13 +307,17 @@ const LOAD = `export const used = new Set();
 const loads = new Map();
 const loadable = (file, run) => loads.set(file, [...(loads.get(file) ?? []), run]);
 const load = (get, file) => {
+  const fetch = () => Lazy.pending ??= get().then(
+    loaded => { if (typeof loaded == "function") Lazy.loaded = loaded; else Lazy.failed = { error: new Error(file + " resolved no component.") }; },
+    error => { Lazy.failed = { error }; },
+  ).finally(() => { Lazy.pending = undefined; });
   const Lazy = props => {
     used.add(file);
     if (Lazy.loaded) return <Lazy.loaded {...props} />;
     if (Lazy.failed) { const { failed } = Lazy; Lazy.failed = undefined; throw failed.error; }
-    throw Lazy.pending ??= get().then(loaded => { Lazy.loaded = loaded; }, error => { Lazy.failed = { error }; }).finally(() => { Lazy.pending = undefined; });
+    throw fetch();
   };
-  loadable(file, async () => { Lazy.loaded ??= await get(); });
+  loadable(file, () => Lazy.loaded || fetch());
   return Lazy;
 };
 const model = (get, file) => {
