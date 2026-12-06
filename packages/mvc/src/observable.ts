@@ -252,8 +252,11 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
           if (after === null) listeners.delete(callback);
           else if (typeof after == 'function') enqueue(after, undefined, subject);
         } catch (e) {
-          if (!failed) error = e;
-          failed = true;
+          if (failed) REPORT.as('effect', subject, e);
+          else {
+            failed = true;
+            error = e;
+          }
         }
 
   if (pending.has(null)) listeners.clear();

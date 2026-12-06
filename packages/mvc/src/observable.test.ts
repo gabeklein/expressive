@@ -1560,7 +1560,8 @@ describe('emit', () => {
     expect(o.listeners.size).toBe(0);
   });
 
-  it('will run every cleanup when one throws and rethrow the first', () => {
+  it('will run every cleanup when one throws, rethrow the first and report the rest', async () => {
+    const caught = mockUncaught();
     const test = {};
     const after = vi.fn();
 
@@ -1575,6 +1576,9 @@ describe('emit', () => {
 
     expect(() => event(test, null)).toThrow('first');
     expect(after).toBeCalled();
+
+    await flushMicrotasks();
+    expect(caught).toEqual([new Error('second')]);
   });
 
   it('will start later listeners when one throws on the initial event', () => {
