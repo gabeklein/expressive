@@ -7,7 +7,7 @@ function configure(hmr?: boolean) {
   const calls: string[][] = [];
   const record = (key: string) => (...args: unknown[]) => (calls.push([key, ...args.map(String)]), rule);
   const rule: any = Object.fromEntries(['rule', 'test', 'enforce', 'use', 'loader'].map((key) => [key, record(key)]));
-  const config = { resolve: { extensions: { prepend: record('prepend') } }, module: rule };
+  const config = { resolve: { extensions: { prepend: record('prepend') } }, module: { ...rule, rules: { delete: record('delete') } } };
   const webpack = { chainWebpack: vi.fn((apply) => apply(config, { hmr })) };
 
   expressive(webpack);
@@ -22,8 +22,9 @@ it('will compile tsx', () => {
   ]);
 });
 
-it('will add the hot loader under hmr', () => {
+it('will swap blanket self-accept for the hot loader under hmr', () => {
   expect(configure(true).slice(3)).toEqual([
+    ['delete', 'hmr-core'],
     ['rule', 'expressive-hot'],
     ['enforce', 'post'],
     ['test', String(/\.tsx?$/)],

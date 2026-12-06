@@ -111,7 +111,7 @@ it('will accept a first load', () => {
 
   expect(hot.accept).toHaveBeenCalled();
   expect(hot.invalidate).not.toHaveBeenCalled();
-  expect(disposed).toEqual({ classes: { A }, exports: {} });
+  expect(disposed).toEqual({ classes: { A }, exports: {}, invalidated: false });
 });
 
 it('will accept patched classes and refreshed components', () => {
@@ -156,10 +156,23 @@ it('will explain a restart for private members', () => {
 it('will invalidate importers for a changed export it cannot patch', () => {
   class A extends Model {}
 
-  const { hot } = run('class A {}\nexport const value = 2;', {
+  const { hot, disposed } = run('class A {}\nexport const value = 2;', {
     locals: { A, value: 2 },
     data: { classes: { A }, exports: { value: 1 } }
   });
 
   expect(hot.invalidate).toHaveBeenCalled();
+  expect(disposed.invalidated).toBe(true);
+});
+
+it('will not invalidate again on the update its invalidation caused', () => {
+  class A extends Model {}
+
+  const { hot, disposed } = run('class A {}\nexport const value = 2;', {
+    locals: { A, value: 2 },
+    data: { classes: { A }, exports: { value: 1 }, invalidated: true }
+  });
+
+  expect(hot.invalidate).not.toHaveBeenCalled();
+  expect(disposed.invalidated).toBe(false);
 });

@@ -88,13 +88,15 @@ if (module.hot) {
       if (__notes[key]) console.warn(__notes[key]);
       __restart = key;
     }
-  for (const key in __data.exports) {
-    const after = __exports[key];
-    if (after !== __data.exports[key] && !(after?.prototype instanceof __Model) && !${JSON.stringify(refresh)}.includes(key)) __stale = key;
-  }
+  if (!__data.invalidated)
+    for (const key in __data.exports) {
+      const after = __exports[key];
+      if (after !== __data.exports[key] && !(after?.prototype instanceof __Model) && !${JSON.stringify(refresh)}.includes(key)) __stale = key;
+    }
   module.hot.dispose((data) => {
     data.classes = __classes;
     data.exports = __exports;
+    data.invalidated = !!__stale;
   });
   if (__restart) {
     const message = '[expressive] "' + __restart + '" (' + ${id} + ') cannot be hot-patched; restarting.';
@@ -108,7 +110,7 @@ if (module.hot) {
 /**
  * Bind a module's classes to `hot.accept` and its function components to jsx's
  * refresh. A Model class it could not patch throws, which fails the update and
- * restarts the app. Any other changed export invalidates importers.
+ * restarts the app. Any other changed export invalidates importers once.
  */
 function inject(id: string, body: Node[]) {
   const { classes, hidden, components, exports } = scan(body);
