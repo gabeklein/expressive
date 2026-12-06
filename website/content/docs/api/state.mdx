@@ -211,12 +211,13 @@ const stop = state.get((current, changed) => {
 
 > To watch a single property or event instead of tracking reads, use `set(event, callback)` below.
 
-### `get(null)` / `get(null, callback)` - destruction
+### `get(null)` - destruction
 
 ```ts
 state.get(null); // true if destroyed
-state.get(null, () => console.log('destroyed')); // register callback
 ```
+
+To run code on destroy, use `set(null, callback)` below.
 
 ### `get(Type, required?)` - context lookup
 

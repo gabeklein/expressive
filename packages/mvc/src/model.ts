@@ -346,13 +346,6 @@ abstract class Model {
   get(status: null): boolean;
 
   /**
-   * Run a callback when the instance is destroyed.
-   *
-   * Throws if it already is. Returns a function to remove the callback.
-   */
-  get(status: null, callback: () => void): () => void;
-
-  /**
    * Nearest instance of a class in this instance's context - throws if none.
    *
    * Skips this instance. Calls `Type.get()` from here, so an overridden static `get` applies. Through a
@@ -432,7 +425,7 @@ abstract class Model {
   get(
     ...[arg1, arg2, ...args]: [
       arg1?: Model.Effect<this> | Model.Type | typeof Model | string | null,
-      arg2?: boolean | Context.Expect | (() => void),
+      arg2?: boolean | Context.Expect,
       ...args: any[]
     ]
   ) {
@@ -455,12 +448,11 @@ abstract class Model {
 
         return unbind(arg1).call(this, current, update);
       });
-    if (typeof arg2 == 'function') return callback(self, arg2, arg1);
     if (arg1 === null) return observer(self) === null;
     if (arg2 !== false && !(arg1 in store(self)) && METHODS.get(self.constructor)!.has(arg1))
       return unbind((self as any)[arg1]);
 
-    return access(self, arg1, arg2);
+    return access(self, arg1, arg2 as boolean);
   }
 
   /**

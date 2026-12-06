@@ -96,14 +96,12 @@ To watch a specific property or event, use [`set(event, callback)`](set.md).
 
 ```ts
 get(status: null): boolean
-get(status: null, callback: () => void): () => void
 ```
 
-Without a callback, whether the instance is destroyed; with one, runs `callback` when it is. Returns unsubscribe.
+Whether the instance is destroyed. To run code on destroy, `set(null, callback)` - [set.md](set.md#listen-to-specific-event).
 
 ```ts
 if (state.get(null)) console.log('state is dead');
-const stop = state.get(null, () => console.log('destroyed'));
 ```
 
 ### Fetch from context
