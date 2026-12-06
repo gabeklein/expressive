@@ -5,11 +5,15 @@ const require = createRequire(import.meta.url);
 const { expressive } = require('@expressive/app/webpack');
 
 let loaderPath;
+const deleted = [];
 const rule = new Proxy({}, { get: (_, key) => (value) => (key == 'loader' && (loaderPath = value), rule) });
+const module = new Proxy(rule, { get: (target, key) => (key == 'rules' ? { delete: (name) => deleted.push(name) } : target[key]) });
 
 expressive({
-  chainWebpack: (apply) => apply({ resolve: { extensions: { prepend() {} } }, module: rule }, { hmr: true })
+  chainWebpack: (apply) => apply({ resolve: { extensions: { prepend() {} } }, module }, { hmr: true })
 });
+
+assert.deepEqual(deleted, ['hmr-core']);
 
 const loader = require(loaderPath).default;
 let output;
