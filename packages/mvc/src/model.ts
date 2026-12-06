@@ -732,7 +732,12 @@ function init(state: Model, ...args: Model.Args) {
 
     PENDING.delete(state);
 
-    if (key === null) return null;
+    if (key === null) {
+      for (const value of Object.values(state))
+        if (rest.includes(value as Model) && PENDING.has(value)) event(value as Model, null);
+
+      return null;
+    }
 
     const o = observer(state, true);
     const mark = () => void PENDING.delete(mark);

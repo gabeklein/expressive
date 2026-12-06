@@ -4045,6 +4045,35 @@ describe('activation', () => {
     expect(didInit).not.toBeCalled();
   });
 
+  it('will keep a shared state held by one released before activation', () => {
+    class Shared extends Model {}
+
+    const shared = Shared.new();
+
+    class Holder extends Model {
+      shared = shared;
+    }
+
+    new Holder().set(null);
+
+    expect(shared.get(null)).toBe(false);
+  });
+
+  it('will keep a state built beforehand and held by one released before activation', () => {
+    class Shared extends Model {}
+
+    const shared = new Shared();
+
+    class Holder extends Model {
+      shared = shared;
+    }
+
+    new Holder().set(null);
+    event(shared);
+
+    expect(shared.get(null)).toBe(false);
+  });
+
   describe('warning', () => {
     const warn = mockWarn();
 
@@ -4089,6 +4118,14 @@ describe('activation', () => {
       ['will not warn if activated', () => Child.new()],
       ['will not warn if placed in a context', () => new Context(new Child())],
       ['will not warn if released', () => new Child().set(null)],
+      ['will not warn for children of a state released before activation', () => {
+        class Parent extends Model {
+          child = new Child();
+          self = this;
+        }
+
+        new Parent().set(null);
+      }],
       ['will not warn if adopted by an owner', () => {
         class Parent extends Model {
           child = new Child();
