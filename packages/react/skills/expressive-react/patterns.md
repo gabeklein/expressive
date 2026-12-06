@@ -175,20 +175,22 @@ get selected() {
 
 ## Form Chips in a Pool
 
-Same shape for form entries with their own async lifecycle - an upload, a pending download, an applied filter. The chip owns that lifecycle: started by an effect declared in `new()` when the chip is added, its stop function returned as cleanup for destroy. The form owns the pool and readiness, reading DTOs back out at the API boundary:
+Same shape for form entries with their own async lifecycle - an upload, a pending download, an applied filter. The chip owns that lifecycle: started in `new()`, handle in an unmanaged field, torn down on destroy. The form owns the pool and readiness, reading DTOs back out at the API boundary:
 
 ```tsx
 class Attachment extends Component {
   file = set<File>();
   job?: UploadJob;
   composer = get(Composer);
+  _stop: (() => void) | null = null;  // unmanaged - see state/state.md
 
   get uploading() {
     return !this.job?.done;
   }
 
   protected new() {
-    this.get(() => api.upload(this.file, (job) => { this.job = job; }));
+    this._stop = api.upload(this.file, (job) => { this.job = job; });
+    return () => this._stop?.();
   }
 
   toApi(): AttachmentDto {

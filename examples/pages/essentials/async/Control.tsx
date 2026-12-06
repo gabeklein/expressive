@@ -6,9 +6,9 @@ export class Control extends Model {
   remaining = 30;
   dead?: boolean = undefined;
 
-  // new() runs once on activation. Timers and subscriptions go in an
-  // effect declared there - it starts once mounted, and the function it
-  // returns runs on teardown.
+  // new() runs once on activation. A component places this instance, so
+  // the timer starts in an effect - it waits for mount, and the function
+  // it returns runs on teardown.
   protected new() {
     this.get(() => {
       const timer = setInterval(() => {

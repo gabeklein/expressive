@@ -79,11 +79,9 @@ class Cart extends Model {
 class Timer extends Model {
   seconds = 0;
 
-  new() {                                // runs once on activation
-    this.get(() => {                     // effect - starts once ready
-      const id = setInterval(() => this.seconds++, 1000);
-      return () => clearInterval(id);    // runs on destroy
-    });
+  new() {                              // runs once on activation
+    const id = setInterval(() => this.seconds++, 1000);
+    return () => clearInterval(id);    // returned cleanup runs on destroy
   }
 }
 
@@ -91,7 +89,7 @@ const timer = Timer.new();   // construct + activate
 timer.set(null);             // destroy - runs cleanup, freezes state
 ```
 
-`new()` runs wherever the instance is built, server render included. Effects wait until the instance is ready; one a host renders also waits for its component to commit, so its effects never run on the server. Timers, listeners and requests belong in effects.
+`new()` runs wherever the instance is built, server render included. In an instance a host renders, start timers and listeners in an effect declared in `new()` - it waits for the component to commit, so it never runs on the server; see the host's docs.
 
 ## Context & composition
 
