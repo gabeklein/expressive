@@ -171,12 +171,12 @@ function evict(layer: Layer, keep = false) {
 function release(entry: Entry) {
   if (--entry.refs) return;
 
-  const ttl = entry.Type.ttl ?? TTL;
+  const ms = (entry.Type.ttl ?? TTL) * 1000;
 
-  if (ttl <= 0) return drop(entry);
-  if (ttl * 1000 > 2 ** 31 - 1) return;
+  if (!(ms > 0)) return drop(entry);
+  if (ms > 2 ** 31 - 1) return;
 
-  entry.timer = setTimeout(() => drop(entry), ttl * 1000);
+  entry.timer = setTimeout(() => drop(entry), ms);
   entry.timer.unref();
 }
 

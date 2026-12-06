@@ -88,13 +88,13 @@ describe("seats", () => {
     expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).not.toBe(first);
   });
 
-  it("will keep a seat with an infinite ttl until it ends", async () => {
-    class Tally extends Model { static ttl = Infinity; }
+  it.each([Infinity, 2 ** 31 / 1000])("will keep a seat with a ttl of %d, past a timer's range, until it ends", async ttl => {
+    vi.useFakeTimers();
+    class Tally extends Model { static ttl = ttl; }
 
     const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
-    await new Promise(resolve => setTimeout(resolve, 10));
 
-    expect(first.get(null)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
     expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).toBe(first);
     first.set(null);
   });
