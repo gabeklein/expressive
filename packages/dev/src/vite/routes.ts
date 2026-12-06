@@ -306,9 +306,13 @@ const STAR = /\bexport\s*\*\s*from\b/;
 const LOAD = `export const used = new Set();
 const loads = new Map();
 const loadable = (file, run) => loads.set(file, [...(loads.get(file) ?? []), run]);
-const load = (get, file) => {
+const load = (get, file, role) => {
   const fetch = () => Lazy.pending ??= get().then(
-    loaded => { if (typeof loaded == "function") Lazy.loaded = loaded; else Lazy.failed = { error: new Error(file + " resolved no component.") }; },
+    m => {
+      const value = m[role];
+      if (typeof value != "function") Lazy.failed = { error: new Error(file + " resolved no component.") };
+      else Lazy.loaded = role == "default" ? props => wrap(value, props.children, file) : value;
+    },
     error => { Lazy.failed = { error }; },
   ).finally(() => { Lazy.pending = undefined; });
   const Lazy = props => {
@@ -322,7 +326,7 @@ const load = (get, file) => {
 };
 const model = (get, file) => {
   loadable(file, get);
-  return () => (used.add(file), get());
+  return () => (used.add(file), get().then(m => m.default));
 };
 export const preload = files => Promise.allSettled(files.flatMap(file => (loads.get(file) ?? []).map(run => run())));`;
 
@@ -425,12 +429,10 @@ const sourceOf = (node: RouteNode, project: string): string => relative(project,
 const lazy = (node: RouteNode): boolean => !isRoot(node) && !node.alias.Loading && !node.alias.Catch;
 
 function loaderFor(node: RouteNode, role: Role, spec: string, file: string): string {
-  const get = role === "default" && node.classDefault !== true
-    ? `() => import(${spec}).then(m => props => wrap(m.default, props.children, ${JSON.stringify(file)}))`
-    : `() => import(${spec}).then(m => m.${role})`;
-  const wrapper = role === "default" && node.classDefault === true ? "model" : "load";
+  const call = role === "default" && node.classDefault === true ? "model" : "load";
+  const args = [`() => import(${spec})`, JSON.stringify(file), ...(call == "load" ? [JSON.stringify(role)] : [])];
 
-  return `const ${node.alias[role]} = ${wrapper}(${get}, ${JSON.stringify(file)});`;
+  return `const ${node.alias[role]} = ${call}(${args.join(", ")});`;
 }
 
 function importFor(node: RouteNode, roles: Role[], spec: string, router: boolean): string {

@@ -207,7 +207,7 @@ describe("app/ routing (codegen)", () => {
 
   it("a plain name is a static leaf → to=\"about\", loaded on demand", async () => {
     const out = await generate({ "index.tsx": PAGE, "about.tsx": PAGE });
-    expect(out).toContain('const About = load(() => import("../app/about.tsx").then(m => m.Page), "app/about.tsx");');
+    expect(out).toContain('const About = load(() => import("../app/about.tsx"), "app/about.tsx", "Page");');
     expect(out).toContain('<Route to="about" as={About} />');
     expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
   });
@@ -247,7 +247,7 @@ describe("app/ routing (codegen)", () => {
 
   it("will render a function default as a leaf wrapper", async () => {
     const out = await generate({ "index.tsx": PAGE, "admin.tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('const AdminScope = load(() => import("../app/admin.tsx").then(m => props => wrap(m.default, props.children, "app/admin.tsx")), "app/admin.tsx");');
+    expect(out).toContain('const AdminScope = load(() => import("../app/admin.tsx"), "app/admin.tsx", "default");');
     expect(out).toContain('<Route to="admin" as={AdminScoped}>');
     expect(out).not.toContain('AdminEnterHook');
   });
@@ -270,8 +270,8 @@ describe("app/ routing (codegen)", () => {
 
   it("a module with a default loads on first entry", async () => {
     const out = await generate({ "index.tsx": PAGE, "account.tsx": `${PAGE}\n${SCOPE}` });
-    expect(out).toContain('const AccountScope = model(() => import("../app/account.tsx").then(m => m.default), "app/account.tsx");');
-    expect(out).toContain('const Account = load(() => import("../app/account.tsx").then(m => m.Page), "app/account.tsx");');
+    expect(out).toContain('const AccountScope = model(() => import("../app/account.tsx"), "app/account.tsx");');
+    expect(out).toContain('const Account = load(() => import("../app/account.tsx"), "app/account.tsx", "Page");');
   });
 
   it("the root's default stays a static import", async () => {
@@ -563,8 +563,8 @@ describe("app/ routing (codegen)", () => {
 
   it("will suffix an alias another route already took", async () => {
     const out = await generate({ "index.tsx": PAGE, "a/index.tsx": `${PAGE}\n${LAYOUT}`, "a/layout/index.tsx": PAGE });
-    expect(out).toContain('const ALayout = load(() => import("../app/a/index.tsx").then(m => m.Layout), "app/a/index.tsx");');
-    expect(out).toContain('const ALayout_ = load(() => import("../app/a/layout/index.tsx").then(m => m.Page), "app/a/layout/index.tsx");');
+    expect(out).toContain('const ALayout = load(() => import("../app/a/index.tsx"), "app/a/index.tsx", "Layout");');
+    expect(out).toContain('const ALayout_ = load(() => import("../app/a/layout/index.tsx"), "app/a/layout/index.tsx", "Page");');
   });
 
   it("will import a lone default and provide it around the children", async () => {
