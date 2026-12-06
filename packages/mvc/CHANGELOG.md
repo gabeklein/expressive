@@ -1,5 +1,21 @@
 # @expressive/mvc
 
+## 0.99.0
+
+### Minor Changes
+
+- [#900](https://github.com/gabeklein/expressive/pull/900) [`7f5357b`](https://github.com/gabeklein/expressive/commit/7f5357be5e398e14c31df40604e1b1fdd4ff2e36) Breaking: `get(null, callback)` is removed. Listen for destroy with `set(null, callback)`, which matches `set(key, callback)` for other keys. A leftover `get(null, callback)` is a type error; untyped, it returns the status and the callback never runs. `get(null)` still reads whether the instance is destroyed.
+
+- [#901](https://github.com/gabeklein/expressive/pull/901) [`10138a9`](https://github.com/gabeklein/expressive/commit/10138a9081376ff1ffe09d1b80b74323cc92c0ea) Breaking: three instance overloads are removed. `get(Type, callback, downstream?)` is gone - watch with the `get(Type, callback)` instruction (`get(Type, true, callback)` below), or `Context.get(model).get(Type, callback, downstream)` outside a class. `get(key, required?)` is gone - read untracked with `this.is.key`; to check for a value without suspending, declare the field `set(factory, false)` or catch the thrown promise; for an original method, `unbind(this.method)`. `set(key, config)` is gone, with the `Model.Define` type and writing past a setter - use a `map()` field for dynamic keys. Leftover untyped calls throw.
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) `<Component for={context}>` renders its children in an existing `Context`, which the host neither registers nor pops. `hold()` on `@expressive/mvc/host` activates an instance with its effects and `ready` handlers parked until released.
+
+### Patch Changes
+
+- [#905](https://github.com/gabeklein/expressive/pull/905) [`bc06d57`](https://github.com/gabeklein/expressive/commit/bc06d5716887df2f2a2f0a5a101d16e8aaa51fa3) A Model whose activation throws no longer destroys an unrelated Model constructed after it in the same tick - only the Models its own fields built, and those built during the failed activation.
+
+- [#902](https://github.com/gabeklein/expressive/pull/902) [`ee29a80`](https://github.com/gabeklein/expressive/commit/ee29a8044c2bfe03b17e55ce5d53aab491cf1900) Destroying a Model before it activates also releases the child Models its fields built, instead of each warning that it was never activated. Models it holds but did not build are left alone.
+
 ## 0.98.0
 
 ### Minor Changes
