@@ -2,6 +2,6 @@
 "@expressive/rpc": minor
 ---
 
-Removed `ttl` - a class gate's instance now always ends with the last call holding it, and `install()` takes no options. Calls that overlap with the same `key()` still share one instance. Keep state meant to outlive a call in a cache or service the app owns, keyed by what later requests carry.
+A class gate is now per request: each request builds its own instance, which ends with the request. `static ttl`, `static key()` and `install({ ttl })` are removed. Calls one request runs still share its instances, and a gate refuses by throwing from `new()`. Keep state meant to outlive a request in a cache or service the app owns, keyed by what later requests carry.
 
-A call through folders without a gate no longer leaves their layers behind once it ends or fails partway, so a dynamic segment above a gated folder stops growing memory per distinct value.
+Concurrent requests no longer share a gate instance by timing, so one user's gate state never reaches another's call, and a request through folders without a gate no longer leaves their layers in memory.
