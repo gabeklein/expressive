@@ -104,7 +104,7 @@ function canonical(path: unknown): string | undefined {
 export function fill(shell: string, { html, css, head, path, files = [] }: Page): string {
   const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   const mark = attribute(path);
-  const load = files.length ? ` ${LOADED}="${attribute(files.join(","))}"` : "";
+  const load = files.length ? ` ${LOADED}="${attribute(JSON.stringify(files))}"` : "";
   const marked = head.replace(HEAD, `<$1 ${PRERENDERED}`);
   const style = css ? `<style ${PRERENDERED}>${css.replace(/<\/(style)/gi, "<\\/$1")}</style>\n` : "";
   const end = shell.indexOf("</head>");

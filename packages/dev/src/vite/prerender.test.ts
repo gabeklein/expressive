@@ -195,13 +195,13 @@ describe("prerender", () => {
 });
 
 describe("fill", () => {
+  const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
+
   it("will list the files its render loaded on the root", () => {
-    expect(fill(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a.tsx", 'app/"b".mdx'] })).toContain(
-      `<div id="root" data-prerender="/a" data-prerender-load="app/a.tsx,app/&quot;b&quot;.mdx"><p>x</p></div>`
+    expect(fill(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
+      `<div id="root" data-prerender="/a" data-prerender-load="[&quot;app/a,b.tsx&quot;,&quot;app/\\&quot;c\\&quot;.mdx&quot;]"><p>x</p></div>`
     );
   });
-
-  const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
 
   it("will put head elements before the shell's title and the rules last in the head", () => {
     expect(fill(SHELL, page)).toBe(

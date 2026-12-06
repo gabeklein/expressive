@@ -66,32 +66,31 @@ export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 
 const SETTLE = 30_000;
 
-export function bootstrap(appImport: string): string {
+export function bootstrap(appImport: string, routed = false): string {
   return `\
 import { hydrate, render } from "@expressive/dom";
 import { jsx } from "@expressive/dev/jsx-runtime";
-import * as routes from ${JSON.stringify(appImport)};
+import ${routed ? "* as routes" : "App"} from ${JSON.stringify(appImport)};
 
 const el = document.getElementById("root");
 if (!el) throw new Error("Missing #root element");
 
 const adopt = el.getAttribute("${PRERENDERED}") === location.pathname.replace(/(.)\\/$/, "$1");
-const files = el.getAttribute("${LOADED}")?.split(",") ?? [];
+${routed ? `const files = JSON.parse(el.getAttribute("${LOADED}") ?? "[]");
 
 el.removeAttribute("${LOADED}");
 
-for (const node of document.querySelectorAll("[${PRERENDERED}]"))
+` : ""}for (const node of document.querySelectorAll("[${PRERENDERED}]"))
   if (adopt || node === el) node.removeAttribute("${PRERENDERED}");
   else node.remove();
 
-const start = () => (adopt ? hydrate : render)(jsx(routes.default, {}), el);
+const start = () => (adopt ? hydrate : render)(jsx(${routed ? "routes.default" : "App"}, {}), el);
 
-if (adopt && routes.preload) routes.preload(files).then(start, start);
-else start();
+${routed ? "if (adopt && routes.preload) routes.preload(files).then(start);\nelse start();" : "start();"}
 `;
 }
 
-export function prerenderEntry(appImport: string, sources: string[]): string {
+export function prerenderEntry(appImport: string, sources: string[], routed = false): string {
   const imports = sources.map((source, index) => `import { paths as p${index} } from ${JSON.stringify(source)};\n`).join("");
   const lists = sources.map((_, index) => `p${index}`).join(", ");
 
@@ -101,7 +100,7 @@ import { Model } from "@expressive/mvc";
 import { NotFound, Redirect, Router } from "@expressive/dev";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import { scope } from "./call.ts";
-import * as routes from ${JSON.stringify(appImport)};
+import ${routed ? "* as routes" : "App"} from ${JSON.stringify(appImport)};
 ${imports}
 export async function paths() {
   const found = [];
@@ -143,11 +142,10 @@ export default async function page(path) {
   const mark = { called: false, abort, path };
 
   try {
-    routes.used?.clear();
-    const output = await scope.run(mark, () => renderToString(jsx(routes.default, { path }), { signal: abort.signal }));
+${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run(mark, () => renderToString(jsx(${routed ? "routes.default" : "App"}, { path }), { signal: abort.signal }));
     if (mark.called) return null;
     if (mark.failed) throw mark.failed[0];
-    return { ...output, path: router ? router.path : path, files: [...(routes.used ?? [])] };
+    return { ...output, path: router ? router.path : path${routed ? ", files: [...(routes.used ?? [])]" : ""} };
   } catch (error) {
     if (mark.called) return null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";

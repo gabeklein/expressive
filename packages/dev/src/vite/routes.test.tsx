@@ -270,7 +270,7 @@ describe("app/ routing (codegen)", () => {
 
   it("a module with a default loads on first entry", async () => {
     const out = await generate({ "index.tsx": PAGE, "account.tsx": `${PAGE}\n${SCOPE}` });
-    expect(out).toContain('const AccountScope = () => import("../app/account.tsx").then(m => m.default);');
+    expect(out).toContain('const AccountScope = model(() => import("../app/account.tsx").then(m => m.default), "app/account.tsx");');
     expect(out).toContain('const Account = load(() => import("../app/account.tsx").then(m => m.Page), "app/account.tsx");');
   });
 
@@ -1028,6 +1028,21 @@ describe("app/ routing (generated)", () => {
 
       expect([...module.used]).toEqual(["app/about.tsx"]);
       expect(loading).toBe(true);
+    });
+
+    it("will record a class page and hand a failed load to Catch", async () => {
+      let recorded: any;
+      const view = await app({
+        "app/index.tsx": `export const Catch = ({ error }) => <p>{error.message}</p>;`,
+        "app/docs.tsx": `import { Component } from "@expressive/mvc"; export default class Docs extends Component { render() { return <h1>docs</h1>; } }`,
+        "app/broken.tsx": `throw new Error("boom"); export const Page = () => <h1>never</h1>;`,
+      }, "/docs", module => (recorded = module));
+
+      await shows(() => view.querySelector("h1")?.textContent, "docs");
+      expect(recorded.used.has("app/docs.tsx")).toBe(true);
+
+      location("/broken");
+      await shows(() => view.querySelector("p")?.textContent, "boom");
     });
 
     it("will render a preloaded file without suspending", async () => {

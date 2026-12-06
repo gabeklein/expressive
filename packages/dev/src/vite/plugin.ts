@@ -386,7 +386,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
           return `export { call, define } from "@expressive/rpc";\n`;
         case mainId:
-          return bootstrap(project.appDir ? `./${ROUTES}` : importRel(generatedDir, project.appPath!));
+          return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
           failing = true;
           routes = await generate();
@@ -409,7 +409,7 @@ export function host(dotenv: boolean): Plugin<Host> {
           if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), []);
 
           const { sources } = await staticPaths(project.appDir, scanExports);
-          return prerenderEntry(`./${ROUTES}`, sources.map(file => importRel(generatedDir, file)));
+          return prerenderEntry(`./${ROUTES}`, sources.map(file => importRel(generatedDir, file)), true);
         }
         case settingsId: {
           const [index, dev] = entries();

@@ -68,9 +68,9 @@ export async function generateRoutes(appDir: string, outDir: string, scan: Expor
   };
   warn(root);
 
-  assignAliases(root, new Set(["NotFound", "Route", "Router", "DefaultCatch", "missing", "hook", "wrap", "watching", "Through", "Component", "Model", "load", "loads", "used", "preload"]));
+  assignAliases(root, new Set(["NotFound", "Route", "Router", "DefaultCatch", "missing", "hook", "wrap", "watching", "Through", "Component", "Model"]));
 
-  const { imports, loaders } = collectImports(root, outDir, dirname(appDir), paramsAt);
+  const { imports, loaders, tracked } = collectImports(root, outDir, dirname(appDir), paramsAt);
   const wrappers = collectWrappers(root, dirname(appDir));
   const tree = emitNode(root, true, 2, "null", outDir).join("\n");
   const pageImports = `{ ${[
@@ -105,7 +105,7 @@ const wrap = (Type, children, file) => {
     ...(either || some(root, node => node.classDefault === true || !!node.names) ? ["const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });"] : []),
     `const missing = () => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); };`,
     ...(!root.exports.has("Catch") ? ['const DefaultCatch = ({ error, retry }) => error instanceof NotFound ? <main><h1>404 - Not found</h1><p>No route matched.</p><a href="/">Home</a></main> : (console.error(error), <main><h1>Something went wrong</h1>{import.meta.env.DEV && <p>{error.message}</p>}<button onClick={retry}>Try again</button><a href="/">Home</a></main>);'] : []),
-    ...(loaders.length ? ["", ...(loaders.some(line => line.includes(" = load(")) ? [LOAD] : []), ...loaders] : []),
+    ...(loaders.length ? ["", ...(tracked ? [LOAD] : []), ...loaders] : []),
     ...(wrappers.length ? ["", ...wrappers] : []),
     ...(tree.includes("as={Through}") ? ["", "const Through = props => props.children;"] : []),
     'if (import.meta.hot) import.meta.hot.on("vite:afterUpdate", payload => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: payload.updates.map(update => update.path) })));',
@@ -305,12 +305,22 @@ const STAR = /\bexport\s*\*\s*from\b/;
 
 const LOAD = `export const used = new Set();
 const loads = new Map();
+const loadable = (file, run) => loads.set(file, [...(loads.get(file) ?? []), run]);
 const load = (get, file) => {
-  const Lazy = props => { used.add(file); return Lazy.loaded ? <Lazy.loaded {...props} /> : get().then(loaded => (Lazy.loaded = loaded)); };
-  loads.set(file, [...(loads.get(file) ?? []), async () => { Lazy.loaded ??= await get(); }]);
+  const Lazy = props => {
+    used.add(file);
+    if (Lazy.loaded) return <Lazy.loaded {...props} />;
+    if (Lazy.failed) { const { failed } = Lazy; Lazy.failed = undefined; throw failed.error; }
+    throw Lazy.pending ??= get().then(loaded => { Lazy.loaded = loaded; }, error => { Lazy.failed = { error }; }).finally(() => { Lazy.pending = undefined; });
+  };
+  loadable(file, async () => { Lazy.loaded ??= await get(); });
   return Lazy;
 };
-export const preload = files => Promise.all(files.flatMap(file => (loads.get(file) ?? []).map(run => run())));`;
+const model = (get, file) => {
+  loadable(file, get);
+  return () => (used.add(file), get());
+};
+export const preload = files => Promise.allSettled(files.flatMap(file => (loads.get(file) ?? []).map(run => run())));`;
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
@@ -365,6 +375,7 @@ function unique(alias: string, used: Set<string>): string {
 function collectImports(root: RouteNode, outDir: string, project: string, paramsAt: ParamsAt) {
   const imports: string[] = [];
   const loaders: string[] = [];
+  let tracked = false;
 
   (function walk(node: RouteNode) {
     const roles = ROLES.filter(role => node.alias[role]);
@@ -374,6 +385,7 @@ function collectImports(root: RouteNode, outDir: string, project: string, params
 
     if (node.file && (roles.length || router)) {
       const spec = JSON.stringify(importRel(outDir, node.file));
+      if (lazy(node) && roles.length) tracked = true;
       if (lazy(node)) loaders.push(...roles.map(role => loaderFor(node, role, spec, sourceOf(node, project))));
       else imports.push(importFor(node, roles, spec, router));
 
@@ -386,7 +398,7 @@ function collectImports(root: RouteNode, outDir: string, project: string, params
     node.children.forEach(walk);
   })(root);
 
-  return { imports, loaders };
+  return { imports, loaders, tracked };
 }
 
 const isRoot = (node: RouteNode): boolean => !node.name;
@@ -412,9 +424,9 @@ function loaderFor(node: RouteNode, role: Role, spec: string, file: string): str
   const get = role === "default" && node.classDefault !== true
     ? `() => import(${spec}).then(m => props => wrap(m.default, props.children, ${JSON.stringify(file)}))`
     : `() => import(${spec}).then(m => m.${role})`;
-  const model = role === "default" && node.classDefault === true;
+  const wrapper = role === "default" && node.classDefault === true ? "model" : "load";
 
-  return `const ${node.alias[role]} = ${model ? get : `load(${get}, ${JSON.stringify(file)})`};`;
+  return `const ${node.alias[role]} = ${wrapper}(${get}, ${JSON.stringify(file)});`;
 }
 
 function importFor(node: RouteNode, roles: Role[], spec: string, router: boolean): string {
