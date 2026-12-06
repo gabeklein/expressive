@@ -733,9 +733,7 @@ function init(state: Model, ...args: Model.Args) {
     PENDING.delete(state);
 
     if (key === null) {
-      for (const value of Object.values(state))
-        if (rest.includes(value as Model) && PENDING.has(value)) event(value as Model, null);
-
+      held(state, rest).forEach((item) => event(item, null));
       return null;
     }
 
@@ -747,7 +745,7 @@ function init(state: Model, ...args: Model.Args) {
     try {
       activate(state, args, before, after);
     } catch (error) {
-      const built = rest.filter((item) => PENDING.has(item)).concat(trailing(mark));
+      const built = held(state, rest).concat(trailing(mark));
 
       ACTIVE.delete(state);
       CAUSE.set(state, error);
@@ -1097,6 +1095,16 @@ function provides(ctx: Context, value: Model) {
     const entries = ctx.provide.get(value.constructor as Model.Extends);
     if (entries) for (const [state] of entries) if (state === value) return true;
   }
+}
+
+/** Pending Models in `rest` that `state`'s own fields hold - what it built, not what came after it. */
+function held(state: Model, rest: Model[]) {
+  const out: Model[] = [];
+
+  for (const { value } of Object.values(Object.getOwnPropertyDescriptors(state)))
+    if (rest.includes(value) && PENDING.has(value)) out.push(value);
+
+  return out;
 }
 
 /**
