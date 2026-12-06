@@ -143,7 +143,12 @@ function prune(layer: Layer) {
 }
 
 function drop(entry: Entry) {
-  if (entry.layer.seat === entry) evict(entry.layer);
+  const { layer } = entry;
+
+  if (layer.seat !== entry) return;
+
+  evict(layer);
+  if (layer.parent) prune(layer.parent);
 }
 
 function evict(layer: Layer, keep = false) {
@@ -279,6 +284,7 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
       return join(await run());
     }
   } catch (error) {
+    prune(frame.layer);
     return join(await fail(error));
   }
 
@@ -546,7 +552,7 @@ export function install() {
   });
 }
 
-/** Install with defaults unless a host already has - for servers the app runs itself. */
+/** Install unless a host already has - for servers the app runs itself. */
 export function ensureInstalled() {
   if (!installed) install();
 }
