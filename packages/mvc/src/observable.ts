@@ -238,18 +238,20 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
 
   pending.add(key);
 
-  for (const k of pending)
-    for (const [callback, filter] of listeners)
-      if (!filter || filter.has(k)) {
-        const after = callback(k);
-        if (after === null) listeners.delete(callback);
-        else if (typeof after == 'function') enqueue(after, undefined, subject);
-      }
+  try {
+    for (const k of pending)
+      for (const [callback, filter] of listeners)
+        if (!filter || filter.has(k)) {
+          const after = callback(k);
+          if (after === null) listeners.delete(callback);
+          else if (typeof after == 'function') enqueue(after, undefined, subject);
+        }
+  } finally {
+    if (key === null) listeners.clear();
+    else if (key === true) o.ready = true;
 
-  if (key === null) listeners.clear();
-  else if (key === true) o.ready = true;
-
-  pending.clear();
+    pending.clear();
+  }
 }
 
 /**

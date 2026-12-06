@@ -1494,7 +1494,7 @@ describe('observable', () => {
 });
 
 describe('emit', () => {
-  it.fails('will dispatch later events after a listener throws', () => {
+  it('will dispatch later events after a listener throws', () => {
     const test = {};
     const destroyed = vi.fn();
 
@@ -1508,5 +1508,18 @@ describe('emit', () => {
 
     event(test, null);
     expect(destroyed).toBeCalled();
+  });
+
+  it('will not resend the initial event after a listener throws on it', () => {
+    const test = {};
+    const ready = vi.fn(() => {
+      throw new Error('boom');
+    });
+
+    listener(test, ready, true);
+
+    expect(() => event(test)).toThrow('boom');
+    event(test, 'value');
+    expect(ready).toBeCalledTimes(1);
   });
 });
