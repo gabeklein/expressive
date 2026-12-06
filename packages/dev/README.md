@@ -1038,7 +1038,8 @@ not.
 A page that reads its visitor is left to the browser the same way: a `fetch()` during its render
 aborts it without sending, and so does touching `localStorage` or `sessionStorage` - guarded with
 `typeof` or not. A header that loads the session this way leaves its pages to the browser instead
-of baking the signed-out version for everyone.
+of baking the signed-out version for everyone. Only reads during a page's render count - a module
+that fetches at load still sends at build.
 
 - A call or `fetch()` from `new()` counts; one from an event handler or effect never runs.
 - A default class or `Layout` that calls the server, fetches or reads storage leaves every page

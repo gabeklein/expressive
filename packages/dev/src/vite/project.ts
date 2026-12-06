@@ -94,6 +94,7 @@ import { Model } from "@expressive/mvc";
 import { NotFound, Redirect, Router } from "@expressive/dev";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import { scope } from "./call.ts";
+export { release } from "./call.ts";
 import App from ${JSON.stringify(appImport)};
 ${imports}
 export async function paths() {
@@ -185,12 +186,19 @@ export function call() {
   return refused;
 }
 
+const saved = ["fetch", "localStorage", "sessionStorage"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
 const send = globalThis.fetch;
+
+export function release() {
+  for (const [name, found] of saved)
+    if (found) Object.defineProperty(globalThis, name, found);
+    else delete globalThis[name];
+}
 
 globalThis.fetch = function fetch(...args) {
   if (!scope.getStore()?.abort) return send(...args);
 
-  halt("server", "Network requests do not run at build.");
+  halt("visitor", "Network requests do not run at build.");
 
   return new Promise(() => {});
 };
@@ -200,6 +208,9 @@ for (const name of ["localStorage", "sessionStorage"])
     configurable: true,
     get() {
       if (scope.getStore()?.abort) halt("visitor", name + " is not read at build.");
+    },
+    set(value) {
+      Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     },
   });
 `;

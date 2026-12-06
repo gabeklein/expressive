@@ -29,9 +29,9 @@ export async function launch(root: string, options: BuildOptions = {}): Promise<
     const url = pathToFileURL(join(outDir, "prerender.js"));
     url.search = String(Date.now());
 
-    const { default: render, paths } = await import(url.href);
+    const { default: render, paths, release } = await import(url.href);
 
-    return { paths, render, close };
+    return { paths, render, close: () => (release(), close()) };
   } catch (error) {
     close();
     throw error;

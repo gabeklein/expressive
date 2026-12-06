@@ -202,14 +202,31 @@ describe("launch", { timeout: 30_000 }, () => {
 
     expect(await renderer.paths()).toEqual(["/post/a"]);
     expect((await renderer.render("/") as Page).html).toContain("<p>home</p>");
-    expect(await renderer.render("/fetched")).toBeNull();
-    expect(await renderer.render("/loaded")).toBeNull();
+    expect(await renderer.render("/fetched")).toBe("visitor");
+    expect(await renderer.render("/loaded")).toBe("visitor");
     expect(await renderer.render("/stored")).toBe("visitor");
     expect(await renderer.render("/session")).toBe("visitor");
     expect(urls).toEqual(["/posts"]);
 
     renderer.close();
     server.close();
+  });
+
+  it("will let a module install storage and restore the globals on close", async () => {
+    const fetch = globalThis.fetch;
+    const stored = "localStorage" in globalThis;
+    const renderer = await launch(project({
+      "app/index.tsx": `
+        globalThis.localStorage ??= { getItem: () => "shim" };
+        export const Page = () => <p>{localStorage.getItem("role")}</p>;
+      `,
+    }));
+
+    expect((await renderer.render("/") as Page).html).toContain("<p>shim</p>");
+
+    renderer.close();
+    expect(globalThis.fetch).toBe(fetch);
+    expect("localStorage" in globalThis).toBe(stored);
   });
 
   it("will render a page importing an api/ route's calls, and return null for one whose render calls them", async () => {

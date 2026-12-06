@@ -99,7 +99,7 @@ describe("prerender", () => {
       "/%E0%A4%A is not an absolute path - not prerendered.",
       "7 is not an absolute path - not prerendered.",
     ]);
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 needs the server and renders in the browser - 1 reads browser storage and renders in the browser - 2 redirect or not-found pages render in the browser.");
+    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 needs the server and renders in the browser - 1 reads the visitor - fetch or browser storage - and renders in the browser - 2 redirect or not-found pages render in the browser.");
   });
 
   it("will count pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
@@ -157,7 +157,7 @@ describe("prerender", () => {
 
     expect(await prerender(root)).toEqual(["/"]);
     expect(warn).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser - 2 read browser storage and render in the browser.");
+    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser - 2 read the visitor - fetch or browser storage - and render in the browser.");
   });
 
   it("will not bundle the app when it has no page", async () => {

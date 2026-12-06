@@ -89,7 +89,7 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
   }
 
   const left = served ? ` - ${served} need${served == 1 ? "s" : ""} the server and render${served == 1 ? "s" : ""} in the browser` : "";
-  const reads = visitor ? ` - ${visitor} read${visitor == 1 ? "s" : ""} browser storage and render${visitor == 1 ? "s" : ""} in the browser` : "";
+  const reads = visitor ? ` - ${visitor} read${visitor == 1 ? "s" : ""} the visitor - fetch or browser storage - and render${visitor == 1 ? "s" : ""} in the browser` : "";
   const decisions = decided ? ` - ${decided} redirect or not-found page${decided == 1 ? "" : "s"} render${decided == 1 ? "s" : ""} in the browser` : "";
 
   console.log(`Prerendered ${written.length} page${written.length == 1 ? "" : "s"}${left}${reads}${decisions}.`);
