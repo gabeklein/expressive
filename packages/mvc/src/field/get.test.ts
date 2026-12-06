@@ -635,7 +635,7 @@ describe('fetch mode', () => {
       expect(top.get(null)).toBe(false);
     });
 
-    it('will check in the nearest activating ancestor', () => {
+    it('will throw for the child of a Model an effect from new() adopts', () => {
       class Other extends Model {}
       class Leaf extends Model {
         other = get(Other);

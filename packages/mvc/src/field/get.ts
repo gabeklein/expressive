@@ -231,22 +231,18 @@ function above<T extends Model>(
       const missing = () =>
         new Error(`Required ${Type} not found in context for ${subject}.`);
 
-      const activating: Model[] = [];
       const check = () => {
         if (!found && observer(subject) !== null) throw missing();
       };
 
-      for (
-        let p: Model | null | undefined = hasParent;
-        p && !observer(p)!.ready;
-        p = parent(p)
-      )
-        activating.unshift(p);
+      let outer: Model | undefined;
 
-      if (!activating.length) throw missing();
+      for (let p = hasParent; p && !observer(p)!.ready; p = parent(p)) outer = p;
 
-      if (!activating.some((p) => defer(p, check)))
-        listener(activating[0], () => {
+      if (!outer) throw missing();
+
+      if (!defer(outer, check))
+        listener(outer, () => {
           check();
           return null;
         }, true);
