@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type ViteDevServer } from "vite";
+import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
 import { Current } from "@expressive/rpc";
 
 import { clientBuild, serverBuild } from "./build";
@@ -49,12 +49,12 @@ describe("vite host", () => {
     return root;
   }
 
-  async function serve(root: string, host = expressive(), resolve = SOURCES) {
+  async function serve(root: string, host = expressive(), resolve = SOURCES, plugins: Plugin[] = []) {
     const server = await createServer({
       root,
       configFile: false,
       logLevel: "silent",
-      plugins: [host],
+      plugins: [host, ...plugins],
       resolve,
       optimizeDeps: { noDiscovery: true, include: [] },
       server: { watch: null },
@@ -1163,6 +1163,21 @@ describe("vite host", () => {
     server.watcher.emit("change", join(root, "api/vault.ts"));
 
     expect([(await call({ "x-pass": "1" }, "shut"))[0], (await call({ "x-pass": "1" }))[0]]).toEqual([200, 404]);
+  });
+
+  it("will answer an edited call before Vite has handled the change", async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "api/vault.ts": "export async function open() { return 1; }" }));
+    const server = await serve(root, expressive(), SOURCES, [{ name: "held", watchChange: () => new Promise(() => {}) }]);
+    await server.listen(0);
+
+    const call = async (name: string) => (await fetch(new URL(`/api/vault/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status;
+
+    expect(await call("open")).toBe(200);
+
+    writeFileSync(join(root, "api/vault.ts"), "export async function shut() { return 2; }");
+    server.watcher.emit("change", join(root, "api/vault.ts"));
+
+    expect([await call("shut"), await call("open")]).toEqual([200, 404]);
   });
 
   describe("api/", () => {

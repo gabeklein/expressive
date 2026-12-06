@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServerModuleRunner, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -535,6 +535,8 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
 
+      const stale = (file: string) => server.environments.ssr.moduleGraph.onFileChange(normalizePath(file));
+
       const saved = async (file: string) => {
         if (!file.startsWith(apiDir + sep)) return;
 
@@ -550,6 +552,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       server.watcher.on("addDir", moved);
       server.watcher.on("unlinkDir", moved);
       server.watcher.on("change", moved);
+      server.watcher.on("change", stale);
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
