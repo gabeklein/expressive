@@ -129,7 +129,7 @@ state.set(null);
 set<K extends Model.Event<this>>(event: K | null, callback: Model.OnEvent<this>): () => boolean
 ```
 
-Callback for one property key or event; `null` listens for destruction. Return `null` from the callback to unsubscribe after the first call.
+Callback for one property key or event; `null` listens for destruction. Throws if the instance is already destroyed. Return `null` from the callback to unsubscribe after the first call.
 
 ```ts
 const stop = state.set('count', (key, source) => {
