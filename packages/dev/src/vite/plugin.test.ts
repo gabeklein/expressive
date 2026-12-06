@@ -1166,10 +1166,8 @@ describe("vite host", () => {
   });
 
   it("will answer an edited call before Vite has handled the change", async () => {
-    let release!: () => void;
-    const held = new Promise<void>(resolve => (release = resolve));
     const root = realpathSync(project({ "app/index.tsx": PAGE, "api/vault.ts": "export async function open() { return 1; }" }));
-    const server = await serve(root, expressive(), SOURCES, [{ name: "held", watchChange: () => held }]);
+    const server = await serve(root, expressive(), SOURCES, [{ name: "held", watchChange: () => new Promise(() => {}) }]);
     await server.listen(0);
 
     const call = async (name: string) => (await fetch(new URL(`/api/vault/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status;
@@ -1180,7 +1178,6 @@ describe("vite host", () => {
     server.watcher.emit("change", join(root, "api/vault.ts"));
 
     expect([await call("shut"), await call("open")]).toEqual([200, 404]);
-    release();
   });
 
   describe("api/", () => {

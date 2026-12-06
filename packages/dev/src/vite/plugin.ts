@@ -535,6 +535,8 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
 
+      const stale = (file: string) => server.environments.ssr.moduleGraph.onFileChange(normalizePath(file));
+
       const saved = async (file: string) => {
         if (!file.startsWith(apiDir + sep)) return;
 
@@ -550,7 +552,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       server.watcher.on("addDir", moved);
       server.watcher.on("unlinkDir", moved);
       server.watcher.on("change", moved);
-      server.watcher.on("change", file => server.environments.ssr.moduleGraph.onFileChange(normalizePath(file)));
+      server.watcher.on("change", stale);
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
