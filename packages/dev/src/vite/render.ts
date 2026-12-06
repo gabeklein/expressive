@@ -21,7 +21,16 @@ export interface Renderer {
 /** Bundle the app for Node with client transforms - remote modules stay call stubs - and render pages from it. */
 export async function launch(root: string, options: BuildOptions = {}): Promise<Renderer> {
   const outDir = join(root, "dist", ".prerender");
-  const close = () => rmSync(outDir, { recursive: true, force: true });
+  const saved = ["fetch", "localStorage", "sessionStorage"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const close = () => {
+    try {
+      for (const [name, found] of saved)
+        if (found) Object.defineProperty(globalThis, name, found);
+        else delete (globalThis as Record<string, unknown>)[name];
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  };
 
   try {
     await build(prerenderBuild(root, outDir, options));
@@ -29,9 +38,9 @@ export async function launch(root: string, options: BuildOptions = {}): Promise<
     const url = pathToFileURL(join(outDir, "prerender.js"));
     url.search = String(Date.now());
 
-    const { default: render, paths, release } = await import(url.href);
+    const { default: render, paths } = await import(url.href);
 
-    return { paths, render, close: () => (release(), close()) };
+    return { paths, render, close };
   } catch (error) {
     close();
     throw error;

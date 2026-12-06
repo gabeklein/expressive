@@ -94,7 +94,6 @@ import { Model } from "@expressive/mvc";
 import { NotFound, Redirect, Router } from "@expressive/dev";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import { scope } from "./call.ts";
-export { release } from "./call.ts";
 import App from ${JSON.stringify(appImport)};
 ${imports}
 export async function paths() {
@@ -186,14 +185,7 @@ export function call() {
   return refused;
 }
 
-const saved = ["fetch", "localStorage", "sessionStorage"].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
 const send = globalThis.fetch;
-
-export function release() {
-  for (const [name, found] of saved)
-    if (found) Object.defineProperty(globalThis, name, found);
-    else delete globalThis[name];
-}
 
 globalThis.fetch = function fetch(...args) {
   if (!scope.getStore()?.abort) return send(...args);

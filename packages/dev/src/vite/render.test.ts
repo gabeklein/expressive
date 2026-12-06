@@ -310,6 +310,13 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
+  it("will restore the globals if the bundle fails to load", async () => {
+    const fetch = globalThis.fetch;
+
+    await expect(launch(project({ "app.tsx": `window.x = 1; export default () => <p />;` }))).rejects.toThrow();
+    expect(globalThis.fetch).toBe(fetch);
+  });
+
   it("will clean up if the bundle fails to build", async () => {
     const root = project({ "app.tsx": `export default () => <p>{</p>;` });
 
