@@ -235,7 +235,7 @@ type Setter<T> = (value: T, previous: T) => T | void;
 
 ### `Model.Apply<T>`
 
-Property descriptor config for `set(key, config)` and `def` factories:
+Property descriptor config for `def` factories:
 
 ```ts
 type Apply<T> = {
@@ -245,10 +245,6 @@ type Apply<T> = {
   enumerable?: boolean;
 };
 ```
-
-### `Model.Define<T, K>`
-
-Type-safe variant of `Apply` used by `set(key, config)` - enforces `T[K]` when `K` is a known field.
 
 <br />
 

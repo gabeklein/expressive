@@ -1,6 +1,6 @@
 # `state.get()` - Read & Subscribe
 
-Instance method for reading values, running effects, checking status, and fetching from context - every read-side operation on one verb, dispatched on the first argument's kind (property key, effect function, `null`, Model class), each form individually typed (see [design.md](../design.md)).
+Instance method for reading values, running effects, checking status, and fetching from context - every read-side operation on one verb, dispatched on the first argument's kind (none, effect function, `null`, Model class), each form individually typed (see [design.md](../design.md)).
 
 ## Overloads
 
@@ -17,23 +17,9 @@ const values = state.get();
 // { count: 0, name: 'World', child: { value: 'foo' } }
 ```
 
-### Get single property
+### Single property
 
-```ts
-get<T extends Model.Event<this>>(key: T, required?: boolean): Model.Value<this, T>
-```
-
-Returns the underlying value; exotic values like `ref.Object` unwrap via `.get()`.
-
-- A key with no stored value yet (e.g. unset `set<T>()`) throws a suspense-compatible `Promise`/`Error` unless `required` is `false`. A stored `undefined` throws only when `required` is `true`.
-- A method name returns the unbound (original) method, not the auto-bound one.
-
-```ts
-state.get('count'); // value
-state.get('foo', true); // throws suspense if undefined
-state.get('foo', false); // undefined, never suspends
-state.get('method'); // unbound method
-```
+`this.is.key` reads untracked - an unset field suspends the same as a tracked read. To check for a value without suspending, declare the field `set(factory, false)` ([set.md](../field/set.md)) or catch the thrown promise.
 
 ### Tracked effect
 
@@ -122,13 +108,7 @@ const maybe = child.get(Parent, false);
 const user = session.get(User, 5); // User.get(5) from session's context
 ```
 
-### Subscribe to context
-
-```ts
-get<T extends Model>(type: Model.Type<T>, callback: Context.Expect<T>, downstream?: boolean): () => void
-```
-
-Fires `callback` when an instance of that type becomes available - immediately if already present. Searches both directions by default; `downstream: true` watches only children, `false` only parents.
+### Watch context
 
 ### Owner
 

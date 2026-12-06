@@ -782,49 +782,12 @@ describe('get method', () => {
   });
 
   describe('fetch', () => {
-    it('will get value', () => {
-      const test = Basic.new();
-
-      expect(test.get('foo')).toBe('foo');
-    });
-
-    it('will get ref value', () => {
+    it('will throw for a key', () => {
       class Test extends Model {
-        foo = ref<string>();
+        foo = 'foo';
       }
 
-      const test = Test.new();
-
-      expect(test.get('foo')).toBe(null);
-
-      test.foo.current = 'foobar';
-
-      expect<string | null>(test.get('foo')).toBe('foobar');
-    });
-
-    it.each<[string, () => string | undefined, true | undefined]>([
-      ['will throw suspense if not yet available', () => set<string>(), undefined],
-      ['will suspend if undefined in strict mode', () => undefined, true]
-    ])('%s', async (_, initial, strict) => {
-      class Test extends Model {
-        foo?: string = initial();
-      }
-
-      const test = Test.new();
-      const suspense = (() => {
-        try {
-          void test.get('foo', strict!);
-        } catch (error) {
-          return error;
-        }
-      })();
-
-      expect(suspense).toBeInstanceOf(Promise);
-      expect(String(suspense)).toMatch(/[\w-]+\.foo is not yet available\./);
-
-      test.foo = 'foobar';
-
-      await expect(suspense).resolves.toBe('foobar');
+      expect(() => (Test.new() as any).get('foo')).toThrow('get() does not accept foo.');
     });
 
     it('will read undefined for pending value after destroyed', () => {
@@ -837,23 +800,6 @@ describe('get method', () => {
       test.set(null);
 
       expect(test.foo).toBeUndefined();
-    });
-
-    it('will get unbound method', () => {
-      class Test extends Model {
-        value = 'foo';
-
-        method() {
-          return this.value;
-        }
-      }
-
-      const { method, is: test } = Test.new();
-
-      const test2 = Test.new({ value: 'bar' });
-
-      expect(method.call(test2)).toBe('foo');
-      expect(test.get('method').call(test2)).toBe('bar');
     });
   });
 
@@ -926,19 +872,6 @@ describe('get method', () => {
 
       expect(foo.get(Foo, false)).toBeUndefined();
       expect(() => foo.get(Foo)).toThrow('Could not find Foo in context.');
-    });
-
-    it('will skip self in callback subscription for own type', () => {
-      const outer = new Foo();
-      const inner = new Foo();
-
-      new Context(outer).push(inner);
-
-      const callback = vi.fn();
-      inner.get(Foo, callback);
-
-      expect(callback).toHaveBeenCalledTimes(1);
-      expect(callback).toHaveBeenCalledWith(outer, false);
     });
 
     it('will subscribe with callback', () => {
@@ -2113,202 +2046,12 @@ describe('set method', () => {
       await expect(test).toHaveUpdated(key);
       expect(test.foo).toBe('foo');
     });
-  });
 
-  describe('config', () => {
-    it('will assign a value', async () => {
-      const test = Basic.new();
-
-      test.set('foo', { value: 'bar' });
-
-      await expect(test).toHaveUpdated('foo');
-
-      expect(test.foo).toBe('bar');
-    });
-
-    it('will assign a value to ref', async () => {
-      class Test extends Model {
-        foo = ref<string>();
-      }
-
+    it('will throw for an object after a key', () => {
       const test = Test.new();
 
-      test.set('foo', { value: 'bar' });
-
-      await expect(test).toHaveUpdated('foo');
-
-      expect(test.foo.current).toBe('bar');
-    });
-
-    it('will bypass setter when updating value', async () => {
-      class Test extends Model {
-        foo = set(1, () => {
-          throw Error('setter should not run');
-        });
-      }
-
-      const test = Test.new();
-
-      test.set('foo', { value: 2 });
-
-      await expect(test).toHaveUpdated('foo');
-      expect(test.foo).toBe(2);
-    });
-
-    it('will throw if redefining managed property', () => {
-      const test = Basic.new();
-
-      expect(() => {
-        test.set('foo', { value: 'bar', set: false });
-      }).toThrow('already defined');
-    });
-
-    it.each<[string, object, (test: { bar: string }) => void]>([
-      ['will define a read-only property', { set: false }, (test) => {
-        expect(() => {
-          test.bar = 'nope';
-        }).toThrow('read-only');
-      }],
-      ['will define a non-enumerable property', { enumerable: false }, (test) => {
-        expect(Object.keys(test)).not.toContain('bar');
-      }]
-    ])('%s', (_, config, check) => {
-      class Test extends Model {
-        foo = 'foo';
-      }
-
-      interface Test {
-        bar: string;
-      }
-
-      const test = Test.new();
-
-      test.set('bar', { value: 'hello', ...config });
-
-      expect(test.bar).toBe('hello');
-      check(test);
-    });
-
-    it('will register child state via descriptor', async () => {
-      class Child extends Model {
-        value = 'hello';
-      }
-
-      class Parent extends Model {
-        foo = 'foo';
-      }
-
-      interface Parent {
-        child: Child;
-      }
-
-      const parent = Parent.new();
-      const child = new Child();
-
-      parent.set('child', { value: child });
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(child);
-      expect(child.get(null)).toBe(false);
-
-      parent.set(null);
-
-      expect(child.get(null)).toBe(true);
-    });
-
-    it('will replace child state via descriptor', async () => {
-      class Child extends Model {
-        value = 'hello';
-      }
-
-      class Parent extends Model {
-        foo = 'foo';
-      }
-
-      interface Parent {
-        child: Child;
-      }
-
-      const parent = Parent.new();
-      const first = new Child();
-      const second = new Child();
-
-      parent.set('child', { value: first });
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(first);
-
-      parent.child = second as any;
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(second);
-    });
-
-    it('will add property to tracking', async () => {
-      class Test extends Model {
-        foo = 'foo';
-      }
-
-      interface Test {
-        bar: string;
-      }
-
-      const test = Test.new();
-      const cb = vi.fn();
-
-      test.get(({ foo, bar }) => {
-        cb(foo, bar);
-      });
-
-      test.foo = 'bar';
-
-      await expect(test).toHaveUpdated('foo');
-      expect(cb).toBeCalledWith('bar', undefined);
-
-      test.bar = 'bob';
-
-      expect(test.bar).toBe('bob');
-
-      // bar assignment is ignored because it's not formally defined
-      await expect(test).not.toHaveUpdated('bar');
-      expect(cb).not.toBeCalledWith('bar', 'bob');
-
-      // assign bar formally adding to state
-      test.set('bar', { value: 'baz' });
-
-      // bar is redefined
-      expect(test.bar).toBe('baz');
-      await expect(test).toHaveUpdated('bar');
-
-      // The effect isn't observing bar yet
-      expect(cb).not.toBeCalledWith('bar', 'baz');
-
-      // force refresh using foo instead
-      test.set('foo');
-      await expect(test).toHaveUpdated('foo');
-      expect(cb).toBeCalledWith('bar', 'baz');
-
-      test.bar = 'qux';
-
-      // updates no longer ignored
-      await expect(test).toHaveUpdated('bar');
-      expect(test.bar).toBe('qux');
-      expect(cb).toBeCalledWith('bar', 'qux');
-    });
-
-    it('will no-op when applying empty config to already-defined property', async () => {
-      class Subject extends Model {
-        foo = 'bar';
-      }
-
-      const state = Subject.new();
-
-      state.set('foo', { value: 'baz' });
-      await expect(state).toHaveUpdated();
-
-      state.set('foo', {});
-
-      expect(state.foo).toBe('baz');
+      expect(() => (test as any).set('foo', { value: 'bar' })).toThrow('set() does not accept an object after foo.');
+      expect(test.foo).toBe('foo');
     });
   });
 
@@ -2677,10 +2420,7 @@ describe('set method', () => {
         expect(handler.mock.contexts[0]).toBe(test);
       });
 
-      it.each<[string, (test: Model & { foo: number }) => void]>([
-        ['will report set with config', (test) => test.set('foo', { value: 1 })],
-        ['will store and report assign', (test) => test.set({ foo: 1 })]
-      ])('%s', (_, write) => {
+      it('will store and report assign', () => {
         class Test extends Model {
           foo = 0;
         }
@@ -2690,7 +2430,7 @@ describe('set method', () => {
 
         Test.on({ catch: handler });
         test.set(null);
-        write(test);
+        test.set({ foo: 1 });
 
         expect(test.foo).toBe(1);
         expect(handler).toBeCalledWith(expect.any(Error), 'dead', 'foo');
@@ -4987,7 +4727,7 @@ describe('on setup / ready stages (static)', () => {
     let pending: unknown;
 
     try {
-      test.get('value', true);
+      void test.value;
     } catch (thrown) {
       pending = thrown;
     }
