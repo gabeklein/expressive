@@ -128,7 +128,7 @@ An exported Error class crosses by the name it is exported under - `"type": "Dup
 
 ## Gates and Current
 
-An index's default Model gates every call in its folder and below. Its `static key()` runs per call, root first: throw to refuse, return an identity to give the folder's context one instance per value, `undefined` to pass through.
+An index's default Model gates every call in its folder and below. Each request builds its own instance, root first, and its `new()` refuses by throwing.
 
 ```ts
 // api/index.ts
@@ -136,15 +136,17 @@ import { Model } from "@expressive/mvc";
 import { Current, Unauthorized } from "@expressive/rpc";
 
 export default class Session extends Model {
-  static key() {
+  token = "";
+
+  protected new() {
     const token = Current.get().request.headers.get("authorization");
     if (!token) throw new Unauthorized("Sign in first.");
-    return token;
+    this.token = token;
   }
 }
 ```
 
-Inside a call, `Session.get()` finds that instance; `Current.get()` is the request - `.request` (a Web `Request`), `.url`, `.cookies` - read-only, server-only. A gate runs per request: its instance ends with the last call holding it. `static ttl = 60` keeps it per key that many seconds after - an optimization, so derive its state from the request, never from an earlier call - and `Session.get().set(null)` ends a cached one at once (say, in `logout()`).
+Inside a call, `Session.get()` finds that instance; `Current.get()` is the request - `.request` (a Web `Request`), `.url`, `.cookies` - read-only, server-only. Calls one request runs share its instances, which end with the request. State meant to outlive a request is the app's: a cache or service it owns, keyed by what later requests carry (a cookie, a token).
 
 ### Function gates
 
@@ -162,7 +164,6 @@ export default () => {
 - A failed `new()` refuses with its own error and status, and is not reported elsewhere.
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
-- A class gate below a function gate is per call too - its `key()` and `ttl` cache nothing.
 - Finishing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value is ignored - a returned Model is not handed on.
 - `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on:
 
@@ -226,7 +227,7 @@ export async function logout() {
 ```
 
 - `AppCookies.get()` is this request's instance - one per request and class, built from its `cookie` header. A field the request lacks keeps its default. Reads see this call's writes.
-- `AppCookies.set({ ... })` is sugar for `AppCookies.get().set({ ... })`. When the call replies, each field that changed goes out as `Set-Cookie`, and one set to `undefined` is removed with the path and domain it was set with. It goes out on a failure too, and a gate's `key()` can use it.
+- `AppCookies.set({ ... })` is sugar for `AppCookies.get().set({ ... })`. When the call replies, each field that changed goes out as `Set-Cookie`, and one set to `undefined` is removed with the path and domain it was set with. It goes out on a failure too, and a gate's `new()` can use it.
 - `static options` holds per-cookie options by field: `maxAge` (seconds), `expires`, `path`, `domain`, `secure`, `httpOnly`, `sameSite`, `partitioned`. Unset ones are `HttpOnly`, `SameSite=Lax` and `Path=/`, plus `Secure` over https. Values are strings, URI-encoded on the wire.
 - Reach it through `AppCookies.get()` within a call, never `get(AppCookies)` as a field - a Model reused across calls would hold one request's cookies, so it is not in context and that lookup fails.
 

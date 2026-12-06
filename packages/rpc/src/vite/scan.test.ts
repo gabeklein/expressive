@@ -372,7 +372,7 @@ describe("gates", () => {
   });
 
   it("will refuse an index's default that is neither a function nor a Model", async () => {
-    const problem = "An index's default is its folder's gate - a function run before each call, or a Model subclass whose static key() admits each call.";
+    const problem = "An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request.";
 
     expect((await scan(`export default 1;`, "/app/api/index.ts")).problems).toEqual([problem]);
     expect((await scan(`export default class Oops extends Error {}`, "/app/api/index.ts")).problems).toEqual([problem]);
@@ -445,7 +445,7 @@ describe("only", () => {
   it("will take an index's default as its gate only when named", async () => {
     expect(await only(`${MVC} export default class Gate extends Model {} export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
     expect(await only(`export default () => {}; export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
-    expect((await only(`export default 1;`, ["default"], "/app/api/index.ts")).problems).toEqual(["An index's default is its folder's gate - a function run before each call, or a Model subclass whose static key() admits each call."]);
+    expect((await only(`export default 1;`, ["default"], "/app/api/index.ts")).problems).toEqual(["An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request."]);
     expect(await only(`export default function Page() {}`, [], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: false, problems: [] });
   });
 });

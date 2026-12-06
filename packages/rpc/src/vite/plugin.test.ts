@@ -20,10 +20,9 @@ const GATE = (check: string, error: string) => `
   import { Model } from "@expressive/mvc";
   import { Current, ${error} } from "@expressive/rpc";
   export default class Gate extends Model {
-    static key() {
+    protected new() {
       const token = Current.get().request.headers.get("authorization");
       if (${check}) throw new ${error}("Refused.");
-      return token ?? undefined;
     }
   }
 `;
@@ -767,7 +766,7 @@ describe("groups", () => {
       import { statistics } from "./admin";
       export type * as types from "./cart";
       export default class Shop extends Model {
-        static key() { if (Current.get().request.headers.get("x-closed")) throw new Forbidden("Closed."); }
+        protected new() { if (Current.get().request.headers.get("x-closed")) throw new Forbidden("Closed."); }
       }
       export async function hours() { return "9-5"; }
       export const cart = { list, add, errors: { Over } };

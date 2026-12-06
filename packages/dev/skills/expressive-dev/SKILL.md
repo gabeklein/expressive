@@ -301,7 +301,7 @@ export default () => legacy.fetch;
 - `env` is the host's second `fetch` argument - in `handle` and `Current.get().env` - with no `process.env` or `.env` layer.
 - Without `server.ts`, named exports of `index.ts` are re-exported - listed ones, not `export *`; types need `export type`. With it, `server.ts` exports them, and one left in `index.ts` fails the build.
 - `index.ts` also loads in Node (build, dev) - import host-only modules lazily, list them in `vite.config.ts`'s `build.rollupOptions.external`; resolve conditions go there too.
-- The bundle imports `node:async_hooks` and `node:crypto`.
+- The bundle imports `node:async_hooks`.
 - No boot file - `.env` does not fill `process.env`; the host's bindings are the environment.
 
 Cloudflare Workers with static assets - a D1 session per request, a cron; pages and the shell come from `ASSETS`:

@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
 import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
@@ -7,30 +6,24 @@ import { bodyOf, capped, originOf, parsed } from "./body";
 import { refusal, toReply, withHeaders, type Source } from "./reply";
 
 interface Layer {
-  prefix: string;
   context: Context;
-  parent?: Layer;
   children: Map<string, Layer>;
   seat?: Entry;
-  calls: number;
 }
 
 interface Entry {
-  Type: Owned;
+  Type: Model.Type;
   layer: Layer;
   context: Context;
-  instance: Model;
   ready: Promise<void>;
   remove(): void;
-  refs: number;
-  timer?: ReturnType<typeof setTimeout>;
 }
 
 interface Exchange {
   origin: Request;
   request: Request;
   ctx: ExecutionCtx;
-  held: Set<Entry>;
+  root: Layer;
   done: (() => void)[];
   open: number;
   left: Promise<void>;
@@ -59,20 +52,17 @@ interface Frame {
   capture?: Model[];
 }
 
-type Owned = Model.Type & { ttl?: number };
-
-export type Seat = Owned & { key?(): string | number | undefined };
+export type Seat = Model.Type;
 
 export type Gate = () => unknown;
 
-let TTL = 0;
 let installed = false;
 
 const store = new AsyncLocalStorage<Frame>();
-const SEATED = new WeakSet<Owned>();
+const SEATED = new WeakSet<Model.Type>();
 const GATED = new WeakSet<Model>();
 const FAILED = new WeakMap<Model, unknown>();
-let top: Layer | undefined;
+let base: Context | undefined;
 
 function frame(): Frame {
   const frame = store.getStore();
@@ -80,103 +70,41 @@ function frame(): Frame {
   return frame;
 }
 
-function newLayer(prefix: string, parent?: Layer): Layer {
-  const context = parent ? scope(parent).push() : Context.root.push(Current);
-  return { prefix, context, parent, children: new Map(), calls: 0 };
+function newLayer(parent?: Layer): Layer {
+  const context = parent ? scope(parent).push() : (base ??= Context.root.push(Current)).push();
+  return { context, children: new Map() };
 }
 
 function scope(layer: Layer): Context {
   return layer.seat ? layer.seat.context : layer.context;
 }
 
-function root(): Layer {
-  return (top ??= newLayer(""));
-}
-
-function hash(text: string): string {
-  return createHash("sha256").update(text).digest("base64url").slice(0, 22);
-}
-
-function keyOf(Seat: Seat): string | undefined {
-  const key = Seat.key?.();
-
-  if (key === undefined) return;
-  if (typeof key != "string" && typeof key != "number")
-    throw new Error(`${Seat.name}.key() returned ${key} - a key is a string, a number or undefined.`);
-
-  return String(key);
-}
-
 function enter(parent: Layer, segment?: string, Seat?: Seat): Layer {
-  let prefix = segment === undefined ? parent.prefix : hash(`${parent.prefix}/${segment}`);
-  const key = Seat && keyOf(Seat);
+  let layer = parent;
 
-  if (key !== undefined) prefix = hash(`${prefix}#${key}`);
-
-  let layer = prefix === parent.prefix ? parent : parent.children.get(prefix);
-
-  if (!layer) {
-    layer = newLayer(prefix, parent);
-    parent.children.set(prefix, layer);
+  if (segment !== undefined) {
+    layer = parent.children.get(segment) ?? newLayer(parent);
+    parent.children.set(segment, layer);
   }
 
-  if (Seat) seat(layer, Seat);
+  if (Seat && layer.seat?.Type !== Seat) {
+    if (layer.seat) drop(layer.seat);
+    layer.seat = create(Seat, layer);
+  }
 
   return layer;
 }
 
-function seat(layer: Layer, Seat: Seat) {
-  if (layer.seat?.Type !== Seat) {
-    if (layer.seat) evict(layer, true);
-    layer.seat = create(Seat, layer);
-  }
-
-  hold(frame().exchange.held, layer.seat);
-}
-
-const isEmpty = (layer: Layer) => !layer.calls && !layer.seat && !layer.children.size;
-
-function prune(layer: Layer) {
-  let at = layer;
-
-  while (at.parent && at.parent.children.get(at.prefix) === at && isEmpty(at)) {
-    at.context.pop();
-    at.parent.children.delete(at.prefix);
-    at = at.parent;
-  }
-}
-
 function drop(entry: Entry) {
-  if (entry.layer.seat === entry) evict(entry.layer);
-}
+  const { layer } = entry;
 
-function evict(layer: Layer, keep = false) {
-  const entry = layer.seat;
+  if (layer.seat !== entry) return;
 
   layer.seat = undefined;
-  layer.children.forEach(child => evict(child));
-
-  if (entry) {
-    clearTimeout(entry.timer);
-    entry.remove();
-    entry.context.pop();
-  }
-
-  if (keep || !layer.parent) return;
-
-  layer.context.pop();
-  layer.parent.children.delete(layer.prefix);
-}
-
-function release(entry: Entry) {
-  if (--entry.refs) return;
-
-  const ttl = entry.Type.ttl ?? TTL;
-
-  if (ttl <= 0) return drop(entry);
-
-  entry.timer = setTimeout(() => drop(entry), ttl * 1000);
-  entry.timer.unref();
+  layer.children.forEach(child => child.context.pop());
+  layer.children.clear();
+  entry.remove();
+  entry.context.pop();
 }
 
 const isSeat = (guard: Seat | Gate): guard is Seat => guard.prototype instanceof Model;
@@ -199,13 +127,8 @@ async function settleAll(built: Model[]) {
 }
 
 function ungate(layer: Layer, built: Model[]) {
-  const shared = layer.parent!;
-
-  layer.children.forEach(child => evict(child));
-  built.forEach(model => model.set(null));
   layer.context.pop();
-  shared.calls--;
-  prune(shared);
+  built.forEach(model => model.set(null));
 }
 
 const rethrow = (error: unknown): never => {
@@ -221,14 +144,15 @@ function open(request: Request): Exchange {
   if (signal.aborted) leave();
   else signal.addEventListener("abort", leave, { once: true });
 
-  return { origin, request: bodyOf(origin), ctx: ctxOf(origin), held: new Set(), done: [], open: 0, left, leave };
+  return { origin, request: bodyOf(origin), ctx: ctxOf(origin), root: newLayer(), done: [], open: 0, left, leave };
 }
 
 function close(exchange: Exchange) {
   if (--exchange.open) return;
 
-  exchange.held.forEach(release);
-  exchange.done.reverse().forEach(done => done());
+  exchange.done.splice(0).reverse().forEach(done => done());
+  exchange.root.context.pop();
+  exchange.root.children.clear();
 
   const late = new Headers();
 
@@ -249,7 +173,7 @@ export async function within<T>(request: Request, segments: string[], run: () =>
   const parent = store.getStore();
   const nested = parent?.exchange.origin === originOf(request);
   const exchange = nested ? parent!.exchange : open(request);
-  const frame: Frame = { exchange, layer: root(), params };
+  const frame: Frame = { exchange, layer: exchange.root, params };
 
   exchange.open++;
 
@@ -280,17 +204,7 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
       await frame.layer.seat?.ready;
     }
 
-    if (!gate) {
-      const { layer } = frame;
-
-      layer.calls++;
-      exchange.done.push(() => {
-        layer.calls--;
-        prune(layer);
-      });
-
-      return join(await run());
-    }
+    if (!gate) return join(await run());
   } catch (error) {
     return join(await fail(error));
   }
@@ -305,8 +219,7 @@ const TRACKED = new WeakSet<ReadableStream>();
 
 function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => Promise<T>) | undefined, params: Record<string, string>, fail: (error: unknown) => T | Promise<T>, gate: boolean): Promise<T> {
   const { exchange } = parent;
-  const shared = parent.layer;
-  const layer = newLayer(shared.prefix, shared);
+  const layer = newLayer(parent.layer);
   const built: Model[] = [];
   const lower: Frame = { exchange, layer, params: parent.params };
   let resolve!: (reply: T) => void;
@@ -315,7 +228,6 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
   let passed: unknown;
   let refusing: Promise<void> | undefined;
 
-  shared.calls++;
   exchange.done.push(() => ungate(layer, built));
   exchange.open++;
 
@@ -499,7 +411,10 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   return stream;
 }
 
-function create(Type: Owned, layer: Layer): Entry {
+function create(Type: Model.Type, layer: Layer): Entry {
+  for (const name of ["key", "ttl"])
+    if (name in Type) throw new Error(`${Type.name}.${name} was removed - a gate is built per request, and refuses by throwing from new().`);
+
   if (!SEATED.has(Type)) {
     SEATED.add(Type);
     Type.on({ catch: (error, kind) => (kind == "setup" ? undefined : error) });
@@ -510,19 +425,11 @@ function create(Type: Owned, layer: Layer): Entry {
 
   const remove = layer.context.add(instance, true);
   const ready = Promise.resolve(instance.get(() => {}));
-  const entry: Entry = { Type, layer, context, instance, ready, remove, refs: 0 };
+  const entry: Entry = { Type, layer, context, ready, remove };
 
   instance.set(null, () => drop(entry));
 
   return entry;
-}
-
-function hold(held: Set<Entry>, entry: Entry) {
-  if (held.has(entry)) return;
-
-  held.add(entry);
-  entry.refs++;
-  clearTimeout(entry.timer);
 }
 
 let watching = false;
@@ -549,12 +456,8 @@ function watch() {
   });
 }
 
-/**
- * Route server `get()` through the call's layer. `ttl` is how long a seat outlives its last call by
- * default - 0, since a gate's state derives from each request.
- */
-export function install({ ttl = 0 }: { ttl?: number } = {}) {
-  TTL = ttl;
+/** Route server `get()` through the call's layer. */
+export function install() {
   installed = true;
   watch();
 
@@ -564,7 +467,7 @@ export function install({ ttl = 0 }: { ttl?: number } = {}) {
   });
 }
 
-/** Install with defaults unless a host already has - for servers the app runs itself. */
+/** Install unless a host already has - for servers the app runs itself. */
 export function ensureInstalled() {
   if (!installed) install();
 }
