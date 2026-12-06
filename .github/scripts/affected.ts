@@ -75,8 +75,7 @@ const outputs = {
   any: String(packages.length > 0),
   e2e: String(touches('e2e')),
   hot: String(touches('hot')),
-  dev: String(affected.has('dev')),
-  rpc: String(affected.has('rpc'))
+  examples: JSON.stringify(['dev', 'rpc'].filter(dir => affected.has(dir)))
 };
 
 console.log(`Changed against ${base}:\n${changed.map(file => `  ${file}`).join('\n') || '  (none)'}\n`);
