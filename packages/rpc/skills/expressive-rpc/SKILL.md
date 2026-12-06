@@ -128,7 +128,7 @@ An exported Error class crosses by the name it is exported under - `"type": "Dup
 
 ## Gates and Current
 
-An index's default Model gates every call in its folder and below. Its `static key()` runs per call, root first: throw to refuse, return an identity to give the folder's context one instance per value, `undefined` to pass through.
+An index's default Model gates every call in its folder and below. Its `static key()` runs per call, root first: throw to refuse, return an identity to give overlapping calls one instance per value, `undefined` to pass through.
 
 ```ts
 // api/index.ts
@@ -144,7 +144,7 @@ export default class Session extends Model {
 }
 ```
 
-Inside a call, `Session.get()` finds that instance; `Current.get()` is the request - `.request` (a Web `Request`), `.url`, `.cookies` - read-only, server-only. A gate runs per request: its instance ends with the last call holding it, shared only by calls that overlap with its key - so derive its state from the request. State meant to outlive a call is the app's: a cache or service it owns, keyed by what later requests carry (a cookie, a token).
+Inside a call, `Session.get()` finds that instance; `Current.get()` is the request - `.request` (a Web `Request`), `.url`, `.cookies` - read-only, server-only. A gate runs per request: its instance ends with the last call holding it, and overlapping calls with the same key share it - so derive its state from the request. State meant to outlive a call is the app's: a cache or service it owns, keyed by what later requests carry (a cookie, a token).
 
 ### Function gates
 
