@@ -1,0 +1,13 @@
+name: Verify label
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    if: github.event.label.name == 'verify'
+    uses: ./.github/workflows/pr.yml
