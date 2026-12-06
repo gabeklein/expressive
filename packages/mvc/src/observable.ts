@@ -244,27 +244,24 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
   let failed = false;
   let error: unknown;
 
-  try {
-    for (const k of pending)
-      for (const [callback, filter] of listeners)
-        if (!filter || filter.has(k))
-          try {
-            const after = callback(k);
-            if (after === null) listeners.delete(callback);
-            else if (typeof after == 'function') enqueue(after, undefined, subject);
-          } catch (e) {
-            if (!pending.has(null)) throw e;
-            if (!failed) error = e;
-            failed = true;
-          }
+  for (const k of pending)
+    for (const [callback, filter] of listeners)
+      if (!filter || filter.has(k))
+        try {
+          const after = callback(k);
+          if (after === null) listeners.delete(callback);
+          else if (typeof after == 'function') enqueue(after, undefined, subject);
+        } catch (e) {
+          if (!failed) error = e;
+          failed = true;
+        }
 
-    if (failed) throw error;
-  } finally {
-    if (pending.has(null)) listeners.clear();
-    else if (key === true) o.ready = true;
+  if (pending.has(null)) listeners.clear();
+  else if (key === true) o.ready = true;
 
-    pending.clear();
-  }
+  pending.clear();
+
+  if (failed) throw error;
 }
 
 /**

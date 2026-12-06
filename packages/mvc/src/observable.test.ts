@@ -1577,6 +1577,34 @@ describe('emit', () => {
     expect(after).toBeCalled();
   });
 
+  it('will start later listeners when one throws on the initial event', () => {
+    const test = {};
+    const later = vi.fn();
+
+    listener(test, () => {
+      throw new Error('boom');
+    }, true);
+    listener(test, later, true);
+
+    expect(() => event(test)).toThrow('boom');
+    expect(later).toBeCalled();
+  });
+
+  it('will deliver an event queued before a listener throws', () => {
+    const test = {};
+    const queued = vi.fn();
+
+    event(test);
+    listener(test, () => void event(test, 'b'), 'a');
+    listener(test, () => {
+      throw new Error('boom');
+    }, 'a');
+    listener(test, queued, 'b');
+
+    expect(() => event(test, 'a')).toThrow('boom');
+    expect(queued).toBeCalled();
+  });
+
   it('will not resend the initial event after a listener throws on it', () => {
     const test = {};
     const ready = vi.fn(() => {
