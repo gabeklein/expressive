@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, pause, test } from '../../../e2e';
 
 test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await page.clock.install();
@@ -8,10 +8,6 @@ test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
     const link = page.getByRole('link', { name, exact: true });
     await expect(link).toHaveAttribute('href', href);
     await link.click();
-  };
-  const pause = async () => {
-    const now = await page.evaluate(() => Date.now());
-    await page.clock.pauseAt(now + 100);
   };
   const hold = async (text: string) => {
     for (let t = 0; t < 500; t += 100) {
@@ -33,7 +29,7 @@ test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(view).toHaveText('Signed in as Ada - Sign out');
 
-  await pause();
+  await pause(page);
   await follow('Charter', '/vault/charter');
   await hold('Signed in as Ada - Sign out');
   await page.clock.runFor(200);
@@ -41,7 +37,7 @@ test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await expect(view).toHaveText('Reading charter');
   await expect(view.locator('p')).toHaveClass('doc');
 
-  await pause();
+  await pause(page);
   await follow('Secrets', '/vault/secrets');
   await hold('Reading charter');
   await page.clock.runFor(200);
