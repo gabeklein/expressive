@@ -38,58 +38,32 @@ describe("server get", () => {
 describe("seats", () => {
   const as = (user: string) => request("/", `user=${user}`);
 
-  it("will seat a layer's default as a call walks through it, found by get() there and below", async () => {
-    class Blog extends Model { static ttl = 60; }
+  async function holding(req: Request, segments: string[], seats: (Seat | Gate | undefined)[]) {
+    let end!: () => void;
+    let entered!: () => void;
+    const open = new Promise<void>(resolve => (end = resolve));
+    const ready = new Promise<void>(resolve => (entered = resolve));
+    const done = walk(req, segments, seats, () => (entered(), open));
 
+    await ready;
+
+    return () => (end(), done);
+  }
+
+  it("will seat a layer's default as a call walks through it, found by get() there and below", async () => {
+    class Blog extends Model {}
+
+    const release = await holding(request(), ["blog"], [undefined, Blog]);
     const here = await walk(request(), ["blog"], [undefined, Blog], () => Blog.get());
     const below = await walk(request(), ["blog", "a"], [undefined, Blog], () => Blog.get());
 
     expect(below).toBe(here);
     await expect(walk(request(), ["docs"], [], () => Blog.get())).rejects.toThrow("Could not find Blog in context.");
+    await release();
   });
 
-  it("will drop a seat after its last call by default", async () => {
+  it("will drop a seat after its last call", async () => {
     class Tally extends Model {}
-
-    const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
-
-    expect(first.get(null)).toBe(true);
-    expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).not.toBe(first);
-  });
-
-  it("will keep a seat after its last call for the ttl install() names", async () => {
-    vi.useFakeTimers();
-    install({ ttl: 300 });
-    class Tally extends Model {}
-
-    try {
-      const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
-
-      vi.advanceTimersByTime(299_000);
-      expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).toBe(first);
-
-      vi.advanceTimersByTime(300_000);
-      expect(first.get(null)).toBe(true);
-      expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).not.toBe(first);
-    } finally {
-      install();
-    }
-  });
-
-  it("will keep a seat between calls for its ttl", async () => {
-    vi.useFakeTimers();
-    class Tally extends Model { static ttl = 60; }
-
-    const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
-    expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).toBe(first);
-
-    vi.advanceTimersByTime(60_000);
-    expect(first.get(null)).toBe(true);
-    expect(await walk(request(), ["tally"], [undefined, Tally], () => Tally.get())).not.toBe(first);
-  });
-
-  it("will drop a seat after its call with a ttl of zero", async () => {
-    class Tally extends Model { static ttl = 0; }
 
     const first = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
 
@@ -98,7 +72,7 @@ describe("seats", () => {
   });
 
   it("will keep a seat while another call holds it", async () => {
-    class Tally extends Model { static ttl = 0; }
+    class Tally extends Model {}
     let finish!: () => void;
     const open = new Promise<void>(resolve => (finish = resolve));
 
@@ -115,22 +89,24 @@ describe("seats", () => {
   });
 
   it("will replace a seat whose class changed, evicting the layers below", async () => {
-    class Before extends Model { static ttl = 60; }
-    class After extends Model { static ttl = 60; }
-    class Post extends Model { static ttl = 60; }
+    class Before extends Model {}
+    class After extends Model {}
+    class Post extends Model {}
 
+    const release = await holding(request(), ["blog", "a"], [undefined, Before, Post]);
     const [before, post] = await walk(request(), ["blog", "a"], [undefined, Before, Post], () => [Before.get(), Post.get()]);
     const after = await walk(request(), ["blog"], [undefined, After], () => After.get());
 
     expect(before.get(null)).toBe(true);
     expect(post.get(null)).toBe(true);
     expect(after).toBeInstanceOf(After);
-    expect(await walk(request(), ["blog", "a"], [undefined, After, Post], () => Post.get())).not.toBe(post);
+    await release();
   });
 
   it("will give each layer its own seat, a deeper one over one above", async () => {
-    class Page extends Model { static ttl = 60; }
+    class Page extends Model {}
 
+    const releases = await Promise.all([holding(request(), ["blog", "a"], [undefined, Page, Page]), holding(request(), ["blog", "b"], [undefined, Page, Page])]);
     const above = await walk(request(), ["blog"], [undefined, Page], () => Page.get());
     const a = await walk(request(), ["blog", "a"], [undefined, Page, Page], () => Page.get());
     const b = await walk(request(), ["blog", "b"], [undefined, Page, Page], () => Page.get());
@@ -139,6 +115,7 @@ describe("seats", () => {
     expect(b).not.toBe(a);
     expect(await walk(request(), ["blog", "a", "x"], [undefined, Page, Page], () => Page.get())).toBe(a);
     expect(await walk(request(), ["blog", "c"], [undefined, Page], () => Page.get())).toBe(above);
+    await Promise.all(releases.map(release => release()));
   });
 
   it("will resolve fields from the context the seat lives in", async () => {
@@ -152,11 +129,11 @@ describe("seats", () => {
     class Total extends Model { value = 0; }
     class Draft extends Model {}
     class Tally extends Model {
-      static ttl = 60;
       total = new Total();
       draft = set(() => new Draft());
     }
 
+    const release = await holding(request(), ["tally"], [undefined, Tally]);
     const [tally, total] = await walk(request(), ["tally"], [undefined, Tally], () => [Tally.get(), Total.get()] as const);
 
     expect(total).toBe(tally.total);
@@ -170,6 +147,7 @@ describe("seats", () => {
     tally.set(null);
     expect(total.get(null)).toBe(true);
     expect(draft.get(null)).toBe(true);
+    await release();
   });
 
   it("will narrow everything below by a seat's key", async () => {
@@ -185,10 +163,12 @@ describe("seats", () => {
   });
 
   it("will pass the location through when a key is undefined", async () => {
-    class Shared extends Model { static ttl = 60; static key() { return undefined; } }
+    class Shared extends Model { static key() { return undefined; } }
 
+    const release = await holding(as("a"), ["docs"], [undefined, Shared]);
     const a = await walk(as("a"), ["docs"], [undefined, Shared], () => Shared.get());
     expect(await walk(as("b"), ["docs"], [undefined, Shared], () => Shared.get())).toBe(a);
+    await release();
   });
 
   it("will run a key with the seats above it in reach", async () => {
@@ -262,20 +242,21 @@ describe("seats", () => {
 
   it("will report a seat's other errors as usual", async () => {
     class Tally extends Model {
-      static ttl = 60;
       total = 0;
     }
     const caught = vi.fn();
     const stop = Model.on({ catch: (_error, kind) => void caught(kind) });
 
     try {
-      const tally = await walk(request(), ["tally"], [undefined, Tally], () => Tally.get());
+      await walk(request(), ["tally"], [undefined, Tally], async () => {
+        const tally = Tally.get();
 
-      tally.get(({ total }) => {
-        if (total) throw new Error("effect");
+        tally.get(({ total }) => {
+          if (total) throw new Error("effect");
+        });
+        tally.total = 1;
+        await new Promise(resolve => setTimeout(resolve));
       });
-      tally.total = 1;
-      await new Promise(resolve => setTimeout(resolve));
     } finally {
       stop();
     }
@@ -291,12 +272,14 @@ describe("seats", () => {
 
   it("will evict a seat's layer and everything below when it ends", async () => {
     class Blog extends Model {}
-    class Post extends Model { static ttl = 60; }
+    class Post extends Model {}
 
+    const release = await holding(request(), ["blog", "a"], [undefined, Blog, Post]);
     const [blog, post] = await walk(request(), ["blog", "a"], [undefined, Blog, Post], () => [Blog.get(), Post.get()]);
     blog.set(null);
 
     expect(post.get(null)).toBe(true);
+    await release();
 
     const [again, fresh] = await walk(request(), ["blog", "a"], [undefined, Blog, Post], () => [Blog.get(), Post.get()]);
     expect(again).not.toBe(blog);
@@ -479,7 +462,7 @@ describe("gates", () => {
         if (Session.get().user !== "ada") throw new Denied("Admins only.");
       }
     }
-    class Panel extends Model { static ttl = 60; }
+    class Panel extends Model {}
 
     const [admin, panel] = await walk(request(), ["admin", "panel"], [() => void Session.new(), () => void Admin.new(), Panel], () => [Admin.get(), Panel.get()]);
 

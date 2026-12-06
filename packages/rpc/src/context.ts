@@ -16,14 +16,13 @@ interface Layer {
 }
 
 interface Entry {
-  Type: Owned;
+  Type: Model.Type;
   layer: Layer;
   context: Context;
   instance: Model;
   ready: Promise<void>;
   remove(): void;
   refs: number;
-  timer?: ReturnType<typeof setTimeout>;
 }
 
 interface Exchange {
@@ -59,17 +58,14 @@ interface Frame {
   capture?: Model[];
 }
 
-type Owned = Model.Type & { ttl?: number };
-
-export type Seat = Owned & { key?(): string | number | undefined };
+export type Seat = Model.Type & { key?(): string | number | undefined };
 
 export type Gate = () => unknown;
 
-let TTL = 0;
 let installed = false;
 
 const store = new AsyncLocalStorage<Frame>();
-const SEATED = new WeakSet<Owned>();
+const SEATED = new WeakSet<Model.Type>();
 const GATED = new WeakSet<Model>();
 const FAILED = new WeakMap<Model, unknown>();
 let top: Layer | undefined;
@@ -157,7 +153,6 @@ function evict(layer: Layer, keep = false) {
   layer.children.forEach(child => evict(child));
 
   if (entry) {
-    clearTimeout(entry.timer);
     entry.remove();
     entry.context.pop();
   }
@@ -169,14 +164,7 @@ function evict(layer: Layer, keep = false) {
 }
 
 function release(entry: Entry) {
-  if (--entry.refs) return;
-
-  const ttl = entry.Type.ttl ?? TTL;
-
-  if (ttl <= 0) return drop(entry);
-
-  entry.timer = setTimeout(() => drop(entry), ttl * 1000);
-  entry.timer.unref();
+  if (!--entry.refs) drop(entry);
 }
 
 const isSeat = (guard: Seat | Gate): guard is Seat => guard.prototype instanceof Model;
@@ -201,7 +189,6 @@ async function settleAll(built: Model[]) {
 function ungate(layer: Layer, built: Model[]) {
   const shared = layer.parent!;
 
-  layer.children.forEach(child => evict(child));
   built.forEach(model => model.set(null));
   layer.context.pop();
   shared.calls--;
@@ -499,7 +486,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   return stream;
 }
 
-function create(Type: Owned, layer: Layer): Entry {
+function create(Type: Model.Type, layer: Layer): Entry {
   if (!SEATED.has(Type)) {
     SEATED.add(Type);
     Type.on({ catch: (error, kind) => (kind == "setup" ? undefined : error) });
@@ -522,7 +509,6 @@ function hold(held: Set<Entry>, entry: Entry) {
 
   held.add(entry);
   entry.refs++;
-  clearTimeout(entry.timer);
 }
 
 let watching = false;
@@ -549,12 +535,8 @@ function watch() {
   });
 }
 
-/**
- * Route server `get()` through the call's layer. `ttl` is how long a seat outlives its last call by
- * default - 0, since a gate's state derives from each request.
- */
-export function install({ ttl = 0 }: { ttl?: number } = {}) {
-  TTL = ttl;
+/** Route server `get()` through the call's layer. */
+export function install() {
   installed = true;
   watch();
 
