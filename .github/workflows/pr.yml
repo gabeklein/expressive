@@ -19,7 +19,7 @@ jobs:
         github.head_ref == 'changeset-release/main' &&
         github.event.pull_request.head.repo.full_name == github.repository
       ) ||
-      contains(github.event.pull_request.labels.*.name, 'ci')
+      contains(github.event.pull_request.labels.*.name, 'verify')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

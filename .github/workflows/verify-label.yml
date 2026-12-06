@@ -1,4 +1,4 @@
-name: CI label
+name: Verify label
 
 on:
   pull_request:
@@ -9,5 +9,5 @@ permissions:
 
 jobs:
   ci:
-    if: github.event.label.name == 'ci'
+    if: github.event.label.name == 'verify'
     uses: ./.github/workflows/pr.yml

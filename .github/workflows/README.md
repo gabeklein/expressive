@@ -6,9 +6,9 @@ Nothing runs on a draft PR or the Version Packages PR
 (`changeset-release/main` in this repo) - every job skips, and a skipped
 required check counts as passed. Marking a draft ready reruns everything on the
 head. The Version Packages PR only bumps versions over a `main` that already
-passed. Label either `ci` to run anyway: `ci-label.yml` calls this workflow when
-the label is added, and every later push runs it. Label-triggered runs show as
-`ci / <job>` and don't satisfy required checks.
+passed. Label either `verify` to run anyway: `verify-label.yml` calls this
+workflow when the label is added, and every later push runs it. Label-triggered
+runs show as `ci / <job>` and don't satisfy required checks.
 
 `changes` runs first - `affected.ts` diffs the PR against its base
 (`--no-renames`, so a move marks both sides) and names what the change can reach:
