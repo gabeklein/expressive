@@ -121,9 +121,14 @@ describe('orphans under a host', () => {
 
   it('will orphan the children of an orphan, and claim them with a placed owner', async () => {
     const placed = mockPromise<void>();
-    const owner = Owner.new(() => placed);
+    class Placing extends Owner {
+      protected new() {
+        return placed;
+      }
+    }
+    const owner = Placing.new();
     await flushMicrotasks();
-    expect(orphans().map((o) => o.type)).toEqual(['Owner', 'Plain']);
+    expect(orphans().map((o) => o.type)).toEqual(['Placing', 'Plain']);
     expect(Instance.of(owner.child).claimed).toBe(false);
     placed.resolve();
     await flushMicrotasks();
