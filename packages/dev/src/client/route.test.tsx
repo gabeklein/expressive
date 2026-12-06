@@ -8,6 +8,7 @@ import { NavLinks, Redirect as RouterRedirect } from "@expressive/router";
 
 import { browserRouter, location, mount, settle } from "../../test.setup";
 import { propsOf } from "@expressive/jsx/jsx-runtime";
+import { renderToString } from "@expressive/dom/server";
 import { Route } from "./route";
 import { Router } from "./router";
 
@@ -535,6 +536,17 @@ describe("prebuilt defaults", () => {
     const root = await mount(() => <Route><NavLinks /><Route to="a" label="A"><Child to="b" label="B" as={() => <p>b</p>} /></Route><Route to="c" as={() => <p>c</p>} /></Route>);
     await vi.waitFor(() => expect(child).toBeDefined());
     expect(root.textContent).toContain("B");
+  });
+
+  it("will list a guarded folder as a group on the server and once mounted", async () => {
+    class Guard extends Model {}
+    location("/c");
+    const tree = () => <Route><NavLinks /><Route to="a" enter={() => Guard}><Route as={() => <p>a</p>} /><Route to="b" as={() => <p>b</p>} /></Route><Route to="c" as={() => <p>c</p>} /></Route>;
+    const hrefs = (root: Element) => Array.from(root.querySelectorAll("a"), a => a.getAttribute("href"));
+    const server = document.createElement("div");
+    server.innerHTML = (await renderToString(tree())).html;
+    expect(hrefs(server)).toEqual(["/a", "/a/b", "/c"]);
+    expect(hrefs(await mount(tree))).toEqual(["/a", "/a/b", "/c"]);
   });
 
   it("will hold the current screen while a new default awaits", async () => {

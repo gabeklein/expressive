@@ -1,20 +1,40 @@
 import { Component, get } from '@expressive/mvc';
 
 import { Link } from './link';
-import { Route } from './route';
+import { allRoutes, lexicalRoutes, Route, scopeBase, scopeResolves } from './route';
+import type { Router } from './router';
+import { patternSegment } from './url';
 
-export class NavLinks extends Component {
+interface Entry {
+  path: string;
+  label?: string;
+  meta?: Record<string, any>;
+}
+
+interface Listing {
+  entry: Entry;
+  to: string;
+  base: string;
+  page: boolean;
+  skip: boolean;
+  scope?: Component.Node;
+  inner: Listing[];
+}
+
+type Declared = { to?: string; children?: Component.Node; label?: string; meta?: Record<string, any>; as?: unknown; redirect?: unknown; none?: boolean };
+
+class NavLinks extends Component {
   route = get(Route);
 
   List(props: { children?: Component.Node }): Component.Node {
     return <ul>{props.children}</ul>;
   }
 
-  Item(props: { route: Route; active: boolean; label?: string; meta: Route['meta'] }): Component.Node {
-    const { route, active, label } = props;
+  Item(props: { path: string; active: boolean; label?: string; meta?: Record<string, any> }): Component.Node {
+    const { path, active, label } = props;
     return (
-      <Link to={route.path} aria-current={active ? 'page' : undefined}>
-        {label ?? route.path}
+      <Link to={path} aria-current={active ? 'page' : undefined}>
+        {label ?? path}
       </Link>
     );
   }
@@ -25,30 +45,31 @@ export class NavLinks extends Component {
    * (the node's `label`/`meta` describe it), turning tree structure into nav
    * sections with no explicit navigation layer.
    */
-  Group(props: { route: Route; children?: Component.Node }): Component.Node {
+  Group(props: { path: string; active: boolean; label?: string; meta?: Record<string, any>; children?: Component.Node }): Component.Node {
     return props.children;
   }
 
   render(): Component.Node {
-    return this.branch(this.route.inner);
+    const { route } = this;
+
+    return this.branch(listings(route, effective(route), scopeBase(route)));
   }
 
-  branch(routes: Route[]): Component.Node {
+  private branch(listings: Listing[]): Component.Node {
     const { Item, List, Group } = this;
+    const { router } = this.route;
 
     return (
       <List>
-        {routes.map((route, i) => {
-          if (route.redirect || route.none) return null;
+        {listings.map((listing, i) => {
+          if (listing.skip) return null;
 
-          const inner = route.inner.length ? this.branch(route.inner) : null;
+          const inner = listing.inner.length ? this.branch(listing.inner) : null;
 
-          return route.as || !inner ? (
-            <Entry key={i} route={route} Item={Item}>
+          return (
+            <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
               {inner}
-            </Entry>
-          ) : (
-            <Group key={i} route={route}>{inner}</Group>
+            </Row>
           );
         })}
       </List>
@@ -56,30 +77,86 @@ export class NavLinks extends Component {
   }
 }
 
-type ItemType = (props: { route: Route; active: boolean; label?: string; meta: Route['meta'] }) => Component.Node;
+function effective(route: Route): Component.Node {
+  return (route as unknown as { children: Component.Node }).children;
+}
+
+function rendersOwn(type: typeof Route): boolean {
+  for (let T = type; T !== Route; T = Object.getPrototypeOf(T))
+    if (Object.prototype.hasOwnProperty.call(T.prototype, 'render')) return true;
+
+  return false;
+}
+
+function listings(route: Route | undefined, children: Component.Node, base: string): Listing[] {
+  if (route?.inner.length)
+    return route.inner.map((child) => {
+      const type = child.constructor as typeof Route;
+      const { props } = child as unknown as { props: Declared };
+      const { label, meta } = child;
+
+      return listing(child.base, child.to, child, effective(child), { ...props, label, meta }, rendersOwn(type));
+    });
+
+  return lexicalRoutes(children).map(({ props, to, type }) =>
+    listing(base, to, undefined, (props as Declared).children, props, rendersOwn(type)));
+}
+
+function listing(base: string, to: string, route: Route | undefined, children: Component.Node, props: Declared, own: boolean): Listing {
+  const path = base + patternSegment(to);
+  const routes = allRoutes(children);
+
+  return {
+    entry: { path, label: props.label, meta: props.meta },
+    to,
+    base,
+    page: !!props.as || own || (!routes && !!children),
+    skip: !!props.none || typeof props.redirect == 'string' || to.includes(':') || (!routes && to.includes('*')),
+    scope: routes ? children : undefined,
+    inner: listings(route, children, path)
+  };
+}
+
+type ItemType = (props: Entry & { active: boolean }) => Component.Node;
+type GroupType = (props: Entry & { active: boolean; children?: Component.Node }) => Component.Node;
 
 /**
- * Per-item reactive wrapper. `route` arrives as a prop and becomes a managed
- * property, so reads in render (`route.matched`) wire cross-state
- * subscriptions - same idiom as `Route.router`, no host hook involved.
+ * Per-item reactive wrapper. `router` arrives as a prop and becomes a managed
+ * property; `active` is a getter, so a row re-renders only when its own
+ * match flips - same idiom as `Route.matched`, no host hook involved.
  */
-class Entry extends Component {
-  route?: Route = undefined;
+class Row extends Component {
+  listing?: Listing = undefined;
+  router?: Router = undefined;
   Item?: ItemType = undefined;
+  Group?: GroupType = undefined;
 
-  /** Entry never suspends itself; no boundary here - a suspending custom
+  /** Row never suspends itself; no boundary here - a suspending custom
    * `Item` bubbles to NavLinks (or above) rather than blanking one row. */
   fallback = false;
 
+  get active(): boolean {
+    const { base, entry, scope, to } = this.listing!;
+    const { match, path } = this.router!;
+
+    return scope ? scopeResolves(scope, entry.path, path) : !!match(base, to);
+  }
+
   render() {
-    const route = this.route!;
+    const { entry } = this.listing!;
+    const { Group, active } = this;
     const Item = this.Item!;
+
+    if (Group)
+      return <Group {...entry} active={active}>{this.props.children}</Group>;
 
     return (
       <>
-        <Item route={route} active={route.matched} label={route.label} meta={route.meta} />
+        <Item {...entry} active={active} />
         {this.props.children}
       </>
     );
   }
 }
+
+export { NavLinks };
