@@ -1510,6 +1510,25 @@ describe('emit', () => {
     expect(destroyed).toBeCalled();
   });
 
+  it('will flush later batches after a batch listener throws', async () => {
+    const caught = mockUncaught();
+    const test = {};
+    const flushed = vi.fn().mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+
+    event(test);
+    listener(test, flushed, false);
+
+    event(test, 'a');
+    await flushMicrotasks();
+    event(test, 'b');
+    await flushMicrotasks();
+
+    expect(flushed).toBeCalledTimes(2);
+    expect(caught).toHaveLength(1);
+  });
+
   it('will not resend the initial event after a listener throws on it', () => {
     const test = {};
     const ready = vi.fn(() => {

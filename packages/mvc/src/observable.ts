@@ -215,8 +215,11 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 
   if (!o.events.size && !silent)
     enqueue(() => {
-      emit(o, false, state);
-      o.events = new Set();
+      try {
+        emit(o, false, state);
+      } finally {
+        o.events = new Set();
+      }
     }, undefined, state);
 
   o.events.add(key);
