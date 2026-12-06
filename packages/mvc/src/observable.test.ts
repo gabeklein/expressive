@@ -1529,7 +1529,7 @@ describe('emit', () => {
     expect(caught).toHaveLength(1);
   });
 
-  it.fails('will destroy when a later listener in the same pass throws', () => {
+  it('will destroy when a later listener in the same pass throws', () => {
     const test = {};
     const destroyed = vi.fn();
 
@@ -1542,6 +1542,23 @@ describe('emit', () => {
 
     expect(() => event(test, 'a')).toThrow('boom');
     expect(destroyed).toBeCalled();
+  });
+
+  it('will run every cleanup when one throws and rethrow the first', () => {
+    const test = {};
+    const after = vi.fn();
+
+    event(test);
+    listener(test, () => {
+      throw new Error('first');
+    }, null);
+    listener(test, () => {
+      throw new Error('second');
+    }, null);
+    listener(test, after, null);
+
+    expect(() => event(test, null)).toThrow('first');
+    expect(after).toBeCalled();
   });
 
   it('will not resend the initial event after a listener throws on it', () => {
