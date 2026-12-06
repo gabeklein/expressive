@@ -575,6 +575,45 @@ describe('fetch mode', () => {
         /Required Other not found in context for Leaf-[\w-]+\./
       );
     });
+
+    it('will destroy the activating ancestor if not found', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+      class Top extends Model {
+        leaf = new Leaf();
+      }
+
+      let top!: Top;
+
+      expect(() => Top.new((x) => void (top = x))).toThrow(
+        /Required Other not found in context for Leaf-[\w-]+\./
+      );
+      expect(top.get(null)).toBe(true);
+    });
+
+    it('will destroy a child adopted by an effect from new() if not found', () => {
+      class Other extends Model {}
+      class Leaf extends Model {
+        other = get(Other);
+      }
+
+      const leaf = new Leaf();
+
+      class Top extends Model {
+        leaf?: Leaf = undefined;
+
+        protected new() {
+          this.get(() => void (this.leaf ||= leaf));
+        }
+      }
+
+      expect(() => Top.new()).toThrow(
+        /Required Other not found in context for Leaf-[\w-]+\./
+      );
+      expect(leaf.get(null)).toBe(true);
+    });
   });
 
   it('will not register upstream into own context', () => {

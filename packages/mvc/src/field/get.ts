@@ -1,6 +1,6 @@
-import { capture, listener, observer, watch } from '../observable';
+import { capture, observer, watch } from '../observable';
 import { Context, within } from '../context';
-import { Model, children, owned, parent } from '../model';
+import { Model, children, defer, owned, parent } from '../model';
 import { store, update } from '../store';
 import type { Got, Keyed } from '../model';
 import { def } from './def';
@@ -231,21 +231,19 @@ function above<T extends Model>(
       const missing = () =>
         new Error(`Required ${Type} not found in context for ${subject}.`);
 
-      let activating: Model | undefined;
+      const activating: Model[] = [];
+      const check = () => {
+        if (!found) throw missing();
+      };
 
       for (
         let p: Model | null | undefined = hasParent;
         p && !observer(p)!.ready;
         p = parent(p)
       )
-        activating = p;
+        activating.unshift(p);
 
-      if (!activating) throw missing();
-
-      listener(activating, () => {
-        if (!found) throw missing();
-        return null;
-      }, true);
+      if (!activating.some((p) => defer(p, check))) throw missing();
     }
 
     return {
