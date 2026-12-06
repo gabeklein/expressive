@@ -145,7 +145,7 @@ describe("app/ routing (codegen)", () => {
       "not-found.tsx": PAGE,
     });
     expect(out).toContain("Catch as DefaultCatch_");
-    expect(out).toContain('const NotFound_ = () => import("../app/not-found.tsx")');
+    expect(out).toContain('const NotFound_ = load(() => import("../app/not-found.tsx")');
     expect(out).toContain("Catch={DefaultCatch_}");
   });
 
@@ -207,7 +207,7 @@ describe("app/ routing (codegen)", () => {
 
   it("a plain name is a static leaf → to=\"about\", loaded on demand", async () => {
     const out = await generate({ "index.tsx": PAGE, "about.tsx": PAGE });
-    expect(out).toContain('const About = () => import("../app/about.tsx").then(m => m.Page);');
+    expect(out).toContain('const About = load(() => import("../app/about.tsx").then(m => m.Page), "app/about.tsx");');
     expect(out).toContain('<Route to="about" as={About} />');
     expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
   });
@@ -247,7 +247,7 @@ describe("app/ routing (codegen)", () => {
 
   it("will render a function default as a leaf wrapper", async () => {
     const out = await generate({ "index.tsx": PAGE, "admin.tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('const AdminScope = () => import("../app/admin.tsx").then(m => props => wrap(m.default, props.children, "app/admin.tsx"));');
+    expect(out).toContain('const AdminScope = load(() => import("../app/admin.tsx").then(m => props => wrap(m.default, props.children, "app/admin.tsx")), "app/admin.tsx");');
     expect(out).toContain('<Route to="admin" as={AdminScoped}>');
     expect(out).not.toContain('AdminEnterHook');
   });
@@ -271,7 +271,7 @@ describe("app/ routing (codegen)", () => {
   it("a module with a default loads on first entry", async () => {
     const out = await generate({ "index.tsx": PAGE, "account.tsx": `${PAGE}\n${SCOPE}` });
     expect(out).toContain('const AccountScope = () => import("../app/account.tsx").then(m => m.default);');
-    expect(out).toContain('const Account = () => import("../app/account.tsx").then(m => m.Page);');
+    expect(out).toContain('const Account = load(() => import("../app/account.tsx").then(m => m.Page), "app/account.tsx");');
   });
 
   it("the root's default stays a static import", async () => {
@@ -563,8 +563,8 @@ describe("app/ routing (codegen)", () => {
 
   it("will suffix an alias another route already took", async () => {
     const out = await generate({ "index.tsx": PAGE, "a/index.tsx": `${PAGE}\n${LAYOUT}`, "a/layout/index.tsx": PAGE });
-    expect(out).toContain('const ALayout = () => import("../app/a/index.tsx").then(m => m.Layout);');
-    expect(out).toContain('const ALayout_ = () => import("../app/a/layout/index.tsx").then(m => m.Page);');
+    expect(out).toContain('const ALayout = load(() => import("../app/a/index.tsx").then(m => m.Layout), "app/a/index.tsx");');
+    expect(out).toContain('const ALayout_ = load(() => import("../app/a/layout/index.tsx").then(m => m.Page), "app/a/layout/index.tsx");');
   });
 
   it("will import a lone default and provide it around the children", async () => {
@@ -976,7 +976,7 @@ describe("app/ routing (generated)", () => {
     while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
   });
 
-  async function app(files: Record<string, string>, path: string) {
+  async function app(files: Record<string, string>, path: string, before?: (module: any) => unknown) {
     const root = mkdtempSync(join(BUILD, "routes-"));
     const appDir = join(root, "app");
     const out = join(root, "out", "routes.tsx");
@@ -993,12 +993,49 @@ describe("app/ routing (generated)", () => {
 
     location(path);
 
-    const { default: App } = await import(/* @vite-ignore */ out);
+    const module = await import(/* @vite-ignore */ out);
 
-    return mount(App);
+    await before?.(module);
+
+    return mount(module.default);
   }
 
   const shows = (read: () => unknown, expected: string) => vi.waitFor(() => expect(read()).toBe(expected));
+
+  describe("preload", () => {
+    const FILES = {
+      "app/index.tsx": `export const Loading = () => <p>loading</p>;`,
+      "app/about.tsx": `export const Page = () => <h1>about</h1>;`,
+    };
+
+    async function watch(before?: (module: any) => unknown) {
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+      let module: any;
+
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+      const view = await app(FILES, "/about", loaded => before?.(module = loaded));
+
+      await shows(() => view.querySelector("h1")?.textContent, "about");
+      observer.disconnect();
+
+      return { module, loading: seen.some(text => text.includes("loading")) };
+    }
+
+    it("will record the lazy files a render used", async () => {
+      const { module, loading } = await watch(() => {});
+
+      expect([...module.used]).toEqual(["app/about.tsx"]);
+      expect(loading).toBe(true);
+    });
+
+    it("will render a preloaded file without suspending", async () => {
+      const { loading } = await watch(module => module.preload(["app/about.tsx", "app/missing.tsx"]));
+
+      expect(loading).toBe(false);
+    });
+  });
 
   const FRAME = `import { Component } from "@expressive/mvc";
     export class Frame extends Component {

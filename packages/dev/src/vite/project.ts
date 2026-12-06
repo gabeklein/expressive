@@ -58,6 +58,7 @@ function appEntry(root: string): Pick<Project, "appDir" | "appPath"> {
 }
 
 export const PRERENDERED = "data-prerender";
+export const LOADED = "data-prerender-load";
 
 export const UNMATCHED = "@expressive/dev#unmatched";
 
@@ -69,18 +70,24 @@ export function bootstrap(appImport: string): string {
   return `\
 import { hydrate, render } from "@expressive/dom";
 import { jsx } from "@expressive/dev/jsx-runtime";
-import App from ${JSON.stringify(appImport)};
+import * as routes from ${JSON.stringify(appImport)};
 
 const el = document.getElementById("root");
 if (!el) throw new Error("Missing #root element");
 
 const adopt = el.getAttribute("${PRERENDERED}") === location.pathname.replace(/(.)\\/$/, "$1");
+const files = el.getAttribute("${LOADED}")?.split(",") ?? [];
+
+el.removeAttribute("${LOADED}");
 
 for (const node of document.querySelectorAll("[${PRERENDERED}]"))
   if (adopt || node === el) node.removeAttribute("${PRERENDERED}");
   else node.remove();
 
-(adopt ? hydrate : render)(jsx(App, {}), el);
+const start = () => (adopt ? hydrate : render)(jsx(routes.default, {}), el);
+
+if (adopt && routes.preload) routes.preload(files).then(start, start);
+else start();
 `;
 }
 
@@ -94,7 +101,7 @@ import { Model } from "@expressive/mvc";
 import { NotFound, Redirect, Router } from "@expressive/dev";
 import { jsx } from "@expressive/dev/jsx-runtime";
 import { scope } from "./call.ts";
-import App from ${JSON.stringify(appImport)};
+import * as routes from ${JSON.stringify(appImport)};
 ${imports}
 export async function paths() {
   const found = [];
@@ -136,10 +143,11 @@ export default async function page(path) {
   const mark = { called: false, abort, path };
 
   try {
-    const output = await scope.run(mark, () => renderToString(jsx(App, { path }), { signal: abort.signal }));
+    routes.used?.clear();
+    const output = await scope.run(mark, () => renderToString(jsx(routes.default, { path }), { signal: abort.signal }));
     if (mark.called) return null;
     if (mark.failed) throw mark.failed[0];
-    return { ...output, path: router ? router.path : path };
+    return { ...output, path: router ? router.path : path, files: [...(routes.used ?? [])] };
   } catch (error) {
     if (mark.called) return null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";

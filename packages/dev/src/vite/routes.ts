@@ -68,7 +68,7 @@ export async function generateRoutes(appDir: string, outDir: string, scan: Expor
   };
   warn(root);
 
-  assignAliases(root, new Set(["NotFound", "Route", "Router", "DefaultCatch", "missing", "hook", "wrap", "watching", "Through", "Component", "Model"]));
+  assignAliases(root, new Set(["NotFound", "Route", "Router", "DefaultCatch", "missing", "hook", "wrap", "watching", "Through", "Component", "Model", "load", "loads", "used", "preload"]));
 
   const { imports, loaders } = collectImports(root, outDir, dirname(appDir), paramsAt);
   const wrappers = collectWrappers(root, dirname(appDir));
@@ -105,7 +105,7 @@ const wrap = (Type, children, file) => {
     ...(either || some(root, node => node.classDefault === true || !!node.names) ? ["const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });"] : []),
     `const missing = () => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); };`,
     ...(!root.exports.has("Catch") ? ['const DefaultCatch = ({ error, retry }) => error instanceof NotFound ? <main><h1>404 - Not found</h1><p>No route matched.</p><a href="/">Home</a></main> : (console.error(error), <main><h1>Something went wrong</h1>{import.meta.env.DEV && <p>{error.message}</p>}<button onClick={retry}>Try again</button><a href="/">Home</a></main>);'] : []),
-    ...(loaders.length ? ["", ...loaders] : []),
+    ...(loaders.length ? ["", ...(loaders.some(line => line.includes(" = load(")) ? [LOAD] : []), ...loaders] : []),
     ...(wrappers.length ? ["", ...wrappers] : []),
     ...(tree.includes("as={Through}") ? ["", "const Through = props => props.children;"] : []),
     'if (import.meta.hot) import.meta.hot.on("vite:afterUpdate", payload => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: payload.updates.map(update => update.path) })));',
@@ -303,6 +303,15 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
 
 const STAR = /\bexport\s*\*\s*from\b/;
 
+const LOAD = `export const used = new Set();
+const loads = new Map();
+const load = (get, file) => {
+  const Lazy = props => { used.add(file); return Lazy.loaded ? <Lazy.loaded {...props} /> : get().then(loaded => (Lazy.loaded = loaded)); };
+  loads.set(file, [...(loads.get(file) ?? []), async () => { Lazy.loaded ??= await get(); }]);
+  return Lazy;
+};
+export const preload = files => Promise.all(files.flatMap(file => (loads.get(file) ?? []).map(run => run())));`;
+
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
 const urlOf = (appDir: string, dir: string, raw: string) => "/" + [...relative(appDir, dir).split(sep).filter(Boolean), raw].join("/");
@@ -400,10 +409,12 @@ const sourceOf = (node: RouteNode, project: string): string => relative(project,
 const lazy = (node: RouteNode): boolean => !isRoot(node) && !node.alias.Loading && !node.alias.Catch;
 
 function loaderFor(node: RouteNode, role: Role, spec: string, file: string): string {
-  const load = role === "default" && node.classDefault !== true
+  const get = role === "default" && node.classDefault !== true
     ? `() => import(${spec}).then(m => props => wrap(m.default, props.children, ${JSON.stringify(file)}))`
     : `() => import(${spec}).then(m => m.${role})`;
-  return `const ${node.alias[role]} = ${load};`;
+  const model = role === "default" && node.classDefault === true;
+
+  return `const ${node.alias[role]} = ${model ? get : `load(${get}, ${JSON.stringify(file)})`};`;
 }
 
 function importFor(node: RouteNode, roles: Role[], spec: string, router: boolean): string {

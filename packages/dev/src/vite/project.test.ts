@@ -69,7 +69,7 @@ describe("bootstrap", () => {
     const render = vi.fn();
     const body = bootstrap("./app").replace(/^import .*$/gm, "");
 
-    new Function("hydrate", "render", "jsx", "App", body)(hydrate, render, () => "app", undefined);
+    new Function("hydrate", "render", "jsx", "routes", body)(hydrate, render, () => "app", {});
 
     return { hydrate, render };
   };
@@ -106,6 +106,27 @@ describe("bootstrap", () => {
     expect(document.getElementById("root")!.hasAttribute("data-prerender")).toBe(false);
   });
 
+  it("will hydrate once the files its render used have loaded", async () => {
+    page("/about", "", `<div id="root" data-prerender="/about" data-prerender-load="app/about.tsx,app/a.mdx"><h1>About</h1></div>`);
+
+    let done!: () => void;
+    const loaded = new Promise<void>(resolve => (done = resolve));
+    const preload = vi.fn(() => loaded);
+    const hydrate = vi.fn();
+    const body = bootstrap("./app").replace(/^import .*$/gm, "");
+
+    new Function("hydrate", "render", "jsx", "routes", body)(hydrate, vi.fn(), () => "app", { preload });
+
+    expect(preload).toHaveBeenCalledWith(["app/about.tsx", "app/a.mdx"]);
+    expect(document.getElementById("root")!.hasAttribute("data-prerender-load")).toBe(false);
+    expect(hydrate).not.toHaveBeenCalled();
+
+    done();
+    await loaded;
+
+    expect(hydrate).toHaveBeenCalledWith("app", document.getElementById("root"));
+  });
+
   it("will hydrate a path the browser reports encoded", () => {
     page("/blog/a b", "", `<div id="root" data-prerender="/blog/a%20b"><h1>a b</h1></div>`);
 
@@ -130,7 +151,7 @@ describe("prerenderEntry", () => {
 
     expect(entry).toContain(`import { paths as p0 } from "../app/blog.tsx";`);
     expect(entry).toContain("for (const list of [p0])");
-    expect(entry).toContain(`renderToString(jsx(App, { path }), { signal: abort.signal })`);
+    expect(entry).toContain(`renderToString(jsx(routes.default, { path }), { signal: abort.signal })`);
     expect(entry).toContain("[await scope.run(mark, list)].flat()");
   });
 });
