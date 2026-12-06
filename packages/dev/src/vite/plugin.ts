@@ -19,7 +19,7 @@ import { apiParams, declared, PARAMS, paramsModule, rebound } from "./params";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
-import { scanExports } from "./scan";
+import { routeScanner, scanExports } from "./scan";
 import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
@@ -119,11 +119,12 @@ export function host(dotenv: boolean): Plugin<Host> {
   let prerendering = false;
   let settings: Settings | undefined;
   const scans = new Map<string, { source: string; scan: Scan }>();
+  let routing: ExportScanner = scanExports;
   const scanRoute: ExportScanner = async (source, path) => {
     const hit = scans.get(path);
     if (hit?.source === source) return hit.scan;
 
-    const scan = await scanExports(source, path);
+    const scan = await routing(source, path);
     scans.set(path, { source, scan });
     return scan;
   };
@@ -281,6 +282,8 @@ export function host(dotenv: boolean): Plugin<Host> {
       prerenderId = join(generatedDir, PRERENDER);
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
+      routing = routeScanner(config.plugins);
+      scanRoute.extensions = routing.extensions;
       indexId = join(generatedDir, INDEX);
       paramsDir = join(root, PARAMS);
       htmlId = join(root, "index.html");
@@ -408,7 +411,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case prerenderId: {
           if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), []);
 
-          const { sources } = await staticPaths(project.appDir, scanExports);
+          const { sources } = await staticPaths(project.appDir, scanRoute);
           return prerenderEntry(`./${ROUTES}`, sources.map(file => importRel(generatedDir, file)), true);
         }
         case settingsId: {

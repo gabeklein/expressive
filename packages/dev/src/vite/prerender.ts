@@ -1,11 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { resolveConfig } from "vite";
 
+import { clientBuild, type BuildOptions } from "./build";
 import { LOADED, PRERENDERED, resolveProject } from "./project";
-import type { BuildOptions } from "./build";
 import { launch, type Page } from "./render";
 import { staticPaths } from "./routes";
-import { scanExports } from "./scan";
+import { routeScanner } from "./scan";
 
 export const FALLBACK = "200.html";
 
@@ -26,7 +27,7 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
 
   writeFileSync(join(dir, FALLBACK), shell);
 
-  const { paths: listed, sources } = project.appDir ? await staticPaths(project.appDir, scanExports) : { paths: ["/"], sources: [] };
+  const { paths: listed, sources } = project.appDir ? await staticPaths(project.appDir, routeScanner((await resolveConfig(clientBuild(root, options), "build")).plugins)) : { paths: ["/"], sources: [] };
 
   if (!listed.length && !sources.length) {
     console.log("Prerendered 0 pages.");
