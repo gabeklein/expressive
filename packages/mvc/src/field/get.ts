@@ -1,4 +1,4 @@
-import { capture, observer, watch } from '../observable';
+import { capture, listener, observer, watch } from '../observable';
 import { Context, within } from '../context';
 import { Model, children, defer, owned, parent } from '../model';
 import { store, update } from '../store';
@@ -233,7 +233,7 @@ function above<T extends Model>(
 
       const activating: Model[] = [];
       const check = () => {
-        if (!found) throw missing();
+        if (!found && observer(subject) !== null) throw missing();
       };
 
       for (
@@ -243,7 +243,13 @@ function above<T extends Model>(
       )
         activating.unshift(p);
 
-      if (!activating.some((p) => defer(p, check))) throw missing();
+      if (!activating.length) throw missing();
+
+      if (!activating.some((p) => defer(p, check)))
+        listener(activating[0], () => {
+          check();
+          return null;
+        }, true);
     }
 
     return {
