@@ -69,7 +69,10 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
   const located = (file: string) => locate(folder, file);
   const owned = (file: string) => !!located(file);
-  const sources = (resolve: Resolve): Sources => ({ resolve, read: file => readFileSync(file, "utf8") });
+  const sources = (resolve: Resolve): Sources => ({
+    resolve: async (spec, importer) => (await resolve(spec, importer))?.replace(/\?.*/s, ""),
+    read: file => readFileSync(file, "utf8"),
+  });
   const indexAt = (pattern: string[]) => INDEX.map(name => join(folder, ...pattern, name)).find(existsSync);
 
   function selected(file: string): boolean {

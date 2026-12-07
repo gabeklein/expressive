@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type ViteDevServer } from "vite";
+import { build as bundle, createBuilder, createServer, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
 
 import { rpc, type Options } from "./plugin";
 
@@ -244,6 +244,24 @@ describe("dev server", () => {
     expect(await post("/todos", "list", [], "alice")).toEqual({ status: 200, body: ["one"] });
     expect(await post("/admin/stats", "stats", [], "alice")).toEqual({ status: 403, body: { type: "http:Forbidden", detail: "Refused.", status: 403 } });
     expect(await post("/admin/stats", "stats", [], "admin")).toEqual({ status: 200, body: { total: 1 } });
+  });
+
+  it("will read a gate's base resolved with a query, as an optimized dependency is", async () => {
+    const versioned: Plugin = {
+      name: "versioned",
+      enforce: "pre",
+      async resolveId(id, importer, options) {
+        if (!id.endsWith("/mvc/src")) return;
+        const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
+        return resolved && { ...resolved, id: `${resolved.id}?v=1` };
+      },
+    };
+    const { server, post } = await listen(project(), { plugins: [versioned, rpc()] });
+
+    await server.transformRequest("/src/main.ts");
+    await server.transformRequest("/api/todos.ts");
+
+    expect(await post("/todos", "list", [], "alice")).toEqual({ status: 200, body: ["one"] });
   });
 
   it("will give a call the dev bindings through Current", async () => {
