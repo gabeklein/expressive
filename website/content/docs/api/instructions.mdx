@@ -354,7 +354,7 @@ The factory runs during activation and can return:
 | ------------ | ------------------------------------------ | ------------------------------------------ |
 | `value`      | `T`                                        | Initial value                              |
 | `enumerable` | `boolean`                                  | Appear in `Object.keys()` (default `true`) |
-| `get`        | `(source: Model) => T \| true \| false`    | Custom getter, or suspense/optional flag   |
+| `get`        | `((source: Model, read: () => T) => T) \| boolean` | Custom getter, or suspense/optional flag. `read()` is the default read - suspends until assigned |
 | `set`        | `(next: T, prev: T) => void \| T \| false` | Custom setter, or `false` for read-only    |
 | `destroy`    | `() => void`                               | Cleanup on destruction                     |
 

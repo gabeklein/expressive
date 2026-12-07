@@ -39,11 +39,26 @@ custom = def((key, subject) => {
 custom = def<string>((key, subject) => ({
   value: 'initial', // initial property value
   enumerable: true, // appear in Object.keys()
-  get: (subscriber) => v, // custom getter (receives subscriber if in tracked context)
+  get: (subscriber, read) => v, // custom getter (subscriber if in tracked context; read() is the default read)
   set: (next, prev) => {}, // custom setter
   init: async () => {}, // after constructor args - a promise holds ready
   destroy: () => {} // cleanup on destruction
 }));
+```
+
+A getter that runs side effects, then defers to the default read - suspend until assigned, reject with the destroy cause:
+
+```ts
+user = def<User>((key, self) => {
+  let loading: Promise<void> | undefined;
+
+  return {
+    get: (_, read) => {
+      loading ||= load(self);
+      return read();
+    }
+  };
+});
 ```
 
 Per-option contract: JSDoc on hover, or `node_modules/@expressive/mvc/dist/field/def.d.ts`.
