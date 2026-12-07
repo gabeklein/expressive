@@ -1,5 +1,19 @@
 # @expressive/dev
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`aff3af2`](https://github.com/gabeklein/expressive/commit/aff3af22007558c73e99519f0eb315bfaf695ece), [`510fe30`](https://github.com/gabeklein/expressive/commit/510fe305f29415cc0ede8ab78852f8660f11ba2d), [`7e49351`](https://github.com/gabeklein/expressive/commit/7e4935121984028da2d4c537d21a9d99687c57e2)]:
+  - @expressive/dom@0.14.2
+  - @expressive/mvc@0.100.0
+  - @expressive/rpc@0.6.1
+  - @expressive/cli@0.3.3
+  - @expressive/env@0.2.3
+  - @expressive/inspect@0.6.10
+  - @expressive/jsx@0.2.1
+  - @expressive/router@0.12.1
+
 ## 0.7.0
 
 ### Minor Changes
