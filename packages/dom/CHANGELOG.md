@@ -1,5 +1,14 @@
 # @expressive/dom
 
+## 0.14.2
+
+### Patch Changes
+
+- [#918](https://github.com/gabeklein/expressive/pull/918) [`aff3af2`](https://github.com/gabeklein/expressive/commit/aff3af22007558c73e99519f0eb315bfaf695ece) `@expressive/dom/jsx-runtime` re-exports `childrenOf`, `isElement`, `propsOf` and `typeOf`, so a dom app can read its elements without depending on `@expressive/jsx` directly. They moved there from `@expressive/mvc/jsx-runtime` in mvc 0.98.
+- Updated dependencies [[`510fe30`](https://github.com/gabeklein/expressive/commit/510fe305f29415cc0ede8ab78852f8660f11ba2d)]:
+  - @expressive/mvc@0.100.0
+  - @expressive/jsx@0.2.1
+
 ## 0.14.1
 
 ### Patch Changes

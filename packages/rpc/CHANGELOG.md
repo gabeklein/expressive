@@ -1,5 +1,13 @@
 # @expressive/rpc
 
+## 0.6.1
+
+### Patch Changes
+
+- [#917](https://github.com/gabeklein/expressive/pull/917) [`7e49351`](https://github.com/gabeklein/expressive/commit/7e4935121984028da2d4c537d21a9d99687c57e2) The dev server loads a folder whose gate extends a Model from a pre-bundled dependency. The gate check resolved `@expressive/mvc` to Vite's optimized copy, `.vite/deps/@expressive_mvc.js?v=…`, and read that path with its query, failing with ENOENT on every page.
+- Updated dependencies [[`510fe30`](https://github.com/gabeklein/expressive/commit/510fe305f29415cc0ede8ab78852f8660f11ba2d)]:
+  - @expressive/mvc@0.100.0
+
 ## 0.6.0
 
 ### Minor Changes

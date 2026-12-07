@@ -1,5 +1,11 @@
 # @expressive/mvc
 
+## 0.100.0
+
+### Minor Changes
+
+- [#916](https://github.com/gabeklein/expressive/pull/916) [`510fe30`](https://github.com/gabeklein/expressive/commit/510fe305f29415cc0ede8ab78852f8660f11ba2d) A custom `def()` getter receives `read` as its second argument - the default read, which suspends until the field is assigned and rejects with the destroy cause. Lets a getter run side effects, then defer to mvc's suspense.
+
 ## 0.99.0
 
 ### Minor Changes
