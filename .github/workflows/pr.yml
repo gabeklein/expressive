@@ -162,7 +162,7 @@ jobs:
         working-directory: examples
         run: bun run e2e
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
@@ -199,7 +199,7 @@ jobs:
         working-directory: packages/${{ matrix.package }}
         run: bun run example:e2e
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ${{ matrix.package }}-playwright-report
