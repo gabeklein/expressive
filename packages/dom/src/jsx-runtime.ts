@@ -113,7 +113,7 @@ declare module '@expressive/jsx/jsx-runtime' {
   }
 }
 
-export { Fragment, jsx, jsxs } from '@expressive/jsx/jsx-runtime';
+export { childrenOf, Fragment, isElement, jsx, jsxs, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
 export type { VNode as JSXElement };
 type Loadable = ((props: any) => Node) | (abstract new (...args: any[]) => object);
 type Module<T extends Loadable = Loadable> = T | { default: T };
