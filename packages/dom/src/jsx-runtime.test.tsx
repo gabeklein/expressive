@@ -13,6 +13,18 @@ describe('jsx-runtime', () => {
     expect((globalThis as any)[Symbol.for('@expressive/jsx.registry')]?.registered).toBeUndefined();
   });
 
+  it('will read the elements it creates', async () => {
+    const { childrenOf, isElement, jsx, propsOf, typeOf } = await import('./jsx-runtime');
+    const child = jsx('b', {});
+    const element = jsx('p', { id: 'note', children: [child, 'text'] });
+
+    expect(isElement(element)).toBe(true);
+    expect(isElement('text')).toBe(false);
+    expect(typeOf(element)).toBe('p');
+    expect(propsOf(element).id).toBe('note');
+    expect(childrenOf(propsOf(element).children)).toEqual([child, 'text']);
+  });
+
   it('will accept agnostic element types', () => {
     expectTypeOf<Base.ElementType>().toExtend<JSX.ElementType>();
   });
