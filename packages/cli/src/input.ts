@@ -131,16 +131,10 @@ function input(kind: Kind, configs: object[], target?: Target): any {
   return token;
 }
 
-/**
- * Inputs of `Type` read from a bare instance - constructed, never activated, so nothing it owns starts.
- *
- * Silences the console warning for Models left unactivated - any constructed this tick. Catch handlers on
- * their classes still see `unused`.
- */
-async function sample(Type: Model.Type) {
+/** Inputs of `Type` read from a bare instance - constructed, never activated, so nothing it owns starts. */
+function sample(Type: Model.Type) {
   const before = sampling;
   const found = (sampling = new Map());
-  const quiet = Model.on({ catch: (error, kind) => (kind == 'unused' ? undefined : error) });
 
   try {
     const instance = new Type();
@@ -150,11 +144,11 @@ async function sample(Type: Model.Type) {
       return spec ? [{ ...spec, key }] : [];
     });
 
+    instance.set(null);
+
     return { Type, specs, runs: 'run' in instance };
   } finally {
     sampling = before;
-    await Promise.resolve();
-    quiet();
   }
 }
 
