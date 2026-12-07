@@ -5,7 +5,7 @@ type Key = Observer.Event;
 
 type Config<T = any, S = any> = {
   value?: T;
-  get?: ((source: S) => T) | boolean;
+  get?: ((source: S, read: () => T) => T) | boolean;
   set?: ((value: T, previous: T) => T | void) | boolean;
   enumerable?: boolean;
 };
@@ -59,6 +59,8 @@ function unmanaged(target: object, key: string, value: unknown) {
 
 /** Define a managed, reactive property using a descriptor config. */
 function apply(target: object, key: string, config: Config) {
+  const read = () => access(target, key);
+
   function set(value: unknown, silent?: boolean) {
     update(target, key, value, silent, true);
   }
@@ -69,7 +71,7 @@ function apply(target: object, key: string, config: Config) {
     get(this: object) {
       const value =
         typeof config.get == 'function'
-          ? config.get(this)
+          ? config.get(this, read)
           : access(target, key, config.get);
 
       return touch(this, key, value);
