@@ -36,7 +36,8 @@ const RESET = () => APPLY.clear();
  * placeholder symbol, replaced on activation. One instruction per field - reusing it on another
  * Model throws, as does a `_` key. The returned config defines the property:
  * - `value` - initial value, set without an event. With neither `value` nor `get`, reads suspend until assigned.
- * - `get` - a function computes each read, given the subscriber or the instance; `true` suspends
+ * - `get` - a function computes each read, given the subscriber or the instance, and `read` - the
+ *   default read, which suspends until assigned and rejects with the destroy cause. `true` suspends
  *   while undefined; `false` reads `undefined`. Read from the config on every access.
  * - `set` - `false` makes it read-only. A function gets `(next, previous)` - throw `false` to
  *   reject, `true` to skip the event; a returned value replaces `next`.
