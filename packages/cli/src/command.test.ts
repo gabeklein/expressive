@@ -630,7 +630,7 @@ describe('cmd', () => {
       class Plain extends Model {}
 
       class Side extends Leaf {
-        kids = [new Plain()];
+        kid = new Plain();
       }
 
       const shared = Plain.new();
