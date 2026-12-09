@@ -246,7 +246,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       project = resolveProject(root);
       build = env.command !== "build" ? undefined : env.isSsrBuild ? "server" : "client";
       prerendering = user.build?.rollupOptions?.input === PRERENDER_ENTRY;
-      settings = build && (await buildConfig(project));
+      settings = build && (await buildConfig(project, user.resolve));
 
       const reserved = reservedApi(root);
 
@@ -756,10 +756,11 @@ async function namedExports(project: Project): Promise<string[]> {
   return [...exports].filter(name => name !== "default");
 }
 
-async function buildConfig(project: Project): Promise<Settings> {
+/** Reads `index.ts` for a build, resolving its imports as the app does - with the app's aliases and `tsconfigPaths`. */
+async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): Promise<Settings> {
   if (!project.configPath) return {};
 
-  const { module } = await runnerImport<{ default?: Settings }>(project.configPath, { root: project.root, configFile: false, logLevel: "silent" });
+  const { module } = await runnerImport<{ default?: Settings }>(project.configPath, { root: project.root, configFile: false, logLevel: "silent", resolve });
   return check(module.default ?? {}, Object.keys(module));
 }
 

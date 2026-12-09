@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from "vite";
+import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type UserConfig, type ViteDevServer } from "vite";
 import { Current } from "@expressive/rpc";
 
 import { clientBuild, serverBuild } from "./build";
@@ -102,6 +102,13 @@ describe("vite host", () => {
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" }), host);
 
     expect(await host.api!.config()).toEqual({ port: 0 });
+  });
+
+  it("will resolve index.ts's imports through the app's aliases when building", async () => {
+    const root = project({ "index.ts": 'import { target } from "~/target"; export default { target };', "lib/target.ts": 'export const target = "fetch";', "app/index.tsx": PAGE });
+    const config = (await (expressive().config as Function)({ root, resolve: { alias: { "~": join(root, "lib") } } }, { command: "build", mode: "production", isSsrBuild: true })) as UserConfig;
+
+    expect(config.build?.rollupOptions?.preserveEntrySignatures).toBe("strict");
   });
 
   it("will share linked Expressive packages between the host and the module runner", async () => {
