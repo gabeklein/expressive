@@ -70,10 +70,12 @@ it("will build the working directory by default", async () => {
 });
 
 it("will always add env, and take mode from NODE_ENV", () => {
-  const names = (config: { plugins?: unknown[] }) => config.plugins!.map((plugin: any) => plugin && plugin.name);
+  const names = (config: { plugins?: unknown[] }) => config.plugins!.filter(plugin => !(plugin instanceof Promise)).map((plugin: any) => plugin && plugin.name);
 
-  for (const config of [clientBuild("/app"), serverBuild("/app"), prerenderBuild("/app", "/out")])
+  for (const config of [clientBuild("/app"), serverBuild("/app"), prerenderBuild("/app", "/out")]) {
     expect(names(config)).toEqual(["expressive", "expressive:env"]);
+    expect(config.plugins!.some(plugin => plugin instanceof Promise)).toBe(true);
+  }
 
   expect(names(serverBuild("/app", { env: false }))).toEqual(["expressive", "expressive:env"]);
 

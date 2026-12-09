@@ -1,9 +1,46 @@
+import { extname } from "node:path";
 import { init, parse } from "es-module-lexer";
 import { parseAst, transformWithOxc } from "vite";
 import { moduleOf, type Value } from "@expressive/rpc/vite";
 
 import { declared } from "./params";
-import type { ExportScanner } from "./routes";
+import { ROUTE_EXT, type ExportScanner } from "./routes";
+
+/**
+ * Route modules a Vite plugin adds under `app/`, declared as `api.expressive.routes`.
+ *
+ * `compile` gives the module as JavaScript for reading its exports, with the `label` and `meta` its `Route` gets.
+ */
+export interface RouteSource {
+  extensions: string[];
+  compile(source: string, path: string): Compiled | Promise<Compiled>;
+}
+
+type Compiled = string | { code: string; label?: string; meta?: Record<string, unknown> };
+
+export function routeScanner(plugins: readonly { api?: any }[], base: ExportScanner = scanExports): ExportScanner {
+  const sources = new Map<string, RouteSource>();
+
+  for (const plugin of plugins) {
+    const source: RouteSource | undefined = plugin.api?.expressive?.routes;
+    if (source) for (const ext of source.extensions) sources.set(ext, source);
+  }
+
+  const scan: ExportScanner = async (code, path) => {
+    const source = sources.get(extname(path));
+    if (!source) return base(code, path);
+
+    const compiled = await source.compile(code, path);
+    const { code: js, ...about } = typeof compiled == "string" ? { code: compiled } : compiled;
+    const scanned = await base(js, path + ".js");
+
+    const label = [...scanned.exports].includes("label") ? scanned.label : about.label;
+
+    return { ...scanned, label, meta: about.meta, content: true };
+  };
+
+  return Object.assign(scan, { extensions: new Set([...ROUTE_EXT, ...sources.keys()]) });
+}
 
 export const scanExports: ExportScanner = async (source, path) => {
   const { code } = await transformWithOxc(source, path, { jsx: { runtime: "automatic" } });

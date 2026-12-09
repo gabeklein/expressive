@@ -53,7 +53,7 @@ describe("launch", { timeout: 30_000 }, () => {
     });
     const renderer = await launch(root);
 
-    expect(await renderer.paths()).toEqual(["/blog/a", "/blog/b"]);
+    expect(await renderer.paths()).toEqual(["/", "/about", "/blog/a", "/blog/b"]);
     expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/blog.tsx"] });
 
     const b = await renderer.render("/blog/b") as Page;
@@ -158,7 +158,7 @@ describe("launch", { timeout: 30_000 }, () => {
     });
     const renderer = await launch(root);
 
-    expect(await renderer.paths()).toEqual([]);
+    expect(await renderer.paths()).toEqual(["/", "/account", "/broke", "/caught", "/guarded", "/later", "/timer"]);
     expect((await renderer.render("/") as Page).html).toContain("home</button>");
     expect(await renderer.render("/account")).toBeNull();
     expect(await renderer.render("/caught")).toBeNull();
@@ -243,10 +243,10 @@ describe("launch", { timeout: 30_000 }, () => {
     delete (globalThis as any).failLate;
   });
 
-  it("will render a single-file app and list no paths", async () => {
+  it("will render a single-file app, listing its root", async () => {
     const renderer = await launch(project({ "app.tsx": `export default () => <p>solo</p>;` }));
 
-    expect(await renderer.paths()).toEqual([]);
+    expect(await renderer.paths()).toEqual(["/"]);
     expect((await renderer.render("/") as Page).html).toContain("<p>solo</p>");
     renderer.close();
   });

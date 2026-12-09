@@ -77,6 +77,8 @@ export const Catch = ({ error, retry }) => error instanceof NotFound
 
 Each module is its own chunk, loaded on first entry, unless it is the root or exports `Loading` or `Catch`.
 
+Other file types route through a Vite plugin declaring `api.expressive.routes` - `{ extensions, compile(source, path) }`, `compile` giving the module as JavaScript, optionally `{ code, label, meta }`. Such a file is a route by its plain name and its `default` is the page; its `index` is the folder's page, beside an `index.tsx` that keeps the `Layout`. `label` and `meta` land on the route - an `export const label` wins over the compiled one; `meta.order` sorts siblings. A path served twice fails generation. With no Vite config, an installed `@expressive/mdx` is added for `.mdx`; with one, add its `mdx()` plugin there.
+
 ```tsx
 // app/me/index.tsx
 import { Redirect } from "@expressive/dev";
