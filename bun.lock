@@ -62,7 +62,7 @@
     },
     "packages/dev": {
       "name": "@expressive/dev",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "bin": {
         "expressive": "dist/cli.js",
       },

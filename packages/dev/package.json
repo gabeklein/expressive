@@ -1,6 +1,6 @@
 {
   "name": "@expressive/dev",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "App host for Expressive: expressive dev and dev build over Vite, file-based routes on @expressive/dom, server calls and server Models.",
   "license": "MIT",
   "author": {
