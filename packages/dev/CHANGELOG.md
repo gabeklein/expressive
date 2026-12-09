@@ -1,5 +1,11 @@
 # @expressive/dev
 
+## 0.7.2
+
+### Patch Changes
+
+- [#921](https://github.com/gabeklein/expressive/pull/921) [`cedfe23`](https://github.com/gabeklein/expressive/commit/cedfe23dd3b84d9c9cc91c4161a45b512215d8e0) `expressive dev build` resolves `index.ts`'s imports with the app's `resolve` options, so aliases and `tsconfigPaths` work there as they do in dev.
+
 ## 0.7.1
 
 ### Patch Changes
