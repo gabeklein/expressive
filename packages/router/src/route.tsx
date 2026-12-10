@@ -246,7 +246,7 @@ export class Route extends Component {
    *
    * An override handling its own errors returns `super.catch(error)` for the rest.
    */
-  catch(error: Error): Promise<void> {
+  catch(error: Error): Promise<void> | void {
     return follow(this, error) || Promise.reject(error);
   }
 
