@@ -78,7 +78,7 @@ test("falls through to the 404 page", async ({ page, open }) => {
 
 test("loads a route module on first entry", async ({ page, open }) => {
   const loaded: string[] = [];
-  const aboutLoaded = () => loaded.some(path => /\/about[.-]/.test(path));
+  const aboutLoaded = () => loaded.some(path => /\/\(about\)[.-]/.test(path));
 
   page.on("request", request => {
     const { pathname } = new URL(request.url());
@@ -97,7 +97,7 @@ test("shows the layout's Loading while a page's code arrives on a cold load, or 
   let release!: () => void;
   const held = new Promise<void>(done => (release = done));
   const aboutChunk = (url: URL) => {
-    return /\/about[.-]/.test(decodeURIComponent(url.pathname));
+    return /\/\(about\)[.-]/.test(decodeURIComponent(url.pathname));
   };
 
   await page.route(aboutChunk, async route => {
@@ -124,7 +124,7 @@ test("prerenders pages, leaving those that call the server to the browser", asyn
 
   const html = async (path: string) => (await request.get(path, { headers: { accept: "text/html" } })).text();
 
-  expect(await html("/about")).toContain(`<div id="root" data-prerender="/about" data-prerender-load="[&quot;app/about.tsx&quot;]">`);
+  expect(await html("/about")).toContain(`<div id="root" data-prerender="/about" data-prerender-load="[&quot;app/(about).tsx&quot;]">`);
   expect(await html("/tally")).toContain(`data-prerender="/tally"`);
   expect(await html("/blog")).toContain(`data-prerender="/blog"`);
   expect(await html("/gate")).toContain(`<div id="root"></div>`);
