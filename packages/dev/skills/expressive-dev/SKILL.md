@@ -18,17 +18,17 @@ tsconfig: `"jsxImportSource": "@expressive/dev"` - dom's runtime and its `Model`
 ## Layout
 
 ```
-app/                  file-based routes - frontend only; a remote.ts or remote/ with no route in it fails generation
+app/                  file-based routes - frontend only; (name) routes, the rest is code
   index.tsx           /            exports: Page, Layout, Loading, Catch, label, Router, default
-  about.tsx           /about       leaf
-  blog/index.tsx      /blog        folder = scope; its index is the page
-  post.tsx            /post/:slug  export const Params = { slug: "" } - see Params
-  room/index.tsx      /room/:id    export const Params = { id: "" } - the folder moves below it
-  convoy/index.tsx    /convoy      the list
-  convoy.tsx          /convoy/:id  export const Params = { id: "" } - the detail, under convoy/index
-  docs.tsx            /docs/*      export const Params = { path: [] as string[] } - rest
-  format.ts           -            no route role exported - a support module
-  _ui/                -            private, at and below
+  (about).tsx         /about       leaf
+  (blog)/index.tsx    /blog        folder = scope; its index is the page
+  (post).tsx          /post/:slug  export const Params = { slug: "" } - see Params
+  (room)/index.tsx    /room/:id    export const Params = { id: "" } - the folder moves below it
+  (convoy)/index.tsx  /convoy      the list
+  (convoy).tsx        /convoy/:id  export const Params = { id: "" } - the detail, under (convoy)/index
+  (docs).tsx          /docs/*      export const Params = { path: [] as string[] } - rest
+  format.ts           -            plain - code, never a route
+  ui/                 -            plain - code, never scanned
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
 index.ts              optional server settings: export default config({ port, handle, target }) - see Settings
@@ -39,10 +39,11 @@ vite.config.ts        optional, merged under the host's
 .env, .env.*          optional - see Environment
 ```
 
-- A plain name is a route. `_name`, `_name/` - private at and below: never a route, never callable, not importable by the client from `api/`. `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
-- `app/`: a file is a route when it exports `default`, `Page`, `Layout`, `Loading` or `Catch`; otherwise a support module. `name.tsx` beside `name/index.tsx` fails generation - both serve `/name` - unless `name.tsx` has a required `Params` key (see Params).
-- `app/`: `Params` without a route role fails generation; a module re-exporting with `export *` isn't routed (warns) - list route exports by name.
-- `(name)`, `[id]`, `[...]` names fail generation in one message naming what each became (`about.tsx`, a `Params` export, a `default` or rest param), then the plain files that route once they're gone - prefix `_` on any that shouldn't.
+- `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
+- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed or scanned; `_` means nothing. A `(name)` below a plain folder fails generation (unreachable).
+- `app/`: a `(name)` module exports `default`, `Page`, `Layout`, `Loading` or `Catch` by name, else generation fails - `export *` hides them. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name` - unless `(name).tsx` has a required `Params` key (see Params).
+- `app/`: `[id]`, `[...]`, `:x`, `*x` names fail generation, each naming what it became. A plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)` - a bare `default` doesn't.
+- `api/`: a plain name is a route. `_name`, `_name/` - private at and below: never a route, never callable, not importable by the client. `(name)`, `[id]`, `[...]` names fail generation in one message naming what each became (`about.ts`, a `Params` export, a `default` or rest param), then the plain files that route once they're gone - prefix `_` on any that shouldn't.
 
 ## Route modules
 
