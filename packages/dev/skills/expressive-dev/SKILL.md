@@ -79,7 +79,7 @@ export const Catch = ({ error, retry }) => error instanceof NotFound
 Each module is its own chunk, loaded on first entry, unless it is the root or exports `Loading` or `Catch`.
 
 ```tsx
-// app/me/index.tsx
+// app/(me)/index.tsx
 import { Redirect } from "@expressive/dev";
 import { Component, get, set } from "@expressive/mvc";
 import { Session } from "../session";
@@ -105,7 +105,7 @@ export function Page() {
 A route's URL params are its `Params` export - navigation info, not state: where the user is now.
 
 ```tsx
-// app/room/index.tsx - /room and /room/:id; notes.tsx beside it serves /room/:id/notes
+// app/(room)/index.tsx - /room and /room/:id; (notes).tsx beside it serves /room/:id/notes
 import { Model } from "@expressive/mvc";
 import { enter } from "../../api/room";
 
@@ -123,15 +123,15 @@ export default class Room extends Model {
 ```
 
 ```tsx
-// app/room/notes.tsx
+// app/(room)/(notes).tsx
 import { Params } from ".";
 export const Page = () => <h1>Notes for {Params.id}</h1>;
 ```
 
 - An object literal; keys are segments in order, each value the type and default. `""` or `0` - the URL must supply it. Another string or number - the bare path's default. `[] as string[]` - the rest of the path: last, never required. Only trailing params take defaults.
-- On a leaf, params follow its name: `blog.tsx` with `{ slug: "" }` → `/blog/:slug`. On a folder's `index`, the whole folder moves below them and serves no children without them - `/room/notes` is room "notes".
-- List and detail: `convoy/index.tsx` is the list at `/convoy`; `convoy.tsx` with `{ id: "" }` serves `/convoy/:id` under `convoy/index`'s `default`, `Layout` and `Catch` - every `/convoy/*` URL passes through `convoy/index`. A detail with routes of its own (`/convoy/:id/log`) needs the param on the index instead.
-- A static name wins over a param at its level: beside `convoy/maker/index.tsx` with `{ id: "" }`, `/convoy/maker/3` is the maker and `/convoy/maker` a 404 in `convoy/index`'s `Catch` - never convoy "maker". A param can't take a static sibling's name.
+- On a leaf, params follow its name: `(blog).tsx` with `{ slug: "" }` → `/blog/:slug`. On a folder's `index`, the whole folder moves below them and serves no children without them - `/room/notes` is room "notes".
+- List and detail: `(convoy)/index.tsx` is the list at `/convoy`; `(convoy).tsx` with `{ id: "" }` serves `/convoy/:id` under `(convoy)/index`'s `default`, `Layout` and `Catch` - every `/convoy/*` URL passes through `(convoy)/index`. A detail with routes of its own (`/convoy/:id/log`) needs the param on the index instead.
+- A static name wins over a param at its level: beside `(convoy)/(maker)/index.tsx` with `{ id: "" }`, `/convoy/maker/3` is the maker and `/convoy/maker` a 404 in `(convoy)/index`'s `Catch` - never convoy "maker". A param can't take a static sibling's name.
 - A rest param on an `index`, the root's included, gets what no route below claims - `app/index.tsx` with `{ path: [] as string[] }` and `Page = () => Params.path.length ? <Legacy /> : <Home />` hands unclaimed paths to a legacy app, a 200 with no `Catch`. A path that fits a param route but fails it - a non-number, a static sibling's name - still 404s. A folder with a `Catch` keeps its unmatched paths, unless a param sits on or above it. Read it in the index's `Page` - not its `default` or `Layout`.
 - A default serves the bare path and the param path: `/room` and `/room/new` render alike, as separate visits - moving between them remounts the level: `default` rebuilt, `Layout` rendered afresh. A relative link on the bare path fills the default (`notes` on `/room` → `/room/new/notes`), as does `Route.get().goto({ id })` on the route declaring them.
 - A number that doesn't convert, or a missing required segment, doesn't match - the parent's `Catch` shows the 404 and nothing at the level loads.
@@ -264,7 +264,7 @@ export default () => legacy.fetch;
   export class Taken extends Error { status = 409; }
   export async function rename(name: string) { /* throw new Taken(...) to refuse */ }
 
-  // app/me/index.tsx
+  // app/(me)/index.tsx
   import { rename, Taken } from "../../api/account";
   ```
 
