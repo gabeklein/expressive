@@ -35,13 +35,16 @@ every phase below is in. Does not land on `main` itself.
     `Params` today (`""`/`0` required, other values defaults, `[] as string[]` rest, last).
   - `label` (router `Route`), `fallback` and `catch()` (`Component`).
   - `static paths()` - prerendering, moved off the named export.
-- Params at runtime: dev constructs a sample (`new X()`), reads `sample.params`, releases it
-  (`set(null)`), caches the shape per class, then builds the route with `X.new({ params })`.
+- Params at generation: dev imports each route module through Vite's module runner (as prerendering
+  does), constructs a sample (`new X()`), reads `params` and `label`, releases it (`set(null)`),
+  and emits exact patterns - no source parsing. Route modules must load without browser globals
+  (already required for prerendering). In the browser dev builds the route with `X.new({ params })`.
   Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
   filled values (verified on mvc 0.100). A plain initialiser reading `this.params` sees the default.
-- Matching is level by level: a route's file or folder name matches its segment, its class is
-  constructed, its params take the next segments; leftovers that don't fit throw `NotFound` in its
-  scope. Static names load in parallel.
+- Matching stays the router's, on the emitted patterns; route modules stay lazy chunks.
+- A function `default` is a leaf page, or on a folder `index` the frame, given `children`. A class
+  `default` must extend `Route` from `@expressive/dev`. At a route's bare path `this.children` is
+  empty; a page there is a code route in `render()` (`<Route as={Overview} />`).
 - Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
   shared and skipped frames without folder syntax. Labels ride the placement (`label` prop).
@@ -50,9 +53,10 @@ every phase below is in. Does not land on `main` itself.
 
 ## Server and prerendering
 
-- Below any route, paths get the shell with 200 and the app renders 404s; only paths outside every
-  file or folder name get a real 404. A route that routes its subtree in code is an SPA from there.
-- Prerendering runs route modules, reading `params` and `static paths()` at runtime.
+- Page patterns come from the generated params, so unknown paths keep real 404s. A rest param
+  (`params = { path: [] as string[] }`) claims the subtree: an SPA from that segment, its code
+  routes rendering any 404.
+- Prerendering reads `static paths()` from the loaded route classes.
 
 ## api/
 
@@ -69,9 +73,10 @@ every phase below is in. Does not land on `main` itself.
    rules, names.ts migration flipped for `app/`. Runtime unchanged (named exports still read); the
    leaf-beside-folder rule stays until phase 2. Example app migrated.
 2. Route classes: `default`-only, `params` via sample + constructor args, `render()`/`children`,
-   `fallback`/`catch()`, `static paths()`; level-by-level matching; drop `Params`/`label` parsing.
+   `fallback`/`catch()`, `static paths()`; params and labels read from sample instances at
+   generation; drop `Params`/`label` source parsing.
 3. Placement: `<Route to>` without `as` mounts a file child.
-4. Server: shell 200 below any route name; prerender reads params and paths at runtime.
+4. Server: patterns and prerender paths from the generated params; rest params claim subtrees.
 5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
 6. Docs (skill, website), example app, hot-probe dev cases, changeset.
 
