@@ -164,13 +164,15 @@ interface Walk {
   appDir: string;
   scan: ExportScanner;
   found: string[];
+  legacy: string[];
+  named: boolean;
 }
 
 async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> {
   const old = oldNames(dirname(appDir));
-  const walk: Walk = { appDir, scan, found: [] };
+  const walk: Walk = { appDir, scan, found: [], legacy: [], named: false };
   const root = await scanDir(appDir, "", "", walk);
-  const found = [...(old.length ? [migration(old, [])] : []), ...walk.found];
+  const found = [...(old.length ? [migration(old, [])] : []), ...walk.found, ...(walk.named ? [] : walk.legacy)];
 
   if (found.length) throw new Error(found.join("\n"));
 
@@ -234,6 +236,8 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
       await plain(full, isDir, walk, !entry.startsWith("_"));
       continue;
     }
+
+    if (raw) walk.named = true;
 
     if (isDir) {
       node.children.push(await scanDir(full, raw!, name + pascal(raw!), walk, above));
@@ -358,7 +362,7 @@ async function plain(path: string, dir: boolean, walk: Walk, legacy: boolean): P
   const ext = extname(path);
   const raw = basename(path, ext);
 
-  walk.found.push(`${nameOf(walk.appDir, path)}: plain names are code now - ${raw === "index" ? `rename the folder (${basename(dirname(path))})/` : `rename it (${raw})${ext}`}`);
+  walk.legacy.push(`${nameOf(walk.appDir, path)}: plain names are code now - ${raw === "index" ? `rename the folder (${basename(dirname(path))})/` : `rename it (${raw})${ext}`}`);
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {

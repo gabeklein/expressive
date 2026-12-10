@@ -344,28 +344,35 @@ describe("app/ routing (codegen)", () => {
     expect(out).not.toMatch(/Card|Cart|Draft|Format|Lib|Ui/);
   });
 
-  it("will throw for each plain file that still exports a route role, naming its rename", async () => {
+  it("will throw for each plain file that still exports a route role while no (name) routes exist, naming its rename", async () => {
     const files = {
       "index.tsx": PAGE,
       "about.tsx": PAGE,
       "blog/index.tsx": LAYOUT,
       "blog/post.tsx": 'export const Params = { slug: "" }; export default () => null;',
-      "(shop)/cart.tsx": CATCH,
-      "(shop)/loading.ts": "export { Loading } from './_spinner';",
-      "(shop)/_spinner.ts": LOADING,
-      "(shop)/Card.tsx": "export default () => null;",
+      "shop/cart.tsx": CATCH,
+      "shop/loading.ts": "export { Loading } from './_spinner';",
+      "shop/_spinner.ts": LOADING,
+      "shop/Card.tsx": "export default () => null;",
       "_ui/Layout.tsx": LAYOUT,
       "page.test.tsx": PAGE,
     };
     const error: string = await generate(files).catch(error => error.message);
 
     expect(error.split("\n").sort()).toEqual([
-      "app/(shop)/cart.tsx: plain names are code now - rename it (cart).tsx",
-      "app/(shop)/loading.ts: plain names are code now - rename it (loading).ts",
       "app/about.tsx: plain names are code now - rename it (about).tsx",
       "app/blog/index.tsx: plain names are code now - rename the folder (blog)/",
       "app/blog/post.tsx: plain names are code now - rename it (post).tsx",
+      "app/shop/cart.tsx: plain names are code now - rename it (cart).tsx",
+      "app/shop/loading.ts: plain names are code now - rename it (loading).ts",
     ]);
+  });
+
+  it("will keep a plain file exporting Page or Layout as code once a (name) route exists", async () => {
+    const code = await generate({ "index.tsx": PAGE, "(about).tsx": PAGE, "common/Page.tsx": PAGE, "common/Frame.tsx": LAYOUT });
+
+    expect(code).toContain("app/(about).tsx");
+    expect(code).not.toContain("common/");
   });
 
   it("will throw for a (name) below a plain folder, which never routes", async () => {
