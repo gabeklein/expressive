@@ -1,0 +1,82 @@
+# Explicit routes (`feat/explicit-routes`)
+
+Trunk for reworking `@expressive/dev`'s file routing. Lands on `main` as one breaking `minor` once
+every phase below is in. Does not land on `main` itself.
+
+## Goals
+
+- Nothing becomes a route or endpoint by accident; no ceremonial files or `_` folders.
+- Not all-or-nothing: the file tree marks coarse, splittable, prerenderable blocks; a route may route
+  its own subtree in code.
+- File routes and routes in code cooperate.
+- One meaning per symbol across `app/` and `api/`.
+- Little build-time source analysis: list directories and run modules, parse as little as possible.
+
+## Rule
+
+`(name)` has an address. `index` is a folder's own module. Everything else is plain code.
+
+- A plain file is never a route or a call. A plain folder is never scanned; a `(x)` under one fails
+  ("unreachable route"). `(x).tsx` beside `(x)/` fails - a folder route lives in `(x)/index.tsx`.
+- `_` has no meaning. This reverses the earlier move from `(name)` to plain names - the
+  migration messages in `names.ts` flip.
+
+## app/
+
+- `app/index.tsx`'s `default` is the root route. `(name).tsx` is a leaf, `(name)/index.tsx` a folder
+  route whose folder holds its children.
+- Only `default` counts: a function component is a leaf page; `class X extends Route` is the route
+  and the level's state. Named route exports (`Page`, `Layout`, `Loading`, `Catch`, `Params`,
+  `label`, `paths`, root `Router`) go.
+- Members, reusing existing surface where it exists:
+  - `render()` - the level's frame; `this.children` (router's protected getter) is the matched child
+    route, or the level's own content at its bare path.
+  - `params = { id: "" }` - instance field, the only new reserved member. Same value grammar as
+    `Params` today (`""`/`0` required, other values defaults, `[] as string[]` rest, last).
+  - `label` (router `Route`), `fallback` and `catch()` (`Component`).
+  - `static paths()` - prerendering, moved off the named export.
+- Params at runtime: dev constructs a sample (`new X()`), reads `sample.params`, releases it
+  (`set(null)`), caches the shape per class, then builds the route with `X.new({ params })`.
+  Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
+  filled values (verified on mvc 0.100). A plain initialiser reading `this.params` sees the default.
+- Matching is level by level: a route's file or folder name matches its segment, its class is
+  constructed, its params take the next segments; leftovers that don't fit throw `NotFound` in its
+  scope. Static names load in parallel.
+- Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
+  that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
+  shared and skipped frames without folder syntax. Labels ride the placement (`label` prop).
+- A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
+  parent's cover that.
+
+## Server and prerendering
+
+- Below any route, paths get the shell with 200 and the app renders 404s; only paths outside every
+  file or folder name get a real 404. A route that routes its subtree in code is an SPA from there.
+- Prerendering runs route modules, reading `params` and `static paths()` at runtime.
+
+## api/
+
+- `(name).ts` is an HTTP route: verbs or a `default` handler. The only modules in the URL tree.
+- `index.ts` in any `api/` folder gates everything below it (routes and calls), scoped by folder.
+  Gates only guard - a handler that answers belongs in a `(name)` module.
+- Calls: plain modules under `api/` that client code imports. Only imported names become endpoints;
+  importing a non-call (not an async function, `Error` class or type) fails the build. Call URLs stay
+  path-derived (`/api/admin/desk/list`) but aren't matched as routes. Client imports keep plain paths.
+
+## Phases
+
+1. Scan: `(name)`/`index` opt-in for `app/` and `api/` routes, plain = code, error rules, names.ts
+   migration flipped. Runtime unchanged (named exports still read). Example app migrated.
+2. Route classes: `default`-only, `params` via sample + constructor args, `render()`/`children`,
+   `fallback`/`catch()`, `static paths()`; level-by-level matching; drop `Params`/`label` parsing.
+3. Placement: `<Route to>` without `as` mounts a file child.
+4. Server: shell 200 below any route name; prerender reads params and paths at runtime.
+5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
+6. Docs (skill, website), example app, hot-probe dev cases, changeset.
+
+## Open
+
+- Root `Router` subclass without a named export: a field on the root route, or dropped.
+- Typed placement (`to` checked against file children) vs plain strings.
+- Whether a route's `fallback` may still cover its own code load (today `Loading`/`Catch` exports
+  keep a module out of lazy loading).
