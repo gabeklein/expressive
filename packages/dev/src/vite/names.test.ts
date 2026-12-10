@@ -63,14 +63,14 @@ describe("renamed", () => {
   it("will pass a (name) in app/, and point brackets and params at one", () => {
     expect([renamed("(about).tsx", false, false), renamed("(shop)", true, false), renamed("about.tsx", false, false)]).toEqual([undefined, undefined, undefined]);
     expect(renamed("(index).tsx", false, false)).toBe("it is the folder's own module - rename it index.tsx");
-    expect(renamed("[id].tsx", false, false)).toBe('[id] is gone - declare the param in a module named for the folder, beside it as (<folder>).tsx: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.');
-    expect(renamed("[...rest].tsx", false, false)).toBe("[...rest] is gone - declare a rest param on the folder's index, the root's too: export const Params = { rest: [] as string[] }. Its Page gets every path no route below takes.");
-    expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on the folder's index, the root's too: export const Params = \{ path: \[\] as string\[\] \}/);
-    expect(renamed("[id]", true, false)).toBe('[id] is gone - move its routes up a level and declare the param on the index there, which moves that folder\'s routes below it: export const Params = { id: "" }.');
-    expect(renamed("[slug].tsx", false, false, true)).toBe('[slug] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in Page - export const Params = { path: [] as string[] } - or move it into a folder: (<folder>).tsx with export const Params = { slug: "" }.');
-    expect(renamed("(:x).tsx", false, false)).toBe("a name starting with : or * reads as a param - name the route (name).tsx and declare a Params export.");
+    expect(renamed("[id].tsx", false, false)).toBe('[id] is gone - declare the param in a module named for the folder, beside it as (<folder>).tsx: params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.');
+    expect(renamed("[...rest].tsx", false, false)).toBe("[...rest] is gone - declare a rest param on the folder's index, the root's too: params = { rest: [] as string[] }. It holds the path below the folder.");
+    expect(renamed("[...].tsx", false, false)).toMatch(/^\[\.\.\.\] is gone - declare a rest param on the folder's index, the root's too: params = \{ path: \[\] as string\[\] \}/);
+    expect(renamed("[id]", true, false)).toBe('[id] is gone - move its routes up a level and declare the param on the index there, which moves that folder\'s routes below it: params = { id: "" }.');
+    expect(renamed("[slug].tsx", false, false, true)).toBe('[slug] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in render() - params = { path: [] as string[] } - or move it into a folder: (<folder>).tsx with params = { slug: "" }.');
+    expect(renamed("(:x).tsx", false, false)).toBe("a name starting with : or * reads as a param - name the route (name).tsx and declare a params field.");
     expect(renamed("(a)(b).tsx", false, false)).toBe("a route is named (name) - one plain name in parentheses, no brackets.");
-    expect(renamed("*", true, false)).toBe("a name starting with : or * reads as a param - name the route (name)/ and declare a Params export.");
+    expect(renamed("*", true, false)).toBe("a name starting with : or * reads as a param - name the route (name)/ and declare a params field.");
   });
 });
 

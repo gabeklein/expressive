@@ -36,21 +36,22 @@ export function renamed(entry: string, dir: boolean, api: boolean, top = false):
   const spread = param?.startsWith("...");
   const rest = param?.slice(3) || "path";
   const folder = api ? "<folder>" : "(<folder>)";
+  const declare = (body: string) => (api ? `export const Params = ${body}` : `params = ${body}`);
 
   if (plain === "index") return `it is the folder's own ${api ? "page" : "module"} - rename it index${ext}`;
-  if (plain && /^[:*]/.test(plain) && !api) return `a name starting with : or * reads as a param - name the route (name)${ext} and declare a Params export.`;
+  if (plain && /^[:*]/.test(plain) && !api) return `a name starting with : or * reads as a param - name the route (name)${ext} and declare a params field.`;
   if (plain && !/^[:*]/.test(plain)) return api ? `a plain name is a route now - rename it ${plain}${ext}` : undefined;
   if (spread && api) return param === "..."
     ? "[...] is gone - a module's default answers its path and everything below it, so export default from a module named for the folder, or declare a rest param: export const Params = { path: [] as string[] }."
     : `[${param}] is gone - declare a rest param on a module named for the folder: export const Params = { ${rest}: [] as string[] }.`;
-  if (spread) return `[${param}] is gone - declare a rest param on the folder's index, the root's too: export const Params = { ${rest}: [] as string[] }. Its Page gets every path no route below takes.`;
+  if (spread) return `[${param}] is gone - declare a rest param on the folder's index, the root's too: ${declare(`{ ${rest}: [] as string[] }`)}. It holds the path below the folder.`;
   if (param && top) return api
     ? `[${param}] is gone - api/ has no root param. Move it into a folder: api/<folder>.ts with export const Params = { ${param}: "" }.`
-    : `[${param}] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in Page - export const Params = { path: [] as string[] } - or move it into a folder: ${folder}.tsx with export const Params = { ${param}: "" }.`;
-  if (param && dir) return `[${param}] is gone - move its routes up a level and declare the param on the index there, which moves that folder's routes below it: export const Params = { ${param}: "" }.`;
-  if (param) return `[${param}] is gone - declare the param in a module named for the folder, beside it${api ? "" : ` as ${folder}${ext}`}: export const Params = { ${param}: "" }. The folder's own routes win over it; for routes below the param, declare it on the folder's index instead.`;
+    : `[${param}] is gone - the root has no segment for a named param. Declare a rest param on app/index.tsx and branch on its length in render() - ${declare("{ path: [] as string[] }")} - or move it into a folder: ${folder}.tsx with ${declare(`{ ${param}: "" }`)}.`;
+  if (param && dir) return `[${param}] is gone - move its routes up a level and declare the param on the index there, which moves that folder's routes below it: ${declare(`{ ${param}: "" }`)}.`;
+  if (param) return `[${param}] is gone - declare the param in a module named for the folder, beside it${api ? "" : ` as ${folder}${ext}`}: ${declare(`{ ${param}: "" }`)}. The folder's own routes win over it; for routes below the param, declare it on the folder's index instead.`;
   if (OLD.test(raw)) return api ? "parens and brackets are gone - give it a plain name." : "a route is named (name) - one plain name in parentheses, no brackets.";
-  if (/^[:*]/.test(raw)) return api ? "a name starting with : or * reads as a param - declare a Params export instead." : `a name starting with : or * reads as a param - name the route (name)${ext} and declare a Params export.`;
+  if (/^[:*]/.test(raw)) return api ? "a name starting with : or * reads as a param - declare a Params export instead." : `a name starting with : or * reads as a param - name the route (name)${ext} and declare a params field.`;
 }
 
 /** Every parenthesised or bracketed route name left in the project's `api/`, with what each became. */

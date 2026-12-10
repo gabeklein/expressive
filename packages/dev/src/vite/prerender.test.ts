@@ -12,7 +12,7 @@ vi.mock("./render", () => ({ launch }));
 
 import { fill, prerender } from "./prerender";
 
-const PAGE = "export function Page() { return null }";
+const PAGE = "export default () => null";
 const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
 
 const dirs: string[] = [];
@@ -59,8 +59,8 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
 
 describe("prerender", () => {
   it("will write each static page and keep the shell as 200.html", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/(about).tsx": PAGE, "app/(docs)/(intro).tsx": PAGE, "app/(blog).tsx": PAGE + '; export const Params = { slug: "" };' });
-    const { close } = renderer(() => ({}), ["/blog/hello/", "/about"]);
+    const root = built({ "app/index.tsx": PAGE });
+    const { close } = renderer(() => ({}), ["/", "/about", "/docs/intro", "/blog/hello/", "/about"]);
     const client = join(root, "dist", "client");
     const page = (path: string) => readFileSync(join(client, path, "index.html"), "utf8");
 
@@ -75,7 +75,7 @@ describe("prerender", () => {
   });
 
   it("will summarize route decisions and warn for empty, failed or unmatched pages", async () => {
-    const root = built({ "app/(a).tsx": PAGE, "app/(b).tsx": PAGE, "app/(c).tsx": PAGE, "app/(d).tsx": PAGE, "app/(e).tsx": PAGE, "app/(f).tsx": PAGE });
+    const root = built({ "app/index.tsx": PAGE });
 
     renderer(path => {
       if (path == "/a") return { path: "/" };
@@ -85,7 +85,7 @@ describe("prerender", () => {
       if (path == "/e") return null;
       if (path == "/typo") return "unmatched";
       return {};
-    }, ["/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
+    }, ["/a", "/b", "/c", "/d", "/e", "/f", "/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
 
     expect(await prerender(root)).toEqual(["/f"]);
     expect(warn.mock.calls.map(([message]: unknown[]) => message)).toEqual([
@@ -110,14 +110,16 @@ describe("prerender", () => {
     ] } };`;
     const root = built({
       "vite.config.mjs": config,
-      "app/index.tsx": `export const Page = () => <p>home</p>;`,
-      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/"); };`,
-      "app/(away).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("https://auth.example.com/login"); };`,
-      "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export const Page = () => { throw new NotFound(); };`,
-      "app/(blog).tsx": `import { NotFound } from "@expressive/dev";
-        export const Params = { slug: "" };
-        export const paths = () => ["/blog/a", "/blog/gone", "/blgo/typo"];
-        export const Page = () => { const { slug } = Params; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; };`,
+      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
+      "app/(away).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("https://auth.example.com/login"); };`,
+      "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export default () => { throw new NotFound(); };`,
+      "app/(blog).tsx": `import { NotFound, Route } from "@expressive/dev";
+        export default class Post extends Route {
+          params = { slug: "" };
+          static paths = () => ["/blog/a", "/blog/gone", "/blgo/typo"];
+          render() { const { slug } = this.params; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; }
+        }`,
     }, `<html><head></head><body><div id="root"></div></body></html>`);
 
     launch.mockImplementationOnce(real);
@@ -128,7 +130,7 @@ describe("prerender", () => {
   });
 
   it("will render a path encoded, as a browser reports it, into its decoded folder", async () => {
-    const root = built({ "app/(blog).tsx": PAGE + '; export const Params = { slug: "" }; export const paths = () => [];' });
+    const root = built({ "app/index.tsx": PAGE });
     const render = vi.fn((path: string) => ({ html: path }));
 
     renderer(render, ["/blog/a b", "/blog/caf%C3%A9"]);
@@ -141,8 +143,8 @@ describe("prerender", () => {
   });
 
   it("will summarize one route decision", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/(old).tsx": PAGE });
-    renderer(path => path == "/old" ? { path: "/" } : {});
+    const root = built({ "app/index.tsx": PAGE });
+    renderer(path => path == "/old" ? { path: "/" } : {}, ["/", "/old"]);
 
     expect(await prerender(root)).toEqual(["/"]);
     expect(warn).not.toHaveBeenCalled();
@@ -150,26 +152,18 @@ describe("prerender", () => {
   });
 
   it("will leave pages that call the server to the client quietly", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE, "app/(b).tsx": PAGE });
+    const root = built({ "app/index.tsx": PAGE });
 
-    renderer(path => (path == "/" ? {} : null));
+    renderer(path => (path == "/" ? {} : null), ["/", "/a", "/b"]);
 
     expect(await prerender(root)).toEqual(["/"]);
     expect(warn).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser.");
   });
 
-  it("will not bundle the app when it has no page", async () => {
-    const root = built({ "app/index.tsx": "export const x = 1;" });
-
-    expect(await prerender(root)).toEqual([]);
-    expect(launch).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("Prerendered 0 pages.");
-  });
-
   it("will render a single-file app at its root", async () => {
     const root = built({ "app.tsx": "export default () => null" });
-    renderer(() => ({ html: "app" }));
+    renderer(() => ({ html: "app" }), ["/"]);
 
     expect(await prerender(root)).toEqual(["/"]);
     expect(readFileSync(join(root, "dist", "client", "index.html"), "utf8")).toContain(">app</div>");

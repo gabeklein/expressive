@@ -91,9 +91,9 @@ ${routed ? "if (adopt && routes.preload) routes.preload(files).then(start);\nels
 `;
 }
 
-export function prerenderEntry(appImport: string, sources: string[], routed = false): string {
-  const imports = sources.map((source, index) => `import { paths as p${index} } from ${JSON.stringify(source)};\n`).join("");
-  const lists = sources.map((_, index) => `p${index}`).join(", ");
+export function prerenderEntry(appImport: string, listed: string[], sources: string[] = [], routed = false): string {
+  const imports = sources.map((source, index) => `import p${index} from ${JSON.stringify(source)};\n`).join("");
+  const lists = sources.map((_, index) => `() => p${index}.paths()`).join(", ");
 
   return `\
 import { renderToString } from "@expressive/dom/server";
@@ -104,7 +104,7 @@ import { scope } from "./call.ts";
 import ${routed ? "* as routes" : "App"} from ${JSON.stringify(appImport)};
 ${imports}
 export async function paths() {
-  const found = [];
+  const found = ${JSON.stringify(listed)};
 
   for (const list of [${lists}]) {
     const mark = { called: false };
@@ -176,7 +176,7 @@ function halt() {
 
   if (mark) {
     mark.called = true;
-    mark.abort?.abort(error);
+    if (mark.abort) queueMicrotask(() => mark.abort.abort(error));
   }
 
   return error;

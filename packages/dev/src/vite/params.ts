@@ -1,15 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
 import { moduleOf } from "@expressive/rpc/vite";
-
-import { GENERATED } from "./project";
-
-/** Prefix of a level's generated `Params` module - its tag follows. */
-export const PARAMS = `/${GENERATED}/params/`;
 
 export type Kind = "string" | "number" | "rest";
 
-/** One key of a route's `Params` - `value` is the bare path's default, absent where the URL must supply it. */
+/** One key of a route's params - `value` is the bare path's default, absent where the URL must supply it. */
 export interface Key {
   name: string;
   kind: Kind;
@@ -64,15 +57,39 @@ function keysOf(name: string, init: Node | undefined): Key[] {
     return keyOf(name, key, unwrap(prop.value));
   });
 
+  return ordered(name, "Params", keys);
+}
+
+/** Keys in a valid order - a rest last, no required key after a default. */
+function ordered(name: string, field: string, keys: Key[]): Key[] {
   keys.forEach(({ name: key, kind, value }, i) => {
     const last = i === keys.length - 1;
 
-    if (kind === "rest" && !last) throw new Error(`${name}: Params.${key} is a rest param - it takes the rest of the path, so it comes last.`);
+    if (kind === "rest" && !last) throw new Error(`${name}: ${field}.${key} is a rest param - it takes the rest of the path, so it comes last.`);
     if (i && value === undefined && kind !== "rest" && keys.slice(0, i).some(prior => prior.value !== undefined || prior.kind === "rest"))
-      throw new Error(`${name}: Params.${key} is required after a default - only trailing params can have defaults, since a missing middle segment can't be told apart from a missing last one.`);
+      throw new Error(`${name}: ${field}.${key} is required after a default - only trailing params can have defaults, since a missing middle segment can't be told apart from a missing last one.`);
   });
 
   return keys;
+}
+
+/** A route class's `params`, read from a sample instance - throws, naming `name`, for a value it can't route. */
+export function paramKeys(name: string, params: unknown): Key[] {
+  if (!params || typeof params != "object" || Array.isArray(params) || Object.getPrototypeOf(params) !== Object.prototype)
+    throw new Error(`${name}: params must be a plain object - params = { id: "" }.`);
+
+  const keys = Object.entries(params).map(([key, value]): Key => {
+    if (typeof value == "string" || (typeof value == "number" && Number.isFinite(value))) {
+      const kind = typeof value as "string" | "number";
+      return value ? { name: key, kind, value } : { name: key, kind };
+    }
+
+    if (Array.isArray(value) && !value.length) return { name: key, kind: "rest" };
+
+    throw new Error(`${name}: params.${key} must be a string, a number or \`[] as string[]\` (the rest of the path).`);
+  });
+
+  return ordered(name, "params", keys);
 }
 
 function keyOf(name: string, key: string, value: Node): Key {
@@ -82,33 +99,6 @@ function keyOf(name: string, key: string, value: Node): Key {
   if (value.type === "ArrayExpression" && !value.elements.length) return { name: key, kind: "rest" };
 
   throw new Error(`${name}: Params.${key} must be a string, a number or \`[] as string[]\` (the rest of the path).`);
-}
-
-const EXT = [".tsx", ".ts", ".jsx", ".js"];
-
-/** Where a module's imports of nothing but `Params` from a route under `appDir` point instead - that route's generated module. */
-export function rebound(file: string, source: string, root: string, appDir: string): [number, number, string][] {
-  const edits: [number, number, string][] = [];
-
-  if (!/\bParams\b/.test(source)) return edits;
-
-  for (const node of moduleOf(file, source).body as Node[]) {
-    const only = node.type === "ImportDeclaration" && node.importKind !== "type" && node.specifiers.length &&
-      node.specifiers.every((spec: Node) => spec.type === "ImportSpecifier" && spec.importKind !== "type" && (spec.imported.name ?? spec.imported.value) === "Params");
-
-    if (!only) continue;
-
-    const base = resolve(dirname(file), node.source.value);
-    const target = [...EXT.map(ext => base + ext), ...EXT.map(ext => join(base, "index" + ext))].find(existsSync);
-
-    if (!target?.startsWith(appDir + sep)) continue;
-
-    const tag = relative(root, target).split(sep).join("/");
-
-    if (declared(tag, target, readFileSync(target, "utf8"))) edits.push([node.source.start, node.source.end, JSON.stringify(PARAMS + tag)]);
-  }
-
-  return edits;
 }
 
 /** Whether a key must come from the URL. */
@@ -142,31 +132,6 @@ export function namesOf(keys: Key[], taken: Set<string>): string[] {
     taken.add(param);
     return param;
   });
-}
-
-/** The module a level's `Params` import resolves to in the browser - getters bound to the route at `tag`. */
-export function paramsModule(tag: string, keys: Key[]): string {
-  const level = JSON.stringify({ tag, keys });
-  const getters = keys.map(({ name }) => `  ${JSON.stringify(name)}: { enumerable: true, configurable: true, get: () => read(level, ${JSON.stringify(name)}) },`);
-
-  return [
-    `import { Route } from "@expressive/dev";`,
-    "",
-    `const read = Route[Symbol.for("@expressive/dev#params")];`,
-    `export const level = import.meta.hot?.data?.level ?? {};`,
-    `export const Params = import.meta.hot?.data?.Params ?? {};`,
-    `Object.assign(level, ${level});`,
-    "for (const key in Params) delete Params[key];",
-    `Object.defineProperties(Params, {`,
-    ...getters,
-    "});",
-    "if (import.meta.hot?.data) {",
-    "  import.meta.hot.data.level = level;",
-    "  import.meta.hot.data.Params = Params;",
-    "  import.meta.hot.accept();",
-    "}",
-    "",
-  ].join("\n");
 }
 
 /** `Params` for an `api/` verb module, read from the request in progress - `params` are the names its keys match as. */

@@ -1,8 +1,8 @@
 import { Model } from "@expressive/mvc";
-import { BrowserRouter, Route, Redirect as RouterRedirect } from "@expressive/router";
-import { HttpError, NotFound, Redirect } from "@expressive/rpc";
+import { BrowserRouter, Route } from "@expressive/router";
+import { NotFound, Redirect } from "@expressive/rpc";
 
-import { owns, report, superseded } from "./route";
+import { catches, hostOf, report } from "./route";
 
 /** The app's `BrowserRouter` - `Router.get().navigating` is true while a navigation holds the current page. */
 export class Router extends BrowserRouter {
@@ -10,16 +10,15 @@ export class Router extends BrowserRouter {
     const stop = Model.on({
       catch(this: Model, error, kind, key) {
         if (kind !== "setup") return error;
-        if (owns(this) && key === undefined)
-          return superseded(this) && !(error instanceof HttpError || error instanceof RouterRedirect) ? error : undefined;
-        if (!(error instanceof Redirect || error instanceof NotFound)) return error;
+        const host = hostOf(this);
+        if (host && !host.matched) return;
+        if (!(error instanceof Redirect || error instanceof NotFound || (host && key === undefined))) return host ? undefined : error;
         let route = this instanceof Route ? this : this.get(Route, false);
         if (route && !route.matched) return;
-        if (error instanceof NotFound)
-          while (route && !(route as Route & { Catch?: unknown }).Catch) route = route.parent;
+        if (!(error instanceof Redirect)) while (route && !catches(route)) route = route.parent;
         if (!route || route.router.is !== router) return error;
-        if (error instanceof NotFound) report(route as Parameters<typeof report>[0], error);
-        else void route.catch(error).catch(console.error);
+        if (error instanceof Redirect) void Promise.resolve(route.catch(error)).catch(console.error);
+        else report(route as Parameters<typeof report>[0], error as Error);
       },
     });
     const router = this.is;

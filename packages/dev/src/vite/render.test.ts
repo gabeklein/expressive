@@ -39,21 +39,23 @@ describe("launch", { timeout: 30_000 }, () => {
   it("will render a routed page at its path with the rules and head elements it used", async () => {
     const root = project({
       "app/index.tsx": `
-        import { style } from "@expressive/dev";
-        export const Page = () => <h1>home</h1>;
-        export function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
+        import { Route, style } from "@expressive/dev";
+        export default function Layout(props) { return <main><title>Site</title>{props.children}<Route as={() => <h1>home</h1>} /></main>; }
         style(Layout, { color: "teal" });
       `,
-      "app/(about).tsx": `export const Page = () => <h2>about</h2>;`,
+      "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog).tsx": `
-        export const Params = { slug: "" };
-        export const Page = () => <h3>{Params.slug}</h3>;
-        export const paths = async () => ["/blog/a", "/blog/b"];
+        import { Route } from "@expressive/dev";
+        export default class Blog extends Route {
+          params = { slug: "" };
+          static paths = async () => ["/blog/a", "/blog/b"];
+          render() { return <h3>{this.params.slug}</h3>; }
+        }
       `,
     });
     const renderer = await launch(root);
 
-    expect(await renderer.paths()).toEqual(["/blog/a", "/blog/b"]);
+    expect(await renderer.paths()).toEqual(["/", "/about", "/blog/a", "/blog/b"]);
     expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/(blog).tsx"] });
 
     const b = await renderer.render("/blog/b") as Page;
@@ -74,8 +76,8 @@ describe("launch", { timeout: 30_000 }, () => {
 
   it("will report where a page redirects", async () => {
     const root = project({
-      "app/index.tsx": `export const Page = () => <p>home</p>;`,
-      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/"); };`,
+      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
     });
     const renderer = await launch(root);
 
@@ -84,21 +86,19 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
-  it("will report decisions from self-gating defaults and pages, apart from a path no route matches", async () => {
+  it("will report decisions from self-gating routes and pages, apart from a path no route matches", async () => {
     const gate = (error: string) => `
-      import { NotFound, Redirect } from "@expressive/dev";
-      import { Model } from "@expressive/mvc";
-      export default class Gate extends Model { new() { throw ${error}; } }
-      export const Page = () => <p>gated</p>;
+      import { NotFound, Redirect, Route } from "@expressive/dev";
+      export default class Gate extends Route { new() { throw ${error}; } render() { return <p>gated</p>; } }
     `;
     const root = project({
-      "app/index.tsx": `export const Page = () => <p>home</p>;`,
-      "app/(signin).tsx": `export const Page = () => <p>signin</p>;`,
+      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/(signin).tsx": `export default () => <p>signin</p>;`,
       "app/(old).tsx": gate(`new Redirect("/signin")`),
       "app/(away).tsx": gate(`new Redirect("https://auth.example.com/login")`),
       "app/(gone).tsx": gate("new NotFound()"),
-      "app/(leave).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("https://auth.example.com/login"); };`,
-      "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export const Page = () => { throw new NotFound(); };`,
+      "app/(leave).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("https://auth.example.com/login"); };`,
+      "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export default () => { throw new NotFound(); };`,
     });
     const renderer = await launch(root);
 
@@ -111,54 +111,54 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
-  it("will render pages beside api/ calls and return null for one whose render or route default calls them", async () => {
+  it("will render pages beside api/ calls and return null for one whose render or route class calls them", async () => {
     const root = project({
       "api/user.ts": `
         export async function user() { return "ada"; }
         export async function slugs() { return ["a"]; }
       `,
       "app/index.tsx": `
-        import { Component } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
         import { user } from "../api/user";
-        export class Page extends Component { render() { return <button onClick={() => user()}>home</button>; } }
+        export default class Home extends Route { render() { return <>{this.children}<Route as={() => <button onClick={() => user()}>home</button>} /></>; } }
       `,
       "app/(account).tsx": `
-        import { Component, set } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
         import { user } from "../api/user";
-        export class Page extends Component { name = set(() => user()); render() { return <p>{this.name}</p>; } }
+        export default class Account extends Route { name = set(() => user()); render() { return <p>{this.name}</p>; } }
       `,
       "app/(caught).tsx": `
-        import { Component, set } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
         import { user } from "../api/user";
-        export class Page extends Component { name = set(() => user()); catch() {} render() { return <p>{this.name}</p>; } }
+        export default class Caught extends Route { name = set(() => user()); catch() {} render() { return <p>{this.name}</p>; } }
       `,
       "app/(later).tsx": `
-        import { Component } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
         import { user } from "../api/user";
-        export class Page extends Component { new() { user(); } render() { return <p>later</p>; } }
+        export default class Later extends Route { new() { user(); } render() { return <p>later</p>; } }
       `,
       "app/(timer).tsx": `
-        import { Component } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
         import { user } from "../api/user";
-        export class Page extends Component { new() { setTimeout(() => user(), 10); } render() { return <p>timer</p>; } }
+        export default class Timer extends Route { new() { setTimeout(() => user(), 10); } render() { return <p>timer</p>; } }
       `,
       "app/(guarded).tsx": `
-        import { Model } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
         import { user } from "../api/user";
-        export default class Guard extends Model { protected async new() { await user(); } }
-        export const Page = () => <p>guarded</p>;
+        export default class Guard extends Route { protected async new() { await user(); } render() { return <p>guarded</p>; } }
       `,
-      "app/(broke).tsx": `export const Page = () => { throw new Error("broke"); };`,
+      "app/(broke).tsx": `export default () => { throw new Error("broke"); };`,
       "app/(blog).tsx": `
+        import { Route } from "@expressive/dev";
         import { slugs } from "../api/user";
-        export const Params = { slug: "" };
-        export const Page = () => <p>post</p>;
-        export const paths = () => slugs();
+        export default class Post extends Route { params = { slug: "" }; static paths = () => slugs(); render() { return <p>post</p>; } }
       `,
     });
     const renderer = await launch(root);
 
-    expect(await renderer.paths()).toEqual([]);
+    expect(await renderer.paths()).toEqual(["/", "/account", "/broke", "/caught", "/guarded", "/later", "/timer"]);
     expect((await renderer.render("/") as Page).html).toContain("home</button>");
     expect(await renderer.render("/account")).toBeNull();
     expect(await renderer.render("/caught")).toBeNull();
@@ -177,14 +177,15 @@ describe("launch", { timeout: 30_000 }, () => {
         export async function user() { return "ada"; }
       `,
       "app/index.tsx": `
-        import { Component } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
         import { user, Taken } from "../api/account";
-        export class Page extends Component { render() { return <button onClick={() => user()}>{Taken.name}</button>; } }
+        export default props => <>{props.children}<Route as={() => <button onClick={() => user()}>{Taken.name}</button>} /></>;
       `,
       "app/(account).tsx": `
-        import { Component, set } from "@expressive/mvc";
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
         import { user } from "../api/account";
-        export class Page extends Component { name = set(() => user()); render() { return <p>{this.name}</p>; } }
+        export default class Account extends Route { name = set(() => user()); render() { return <p>{this.name}</p>; } }
       `,
     });
     const renderer = await launch(root);
@@ -194,12 +195,12 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
-  it("will reject a page whose root default fails its async new()", async () => {
+  it("will reject a page whose root route fails a required field", async () => {
     const root = project({
       "app/index.tsx": `
-        import { Model } from "@expressive/mvc";
-        export default class Session extends Model { async new() { throw new Error("no session"); } }
-        export const Page = () => <p>home</p>;
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
+        export default class Session extends Route { user = set(async () => { throw new Error("no session"); }, true); render() { return <p>home {this.user}</p>; } }
       `,
     });
     const renderer = await launch(root);
@@ -208,28 +209,29 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
-  it("will render a ready default class on the server", async () => {
+  it("will render a route class on the server", async () => {
     const renderer = await launch(project({
-      "app/index.tsx": `import { Model } from "@expressive/mvc"; export default class Session extends Model { name = "ready"; } export const Page = () => <p>{Session.get().name}</p>;`,
+      "app/index.tsx": `import { Route } from "@expressive/dev"; export default class Session extends Route { name = "ready"; render() { return <p>{this.name}</p>; } }`,
     }));
     expect((await renderer.render("/") as Page).html).toContain("<p>ready</p>");
     renderer.close();
   });
 
-  it("will fail before rendering when a default rejects from async new()", async () => {
+  it("will fail before rendering when a required field rejects", async () => {
     const root = project({
-      "app/index.tsx": `export const Page = () => <p>index</p>;`,
+      "app/index.tsx": `export default props => props.children;`,
       "app/(home)/index.tsx": `
-        import { Model } from "@expressive/mvc";
-        export default class Session extends Model {
-          async new() {
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
+        export default class Session extends Route {
+          ready = set(async () => {
             await new Promise(resolve => (globalThis.failLate = resolve));
             throw new Error("guard failed");
-          }
+          }, true);
+          render() { return <p>home {this.ready}</p>; }
         }
-        export const Page = () => <p>home</p>;
       `,
-      "app/(about).tsx": `export const Page = () => <p>about</p>;`,
+      "app/(about).tsx": `export default () => <p>about</p>;`,
     });
     const renderer = await launch(root);
 
@@ -243,10 +245,10 @@ describe("launch", { timeout: 30_000 }, () => {
     delete (globalThis as any).failLate;
   });
 
-  it("will render a single-file app and list no paths", async () => {
+  it("will render a single-file app at its root", async () => {
     const renderer = await launch(project({ "app.tsx": `export default () => <p>solo</p>;` }));
 
-    expect(await renderer.paths()).toEqual([]);
+    expect(await renderer.paths()).toEqual(["/"]);
     expect((await renderer.render("/") as Page).html).toContain("<p>solo</p>");
     renderer.close();
   });
