@@ -65,8 +65,9 @@ every phase below is in. Does not land on `main` itself.
 
 ## Phases
 
-1. Scan: `(name)`/`index` opt-in for `app/` and `api/` routes, plain = code, error rules, names.ts
-   migration flipped. Runtime unchanged (named exports still read). Example app migrated.
+1. Scan: `(name)`/`index` opt-in for `app/` routes only (`api/` in phase 5), plain = code, error
+   rules, names.ts migration flipped for `app/`. Runtime unchanged (named exports still read); the
+   leaf-beside-folder rule stays until phase 2. Example app migrated.
 2. Route classes: `default`-only, `params` via sample + constructor args, `render()`/`children`,
    `fallback`/`catch()`, `static paths()`; level-by-level matching; drop `Params`/`label` parsing.
 3. Placement: `<Route to>` without `as` mounts a file child.
