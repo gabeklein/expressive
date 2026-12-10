@@ -49,7 +49,15 @@ every phase below is in. Does not land on `main` itself.
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
   shared and skipped frames without folder syntax. Labels ride the placement (`label` prop).
 - A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
-  parent's cover that.
+  parent's cover that. Every route module but the root is a lazy chunk.
+- `catch()` keeps `Component`'s contract: set `this.fallback`, return a promise to hold it until it
+  settles (then content renders again); returning nothing holds it until the path changes or a hot
+  update. Router's `Route#catch` return type widened to `Promise<void> | void` to allow that.
+- Guards and data: `new()` throwing, or a required field (`set(fn, true)`) read in `render()` - that
+  holds navigation and suspends. An async `new()` holds nothing (mvc), its rejection reaches the
+  `catch()` above.
+- Hot reload: `render()`/method edits keep the instance, a `new()` edit rebuilds it; a field or
+  `params` edit reloads the page (class shape change in dom's hot plugin, and a changed tree).
 
 ## Server and prerendering
 
@@ -82,7 +90,11 @@ every phase below is in. Does not land on `main` itself.
 
 ## Open
 
-- Root `Router` subclass without a named export: a field on the root route, or dropped.
+- Root `Router` subclass: dropped in phase 2 (a named `Router` export fails generation). Revisit if
+  an app needs `navigate()` overrides.
 - Typed placement (`to` checked against file children) vs plain strings.
-- Whether a route's `fallback` may still cover its own code load (today `Loading`/`Catch` exports
-  keep a module out of lazy loading).
+- Leaf beside folder: the Rule above fails `(x).tsx` beside `(x)/`, but phase 2 kept phase 1's
+  list/detail exception (a leaf with a required param nests under the folder's index). Decide
+  whether it goes.
+- A function index `default` that never renders `children` hides every route below it, silently -
+  the source-analysis warning went with the named exports.
