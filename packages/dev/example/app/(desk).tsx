@@ -1,14 +1,16 @@
 import { Link, Redirect, Route } from "@expressive/dev";
 
-export const Params = { rest: [] as string[] };
+export default class Desk extends Route {
+  params = { rest: [] as string[] };
 
-export function Page() {
-  return (
-    <Route>
-      <Route to="claim" as={Claim} />
-      <Route none as={() => { throw new Redirect("/desk/claim"); }} />
-    </Route>
-  );
+  render() {
+    return (
+      <>
+        <Route to="claim" as={Claim} />
+        <Route none as={() => { throw new Redirect("/desk/claim"); }} />
+      </>
+    );
+  }
 }
 
 function Claim() {

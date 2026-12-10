@@ -1,7 +1,11 @@
-export const Params = { number: 0 };
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  const { number } = Params;
+export default class Issue extends Route {
+  params = { number: 0 };
 
-  return <h1>Issue {number} is a {typeof number}</h1>;
+  render() {
+    const { number } = this.params;
+
+    return <h1>Issue {number} is a {typeof number}</h1>;
+  }
 }

@@ -1,23 +1,19 @@
-import { Link } from "@expressive/dev";
-import { Model } from "@expressive/mvc";
+import { Link, Route } from "@expressive/dev";
+import { set } from "@expressive/mvc";
 
-export const Params = { id: "" };
-
-export default class Hall extends Model {
-  id = Params.id;
-
-  protected async new() {
+export default class Hall extends Route {
+  params = { id: "" };
+  id = set(async () => {
     await new Promise(done => setTimeout(done, 200));
+    return this.params.id;
+  }, true);
+
+  render() {
+    return (
+      <>
+        <h1>Hall {this.params.id} of {this.id}</h1>
+        <Link to="/hall/2">Hall 2</Link>
+      </>
+    );
   }
-}
-
-export function Page() {
-  const { id } = Hall.get();
-
-  return (
-    <>
-      <h1>Hall {Params.id} of {id}</h1>
-      <Link to="/hall/2">Hall 2</Link>
-    </>
-  );
 }

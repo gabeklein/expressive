@@ -1,28 +1,19 @@
-import { Link } from "@expressive/dev";
-import { Model } from "@expressive/mvc";
+import { Link, Route } from "@expressive/dev";
+import { set } from "@expressive/mvc";
 
 import { note } from "../../api/note";
 
-export const Params = { id: "" };
+export default class Note extends Route {
+  params = { id: "" };
+  text = set(() => note(this.params.id), true);
 
-export default class Note extends Model {
-  text = "";
-
-  protected async new() {
-    const { id } = Params;
-
-    this.text = await note(id);
+  render() {
+    return (
+      <>
+        <h1>Note</h1>
+        <output>{this.text}</output>
+        <Link to="/note/8">Note 8</Link>
+      </>
+    );
   }
-}
-
-export function Page() {
-  const { text } = Note.get();
-
-  return (
-    <>
-      <h1>Note</h1>
-      <output>{text}</output>
-      <Link to="/note/8">Note 8</Link>
-    </>
-  );
 }

@@ -1,9 +1,8 @@
-import { Component } from "@expressive/mvc";
-import { Forbidden } from "@expressive/dev";
+import { Forbidden, Route } from "@expressive/dev";
 
 import { Locked, lock, whoami } from "../api/admin/desk";
 
-export class Page extends Component {
+export default class Staff extends Route {
   shown = "";
 
   async run(task: () => Promise<unknown>) {

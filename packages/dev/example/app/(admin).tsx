@@ -1,7 +1,6 @@
-import { Redirect } from "@expressive/dev";
-import { Component } from "@expressive/mvc";
+import { Redirect, Route } from "@expressive/dev";
 
-export default class Admin extends Component {
+export default class Admin extends Route {
   protected new() {
     if (!globalThis.localStorage?.getItem("admin")) throw new Redirect("/");
   }

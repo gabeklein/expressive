@@ -37,7 +37,7 @@ test("provides a route's default class to its pages", async ({ page, open }) => 
   await expect(page.getByRole("heading")).toHaveText("Post: unknown (draft)");
 });
 
-test("shows the blog Catch when a separate page throws NotFound", async ({ page, open }) => {
+test("shows the blog's catch() when a separate page throws NotFound", async ({ page, open }) => {
   await open("/blog/missing");
   await expect(page.getByRole("alert")).toContainText("Blog post not found");
   await expect(page.getByRole("heading")).toHaveText("Blog post not found");
@@ -93,7 +93,7 @@ test("loads a route module on first entry", async ({ page, open }) => {
   expect(aboutLoaded()).toBe(true);
 });
 
-test("shows the layout's Loading while a page's code arrives on a cold load, or its prerendered markup", async ({ page }, { project }) => {
+test("shows the frame's fallback while a page's code arrives on a cold load, or its prerendered markup", async ({ page }, { project }) => {
   let release!: () => void;
   const held = new Promise<void>(done => (release = done));
   const aboutChunk = (url: URL) => {

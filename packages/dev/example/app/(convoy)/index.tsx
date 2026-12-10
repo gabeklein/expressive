@@ -1,16 +1,22 @@
-import { Component } from "@expressive/mvc";
-import { Link, NotFound } from "@expressive/dev";
+import { Link, NotFound, Route } from "@expressive/dev";
 
-export function Layout(props: { children?: Component.Node }) {
-  return (
-    <section>
-      <Link to="/convoy">All convoys</Link>
-      {props.children}
-    </section>
-  );
+export default class Convoys extends Route {
+  catch(error: Error) {
+    this.fallback = <h1>{error instanceof NotFound ? "No such convoy" : error.message}</h1>;
+  }
+
+  render() {
+    return (
+      <section>
+        <Link to="/convoy">All convoys</Link>
+        {this.children}
+        <Route as={List} />
+      </section>
+    );
+  }
 }
 
-export function Page() {
+function List() {
   return (
     <>
       <h1>Convoys</h1>
@@ -18,8 +24,4 @@ export function Page() {
       <Link to="/convoy/maker/3">Maker 3</Link>
     </>
   );
-}
-
-export function Catch({ error }: { error: Error }) {
-  return <h1>{error instanceof NotFound ? "No such convoy" : error.message}</h1>;
 }

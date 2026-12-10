@@ -1,5 +1,9 @@
-export const Params = { id: "" };
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  return <h1>Convoy {Params.id}</h1>;
+export default class Convoy extends Route {
+  params = { id: "" };
+
+  render() {
+    return <h1>Convoy {this.params.id}</h1>;
+  }
 }

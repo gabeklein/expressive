@@ -1,5 +1,12 @@
-import { Params } from ".";
+import { get } from "@expressive/mvc";
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  return <h1>Notes for {Params.id}</h1>;
+import Space from ".";
+
+export default class Notes extends Route {
+  space = get(Space);
+
+  render() {
+    return <h1>Notes for {this.space.params.id}</h1>;
+  }
 }

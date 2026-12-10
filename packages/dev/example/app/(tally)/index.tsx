@@ -1,9 +1,8 @@
-import { Component } from "@expressive/mvc";
-import { HttpError } from "@expressive/dev";
+import { HttpError, Route } from "@expressive/dev";
 
 import { Closed, Overflow, add, close, fail, reset, where } from "../../api/tally";
 
-export class Page extends Component {
+export default class Tally extends Route {
   shown = "";
 
   async run(task: () => Promise<unknown>) {

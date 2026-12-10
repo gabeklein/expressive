@@ -1,21 +1,23 @@
-import { Link } from "@expressive/dev";
-import { Model } from "@expressive/mvc";
+import { Link, Route } from "@expressive/dev";
+import { set } from "@expressive/mvc";
 
 import { enter } from "../../api/room";
 
-export const Params = { id: "new" };
+export default class Room extends Route {
+  params = { id: "new" };
+  id = set(() => (this.params.id == "new" ? "new" : enter(this.params.id)), true);
 
-export default class Room extends Model {
-  id = Params.id;
-
-  protected async new() {
-    const { id } = this;
-
-    if (id != "new") this.id = await enter(id);
+  render() {
+    return (
+      <>
+        {this.children}
+        <Route as={Overview} />
+      </>
+    );
   }
 }
 
-export function Page() {
+function Overview() {
   const { id } = Room.get();
 
   if (id == "new") return <h1>New room</h1>;

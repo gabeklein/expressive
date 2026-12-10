@@ -1,5 +1,9 @@
-export const Params = { id: "" };
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  return <h1>Maker {Params.id}</h1>;
+export default class Maker extends Route {
+  params = { id: "" };
+
+  render() {
+    return <h1>Maker {this.params.id}</h1>;
+  }
 }

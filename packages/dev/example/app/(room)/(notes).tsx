@@ -1,6 +1,6 @@
 import { Link } from "@expressive/dev";
 
-export function Page() {
+export default function Notes() {
   return (
     <>
       <h1>Notes</h1>

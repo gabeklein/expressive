@@ -1,21 +1,40 @@
 import { Model } from "@expressive/mvc";
-import { NotFound } from "@expressive/dev";
+import { NotFound, Route } from "@expressive/dev";
 
 export class Feed extends Model {
   posts = ["hello", "world"];
 }
 
-export default class Blog extends Model {
+export default class Blog extends Route {
   feed = new Feed();
 
   protected new() {
-    this.get(() => {
-      document.title = "Blog";
+    if (typeof document != "undefined") document.title = "Blog";
+  }
+
+  catch(error: Error) {
+    return new Promise<void>(retry => {
+      this.fallback = (
+        <section role="alert">
+          <h1>{error instanceof NotFound ? "Blog post not found" : error.message}</h1>
+          <p>{this.feed.posts.length} posts</p>
+          <button onClick={() => retry()}>Retry</button>
+        </section>
+      );
     });
+  }
+
+  render() {
+    return (
+      <>
+        {this.children}
+        <Route as={Posts} />
+      </>
+    );
   }
 }
 
-export function Page() {
+function Posts() {
   const { posts } = Feed.get();
 
   return (
@@ -25,17 +44,5 @@ export function Page() {
         {posts.map(post => <li key={post}>{post}</li>)}
       </ul>
     </>
-  );
-}
-
-export function Catch({ error, retry }: { error: Error; retry: () => void }) {
-  const { feed } = Blog.get();
-
-  return (
-    <section role="alert">
-      <h1>{error instanceof NotFound ? "Blog post not found" : error.message}</h1>
-      <p>{feed.posts.length} posts</p>
-      <button onClick={retry}>Retry</button>
-    </section>
   );
 }

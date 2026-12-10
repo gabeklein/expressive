@@ -1,9 +1,17 @@
-/** URL params for everything in org/. */
-export const Params = {
-  /** The organisation's id. */
-  id: ""
-};
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  return <h1>Org {Params.id}</h1>;
+export default class Org extends Route {
+  params = {
+    /** The organisation's id. */
+    id: ""
+  };
+
+  render() {
+    return (
+      <>
+        {this.children}
+        <Route as={() => <h1>Org {this.params.id}</h1>} />
+      </>
+    );
+  }
 }

@@ -1,7 +1,17 @@
-export const Params = { path: [] as string[] };
+import { Route } from "@expressive/dev";
 
-export function Page() {
-  const { path } = Params;
+export default class Docs extends Route {
+  params = { path: [] as string[] };
 
-  return <h1>{path.length ? `Docs page ${path.join("/")}` : "Docs"}</h1>;
+  render() {
+    const { path } = this.params;
+
+    return (
+      <>
+        {this.children}
+        <Route as={() => <h1>Docs</h1>} />
+        <Route none as={() => <h1>Docs page {path.join("/")}</h1>} />
+      </>
+    );
+  }
 }

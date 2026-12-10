@@ -1,19 +1,14 @@
-import { Link } from "@expressive/dev";
-import { Model } from "@expressive/mvc";
+import { Link, Route } from "@expressive/dev";
 
-export const Params = { id: "lobby" };
+export default class Space extends Route {
+  params = { id: "lobby" };
 
-export default class Space extends Model {
-  name = Params.id.toUpperCase();
-}
-
-export function Page() {
-  const { name } = Space.get();
-
-  return (
-    <>
-      <h1>Space {name}</h1>
-      <Link to="notes">Notes</Link>
-    </>
-  );
+  render() {
+    return (
+      <>
+        {this.children}
+        <Route as={() => <><h1>Space {this.params.id.toUpperCase()}</h1><Link to="notes">Notes</Link></>} />
+      </>
+    );
+  }
 }

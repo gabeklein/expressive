@@ -1,8 +1,15 @@
-import { Params as Org } from "../..";
-import { Params as Team } from ".";
+import { Route } from "@expressive/dev";
+import { get } from "@expressive/mvc";
 
-export const Params = { name: "" };
+import Org from "../..";
+import Team from ".";
 
-export function Page() {
-  return <h1>{Params.name} of team {Team.id} at {Org.id}</h1>;
+export default class Member extends Route {
+  params = { name: "" };
+  org = get(Org);
+  team = get(Team);
+
+  render() {
+    return <h1>{this.params.name} of team {this.team.params.id} at {this.org.params.id}</h1>;
+  }
 }

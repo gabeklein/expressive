@@ -42,7 +42,7 @@ test("holds the current page until the gate admits a navigation", async ({ page,
   await expect(page).toHaveURL("/gate");
 });
 
-test("shows Catch when the gate refuses the visitor", async ({ page, context, baseURL, open: _ }) => {
+test("shows catch() when the gate refuses the visitor", async ({ page, context, baseURL, open: _ }) => {
   await pass(context, baseURL, "banned");
   await page.goto("/gate");
 
@@ -75,7 +75,7 @@ test("leaves the gate for another page while its admission is still pending", as
   await expect(page.getByRole("heading")).toHaveText("About");
 });
 
-test("shows Catch when the gate refuses an in-app navigation", async ({ page, context, baseURL, open }) => {
+test("shows catch() when the gate refuses an in-app navigation", async ({ page, context, baseURL, open }) => {
   await pass(context, baseURL, "banned");
   await open("/");
   await page.getByRole("link", { name: "Gate" }).click();
@@ -122,7 +122,7 @@ test("calls nothing at a guarded folder's default param, or outside it", async (
   expect(sent).toEqual([]);
 });
 
-test("shows a refusal in Catch, and calls again on retry", async ({ page, open }) => {
+test("shows a refusal in catch(), and calls again on retry", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
   await open("/");

@@ -1,22 +1,17 @@
-import { Model } from "@expressive/mvc";
+import { Route } from "@expressive/dev";
+import { set } from "@expressive/mvc";
 
 import { welcome } from "../../api/gate";
 
-export default class Visit extends Model {
-  name = "";
+export default class Gate extends Route {
+  name = set(() => welcome(), true);
 
-  protected async new() {
-    this.name = await welcome();
+  render() {
+    return (
+      <>
+        <h1>Gate</h1>
+        <p>Welcome, {this.name}</p>
+      </>
+    );
   }
-}
-
-export function Page() {
-  const { name } = Visit.get();
-
-  return (
-    <>
-      <h1>Gate</h1>
-      <p>Welcome, {name}</p>
-    </>
-  );
 }
