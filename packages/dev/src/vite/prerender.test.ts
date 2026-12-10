@@ -59,7 +59,7 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
 
 describe("prerender", () => {
   it("will write each static page and keep the shell as 200.html", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/about.tsx": PAGE, "app/docs/intro.tsx": PAGE, "app/blog.tsx": PAGE + '; export const Params = { slug: "" };' });
+    const root = built({ "app/index.tsx": PAGE, "app/(about).tsx": PAGE, "app/(docs)/(intro).tsx": PAGE, "app/(blog).tsx": PAGE + '; export const Params = { slug: "" };' });
     const { close } = renderer(() => ({}), ["/blog/hello/", "/about"]);
     const client = join(root, "dist", "client");
     const page = (path: string) => readFileSync(join(client, path, "index.html"), "utf8");
@@ -75,7 +75,7 @@ describe("prerender", () => {
   });
 
   it("will summarize route decisions and warn for empty, failed or unmatched pages", async () => {
-    const root = built({ "app/a.tsx": PAGE, "app/b.tsx": PAGE, "app/c.tsx": PAGE, "app/d.tsx": PAGE, "app/e.tsx": PAGE, "app/f.tsx": PAGE });
+    const root = built({ "app/(a).tsx": PAGE, "app/(b).tsx": PAGE, "app/(c).tsx": PAGE, "app/(d).tsx": PAGE, "app/(e).tsx": PAGE, "app/(f).tsx": PAGE });
 
     renderer(path => {
       if (path == "/a") return { path: "/" };
@@ -111,10 +111,10 @@ describe("prerender", () => {
     const root = built({
       "vite.config.mjs": config,
       "app/index.tsx": `export const Page = () => <p>home</p>;`,
-      "app/old.tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/"); };`,
-      "app/away.tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("https://auth.example.com/login"); };`,
-      "app/lost.tsx": `import { NotFound } from "@expressive/dev"; export const Page = () => { throw new NotFound(); };`,
-      "app/blog.tsx": `import { NotFound } from "@expressive/dev";
+      "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/"); };`,
+      "app/(away).tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("https://auth.example.com/login"); };`,
+      "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export const Page = () => { throw new NotFound(); };`,
+      "app/(blog).tsx": `import { NotFound } from "@expressive/dev";
         export const Params = { slug: "" };
         export const paths = () => ["/blog/a", "/blog/gone", "/blgo/typo"];
         export const Page = () => { const { slug } = Params; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; };`,
@@ -128,7 +128,7 @@ describe("prerender", () => {
   });
 
   it("will render a path encoded, as a browser reports it, into its decoded folder", async () => {
-    const root = built({ "app/blog.tsx": PAGE + '; export const Params = { slug: "" }; export const paths = () => [];' });
+    const root = built({ "app/(blog).tsx": PAGE + '; export const Params = { slug: "" }; export const paths = () => [];' });
     const render = vi.fn((path: string) => ({ html: path }));
 
     renderer(render, ["/blog/a b", "/blog/caf%C3%A9"]);
@@ -141,7 +141,7 @@ describe("prerender", () => {
   });
 
   it("will summarize one route decision", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/old.tsx": PAGE });
+    const root = built({ "app/index.tsx": PAGE, "app/(old).tsx": PAGE });
     renderer(path => path == "/old" ? { path: "/" } : {});
 
     expect(await prerender(root)).toEqual(["/"]);
@@ -150,7 +150,7 @@ describe("prerender", () => {
   });
 
   it("will leave pages that call the server to the client quietly", async () => {
-    const root = built({ "app/index.tsx": PAGE, "app/a.tsx": PAGE, "app/b.tsx": PAGE });
+    const root = built({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE, "app/(b).tsx": PAGE });
 
     renderer(path => (path == "/" ? {} : null));
 

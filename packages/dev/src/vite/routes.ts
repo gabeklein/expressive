@@ -2,13 +2,12 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import { namesOf, PARAMS, required, segments, variants, type Key } from "./params";
-import { isOld, migration, oldNames, renamed, unrouted } from "./names";
+import { migration, oldNames, parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
-const REMOTE = /^remote\.[cm]?[jt]s$/i;
-const VIEW = /\.[jt]sx$/;
-const PLACED = ["Page", "Layout", "Loading", "Catch"];
+const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
+const MENTIONS = new RegExp(`\\b(${LEGACY.join("|")})\\b`);
 export const CALL = "call.ts";
 
 const ROLES = [
@@ -164,15 +163,14 @@ function newNode(fields: Partial<RouteNode>): RouteNode {
 interface Walk {
   appDir: string;
   scan: ExportScanner;
-  old: string[];
-  routing: string[];
   found: string[];
 }
 
 async function scanApp(appDir: string, scan: ExportScanner): Promise<RouteNode> {
-  const walk: Walk = { appDir, scan, old: oldNames(dirname(appDir)), routing: [], found: [] };
+  const old = oldNames(dirname(appDir));
+  const walk: Walk = { appDir, scan, found: [] };
   const root = await scanDir(appDir, "", "", walk);
-  const found = [...(walk.old.length ? [migration(walk.old, walk.routing)] : []), ...walk.found];
+  const found = [...(old.length ? [migration(old, [])] : []), ...walk.found];
 
   if (found.length) throw new Error(found.join("\n"));
 
@@ -215,38 +213,40 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     node.names = namesOf(own, above);
   }
 
-  const remote = entries.find(entry => REMOTE.test(entry) || (/^remote$/i.test(entry) && statSync(join(dir, entry)).isDirectory()));
-
-  if (remote && !(await routable(join(dir, remote), scan))) throw new Error(moved(appDir, join(dir, remote)));
-
   for (const entry of entries) {
     const full = join(dir, entry);
     const isDir = statSync(full).isDirectory();
     const ext = extname(entry);
 
-    if ((!isDir && !ROUTE_EXT.has(ext)) || unrouted(entry, isDir)) continue;
+    if ((!isDir && !ROUTE_EXT.has(ext)) || skipped(entry, isDir)) continue;
 
     const wrong = renamed(entry, isDir, false, dir === appDir);
 
     if (wrong) {
-      if (!isOld(entry, isDir)) walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
+      walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
+      continue;
+    }
+
+    const index = !isDir && basename(entry, ext) === "index";
+    const raw = routeOf(entry, isDir);
+
+    if (!index && !raw) {
+      await plain(full, isDir, walk, !entry.startsWith("_"));
       continue;
     }
 
     if (isDir) {
-      node.children.push(await scanDir(full, entry, name + pascal(entry), walk, above));
+      node.children.push(await scanDir(full, raw!, name + pascal(raw!), walk, above));
       continue;
     }
 
-    const raw = basename(entry, ext);
     const source = readFileSync(full, "utf8");
     const scanned = await scan(source, full);
     const exports = new Set(scanned.exports);
     const { classDefault, modelDefault, label, routeParameter, dropsChildren, params } = scanned;
 
-    if (raw !== "index" && !ROLES.some(role => exports.has(role))) {
-      if (params) walk.found.push(`${nameOf(appDir, full)}: exports Params without a route role - export Page or a default, or name it _${entry}.`);
-      else if (STAR.test(source)) console.warn(`${nameOf(appDir, full)}: export * hides what it re-exports, so it isn't routed - list Page, Layout, Loading, Catch or default by name to route it.`);
+    if (!index && !ROLES.some(role => exports.has(role))) {
+      walk.found.push(`${nameOf(appDir, full)}: a route exports Page, Layout, Loading, Catch or default${STAR.test(source) ? " by name - export * hides what it re-exports" : ""}.`);
       continue;
     }
 
@@ -258,7 +258,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     if (exports.has("label") && typeof label != "string")
       throw new Error(`${full} exports a label that is not a string literal.`);
 
-    if (raw === "index") {
+    if (index) {
       node.file = full;
       node.exports = exports;
       node.classDefault = classDefault;
@@ -268,11 +268,9 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
       continue;
     }
 
-    if (walk.old.length) walk.routing.push(`${nameOf(appDir, full)} → ${urlOf(appDir, dir, raw)}`);
-
     node.children.push(newNode({
-      segment: raw,
-      name: name + pascal(raw),
+      segment: raw!,
+      name: name + pascal(raw!),
       file: full,
       exports,
       classDefault,
@@ -289,7 +287,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk, t
     const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment.toLowerCase() === leaf.segment.toLowerCase());
 
     if (!folder) continue;
-    if (folder.segment !== leaf.segment) throw new Error(`${leaf.file} and the folder ${folder.segment}/ differ only in case - URLs match in any case, so name them alike.`);
+    if (folder.segment !== leaf.segment) throw new Error(`${leaf.file} and the folder (${folder.segment})/ differ only in case - URLs match in any case, so name them alike.`);
     if (leaf.params && (folder.params || folder.rest)) throw new Error(`${leaf.file}: a page with Params beside ${folder.file}, which declares Params too - /${leaf.segment}/… would be either. Declare them in one place.`);
     if (!leaf.params?.some(required) && ROLES.some(role => folder.exports.has(role))) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
     if (!leaf.params) continue;
@@ -332,28 +330,35 @@ export const preload = files => Promise.allSettled(files.flatMap(file => (loads.
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
-const urlOf = (appDir: string, dir: string, raw: string) => "/" + [...relative(appDir, dir).split(sep).filter(Boolean), raw].join("/");
+/** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
+async function plain(path: string, dir: boolean, walk: Walk, legacy: boolean): Promise<void> {
+  if (dir) {
+    for (const entry of readdirSync(path).sort()) {
+      const full = join(path, entry);
+      const isDir = statSync(full).isDirectory();
 
-async function routable(path: string, scan: ExportScanner): Promise<boolean> {
-  if (statSync(path).isDirectory()) {
-    for (const entry of readdirSync(path))
-      if (VIEW.test(entry) || (await routable(join(path, entry), scan))) return true;
+      if ((!isDir && !ROUTE_EXT.has(extname(entry))) || skipped(entry, isDir)) continue;
+      if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
+      else await plain(full, isDir, walk, legacy && !entry.startsWith("_"));
+    }
 
-    return false;
+    return;
   }
 
-  if (!ROUTE_EXT.has(extname(path))) return false;
+  if (!legacy) return;
 
-  const { exports } = await scan(readFileSync(path, "utf8"), path);
+  const source = readFileSync(path, "utf8");
 
-  return [...exports].some(name => PLACED.includes(name));
-}
+  if (!MENTIONS.test(source)) return;
 
-function moved(appDir: string, file: string): string {
-  const folders = relative(appDir, dirname(file)).split(sep).filter(Boolean);
-  const shown = nameOf(appDir, file) + (statSync(file).isDirectory() ? "/" : "");
+  const exports = new Set((await walk.scan(source, path)).exports);
 
-  return `${shown}: server calls live in /api now - move it to ${["api", ...folders, "name.ts"].join("/")}`;
+  if (!LEGACY.some(role => exports.has(role))) return;
+
+  const ext = extname(path);
+  const raw = basename(path, ext);
+
+  walk.found.push(`${nameOf(walk.appDir, path)}: plain names are code now - ${raw === "index" ? `rename the folder (${basename(dirname(path))})/` : `rename it (${raw})${ext}`}`);
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {

@@ -86,7 +86,7 @@ describe("scanApi", () => {
     ]);
   });
 
-  it("will name what each old name became, and each plain file it would route, until no old names remain", () => {
+  it("will name what each old name became, and each plain file it would route, until no old names remain, leaving app/ (name) routes alone", () => {
     const files = {
       "api/(group)/a.ts": GET,
       "api/(about).ts": GET,
@@ -103,7 +103,6 @@ describe("scanApi", () => {
 
     expect(old.problems).toEqual([[
       "Plain file names route now, and these old names remain - rename each:",
-      "  app/(home).tsx: a plain name is a route now - rename it home.tsx",
       "  api/(about).ts: a plain name is a route now - rename it about.ts",
       "  api/(group): a plain name is a route now - rename it group/",
       `  api/[...]: ${CATCH}`,

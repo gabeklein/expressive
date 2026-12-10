@@ -72,7 +72,7 @@ describe("vite host", () => {
   });
 
   it("routed project: entry mounts the generated router module on @expressive/dom", async () => {
-    const server = await serve(project({ "app/index.tsx": PAGE, "app/blog.tsx": `${PAGE}; export const Params = { slug: "" };` }));
+    const server = await serve(project({ "app/index.tsx": PAGE, "app/(blog).tsx": `${PAGE}; export const Params = { slug: "" };` }));
 
     const main = await server.transformRequest("/.expressive/main.tsx");
     expect(main?.code).toContain("dom/src/index");
@@ -140,40 +140,40 @@ describe("vite host", () => {
   it("will throw if client code imports a server-only name, the host adapter or the plumbing, but not server code", async () => {
     const server = await serve(project({
       "app/index.tsx": 'import { Current } from "@expressive/rpc"; export const Page = () => Current',
-      "app/host.tsx": 'import { toNode } from "@expressive/rpc/http"; export const Page = () => toNode',
-      "app/plumbing.tsx": 'import { within } from "@expressive/rpc/protocol"; export const Page = () => within',
-      "app/ok.tsx": 'import { NotFound } from "@expressive/rpc"; export const Page = () => NotFound',
-      "app/doc.tsx": '/** Server code reads `import { Current } from "@expressive/rpc"`. */\nexport const Page = () => <p>doc</p>',
+      "app/(host).tsx": 'import { toNode } from "@expressive/rpc/http"; export const Page = () => toNode',
+      "app/(plumbing).tsx": 'import { within } from "@expressive/rpc/protocol"; export const Page = () => within',
+      "app/(ok).tsx": 'import { NotFound } from "@expressive/rpc"; export const Page = () => NotFound',
+      "app/(doc).tsx": '/** Server code reads `import { Current } from "@expressive/rpc"`. */\nexport const Page = () => <p>doc</p>',
     }));
 
     await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports Current from @expressive/rpc, which only its server build exports.");
-    await expect(server.transformRequest("/app/host.tsx")).rejects.toThrow("app/host.tsx imports @expressive/rpc/http, the host adapter - only a server entry uses it.");
-    await expect(server.transformRequest("/app/plumbing.tsx")).rejects.toThrow("app/plumbing.tsx imports @expressive/rpc/protocol, server plumbing - only a server or host module uses it.");
-    expect((await server.transformRequest("/app/ok.tsx"))?.code).toContain("NotFound");
-    expect((await server.transformRequest("/app/doc.tsx"))?.code).toContain("doc");
+    await expect(server.transformRequest("/app/(host).tsx")).rejects.toThrow("app/(host).tsx imports @expressive/rpc/http, the host adapter - only a server entry uses it.");
+    await expect(server.transformRequest("/app/(plumbing).tsx")).rejects.toThrow("app/(plumbing).tsx imports @expressive/rpc/protocol, server plumbing - only a server or host module uses it.");
+    expect((await server.transformRequest("/app/(ok).tsx"))?.code).toContain("NotFound");
+    expect((await server.transformRequest("/app/(doc).tsx"))?.code).toContain("doc");
     expect((await server.environments.ssr.transformRequest("/app/index.tsx"))?.code).toContain("Current");
-    expect((await server.environments.ssr.transformRequest("/app/host.tsx"))?.code).toContain("toNode");
-    expect((await server.environments.ssr.transformRequest("/app/plumbing.tsx"))?.code).toContain("within");
+    expect((await server.environments.ssr.transformRequest("/app/(host).tsx"))?.code).toContain("toNode");
+    expect((await server.environments.ssr.transformRequest("/app/(plumbing).tsx"))?.code).toContain("within");
   });
 
   it("will bind a route's Params to its generated module, and point imports of it there", async () => {
     const server = await serve(project({
       "app/index.tsx": PAGE,
-      "app/room/index.tsx": `export const Params = { id: "new" }; ${PAGE}`,
-      "app/room/notes.tsx": `import { Params as Room } from "."; export const Params = { tab: "all" }; export const Page = () => Room.id + Params.tab;`,
+      "app/(room)/index.tsx": `export const Params = { id: "new" }; ${PAGE}`,
+      "app/(room)/(notes).tsx": `import { Params as Room } from "."; export const Params = { tab: "all" }; export const Page = () => Room.id + Params.tab;`,
       "app/room/notes.md": "Params",
       "api/photo.ts": `export const Params = { id: "" }; export const GET = () => Params.id;`,
       "api/docs/index.ts": `export const Params = { path: [] as string[] }; export const GET = () => Params.path;`,
     }));
-    const id = join(server.config.root, ".expressive/params/app/room/index.tsx");
+    const id = join(server.config.root, ".expressive/params/app/(room)/index.tsx");
 
-    expect((await server.transformRequest("/app/room/index.tsx"))?.code).toContain('import { Params } from "/.expressive/params/app/room/index.tsx"');
-    const notes = (await server.transformRequest("/app/room/notes.tsx"))?.code;
+    expect((await server.transformRequest("/app/(room)/index.tsx"))?.code).toContain('import { Params } from "/.expressive/params/app/(room)/index.tsx"');
+    const notes = (await server.transformRequest("/app/(room)/(notes).tsx"))?.code;
 
-    expect(notes).toContain('import { Params as Room } from "/.expressive/params/app/room/index.tsx"');
-    expect(notes).toContain('import { Params } from "/.expressive/params/app/room/notes.tsx"');
+    expect(notes).toContain('import { Params as Room } from "/.expressive/params/app/(room)/index.tsx"');
+    expect(notes).toContain('import { Params } from "/.expressive/params/app/(room)/(notes).tsx"');
     expect(await server.pluginContainer.load(id)).toContain('"id": { enumerable: true, configurable: true, get: () => read(level, "id") },');
-    expect(await server.pluginContainer.resolveId("/.expressive/params/app/room/index.tsx")).toMatchObject({ id });
+    expect(await server.pluginContainer.resolveId("/.expressive/params/app/(room)/index.tsx")).toMatchObject({ id });
     expect(await server.pluginContainer.load(join(server.config.root, ".expressive/params/app/index.tsx"))).toContain("Object.defineProperties(Params, {\n});");
     expect((await server.environments.ssr.transformRequest("/api/photo.ts"))?.code).toContain('.Current.get().params["id"]');
     expect((await server.environments.ssr.transformRequest("/api/docs/index.ts"))?.code).toContain("const Params = { path: [] };");
@@ -182,8 +182,8 @@ describe("vite host", () => {
     const plugin = server.config.plugins.find(plugin => plugin.name === "expressive")!;
     const hot = (file: string) => (plugin.hotUpdate as Function).call({ environment: server.environments.client }, { file: join(server.config.root, file), modules: [] });
 
-    await server.transformRequest("/.expressive/params/app/room/index.tsx");
-    expect(hot("app/room/index.tsx")).toEqual([server.environments.client.moduleGraph.getModuleById(id)]);
+    await server.transformRequest("/.expressive/params/app/(room)/index.tsx");
+    expect(hot("app/(room)/index.tsx")).toEqual([server.environments.client.moduleGraph.getModuleById(id)]);
     expect(hot("app/index.tsx")).toBeUndefined();
   });
 
@@ -303,14 +303,14 @@ describe("vite host", () => {
   it("will serve the prerender entry, listing paths only from modules below a dynamic segment", async () => {
     const server = await serve(project({
       "app/index.tsx": PAGE + "; export const paths = () => [];",
-      "app/blog.tsx": PAGE + "; export const Params = { slug: \"\" }; export const paths = () => [];",
+      "app/(blog).tsx": PAGE + "; export const Params = { slug: \"\" }; export const paths = () => [];",
     }));
 
     const entry = await server.pluginContainer.load(join(server.config.root, ".expressive/prerender.tsx"));
     const code = typeof entry == "string" ? entry : entry!.code;
 
     expect(code).toContain(`import * as routes from "./routes.tsx";`);
-    expect(code).toContain(`import { paths as p0 } from "../app/blog.tsx";`);
+    expect(code).toContain(`import { paths as p0 } from "../app/(blog).tsx";`);
     expect(code).not.toContain("app/index.tsx");
     expect(await server.transformRequest("/.expressive/prerender.tsx")).toBeTruthy();
   });
@@ -580,16 +580,16 @@ describe("vite host", () => {
     const sent: unknown[] = [];
     server.ws.send = ((payload: unknown) => void sent.push(payload)) as any;
 
-    server.watcher.emit("add", join(root, "app/about.tsx"));
+    server.watcher.emit("add", join(root, "app/(about).tsx"));
     await server.transformRequest("/.expressive/routes.tsx");
-    server.watcher.emit("unlink", join(root, "app/about.tsx"));
+    server.watcher.emit("unlink", join(root, "app/(about).tsx"));
     server.watcher.emit("add", join(root, "elsewhere.ts"));
 
     expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]);
   });
 
   it("will reload the page when a file under api/ moves while old names fail the route tree", async () => {
-    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/about.tsx": PAGE, "api/(x).ts": "export const GET = () => 1;" }));
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": PAGE, "api/(x).ts": "export const GET = () => 1;" }));
     const server = await serve(root);
     const sent: unknown[] = [];
     server.ws.send = ((payload: unknown) => void sent.push(payload)) as any;
@@ -603,7 +603,7 @@ describe("vite host", () => {
     server.watcher.emit("add", join(root, "api/x.ts"));
 
     expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]);
-    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain("app/about.tsx");
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain("app/(about).tsx");
 
     server.watcher.emit("add", join(root, "api/z.ts"));
     expect(sent).toHaveLength(2);
@@ -617,11 +617,11 @@ describe("vite host", () => {
 
     expect(await status("/about")).toBe(404);
 
-    writeFileSync(join(root, "app/about.tsx"), "export function Page( {");
-    server.watcher.emit("add", join(root, "app/about.tsx"));
+    writeFileSync(join(root, "app/(about).tsx"), "export function Page( {");
+    server.watcher.emit("add", join(root, "app/(about).tsx"));
     expect(await status("/about")).toBe(500);
 
-    writeFileSync(join(root, "app/about.tsx"), PAGE);
+    writeFileSync(join(root, "app/(about).tsx"), PAGE);
     expect(await status("/about")).toBe(200);
   });
 
@@ -721,8 +721,8 @@ describe("vite host", () => {
       export class Closed extends Error {}
     `,
     "api/shop.ts": "export async function price() { return 3; }",
-    "app/shop/index.tsx": "import { price } from '../../api/shop'; export const Page = () => price",
-    "app/tally/index.tsx": "import { add, bound } from '../../api/tally'; export const Page = () => [add, bound]",
+    "app/(shop)/index.tsx": "import { price } from '../../api/shop'; export const Page = () => price",
+    "app/(tally)/index.tsx": "import { add, bound } from '../../api/tally'; export const Page = () => [add, bound]",
     "api/tally.ts": `
       import { Current } from "@expressive/rpc";
       export class Over extends Error { status = 409 }
@@ -734,7 +734,7 @@ describe("vite host", () => {
     "api/item.ts": `import { Current } from "@expressive/rpc"; export const Params = { id: "" }; export const GET = () => (((globalThis as any).hostCurrent ?? Current).get().params);`,
     "api/page.ts": "export const Params = { n: 1 }; export const GET = () => ({ n: Params.n });",
     "api/desk.ts": "export class Taken extends Error { status = 409; } export async function desk(n: number) { if (n > 1) throw new Taken('big'); return n; }",
-    "app/desk.tsx": "import { desk, Taken } from '../api/desk'; export const Page = () => [desk, Taken]",
+    "app/(desk).tsx": "import { desk, Taken } from '../api/desk'; export const Page = () => [desk, Taken]",
   };
 
   const post = (path: string, name: string, body: string, deny = false) =>
@@ -841,7 +841,7 @@ describe("vite host", () => {
       "app/index.tsx": PAGE,
       "public/robots.txt": "robots",
       "api/tally.ts": "export async function add(a: number, b: number) { return a + b }",
-      "app/tally.tsx": "import { add } from '../api/tally'; export const Page = () => add",
+      "app/(tally).tsx": "import { add } from '../api/tally'; export const Page = () => add",
     });
     const { default: app } = await built(root, { env: false });
     const { handler } = await import(join(root, "dist/server/app.js"));
@@ -1378,7 +1378,7 @@ describe("vite host", () => {
     it("builds the node service with the calls the client imports, by name with their signatures", async () => {
       const files = {
         "app/index.tsx": "import { account, Taken } from '../api/account'; export const Page = () => [account, Taken]",
-        "app/admin.tsx": "import { staff } from '../api/admin'; export const Page = () => staff",
+        "app/(admin).tsx": "import { staff } from '../api/admin'; export const Page = () => staff",
         "api/admin/index.ts": "export default () => {};",
         "api/admin.ts": "export async function staff() { return 1; } export async function unused() { return 2; }",
         "api/account.ts": "export class Taken extends Error {} export async function account() { return 'acct'; } export async function rename() { return 1; }",

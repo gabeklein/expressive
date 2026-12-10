@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 import { apiParams, declared, namesOf, paramsModule, rebound, segments, variants, type Key } from "./params";
 
-const keys = (source: string) => declared("app/x.tsx", "/app/x.tsx", source)?.keys;
+const keys = (source: string) => declared("app/(x).tsx", "/app/(x).tsx", source)?.keys;
 
 describe("declared", () => {
   it("will read each key's kind and default from the literal", () => {
@@ -21,7 +21,7 @@ describe("declared", () => {
 
   it("will find the statement to rewrite", () => {
     const source = 'import x from "y";\nexport const Params = { id: "" };\nexport const Page = () => x;';
-    const found = declared("app/x.tsx", "/app/x.tsx", source)!;
+    const found = declared("app/(x).tsx", "/app/(x).tsx", source)!;
 
     expect(source.slice(found.start, found.end)).toBe('export const Params = { id: "" };');
   });
@@ -72,10 +72,10 @@ describe("variants", () => {
 
 describe("modules", () => {
   it("will bind getters to the level through dev's reader, keeping the level across hot updates", () => {
-    const code = paramsModule("app/x/index.tsx", [{ name: "id", kind: "string", value: "new" }]);
+    const code = paramsModule("app/(x)/index.tsx", [{ name: "id", kind: "string", value: "new" }]);
 
     expect(code).toContain('Route[Symbol.for("@expressive/dev#params")]');
-    expect(code).toContain('Object.assign(level, {"tag":"app/x/index.tsx","keys":[{"name":"id","kind":"string","value":"new"}]});');
+    expect(code).toContain('Object.assign(level, {"tag":"app/(x)/index.tsx","keys":[{"name":"id","kind":"string","value":"new"}]});');
     expect(code).toContain('"id": { enumerable: true, configurable: true, get: () => read(level, "id") },');
     expect(code).toContain("import.meta.hot.data.level = level;");
   });
@@ -102,9 +102,9 @@ describe("rebound", () => {
   it("will point an import of only Params from a route at its generated module", () => {
     const root = mkdtempSync(join(tmpdir(), "params-"));
     const files = {
-      "app/org/index.tsx": 'export const Params = { id: "" };',
-      "app/org/team/member.tsx": "export const Page = () => null;",
-      "app/org/helper.ts": "export const other = 1;",
+      "app/(org)/index.tsx": 'export const Params = { id: "" };',
+      "app/(org)/(team)/(member).tsx": "export const Page = () => null;",
+      "app/(org)/helper.ts": "export const other = 1;",
       "lib/x.ts": 'export const Params = { id: "" };',
     };
 
@@ -126,12 +126,12 @@ describe("rebound", () => {
       'import { Params as Outside } from "../../../lib/x";',
       'import { Params as Package } from "@scope/package";',
     ].join("\n");
-    const file = join(root, "app/org/team/member.tsx");
+    const file = join(root, "app/(org)/(team)/(member).tsx");
     const edits = rebound(file, source, root, join(root, "app"));
 
     expect(edits.map(([start, end, text]) => [source.slice(start, end), text])).toEqual([
-      ['".."', '"/.expressive/params/app/org/index.tsx"'],
-      ['"../index"', '"/.expressive/params/app/org/index.tsx"'],
+      ['".."', '"/.expressive/params/app/(org)/index.tsx"'],
+      ['"../index"', '"/.expressive/params/app/(org)/index.tsx"'],
     ]);
     expect(rebound(file, 'import { x } from "..";', root, join(root, "app"))).toEqual([]);
   });
