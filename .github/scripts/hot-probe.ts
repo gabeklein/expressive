@@ -1481,7 +1481,7 @@ async function gates() {
   write(dir, {
     'app/index.tsx': `export const Page = () => <h1>Home</h1>;
 `,
-    'app/vault/index.tsx': `import { Component } from '@expressive/mvc';
+    'app/(vault)/index.tsx': `import { Component } from '@expressive/mvc';
 import { open } from '../../api/vault/open';
 
 export class Page extends Component {
@@ -1574,7 +1574,7 @@ export class Page extends Component {
   write(dir, {
     'app/index.tsx': `export const Page = () => <h1>Home</h1>;
 `,
-    'app/room/index.tsx': room('lobby')
+    'app/(room)/index.tsx': room('lobby')
   });
 
   const vite = await createServer({
@@ -1600,7 +1600,7 @@ export class Page extends Component {
     await shows('#read', 'lobby');
     await browser.eval(`window.__probe = 'alive'`);
 
-    await Bun.write(join(dir, 'app/room/index.tsx'), room('hall'));
+    await Bun.write(join(dir, 'app/(room)/index.tsx'), room('hall'));
     await shows('h1', 'Room hall');
     await shows('#read', 'hall');
 
