@@ -133,6 +133,14 @@ every phase below is in. Does not land on `main` itself.
 - Calls: plain modules under `api/` that client code imports. Only imported names become endpoints;
   importing a non-call (not an async function, `Error` class or type) fails the build. Call URLs stay
   path-derived (`/api/admin/desk/list`) but aren't matched as routes. Client imports keep plain paths.
+- Done as follows. Modules have a kind - `gate`, `route` or `call` - in place of `index`. The URL tree
+  holds gates and routes only; a call module's path 404s. A route, its calls and its folder's gate
+  share a path (`(desk).ts`, `desk.ts`, `desk/index.ts`), and the gate guards both. A call module's
+  exports stay strict (async functions, `Error` classes, types), so a non-call can't be imported at
+  all; the client build already keeps only the calls it renders (`renderedExports`), and dev serves
+  every call. Gates and routes may export `Error` classes; the client may import only types from
+  them. Old names fail per entry; the one-message migration list (and app/'s failing on api/'s old
+  names) is gone.
 
 ## Phases
 
@@ -148,9 +156,13 @@ every phase below is in. Does not land on `main` itself.
 5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
 6. Docs (skill, website), example app, hot-probe dev cases, changeset.
 
-Phases 1-4 are done; see the notes under app/ and Server and prerendering.
+Phases 1-5 are done; see the notes under app/, Server and prerendering, and api/.
 
 ## Open
+
+- api/ `(x)/` folders fail ("the route is `(x).ts` beside it, and `x/` holds its helpers and its
+  gate"). Chosen conservatively; the alternative is `(x)/` as a routed folder like app/'s. Review.
+- api/ has no route at `/api` itself: `api/index.ts` only gates and `(index).ts` fails.
 
 - Root `Router` subclass: dropped in phase 2 (a named `Router` export fails generation). Revisit if
   an app needs `navigate()` overrides.
