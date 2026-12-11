@@ -47,46 +47,62 @@ vite.config.ts        optional, merged under the host's
 
 ## Route modules
 
-A route module's `default` is its route - the only export that counts.
+A route module's default export is its route - the only export that counts; exporting a class there binds it to that place in the tree.
 
 - A function, or a `Component` class from `@expressive/mvc` (a `Form` subclass included): a leaf's page, or on a folder's `index` the frame, given the matched route below as `children` (`this.props.children` in a class). No params - it renders as given, its state its own.
-- A class extending `Route` from `@expressive/dev`: `render()` is the frame, `this.children` the matched file route below - empty at the route's own path, so the page there is a code route: `<Route as={Overview} />`. Fields, `new()` and methods as on any Component; `X.get()` finds it below.
-- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without `default` fails; an `index` without one passes its folder through.
-- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: a code route or a function leaf, `render()`, `fallback`, `catch()`, `params`, `label`, `static paths()`; the root renders `Router` from `@expressive/dev` - no custom one.
+- A class extending `Route` from `@expressive/dev`: the route and its level's state - fields, `new()` and methods as on any Component; `X.get()` finds it below. A Route with only fields is a state or gate level with no frame of its own.
+- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
+- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `protected Default()`, `protected Layout()`, `protected Fallback()`, `protected Catch()`, `params`, `label`, `static paths()` on the Route; the root renders `Router` from `@expressive/dev` - no custom one.
+
+A Route's render is built from four optional protected subcomponents, each bound to the Route - they read `this.params` and its fields, and re-render when those change:
+
+| Hook | Shows |
+| --- | --- |
+| `Layout({ children })` | The level's frame, around `Default` or the matched file route below. Absent: no frame. |
+| `Default()` | Content at the Route's own path, where no file route below matches - a leaf Route's whole page. |
+| `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does (as `fallback`, unless that is set). |
+| `Catch({ error, retry })` | An error from the Route or below, in place of the Route; `retry` builds it again. `Redirect`s are followed before it sees them. |
 
 ```tsx
 // app/(blog)/index.tsx - /blog, and the frame of every route in (blog)/
 import { NotFound, Route } from "@expressive/dev";
-import { set } from "@expressive/mvc";
+import { Component, set } from "@expressive/mvc";
 import { posts } from "../../api/blog";
 
 export default class Blog extends Route {
   label = "Blog";
-  fallback = <p>Loading…</p>;
   posts = set(() => posts(), true);
 
-  catch(error: Error) {
-    if (error instanceof NotFound) this.fallback = <h1>No such post</h1>;
-    else return new Promise<void>(retry => (this.fallback = <button onClick={() => retry()}>Retry</button>));
+  protected Layout({ children }: { children?: Component.Node }) {
+    return <main><h1>{this.label}</h1>{children}</main>;
   }
 
-  render() {
-    return <main>{this.children}<Route as={Posts} /></main>;
+  protected Default() {
+    return <ul>{this.posts.map(post => <li key={post}>{post}</li>)}</ul>;
+  }
+
+  protected Fallback() {
+    return <p>Loading…</p>;
+  }
+
+  protected Catch({ error, retry }: { error: Error; retry: () => void }) {
+    return error instanceof NotFound ? <h1>No such post</h1> : <button onClick={retry}>Retry</button>;
   }
 }
-
-const Posts = () => <ul>{Blog.get().posts.map(post => <li key={post}>{post}</li>)}</ul>;
 ```
 
+- `render()` overridden places the Route's content itself - the hooks go unused unless it places them (`<this.Default />`). `this.children` is the matched file route below, empty at the Route's own path, so content there is a code route: `<Route as={Overview} />`. `fallback` and `catch()` work beneath either.
+- A member beats its hook: a Route declaring `catch()` never shows `Catch`; a `fallback` other than the default covers the Route's own data in place of `Fallback`, which still frames what `Layout` holds.
+- A `Component` class page is its own boundary - its `fallback` (default nothing) covers its data, not the `Fallback` above.
 - Built when its route enters, with `params` applied before `new()`; a param change rebuilds it, leaving destroys it. Its effects start in the browser only.
 - Guard in `new()`: throw `Redirect` or `NotFound`. Data a page needs before it shows is a required field, `set(fn, true)`, read in `render()` - its route holds in-app navigation until it resolves, and shows `fallback` on a cold load; a rejection reaches `catch()`. An async `new()` holds nothing - its rejection reaches the `catch()` above. `new()` runs once per instance, so a sign-out guard there does not re-run - read the session while rendering when the page must react.
-- `fallback` - shown while its data or a route below suspends on a cold load. Default none - the nearest one above shows. Its own code load is the parent's.
-- `catch(error)` - catches its data, guards and the routes below. Set `this.fallback` to show something; return a promise to hold it until it settles - resolving renders afresh. The path changing or a hot update ends it too. Throwing or rejecting hands the error to the `catch()` above; a route without one passes errors up. Unmatched paths below a folder whose route declares `catch()` throw `NotFound` there; without one, the root shows a plain 404 or generic error.
+- `fallback` - shown while its data or a route below suspends on a cold load - `Fallback` is its component form. Default none - the nearest one above shows. Its own code load is the parent's.
+- `catch(error)` - catches its data, guards and the routes below - `Catch` is its component form. Set `this.fallback` to show something; return a promise to hold it until it settles - resolving renders afresh. The path changing or a hot update ends it too. Throwing or rejecting hands the error to the `catch()` above; a route without one passes errors up. Unmatched paths below a folder whose Route declares `catch()` or `Catch` throw `NotFound` there; without one, the root shows a plain 404 or generic error.
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()`, a required field. From an event handler or effect, `Route.get().goto(path)`. A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`). A redirect immediately followed by another shows `catch()`; `a → b → c` stops at `b`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`), a string.
 - `static paths()` - below a required or rest param, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
 - Generation imports every route module in Node, through Vite's module runner with the app's aliases, to read `params` and `label` off `new X()` - keep browser globals out of module scope and field initialisers. `api/` imports are empty there.
-- Hot reload keeps a route class and its state through edits to `render()` and methods; an edit to `new()` rebuilds it, an edit to fields or `params` reloads the page. A hot update ends a shown `catch()`.
+- Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields or `params` reloads the page. A hot update ends a shown `catch()` or `Catch`.
 
 Each module but the root is its own chunk, loaded on first entry - the `fallback` above covers it.
 

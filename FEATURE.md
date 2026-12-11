@@ -42,12 +42,24 @@ every phase below is in. Does not land on `main` itself.
   Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
   filled values (verified on mvc 0.100). A plain initialiser reading `this.params` sees the default.
 - Matching stays the router's, on the emitted patterns; route modules stay lazy chunks.
-- A function or `Component` class `default` (mvc's `Component`, `Form` and the like used directly)
-  is a leaf page, or on a folder `index` the frame, given `children` - no params, never sampled.
+- A function or a `Component` class (mvc's `Component`, `Form` and the like used directly) as a
+  module's default export is a leaf page, or on a folder `index` the frame, given `children` - no params, never sampled.
   Only a class extending `Route` from `@expressive/dev` is sampled for `params` and `label`; any
   other class or value fails. Generation tells a `Component` class by importing `@expressive/mvc`
-  through the same module runner, so it is the app's copy. At a route's bare path `this.children` is
-  empty; a page there is a code route in `render()` (`<Route as={Overview} />`).
+  through the same module runner, so it is the app's copy.
+- A Route's render is four optional protected subcomponents, bound to the Route like any mvc
+  PascalCase method: `Layout({ children })` the frame, `Default()` the content at its own path
+  (`<Route as={this.Default} />` after the file routes, or the whole page on a leaf Route),
+  `Fallback()` (a boundary inside `Layout`, and the Route's own `fallback` unless that is set) and
+  `Catch({ error, retry })` (shown in place of the Route through `catch()`, `Redirect`s followed
+  first; `retry` builds it again). With none of them, the Route renders as router's `Route` does.
+  The orchestration lives in dev's `Route#render()`, nowhere in generation. Overriding `render()`
+  places content by hand: at a Route's own path `this.children` is empty, so content there is a
+  code route (`<Route as={Overview} />`).
+- A member beats its hook: a declared `catch()` leaves `Catch` unused; a `fallback` other than the
+  default covers the Route's own data in place of `Fallback`, which still frames `Layout`'s content.
+- Named route exports name their replacement: `Page` → `protected Default()`, `Layout` →
+  `protected Layout()`, `Loading` → `protected Fallback()`, `Catch` → `protected Catch()`.
 - Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
   shared and skipped frames without folder syntax. Labels ride the placement (`label` prop).
@@ -99,5 +111,9 @@ every phase below is in. Does not land on `main` itself.
 - Leaf beside folder: the Rule above fails `(x).tsx` beside `(x)/`, but phase 2 kept phase 1's
   list/detail exception (a leaf with a required param nests under the folder's index). Decide
   whether it goes.
-- A function index `default` that never renders `children` hides every route below it, silently -
+- The hooks may belong on router's `Route` - dev's `Route#render()` holds the whole orchestration so
+  it can move up as is.
+- An unfollowable `Redirect` (a chain, a bad protocol) still reaches `Catch`, as it reaches
+  `catch()`.
+- A function as a folder index's default export that never renders `children` hides every route below it, silently -
   the source-analysis warning went with the named exports.
