@@ -8,10 +8,13 @@ import { scanExports } from "./scan";
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
+const STYLES = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(\?|$)/;
+const SHEET = "\0expressive:sheet";
 
 /**
  * Route modules read through Vite's module runner, as `index.ts` is for a build - resolved with the app's aliases,
  * JSX on `@expressive/dev`, and `api/` modules and the built server app stubbed empty so no server code runs.
+ * Stylesheets are stubbed too - a CSS module's classes read as their own names.
  */
 export function routeModules(root: string, resolve?: UserConfig["resolve"]): Modules {
   const api = join(realpathSync(root), "api") + sep;
@@ -32,6 +35,7 @@ export function routeModules(root: string, resolve?: UserConfig["resolve"]): Mod
           async resolveId(id, importer) {
             if (id === ENTRY) return "\0" + ENTRY;
             if (BUILT.test(id)) return CALLS + id;
+            if (STYLES.test(id)) return SHEET;
 
             const resolved = await this.resolve(id, importer, { skipSelf: true });
 
@@ -46,6 +50,7 @@ export function routeModules(root: string, resolve?: UserConfig["resolve"]): Mod
                 "",
               ].join("\n");
             if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
+            if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
           },
         }],
       });

@@ -50,13 +50,17 @@ it("will import route modules in Node with the app's aliases, api/ and the built
     `,
     "app/(broke).tsx": "throw new Error('broke'); export default () => null;",
     "app/(login).tsx": `import { Component } from "@expressive/mvc"; export default class Login extends Component {}`,
+    "app/sheet.module.css": ".title { color: red; }",
+    "app/plain.css": "body { margin: 0; }",
+    "app/(styled).tsx": `import "./plain.css"; import sheet from "./sheet.module.css"; export default () => <h1 className={sheet.title} />; export const title = sheet.title;`,
   });
   const modules = routeModules(root, SOURCES);
-  const [room, broke, login] = await modules.load(["(room)", "(broke)", "(login)"].map(name => join(root, `app/${name}.tsx`)));
+  const [room, broke, login, styled] = await modules.load(["(room)", "(broke)", "(login)", "(styled)"].map(name => join(root, `app/${name}.tsx`)));
   const Room = (room as { module: { default: new () => { label: string; params: object } } }).module.default;
 
   expect(new Room()).toMatchObject({ label: "shared", params: { id: "" } });
   expect((broke as { error: Error }).error.message).toBe("broke");
+  expect((styled as { module: { title: string } }).module.title).toBe("title");
   expect([room, login].map(each => (each as { component: boolean }).component)).toEqual([true, true]);
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
 });
