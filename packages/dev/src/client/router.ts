@@ -2,7 +2,7 @@ import { Model } from "@expressive/mvc";
 import { BrowserRouter, Route } from "@expressive/router";
 import { NotFound, Redirect } from "@expressive/rpc";
 
-import { catches, hostOf, report } from "./route";
+import { catches, claimed, hostOf, report } from "./route";
 
 /** The app's `BrowserRouter` - `Router.get().navigating` is true while a navigation holds the current page. */
 export class Router extends BrowserRouter {
@@ -23,7 +23,10 @@ export class Router extends BrowserRouter {
     });
     const router = this.is;
     const release = super.new();
-    return () => { stop(); release?.(); };
+    const unwatch = this.set("path", () => {
+      if (!claimed(router.props.children, router.path)) router.rejected = router.path;
+    });
+    return () => { stop(); unwatch(); release?.(); };
   }
 
   protected next(url: string, replace?: boolean) {

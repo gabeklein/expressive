@@ -77,7 +77,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     "",
     'const route = Route[Symbol.for("@expressive/dev#route")];',
     `const missing = Object.assign(() => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); }, { [Symbol.for("${UNMATCHED}")]: true });`,
-    "const Bare = () => null;",
+    `const Bare = Object.assign(() => null, { [Symbol.for("@expressive/dev#bare")]: true });`,
     ...(tree.includes("as={Through}") ? ["const Through = props => props.children;"] : []),
     ROOT_CATCH,
     "",
@@ -260,10 +260,18 @@ async function describe(root: RouteNode, walk: Walk) {
     walk.found.push(`${nameOf(walk.appDir, root.file!)}: the root can't declare named params - it has no segment of its own. Declare them on a folder's index or a leaf, or a rest param here: params = { path: [] as string[] }.`);
 }
 
-const LOAD = "route modules load in Node at generation to read params and label - keep browser globals out of module scope and field initialisers";
+const LOAD = "route modules load in Node at generation to read params and label";
+const GLOBALS = /\b(window|document|navigator|location|localStorage|sessionStorage|HTMLElement|customElements|requestAnimationFrame|matchMedia)\b is not defined/;
+
+/** Why a module failed at generation - naming browser globals only where one was the cause. */
+const threw = (error: unknown) => {
+  const text = message(error);
+
+  return GLOBALS.test(text) ? `${text} - keep browser globals out of module scope and field initialisers` : text;
+};
 
 function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
-  if ("error" in loaded) throw new Error(`${name}: ${LOAD}. Loading it threw: ${message(loaded.error)}`);
+  if ("error" in loaded) throw new Error(`${name}: ${LOAD}. Loading it threw: ${threw(loaded.error)}`);
 
   const value = loaded.module.default;
 
@@ -284,7 +292,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   try {
     sample = new (value as unknown as new () => typeof sample)();
   } catch (error) {
-    throw new Error(`${name}: ${LOAD}. new ${value.name}() threw: ${message(error)}`);
+    throw new Error(`${name}: ${LOAD}. new ${value.name}() threw: ${threw(error)}`);
   }
 
   try {
@@ -398,8 +406,12 @@ function collect(root: RouteNode, outDir: string, project: string) {
       const file = sourceOf(node, project);
       const args = [node === root ? `${node.alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
 
-      if (node.keys?.length) args.push(`{ level: ${JSON.stringify({ tag: file, keys: node.keys })}, names: ${JSON.stringify(node.names)}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""} }`);
-      if (hasRest(node)) args.push("true");
+      const names = node.children.filter(child => claims(child, false)).map(child => child.segment);
+
+      args.push(node.keys?.length ? `{ level: ${JSON.stringify({ tag: file, keys: node.keys })}, names: ${JSON.stringify(node.names)}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""} }` : "undefined");
+      args.push(String(hasRest(node)));
+      if (names.length) args.push(JSON.stringify(names));
+      while (args.at(-1) === "undefined" || args.at(-1) === "false") args.pop();
 
       if (node === root) imports.push(`import * as ${node.alias}Module from ${spec};`);
       else files.push([file, node.alias]);
@@ -437,7 +449,7 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
   const rivals = hasRest(node) || node.children.some(child => !!ownKeys(child).length);
   const inner = node.children.flatMap(child => emitNode(child, false, depth + 1, rivals));
   const bare = node.kind ? [`${pad}  <Route as={Bare} />`] : [];
-  const claim = hasRest(node) ? [`${pad}  <Route none as={Bare} />`] : isRoot || node.catches ? [`${pad}  <Route none as={missing} />`] : [];
+  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : isRoot || node.catches ? [`${pad}  <Route none as={missing} />`] : [];
 
   if (!isRoot && !bare.length && !inner.length) return [];
 

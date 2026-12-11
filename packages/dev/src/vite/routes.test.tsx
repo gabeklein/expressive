@@ -128,7 +128,7 @@ describe("codegen", () => {
       "(shop)/(cart).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="docs" as={DocsRoute}>\s*<Route as={Bare} \/>\s*<Route to="intro" as={DocsIntroRoute} \/>\s*<Route none as={Bare} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="docs" as={DocsRoute}>\s*<Route as={Bare} \/>\s*<Route to="intro" as={DocsIntroRoute} \/>\s*<Route to="\*" as={Bare} \/>\s*<\/Route>/);
     expect(out).toMatch(/<Route to="shop">\s*<Route to="cart"/);
   });
 
@@ -211,10 +211,12 @@ describe("generation errors", () => {
   });
 
   it("will fail a module that can't load in Node, or whose class can't be sampled", async () => {
-    const LOAD = "route modules load in Node at generation to read params and label - keep browser globals out of module scope and field initialisers.";
+    const LOAD = "route modules load in Node at generation to read params and label.";
+    const GLOBALS = " - keep browser globals out of module scope and field initialisers";
 
-    await fails({ "(a).tsx": "throw new Error('no document'); export default () => null;" }).toThrow(`app/(a).tsx: ${LOAD} Loading it threw: no document`);
-    await fails({ "(b).tsx": `${ROUTE} const width = () => { throw new Error("no window"); }; export default class B extends Route { width = width(); }` }).toThrow(`app/(b).tsx: ${LOAD} new B() threw: no window`);
+    await fails({ "(a).tsx": "throw new Error('no ledger'); export default () => null;" }).toThrow(`app/(a).tsx: ${LOAD} Loading it threw: no ledger`);
+    await fails({ "(c).tsx": "throw new ReferenceError('document is not defined'); export default () => null;" }).toThrow(`app/(c).tsx: ${LOAD} Loading it threw: document is not defined${GLOBALS}`);
+    await fails({ "(b).tsx": `${ROUTE} const width = () => { throw new ReferenceError("window is not defined"); }; export default class B extends Route { width = width(); }` }).toThrow(`app/(b).tsx: ${LOAD} new B() threw: window is not defined${GLOBALS}`);
     await expect(generateRoutes(join(write({ "index.tsx": PAGE }), "app"), "out", { ...modules, load: async () => [{ error: "gone" }] })).rejects.toThrow("Loading it threw: gone");
   });
 
@@ -642,70 +644,200 @@ describe("app", () => {
     await shows(() => shop.textContent, "own fallback");
   });
 
-  it("will leave routes Layout places under a rest param out of children, Default included, and 404 them without one", async () => {
-    const LAYOUT = `protected Layout({ children }) { return <section>[{children}]<Route to="staff" as={() => <>staff</>} /></section>; } protected Default() { return <>overview</>; }`;
-    const { view } = await app({
+  it("will mount a placed file route where Layout places it, leaving it out of children, and label it", async () => {
+    const files = {
       "index.tsx": FRAME,
-      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { path: [] as string[] }; ${LAYOUT} }`,
-      "(room)/(notes).tsx": `export default () => <>notes</>;`,
-    }, "/room");
+      "(room)/index.tsx": `${ROUTE}
+        export default class Room extends Route {
+          params = { id: "" };
+          protected Layout({ children }) { return <section><b>room</b>[{children}]<Route to="notes" label="Notes" /></section>; }
+          protected Default() { return <>overview</>; }
+        }`,
+      "(room)/(notes)/index.tsx": `${ROUTE} export default props => <>notes {Route.get().parent.label}{props.children}<Route as={() => <>:all</>} /></>;`,
+      "(room)/(notes)/(draft).tsx": `export default () => <>:draft</>;`,
+      "(room)/(log).tsx": `export default () => <>log</>;`,
+    };
+    const { view } = await app(files, "/room/1");
 
-    await shows(() => view.textContent, "[overview]");
-    go("/room/notes");
-    await shows(() => view.textContent, "[notes]");
-    go("/room/staff");
-    await shows(() => view.textContent, "[]staff");
-    go("/room/other");
-    await shows(() => view.textContent, "[]");
+    await shows(() => view.textContent, "room[overview]");
+    go("/room/1/notes");
+    await shows(() => view.textContent, "room[]notes Notes:all");
+    go("/room/1/notes/draft");
+    await shows(() => view.textContent, "room[]notes Notes:draft");
+    go("/room/1/log");
+    await shows(() => view.textContent, "room[log]");
+
+    const { view: cold } = await app(files, "/room/2/notes/draft");
+
+    await shows(() => cold.textContent, "room[]notes Notes:draft");
 
     const { view: hall } = await app({
       "index.tsx": FRAME,
-      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { ${LAYOUT} }`,
-    }, "/hall/staff");
+      "(hall)/index.tsx": `${ROUTE}
+        export default class Hall extends Route {
+          params = { id: "lobby" };
+          protected Layout({ children }) { return <section>[{children}]<Route to="notes" /></section>; }
+          protected Default() { return <>hall {this.params.id}</>; }
+        }`,
+      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+    }, "/hall");
 
-    await shows(() => hall.textContent, "404 - Not foundNo route matched.Home");
+    await shows(() => hall.textContent, "[hall lobby]");
+    go("/hall/lobby/notes");
+    await shows(() => hall.textContent, "[]notes");
   });
 
-  it("will render a pathless group only where a route inside it matches, and a plain wrapper always", async () => {
+  it("will render a pathless group only where a placement inside it matches, and a plain wrapper always", async () => {
+    const room = (params: string) => `${ROUTE}
+      const Staff = ({ children }) => <>staff:{children};</>;
+      const Plain = ({ children }) => <>plain:{children};</>;
+      export default class Room extends Route {
+        ${params}
+        protected Layout({ children }) {
+          return <section>[{children}]<Route as={Staff}><Route to="a" /></Route><Plain><Route to="b" /></Plain></section>;
+        }
+        protected Default() { return <>overview</>; }
+      }`;
     const { view } = await app({
       "index.tsx": FRAME,
-      "(room)/index.tsx": `${ROUTE}
-        const Staff = ({ children }) => <>staff:{children};</>;
-        const Plain = ({ children }) => <>plain:{children};</>;
-        export default class Room extends Route {
-          params = { path: [] as string[] };
-          protected Layout({ children }) {
-            return <section>[{children}]<Route as={Staff}><Route to="a" as={() => <>a</>} /></Route><Plain><Route to="b" as={() => <>b</>} /></Plain></section>;
-          }
-        }`,
+      "(room)/index.tsx": room(""),
+      "(room)/(a).tsx": `export default () => <>a</>;`,
+      "(room)/(b).tsx": `export default () => <>b</>;`,
+      "(hall)/index.tsx": room("params = { path: [] as string[] };"),
+      "(hall)/(a).tsx": `export default () => <>a</>;`,
+      "(hall)/(b).tsx": `export default () => <>b</>;`,
+      "(hall)/(c).tsx": `export default () => <>c</>;`,
     }, "/room");
 
-    await shows(() => view.textContent, "[]plain:;");
+    await shows(() => view.textContent, "[overview]plain:;");
     go("/room/a");
     await shows(() => view.textContent, "[]staff:a;plain:;");
     go("/room/b");
     await shows(() => view.textContent, "[]plain:b;");
+    go("/hall/a");
+    await shows(() => view.textContent, "[]staff:a;plain:;");
+    go("/hall/c");
+    await shows(() => view.textContent, "[c]plain:;");
+    go("/hall/elsewhere");
+    await shows(() => view.textContent, "[overview]plain:;");
   });
 
-  it("will render Default only at a rest Route's own path, leaving other paths below to what Layout places", async () => {
+  it("will fail a placement naming no file route", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(docs)/index.tsx": `${ROUTE}
+      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { protected Layout() { return <Route to="nope" />; } }`,
+      "(room)/(notes).tsx": PAGE,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { render() { return <Route to="nope" />; } }`,
+    }, "/room/notes");
+
+    await shows(() => view.textContent, 'Something went wrongapp/(room)/index.tsx: <Route to="nope" /> places no file route - its file routes are notes.Try againHome');
+    go("/hall");
+    await shows(() => view.textContent, 'Something went wrongapp/(hall)/index.tsx: <Route to="nope" /> places no file route - it has none.Try againHome');
+  });
+
+  it("will render a rest Route's Default on every path below that nothing else claims", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(docs)/index.tsx": `import { Redirect, Route } from "@expressive/dev";
         export default class Docs extends Route {
           params = { path: [] as string[] };
-          protected Layout({ children }) { return <section>docs:{children}<Route to="guide/*" as={() => <>guide {this.params.path.join("/")}</>} /></section>; }
-          protected Default() { return <>index</>; }
+          protected Layout({ children }) { return <section>docs:{children}<Route to="staff" as={() => <>staff</>} /></section>; }
+          protected Default() {
+            if (this.params.path[0] == "old") throw new Redirect("/docs/notes");
+            return <>{this.params.path.join("/") || "index"}<Route to="guide/*" as={() => <>:guide</>} /></>;
+          }
         }`,
       "(docs)/(notes).tsx": `export default () => <>notes</>;`,
     }, "/docs");
 
     await shows(() => view.textContent, "docs:index");
+    go("/docs/a/b");
+    await shows(() => view.textContent, "docs:a/b");
+    go("/docs/guide/start");
+    await shows(() => view.textContent, "docs:guide/start:guide");
     go("/docs/notes");
     await shows(() => view.textContent, "docs:notes");
-    go("/docs/guide/start");
-    await shows(() => view.textContent, "docs:guide guide/start");
-    go("/docs/a/b");
-    await shows(() => view.textContent, "docs:");
+    go("/docs/staff");
+    await shows(() => view.textContent, "docs:staff");
+    go("/docs/old");
+    await shows(() => window.location.pathname, "/docs/notes");
+    await shows(() => view.textContent, "docs:notes");
+  });
+
+  it("will show the 404 for a path no route claims, in the app as on a cold load", async () => {
+    const files = {
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout({ children }) { return <section>[{children}]<Route to="staff" as={() => <>staff</>} /></section>; } }`,
+      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+    };
+    const { view } = await app(files, "/hall/notes");
+
+    await shows(() => view.textContent, "[notes]");
+    go("/hall/staff");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+
+    const { view: cold } = await app(files, "/hall/staff");
+
+    await shows(() => cold.textContent, "404 - Not foundNo route matched.Home");
+  });
+
+  it("will style Layout and Default by their keys in their Route's map", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room).tsx": `import { Route, style } from "@expressive/dev";
+        export default class Room extends Route {
+          protected Layout({ children }) { return <section _frame>{children}</section>; }
+          protected Default() { return <p _line>room</p>; }
+        }
+
+        style(Room, { _Layout: { _frame: { color: "red" } }, _Default: { _line: { color: "blue" } } });`,
+    }, "/room");
+
+    await shows(() => view.textContent, "room");
+    expect(getComputedStyle(view.querySelector("section")!).color).toBe("red");
+    expect(getComputedStyle(view.querySelector("p")!).color).toBe("blue");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("will hand a nested folder Route's rest to Default, and unmatched paths to the root's Catch", async () => {
+    const files = {
+      "index.tsx": `import { NotFound, Route } from "@expressive/dev";
+        export default class App extends Route {
+          protected Layout({ children }) { return <main>{children}</main>; }
+          protected Default() { return <>home</>; }
+          protected Catch({ error }) { return <p>{error instanceof NotFound ? "lost" : error.message}</p>; }
+        }`,
+      "(admin)/index.tsx": `${ROUTE} export default class Admin extends Route { protected Layout({ children }) { return <section>admin:{children}</section>; } }`,
+      "(admin)/(claim)/index.tsx": `${ROUTE}
+        export default class Claim extends Route {
+          params = { id: "", tab: [] as string[] };
+          protected Layout({ children }) { return <>claim {this.params.id}:{children}</>; }
+          protected Default() { return <>{this.params.tab.join("/") || "summary"}</>; }
+        }`,
+      "(admin)/(claim)/(notes).tsx": `export default () => <>notes</>;`,
+    };
+    const { view } = await app(files, "/admin/claim/7");
+
+    await shows(() => view.textContent, "admin:claim 7:summary");
+    go("/admin/claim/7/documents");
+    await shows(() => view.textContent, "admin:claim 7:documents");
+    go("/admin/claim/7/notes");
+    await shows(() => view.textContent, "admin:claim 7:notes");
+    go("/admin/nowhere");
+    await shows(() => view.textContent, "lost");
+    go("/nowhere");
+    await shows(() => view.textContent, "lost");
+    go("/");
+    await shows(() => view.textContent, "home");
+
+    const { view: cold } = await app(files, "/admin/claim/8/documents/2");
+
+    await shows(() => cold.textContent, "admin:claim 8:documents/2");
+
+    const { view: lost } = await app(files, "/admin/nowhere");
+
+    await shows(() => lost.textContent, "lost");
   });
 
   it("will end Catch when the path changes, without a retry", async () => {
