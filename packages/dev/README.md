@@ -546,6 +546,9 @@ import { rename, Taken } from "../api/account";
   no endpoint. Dev registers them as it transforms the importing module, so a call nothing has
   imported yet answers 404. A namespace import, `export *` or a dynamic `import()` takes every call
   of the module.
+- The server build takes a plain module only through what reaches it: a route's or gate's import,
+  or the calls and error classes the client imports, by name, so the rest of it tree-shakes. A plain
+  module nothing reaches - fixtures, dev tooling - is not in the server bundle.
 - Calls sit on static paths: importing a call below a folder with `Params` fails dev and the build.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
   name fails - and only types from a route or gate.

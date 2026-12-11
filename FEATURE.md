@@ -142,7 +142,8 @@ every phase below is in. Does not land on `main` itself.
   fails, as does an imported call under a `Params` folder, one named like a route in its folder, or
   an imported error class a gate or route on its path exports too. Dev serves only the calls some
   transformed client module imports (a call nothing has imported yet 404s); the build keeps only the
-  calls the client bundle renders (`renderedExports`). A namespace import, `export *` or dynamic
+  calls the client bundle renders (`renderedExports`), and the server bundle imports only those names
+  from a plain module - one nothing reaches isn't bundled at all. A namespace import, `export *` or dynamic
   `import()` takes every call. Gates and routes may export `Error` classes; the client may import only
   types from them. `_` means nothing in api/ either. Old names fail per entry; the one-message
   migration list (and app/'s failing on api/'s old names) is gone.
