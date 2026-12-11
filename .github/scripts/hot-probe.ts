@@ -1752,6 +1752,70 @@ export default class Login extends Component {
   return ok ? 0 : 1;
 }
 
+async function routeHooks() {
+  const dir = join(ROOT, 'route-hooks');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const file = join(dir, 'app/(counter)/index.tsx');
+  const page = (label: string) => `import { Route } from '@expressive/dev';
+
+export default class Counter extends Route {
+  count = 0;
+
+  protected Layout({ children }) {
+    return <section>{children}</section>;
+  }
+
+  protected Default() {
+    return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+}
+`;
+  write(dir, {
+    'app/index.tsx': `export default props => props.children;
+`,
+    'app/(counter)/index.tsx': page('tries'),
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-route-hooks'),
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const count = (value: string) => until(async () => (await browser.text('#count')) == value);
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/counter`, join(ROOT, '.chrome-route-hooks'));
+    await count('tries 0');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await count('tries 1');
+    await Bun.write(file, page('attempts'));
+    await count('attempts 1');
+
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the Default edit reloaded the page');
+
+    ok = true;
+    console.log("PASS [dev] a Route's Default edited - the route keeps its state, without a reload");
+  } catch (error) {
+    console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('route-hooks', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 let failed = 0;
 
 const guard = async (name: string, work: () => Promise<number>) => {
@@ -1773,6 +1837,7 @@ try {
     failed += await guard('params', params);
     failed += await guard('route-default', routeDefault);
     failed += await guard('component-page', componentPage);
+    failed += await guard('route-hooks', routeHooks);
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
 } finally {
