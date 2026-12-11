@@ -2,22 +2,7 @@ import { Component } from "@expressive/mvc";
 import { Link, NotFound, Route } from "@expressive/dev";
 
 export default class App extends Route {
-  catch(error: Error) {
-    if (error instanceof NotFound) {
-      this.fallback = <h1>404</h1>;
-      return;
-    }
-
-    return new Promise<void>(retry => {
-      this.fallback = (
-        <p role="alert">
-          Something broke: {error.message} <button onClick={() => retry()}>Retry</button>
-        </p>
-      );
-    });
-  }
-
-  render() {
+  protected Layout({ children }: { children?: Component.Node }) {
     return (
       <main>
         <nav>
@@ -35,11 +20,26 @@ export default class App extends Route {
           <Link to="/room/moved">Moved room</Link> {" | "}
           <Link to="/note/7">Note 7</Link>
         </nav>
-        <Component fallback={<p>Loading…</p>}>
-          {this.children}
-          <Route as={Home} />
-        </Component>
+        {children}
       </main>
+    );
+  }
+
+  protected Default() {
+    return <Home />;
+  }
+
+  protected Fallback() {
+    return <p>Loading…</p>;
+  }
+
+  protected Catch({ error, retry }: { error: Error; retry: () => void }) {
+    if (error instanceof NotFound) return <h1>404</h1>;
+
+    return (
+      <p role="alert">
+        Something broke: {error.message} <button onClick={() => retry()}>Retry</button>
+      </p>
     );
   }
 }

@@ -6,12 +6,7 @@ export default class Org extends Route {
     id: ""
   };
 
-  render() {
-    return (
-      <>
-        {this.children}
-        <Route as={() => <h1>Org {this.params.id}</h1>} />
-      </>
-    );
+  protected Default() {
+    return <h1>Org {this.params.id}</h1>;
   }
 }

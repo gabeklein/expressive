@@ -12,24 +12,17 @@ export default class Blog extends Route {
     if (typeof document != "undefined") document.title = "Blog";
   }
 
-  catch(error: Error) {
-    return new Promise<void>(retry => {
-      this.fallback = (
-        <section role="alert">
-          <h1>{error instanceof NotFound ? "Blog post not found" : error.message}</h1>
-          <p>{this.feed.posts.length} posts</p>
-          <button onClick={() => retry()}>Retry</button>
-        </section>
-      );
-    });
+  protected Default() {
+    return <Posts />;
   }
 
-  render() {
+  protected Catch({ error, retry }: { error: Error; retry: () => void }) {
     return (
-      <>
-        {this.children}
-        <Route as={Posts} />
-      </>
+      <section role="alert">
+        <h1>{error instanceof NotFound ? "Blog post not found" : error.message}</h1>
+        <p>{this.feed.posts.length} posts</p>
+        <button onClick={() => retry()}>Retry</button>
+      </section>
     );
   }
 }
