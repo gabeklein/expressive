@@ -82,7 +82,7 @@ describe("codegen", () => {
 
     expect(out).toContain('import * as IndexRouteModule from "../app/index.tsx";');
     expect(out).toContain('const IndexRoute = route(IndexRouteModule, "app/index.tsx", used);');
-    expect(out).toMatch(/<Root as={IndexRoute}>\s*<Route as={Bare} \/>\s*<Route to="\*" as={missing} \/>\s*<\/Root>/);
+    expect(out).toMatch(/<Root as={IndexRoute}>\s*<Route as={Bare} \/>\s*<Route none as={missing} \/>\s*<\/Root>/);
     expect(out).toContain("export default App;");
     expect(out).not.toContain("Through");
   });
@@ -119,7 +119,7 @@ describe("codegen", () => {
       "(room)/(notes).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="room\/:id" as={RoomRoute}>\s*<Route as={Bare} \/>\s*<Route to="notes" as={RoomNotesRoute} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="room\/:id" as={RoomRoute}>\s*<Route as={Bare} \/>\s*<Route to="notes" as={RoomNotesRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
   });
 
   it("will claim the rest below a rest index, and pass a folder without a default through", async () => {
@@ -143,7 +143,7 @@ describe("codegen", () => {
     expect(out).toContain("const Through = props => props.children;");
   });
 
-  it("will give a Route overriding Default the unmatched paths below it, folder and leaf", async () => {
+  it("will end each folder in a claim throwing NotFound, a Route overriding Default its own, on a leaf too", async () => {
     const out = await generate({
       "(blog)/index.tsx": `${ROUTE} export default class Blog extends Route { protected Default() { return null; } }`,
       "(blog)/(post).tsx": PAGE,
@@ -152,9 +152,9 @@ describe("codegen", () => {
       "(shop)/(cart).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="post" as={BlogPostRoute} \/>\s*<Route to="\*" as={lost} \/>\s*<\/Route>/);
-    expect(out).toMatch(/<Route to="help" as={HelpRoute}>\s*<Route as={Bare} \/>\s*<Route to="\*" as={lost} \/>\s*<\/Route>/);
-    expect(out).toMatch(/<Route to="cart" as={ShopCartRoute} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="post" as={BlogPostRoute} \/>\s*<Route none as={lost} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="help" as={HelpRoute}>\s*<Route as={Bare} \/>\s*<Route none as={lost} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="cart" as={ShopCartRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
     expect(out).toContain("const lost = () => { throw new NotFound(); };");
   });
 
@@ -284,7 +284,7 @@ describe("generation errors", () => {
 });
 
 describe("pagePatterns", () => {
-  it("will list each page's pattern, a bare path beside a rest, and the subtree a Default claims", async () => {
+  it("will list each page's pattern and a bare path beside a rest, leaving out what a Default shows", async () => {
     expect((await patterns({
       "index.tsx": PAGE,
       "(about).tsx": PAGE,
@@ -303,7 +303,7 @@ describe("pagePatterns", () => {
       "(convoy)/(fleet)/(list).tsx": PAGE,
     })).sort()).toEqual([
       "/", "/about", "/blog", "/blog/post/:slug", "/convoy", "/convoy/:id", "/convoy/fleet/list", "/docs", "/docs/*",
-      "/help", "/help/*", "/issue/:#number", "/news", "/news/*", "/news/item", "/shop/cart", "/space", "/space/:id", "/space/:id/notes",
+      "/help", "/issue/:#number", "/news", "/news/item", "/shop/cart", "/space", "/space/:id", "/space/:id/notes",
     ]);
   });
 
@@ -785,6 +785,7 @@ describe("app", () => {
           protected Index() { return <>index</>; }
           protected Default({ path }) {
             if (path == "old") throw new Redirect("/docs/notes");
+            if (path == "older") throw new Redirect("/docs/gone");
             return <>missing {path}</>;
           }
         }`,
@@ -815,6 +816,9 @@ describe("app", () => {
     go("/docs/old");
     await shows(() => window.location.pathname, "/docs/notes");
     await shows(() => view.textContent, "docs:notes");
+    go("/docs/older");
+    await shows(() => window.location.pathname, "/docs/gone");
+    await shows(() => view.textContent, "docs:missing gone");
     go("/nowhere");
     await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
 
@@ -827,20 +831,27 @@ describe("app", () => {
     await shows(() => leaf.textContent, "no help on me/out");
   });
 
-  it("will claim for the server only the paths below a Route overriding Default", async () => {
+  it("will answer paths no file serves with a 404, booting the app there for a code route or a Default", async () => {
     const files = {
       "index.tsx": FRAME,
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { protected Default() { return <>missing</>; } }`,
+      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { protected Default({ path }) { return <>missing {path}</>; } }`,
       "(docs)/(notes).tsx": PAGE,
-      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout({ children }) { return <>[{children}]</>; } }`,
-      "(hall)/(notes).tsx": PAGE,
+      "(desk)/index.tsx": `${ROUTE} export default class Desk extends Route { render() { return <>{this.children}<Route to="a"><>a</></Route></>; } }`,
     };
     const listed = await patterns(files);
 
-    expect(["/docs/a/b", "/docs/notes", "/hall/notes", "/hall/staff", "/nowhere"].map(path => routed(listed, path))).toEqual([true, true, true, false, false]);
+    expect(["/docs/notes", "/docs/a/b", "/desk", "/desk/a", "/nowhere"].map(path => routed(listed, path))).toEqual([true, false, true, false, false]);
+
+    const { view: code } = await app(files, "/desk/a");
+
+    await shows(() => code.textContent, "a");
+
+    const { view: lost } = await app(files, "/docs/a/b");
+
+    await shows(() => lost.textContent, "missing a/b");
   });
 
-  it("will warn of code routes outside an overridden render(), and in one without its own Default", async () => {
+  it("will warn of code routes in Layout, Index or Default, never in an overridden render()", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const said = () => warn.mock.calls.filter(([message]) => typeof message == "string");
     const files = {
@@ -853,21 +864,20 @@ describe("app", () => {
     const { view } = await app(files, "/hall/notes");
 
     await shows(() => view.textContent, "[notes]");
-    expect(warn).toHaveBeenCalledWith('Hall: <Route to="staff"> in Layout is a code route - routes in code belong to an overridden render() with its own Default. Make it a file route, or place one with <Route to="staff" />.');
+    expect(warn).toHaveBeenCalledWith('Hall: <Route to="staff"> in Layout is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="staff" />.');
     go("/hall");
     await shows(() => view.textContent, "[]");
-    expect(said()).toHaveLength(1);
     go("/hall/staff");
-    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
-    go("/desk");
-    await vi.waitFor(() => expect(warn).toHaveBeenLastCalledWith(`Desk: render() routes <Route to="a"> by hand but doesn't override Default, which claims the paths below it - they 404. Override Default.`));
+    await shows(() => view.textContent, "[]staff");
     go("/desk/a");
+    await shows(() => view.textContent, "a");
+    go("/desk/b");
     await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
     go("/till/a");
     await shows(() => view.textContent, "a");
     go("/till/b");
     await shows(() => view.textContent, "none");
-    expect(said()).toHaveLength(2);
+    expect(said()).toHaveLength(1);
     warn.mockRestore();
   });
 

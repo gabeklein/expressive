@@ -78,7 +78,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     'const route = Route[Symbol.for("@expressive/dev#route")];',
     `const missing = Object.assign(() => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); }, { [Symbol.for("${UNMATCHED}")]: true });`,
     ...(tree.includes("as={lost}") ? ["const lost = () => { throw new NotFound(); };"] : []),
-    `const Bare = Object.assign(() => null, { [Symbol.for("@expressive/dev#bare")]: true });`,
+    "const Bare = () => null;",
     ...(tree.includes("as={Through}") ? ["const Through = props => props.children;"] : []),
     ROOT_CATCH,
     "",
@@ -94,7 +94,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
   ].join("\n");
 }
 
-/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` beside its bare `/docs`, and `/shop/*` where a Route's `Default` claims the rest. */
+/** Every page route's pattern, as the router matches it - `/blog/:slug`, and `/docs/*` beside its bare `/docs`. */
 export async function pagePatterns(appDir: string, modules: Modules): Promise<string[]> {
   const patterns: string[] = [];
 
@@ -103,7 +103,6 @@ export async function pagePatterns(appDir: string, modules: Modules): Promise<st
 
     if (node.kind) patterns.push(...(own.endsWith("/*") ? [own.slice(0, -2) || "/", own] : [own || "/"]));
     if (!full) return;
-    if (node.lost && !hasRest(node)) patterns.push(`${path}/*`);
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child, true)) walk(child, below(path, to), full);
@@ -445,7 +444,7 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
   const as = node.alias;
 
-  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : node.lost ? [`${pad}  <Route to="*" as={lost} />`] : isRoot ? [`${pad}  <Route to="*" as={missing} />`] : [];
+  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : node.lost ? [`${pad}  <Route none as={lost} />`] : node.isLeaf ? [] : [`${pad}  <Route none as={missing} />`];
 
   if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { to, label, as }, full && node.lost ? [`${pad}  <Route as={Bare} />`, ...claim] : []));
 

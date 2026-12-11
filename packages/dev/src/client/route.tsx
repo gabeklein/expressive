@@ -13,7 +13,6 @@ type Source = Module | (() => Promise<Module>);
 
 const ROUTE = Symbol.for("@expressive/dev#route");
 const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
-const BARE = Symbol.for("@expressive/dev#bare");
 const HOT = "expressive:route-update";
 const EXTERNAL = /^([a-z][a-z\d+.-]*:|\/\/)/i;
 
@@ -191,13 +190,12 @@ function shown(this: Route, error: Error) {
 /** Show a route's `Default` inside its `Layout` until the path changes - given the path below it that nothing matched. */
 function lost(this: Route) {
   const { Layout, Default } = hooks(this);
-  const host = HOSTS.get(this.is);
-  const content = <Default path={(host && this.router.match(host.path, "*")?.params["*"]) || ""} />;
+  const content = <Default path={this.router.match(HOSTS.get(this.is)!.path, "*")!.params["*"]} />;
 
   return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{content}</Layout> : content));
 }
 
-/** Say once per class and place that code routes belong to an overridden `render()` with its own `Default`. */
+/** Say once per class and place that code routes belong to an overridden `render()`. */
 function warn(route: Route, where: string, to: string) {
   const type = route.constructor;
   const seen = WARNED.get(type) ?? new Set<string>();
@@ -206,18 +204,11 @@ function warn(route: Route, where: string, to: string) {
 
   seen.add(where);
   WARNED.set(type, seen);
-  console.warn(
-    where == "render"
-      ? `${type.name}: render() routes <Route to="${to}"> by hand but doesn't override Default, which claims the paths below it - they 404. Override Default.`
-      : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render() with its own Default. Make it a file route, or place one with <Route to="${to}" />.`,
-  );
+  console.warn(`${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`);
 }
 
-/** Whether a generated element is the claim a Route's file routes end with, on the paths below that they leave. */
-const claims = (node: unknown) => propsOf(node).to === "*";
-
-/** Whether a claim only holds a rest param's paths for matching, rendering nothing. */
-const bare = (node: unknown) => claims(node) && !!(propsOf(node).as as Record<symbol, unknown>)[BARE];
+/** Whether a generated element is the claim a rest Route's file routes end with - it holds the rest for matching, rendering nothing. */
+const rests = (node: unknown) => propsOf(node).to === "*";
 
 const nameOf = (node: unknown) => String(propsOf(node).to ?? "").split("/")[0];
 
@@ -239,7 +230,7 @@ const placement = (node: unknown) => {
  * A route class's content with its placements filled: each `<Route to="name" />` becomes a pathless route holding
  * the file route `name`, which leaves the file routes placed elsewhere. Placements are read from the JSX the route returns -
  * through elements and pathless routes, not into a component's own render or a route with a path.
- * In development, code routes there warn - unless `render()` routes by hand and overrides `Default`.
+ * In development, code routes there warn - but in `render()`, which routes by hand.
  */
 function place(route: Route, tree: Component.Node, where: string): Component.Node {
   const { file, names } = FILES.get(route.is) ?? {};
@@ -249,7 +240,6 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
   const files = childrenOf(route.props.children);
   const named = new Map<string, Component.Node[]>();
   const placed = new Set<string>();
-  let coding = false;
 
   for (const node of files) {
     const name = nameOf(node);
@@ -271,28 +261,16 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
         placed.add(name);
       } else if (coded(node) && !files.includes(node) && !OWN.has(node as object)) {
-        coding = true;
-        if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV && (where != "render" || !declared(route, "Default"))) warn(route, where, props.to as string);
+        if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV && where != "render") warn(route, where, props.to as string);
       } else if (!Base.is(typeOf(node)) || !props.to) find(props.children);
     });
 
   find(tree);
 
-  const hand = coding && where == "render";
-
-  if (!placed.size && !hand && !files.some(bare)) return tree;
-
-  let claim: Component.Node;
+  if (!placed.size && !files.some(rests)) return tree;
 
   const fill = (node: Component.Node): Component.Node => {
-    if (files.includes(node) && claims(node)) {
-      if (bare(node)) return null;
-      if (!hand) return node;
-      claim = <Route none as={propsOf(node).as as () => null} />;
-      return null;
-    }
-
-    if (files.includes(node)) return placed.has(nameOf(node)) ? null : node;
+    if (files.includes(node)) return placed.has(nameOf(node)) || rests(node) ? null : node;
     if (!isElement(node)) return node;
 
     const props = propsOf(node);
@@ -312,9 +290,7 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
     return Base.is(typeOf(node)) && props.as ? jsx(Route, { children: filled }, key) : filled;
   };
 
-  const filled = fill(tree);
-
-  return claim ? <>{filled}{claim}</> : filled;
+  return fill(tree);
 }
 
 /** The generated route that built a route class - none for other models. */
@@ -427,7 +403,7 @@ function rebuild(route: Route) {
       }
 }
 
-/** Whether the file routes serve `path` - a page, a rest param or a `Default` claiming it. */
+/** Whether the file routes serve `path` - a page, a rest param or a `Default` below its Route. */
 function routed(route: Base, path: string): boolean {
   let root: Base = route;
   while (root.parent) root = root.parent;
@@ -435,7 +411,7 @@ function routed(route: Base, path: string): boolean {
     const props = propsOf(node);
     if ((props.as as Record<symbol, unknown> | undefined)?.[UNMATCHED]) return false;
     const pattern = fullPattern(base, String(props.to ?? ""));
-    return (!props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
+    return (!props.children && !!matchPattern(props.none ? `${pattern}/*` : pattern, path)) || visit(props.children, pattern);
   });
   return visit(root.props.children, "");
 }
