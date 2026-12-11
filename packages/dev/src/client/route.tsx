@@ -23,10 +23,19 @@ const REDIRECTING = new WeakSet<object>();
 const BUILT = new WeakMap<Model, string | undefined>();
 const LOADS = new Set<{ route: Base; built: number }>();
 
+type Hooks = {
+  Layout?: (props: { children?: Component.Node }) => Component.Node;
+  Default?: () => Component.Node;
+  Fallback?: () => Component.Node;
+  Catch?: (props: { error: Error; retry: () => void }) => Component.Node;
+};
+
 /**
  * Router's `Route` for an app's route modules - a class `default` extends it.
  *
- * `render()` is the level's frame, `this.children` the matched file route below - empty at its own path.
+ * Its default `render()` places the optional hooks: `Layout` around `Default` at its own path or the matched file route
+ * below, `Fallback` while that suspends, `Catch` for an error. Override `render()` to place them yourself -
+ * `this.children` is the matched file route below, empty at its own path.
  * A `params` field declares URL params: `""` or `0` required, another string or number the bare path's default,
  * `[] as string[]` the rest of the path, last. The URL fills them before `new()`; a change rebuilds the route.
  * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
@@ -34,6 +43,18 @@ const LOADS = new Set<{ route: Base; built: number }>();
 export class Route extends Base {
   /** Shown while this route's data or guard, or a route below, suspends - its own code load is the parent's. Default none. */
   fallback: Component.Node = false;
+
+  /** The level's frame, around `Default` or the matched file route below. */
+  protected Layout?(props: { children?: Component.Node }): Component.Node;
+
+  /** Content at the route's own path, where no file route below matches - a leaf's whole page. */
+  protected Default?(): Component.Node;
+
+  /** Shown while what `Layout` frames suspends, inside it - and in place of the route while its own data does, unless `fallback` is set. */
+  protected Fallback?(): Component.Node;
+
+  /** Shown for an error below in place of the route; `retry` builds it again. Unused where the class declares `catch()`. */
+  protected Catch?(props: { error: Error; retry: () => void }): Component.Node;
 
   /** Captured params - a folder's on the pages below it too. */
   get match(): Record<string, string> | undefined {
@@ -52,6 +73,18 @@ export class Route extends Base {
 
     PREFIX.set(this.is, params);
     return params;
+  }
+
+  render(): Component.Node {
+    const { Layout, Default, Fallback } = this;
+
+    if (!Layout && !Default && !Fallback) return super.render();
+    const { children } = this;
+    let content: Component.Node = children ? <>{children}{Default && <Route as={Default} />}</> : Default && <Default />;
+
+    if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
+
+    return Layout ? <Layout>{content}</Layout> : content;
   }
 
   resolve(url: string): string {
@@ -81,18 +114,32 @@ export class Route extends Base {
 
 Object.defineProperty(Route, ROUTE, { value: load });
 
+const hooks = (route: Route) => route as unknown as Hooks;
+
 Route.on({
   setup(self) {
+    const { Fallback } = hooks(self);
+
+    if (Fallback && self.fallback === false) self.fallback = <Fallback />;
     Object.defineProperty(self, "catch", { configurable: true, writable: true, value: guarded });
   },
 });
 
-/** The `catch` a route class declares below `Route`. */
+/** The `catch` a route class declares below `Route`, else one showing its `Catch`. */
 function handler(route: Base): Function | undefined {
   if (!(route instanceof Route)) return;
 
   for (let proto = Object.getPrototypeOf(route); proto !== Route.prototype; proto = Object.getPrototypeOf(proto))
     if (Object.prototype.hasOwnProperty.call(proto, "catch")) return method(proto, "catch");
+
+  if (hooks(route).Catch) return shown;
+}
+
+/** Show a route's `Catch` for an error until it retries. */
+function shown(this: Route, error: Error) {
+  const Catch = hooks(this).Catch!;
+
+  return new Promise<void>(retry => void (this.fallback = <Catch error={error} retry={() => retry()} />));
 }
 
 /** The generated route that built a route class - none for other models. */

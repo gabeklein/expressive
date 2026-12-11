@@ -13,10 +13,10 @@ export const CALL = "call.ts";
 
 /** Named route exports that no longer count, and what replaced each. */
 const REMOVED: Record<string, string> = {
-  Page: "a code route in render() (<Route as={Overview} />), or a function default for a leaf",
-  Layout: "render() on a default class extending Route",
-  Loading: "a fallback field",
-  Catch: "a catch() method",
+  Page: "protected Default() on the Route",
+  Layout: "protected Layout() on the Route",
+  Loading: "protected Fallback() on the Route",
+  Catch: "protected Catch() on the Route",
   Params: 'a params field - params = { id: "" }',
   label: "a label field",
   paths: "static paths()",
@@ -279,7 +279,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
 
-  let sample: { params?: unknown; label?: unknown; set(value: null): void };
+  let sample: { params?: unknown; label?: unknown; Catch?: unknown; set(value: null): void };
 
   try {
     sample = new (value as unknown as new () => typeof sample)();
@@ -295,7 +295,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     return {
       kind: "class",
       label,
-      catches: ownCatch(value),
+      catches: ownCatch(value) || typeof sample.Catch == "function",
       paths: typeof (value as { paths?: unknown }).paths == "function",
       ...(params !== undefined && { keys: paramKeys(name, params) }),
     };
@@ -306,7 +306,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Whether a route class declares `catch()` below `Route`. */
+/** Whether a route class declares `catch()` below `Route` - a `Catch` the sample has counts too. */
 function ownCatch(type: Function): boolean {
   for (let proto = type.prototype; !Object.prototype.hasOwnProperty.call(proto.constructor, MARK); proto = Object.getPrototypeOf(proto))
     if (Object.prototype.hasOwnProperty.call(proto, "catch")) return true;

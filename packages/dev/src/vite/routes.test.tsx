@@ -205,7 +205,7 @@ describe("generation errors", () => {
 
   it("will name each removed export and what replaced it", async () => {
     await fails({ "index.tsx": "export const Page = () => null; export const Layout = () => null; export const Loading = null; export const Catch = null; export const Router = null;" })
-      .toThrow("app/index.tsx: only default counts in a route module - Page: a code route in render() (<Route as={Overview} />), or a function default for a leaf; Layout: render() on a default class extending Route; Loading: a fallback field; Catch: a catch() method; Router: removed - the root renders Router from @expressive/dev.");
+      .toThrow("app/index.tsx: only default counts in a route module - Page: protected Default() on the Route; Layout: protected Layout() on the Route; Loading: protected Fallback() on the Route; Catch: protected Catch() on the Route; Router: removed - the root renders Router from @expressive/dev.");
     await fails({ "(blog).tsx": 'export const Params = { slug: "" }; export const label = "Blog"; export const paths = () => []; export default () => null;' })
       .toThrow('app/(blog).tsx: only default counts in a route module - Params: a params field - params = { id: "" }; label: a label field; paths: static paths().');
   });
@@ -283,6 +283,8 @@ describe("pagePatterns", () => {
       "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; }`,
       "(blog)/index.tsx": `${ROUTE} export default class Blog extends Route { catch() {} }`,
       "(blog)/(post).tsx": `${ROUTE} export default class Post extends Route { params = { slug: "" }; }`,
+      "(news)/index.tsx": `${ROUTE} export default class News extends Route { protected Catch() { return null; } }`,
+      "(news)/(item).tsx": PAGE,
       "(shop)/(cart).tsx": PAGE,
       "(space)/index.tsx": `${ROUTE} export default class Space extends Route { params = { id: "lobby" }; }`,
       "(space)/(notes).tsx": PAGE,
@@ -290,8 +292,8 @@ describe("pagePatterns", () => {
       "(convoy)/index.tsx": PAGE,
       "(convoy)/(fleet)/(list).tsx": PAGE,
     })).sort()).toEqual([
-      "!/blog/*", "/", "/about", "/blog", "/blog/post/:slug", "/convoy", "/convoy/:id", "/convoy/fleet/list", "/docs", "/docs/*",
-      "/issue/:#number", "/shop/cart", "/space", "/space/:id", "/space/:id/notes",
+      "!/blog/*", "!/news/*", "/", "/about", "/blog", "/blog/post/:slug", "/convoy", "/convoy/:id", "/convoy/fleet/list", "/docs", "/docs/*",
+      "/issue/:#number", "/news", "/news/item", "/shop/cart", "/space", "/space/:id", "/space/:id/notes",
     ]);
   });
 
@@ -536,6 +538,108 @@ describe("app", () => {
     await shows(() => view.textContent, "3");
     delete (globalThis as any).counts;
     delete (globalThis as any).retry;
+  });
+
+  it("will frame Default or the matched route below in Layout, hooks bound to the route", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": `${ROUTE}
+        export default class Room extends Route {
+          params = { id: "" };
+          name = "room";
+          protected Layout({ children }) { return <section><button onClick={() => (this.name = "hall")}>{this.name} {this.params.id}</button>:{children}</section>; }
+          protected Default = () => <>overview {this.params.id}</>;
+        }`,
+      "(room)/(notes).tsx": `export default () => <>notes</>;`,
+      "(tally).tsx": `${ROUTE} export default class Tally extends Route { count = 3; protected Default() { return <h1>{this.count}</h1>; } }`,
+    }, "/room/7");
+
+    await shows(() => view.textContent, "room 7:overview 7");
+    go("/room/7/notes");
+    await shows(() => view.textContent, "room 7:notes");
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "hall 7:notes");
+    go("/tally");
+    await shows(() => view.textContent, "3");
+  });
+
+  it("will show Fallback inside Layout while what it frames suspends, and in place of the route while its own data does", async () => {
+    const later = () => new Promise(done => (globalThis as any).waits = [...((globalThis as any).waits ?? []), done]);
+    (globalThis as any).later = later;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(desk)/index.tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class Desk extends Route {
+          owner = set(() => globalThis.later().then(() => "ada"), true);
+          protected Layout({ children }) { return <section>{this.owner}:{children}</section>; }
+          protected Fallback() { return <p>waiting</p>; }
+        }`,
+      "(desk)/(list).tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class List extends Route { items = set(() => globalThis.later().then(() => "a,b"), true); protected Default() { return <>{this.items}</>; } }`,
+    }, "/desk/list");
+
+    const release = async () => {
+      await vi.waitFor(() => expect((globalThis as any).waits?.length).toBeTruthy());
+      (globalThis as any).waits.shift()();
+    };
+
+    await shows(() => view.textContent, "waiting");
+    await release();
+    await shows(() => view.textContent, "ada:waiting");
+    await release();
+    await shows(() => view.textContent, "ada:a,b");
+    delete (globalThis as any).later;
+    delete (globalThis as any).waits;
+  });
+
+  it("will show Catch for an error below in place of the route, building it again on retry", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${ROUTE}
+        export default class Shop extends Route {
+          protected Layout({ children }) { return <section>shop:{children}</section>; }
+          protected Catch({ error, retry }) { return <button onClick={retry}>{error.message || error.name}</button>; }
+        }`,
+      "(shop)/(cart).tsx": `export default () => { if (!globalThis.stocked) throw new Error("empty"); return <>cart</>; };`,
+    }, "/shop/cart");
+
+    await shows(() => view.textContent, "empty");
+    (globalThis as any).stocked = true;
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "shop:cart");
+    delete (globalThis as any).stocked;
+    go("/shop/none");
+    await shows(() => view.textContent, "NotFound");
+  });
+
+  it("will follow a Redirect past Catch, and leave Catch and Fallback to a catch() and fallback the class declares", async () => {
+    const { view, root } = await app({
+      "index.tsx": FRAME,
+      "(old).tsx": `import { Redirect, Route } from "@expressive/dev";
+        export default class Old extends Route {
+          protected Default() { throw new Redirect("/desk"); }
+          protected Catch() { return <p>caught</p>; }
+        }`,
+      "(shop).tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class Shop extends Route {
+          fallback = <p>own fallback</p>;
+          stock = set(() => new Promise(() => {}), true);
+          protected Layout() { return <>{this.stock}</>; }
+          protected Fallback() { return <p>hook fallback</p>; }
+        }`,
+      "(desk).tsx": `${ROUTE}
+        export default class Desk extends Route {
+          catch(error) { this.fallback = <p>own {error.message}</p>; return new Promise(() => {}); }
+          protected Catch() { return <p>hook</p>; }
+          protected Default() { throw new Error("broke"); }
+        }`,
+    }, "/old");
+
+    await shows(() => window.location.pathname, "/desk");
+    await shows(() => view.textContent, "own broke");
+    location("/shop");
+    const shop = await mount((await import(/* @vite-ignore */ join(root, "out", "routes.tsx"))).default);
+    await shows(() => shop.textContent, "own fallback");
   });
 
   it("will end a caught error when the path changes", async () => {
