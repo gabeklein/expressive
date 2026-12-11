@@ -642,6 +642,94 @@ describe("app", () => {
     await shows(() => shop.textContent, "own fallback");
   });
 
+  it("will leave routes Layout places under a rest param out of children, Default included, and 404 them without one", async () => {
+    const LAYOUT = `protected Layout({ children }) { return <section>[{children}]<Route to="staff" as={() => <>staff</>} /></section>; } protected Default() { return <>overview</>; }`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { path: [] as string[] }; ${LAYOUT} }`,
+      "(room)/(notes).tsx": `export default () => <>notes</>;`,
+    }, "/room");
+
+    await shows(() => view.textContent, "[overview]");
+    go("/room/notes");
+    await shows(() => view.textContent, "[notes]");
+    go("/room/staff");
+    await shows(() => view.textContent, "[]staff");
+    go("/room/other");
+    await shows(() => view.textContent, "[]");
+
+    const { view: hall } = await app({
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { ${LAYOUT} }`,
+    }, "/hall/staff");
+
+    await shows(() => hall.textContent, "404 - Not foundNo route matched.Home");
+  });
+
+  it("will render a pathless group only where a route inside it matches, and a plain wrapper always", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": `${ROUTE}
+        const Staff = ({ children }) => <>staff:{children};</>;
+        const Plain = ({ children }) => <>plain:{children};</>;
+        export default class Room extends Route {
+          params = { path: [] as string[] };
+          protected Layout({ children }) {
+            return <section>[{children}]<Route as={Staff}><Route to="a" as={() => <>a</>} /></Route><Plain><Route to="b" as={() => <>b</>} /></Plain></section>;
+          }
+        }`,
+    }, "/room");
+
+    await shows(() => view.textContent, "[]plain:;");
+    go("/room/a");
+    await shows(() => view.textContent, "[]staff:a;plain:;");
+    go("/room/b");
+    await shows(() => view.textContent, "[]plain:b;");
+  });
+
+  it("will render Default only at a rest Route's own path, leaving other paths below to what Layout places", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(docs)/index.tsx": `${ROUTE}
+        export default class Docs extends Route {
+          params = { path: [] as string[] };
+          protected Layout({ children }) { return <section>docs:{children}<Route to="guide/*" as={() => <>guide {this.params.path.join("/")}</>} /></section>; }
+          protected Default() { return <>index</>; }
+        }`,
+      "(docs)/(notes).tsx": `export default () => <>notes</>;`,
+    }, "/docs");
+
+    await shows(() => view.textContent, "docs:index");
+    go("/docs/notes");
+    await shows(() => view.textContent, "docs:notes");
+    go("/docs/guide/start");
+    await shows(() => view.textContent, "docs:guide guide/start");
+    go("/docs/a/b");
+    await shows(() => view.textContent, "docs:");
+  });
+
+  it("will end Catch when the path changes, without a retry", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${ROUTE}
+        export default class Shop extends Route {
+          protected Layout({ children }) { return <section>shop:{children}</section>; }
+          protected Catch({ error }) { return <button onClick={() => this.goto("/shop")}>{error.message}</button>; }
+        }`,
+      "(shop)/(cart).tsx": `export default () => { throw new Error("empty"); };`,
+      "(shop)/(till).tsx": `export default () => <>till</>;`,
+    }, "/shop/cart");
+
+    await shows(() => view.textContent, "empty");
+    view.querySelector("button")!.click();
+    await shows(() => window.location.pathname, "/shop");
+    await shows(() => view.textContent, "shop:");
+    go("/shop/cart");
+    await shows(() => view.textContent, "empty");
+    go("/shop/till");
+    await shows(() => view.textContent, "shop:till");
+  });
+
   it("will end a caught error when the path changes", async () => {
     const { view } = await app({
       "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; return new Promise(() => {}); } render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`,
@@ -860,6 +948,15 @@ describe("app errors", () => {
 
     await shows(() => view.textContent, "caught /c");
     expect(window.location.pathname).toBe("/b");
+  });
+
+  it("will show Catch for a redirect it can't follow", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { protected Catch({ error }) { return <p>Catch {error.location}</p>; } }`,
+      "(mail).tsx": GUARD(`export default class Mail extends Route { new() { throw new Redirect("mailto:a@b.test"); } }`),
+    }, "/mail");
+
+    await shows(() => view.textContent, "Catch mailto:a@b.test");
   });
 
   it("will hand a redirect it can't follow to catch(), and follow the router's own", async () => {
