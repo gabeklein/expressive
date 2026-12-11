@@ -133,14 +133,19 @@ every phase below is in. Does not land on `main` itself.
 - Calls: plain modules under `api/` that client code imports. Only imported names become endpoints;
   importing a non-call (not an async function, `Error` class or type) fails the build. Call URLs stay
   path-derived (`/api/admin/desk/list`) but aren't matched as routes. Client imports keep plain paths.
-- Done as follows. Modules have a kind - `gate`, `route` or `call` - in place of `index`. The URL tree
-  holds gates and routes only; a call module's path 404s. A route, its calls and its folder's gate
-  share a path (`(desk).ts`, `desk.ts`, `desk/index.ts`), and the gate guards both. A call module's
-  exports stay strict (async functions, `Error` classes, types), so a non-call can't be imported at
-  all; the client build already keeps only the calls it renders (`renderedExports`), and dev serves
-  every call. Gates and routes may export `Error` classes; the client may import only types from
-  them. Old names fail per entry; the one-message migration list (and app/'s failing on api/'s old
-  names) is gone.
+- Done as follows. Modules have a kind - `gate`, `route` or `call` (a plain module) - in place of
+  `index`. The URL tree holds gates and routes only; a plain module's path 404s. A route, its calls
+  and its folder's gate share a path (`(desk).ts`, `desk.ts`, `desk/index.ts`), and the gate guards
+  both. A plain module is code and exports anything; only verbs there fail (they'd never be
+  served). The call rules apply to what client code imports: as the plugin transforms a client
+  module it reads its imports, and an imported name that isn't an async function or `Error` class
+  fails, as does an imported call under a `Params` folder, one named like a route in its folder, or
+  an imported error class a gate or route on its path exports too. Dev serves only the calls some
+  transformed client module imports (a call nothing has imported yet 404s); the build keeps only the
+  calls the client bundle renders (`renderedExports`). A namespace import, `export *` or dynamic
+  `import()` takes every call. Gates and routes may export `Error` classes; the client may import only
+  types from them. `_` means nothing in api/ either. Old names fail per entry; the one-message
+  migration list (and app/'s failing on api/'s old names) is gone.
 
 ## Phases
 
@@ -162,6 +167,11 @@ changesets (`@expressive/dev` minor, breaking; `@expressive/router` patch). The 
 pages to update.
 
 ## Open
+
+- Dev's imported-call registry only grows with transforms: a client module that drops an import
+  stops opening it once it is transformed again, but a deleted module's imports stay open until
+  the dev server restarts. The stub of a plain module still lists all its calls in dev; only the
+  endpoints are filtered.
 
 - api/ `(x)/` folders fail ("the route is `(x).ts` beside it, and `x/` holds its helpers and its
   gate"). Chosen conservatively; the alternative is `(x)/` as a routed folder like app/'s. Review.
