@@ -13,7 +13,7 @@ export const CALL = "call.ts";
 
 /** Named route exports that no longer count, and what replaced each. */
 const REMOVED: Record<string, string> = {
-  Page: "protected Default() on the Route",
+  Page: "protected Index() on the Route",
   Layout: "protected Layout() on the Route",
   Loading: "protected Fallback() on the Route",
   Catch: "protected Catch() on the Route",
@@ -40,7 +40,7 @@ interface RouteNode {
   children: RouteNode[];
   kind?: "class" | "function";
   label?: string;
-  catches?: boolean;
+  lost?: boolean;
   paths?: boolean;
   keys?: Key[];
   names?: string[];
@@ -48,7 +48,7 @@ interface RouteNode {
   alias?: string;
 }
 
-const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "route", "used", "loads", "preload", "App"];
+const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
 
 const ROOT_CATCH = `class Root extends Route {
   catch(error) {
@@ -77,6 +77,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     "",
     'const route = Route[Symbol.for("@expressive/dev#route")];',
     `const missing = Object.assign(() => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); }, { [Symbol.for("${UNMATCHED}")]: true });`,
+    ...(tree.includes("as={lost}") ? ["const lost = () => { throw new NotFound(); };"] : []),
     `const Bare = Object.assign(() => null, { [Symbol.for("@expressive/dev#bare")]: true });`,
     ...(tree.includes("as={Through}") ? ["const Through = props => props.children;"] : []),
     ROOT_CATCH,
@@ -93,7 +94,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
   ].join("\n");
 }
 
-/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` beside its bare `/docs` - and `!/shop/*` where a folder's `catch()` claims the rest. */
+/** Every page route's pattern, as the router matches it - `/blog/:slug`, `/docs/*` beside its bare `/docs`, and `/shop/*` where a Route's `Default` claims the rest. */
 export async function pagePatterns(appDir: string, modules: Modules): Promise<string[]> {
   const patterns: string[] = [];
 
@@ -102,7 +103,7 @@ export async function pagePatterns(appDir: string, modules: Modules): Promise<st
 
     if (node.kind) patterns.push(...(own.endsWith("/*") ? [own.slice(0, -2) || "/", own] : [own || "/"]));
     if (!full) return;
-    if (path && !path.includes(":") && !node.isLeaf && !hasRest(node) && node.catches) patterns.push(`!${path}/*`);
+    if (node.lost && !hasRest(node)) patterns.push(`${path}/*`);
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child, true)) walk(child, below(path, to), full);
@@ -287,7 +288,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
 
-  let sample: { params?: unknown; label?: unknown; Catch?: unknown; set(value: null): void };
+  let sample: { params?: unknown; label?: unknown; set(value: null): void };
 
   try {
     sample = new (value as unknown as new () => typeof sample)();
@@ -303,7 +304,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     return {
       kind: "class",
       label,
-      catches: ownCatch(value) || typeof sample.Catch == "function",
+      lost: overrides(value, "Default"),
       paths: typeof (value as { paths?: unknown }).paths == "function",
       ...(params !== undefined && { keys: paramKeys(name, params) }),
     };
@@ -314,10 +315,10 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Whether a route class declares `catch()` below `Route` - a `Catch` the sample has counts too. */
-function ownCatch(type: Function): boolean {
+/** Whether a route class declares `key` below `Route`. */
+function overrides(type: Function, key: string): boolean {
   for (let proto = type.prototype; !Object.prototype.hasOwnProperty.call(proto.constructor, MARK); proto = Object.getPrototypeOf(proto))
-    if (Object.prototype.hasOwnProperty.call(proto, "catch")) return true;
+    if (Object.prototype.hasOwnProperty.call(proto, key)) return true;
 
   return false;
 }
@@ -444,13 +445,13 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
   const as = node.alias;
 
-  if (node.isLeaf) return variantsOf(node).flatMap(({ to }) => route(pad, { to, label, as }));
+  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : node.lost ? [`${pad}  <Route to="*" as={lost} />`] : isRoot ? [`${pad}  <Route to="*" as={missing} />`] : [];
+
+  if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { to, label, as }, full && node.lost ? [`${pad}  <Route as={Bare} />`, ...claim] : []));
 
   const rivals = hasRest(node) || node.children.some(child => !!ownKeys(child).length);
   const inner = node.children.flatMap(child => emitNode(child, false, depth + 1, rivals));
   const bare = node.kind ? [`${pad}  <Route as={Bare} />`] : [];
-  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : isRoot || node.catches ? [`${pad}  <Route none as={missing} />`] : [];
-
   if (!isRoot && !bare.length && !inner.length) return [];
 
   return variantsOf(node)
@@ -469,7 +470,7 @@ interface RouteProps {
   as?: string;
 }
 
-function route(pad: string, attrs: RouteProps, children: string[] = [], tag = "Route"): string[] {
+function route(pad: string, attrs: RouteProps, children: string[], tag = "Route"): string[] {
   const props = Object.entries(attrs)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => (k === "to" ? ` ${k}="${v}"` : ` ${k}={${v}}`))

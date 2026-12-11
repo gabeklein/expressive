@@ -27,17 +27,23 @@ const LOADS = new Set<{ route: Base; built: number }>();
 
 type Hooks = {
   Layout?: (props: { children?: Component.Node }) => Component.Node;
-  Default?: () => Component.Node;
+  Index?: () => Component.Node;
+  Default: (props: { path: string }) => Component.Node;
   Fallback?: () => Component.Node;
-  Catch?: (props: { error: Error; retry: () => void }) => Component.Node;
+  Catch?: (props: { error: Error }) => Component.Node;
 };
+
+const CURRENT = new WeakMap<object, Route>();
+const WARNED = new WeakMap<Function, Set<string>>();
+const OWN = new WeakSet<object>();
+const RESET = new WeakSet<Route>();
 
 /**
  * Router's `Route` for an app's route modules - a class `default` extends it.
  *
- * Its default `render()` places the optional hooks: `Layout` around `Default` at its own path or the matched file route
- * below, `Fallback` while that suspends, `Catch` for an error. Override `render()` to place them yourself -
- * `this.children` is the matched file route below, empty at its own path.
+ * Its default `render()` places the optional hooks: `Layout` around `Index` at its own path or the matched file route
+ * below, `Fallback` while that suspends, `Catch` for an error, `Default` where nothing below matches.
+ * Override `render()` to route by hand - `this.children` is the matched file route below, empty at its own path.
  * A `params` field declares URL params: `""` or `0` required, another string or number the bare path's default,
  * `[] as string[]` the rest of the path, last. The URL fills them before `new()`; a change rebuilds the route.
  * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
@@ -46,17 +52,25 @@ export class Route extends Base {
   /** Shown while this route's data or guard, or a route below, suspends - its own code load is the parent's. Default none. */
   fallback: Component.Node = false;
 
-  /** The level's frame, around `Default` or the matched file route below. */
+  /** The level's frame - `children` is what the route resolved to: its `Index`, the matched file route below, or its `Default`. */
   protected Layout?(props: { children?: Component.Node }): Component.Node;
 
-  /** Content at the route's own path, where no file route below matches - a leaf's whole page. */
-  protected Default?(): Component.Node;
+  /** Content at the route's own path - a leaf's whole page. */
+  protected Index?(): Component.Node;
+
+  /**
+   * What the route shows where nothing below it matches, inside its `Layout` - `path` is the unmatched rest.
+   * Overriding it claims every path below the route; this one throws `NotFound` to the route above.
+   */
+  protected Default(_props: { path: string }): Component.Node {
+    throw new NotFound();
+  }
 
   /** Shown while what `Layout` frames suspends, inside it - and in place of the route while its own data does, unless `fallback` is set. */
   protected Fallback?(): Component.Node;
 
-  /** Shown for an error below in place of the route; `retry` builds it again. Unused where the class declares `catch()`. */
-  protected Catch?(props: { error: Error; retry: () => void }): Component.Node;
+  /** Shown for an error below in place of the route, until the path changes or `reset()`. Unused where the class declares `catch()`. */
+  protected Catch?(props: { error: Error }): Component.Node;
 
   /** Captured params - a folder's on the pages below it too. */
   get match(): Record<string, string> | undefined {
@@ -77,15 +91,26 @@ export class Route extends Base {
     return params;
   }
 
+  /** Build the route again where it stands, as if navigated to afresh. Override to refresh in place, or to work first and call `super.reset()`. */
+  reset() {
+    RESET.add(this.is);
+    this.set(null);
+  }
+
   render(): Component.Node {
-    const { Layout, Default, Fallback } = this;
+    const { Layout, Index, Fallback } = this;
 
-    if (!Layout && !Default && !Fallback) return super.render();
+    if (!Layout && !Index && !Fallback) return super.render();
 
-    let content: Component.Node = Default && <Default />;
-    let { children } = this;
+    const { children } = this;
+    let content: Component.Node = Index && <Index />;
 
-    if (children) content = <>{children}{Default && <Route as={Default} />}{Default && this.to === "*" && <Route none as={Default} />}</>;
+    if (children && Index) {
+      const rest = this.to === "*" && <Route to="*" as={Index} />;
+
+      if (rest) OWN.add(rest as object);
+      content = <>{children}<Route as={Index} />{rest}</>;
+    } else if (children) content = children;
 
     if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
 
@@ -121,7 +146,7 @@ Object.defineProperty(Route, ROUTE, { value: load });
 
 const hooks = (route: Route) => route as unknown as Hooks;
 
-/** A method as the route's class declares it now - a hot update's edit included. */
+/** A method as the route's class declares it below `Route` now - a hot update's edit included. */
 function declared(route: Route, key: string): Function | undefined {
   for (let proto = Object.getPrototypeOf(route.is); proto !== Route.prototype; proto = Object.getPrototypeOf(proto))
     if (Object.prototype.hasOwnProperty.call(proto, key)) return method(proto, key);
@@ -133,38 +158,75 @@ Route.on({
 
     const frame = self.render;
 
-    if (declared(self, "Layout"))
-      hooks(self).Layout = function (this: Route, props) {
-        return place(self, declared(self, "Layout")!.call(this, props));
-      };
+    for (const key of ["Layout", "Index", "Default"] as const)
+      if (declared(self, key))
+        (hooks(self) as Record<string, Function>)[key] = function (this: Route, props: object) {
+          return place(self, declared(self, key)!.call(this, props), key);
+        };
 
     if (Fallback && self.fallback === false) self.fallback = <Fallback />;
-    Object.defineProperty(self, "render", { configurable: true, writable: true, value: function (this: Route) { return place(this, frame.call(this)); } });
+    Object.defineProperty(self, "render", { configurable: true, writable: true, value: function (this: Route) { return place(this, frame.call(this), "render"); } });
     Object.defineProperty(self, "catch", { configurable: true, writable: true, value: guarded });
   },
 });
 
-/** The `catch` a route class declares below `Route`, else one showing its `Catch`. */
-function handler(route: Base): Function | undefined {
+/** What handles an error on a route: the `catch()` its class declares, else its `Default` for a `NotFound` it overrides, else its `Catch` for any other. */
+function handler(route: Base, error?: unknown): Function | undefined {
   if (!(route instanceof Route)) return;
 
-  for (let proto = Object.getPrototypeOf(route); proto !== Route.prototype; proto = Object.getPrototypeOf(proto))
-    if (Object.prototype.hasOwnProperty.call(proto, "catch")) return method(proto, "catch");
+  const own = declared(route, "catch");
 
+  if (own) return own;
+  if (error instanceof NotFound) return declared(route, "Default") && lost;
   if (hooks(route).Catch) return shown;
 }
 
-/** Show a route's `Catch` for an error until it retries. */
+/** Show a route's `Catch` for an error until the path changes or it resets. */
 function shown(this: Route, error: Error) {
   const Catch = hooks(this).Catch!;
 
-  return new Promise<void>(retry => void (this.fallback = <Catch error={error} retry={() => retry()} />));
+  return new Promise<void>(() => void (this.fallback = <Catch error={error} />));
 }
 
-/** Whether a generated element is the claim a rest Route's file routes end with - it holds the rest for matching, rendering nothing. */
-const claims = (node: unknown) => propsOf(node).to === "*" && !!(propsOf(node).as as Record<symbol, unknown> | undefined)?.[BARE];
+/** Show a route's `Default` inside its `Layout` until the path changes - given the path below it that nothing matched. */
+function lost(this: Route) {
+  const { Layout, Default } = hooks(this);
+  const host = HOSTS.get(this.is);
+  const content = <Default path={(host && this.router.match(host.path, "*")?.params["*"]) || ""} />;
+
+  return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{content}</Layout> : content));
+}
+
+/** Say once per class and place that code routes belong to an overridden `render()` with its own `Default`. */
+function warn(route: Route, where: string, to: string) {
+  const type = route.constructor;
+  const seen = WARNED.get(type) ?? new Set<string>();
+
+  if (seen.has(where)) return;
+
+  seen.add(where);
+  WARNED.set(type, seen);
+  console.warn(
+    where == "render"
+      ? `${type.name}: render() routes <Route to="${to}"> by hand but doesn't override Default, which claims the paths below it - they 404. Override Default.`
+      : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render() with its own Default. Make it a file route, or place one with <Route to="${to}" />.`,
+  );
+}
+
+/** Whether a generated element is the claim a Route's file routes end with, on the paths below that they leave. */
+const claims = (node: unknown) => propsOf(node).to === "*";
+
+/** Whether a claim only holds a rest param's paths for matching, rendering nothing. */
+const bare = (node: unknown) => claims(node) && !!(propsOf(node).as as Record<symbol, unknown>)[BARE];
 
 const nameOf = (node: unknown) => String(propsOf(node).to ?? "").split("/")[0];
+
+/** A `<Route to>` routing code - with `as` or content. */
+const coded = (node: unknown) => {
+  const props = propsOf(node);
+
+  return Base.is(typeOf(node)) && typeof props.to == "string" && (!!props.as || props.children !== undefined);
+};
 
 /** A `<Route to="name" />` placing a file route - no `as`, no content. */
 const placement = (node: unknown) => {
@@ -177,8 +239,9 @@ const placement = (node: unknown) => {
  * A route class's content with its placements filled: each `<Route to="name" />` becomes a pathless route holding
  * the file route `name`, which leaves the file routes placed elsewhere. Placements are read from the JSX the route returns -
  * through elements and pathless routes, not into a component's own render or a route with a path.
+ * In development, code routes there warn - unless `render()` routes by hand and overrides `Default`.
  */
-function place(route: Route, tree: Component.Node): Component.Node {
+function place(route: Route, tree: Component.Node, where: string): Component.Node {
   const { file, names } = FILES.get(route.is) ?? {};
 
   if (!file) return tree;
@@ -186,11 +249,12 @@ function place(route: Route, tree: Component.Node): Component.Node {
   const files = childrenOf(route.props.children);
   const named = new Map<string, Component.Node[]>();
   const placed = new Set<string>();
+  let coding = false;
 
   for (const node of files) {
     const name = nameOf(node);
 
-    if (name && !propsOf(node).none && !claims(node)) named.set(name, [...(named.get(name) ?? []), node]);
+    if (name && name != "*") named.set(name, [...(named.get(name) ?? []), node]);
   }
 
   const find = (nodes: unknown) =>
@@ -206,15 +270,29 @@ function place(route: Route, tree: Component.Node): Component.Node {
           throw new Error(`${file}: <Route to="${name}" /> places no file route - ${names!.length ? `its file routes are ${names!.join(", ")}` : "it has none"}.`);
 
         placed.add(name);
+      } else if (coded(node) && !files.includes(node) && !OWN.has(node as object)) {
+        coding = true;
+        if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV && (where != "render" || !declared(route, "Default"))) warn(route, where, props.to as string);
       } else if (!Base.is(typeOf(node)) || !props.to) find(props.children);
     });
 
   find(tree);
 
-  if (!placed.size && !files.some(claims)) return tree;
+  const hand = coding && where == "render";
+
+  if (!placed.size && !hand && !files.some(bare)) return tree;
+
+  let claim: Component.Node;
 
   const fill = (node: Component.Node): Component.Node => {
-    if (files.includes(node)) return placed.has(nameOf(node)) || claims(node) ? null : node;
+    if (files.includes(node) && claims(node)) {
+      if (bare(node)) return null;
+      if (!hand) return node;
+      claim = <Route none as={propsOf(node).as as () => null} />;
+      return null;
+    }
+
+    if (files.includes(node)) return placed.has(nameOf(node)) ? null : node;
     if (!isElement(node)) return node;
 
     const props = propsOf(node);
@@ -234,14 +312,16 @@ function place(route: Route, tree: Component.Node): Component.Node {
     return Base.is(typeOf(node)) && props.as ? jsx(Route, { children: filled }, key) : filled;
   };
 
-  return fill(tree);
+  const filled = fill(tree);
+
+  return claim ? <>{filled}{claim}</> : filled;
 }
 
 /** The generated route that built a route class - none for other models. */
 export const hostOf = (model: Model) => HOSTS.get(model as Route);
 
-/** Whether a route declares its own `catch()`. */
-export const catches = (route: Base) => !!handler(route);
+/** Whether a route handles an error itself - by its `catch()`, `Default` or `Catch`. */
+export const catches = (route: Base, error?: unknown) => !!handler(route, error);
 
 /** Hand a `NotFound` reported outside render to a route's `catch()` - its next render throws it. */
 export function report(route: Route, error: Error) {
@@ -285,9 +365,9 @@ function guarded(this: Route, error: Error): Promise<void> {
   return follow.call(this, error instanceof RouterRedirect ? error : new RouterRedirect(to)).finally(() => setTimeout(() => REDIRECTING.delete(router)));
 }
 
-/** Run a route's own `catch()` - its `fallback` shows until what it returns settles, the path changes or a hot update lands. */
+/** Run a route's own `catch()` - its `fallback` shows until what it returns settles, the path changes or, but for `Default`, a hot update lands. */
 function caught(route: Route, error: Error): Promise<void> {
-  const own = handler(route);
+  const own = handler(route, error);
 
   if (!route.matched) return Promise.resolve();
   if (!own || typeof window === "undefined") return Promise.reject(error);
@@ -317,7 +397,7 @@ function caught(route: Route, error: Error): Promise<void> {
     const retry = () => end();
     const unwatch = route.router.set("path", retry);
 
-    window.addEventListener(HOT, retry);
+    if (own !== lost) window.addEventListener(HOT, retry);
     route.set(null, () => {
       unwatch();
       window.removeEventListener(HOT, retry);
@@ -347,21 +427,17 @@ function rebuild(route: Route) {
       }
 }
 
+/** Whether the file routes serve `path` - a page, a rest param or a `Default` claiming it. */
 function routed(route: Base, path: string): boolean {
   let root: Base = route;
   while (root.parent) root = root.parent;
-  return claimed(root.props.children, path);
-}
-
-/** Whether the generated file routes in `children` serve `path` - a page, or a rest Route's claim. */
-export function claimed(children: unknown, path: string): boolean {
   const visit = (children: unknown, base: string): boolean => childrenOf(children).some(node => {
     const props = propsOf(node);
-    if (props.none) return false;
+    if ((props.as as Record<symbol, unknown> | undefined)?.[UNMATCHED]) return false;
     const pattern = fullPattern(base, String(props.to ?? ""));
-    return (!!props.as && !props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
+    return (!props.children && !!matchPattern(pattern, path)) || visit(props.children, pattern);
   });
-  return visit(children, "");
+  return visit(root.props.children, "");
 }
 
 /** A method as declared on a prototype, through the binding mvc wraps it in. */
@@ -455,10 +531,15 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       if (!(Type.prototype instanceof Route)) return <Type>{children}</Type>;
 
       const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
+      const self = this.is;
       const props: Record<string, unknown> = {
         is: (made: Route) => {
           HOSTS.set(made, route.is);
           FILES.set(made, { file, names });
+          CURRENT.set(self, made);
+          made.set(null, () => queueMicrotask(() => {
+            if (RESET.has(made) && CURRENT.get(self) === made && LOADS.has(self) && route.matched) self.built++;
+          }));
         },
       };
 
