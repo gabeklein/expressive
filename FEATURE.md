@@ -69,10 +69,10 @@ every phase below is in. Does not land on `main` itself.
   `reset()` rebuilds: a Route destroyed by an error (an async `new()` rejecting) or by a plain
   `set(null)` would otherwise rebuild in a loop. Overriding `reset()` can work first and call
   `super.reset()`, or refresh in place.
-- Code routes (`<Route to … as>`, or `to` with content) are only for an overridden `render()`, and
-  such a Route must override `Default`. The placement walk warns once per class and place in
-  development: a code route in `Layout`, `Index` or `Default`, or a `render()` with code routes and
-  no `Default`. The server never sees code routes.
+- Code routes (`<Route to … as>`, or `to` with content) are only for an overridden `render()`. The
+  placement walk warns once per class and place in development of a code route in `Layout`,
+  `Index` or `Default`. The server never sees code routes; a cold load of one gets the app with a
+  404 status and the app routes it.
 - A member beats its hook: a declared `catch()` leaves `Default` and `Catch` unused; a `fallback`
   other than the default covers the Route's own data in place of `Fallback`, which still frames
   `Layout`'s content.
@@ -92,18 +92,15 @@ every phase below is in. Does not land on `main` itself.
   - Generation passes each folder Route its file children's names; an unknown name throws in the
     browser, naming them. A default-param Route's bare variant has none of its children, so a
     placement there renders nothing.
-- Generated routes end a level in a `<Route to="*">` claim (`none` can't match below a param
-  segment): `Bare` under a rest param, which dev drops from what renders while `Index` takes the
-  rest; `lost` (throws a plain `NotFound`) where the Route overrides `Default`, on a leaf too; and
-  `missing` (an unmatched `NotFound`) at the root. A level without either has no claim, so an
-  unmatched path below it falls lexically to the nearest claim above - a `Default` or the root's
-  404 - in-app as on a cold load, which replaced the router `rejected` watcher. `NotFound` thrown
-  by code climbs Route `catch()`es to the nearest overridden `Default`. In-app redirects treat only
-  `missing` as unserved.
-- A `render()` with code routes beside a `lost` claim renders that claim as `<Route none>` after
-  its content, so the code routes match first. A `catch()` declared without a `Default` override
-  claims nothing: unmatched paths below it reach the root's 404, and only thrown `NotFound`s reach
-  it. Folder `catch()`/`Catch` no longer claim their subtree.
+- `Default` has no server effect. Each generated folder ends in a `<Route none>` claim: `lost`
+  (throws a plain `NotFound`) where the Route overrides `Default`, on a leaf too, else `missing`
+  (an unmatched `NotFound`). A `none` route matches only when nothing else under its parent did,
+  code routes rendered there included, and is exempt from slot arbitration - so groups without
+  `as` and code routes (`<Route to="*">` included) never lose to it. Router's `within` now matches
+  the scope base as a pattern, so a `none` claims below a param segment. The thrown `NotFound`
+  climbs Route `catch()`es to the nearest overridden `Default`, else the root's 404. A rest param
+  keeps its `<Route to="*" as={Bare} />` (dev drops it from what renders; `Index` takes the rest).
+  In-app redirects treat `missing` as unserved and load in full.
 - Generation stubs stylesheets as it stubs `api/`: Vite's CSS transform doesn't run under
   `runnerImport`. A load error names browser globals only when one caused it.
 - A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
@@ -121,10 +118,10 @@ every phase below is in. Does not land on `main` itself.
 
 ## Server and prerendering
 
-- Page patterns come from the generated params, so unknown paths keep real 404s. A Route
-  overriding `Default` claims its subtree (`/x/*`); one without claims exact paths only. A rest
-  param (`params = { path: [] as string[] }`) claims the subtree too, but only to read the
-  remainder as a param. The `!` miss patterns for folder `catch()`/`Catch` are gone.
+- Paths are files: page patterns come only from route modules and their `params`, so every other
+  path keeps a real 404 status. A navigation there still gets the app shell, which renders the
+  nearest `Default` or a code route. A rest param (`params = { path: [] as string[] }`) serves the
+  paths below it, read as the remainder. `Default` and `catch()` claim nothing.
 - Prerendering reads `static paths()` from the loaded route classes.
 
 ## api/
@@ -165,9 +162,5 @@ Phase 3 (placement) is done; see the placement notes under app/.
   it can move up as is.
 - An unfollowable `Redirect` (a chain, a bad protocol) still reaches `Catch`, as it reaches
   `catch()`.
-- A code `<Route to="*">` in `render()` shares its pattern with the generated claim, so the router's
-  slot arbitration can pick the claim; give such a Route `Default` instead.
-- The root overriding `Default` claims every path for the server, so unknown paths stop getting a
-  404 status. The example keeps the plain root 404 for that reason.
 - A function as a folder index's default export that never renders `children` hides every route below it, silently -
   the source-analysis warning went with the named exports.
