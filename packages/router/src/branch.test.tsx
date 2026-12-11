@@ -55,6 +55,13 @@ const nestedNone = (
   </Route>
 );
 
+const paramNone = (
+  <Route to="room/:id">
+    <Route to="notes" />
+    <Route none />
+  </Route>
+);
+
 describe('scopeResolves', () => {
   it.each([
     ['will match first root leaf', leaves, '/a', true],
@@ -78,7 +85,9 @@ describe('scopeResolves', () => {
     ['will not claim outside scope with none', none, '/elsewhere', false],
     ['will resolve ancestors for nested none at base', nestedNone, '/a/b', true],
     ['will resolve ancestors for nested none deep', nestedNone, '/a/b/x/y', true],
-    ['will not resolve sibling of nested none scope', nestedNone, '/a/c', false]
+    ['will not resolve sibling of nested none scope', nestedNone, '/a/c', false],
+    ['will claim below a param scope with none', paramNone, '/room/7/nope', true],
+    ['will not claim beside a param scope with none', paramNone, '/hall/7', false]
   ])('%s', (_, tree, path, expected) => {
     expect(scopeResolves(tree, '', path)).toBe(expected);
   });
