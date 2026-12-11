@@ -56,6 +56,13 @@ test("redirects to login when the gate refuses with a Redirect", async ({ page, 
   await expect(page.getByRole("heading")).toHaveText("Login");
 });
 
+test("renders a Component class default as its page, with state of its own", async ({ page, open }) => {
+  await open("/login");
+  await page.getByLabel("Name").fill("ada");
+
+  await expect(page.getByText("Signing in as ada")).toBeVisible();
+});
+
 test("redirects a visitor the gate refuses for now", async ({ page, context, baseURL, open }) => {
   await pass(context, baseURL, "guest");
   await open("/gate");
