@@ -156,14 +156,17 @@ every phase below is in. Does not land on `main` itself.
 5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
 6. Docs (skill, website), example app, hot-probe dev cases, changeset.
 
-Phases 1-5 are done; see the notes under app/, Server and prerendering, and api/.
+All six phases are done: see the notes under app/, Server and prerendering, and api/. Phase 6
+rewrote the dev README, added the house-style line to SKILL.md and the README, and added the
+changesets (`@expressive/dev` minor, breaking; `@expressive/router` patch). The website has no dev
+pages to update.
 
 ## Open
 
 - api/ `(x)/` folders fail ("the route is `(x).ts` beside it, and `x/` holds its helpers and its
   gate"). Chosen conservatively; the alternative is `(x)/` as a routed folder like app/'s. Review.
 - api/ has no route at `/api` itself: `api/index.ts` only gates and `(index).ts` fails.
-
+- The README's migration table is headed 0.7 → 0.8, assuming the minor bump the changeset makes.
 - Root `Router` subclass: dropped in phase 2 (a named `Router` export fails generation). Revisit if
   an app needs `navigate()` overrides.
 - Typed placement (`to` checked against file children) vs plain strings.
