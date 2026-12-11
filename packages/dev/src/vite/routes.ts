@@ -24,7 +24,7 @@ const REMOVED: Record<string, string> = {
 };
 
 /** A module loaded at generation - its exports, or what loading it threw. */
-export type Loaded = { module: Record<string, unknown> } | { error: unknown };
+export type Loaded = { module: Record<string, unknown>; component?: boolean } | { error: unknown };
 
 /** How generation reads route modules: the names a source exports, and the modules themselves, imported in Node. */
 export interface Modules {
@@ -268,13 +268,16 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   const value = loaded.module.default;
 
   if (value === undefined) {
-    if (leaf) throw new Error(`${name}: a route module exports default - a function page or a class extending Route from @expressive/dev.`);
+    if (leaf) throw new Error(`${name}: a route module exports default - a function or Component page, or a class extending Route from @expressive/dev.`);
     return {};
   }
 
-  if (typeof value != "function") throw new Error(`${name}: default must be a function component or a class extending Route from @expressive/dev.`);
+  if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from @expressive/dev.`);
   if (!/^class\b/.test(Function.prototype.toString.call(value))) return { kind: "function" };
-  if (!(MARK in value)) throw new Error(`${name}: the default export ${value.name} is a class but doesn't extend Route from @expressive/dev.`);
+  if (!(MARK in value)) {
+    if (loaded.component) return { kind: "function" };
+    throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
+  }
 
   let sample: { params?: unknown; label?: unknown; set(value: null): void };
 

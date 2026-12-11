@@ -49,12 +49,21 @@ it("will import route modules in Node with the app's aliases, api/ and the built
       }
     `,
     "app/(broke).tsx": "throw new Error('broke'); export default () => null;",
+    "app/(login).tsx": `import { Component } from "@expressive/mvc"; export default class Login extends Component {}`,
   });
   const modules = routeModules(root, SOURCES);
-  const [room, broke] = await modules.load([join(root, "app/(room).tsx"), join(root, "app/(broke).tsx")]);
+  const [room, broke, login] = await modules.load(["(room)", "(broke)", "(login)"].map(name => join(root, `app/${name}.tsx`)));
   const Room = (room as { module: { default: new () => { label: string; params: object } } }).module.default;
 
   expect(new Room()).toMatchObject({ label: "shared", params: { id: "" } });
   expect((broke as { error: Error }).error.message).toBe("broke");
+  expect([room, login].map(each => (each as { component: boolean }).component)).toEqual([true, true]);
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
+});
+
+it("will mark no default a Component where the app can't import @expressive/mvc", async () => {
+  const root = project({ "app/(plain).tsx": "export default class Plain {}" });
+  const [plain] = await routeModules(root).load([join(root, "app/(plain).tsx")]);
+
+  expect(plain).toMatchObject({ component: false });
 });

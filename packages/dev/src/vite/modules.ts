@@ -39,7 +39,12 @@ export function routeModules(root: string, resolve?: UserConfig["resolve"]): Mod
           },
           load(id) {
             if (id === "\0" + ENTRY)
-              return `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module }), error => ({ error }))`).join(", ")}]);\n`;
+              return [
+                'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
+                "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
+                `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+                "",
+              ].join("\n");
             if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
           },
         }],

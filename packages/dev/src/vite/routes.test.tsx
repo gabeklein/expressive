@@ -2,6 +2,7 @@
 // @vitest-environment-options { "url": "http://localhost/" }
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Component } from "@expressive/mvc";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -14,7 +15,9 @@ const BUILD = join(import.meta.dirname, "../../build");
 
 const modules: Modules = {
   exports: async (source, path) => (await scanExports(source, path)).exports,
-  load: files => Promise.all(files.map(file => import(/* @vite-ignore */ file).then(module => ({ module }), error => ({ error })))),
+  load: files =>
+    Promise.all(files.map(file =>
+      import(/* @vite-ignore */ file).then(module => ({ module, component: module.default?.prototype instanceof Component }), error => ({ error })))),
 };
 
 const dirs: string[] = [];
@@ -216,10 +219,10 @@ describe("generation errors", () => {
   });
 
   it("will fail a default that isn't a component or a route class", async () => {
-    await fails({ "(a).tsx": "export const x = 1;" }).toThrow("app/(a).tsx: a route module exports default - a function page or a class extending Route from @expressive/dev.");
-    await fails({ "(b).tsx": "export default 5;" }).toThrow("app/(b).tsx: default must be a function component or a class extending Route from @expressive/dev.");
-    await fails({ "(c).tsx": `import { Component } from "@expressive/mvc"; export default class C extends Component {}` })
-      .toThrow("app/(c).tsx: the default export C is a class but doesn't extend Route from @expressive/dev.");
+    await fails({ "(a).tsx": "export const x = 1;" }).toThrow("app/(a).tsx: a route module exports default - a function or Component page, or a class extending Route from @expressive/dev.");
+    await fails({ "(b).tsx": "export default 5;" }).toThrow("app/(b).tsx: default must be a function or Component page, or a class extending Route from @expressive/dev.");
+    await fails({ "(c).tsx": `import { Model } from "@expressive/mvc"; export default class C extends Model {}` })
+      .toThrow("app/(c).tsx: the default export C is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.");
     await fails({ "(d).tsx": `${ROUTE} export default class D extends Route { label = 5; }` }).toThrow("app/(d).tsx: label must be a string.");
     await fails({ "(e).tsx": `${ROUTE} export default class E extends Route { params = { on: true }; }` })
       .toThrow("app/(e).tsx: params.on must be a string, a number or `[] as string[]` (the rest of the path).");
@@ -341,6 +344,21 @@ describe("app", () => {
     await shows(() => view.textContent, "shop:all");
     go("/shop/cart");
     await shows(() => view.textContent, "shop:cart");
+  });
+
+  it("will render a Component class default as a leaf page, and as a frame given its children", async () => {
+    const COMPONENT = `import { Component } from "@expressive/mvc"; ${ROUTE}`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${COMPONENT} export default class Shop extends Component { title = "shop"; render() { return <section>{this.title}:{this.props.children}<Route as={() => <>all</>} /></section>; } }`,
+      "(shop)/(cart).tsx": `${COMPONENT} export default class Cart extends Component { items = 2; render() { return <button onClick={() => this.items++}>cart {this.items}</button>; } }`,
+    }, "/shop");
+
+    await shows(() => view.textContent, "shop:all");
+    go("/shop/cart");
+    await shows(() => view.textContent, "shop:cart 2");
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "shop:cart 3");
   });
 
   it("will show a 404 for an unmatched path, and a folder's catch() for one below it", async () => {
@@ -467,7 +485,7 @@ describe("app", () => {
     release();
   });
 
-  it("will hand a file that resolves no component, or a class not extending Route, to the catch() above", async () => {
+  it("will hand a file that resolves no component, or a class neither a Route nor a Component, to the catch() above", async () => {
     const swap = (value: string) => `let value = () => null; export { value as default }; globalThis.swaps = [...(globalThis.swaps ?? []), () => (value = ${value})];`;
     const root = write({
       "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; } render() { return <main>{this.children}</main>; } }`,
@@ -487,7 +505,7 @@ describe("app", () => {
 
     await shows(() => view.textContent, "app/(none).tsx resolved no component.");
     go("/model");
-    await shows(() => view.textContent, "app/(model).tsx: the default export Thing is a class but doesn't extend Route from @expressive/dev.");
+    await shows(() => view.textContent, "app/(model).tsx: the default export Thing is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.");
   });
 
   it("will follow a Redirect a route class throws while built", async () => {
