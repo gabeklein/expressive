@@ -26,7 +26,7 @@ const calls = {
 };
 
 const store = new AsyncLocalStorage<string>();
-const routes = [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], where: [], later: [] }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
+const routes = [{ name: "api/tally.ts", path: ["tally"], kind: "call" as const, calls: { add: ["a", "b"], where: [], later: [] }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
 const api = { prefix: "/api", routes: () => routes };
 
 const call = (name: string, args: unknown[], headers: Record<string, string> = {}) =>
