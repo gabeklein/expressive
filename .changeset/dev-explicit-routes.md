@@ -1,0 +1,10 @@
+---
+"@expressive/dev": minor
+---
+
+Routes are explicit. This is a breaking change; the build names each rename as it fails.
+
+- `app/`: `(name).tsx` and `(name)/` route, and plain files and folders are code. A route module's `default` is its route - a function, a `Component`, or a `Route` class with `params`, `label`, `static paths()` and the `Index`, `Layout`, `Default`, `Fallback` and `Catch` hooks. The named `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` and `Router` exports are gone.
+- `<Route to="name" />` places a file route inside a Route's `Layout` or `render()`. Code routes belong in an overridden `render()`.
+- Paths are files. Any other navigation gets the app with a 404 status, and the nearest `Default` renders it.
+- `api/`: `(name).ts` is an HTTP route, `index.ts` only gates its folder, and plain modules hold calls. Move verbs from `x.ts` to `(x).ts`, and from `x/index.ts` to `(x).ts` beside the folder.
