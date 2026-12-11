@@ -265,7 +265,6 @@ describe("generation errors", () => {
     await fails({ "shop/index.tsx": "export const Layout = () => null;" }).toThrow("app/shop/index.tsx: plain names are code now - rename the folder (shop)/");
     await fails({ "shop/(cart).tsx": PAGE }).toThrow("app/shop/(cart).tsx: unreachable route - its folder shop/ isn't a route. Name the folder (shop)/ or move it.");
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
-    await fails({ "api/(x).ts": "export const GET = () => 1;", "index.tsx": PAGE }).toThrow("(x).ts");
   });
 
   it("will keep a plain file exporting a role as code once a (name) route exists", async () => {

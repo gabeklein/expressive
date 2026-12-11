@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import { namesOf, paramKeys, required, segments, variants, type Key } from "./params";
-import { migration, oldNames, parenthesised, renamed, routeOf, skipped } from "./names";
+import { parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
@@ -151,10 +151,9 @@ interface Walk {
 }
 
 async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
-  const old = oldNames(dirname(appDir));
   const walk: Walk = { appDir, modules, found: [], legacy: [], named: false };
   const root = await scanDir(appDir, "", "", walk);
-  const found = [...(old.length ? [migration(old, [])] : []), ...walk.found, ...(walk.named ? [] : walk.legacy)];
+  const found = [...walk.found, ...(walk.named ? [] : walk.legacy)];
 
   if (found.length) throw new Error(found.join("\n"));
 

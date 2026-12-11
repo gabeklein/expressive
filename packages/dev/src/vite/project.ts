@@ -217,10 +217,10 @@ export interface ApiEntry {
 
 const apiImports = (from: string, { routes = [] }: ApiEntry) => routes.map(({ file }, i) => `import * as a${i} from ${JSON.stringify(importRel(from, file))};`);
 
-const apiRef = ({ name, path, index, calls, classes, numeric }: ApiFile) => {
+const apiRef = ({ name, path, kind, calls, classes, numeric }: ApiFile) => {
   const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
 
-  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, index: ${index}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
+  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
 };
 
 const apiArg = ({ prefix, routes }: ApiEntry) =>
