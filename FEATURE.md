@@ -25,8 +25,8 @@ every phase below is in. Does not land on `main` itself.
 
 - `app/index.tsx`'s `default` is the root route. `(name).tsx` is a leaf, `(name)/index.tsx` a folder
   route whose folder holds its children.
-- Only `default` counts: a function component is a leaf page; `class X extends Route` is the route
-  and the level's state. Named route exports (`Page`, `Layout`, `Loading`, `Catch`, `Params`,
+- Only `default` counts: a function component or a `Component` class is a leaf page;
+  `class X extends Route` is the route and the level's state. Named route exports (`Page`, `Layout`, `Loading`, `Catch`, `Params`,
   `label`, `paths`, root `Router`) go.
 - Members, reusing existing surface where it exists:
   - `render()` - the level's frame; `this.children` (router's protected getter) is the matched child
@@ -42,8 +42,11 @@ every phase below is in. Does not land on `main` itself.
   Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
   filled values (verified on mvc 0.100). A plain initialiser reading `this.params` sees the default.
 - Matching stays the router's, on the emitted patterns; route modules stay lazy chunks.
-- A function `default` is a leaf page, or on a folder `index` the frame, given `children`. A class
-  `default` must extend `Route` from `@expressive/dev`. At a route's bare path `this.children` is
+- A function or `Component` class `default` (mvc's `Component`, `Form` and the like used directly)
+  is a leaf page, or on a folder `index` the frame, given `children` - no params, never sampled.
+  Only a class extending `Route` from `@expressive/dev` is sampled for `params` and `label`; any
+  other class or value fails. Generation tells a `Component` class by importing `@expressive/mvc`
+  through the same module runner, so it is the app's copy. At a route's bare path `this.children` is
   empty; a page there is a code route in `render()` (`<Route as={Overview} />`).
 - Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives

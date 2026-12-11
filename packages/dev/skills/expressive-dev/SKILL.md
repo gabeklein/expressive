@@ -49,9 +49,9 @@ vite.config.ts        optional, merged under the host's
 
 A route module's `default` is its route - the only export that counts.
 
-- A function: a leaf's page, or on a folder's `index` the frame, given the matched route below as `children`.
+- A function, or a `Component` class from `@expressive/mvc` (a `Form` subclass included): a leaf's page, or on a folder's `index` the frame, given the matched route below as `children` (`this.props.children` in a class). No params - it renders as given, its state its own.
 - A class extending `Route` from `@expressive/dev`: `render()` is the frame, `this.children` the matched file route below - empty at the route's own path, so the page there is a code route: `<Route as={Overview} />`. Fields, `new()` and methods as on any Component; `X.get()` finds it below.
-- Anything else fails generation. A leaf without `default` fails; an `index` without one passes its folder through.
+- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without `default` fails; an `index` without one passes its folder through.
 - `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: a code route or a function leaf, `render()`, `fallback`, `catch()`, `params`, `label`, `static paths()`; the root renders `Router` from `@expressive/dev` - no custom one.
 
 ```tsx
