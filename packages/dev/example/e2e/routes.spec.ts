@@ -73,7 +73,7 @@ test("redirects an unknown subpath through the folder's Default", async ({ page,
 
 test("falls through to the 404 page", async ({ page, open }) => {
   await open("/nowhere");
-  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
+  await expect(page.getByRole("heading")).toHaveText("404");
 });
 
 test("loads a route module on first entry", async ({ page, open }) => {

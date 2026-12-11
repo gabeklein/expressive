@@ -29,6 +29,10 @@ export default class App extends Route {
     return <Home />;
   }
 
+  protected Default() {
+    return <h1>404</h1>;
+  }
+
   protected Fallback() {
     return <p>Loading…</p>;
   }

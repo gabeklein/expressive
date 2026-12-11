@@ -25,10 +25,10 @@ test("converts a number param, and 404s when it isn't one", async ({ page, open 
   await expect(page.getByRole("heading")).toHaveText("Issue 7 is a number");
 
   await open("/issue/seven");
-  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
+  await expect(page.getByRole("heading")).toHaveText("404");
 
   await open("/issue");
-  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
+  await expect(page.getByRole("heading")).toHaveText("404");
 });
 
 test("keeps the previous params on screen until the next param's default is built", async ({ page, open }) => {
@@ -78,13 +78,13 @@ test("serves a list and its detail pages at one level, a static name winning ove
   expect(statuses).toEqual([200, 200, 200, 404]);
 });
 
-test("gives a Default every path the routes below it leave, and claims them for the server", async ({ page, open, request }) => {
+test("shows a Default on every path the routes below it leave, answered with a 404", async ({ page, open, request }) => {
   for (const [path, text] of [["/docs", "Docs"], ["/docs/intro", "Intro"], ["/docs/a/b", "Docs page a/b"]]) {
     await open(path);
     await expect(page.getByRole("heading")).toHaveText(text);
   }
 
-  expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(200);
+  expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(404);
   expect((await request.get("/docs")).status()).toBe((await request.get("/about")).status());
   expect((await request.get("/docs/data.json")).status()).toBe(404);
 });
