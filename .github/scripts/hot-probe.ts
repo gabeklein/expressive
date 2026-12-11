@@ -1373,14 +1373,18 @@ async function api() {
   let ok = false;
 
   write(dir, {
-    'api/(hello).ts': `import { label } from './_label';
+    'api/(hello).ts': `import { label } from './label';
 import { suffix } from '../server/suffix';
 
 export const GET = () => label + suffix + ' old';
 `,
-    'api/_label.ts': `export const label = 'hello';
+    'api/label.ts': `export const label = 'hello';
 `,
     'api/greet.ts': `export async function greet(name: string) { return 'hi ' + name; }
+`,
+    'api/quiet.ts': `export async function hush() { return 'shh'; }
+`,
+    'app/greet.ts': `export * from '../api/greet';
 `,
     'server/suffix.ts': `export const suffix = '';
 `,
@@ -1413,18 +1417,18 @@ export const GET = () => label + suffix + ' old';
     await Bun.write(join(dir, 'api/(hello).ts'), (await Bun.file(join(dir, 'api/(hello).ts')).text()).replace("' old'", "' new'"));
     await until(async () => (await get('/api/hello')) == '200 hello new');
 
-    await Bun.write(join(dir, 'api/_label.ts'), "export const label = 'helper';\n");
+    await Bun.write(join(dir, 'api/label.ts'), "export const label = 'helper';\n");
     await until(async () => (await get('/api/hello')) == '200 helper new');
 
     await Bun.write(join(dir, 'server/suffix.ts'), "export const suffix = '+server';\n");
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
-    if (!(await get('/api/_label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/_label')}`);
+    if (!(await get('/api/label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/label')}`);
 
-    renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/_hello.ts'));
+    renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/hello.test.ts'));
     await until(async () => (await get('/api/hello')).startsWith('404 '));
 
-    renameSync(join(dir, 'api/_hello.ts'), join(dir, 'api/(hello).ts'));
+    renameSync(join(dir, 'api/hello.test.ts'), join(dir, 'api/(hello).ts'));
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
     await Bun.write(join(dir, 'api/(hello).ts'), "export const POST = () => 'posted';\n");
@@ -1447,18 +1451,23 @@ export const GET = () => label + suffix + ' old';
       return `${reply.status} ${await reply.text()}`;
     };
     const loaded = async (name: string, expected: string) => {
+      await vite.transformRequest('/app/greet.ts');
       await vite.transformRequest('/api/greet.ts');
       return (await call(name)) == expected;
     };
 
     await until(() => loaded('greet', '200 "hi ada"'));
+    await vite.transformRequest('/api/quiet.ts');
+
+    const hushed = await fetch(`http://127.0.0.1:${port}/api/quiet/hush`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '[]' });
+    if (hushed.status != 404) throw new Error(`a call the client never imports answered ${hushed.status}`);
 
     await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
     await until(async () => (await call('greet')) == '200 "hello ada"');
     await until(() => loaded('wave', '200 "wave"'));
 
     ok = true;
-    console.log('PASS [server] api/ route edited, its helper and import edited, renamed to a helper and back, a route and its folder gate added and removed, a call edited and added');
+    console.log('PASS [server] api/ route edited, its helper and import edited, renamed out of api/ and back, a route and its folder gate added and removed, a call edited and added, a call nothing imports unserved');
   } catch (error) {
     console.log(`FAIL [server] api/ edit - ${error instanceof Error ? error.message : error}`);
   } finally {

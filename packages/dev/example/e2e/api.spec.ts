@@ -49,10 +49,10 @@ test("serves a module of calls only at its calls, and the route on its path apar
   expect([note.status(), (await note.json()).message]).toEqual([404, "No route in api/ serves /api/note - paths under /api belong to api/."]);
 });
 
-test("serves no route for a _ helper beside the routes", async ({ request }) => {
-  const reply = await request.get("/api/_greeting");
+test("serves no route for a plain helper beside the routes", async ({ request }) => {
+  const reply = await request.get("/api/greeting");
 
-  expect([reply.status(), (await reply.json()).message]).toEqual([404, "No route in api/ serves /api/_greeting - paths under /api belong to api/."]);
+  expect([reply.status(), (await reply.json()).message]).toEqual([404, "No route in api/ serves /api/greeting - paths under /api belong to api/."]);
 });
 
 test("calls an api/ module's functions from the app, under its folder's gate, keeping their error classes", async ({ page, context, baseURL, open }) => {

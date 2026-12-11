@@ -1,3 +1,3 @@
-import { greeting } from "./_greeting";
+import { greeting } from "./greeting";
 
 export const GET = greeting;
