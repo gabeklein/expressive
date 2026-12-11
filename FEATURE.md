@@ -63,6 +63,25 @@ every phase below is in. Does not land on `main` itself.
 - Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
   shared and skipped frames without folder syntax. Labels ride the placement (`label` prop).
+  - Done at runtime, no generation change: placed file children are file routes already, so their
+    patterns are real. dev reads placements from the JSX `Layout` (wrapped on each instance, still
+    a subcomponent) or `render()` returns, walking elements and pathless routes but not into a
+    component's own render. Each placement becomes a pathless `Route` holding the file child's
+    generated elements; those elements leave `children`. The pathless route carries the `label`,
+    so it is the placed route's `parent` (breadcrumbs). A pathless group around placements is
+    wrapped in a bare `Route` of its own, so it never contends with the file routes' index for the
+    Route's slot.
+  - Generation passes each folder Route its file children's names; an unknown name throws in the
+    browser, naming them. A default-param Route's bare variant has none of its children, so a
+    placement there renders nothing.
+- A rest Route's claim on the paths below is `<Route to="*" as={Bare} />` (the router's lexical
+  matching can't see a `none` below a param segment); dev drops it from what renders, and a rest
+  Route with `Default` renders `<Route none as={Default} />` there, so `Default` takes every path
+  nothing else claims. Server patterns are unchanged.
+- In-app navigation to a path the generated tree doesn't serve sets the router's `rejected`, so it
+  404s as a cold load does - code routes below a non-rest Route included.
+- Generation stubs stylesheets as it stubs `api/`: Vite's CSS transform doesn't run under
+  `runnerImport`. A load error names browser globals only when one caused it.
 - A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
   parent's cover that. Every route module but the root is a lazy chunk.
 - `catch()` keeps `Component`'s contract: set `this.fallback`, return a promise to hold it until it
@@ -103,11 +122,15 @@ every phase below is in. Does not land on `main` itself.
 5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
 6. Docs (skill, website), example app, hot-probe dev cases, changeset.
 
+Phase 3 (placement) is done; see the placement notes under app/.
+
 ## Open
 
 - Root `Router` subclass: dropped in phase 2 (a named `Router` export fails generation). Revisit if
   an app needs `navigate()` overrides.
 - Typed placement (`to` checked against file children) vs plain strings.
+- NavLinks don't list placements: they walk the declared route tree, and placements live in a
+  Route's rendered JSX. Breadcrumbs work through the placement's `label`.
 - Leaf beside folder: the Rule above fails `(x).tsx` beside `(x)/`, but phase 2 kept phase 1's
   list/detail exception (a leaf with a required param nests under the folder's index). Decide
   whether it goes.

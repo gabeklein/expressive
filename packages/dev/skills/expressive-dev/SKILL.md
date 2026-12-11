@@ -59,7 +59,7 @@ A Route's render is built from four optional protected subcomponents, each bound
 | Hook | Shows |
 | --- | --- |
 | `Layout({ children })` | The level's frame, around `Default` or the matched file route below. Absent: no frame. |
-| `Default()` | Content at the Route's own path, where no file route below matches - a leaf Route's whole page. |
+| `Default()` | Content at the Route's own path, where no file route below matches - a leaf Route's whole page. Under a rest param, every path below that nothing else claims too. |
 | `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does (as `fallback`, unless that is set). |
 | `Catch({ error, retry })` | An error from the Route or below, in place of the Route; `retry` builds it again. `Redirect`s are followed before it sees them. |
 
@@ -95,9 +95,12 @@ export default class Blog extends Route {
 - A member beats its hook: a Route declaring `catch()` never shows `Catch`; a `fallback` other than the default covers the Route's own data in place of `Fallback`, which still frames what `Layout` holds.
 - A `Component` class page is its own boundary - its `fallback` (default nothing) covers its data, not the `Fallback` above.
 - Write hooks as methods. An arrow field (`Default = () => …`) sees `this` but doesn't subscribe to what it reads, and editing it reloads the page.
-- Routes `Layout` places (`<Route to="staff" as={Staff} />`) render beside `children`, never in it - and where one matches, `children` holds neither a file route nor `Default`. They reach only paths under a rest param (`params = { path: [] as string[] }`); without one, their paths 404.
-- A pathless group, `<Route as={Staff}>…</Route>`, renders `Staff` only where a route inside it matches; a plain `<Staff>…</Staff>` always renders.
-- Under a rest param, `Default` renders only at the Route's own path. A path below that no file route or placed route claims renders `Layout` with empty `children`.
+- Style a hook by its key in the Route's map - `style(Blog, { _Layout: { _page: … }, _Default: { … } })`. The Route's top-level map styles only `render()` output.
+- Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Layout` or `render()` mounts the file route `notes` there; it never shows in `children`. Unplaced file routes render in `children`. Placements are read from the JSX `Layout` or `render()` returns - through elements and pathless routes, not from inside another component's own render. A name with no file route fails in the browser, naming the file routes there.
+- A placement's `label` names the level above the placed route - `Route.get().parent.label` reads it there.
+- A pathless group, `<Route as={Staff}>…placements…</Route>`, renders `Staff` only where a route inside it matches; a plain `<Staff>…</Staff>` always renders.
+- Under a rest param (`params = { path: [] as string[] }`), `Default` renders on every path below that no file route or placed route claims, `this.params.path` holding the rest - it may hold code routes (`<Route to="guide/*" as={Guide} />`) or throw `Redirect`. The server serves the whole subtree. Without a rest param, code routes placed below a Route's own path 404 - the server and the router know only file routes.
+- A path no route serves shows the 404 - in-app as on a cold load - through the nearest `catch()` or `Catch` above that claims it, else the root's.
 - Navigating away from `Catch` (`this.goto("/")`, a link, back) ends the error without `retry()`; returning to the path builds the Route again.
 - Built when its route enters, with `params` applied before `new()`; a param change rebuilds it, leaving destroys it. Its effects start in the browser only.
 - Guard in `new()`: throw `Redirect` or `NotFound`. Data a page needs before it shows is a required field, `set(fn, true)`, read in `render()` - its route holds in-app navigation until it resolves, and shows `fallback` on a cold load; a rejection reaches `catch()`. An async `new()` holds nothing - its rejection reaches the `catch()` above. `new()` runs once per instance, so a sign-out guard there does not re-run - read the session while rendering when the page must react.
@@ -106,7 +109,7 @@ export default class Blog extends Route {
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()`, a required field. From an event handler or effect, `Route.get().goto(path)`. A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`). A redirect immediately followed by another, or one that can't be followed (a bad URL or protocol), shows `catch()` or `Catch`; `a → b → c` stops at `b`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`), a string.
 - `static paths()` - below a required or rest param, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
-- Generation imports every route module in Node, through Vite's module runner with the app's aliases, to read `params` and `label` off `new X()` - keep browser globals out of module scope and field initialisers. `api/` imports are empty there.
+- Generation imports every route module in Node, through Vite's module runner with the app's aliases, to read `params` and `label` off `new X()` - keep browser globals out of module scope and field initialisers. `api/` imports are empty there, and stylesheets too - a CSS module's class names read as their keys.
 - Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields or `params` reloads the page. A hot update ends a shown `catch()` or `Catch`.
 
 Each module but the root is its own chunk, loaded on first entry - the `fallback` above covers it.
