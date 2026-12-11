@@ -1756,7 +1756,7 @@ async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
   const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
   const file = join(dir, 'app/(counter)/index.tsx');
-  const page = (label: string, frame = 'frame') => `import { Route } from '@expressive/dev';
+  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
 
 export default class Counter extends Route {
   count = 0;
@@ -1765,8 +1765,12 @@ export default class Counter extends Route {
     return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
   }
 
-  protected Default() {
+  protected Index() {
     return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+
+  protected Default({ path }) {
+    return <p id="lost">${lost} {path} {this.count}</p>;
   }
 }
 `;
@@ -1807,13 +1811,17 @@ export default class Counter extends Route {
     await Bun.write(file, page('attempts', 'edited'));
     await until(async () => (await browser.text('h1')) == 'edited');
     await count('attempts 1');
+    await browser.eval(`history.pushState(null, '', '/counter/nope'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await until(async () => (await browser.text('#lost')) == 'no nope 1');
+    await Bun.write(file, page('attempts', 'edited', 'nothing at'));
+    await until(async () => (await browser.text('#lost')) == 'nothing at nope 1');
     await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('aside #log')) == 'log');
 
-    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the Default edit reloaded the page');
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('a hook edit reloaded the page');
 
     ok = true;
-    console.log("PASS [dev] a Route's Default and Layout edited - the route keeps its state and its placements, without a reload");
+    console.log("PASS [dev] a Route's Index, Layout and Default edited - the route keeps its state and its placements, without a reload");
   } catch (error) {
     console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
   } finally {
