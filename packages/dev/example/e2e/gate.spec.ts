@@ -114,6 +114,15 @@ test("guards a param folder's page below its index by the folder's id", async ({
   expect(sent).toEqual(['{"id":"3"}']);
 });
 
+test("places a file route in a group the Route's Layout renders only where it matches", async ({ page, open }) => {
+  await open("/room/3/notes");
+  await expect(page.locator("aside").getByRole("heading")).toHaveText("Notes");
+
+  await page.getByRole("link", { name: "Room 2" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Room 2");
+  await expect(page.locator("aside")).toHaveCount(0);
+});
+
 test("calls nothing at a guarded folder's default param, or outside it", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
