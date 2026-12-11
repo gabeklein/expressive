@@ -3,7 +3,7 @@
 import { Component, Model, get, unbind } from "@expressive/mvc";
 import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
 import { NotFound, Redirect } from "@expressive/rpc";
-import { childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
+import { Fragment, childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 
 import { bind, boundOf, filled, pathOf, valid, values, type Bound } from "./params";
 
@@ -191,8 +191,11 @@ function shown(this: Route, error: Error) {
 function lost(this: Route) {
   const { Layout, Default } = hooks(this);
   const content = <Default path={this.router.match(HOSTS.get(this.is)!.path, "*")!.params["*"]} />;
+  const outlet = <Route to="*" as={() => content} />;
 
-  return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{content}</Layout> : content));
+  OWN.add(outlet as object);
+
+  return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{outlet}</Layout> : content));
 }
 
 /** Say once per class and place that code routes belong to an overridden `render()`. */
@@ -269,7 +272,10 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
   if (!placed.size && !files.some(rests)) return tree;
 
+  const claims: Component.Node[] = [];
+
   const fill = (node: Component.Node): Component.Node => {
+    if (files.includes(node) && propsOf(node).none) return void claims.push(node), null;
     if (files.includes(node)) return placed.has(nameOf(node)) || rests(node) ? null : node;
     if (!isElement(node)) return node;
 
@@ -290,7 +296,9 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
     return Base.is(typeOf(node)) && props.as ? jsx(Route, { children: filled }, key) : filled;
   };
 
-  return fill(tree);
+  const content = fill(tree);
+
+  return claims.length ? jsx(Fragment, { children: [content, ...claims] }) : content;
 }
 
 /** The generated route that built a route class - none for other models. */

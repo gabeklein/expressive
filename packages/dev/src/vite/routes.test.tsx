@@ -762,6 +762,55 @@ describe("app", () => {
     await shows(() => view.textContent, "[overview]plain:;");
   });
 
+  it("will render a placement outside a group holding the outlet, the group's routes, Index and Default beside it", async () => {
+    const admin = (own: string) => `${ROUTE}
+      const Staff = ({ children }) => <>staff:{children};</>;
+      export default class Admin extends Route {
+        protected Layout({ children }) {
+          return <>
+            <Route to="claimant" />
+            <Route as={Staff}>
+              <Route to="claims" label="Claims" />
+              {children}
+            </Route>
+          </>;
+        }
+        protected Index() { return <>home</>; }
+        ${own}
+      }`;
+    const claimant = `${ROUTE} export default class Claimant extends Route { params = { id: "" }; protected Index() { return <>claimant {this.params.id}</>; } }`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(admin)/index.tsx": admin("protected Default({ path }) { return <>lost {path}</>; }"),
+      "(admin)/(claimant).tsx": claimant,
+      "(admin)/(claims).tsx": `export default () => <>claims</>;`,
+      "(admin)/(audit).tsx": `export default () => <>audit</>;`,
+      "(desk)/index.tsx": admin(""),
+      "(desk)/(claimant).tsx": claimant,
+      "(desk)/(claims).tsx": `export default () => <>claims</>;`,
+    }, "/admin/claimant/260001");
+
+    await shows(() => view.textContent, "claimant 260001");
+    go("/admin");
+    await shows(() => view.textContent, "staff:home;");
+    go("/admin/claimant/9");
+    await shows(() => view.textContent, "claimant 9");
+    go("/admin/claims");
+    await shows(() => view.textContent, "staff:claims;");
+    go("/admin/audit");
+    await shows(() => view.textContent, "staff:audit;");
+    go("/admin/nope/deeper");
+    await shows(() => view.textContent, "staff:lost nope/deeper;");
+    go("/admin/claims");
+    await shows(() => view.textContent, "staff:claims;");
+    go("/admin/claimant/7");
+    await shows(() => view.textContent, "claimant 7");
+    go("/desk/claimant/8");
+    await shows(() => view.textContent, "claimant 8");
+    go("/desk/nope");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+  });
+
   it("will fail a placement naming no file route", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
