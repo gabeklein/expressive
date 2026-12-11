@@ -37,7 +37,7 @@ test("provides a route's default class to its pages", async ({ page, open }) => 
   await expect(page.getByRole("heading")).toHaveText("Post: unknown (draft)");
 });
 
-test("shows the blog's catch() when a separate page throws NotFound", async ({ page, open }) => {
+test("shows the blog's Default when a separate page throws NotFound", async ({ page, open }) => {
   await open("/blog/missing");
   await expect(page.getByRole("alert")).toContainText("Blog post not found");
   await expect(page.getByRole("heading")).toHaveText("Blog post not found");
@@ -55,7 +55,7 @@ test("a default class redirects until it allows the route", async ({ page, open 
   await expect(page.getByRole("heading")).toHaveText("Admin area");
 });
 
-test("leaves a rest param page whose none route redirects for a static page elsewhere", async ({ page, open }) => {
+test("follows a folder Index's redirect to a file route, and leaves for a page elsewhere", async ({ page, open }) => {
   await open("/desk");
   await expect(page).toHaveURL("/desk/claim");
   await expect(page.getByRole("heading")).toHaveText("Claim");
@@ -65,7 +65,7 @@ test("leaves a rest param page whose none route redirects for a static page else
   await expect(page).toHaveURL("/report");
 });
 
-test("redirects an unknown subpath of a rest param page", async ({ page, open }) => {
+test("redirects an unknown subpath through the folder's Default", async ({ page, open }) => {
   await open("/desk/nowhere/else");
   await expect(page).toHaveURL("/desk/claim");
   await expect(page.getByRole("heading")).toHaveText("Claim");
@@ -73,7 +73,7 @@ test("redirects an unknown subpath of a rest param page", async ({ page, open })
 
 test("falls through to the 404 page", async ({ page, open }) => {
   await open("/nowhere");
-  await expect(page.getByRole("heading")).toHaveText("404");
+  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
 });
 
 test("loads a route module on first entry", async ({ page, open }) => {

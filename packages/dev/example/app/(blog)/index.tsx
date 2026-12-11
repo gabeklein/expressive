@@ -1,5 +1,5 @@
 import { Model } from "@expressive/mvc";
-import { NotFound, Route } from "@expressive/dev";
+import { Route } from "@expressive/dev";
 
 export class Feed extends Model {
   posts = ["hello", "world"];
@@ -12,16 +12,24 @@ export default class Blog extends Route {
     if (typeof document != "undefined") document.title = "Blog";
   }
 
-  protected Default() {
+  protected Index() {
     return <Posts />;
   }
 
-  protected Catch({ error, retry }: { error: Error; retry: () => void }) {
+  protected Default() {
     return (
       <section role="alert">
-        <h1>{error instanceof NotFound ? "Blog post not found" : error.message}</h1>
+        <h1>Blog post not found</h1>
         <p>{this.feed.posts.length} posts</p>
-        <button onClick={() => retry()}>Retry</button>
+      </section>
+    );
+  }
+
+  protected Catch({ error }: { error: Error }) {
+    return (
+      <section role="alert">
+        <h1>{error.message}</h1>
+        <button onClick={() => this.reset()}>Retry</button>
       </section>
     );
   }

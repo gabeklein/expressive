@@ -18,7 +18,7 @@ export default class Room extends Route {
     );
   }
 
-  protected Default() {
+  protected Index() {
     const { id } = this;
 
     if (id == "new") return <h1>New room</h1>;

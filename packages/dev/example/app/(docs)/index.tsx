@@ -1,17 +1,11 @@
 import { Route } from "@expressive/dev";
 
 export default class Docs extends Route {
-  params = { path: [] as string[] };
+  protected Index() {
+    return <h1>Docs</h1>;
+  }
 
-  render() {
-    const { path } = this.params;
-
-    return (
-      <>
-        {this.children}
-        <Route as={() => <h1>Docs</h1>} />
-        <Route none as={() => <h1>Docs page {path.join("/")}</h1>} />
-      </>
-    );
+  protected Default({ path }: { path: string }) {
+    return <h1>Docs page {path}</h1>;
   }
 }

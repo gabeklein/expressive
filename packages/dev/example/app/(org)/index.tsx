@@ -6,7 +6,7 @@ export default class Org extends Route {
     id: ""
   };
 
-  protected Default() {
+  protected Index() {
     return <h1>Org {this.params.id}</h1>;
   }
 }

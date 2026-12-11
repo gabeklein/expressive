@@ -20,15 +20,15 @@ test("serves a defaulted param's bare path, and fills the default for a relative
   await expect(page.getByRole("heading")).toHaveText("Space DECK");
 });
 
-test("converts a number param, and 404s in the parent's catch() when it isn't one", async ({ page, open }) => {
+test("converts a number param, and 404s when it isn't one", async ({ page, open }) => {
   await open("/issue/7");
   await expect(page.getByRole("heading")).toHaveText("Issue 7 is a number");
 
   await open("/issue/seven");
-  await expect(page.getByRole("heading")).toHaveText("404");
+  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
 
   await open("/issue");
-  await expect(page.getByRole("heading")).toHaveText("404");
+  await expect(page.getByRole("heading")).toHaveText("404 - Not found");
 });
 
 test("keeps the previous params on screen until the next param's default is built", async ({ page, open }) => {
@@ -78,7 +78,7 @@ test("serves a list and its detail pages at one level, a static name winning ove
   expect(statuses).toEqual([200, 200, 200, 404]);
 });
 
-test("gives a rest index every path the routes below it leave", async ({ page, open, request }) => {
+test("gives a Default every path the routes below it leave, and claims them for the server", async ({ page, open, request }) => {
   for (const [path, text] of [["/docs", "Docs"], ["/docs/intro", "Intro"], ["/docs/a/b", "Docs page a/b"]]) {
     await open(path);
     await expect(page.getByRole("heading")).toHaveText(text);

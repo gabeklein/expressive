@@ -1,5 +1,5 @@
 import { Component } from "@expressive/mvc";
-import { Link, NotFound, Route } from "@expressive/dev";
+import { Link, Route } from "@expressive/dev";
 
 export default class App extends Route {
   protected Layout({ children }: { children?: Component.Node }) {
@@ -25,7 +25,7 @@ export default class App extends Route {
     );
   }
 
-  protected Default() {
+  protected Index() {
     return <Home />;
   }
 
@@ -33,12 +33,10 @@ export default class App extends Route {
     return <p>Loading…</p>;
   }
 
-  protected Catch({ error, retry }: { error: Error; retry: () => void }) {
-    if (error instanceof NotFound) return <h1>404</h1>;
-
+  protected Catch({ error }: { error: Error }) {
     return (
       <p role="alert">
-        Something broke: {error.message} <button onClick={() => retry()}>Retry</button>
+        Something broke: {error.message} <button onClick={() => this.reset()}>Retry</button>
       </p>
     );
   }
