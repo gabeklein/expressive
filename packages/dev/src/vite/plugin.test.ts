@@ -911,7 +911,7 @@ describe("vite host", () => {
     const at = (path: string) => new URL(path, server.resolvedUrls!.local[0]);
     const call = (headers: Record<string, string> = {}) => fetch(at("/api/tally/add"), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "[1, 2]" });
 
-    await server.transformRequest("/api/tally.ts");
+    await server.transformRequest("/app/(tally)/index.tsx");
 
     const added = await call();
     const refused = await call({ "x-fail": "1" });
@@ -1058,6 +1058,7 @@ describe("vite host", () => {
       "api/shop/index.ts": `export default () => { throw new Error("Sign in"); };`,
       "api/shop.ts": "export async function price() { return 3; }",
       "api/tally.ts": "export async function add(a: number, b: number) { return a + b; }",
+      "app/calls.ts": "export { price } from '../api/shop'; export { add } from '../api/tally';",
     }));
     await server.listen(0);
     const call = async (at: string, name: string, body: string) => {
@@ -1065,14 +1066,15 @@ describe("vite host", () => {
       return [res.status, await res.json()];
     };
 
-    await server.transformRequest("/api/shop.ts");
-    await server.transformRequest("/api/tally.ts");
+    expect(await call("/api/tally", "add", "[2, 3]")).toEqual([404, expect.anything()]);
+
+    await server.transformRequest("/app/calls.ts");
 
     expect(await call("/api/tally", "add", "[2, 3]")).toEqual([200, 5]);
     expect(await call("/api/shop", "price", "[]")).toEqual([500, expect.objectContaining({ detail: "Sign in" })]);
   });
 
-  it("will answer a call the browser has not loaded as one it has", async () => {
+  it("will answer a call the client imports whether or not the browser loaded its stub, and none it doesn't", async () => {
     (globalThis as any).hostRpc = await import("@expressive/rpc");
 
     const root = realpathSync(project({
@@ -1081,6 +1083,7 @@ describe("vite host", () => {
       "api/vault.ts": "export async function open(code: string) { return code; }",
       "api/broken.ts": "export async function open( {",
       "api/billing.ts": "if (!process.env.BILLING_KEY_UNSET) throw new Error('BILLING_KEY is not set.'); export async function pay() {}",
+      "app/vault.ts": "import { open } from '../api/vault'; export default open;",
     }));
     const server = await serve(root);
     const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
@@ -1090,6 +1093,9 @@ describe("vite host", () => {
       const res = await fetch(new URL(`/api/vault/${name}`, server.resolvedUrls!.local[0]), { method: "POST", redirect: "manual", headers: { "content-type": "application/json", ...headers }, body: '{"code":"a"}' });
       return [res.status, res.headers.get("content-type"), await res.json()];
     };
+
+    expect((await call({ "x-pass": "1" }))[0]).toBe(404);
+    await server.transformRequest("/app/vault.ts");
 
     const cold = [await call(), await call({ "x-pass": "1" })];
 
@@ -1102,16 +1108,23 @@ describe("vite host", () => {
     ]);
     expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^api\/broken\.ts: /));
 
-    writeFileSync(join(root, "api/vault.ts"), "export async function shut(code: string) { return code; }");
+    writeFileSync(join(root, "api/vault.ts"), "export async function shut(code: string) { return code; } export async function open(code: string) { return code; }");
     server.watcher.emit("change", join(root, "api/vault.ts"));
+
+    expect([(await call({ "x-pass": "1" }, "shut"))[0], (await call({ "x-pass": "1" }))[0]]).toEqual([404, 200]);
+
+    writeFileSync(join(root, "app/vault.ts"), "import { shut } from '../api/vault'; export default shut;");
+    await server.reloadModule(server.moduleGraph.getModuleById(join(root, "app/vault.ts"))!);
+    await server.transformRequest("/app/vault.ts");
 
     expect([(await call({ "x-pass": "1" }, "shut"))[0], (await call({ "x-pass": "1" }))[0]]).toEqual([200, 404]);
   });
 
   it("will answer an edited call before Vite has handled the change", async () => {
-    const root = realpathSync(project({ "app/index.tsx": PAGE, "api/vault.ts": "export async function open() { return 1; }" }));
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "api/vault.ts": "export async function open() { return 1; }", "app/vault.ts": "export * from '../api/vault';" }));
     const server = await serve(root, expressive(), SOURCES, [{ name: "held", watchChange: () => new Promise(() => {}) }]);
     await server.listen(0);
+    await server.transformRequest("/app/vault.ts");
 
     const call = async (name: string) => (await fetch(new URL(`/api/vault/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status;
 
@@ -1135,8 +1148,8 @@ describe("vite host", () => {
       "api/(photo).ts": `${RPC} export const Params = { id: "" }; export const GET = () => Current.get().params;`,
       "api/(legacy).ts": "export default () => (request: Request) => Response.json({ path: new URL(request.url).pathname });",
       "api/admin/index.ts": `${RPC} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Forbidden('Admins only.'); };`,
-      "api/admin/(me).ts": "import name from './_store'; export const GET = () => name;",
-      "api/admin/_store.ts": "export const helper = () => {}; export default 'root';",
+      "api/admin/(me).ts": "import name from './store'; export const GET = () => name;",
+      "api/admin/store.ts": "export const helper = () => {}; export async function hidden() {} export default 'root';",
     };
 
     beforeAll(async () => {
@@ -1168,11 +1181,15 @@ describe("vite host", () => {
         expect([method, raw.status, await raw.text()]).toEqual([method, 404, expect.not.stringContaining("world")]);
       }
 
-      expect((await at("/api/admin/_store.ts", { headers: { "x-admin": "1" } })).status).toBe(404);
-      expect((await at("/api/%E0%A4%A")).status).toBe(400);
-      const helper = await at("/api/admin/_store", { headers: { "x-admin": "1" } });
+      const raw = await at("/api/admin/store.ts", { headers: { "x-admin": "1" } });
 
-      expect([helper.status, (await helper.json()).message]).toEqual([404, "No route in api/ serves /api/admin/_store - paths under /api belong to api/."]);
+      expect([raw.status, await raw.text()]).toEqual([200, expect.not.stringMatching(/root|helper/)]);
+      expect((await at("/api/%E0%A4%A")).status).toBe(400);
+      const helper = await at("/api/admin/store", { headers: { "x-admin": "1" } });
+      const hidden = await at("/api/admin/store/hidden", { method: "POST", headers: { "x-admin": "1", "content-type": "application/json" }, body: "[]" });
+
+      expect([helper.status, (await helper.json()).message]).toEqual([404, "No route in api/ serves /api/admin/store - paths under /api belong to api/."]);
+      expect(hidden.status).toBe(404);
 
       writeFileSync(join(root, "api/(late).ts"), "export const GET = () => 'late';");
       writeFileSync(join(root, "api/(broken).ts"), "export const GET = (");
@@ -1182,8 +1199,8 @@ describe("vite host", () => {
       expect(await (await at("/api/late")).text()).toBe("late");
       expect(await (await at("/api/hello")).json()).toEqual({ hello: "world" });
 
-      writeFileSync(join(root, "api/admin/_store.ts"), "export default 'admin';");
-      server.watcher.emit("change", join(root, "api/admin/_store.ts"));
+      writeFileSync(join(root, "api/admin/store.ts"), "export default 'admin';");
+      server.watcher.emit("change", join(root, "api/admin/store.ts"));
       await vi.waitFor(async () => expect(await (await at("/api/admin/me", { headers: { "x-admin": "1" } })).text()).toBe("admin"));
 
       writeFileSync(join(root, "api/:x.ts"), "export const GET = () => 1;");
@@ -1214,9 +1231,9 @@ describe("vite host", () => {
 
     it("will throw if client code imports from api/, but not crawl it for dependencies", async () => {
       const root = project({
-        "app/index.tsx": "import 'client-dep'; import { db } from '../api/_db'; import { api } from '../lib/api'; export default () => [db, api]",
+        "app/index.tsx": "import 'client-dep'; import { db } from '../api/db'; import { api } from '../lib/api'; export default () => [db, api]",
         "lib/api.ts": "export const api = '/api';",
-        "api/_db.ts": "export { db } from 'server-only-dep';",
+        "api/db.ts": "export { db } from 'server-only-dep';",
         "node_modules/client-dep/package.json": `{ "name": "client-dep", "type": "module", "main": "index.js" }`,
         "node_modules/client-dep/index.js": "export default 1;",
       });
@@ -1224,8 +1241,8 @@ describe("vite host", () => {
       const server = await serve(root);
 
       expect((await optimizeDeps(config, true)).optimized).toHaveProperty("client-dep");
-      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/_db.ts - a _ file in api/ is server-only; import a module's calls, or move what both need outside api/.");
-      expect((await server.environments.ssr.transformRequest("/app/index.tsx"))?.code).toContain("/api/_db.ts");
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/db.ts - `db` is not a call - the client imports only async functions, Error classes and types from a plain module.");
+      expect((await server.environments.ssr.transformRequest("/app/index.tsx"))?.code).toContain("/api/db.ts");
     });
 
     it("will serve a call module to the browser as stubs of its calls and error classes, refusing anything from a route, a gate and helpers, through an alias too", async () => {
@@ -1235,13 +1252,15 @@ describe("vite host", () => {
         "lib/error.ts": "import { Gone } from '@routes/(account)'; export const x = Gone;",
         "lib/gate.ts": "import gate from '@routes/admin/index'; export const x = gate;",
         "lib/forwarded.ts": "import * as hello from '@routes/(hello)'; export const x = hello;",
-        "lib/helper.ts": "import { db } from '@routes/_db'; export const x = db;",
+        "lib/helper.ts": "import { db } from '@routes/db'; export const x = db;",
+        "lib/sync.ts": "import def, { helper } from '@routes/db'; export const x = [def, helper];",
+        "lib/whole.ts": "import * as db from '@routes/db'; import type { Row } from '@routes/db'; export { type Row as R } from '@routes/db'; export type * from '@routes/db'; export const x = db;",
         "api/account.ts": "export type User = { name: string }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string, loud = false) { return loud ? name.toUpperCase() : name; }",
         "api/(account).ts": "export type Row = {}; export class Gone extends Error {} export const GET = () => 1;",
         "api/admin/index.ts": "export default () => {};",
-        "api/(hello).ts": "export { greet as GET } from './_greet';",
-        "api/_greet.ts": "export const greet = () => 1;",
-        "api/_db.ts": "export const db = {};",
+        "api/(hello).ts": "export { greet as GET } from './greet';",
+        "api/greet.ts": "export const greet = () => 1;",
+        "api/db.ts": "export type Row = {}; export const db = {}; export function helper() {} export default db;",
       });
       const server = await serve(root, expressive(), { alias: [{ find: /^@routes\/(.*)$/, replacement: `${root}/api/$1` }, ...(SOURCES!.alias as any[])] });
 
@@ -1257,7 +1276,9 @@ describe("vite host", () => {
       await expect(server.transformRequest("/lib/error.ts")).rejects.toThrow("lib/error.ts imports api/(account).ts - a (name) route serves HTTP");
       await expect(server.transformRequest("/lib/gate.ts")).rejects.toThrow("lib/gate.ts imports api/admin/index.ts - an index gates its folder on the server");
       await expect(server.transformRequest("/lib/forwarded.ts")).rejects.toThrow("lib/forwarded.ts imports api/(hello).ts - a (name) route serves HTTP");
-      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/_db.ts - a _ file in api/ is server-only");
+      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/db.ts - `db` is not a call");
+      await expect(server.transformRequest("/lib/sync.ts")).rejects.toThrow("lib/sync.ts imports api/db.ts - `default` is not a call - the client imports only async functions, Error classes and types from a plain module. `helper` is not a call");
+      expect(await server.transformRequest("/lib/whole.ts")).toBeTruthy();
     });
 
     it("will define a route's error under a parent from another route, loading that stub first", async () => {
@@ -1273,22 +1294,37 @@ describe("vite host", () => {
       expect(stub).toContain('export const Banned = define("/api/sub#Banned", "Banned", "/api/base#Denied");');
     });
 
-    it("will refuse a call module's stub that breaks the rules, and a call under a param", async () => {
-      const root = project({ "app/index.tsx": PAGE, "api/bad.ts": "export const limit = 3;", ...PHOTO, "api/photo/like.ts": "export async function like() {} export async function save() {}" });
+    it("will refuse a plain module's stub with verbs, and an imported call under a param or named like a route", async () => {
+      const root = project({
+        "app/index.tsx": PAGE,
+        "api/bad.ts": "export const GET = () => 3;",
+        ...PHOTO,
+        "api/photo/like.ts": "export async function like() {} export async function save() {} export const helper = 1;",
+        "api/account.ts": "export async function rename() {} export async function avatar() {}",
+        "api/account/(avatar).ts": "export const GET = () => 1;",
+        "lib/like.ts": "import { like, save } from '../api/photo/like'; export const x = [like, save];",
+        "lib/helper.ts": "import { helper } from '../api/photo/like'; export const x = helper;",
+        "lib/rename.ts": "import { \"rename\" as renamed } from '../api/account'; export const x = renamed;",
+        "lib/avatar.ts": "export const x = () => import('../api/account');",
+      });
       const server = await serve(root);
 
-      await expect(server.transformRequest("/api/bad.ts")).rejects.toThrow("api/bad.ts: No calls - export an async function. `limit` is not a call export");
-      await expect(server.transformRequest("/api/photo/like.ts")).rejects.toThrow("api/photo/like.ts: like(), save() - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument.");
+      await expect(server.transformRequest("/api/bad.ts")).rejects.toThrow("api/bad.ts: exports `GET`, but a plain module is code, never served");
+      await expect(server.transformRequest("/lib/like.ts")).rejects.toThrow("lib/like.ts imports api/photo/like.ts - like(), save() - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument.");
+      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/photo/like.ts - `helper` is not a call");
+      expect(await server.transformRequest("/lib/rename.ts")).toBeTruthy();
+      await expect(server.transformRequest("/lib/avatar.ts")).rejects.toThrow("lib/avatar.ts imports api/account.ts - avatar() matches the route api/account/(avatar).ts - rename one.");
     });
 
     it("will answer a call the browser loaded at its path, and the route on that path, under the folder's gates", async () => {
       const root = realpathSync(project({
         "app/index.tsx": PAGE,
-        "api/admin/index.ts": `${RPC} import { Admin } from './_admin'; export class Staff extends Forbidden {} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Staff('Admins only.'); Admin.new(); };`,
-        "api/admin/_admin.ts": "const { Model } = (globalThis as any).hostMvc; export class Admin extends Model { name = 'root'; }",
+        "api/admin/index.ts": `${RPC} import { Admin } from './admin'; export class Staff extends Forbidden {} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Staff('Admins only.'); Admin.new(); };`,
+        "api/admin/admin.ts": "const { Model } = (globalThis as any).hostMvc; export class Admin extends Model { name = 'root'; }",
         "api/admin/desk/index.ts": `${RPC} export class Shut extends Error {} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Shut('Shut.'); };`,
         "api/admin/(desk).ts": "export const GET = () => 'verb';",
-        "api/admin/desk.ts": "import { Admin } from './_admin'; export class Locked extends Error { status = 423; } export async function who() { return Admin.get().name; } export async function lock() { throw new Locked('Locked.'); }",
+        "app/desk.ts": "export { who, lock } from '../api/admin/desk';",
+        "api/admin/desk.ts": "import { Admin } from './admin'; export class Locked extends Error { status = 423; } export async function who() { return Admin.get().name; } export async function lock() { throw new Locked('Locked.'); }",
       }));
       const server = await serve(root);
       await server.listen(0);
@@ -1297,6 +1333,7 @@ describe("vite host", () => {
       const at = (init?: RequestInit) => fetch(new URL("/api/admin/desk", server.resolvedUrls!.local[0]), init);
       const call = (name: string, headers = {}) => fetch(new URL(`/api/admin/desk/${name}`, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", ...headers } });
 
+      await server.transformRequest("/app/desk.ts");
       await server.transformRequest("/api/admin/desk.ts");
       const refused = await call("who");
       const locked = await call("lock", admin);
@@ -1333,11 +1370,12 @@ describe("vite host", () => {
     });
 
     it("will guard an api/ import from any client importer, a virtual or non-script one too", async () => {
-      const root = realpathSync(project({ "app/index.tsx": PAGE, "api/a.ts": "export async function a() {}", "api/_db.ts": "export const db = {};" }));
+      const root = realpathSync(project({ "app/index.tsx": PAGE, "api/a.ts": "export async function a() {}", "api/db.d.ts": "export const db: {};", "api/(v).ts": "export const GET = () => 1;" }));
       const server = await serve(root);
       const resolve = (spec: string, importer: string) => server.environments.client.pluginContainer.resolveId(spec, join(root, importer));
 
-      await expect(resolve("../api/_db", "app/notes.mdx")).rejects.toThrow("app/notes.mdx imports api/_db.ts - a _ file in api/ is server-only");
+      await expect(resolve("../api/db.d.ts", "app/notes.mdx")).rejects.toThrow("app/notes.mdx imports api/db.d.ts - not a module api/ serves");
+      await expect(resolve("../api/(v)", "app/notes.mdx")).rejects.toThrow("app/notes.mdx imports api/(v).ts - a (name) route serves HTTP");
       expect((await resolve("../api/a", "app/virtual.vue"))?.id).toBe(join(root, "api/a.ts"));
     });
 
@@ -1380,24 +1418,28 @@ describe("vite host", () => {
 
       writeFileSync(join(root, "api/account.ts"), "export const GET = () => 'shadow';");
       server.watcher.emit("change", join(root, "api/account.ts"));
-      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("api/account.ts: exports `GET`, which serve HTTP - a route is named (name): move them to api/(account).ts."));
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith("api/account.ts: exports `GET`, but a plain module is code, never served - a route is named (name): move them to api/(account).ts."));
       expect(await (await at()).text()).toBe("verb");
       logged.mockRestore();
     });
 
-    it("will fail the build on a call under a param, imported by the client or not", async () => {
-      await expect(buildBoth({ "app/index.tsx": PAGE, ...PHOTO, "api/photo/like.ts": "export async function like() {}" })).rejects.toThrow("api/photo/like.ts: like() - a call can't sit below a folder with Params");
+    it("will fail the build on an imported call under a param, or an imported name that is not a call, and pass a plain module the client doesn't import", async () => {
+      const files = { ...PHOTO, "api/photo/like.ts": "export async function like() {} export const limit = 3;" };
+
+      await expect(buildBoth({ ...files, "app/index.tsx": "import { like } from '../api/photo/like'; export default () => like" })).rejects.toThrow("app/index.tsx imports api/photo/like.ts - like() - a call can't sit below a folder with Params");
+      await expect(buildBoth({ ...files, "app/index.tsx": "import { limit } from '../api/photo/like'; export default () => limit" })).rejects.toThrow("app/index.tsx imports api/photo/like.ts - `limit` is not a call");
+      await expect(buildBoth({ ...files, "app/index.tsx": PAGE })).resolves.toBeDefined();
     });
 
     it("will refuse in dev a route whose exports break the rules as it loads, and log a save's errors", async () => {
-      const root = realpathSync(project({ "app/index.tsx": PAGE, "api/(hello).ts": "export const helper = () => {};", "api/(ok).ts": "import { Base } from './_base'; export class Taken extends Base {} export const GET = () => 1;", "api/_base.ts": "export class Base extends Error {}" }));
+      const root = realpathSync(project({ "app/index.tsx": PAGE, "api/(hello).ts": "export const helper = () => {};", "api/(ok).ts": "import { Base } from './base'; export class Taken extends Base {} export const GET = () => 1;", "api/base.ts": "export class Base extends Error {}" }));
       const server = await serve(root);
       const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
       const console_ = vi.spyOn(console, "error").mockImplementation(() => {});
       await server.listen(0);
 
       const reply = await fetch(new URL("/api/hello", server.resolvedUrls!.local[0]));
-      const message = "api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default. `helper` is not a route export - move helpers to a _ file beside it, like _helpers.ts.";
+      const message = "api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default. `helper` is not a route export - move helpers to a plain module beside it, like helpers.ts.";
 
       expect([reply.status, (await reply.json()).message]).toEqual([500, message]);
 

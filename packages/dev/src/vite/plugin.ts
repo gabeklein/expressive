@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServerModuleRunner, normalizePath, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -21,7 +21,7 @@ import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
+import { apiErrors, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -165,6 +165,53 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   const apiRoute = (file: string) => (file.startsWith(apiDir + sep) ? apiScanned().routes.find(route => route.file === file) : undefined);
 
+  const imports = new Map<string, Map<string, string[] | "*">>();
+
+  const ownsApi = (file: string) => !!apiRoute(file);
+
+  const scans = new Map<string, { at: number; scan: Promise<RouteScan> }>();
+
+  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => {
+    const at = statSync(route.file).mtimeMs;
+    let known = scans.get(route.file);
+
+    if (known?.at !== at) scans.set(route.file, (known = { at, scan: scanCalls(route, readFileSync(route.file, "utf8"), resolving(context), ownsApi) }));
+
+    return known.scan;
+  };
+
+  /** Record what the client module `from` imports from plain `api/` modules - the only calls served - failing on a name that isn't a call. */
+  const opens = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
+    if (!existsSync(apiDir) || from.startsWith(apiDir + sep) || from.includes("/node_modules/")) return;
+
+    for (const taken of imports.values()) taken.delete(from);
+
+    for (const [spec, names] of importsOf(from, code)) {
+      const route = apiRoute((await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? "");
+
+      if (route?.kind !== "call") continue;
+
+      const { routes } = apiScanned();
+      const near = [...new Map(routes.filter(other => other.kind !== "call" && other.path.join("/") === route.path.join("/")).map(other => [other.file, other])).values()];
+      const beside = await Promise.all(near.map(async other => [other, (await scanOf(context, other)).errors.map(({ name }) => name)] as [ApiFile, string[]]));
+      const wrong = importErrors(route, names, await scanOf(context, route), routes, beside);
+
+      if (wrong.length) context.error(`${relative(root, from)} imports ${route.name} - ${wrong.join(" ")}`);
+      if (!imports.has(route.file)) imports.set(route.file, new Map());
+      imports.get(route.file)!.set(from, names);
+    }
+  };
+
+  const opened = (file: string) => {
+    const names = new Set<string>();
+
+    for (const taken of imports.get(file)?.values() ?? [])
+      if (taken === "*") return "*";
+      else taken.forEach(name => names.add(name));
+
+    return names;
+  };
+
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
 
   const entries = () => [join(root, "index.ts"), join(root, "index.dev.ts")].map(file => existsSync(file) && file);
@@ -274,7 +321,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (build === "client") {
         builds.set(root, (exposure = new Exposure()));
 
-        const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
+        const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && route.kind !== "call" && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
         const errors = existsSync(apiDir) ? await apiErrors(root, resolving(this), declared) : [];
 
         if (errors.length) this.error(errors.join("\n"));
@@ -329,7 +376,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
         const kind = apiRoute(file)?.kind;
 
-        if (!kind) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a _ file in api/ is server-only; import a module's calls, or move what both need outside api/.`);
+        if (!kind) this.error(`${relative(root, importer)} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
         if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - ${serverOnly(kind)}`);
@@ -345,7 +392,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const route = !options?.ssr && apiRoute(file);
 
       if (route) {
-        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), resolving(this), file => !!apiRoute(file));
+        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), resolving(this), ownsApi);
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 
@@ -410,6 +457,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const problem = !options?.ssr && (await guardScript(code, path));
 
       if (problem) this.error(`${relative(root, path)} ${problem}`);
+      if (!options?.ssr) await opens(this, code, path);
 
       const verbs = options?.ssr && apiRoute(path);
       const own = verbs && declared(relative(root, path).split(sep).join("/"), path, code);
@@ -456,7 +504,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
-          const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, file => !!apiRoute(file));
+          const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
 
           if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors });
         } catch (error) {
@@ -471,7 +519,12 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         return routes.map(({ file, ...route }) => ({
           ...route,
-          calls: scanned.idsOf(file).calls,
+          get calls() {
+            const all = scanned.idsOf(file).calls;
+            const open = opened(file);
+
+            return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
+          },
           get classes() {
             const { exports } = moduleOf(file, readFileSync(file, "utf8"));
             const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
@@ -687,6 +740,41 @@ const FETCH: UserConfig = {
 };
 
 const sourcesOf = (resolve: Sources["resolve"]): Sources => ({ resolve, read: path => readFileSync(path, "utf8") });
+
+/** What compiled module `code` takes from each specifier at runtime - `"*"` for all of it: a namespace, `export *` or a dynamic import. */
+function importsOf(file: string, code: string): Map<string, string[] | "*"> {
+  const found = new Map<string, string[] | "*">();
+  const take = (spec: string, names: string[] | "*") => {
+    const had = found.get(spec) ?? [];
+    found.set(spec, had === "*" || names === "*" ? "*" : [...had, ...names]);
+  };
+
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node != "object") return;
+
+    const { type, source } = node as { type?: string; source?: { type: string; value: unknown } };
+
+    if (type === "ImportExpression" && source?.type === "Literal" && typeof source.value == "string") take(source.value, "*");
+
+    for (const value of Object.values(node)) if (value && typeof value == "object") walk(value);
+  };
+
+  for (const node of parseSync(file, code).program.body) {
+    if (node.type === "ImportDeclaration") {
+      if (node.importKind !== "type")
+        take(node.source.value, node.specifiers.some(one => one.type === "ImportNamespaceSpecifier") ? "*" : node.specifiers.flatMap(one => (one.type !== "ImportSpecifier" ? ["default"] : one.importKind === "type" ? [] : [nameOf(one.imported)])));
+    } else if (node.type === "ExportAllDeclaration") {
+      if (node.exportKind !== "type") take(node.source.value, "*");
+    } else if (node.type === "ExportNamedDeclaration" && node.source) {
+      if (node.exportKind !== "type") take(node.source.value, node.specifiers.flatMap(one => (one.exportKind === "type" ? [] : [nameOf(one.local)])));
+    } else walk(node);
+  }
+
+  return found;
+}
+
+const nameOf = (node: { type: string; name?: string; value?: unknown }) => (node.type === "Identifier" ? node.name! : String(node.value));
 
 /** Whether `importer` takes only types from `spec` - every import and re-export of it is `type`. */
 function typeOnly(importer: string, spec: string): boolean {
