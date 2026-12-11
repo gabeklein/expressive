@@ -9,9 +9,6 @@ const NAMED = /^\(([^()[\]]+)\)$/;
 /** Whether a file is a test, a spec or a declaration - never a route. */
 export const skipped = (entry: string, dir: boolean) => !dir && SKIP.test(entry);
 
-/** Whether an entry under `api/` is left out of routing - private with `_`, a test, or a declaration file. */
-export const unrouted = (entry: string, dir: boolean) => entry.startsWith("_") || skipped(entry, dir);
-
 const rawOf = (entry: string, dir: boolean) => (dir ? entry : basename(entry, extname(entry)));
 
 /** Whether an entry's name is in parentheses. */

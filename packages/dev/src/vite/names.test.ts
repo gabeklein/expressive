@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parenthesised, renamed, routeOf, skipped, unrouted } from "./names";
-
-describe("unrouted", () => {
-  it("will leave out _ names, tests, specs and declarations, but not folders named like them", () => {
-    expect(["_ui", "_db.ts", "a.test.tsx", "a.spec.ts", "a.d.ts"].map(entry => unrouted(entry, false))).toEqual([true, true, true, true, true]);
-    expect([unrouted("about.tsx", false), unrouted("a.test", true), unrouted("_ui", true)]).toEqual([false, false, true]);
-  });
-});
+import { parenthesised, renamed, routeOf, skipped } from "./names";
 
 describe("skipped", () => {
   it("will leave out tests, specs and declarations, but not _ names or folders named like them", () => {
