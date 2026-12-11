@@ -122,7 +122,8 @@ every phase below is in. Does not land on `main` itself.
   path keeps a real 404 status. A navigation there still gets the app shell, which renders the
   nearest `Default` or a code route. A rest param (`params = { path: [] as string[] }`) serves the
   paths below it, read as the remainder. `Default` and `catch()` claim nothing.
-- Prerendering reads `static paths()` from the loaded route classes.
+- Prerendering renders every page with no required or rest param above it, plus the paths each
+  route class's `static paths()` lists below one; a listed path no route matches warns.
 
 ## api/
 
@@ -142,11 +143,12 @@ every phase below is in. Does not land on `main` itself.
    `fallback`/`catch()`, `static paths()`; params and labels read from sample instances at
    generation; drop `Params`/`label` source parsing.
 3. Placement: `<Route to>` without `as` mounts a file child.
-4. Server: patterns and prerender paths from the generated params; rest params claim subtrees.
+4. Server: patterns only from route modules and their params, a rest param read as the remainder;
+   prerender paths from `static paths()`.
 5. api: `(name)` HTTP routes, folder gates by module folder, calls per imported name.
 6. Docs (skill, website), example app, hot-probe dev cases, changeset.
 
-Phase 3 (placement) is done; see the placement notes under app/.
+Phases 1-4 are done; see the notes under app/ and Server and prerendering.
 
 ## Open
 
