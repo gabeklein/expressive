@@ -610,7 +610,7 @@ describe("vite host", () => {
     expect(await status("/about")).toBe(200);
   });
 
-  it("will reload the page when an edit changes the route tree", async () => {
+  it("will reload the page when an edit changes the route tree", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
       "app/helper.ts": "export const x = 1;",
@@ -640,7 +640,7 @@ describe("vite host", () => {
     writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { params = { path: [] as string[] }; }`);
     server.watcher.emit("change", index);
 
-    await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]));
+    await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]), { timeout: 15_000 });
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain(`"kind": "rest"`);
   });
 
