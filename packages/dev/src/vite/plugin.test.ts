@@ -846,6 +846,33 @@ describe("vite host", () => {
     expect((await app.fetch(new Request("http://localhost/x"))).status).toBe(404);
   });
 
+  it("will serve in production only the calls the client imports, bundling no plain module nothing reaches", async () => {
+    const root = project({
+      "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,
+      "index.ts": `export default { target: "fetch" };`,
+      "app/index.tsx": "import { used, Taken } from '../api/calls'; export default () => [used, Taken]",
+      "api/calls.ts": "export class Taken extends Error {} export async function used() { return 'used'; } export async function unused() { return 'UNUSED_MARK'; } export const spare = 'SPARE_MARK';",
+      "api/fixtures/reset.ts": "export async function resetDatabase() { return 'RESET_MARK'; }",
+      "api/(hello).ts": "import { greet } from './greet'; export const GET = () => greet();",
+      "api/greet.ts": "export const greet = () => 'GREET_MARK'; export const other = () => 'OTHER_MARK';",
+    });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: ALIASED });
+
+    await build(quiet(clientBuild(root)));
+    await build(quiet(serverBuild(root)));
+
+    const { default: app } = await import(join(root, "dist/server/index.js"));
+    const call = async (path: string) => (await app.fetch(new Request(`http://localhost/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }))).status;
+    const bundle = readdirSync(join(root, "dist/server"), { recursive: true })
+      .filter(file => String(file).endsWith(".js"))
+      .map(file => readFileSync(join(root, "dist/server", String(file)), "utf8"))
+      .join("\n");
+
+    expect([await call("calls/used"), await call("calls/unused"), await call("fixtures/reset/resetDatabase")]).toEqual([200, 404, 404]);
+    expect(await (await app.fetch(new Request("http://localhost/api/hello"))).text()).toBe("GREET_MARK");
+    expect(bundle).not.toMatch(/UNUSED_MARK|SPARE_MARK|RESET_MARK|OTHER_MARK/);
+  });
+
   it("builds the fetch entry from index.ts alone, bundling neither index.dev.ts's imports, node:fs, nor router or dom code", async () => {
     const root = project({
       "index.ts": `

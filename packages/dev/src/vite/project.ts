@@ -215,7 +215,19 @@ export interface ApiEntry {
   routes?: ApiFile[];
 }
 
-const apiImports = (from: string, { routes = [] }: ApiEntry) => routes.map(({ file }, i) => `import * as a${i} from ${JSON.stringify(importRel(from, file))};`);
+/** A plain module's names the client imports - its calls and error classes - and nothing of it beyond them. */
+const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes })])];
+
+const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
+
+const apiImports = (from: string, api: ApiEntry) =>
+  (served(api) ?? []).map((route, i) =>
+    route.kind === "call"
+      ? `import { ${exposed(route).map((name, j) => `${name} as a${i}_${j}`).join(", ")} } from ${JSON.stringify(importRel(from, route.file))};`
+      : `import * as a${i} from ${JSON.stringify(importRel(from, route.file))};`,
+  );
+
+const apiModule = (route: ApiFile, i: number) => (route.kind === "call" ? `{ ${exposed(route).map((name, j) => `${JSON.stringify(name)}: a${i}_${j}`).join(", ")} }` : `a${i}`);
 
 const apiRef = ({ name, path, kind, calls, classes, numeric }: ApiFile) => {
   const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
@@ -223,8 +235,11 @@ const apiRef = ({ name, path, kind, calls, classes, numeric }: ApiFile) => {
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
 };
 
-const apiArg = ({ prefix, routes }: ApiEntry) =>
-  routes ? `{ prefix: ${JSON.stringify(prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: a${i} }`).join(", ")}] }` : "null";
+const apiArg = (api: ApiEntry) => {
+  const routes = served(api);
+
+  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i)} }`).join(", ")}] }` : "null";
+};
 
 const settingsImport = (project: Project, from: string) =>
   project.configPath ? `import settings from ${JSON.stringify(importRel(from, project.configPath))};` : `const settings = {};`;
