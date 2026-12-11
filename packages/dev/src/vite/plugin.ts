@@ -21,7 +21,7 @@ import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, servedBy, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
+import { apiErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -121,7 +121,6 @@ export function host(dotenv: boolean): Plugin<Host> {
   let aliases: UserConfig["resolve"];
   const modules = () => routeModules(root, aliases);
   let routes: string | undefined;
-  let failing = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
@@ -165,17 +164,6 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 
   const apiRoute = (file: string) => (file.startsWith(apiDir + sep) ? apiScanned().routes.find(route => route.file === file) : undefined);
-
-  const served = new Map<string, { at: number; verbs: string[] }>();
-
-  const verbsOf = (file: string) => {
-    const at = statSync(file).mtimeMs;
-    let known = served.get(file);
-
-    if (known?.at !== at) served.set(file, (known = { at, verbs: servedBy(file, readFileSync(file, "utf8")) }));
-
-    return known.verbs;
-  };
 
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
 
@@ -339,10 +327,12 @@ export function host(dotenv: boolean): Plugin<Host> {
         const file = resolved.id.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
-        if (!apiRoute(file)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a _ file in api/ is server-only; import a route's calls, or move what both need outside api/.`);
+        const kind = apiRoute(file)?.kind;
+
+        if (!kind) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a _ file in api/ is server-only; import a module's calls, or move what both need outside api/.`);
         if (importer.startsWith(apiDir + sep)) return resolved;
 
-        if (verbsOf(file).length &&!typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a module exporting verbs serves HTTP on the server, so the client imports nothing from it; fetch its route, or import calls from a call module.`);
+        if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - ${serverOnly(kind)}`);
 
         return resolved;
       }
@@ -373,10 +363,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case mainId:
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
-          failing = true;
-          routes = await generate();
-          failing = false;
-          return routes;
+          return (routes = await generate());
         case serverId:
           return serverEntry(project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
         case appId: {
@@ -461,7 +448,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
       install();
-      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined), () => failing);
+      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined));
 
       let table: Promise<ApiRoute[]> | undefined;
 
@@ -648,11 +635,11 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 }
 
-function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void, failing: () => boolean) {
-  const { appDir, root } = project;
-  if (!appDir) return;
+const serverOnly = (kind: "gate" | "route") => `${kind === "gate" ? "an index gates its folder" : "a (name) route serves HTTP"} on the server, so the client imports nothing from it; import calls from a plain module.`;
 
-  const apiDir = join(root, "api") + sep;
+function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void) {
+  const { appDir } = project;
+  if (!appDir) return;
 
   server.watcher.add(appDir);
 
@@ -663,7 +650,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
   };
 
   const moved = (file: string) => {
-    if (!file.startsWith(appDir) && !(failing() && file.startsWith(apiDir))) return;
+    if (!file.startsWith(appDir)) return;
 
     changed();
     reload();
