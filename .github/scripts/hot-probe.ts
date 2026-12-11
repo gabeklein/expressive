@@ -1756,13 +1756,13 @@ async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
   const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
   const file = join(dir, 'app/(counter)/index.tsx');
-  const page = (label: string) => `import { Route } from '@expressive/dev';
+  const page = (label: string, frame = 'frame') => `import { Route } from '@expressive/dev';
 
 export default class Counter extends Route {
   count = 0;
 
   protected Layout({ children }) {
-    return <section>{children}</section>;
+    return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
   }
 
   protected Default() {
@@ -1774,6 +1774,8 @@ export default class Counter extends Route {
     'app/index.tsx': `export default props => props.children;
 `,
     'app/(counter)/index.tsx': page('tries'),
+    'app/(counter)/(log).tsx': `export default () => <p id="log">log</p>;
+`,
   });
 
   const vite = await createServer({
@@ -1802,11 +1804,16 @@ export default class Counter extends Route {
     await count('tries 1');
     await Bun.write(file, page('attempts'));
     await count('attempts 1');
+    await Bun.write(file, page('attempts', 'edited'));
+    await until(async () => (await browser.text('h1')) == 'edited');
+    await count('attempts 1');
+    await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await until(async () => (await browser.text('aside #log')) == 'log');
 
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the Default edit reloaded the page');
 
     ok = true;
-    console.log("PASS [dev] a Route's Default edited - the route keeps its state, without a reload");
+    console.log("PASS [dev] a Route's Default and Layout edited - the route keeps its state and its placements, without a reload");
   } catch (error) {
     console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
   } finally {
