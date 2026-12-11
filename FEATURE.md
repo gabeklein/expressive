@@ -47,18 +47,36 @@ every phase below is in. Does not land on `main` itself.
   Only a class extending `Route` from `@expressive/dev` is sampled for `params` and `label`; any
   other class or value fails. Generation tells a `Component` class by importing `@expressive/mvc`
   through the same module runner, so it is the app's copy.
-- A Route's render is four optional protected subcomponents, bound to the Route like any mvc
-  PascalCase method: `Layout({ children })` the frame, `Default()` the content at its own path
-  (`<Route as={this.Default} />` after the file routes, or the whole page on a leaf Route),
-  `Fallback()` (a boundary inside `Layout`, and the Route's own `fallback` unless that is set) and
-  `Catch({ error, retry })` (shown in place of the Route through `catch()`, `Redirect`s followed
-  first; `retry` builds it again). With none of them, the Route renders as router's `Route` does.
-  The orchestration lives in dev's `Route#render()`, nowhere in generation. Overriding `render()`
-  places content by hand: at a Route's own path `this.children` is empty, so content there is a
-  code route (`<Route as={Overview} />`).
-- A member beats its hook: a declared `catch()` leaves `Catch` unused; a `fallback` other than the
-  default covers the Route's own data in place of `Fallback`, which still frames `Layout`'s content.
-- Named route exports name their replacement: `Page` → `protected Default()`, `Layout` →
+- A Route's render is protected subcomponents, bound to the Route like any mvc PascalCase method:
+  - `Layout({ children })` - a frame only; `children` is the outlet, whatever the Route resolved
+    to: its `Index`, the matched file child, or its `Default`. Placements and pathless groups stay
+    in `Layout`.
+  - `Index()` - the Route's own path (`<Route as={this.Index} />` after the file routes, or the
+    whole page on a leaf Route).
+  - `Default({ path })` - the not-found view. The base one throws `NotFound`; dev's `catch()` takes
+    `NotFound` with an overridden `Default` (an own `Default` below `Route.prototype`) and shows it
+    inside the Route's `Layout`, else passes it up. The nearest override shows for an unmatched
+    path, an unmatched subpath or a `NotFound` thrown below; with none, the root's plain 404.
+    `path` is the unmatched rest below the Route, so `Default` can redirect old addresses.
+  - `Fallback()` - a boundary inside `Layout`, and the Route's own `fallback` unless that is set.
+  - `Catch({ error })` - any other error, in place of the Route, `Redirect`s followed first. No
+    `retry`: it ends when the path changes or the Route resets.
+  With none of `Layout`, `Index` and `Fallback`, the Route renders as router's `Route` does. The
+  orchestration lives in dev's `Route#render()` and its setup, nowhere in generation.
+- `reset()` is public; by default it destroys the Route (`this.set(null)`) and dev's loader,
+  which watches the instance it built, bumps its key while the path still matches - a fresh
+  instance, `new()` and required factories again, the subtree remounted. Only a destroy through
+  `reset()` rebuilds: a Route destroyed by an error (an async `new()` rejecting) or by a plain
+  `set(null)` would otherwise rebuild in a loop. Overriding `reset()` can work first and call
+  `super.reset()`, or refresh in place.
+- Code routes (`<Route to … as>`, or `to` with content) are only for an overridden `render()`, and
+  such a Route must override `Default`. The placement walk warns once per class and place in
+  development: a code route in `Layout`, `Index` or `Default`, or a `render()` with code routes and
+  no `Default`. The server never sees code routes.
+- A member beats its hook: a declared `catch()` leaves `Default` and `Catch` unused; a `fallback`
+  other than the default covers the Route's own data in place of `Fallback`, which still frames
+  `Layout`'s content.
+- Named route exports name their replacement: `Page` → `protected Index()`, `Layout` →
   `protected Layout()`, `Loading` → `protected Fallback()`, `Catch` → `protected Catch()`.
 - Placement: inside `render()`, `<Route to="name" />` without `as` mounts the file child `name` at
   that spot (inside whatever wraps it); unplaced file children render in `this.children`. Gives
@@ -74,12 +92,18 @@ every phase below is in. Does not land on `main` itself.
   - Generation passes each folder Route its file children's names; an unknown name throws in the
     browser, naming them. A default-param Route's bare variant has none of its children, so a
     placement there renders nothing.
-- A rest Route's claim on the paths below is `<Route to="*" as={Bare} />` (the router's lexical
-  matching can't see a `none` below a param segment); dev drops it from what renders, and a rest
-  Route with `Default` renders `<Route none as={Default} />` there, so `Default` takes every path
-  nothing else claims. Server patterns are unchanged.
-- In-app navigation to a path the generated tree doesn't serve sets the router's `rejected`, so it
-  404s as a cold load does - code routes below a non-rest Route included.
+- Generated routes end a level in a `<Route to="*">` claim (`none` can't match below a param
+  segment): `Bare` under a rest param, which dev drops from what renders while `Index` takes the
+  rest; `lost` (throws a plain `NotFound`) where the Route overrides `Default`, on a leaf too; and
+  `missing` (an unmatched `NotFound`) at the root. A level without either has no claim, so an
+  unmatched path below it falls lexically to the nearest claim above - a `Default` or the root's
+  404 - in-app as on a cold load, which replaced the router `rejected` watcher. `NotFound` thrown
+  by code climbs Route `catch()`es to the nearest overridden `Default`. In-app redirects treat only
+  `missing` as unserved.
+- A `render()` with code routes beside a `lost` claim renders that claim as `<Route none>` after
+  its content, so the code routes match first. A `catch()` declared without a `Default` override
+  claims nothing: unmatched paths below it reach the root's 404, and only thrown `NotFound`s reach
+  it. Folder `catch()`/`Catch` no longer claim their subtree.
 - Generation stubs stylesheets as it stubs `api/`: Vite's CSS transform doesn't run under
   `runnerImport`. A load error names browser globals only when one caused it.
 - A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
@@ -92,12 +116,15 @@ every phase below is in. Does not land on `main` itself.
   `catch()` above.
 - Hot reload: `render()`/method edits keep the instance, a `new()` edit rebuilds it; a field or
   `params` edit reloads the page (class shape change in dom's hot plugin, and a changed tree).
+  A hot update ends a shown `catch()` or `Catch` (rebuilding the Route), but a shown `Default`
+  stays and takes the edit, keeping the Route's state.
 
 ## Server and prerendering
 
-- Page patterns come from the generated params, so unknown paths keep real 404s. A rest param
-  (`params = { path: [] as string[] }`) claims the subtree: an SPA from that segment, its code
-  routes rendering any 404.
+- Page patterns come from the generated params, so unknown paths keep real 404s. A Route
+  overriding `Default` claims its subtree (`/x/*`); one without claims exact paths only. A rest
+  param (`params = { path: [] as string[] }`) claims the subtree too, but only to read the
+  remainder as a param. The `!` miss patterns for folder `catch()`/`Catch` are gone.
 - Prerendering reads `static paths()` from the loaded route classes.
 
 ## api/
@@ -138,5 +165,9 @@ Phase 3 (placement) is done; see the placement notes under app/.
   it can move up as is.
 - An unfollowable `Redirect` (a chain, a bad protocol) still reaches `Catch`, as it reaches
   `catch()`.
+- A code `<Route to="*">` in `render()` shares its pattern with the generated claim, so the router's
+  slot arbitration can pick the claim; give such a Route `Default` instead.
+- The root overriding `Default` claims every path for the server, so unknown paths stop getting a
+  404 status. The example keeps the plain root 404 for that reason.
 - A function as a folder index's default export that never renders `children` hides every route below it, silently -
   the source-analysis warning went with the named exports.
