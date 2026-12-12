@@ -22,6 +22,7 @@ packages/rpc    - Typed server calls for a Vite client build (@expressive/rpc)
 packages/cli    - Commands from Models, one bin across packages (@expressive/cli)
 packages/env    - Typed .env access and the `expressive env` command (@expressive/env)
 packages/dev    - App host over Vite: dom, file routes, rpc (@expressive/dev)
+packages/mdx    - MDX pages and content for /dev apps (@expressive/mdx, private for now)
 examples/       - Playground of crawlable example pages (see examples/AGENTS.md)
 website/        - Docs site
 ```

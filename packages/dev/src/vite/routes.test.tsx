@@ -13,6 +13,7 @@ import { browserRouter, location, mount, settle } from "../../test.setup";
 import { Route } from "../client";
 import { declared, paramsModule } from "./params";
 import { generateRoutes, pagePatterns, staticPaths } from "./routes";
+import { routeScanner } from "./scan";
 import { scanExports } from "./scan";
 
 describe("app/ routing (codegen)", () => {
@@ -116,6 +117,86 @@ describe("app/ routing (codegen)", () => {
 
   const PAGE = "export function Page(){ return null }";
   const LAYOUT = "export function Layout({ children }){ return children }";
+
+  describe("content modules", () => {
+    async function scanned(files: Record<string, string>, about: Record<string, { label?: string }> = {}) {
+      const root = mkdtempSync(join(tmpdir(), "routes-"));
+      dirs.push(root);
+
+      const appDir = join(root, "app");
+
+      for (const [path, src] of Object.entries(files)) {
+        mkdirSync(dirname(join(appDir, path)), { recursive: true });
+        writeFileSync(join(appDir, path), src);
+      }
+
+      const compile = (source: string, path: string) => ({ code: source, ...about[relative(appDir, path)] });
+      const scan = routeScanner([{ api: { expressive: { routes: { extensions: [".md", ".mdx"], compile } } } }]);
+
+      return generateRoutes(appDir, join(root, "out"), scan);
+    }
+
+    const MD = "export default () => null;";
+
+    it("will throw when a content index and another page serve one path", async () => {
+      await expect(scanned({ "guide/index.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve the folder's page");
+      await expect(scanned({ "guide.md": MD, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
+      await expect(scanned({ "guide.tsx": PAGE, "guide/index.md": MD })).rejects.toThrow("both serve /guide");
+      await expect(scanned({ "guide/index.md": MD, "guide/index.mdx": MD })).rejects.toThrow("both serve the folder's page");
+    });
+
+    it("will take an exported label over the frontmatter title", async () => {
+      const out = await scanned({ "a.md": MD + ' export const label = "Export";', "b.md": MD }, { "a.md": { label: "Title" }, "b.md": { label: "Title" } });
+
+      expect(out).toContain('<Route to="a" label={"Export"}');
+      expect(out).toContain('<Route to="b" label={"Title"}');
+      await expect(scanned({ "c.md": MD + " const x = 'a'; export const label = x + x;" }, { "c.md": { label: "Title" } })).rejects.toThrow("not a string literal");
+    });
+  });
+
+  it("will route a plugin's content modules, with their label, meta and order", async () => {
+    const root = mkdtempSync(join(tmpdir(), "routes-"));
+    dirs.push(root);
+
+    const appDir = join(root, "app");
+    const files: Record<string, string> = {
+      "index.tsx": LAYOUT,
+      "index.md": "export default () => null;",
+      "guide/index.md": "export default () => null;",
+      "guide/usage.md": "export default () => null;",
+      "guide/install.md": "export default () => null;",
+      "changelog.md": 'export default () => null; export const label = "Changes";',
+      "guide/_partial.md": "export default () => null;",
+      "notes.txt": "",
+    };
+    const about: Record<string, { code: string; label?: string; meta?: Record<string, unknown> }> = {
+      "index.md": { code: files["index.md"], label: "Home" },
+      "guide/index.md": { code: files["guide/index.md"], label: "Guide", meta: { order: 2 } },
+      "guide/usage.md": { code: files["guide/usage.md"], label: "Usage", meta: { order: 2 } },
+      "guide/install.md": { code: files["guide/install.md"], meta: { order: 1 } },
+    };
+
+    for (const [path, src] of Object.entries(files)) {
+      mkdirSync(dirname(join(appDir, path)), { recursive: true });
+      writeFileSync(join(appDir, path), src);
+    }
+
+    const compile = (source: string, path: string) => about[relative(appDir, path)] ?? source;
+    const scan = routeScanner([{}, { api: { expressive: { routes: { extensions: [".md"], compile } } } }]);
+    const code = (await generateRoutes(appDir, join(root, "out"), scan)).replaceAll(" fallback={null}", "");
+    const at = (text: string) => code.indexOf(text);
+
+    expect(code).toContain(`<Route label={"Home"} as={RootLayout}`);
+    expect(code).toContain(`<Route label={"Home"} as={IndexScoped}>`);
+    expect(code).toContain(`<Route to="guide" label={"Guide"} meta={{"order":2}}>`);
+    expect(code).toContain(`<Route to="changelog" label={"Changes"}`);
+    expect(at("as={GuideIndexScoped}")).toBeLessThan(at("as={GuideInstallScoped}"));
+    expect(at("as={GuideInstallScoped}")).toBeLessThan(at("as={GuideUsageScoped}"));
+    expect(code).not.toContain("_partial");
+    expect(code).not.toContain("notes");
+
+    expect((await staticPaths(appDir, scan)).paths.sort()).toEqual(["/", "/changelog", "/guide", "/guide/install", "/guide/usage"]);
+  });
   const LOADING = "export function Loading(){ return null }";
   const CATCH = "export function Catch(){ return null }";
   const NOTFOUND = "export function NotFound(){ return null }";

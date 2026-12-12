@@ -1,0 +1,66 @@
+{
+  "name": "@expressive/mdx",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MDX for Expressive apps: pages and content compiled to @expressive/dom, components from an Mdx Model, a table of contents and code highlighting.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git"
+  },
+  "files": [
+    "dist",
+    "content.d.ts"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./content": {
+      "types": "./content.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "dependencies": {
+    "@mdx-js/mdx": "^3.1.1",
+    "@mdx-js/rollup": "^3.1.1",
+    "@shikijs/rehype": "^4.4.1",
+    "estree-util-value-to-estree": "^3.0.0",
+    "github-slugger": "^2.0.0",
+    "mdast-util-to-string": "^4.0.0",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx-frontmatter": "^5.2.0",
+    "unist-util-mdx-define": "^1.1.0",
+    "unist-util-visit": "^5.0.0",
+    "yaml": "^2.8.0"
+  },
+  "peerDependencies": {
+    "@expressive/dev": "^0.6.0",
+    "@expressive/mvc": "^0.98.0",
+    "vite": "^8.0.0"
+  },
+  "devDependencies": {
+    "@expressive/dev": "workspace:*",
+    "@expressive/dom": "workspace:*",
+    "@expressive/mvc": "workspace:*",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^25.2.0",
+    "tsdown": "^0.20.1",
+    "vite": "^8.0.0"
+  }
+}
