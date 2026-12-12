@@ -37,7 +37,8 @@ every phase below is in. Does not land on `main` itself.
   - `static paths()` - prerendering, moved off the named export.
 - Params at generation: dev imports each route module in a server environment of the dev server, so
   the app's config (plugins, `define`, mode) applies and an edit re-runs only what it changed; a
-  build loads `vite.config.ts` as prerendering does, less the host's own plugins. It constructs a sample (`new X()`), reads `params` and `label`, releases it (`set(null)`),
+  build loads `vite.config.ts` with the plugins a build applies, less the host's own and their
+  build-end hooks, and `.env` defined into `import.meta.env`. It constructs a sample (`new X()`), reads `params` and `label`, releases it (`set(null)`),
   and emits exact patterns - no source parsing. Route modules must load without browser globals
   (already required for prerendering). In the browser dev builds the route with `X.new({ params })`.
   Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
@@ -169,6 +170,10 @@ changesets (`@expressive/dev` minor, breaking; `@expressive/router` patch). The 
 pages to update.
 
 ## Open
+
+- Dev's routes runner drops a module on a watcher change to its file or an import of it, not on
+  what `import.meta.glob` or `addWatchFile` track: a route reading those regenerates stale until its
+  own file changes.
 
 - Dev's imported-call registry only grows with transforms: a client module that drops an import
   stops opening it once it is transformed again, but a deleted module's imports stay open until
