@@ -188,6 +188,7 @@ function claims(node: RouteNode, dynamic: boolean): boolean {
 async function scanDir(dir: string, segment: string, name: string, walk: Walk): Promise<RouteNode> {
   const { appDir } = walk;
   const node = newNode({ segment, name });
+  const taken = new Map<string, string>();
 
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -218,6 +219,14 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
       continue;
     }
 
+    const other = taken.get(index ? "" : raw!);
+
+    if (other) {
+      walk.found.push(`${nameOf(appDir, other)} and ${nameOf(appDir, full)} serve the same path - keep one.`);
+      continue;
+    }
+
+    taken.set(index ? "" : raw!, full);
     await removed(full, walk);
 
     if (index) node.file = full;
