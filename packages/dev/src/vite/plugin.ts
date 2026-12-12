@@ -121,6 +121,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let aliases: UserConfig["resolve"];
   const modules = () => routeModules(root, aliases);
   let routes: string | undefined;
+  let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
@@ -410,7 +411,11 @@ export function host(dotenv: boolean): Plugin<Host> {
         case mainId:
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
-          return (routes = await generate());
+          failed = true;
+          routes = await generate();
+          failed = false;
+
+          return routes;
         case serverId:
           return serverEntry(project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
         case appId: {
@@ -496,7 +501,21 @@ export function host(dotenv: boolean): Plugin<Host> {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
       install();
-      watchRoutes(server, project, routesId, async () => routes !== undefined && routes !== await generate(), () => (scanned = undefined));
+      let pending: string | undefined;
+
+      const regenerated = async () => {
+        if (failed) return true;
+        if (routes === undefined) return false;
+
+        const next = await generate();
+        const fresh = next !== routes && next !== pending;
+
+        pending = next;
+
+        return fresh;
+      };
+
+      watchRoutes(server, project, routesId, regenerated, () => (scanned = undefined));
 
       let table: Promise<ApiRoute[]> | undefined;
 
@@ -716,7 +735,9 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
 
     try {
       if (await stale()) reload();
-    } catch {}
+    } catch (error) {
+      server.config.logger.error(`${error}`);
+    }
   };
 
   for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);

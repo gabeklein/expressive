@@ -623,6 +623,28 @@ describe("vite host", () => {
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain(`"kind": "rest"`);
   });
 
+  it("will reload once an edit fixes a route tree that failed to generate, and log an edit that breaks it", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": "export const Page = () => 1;" }));
+    const about = join(root, "app/(about).tsx");
+    const server = await serve(root);
+    const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+    const sent: unknown[] = [];
+
+    server.ws.send = ((payload: { triggeredBy?: string }) =>
+      void (payload.triggeredBy || sent.push(payload))) as any;
+
+    await expect(server.transformRequest("/.expressive/routes.tsx")).rejects.toThrow("app/(about).tsx");
+
+    writeFileSync(about, "export default () => 1;");
+    server.watcher.emit("change", about);
+    await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]), { timeout: 15_000 });
+    await server.transformRequest("/.expressive/routes.tsx");
+
+    writeFileSync(about, "export const Page = () => 1;");
+    server.watcher.emit("change", about);
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("app/(about).tsx")), { timeout: 15_000 });
+  });
+
   it("builds the node service for a single-file project, with no page patterns", async () => {
     const { server } = await buildBoth({ "app.tsx": "export default () => <h1>hi</h1>" }, { assetsDir: "static/" });
 
