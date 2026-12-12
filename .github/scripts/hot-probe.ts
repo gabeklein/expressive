@@ -1373,14 +1373,18 @@ async function api() {
   let ok = false;
 
   write(dir, {
-    'api/hello.ts': `import { label } from './_label';
+    'api/(hello).ts': `import { label } from './label';
 import { suffix } from '../server/suffix';
 
 export const GET = () => label + suffix + ' old';
 `,
-    'api/_label.ts': `export const label = 'hello';
+    'api/label.ts': `export const label = 'hello';
 `,
     'api/greet.ts': `export async function greet(name: string) { return 'hi ' + name; }
+`,
+    'api/quiet.ts': `export async function hush() { return 'shh'; }
+`,
+    'app/greet.ts': `export * from '../api/greet';
 `,
     'server/suffix.ts': `export const suffix = '';
 `,
@@ -1410,30 +1414,36 @@ export const GET = () => label + suffix + ' old';
   try {
     if ((await get('/api/hello')) != '200 hello old') throw new Error(`before the edit: ${await get('/api/hello')}`);
 
-    await Bun.write(join(dir, 'api/hello.ts'), (await Bun.file(join(dir, 'api/hello.ts')).text()).replace("' old'", "' new'"));
+    await Bun.write(join(dir, 'api/(hello).ts'), (await Bun.file(join(dir, 'api/(hello).ts')).text()).replace("' old'", "' new'"));
     await until(async () => (await get('/api/hello')) == '200 hello new');
 
-    await Bun.write(join(dir, 'api/_label.ts'), "export const label = 'helper';\n");
+    await Bun.write(join(dir, 'api/label.ts'), "export const label = 'helper';\n");
     await until(async () => (await get('/api/hello')) == '200 helper new');
 
     await Bun.write(join(dir, 'server/suffix.ts'), "export const suffix = '+server';\n");
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
-    if (!(await get('/api/_label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/_label')}`);
+    if (!(await get('/api/label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/label')}`);
 
-    renameSync(join(dir, 'api/hello.ts'), join(dir, 'api/_hello.ts'));
+    renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/hello.test.ts'));
     await until(async () => (await get('/api/hello')).startsWith('404 '));
 
-    renameSync(join(dir, 'api/_hello.ts'), join(dir, 'api/hello.ts'));
+    renameSync(join(dir, 'api/hello.test.ts'), join(dir, 'api/(hello).ts'));
     await until(async () => (await get('/api/hello')) == '200 helper+server new');
 
-    await Bun.write(join(dir, 'api/hello.ts'), "export const POST = () => 'posted';\n");
+    await Bun.write(join(dir, 'api/(hello).ts'), "export const POST = () => 'posted';\n");
     await until(async () => (await get('/api/hello')).startsWith('405 '));
 
-    await Bun.write(join(dir, 'api/added/index.ts'), "export default () => new Response('gated', { status: 403 });\nexport const GET = () => 'added';\n");
+    await Bun.write(join(dir, 'api/(added).ts'), "export const GET = () => 'added';\n");
+    await until(async () => (await get('/api/added')) == '200 added');
+
+    await Bun.write(join(dir, 'api/added/index.ts'), "export default () => new Response('gated', { status: 403 });\n");
     await until(async () => (await get('/api/added')) == '403 gated');
 
     rmSync(join(dir, 'api/added'), { recursive: true });
+    await until(async () => (await get('/api/added')) == '200 added');
+
+    rmSync(join(dir, 'api/(added).ts'));
     await until(async () => (await get('/api/added')).startsWith('404 '));
 
     const call = async (name: string) => {
@@ -1441,18 +1451,23 @@ export const GET = () => label + suffix + ' old';
       return `${reply.status} ${await reply.text()}`;
     };
     const loaded = async (name: string, expected: string) => {
+      await vite.transformRequest('/app/greet.ts');
       await vite.transformRequest('/api/greet.ts');
       return (await call(name)) == expected;
     };
 
     await until(() => loaded('greet', '200 "hi ada"'));
+    await vite.transformRequest('/api/quiet.ts');
+
+    const hushed = await fetch(`http://127.0.0.1:${port}/api/quiet/hush`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '[]' });
+    if (hushed.status != 404) throw new Error(`a call the client never imports answered ${hushed.status}`);
 
     await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
     await until(async () => (await call('greet')) == '200 "hello ada"');
     await until(() => loaded('wave', '200 "wave"'));
 
     ok = true;
-    console.log('PASS [server] api/ route edited, its helper and import edited, renamed to a helper and back, a folder gate added and removed, a call edited and added');
+    console.log('PASS [server] api/ route edited, its helper and import edited, renamed out of api/ and back, a route and its folder gate added and removed, a call edited and added, a call nothing imports unserved');
   } catch (error) {
     console.log(`FAIL [server] api/ edit - ${error instanceof Error ? error.message : error}`);
   } finally {
@@ -1479,12 +1494,12 @@ async function gates() {
   let ok = false;
 
   write(dir, {
-    'app/index.tsx': `export const Page = () => <h1>Home</h1>;
+    'app/index.tsx': `export default props => props.children;
 `,
-    'app/vault/index.tsx': `import { Component } from '@expressive/mvc';
+    'app/(vault)/index.tsx': `import { Route } from '@expressive/dev';
 import { open } from '../../api/vault/open';
 
-export class Page extends Component {
+export default class Vault extends Route {
   shown = '';
 
   async run() {
@@ -1511,8 +1526,8 @@ export class Page extends Component {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-gates'),
-    plugins: [rpcSource(), expressive()],
-    resolve: { alias: packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }]) },
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
@@ -1553,28 +1568,27 @@ export class Page extends Component {
 async function params() {
   const dir = join(ROOT, 'params');
   const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
-  const room = (id: string) => `import { Component, Model, get } from '@expressive/mvc';
+  const room = (id: string) => `import { Route } from '@expressive/dev';
 
-export const Params = { id: '${id}' };
+export default class Room extends Route {
+  params = { id: '${id}' };
+  name = '';
 
-export default class Room extends Model {
-  name = Params.id;
-}
-
-export class Page extends Component {
-  room = get(Room);
+  protected new() {
+    this.name = this.params.id;
+  }
 
   render() {
-    return <><h1>Room {this.room.name}</h1><p id="read">{Params.id}</p></>;
+    return <><h1>Room {this.name}</h1><p id="read">{this.params.id}</p></>;
   }
 }
 `;
   let ok = false;
 
   write(dir, {
-    'app/index.tsx': `export const Page = () => <h1>Home</h1>;
+    'app/index.tsx': `export default props => props.children;
 `,
-    'app/room/index.tsx': room('lobby')
+    'app/(room)/index.tsx': room('lobby')
   });
 
   const vite = await createServer({
@@ -1600,16 +1614,16 @@ export class Page extends Component {
     await shows('#read', 'lobby');
     await browser.eval(`window.__probe = 'alive'`);
 
-    await Bun.write(join(dir, 'app/room/index.tsx'), room('hall'));
+    await Bun.write(join(dir, 'app/(room)/index.tsx'), room('hall'));
     await shows('h1', 'Room hall');
     await shows('#read', 'hall');
 
-    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the Params edit reloaded the page');
+    if ((await browser.eval('window.__probe')) == 'alive') throw new Error('the params edit kept the page - its routes would keep the old default');
 
     ok = true;
-    console.log('PASS [dev] Params default edited - the bare path and its default read the new value, without a reload');
+    console.log('PASS [dev] a route\'s params default edited - the page reloads with the new default');
   } catch (error) {
-    console.log(`FAIL [dev] Params default edit - ${error instanceof Error ? error.message : error}`);
+    console.log(`FAIL [dev] params default edit - ${error instanceof Error ? error.message : error}`);
   } finally {
     await teardown('params', () => browser.close(), shut(vite));
   }
@@ -1619,66 +1633,53 @@ export class Page extends Component {
 
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
-  const file = join(dir, 'counter.tsx');
-  const page = (label: string, title: string, initial: number, field: string) => `import { Component } from '@expressive/mvc';
-export default class Counter extends Component {
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const file = join(dir, 'app/(counter).tsx');
+  const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/dev';
+
+export default class Counter extends Route {
   count = ${field};
-  protected new() { this.count = ${initial}; }
-}
-export function Page() {
-  const counter = Counter.get();
-  return <><h1>${title}</h1><button id="count" onClick={() => counter.count++}>${label} {counter.count}</button></>;
+
+  protected new() {
+    this.count = ${initial};
+  }
+
+  render() {
+    return <><h1>${title}</h1><button id="count" onClick={() => this.count++}>${label} {this.count}</button></>;
+  }
 }
 `;
   write(dir, {
-    'index.html': '<!doctype html><html><body><div id="root"></div><script type="module" src="/main.tsx"></script></body></html>',
-    'main.tsx': `import { render } from '@expressive/dom';
-import { App } from './app';
-
-render(<App />, document.getElementById('root')!);
+    'app/index.tsx': `export default props => props.children;
 `,
-    'app.tsx': `import { Route, Router } from 'dev-client';
-import Counter, { Page } from './counter';
-
-const entry = Object.assign(() => Counter, { source: 'counter.tsx', current: () => Counter });
-
-export const App = () => <Router><Route to="counter" enter={entry}><Route as={Page} /></Route></Router>;
-
-if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchEvent(new CustomEvent('expressive:route-update', { detail: payload.updates.map(update => update.path) })));
-`,
-    'counter.tsx': page('count', 'old', 1, '0'),
+    'app/(counter).tsx': page('count', 'old', 1, '0'),
   });
-  const hot = domHot();
-  const transform = hot.transform as Function;
-  hot.transform = async function(code, id, options) {
-    if (id.split('?')[0].startsWith(resolve('packages') + '/')) return;
-    return transform.call(this, code, id, options);
-  };
+
   const vite = await createServer({
     configFile: false,
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-route-default'),
-    plugins: [hot],
-    esbuild: { jsx: 'automatic', jsxImportSource: '@expressive/dom' },
-    resolve: { alias: {
-      'dev-client': resolve('packages/dev/src/client/index.ts'),
-      '@expressive/dom': src('dom'),
-      '@expressive/jsx': src('jsx'),
-      '@expressive/mvc': src('mvc'),
-      '@expressive/router': src('router'),
-      '@expressive/rpc': resolve('packages/rpc/src/client.ts')
-    } },
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
+
   await vite.listen();
+
   const { port } = vite.httpServer!.address() as { port: number };
   const browser = new Browser();
   const count = (value: string) => until(async () => (await browser.text('#count')) == value);
+  const alive = async (expected: boolean, edit: string) => {
+    if (((await browser.eval('window.__probe')) == 'alive') != expected) throw new Error(`the ${edit} edit ${expected ? 'reloaded' : 'kept'} the page`);
+  };
   let ok = false;
+
   try {
     await browser.open(`http://127.0.0.1:${port}/counter`, join(ROOT, '.chrome-route-default'));
     await count('count 1');
+    await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await count('count 2');
     await Bun.write(file, page('count', 'new', 1, '0'));
@@ -1686,22 +1687,164 @@ if (import.meta.hot) import.meta.hot.on('vite:afterUpdate', payload => dispatchE
     await count('count 2');
     await Bun.write(file, page('total', 'new', 1, '0'));
     await count('total 2');
+    await alive(true, 'render');
     await Bun.write(file, page('total', 'new', 3, '0'));
     await count('total 3');
+    await alive(true, 'new()');
     await browser.eval(`document.getElementById('count').click()`);
     await count('total 4');
     await Bun.write(file, page('total', 'new', 3, '5'));
     await count('total 3');
+    await alive(false, 'field');
     ok = true;
-    console.log('PASS [dev] routed default keeps state across Page edits, rebuilds for new and field edits');
+    console.log('PASS [dev] a route class keeps state across render edits, rebuilds for a new() edit, reloads for a field edit');
   } catch (error) {
-    console.log(`FAIL [dev] routed default edit - ${error instanceof Error ? error.message : error}`);
+    console.log(`FAIL [dev] route class edit - ${error instanceof Error ? error.message : error}`);
   } finally {
     await teardown('route-default', () => browser.close(), shut(vite));
   }
+
   return ok ? 0 : 1;
 }
 
+async function componentPage() {
+  const dir = join(ROOT, 'component-page');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const file = join(dir, 'app/(login).tsx');
+  const page = (label: string) => `import { Component } from '@expressive/mvc';
+
+export default class Login extends Component {
+  count = 0;
+
+  render() {
+    return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+}
+`;
+  write(dir, {
+    'app/index.tsx': `export default props => props.children;
+`,
+    'app/(login).tsx': page('tries'),
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-component-page'),
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const count = (value: string) => until(async () => (await browser.text('#count')) == value);
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/login`, join(ROOT, '.chrome-component-page'));
+    await count('tries 0');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await count('tries 1');
+    await Bun.write(file, page('attempts'));
+    await count('attempts 1');
+
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('the render edit reloaded the page');
+
+    ok = true;
+    console.log('PASS [dev] a Component class page keeps its state through a render edit, without a reload');
+  } catch (error) {
+    console.log(`FAIL [dev] Component page edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('component-page', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
+async function routeHooks() {
+  const dir = join(ROOT, 'route-hooks');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const file = join(dir, 'app/(counter)/index.tsx');
+  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
+
+export default class Counter extends Route {
+  count = 0;
+
+  protected Layout({ children }) {
+    return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
+  }
+
+  protected Index() {
+    return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+
+  protected Default({ path }) {
+    return <p id="lost">${lost} {path} {this.count}</p>;
+  }
+}
+`;
+  write(dir, {
+    'app/index.tsx': `export default props => props.children;
+`,
+    'app/(counter)/index.tsx': page('tries'),
+    'app/(counter)/(log).tsx': `export default () => <p id="log">log</p>;
+`,
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-route-hooks'),
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const count = (value: string) => until(async () => (await browser.text('#count')) == value);
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/counter`, join(ROOT, '.chrome-route-hooks'));
+    await count('tries 0');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await count('tries 1');
+    await Bun.write(file, page('attempts'));
+    await count('attempts 1');
+    await Bun.write(file, page('attempts', 'edited'));
+    await until(async () => (await browser.text('h1')) == 'edited');
+    await count('attempts 1');
+    await browser.eval(`history.pushState(null, '', '/counter/nope'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await until(async () => (await browser.text('#lost')) == 'no nope 1');
+    await Bun.write(file, page('attempts', 'edited', 'nothing at'));
+    await until(async () => (await browser.text('#lost')) == 'nothing at nope 1');
+    await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await until(async () => (await browser.text('aside #log')) == 'log');
+
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('a hook edit reloaded the page');
+
+    ok = true;
+    console.log("PASS [dev] a Route's Index, Layout and Default edited - the route keeps its state and its placements, without a reload");
+  } catch (error) {
+    console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('route-hooks', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
 
 let failed = 0;
 
@@ -1723,6 +1866,8 @@ try {
     failed += await guard('gates', gates);
     failed += await guard('params', params);
     failed += await guard('route-default', routeDefault);
+    failed += await guard('component-page', componentPage);
+    failed += await guard('route-hooks', routeHooks);
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
 } finally {

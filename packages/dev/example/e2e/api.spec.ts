@@ -41,13 +41,21 @@ test("answers an unmatched /api path with a JSON 404, never the shell", async ({
   expect(await reply.json()).toEqual({ message: "No route in api/ serves /api/nope - paths under /api belong to api/." });
 });
 
-test("serves no route for a _ helper beside the routes", async ({ request }) => {
-  const reply = await request.get("/api/_greeting");
+test("serves a module of calls only at its calls, and the route on its path apart", async ({ request }) => {
+  const calls = await request.get("/api/admin/desk", { headers: { cookie: "admin=root" } });
+  const note = await request.get("/api/note");
 
-  expect([reply.status(), (await reply.json()).message]).toEqual([404, "No route in api/ serves /api/_greeting - paths under /api belong to api/."]);
+  expect(await calls.json()).toEqual({ desk: "root" });
+  expect([note.status(), (await note.json()).message]).toEqual([404, "No route in api/ serves /api/note - paths under /api belong to api/."]);
 });
 
-test("calls an api/ route's functions from the app, under its folder's gate, keeping their error classes", async ({ page, context, baseURL, open }) => {
+test("serves no route for a plain helper beside the routes", async ({ request }) => {
+  const reply = await request.get("/api/greeting");
+
+  expect([reply.status(), (await reply.json()).message]).toEqual([404, "No route in api/ serves /api/greeting - paths under /api belong to api/."]);
+});
+
+test("calls an api/ module's functions from the app, under its folder's gate, keeping their error classes", async ({ page, context, baseURL, open }) => {
   await open("/staff");
   const output = page.locator("output");
 

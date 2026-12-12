@@ -1,0 +1,133 @@
+import { afterEach, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { routeModules } from "./modules";
+
+const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
+const SOURCES = {
+  alias: [
+    { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)$/, replacement: `${PACKAGES}$1/src` },
+    { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+    { find: /^~\/(.*)$/, replacement: "/lib/$1" },
+  ],
+};
+
+const dirs: string[] = [];
+
+afterEach(() => {
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+function project(files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), "modules-"));
+  dirs.push(root);
+
+  for (const [file, source] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), source);
+  }
+
+  return root;
+}
+
+it("will import route modules in Node with the app's aliases, api/ and the built server app left empty", async () => {
+  const root = project({
+    "lib/shared.ts": "export const shared = 'shared';",
+    "api/room.ts": "throw new Error('server code ran');",
+    "app/(room).tsx": `
+      import { Route } from "@expressive/dev";
+      import app from "@expressive/dev/fetch";
+      import { enter } from "../api/room";
+      import { shared } from "~/shared";
+      export default class Room extends Route {
+        params = { id: "" };
+        label = shared;
+        render() { return <h1>{String(enter)} {String(app)}</h1>; }
+      }
+    `,
+    "app/(broke).tsx": "throw new Error('broke'); export default () => null;",
+    "app/(login).tsx": `import { Component } from "@expressive/mvc"; export default class Login extends Component {}`,
+    "app/sheet.module.css": ".title { color: red; }",
+    "app/plain.css": "body { margin: 0; }",
+    "app/(styled).tsx": `import "./plain.css"; import sheet from "./sheet.module.css"; export default () => <h1 className={sheet.title} />; export const title = sheet.title;`,
+  });
+  const modules = routeModules(root, { resolve: SOURCES });
+  const [room, broke, login, styled] = await modules.load(["(room)", "(broke)", "(login)", "(styled)"].map(name => join(root, `app/${name}.tsx`)));
+  const Room = (room as { module: { default: new () => { label: string; params: object } } }).module.default;
+
+  expect(new Room()).toMatchObject({ label: "shared", params: { id: "" } });
+  expect((broke as { error: Error }).error.message).toBe("broke");
+  expect((styled as { module: { title: string } }).module.title).toBe("title");
+  expect([room, login].map(each => (each as { component: boolean }).component)).toEqual([true, true]);
+  expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
+});
+
+it("will leave api/ empty where an app plugin resolves to it directly", async () => {
+  const root = project({
+    "api/room.ts": "throw new Error('server code ran');",
+    "app/(room).tsx": `import { enter } from "~api/room"; export default () => null; export const kind = typeof enter;`,
+  });
+
+  writeFileSync(join(root, "vite.config.ts"), `export default { plugins: [{ name: "api-paths", enforce: "pre", resolveId: id => (id === "~api/room" ? ${JSON.stringify(join(root, "api/room.ts"))} : undefined) }] };`);
+
+  const [room] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(room).tsx")]);
+
+  expect(room).toMatchObject({ module: { kind: "undefined" } });
+});
+
+it("will read the app's .env into import.meta.env, as a build does", async () => {
+  const root = project({
+    ".env": "VITE_NAME=from env\nSECRET=kept out",
+    "config/.env": "APP_NAME=from config dir",
+    "app/(about).tsx": "export default () => null; export const name = import.meta.env.VITE_NAME; export const secret = import.meta.env.SECRET;",
+  });
+  const about = join(root, "app/(about).tsx");
+  const [plain] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(plain).toMatchObject({ module: { name: "from env", secret: undefined } });
+
+  writeFileSync(about, "export default () => null; export const name = import.meta.env.APP_NAME;");
+  writeFileSync(join(root, "vite.config.ts"), `export default { envDir: "config", envPrefix: "APP_" };`);
+
+  const [configured] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(configured).toMatchObject({ module: { name: "from config dir" } });
+
+  writeFileSync(join(root, "vite.config.ts"), "export default { envDir: false };");
+
+  const [none] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(none).toMatchObject({ module: { name: undefined } });
+});
+
+it("will mark no default a Component where the app can't import @expressive/mvc", async () => {
+  const root = project({ "app/(plain).tsx": "export default class Plain {}" });
+  const [plain] = await routeModules(root).load([join(root, "app/(plain).tsx")]);
+
+  expect(plain).toMatchObject({ component: false });
+});
+
+it("will read route modules under the app's vite.config and mode, with the plugins a build applies less the host's own", async () => {
+  const root = project({
+    "vite.config.ts": `export default ({ mode }) => ({
+      define: { __LABEL__: JSON.stringify("from define " + mode) },
+      plugins: [
+        [{ name: "words", resolveId: id => (id === "virtual:words" ? "\\0words" : undefined), load: id => (id === "\\0words" ? "export default 'from plugin';" : undefined) }],
+        { name: "expressive", resolveId: () => { throw new Error("host plugin ran"); } },
+        { name: "served", apply: "serve", resolveId: () => { throw new Error("serve plugin ran"); } },
+        { name: "unbuilt", apply: ({}, env) => env.command !== "build" || env.isSsrBuild, resolveId: () => { throw new Error("unbuilt plugin ran"); } },
+        { name: "built", apply: "build", resolveId: id => (id === "virtual:built" ? "\\0built" : undefined), load: id => (id === "\\0built" ? "export default 'built';" : undefined), buildEnd() { globalThis.ended = "buildEnd"; }, closeBundle() { globalThis.ended = "closeBundle"; } },
+        { name: "expressive-extra", apply: ({}, env) => env.command === "build", resolveId: id => (id === "virtual:extra" ? "\\0extra" : undefined), load: id => (id === "\\0extra" ? "export default 'extra';" : undefined) },
+        false,
+      ],
+    });`,
+    "app/(about).tsx": `import words from "virtual:words"; import built from "virtual:built"; import extra from "virtual:extra"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words, built, extra };`,
+  });
+  const [about] = await routeModules(root, { resolve: SOURCES, mode: "staging" }).load([join(root, "app/(about).tsx")]);
+
+  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin", built: "built", extra: "extra" });
+  expect((globalThis as { ended?: string }).ended).toBeUndefined();
+});

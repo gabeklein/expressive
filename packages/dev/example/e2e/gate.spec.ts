@@ -42,7 +42,7 @@ test("holds the current page until the gate admits a navigation", async ({ page,
   await expect(page).toHaveURL("/gate");
 });
 
-test("shows Catch when the gate refuses the visitor", async ({ page, context, baseURL, open: _ }) => {
+test("shows catch() when the gate refuses the visitor", async ({ page, context, baseURL, open: _ }) => {
   await pass(context, baseURL, "banned");
   await page.goto("/gate");
 
@@ -54,6 +54,13 @@ test("redirects to login when the gate refuses with a Redirect", async ({ page, 
 
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("heading")).toHaveText("Login");
+});
+
+test("renders a Component class default as its page, with state of its own", async ({ page, open }) => {
+  await open("/login");
+  await page.getByLabel("Name").fill("ada");
+
+  await expect(page.getByText("Signing in as ada")).toBeVisible();
 });
 
 test("redirects a visitor the gate refuses for now", async ({ page, context, baseURL, open }) => {
@@ -75,7 +82,7 @@ test("leaves the gate for another page while its admission is still pending", as
   await expect(page.getByRole("heading")).toHaveText("About");
 });
 
-test("shows Catch when the gate refuses an in-app navigation", async ({ page, context, baseURL, open }) => {
+test("shows catch() when the gate refuses an in-app navigation", async ({ page, context, baseURL, open }) => {
   await pass(context, baseURL, "banned");
   await open("/");
   await page.getByRole("link", { name: "Gate" }).click();
@@ -107,6 +114,15 @@ test("guards a param folder's page below its index by the folder's id", async ({
   expect(sent).toEqual(['{"id":"3"}']);
 });
 
+test("places a file route in a group the Route's Layout renders only where it matches", async ({ page, open }) => {
+  await open("/room/3/notes");
+  await expect(page.locator("aside").getByRole("heading")).toHaveText("Notes");
+
+  await page.getByRole("link", { name: "Room 2" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Room 2");
+  await expect(page.locator("aside")).toHaveCount(0);
+});
+
 test("calls nothing at a guarded folder's default param, or outside it", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
@@ -122,7 +138,7 @@ test("calls nothing at a guarded folder's default param, or outside it", async (
   expect(sent).toEqual([]);
 });
 
-test("shows a refusal in Catch, and calls again on retry", async ({ page, open }) => {
+test("shows a refusal in catch(), and calls again on retry", async ({ page, open }) => {
   const sent = calls(page, "/api/room");
 
   await open("/");

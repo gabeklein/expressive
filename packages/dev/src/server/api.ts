@@ -5,11 +5,11 @@ import { NUMBER } from "../number";
 
 export type Exports = Record<string, unknown>;
 
-/** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and whether it is a folder's `index`. */
+/** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and what it is - a folder's `index` gate, a `(name)` route or a plain module of calls. */
 export interface ApiRoute {
   name: string;
   path: string[];
-  index: boolean;
+  kind: "gate" | "route" | "call";
   /** The calls the client may make, each export's parameter names - `...name` a rest one, `name=` one defaulted, `null` (`"="` defaulted) one destructured. */
   calls?: Endpoint["signatures"];
   /** The error classes a call may throw to the client, export name by id. */
@@ -28,6 +28,7 @@ export interface Api {
 }
 
 interface Node {
+  gate?: ApiRoute;
   route?: ApiRoute;
   fixed: Map<string, Node>;
   param?: { name: string; node: Node };
@@ -53,6 +54,8 @@ function treeOf(routes: ApiRoute[]): Node {
   trees.set(routes, (root = { fixed: new Map() }));
 
   for (const route of routes) {
+    if (route.kind === "call") continue;
+
     let node = root;
     const path = [...route.path];
     const splat = path.at(-1) === "*" && path.pop();
@@ -62,7 +65,7 @@ function treeOf(routes: ApiRoute[]): Node {
       else node = node.fixed.get(segment) ?? (node.fixed.set(segment, { fixed: new Map() }).get(segment)!);
 
     if (splat) node.splat = route;
-    else if (!node.route?.index) node.route = route;
+    else node[route.kind] = route;
   }
 
   return root;
@@ -81,7 +84,7 @@ interface Match {
 function match(root: Node, segments: string[]): Match {
   const params: Record<string, string> = {};
   const gates: Gate[] = [];
-  const gate = ({ route }: Node) => route?.index && gates.push({ route, params: { ...params } });
+  const gate = ({ gate }: Node) => gate && gates.push({ route: gate, params: { ...params } });
   const above: (Below & { at: number })[] = [];
   let node = root;
 
@@ -95,7 +98,7 @@ function match(root: Node, segments: string[]): Match {
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
 
-    if (node.route && !node.route.index) above.push({ route: node.route, at: i, params: { ...params } });
+    if (node.route) above.push({ route: node.route, at: i, params: { ...params } });
     if (segment === "") return fall(i);
 
     const fixed = node.fixed.get(segment);
@@ -146,7 +149,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const exports = route && (await route.load());
   const verbs = exports ? VERBS.filter(verb => verb in exports) : [];
   const caught = await catchAll(below);
-  const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || (!route!.index && exports.default) : caught?.exports.default;
+  const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || exports.default : caught?.exports.default;
 
   const last = async (): Promise<Response> => {
     if (handler) return layer(handler as () => unknown, undefined, { params: caught?.params ?? params, dev });
@@ -181,7 +184,6 @@ const decoded = (segment: string) => {
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path): Endpoint[] {
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
-    .sort((a, b) => +a.index - +b.index)
     .map(({ path: at, calls = {}, classes = {}, load }) => ({
       pattern: same(at, path) ? raw : at,
       signatures: calls,
@@ -224,7 +226,7 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
     endpoints = endpointsOf(routes, path, raw);
 
     const gates: Seats = async pattern => {
-      const gate = routes.find(route => route.index && same(route.path, pattern.map(decoded)));
+      const gate = routes.find(route => route.kind === "gate" && same(route.path, pattern.map(decoded)));
       if (gate) return (await gate.load()).default as () => unknown;
     };
 

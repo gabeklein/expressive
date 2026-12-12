@@ -1,6 +1,6 @@
 import { expect, test } from "./fixture";
 
-test("reads three levels of Params, one interleaved, with the same key at two", async ({ page, open }) => {
+test("reads three levels of params, one interleaved, with the same key at two", async ({ page, open }) => {
   await open("/org/acme/staff/team/core/member/bob");
   await expect(page.getByRole("heading")).toHaveText("bob of team core at acme");
 
@@ -20,7 +20,7 @@ test("serves a defaulted param's bare path, and fills the default for a relative
   await expect(page.getByRole("heading")).toHaveText("Space DECK");
 });
 
-test("converts a number param, and 404s in the parent's Catch when it isn't one", async ({ page, open }) => {
+test("converts a number param, and 404s when it isn't one", async ({ page, open }) => {
   await open("/issue/7");
   await expect(page.getByRole("heading")).toHaveText("Issue 7 is a number");
 
@@ -43,11 +43,6 @@ test("keeps the previous params on screen until the next param's default is buil
   await expect(page.getByRole("heading")).toHaveText("Hall 2 of 2");
 
   expect(await page.evaluate(() => (window as any).seen)).not.toContain("Hall 2 of 1");
-});
-
-test("refuses a read after an await, naming the fix", async ({ page, open }) => {
-  await page.goto("/space/lobby/late");
-  await expect(page.getByRole("alert")).toContainText("`Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
 });
 
 test("answers a page whose number param isn't one with a 404", async ({ request }) => {
@@ -83,13 +78,13 @@ test("serves a list and its detail pages at one level, a static name winning ove
   expect(statuses).toEqual([200, 200, 200, 404]);
 });
 
-test("gives a rest index's Page every path the routes below it leave", async ({ page, open, request }) => {
+test("shows a Default on every path the routes below it leave, answered with a 404", async ({ page, open, request }) => {
   for (const [path, text] of [["/docs", "Docs"], ["/docs/intro", "Intro"], ["/docs/a/b", "Docs page a/b"]]) {
     await open(path);
     await expect(page.getByRole("heading")).toHaveText(text);
   }
 
-  expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(200);
+  expect((await request.get("/docs/a/b", { headers: { accept: "text/html" } })).status()).toBe(404);
   expect((await request.get("/docs")).status()).toBe((await request.get("/about")).status());
   expect((await request.get("/docs/data.json")).status()).toBe(404);
 });
