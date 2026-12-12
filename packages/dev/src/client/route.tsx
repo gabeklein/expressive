@@ -190,7 +190,7 @@ function shown(this: Route, error: Error) {
 /** Show a route's `Default` inside its `Layout` until the path changes - given the path below it that nothing matched. */
 function lost(this: Route) {
   const { Layout, Default } = hooks(this);
-  const content = <Default path={this.router.match(HOSTS.get(this.is)!.path, "*")!.params["*"]} />;
+  const content = <Default path={this.router.match((HOSTS.get(this.is) ?? this).path, "*")!.params["*"]} />;
   const outlet = <Route to="*" as={() => content} />;
 
   OWN.add(outlet as object);

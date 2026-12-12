@@ -1167,6 +1167,18 @@ describe("app errors", () => {
     await shows(() => shop.textContent, "404 - Not foundNo route matched.Home");
   });
 
+  it("will show the Default of a Route class rendered in code for a NotFound below it", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(code).tsx": GUARD(`
+        const Missing = () => { throw new NotFound(); };
+        class Code extends Route { Default({ path }) { return <p>lost {path}</p>; } render() { return <Missing />; } }
+        export default () => <Code to="*" />;`),
+    }, "/code");
+
+    await shows(() => view.textContent, "lost ");
+  });
+
   it("will pass on other errors - an effect's, and one outside any route", async () => {
     const { Model } = await import("@expressive/mvc");
     const { NotFound } = await import("@expressive/rpc");
