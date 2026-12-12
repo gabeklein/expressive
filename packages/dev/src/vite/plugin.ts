@@ -167,7 +167,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     return scan;
   };
 
-  const apiRoute = (file: string) => (file.startsWith(apiDir + sep) ? apiScanned().routes.find(route => route.file === file) : undefined);
+  const inApi = (file: string) => normalizePath(file).startsWith(normalizePath(apiDir) + "/");
+  const apiRoute = (file: string) => (inApi(file) ? apiScanned().routes.find(route => normalizePath(route.file) === normalizePath(file)) : undefined);
 
   const imports = new Map<string, Map<string, string[] | "*">>();
 
@@ -186,7 +187,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   /** Record what the client module `from` imports from plain `api/` modules - the only calls served - failing on a name that isn't a call. */
   const opens = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
-    if (!existsSync(apiDir) || from.startsWith(apiDir + sep) || from.includes("/node_modules/")) return;
+    if (!existsSync(apiDir) || inApi(from) || from.includes("/node_modules/")) return;
 
     for (const taken of imports.values()) taken.delete(from);
 
@@ -387,14 +388,14 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
 
-      if (resolved?.id.startsWith(apiDir + sep)) {
+      if (resolved && inApi(resolved.id)) {
         const file = resolved.id.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
         const kind = apiRoute(file)?.kind;
 
         if (!kind) this.error(`${relative(root, importer)} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
-        if (importer.startsWith(apiDir + sep)) return resolved;
+        if (inApi(importer)) return resolved;
 
         if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - ${serverOnly(kind)}`);
 
@@ -601,12 +602,12 @@ export function host(dotenv: boolean): Plugin<Host> {
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
-      const moved = (file: string) => file.startsWith(apiDir + sep) && (table = apiScan = undefined);
+      const moved = (file: string) => inApi(file) && (table = apiScan = undefined);
 
       const stale = (file: string) => server.environments.ssr.moduleGraph.onFileChange(normalizePath(file));
 
       const saved = async (file: string) => {
-        if (!file.startsWith(apiDir + sep)) return;
+        if (!inApi(file)) return;
 
         try {
           for (const error of await apiErrors(root, sources)) server.config.logger.error(error);
