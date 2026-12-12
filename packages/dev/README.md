@@ -728,6 +728,7 @@ const db = connect(env.DATABASE_URL);
 | `api/hello.ts` with verbs | `api/(hello).ts` |
 | `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; `index.ts` only gates |
 | `api/account.ts` with calls | unchanged |
+| `api/_store.ts` - private; a client import of it fails | `_` means nothing; a client import of an async function from it opens a call |
 
 ## Commands
 

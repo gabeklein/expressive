@@ -44,7 +44,7 @@ vite.config.ts        optional, merged under the host's
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
 - `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name` - unless `(name).tsx` has a required `params` key (see Params).
 - `app/`: `[id]`, `[...]`, `:x`, `*x` names fail generation, each naming what it became. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.
-- `api/`: `(name).ts` is a route, `index.ts` its folder's gate, any other plain file a module of calls; folders are plain. `_name`, `_name/` - private at and below: never a route, never callable, not importable by the client. A `(name)/` folder, `[id]` and `[...]` names fail, each naming what it became (`(name).ts` beside a plain `name/`, a `Params` export, a `default` or rest param).
+- `api/`: `(name).ts` is a route, `index.ts` its folder's gate, any other file plain code whose client-imported async functions are calls; folders are plain. `_` means nothing in `api/` either. A `(name)/` folder, `[id]` and `[...]` names fail, each naming what it became (`(name).ts` beside a plain `name/`, a `Params` export, a `default` or rest param).
 
 ## Route modules
 
