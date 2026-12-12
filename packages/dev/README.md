@@ -139,7 +139,8 @@ renders it. A `Default` may throw `Redirect` - its `path` maps old addresses to 
 `render()`, overridden, routes by hand - the hooks go unused unless it places them
 (`<this.Index />`). `this.children` is the matched file route below. Code routes
 (`<Route to="x" as={X} />`, or `to` with content) belong only there; development warns of them in
-`Layout`, `Index` or `Default`. The server never sees them: a cold load of one gets a 404 status
+`Layout`, `Index` or `Default`, and of a placement in `Index` or `Default`, which places nothing.
+The server never sees them: a cold load of one gets a 404 status
 and the app routes it.
 
 Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Layout` or `render()`

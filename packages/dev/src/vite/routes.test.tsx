@@ -941,6 +941,29 @@ describe("app", () => {
     warn.mockRestore();
   });
 
+  it("will warn of a placement in Index or Default, which places nothing, leaving the file route routed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const files = {
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Index() { return <>home<Route to="notes" /></>; } protected Default() { return <>lost<Route to="notes" /></>; } }`,
+      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+    };
+    const { view } = await app(files, "/hall");
+
+    await shows(() => view.textContent, "home");
+    go("/hall/notes");
+    await shows(() => view.textContent, "notes");
+    go("/hall/nope");
+    await shows(() => view.textContent, "lost");
+    go("/hall");
+    await shows(() => view.textContent, "home");
+    expect(warn.mock.calls).toEqual([
+      [`Hall: <Route to="notes" /> in Index places nothing - Index shows only on its Route's own path. Place it in Layout or render().`],
+      ['Hall: <Route to="notes" /> in Default places nothing - Default shows only where no route below matches. Place it in Layout or render().'],
+    ]);
+    warn.mockRestore();
+  });
+
   it("will style Layout and Index by their keys in their Route's map", async () => {
     const warn = vi.spyOn(console, "warn");
     const { view } = await app({

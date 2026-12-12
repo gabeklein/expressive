@@ -198,16 +198,21 @@ function lost(this: Route) {
   return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{outlet}</Layout> : content));
 }
 
-/** Say once per class and place that code routes belong to an overridden `render()`. */
-function warn(route: Route, where: string, to: string) {
+/** Say once per class and place what a `<Route to>` there does wrong - a code route outside `render()`, or a placement in `Index` or `Default`. */
+function warn(route: Route, where: string, to: string, placed?: boolean) {
   const type = route.constructor;
   const seen = WARNED.get(type) ?? new Set<string>();
+  const key = `${where}${placed ? " placed" : ""}`;
 
-  if (seen.has(where)) return;
+  if (seen.has(key) || !(import.meta as { env?: { DEV?: boolean } }).env?.DEV) return;
 
-  seen.add(where);
+  seen.add(key);
   WARNED.set(type, seen);
-  console.warn(`${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`);
+  console.warn(
+    placed
+      ? `${type.name}: <Route to="${to}" /> in ${where} places nothing - ${where == "Index" ? "Index shows only on its Route's own path" : "Default shows only where no route below matches"}. Place it in Layout or render().`
+      : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`,
+  );
 }
 
 /** Whether a generated element is the claim a rest Route's file routes end with - it holds the rest for matching, rendering nothing. */
@@ -262,9 +267,10 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
         if (!names!.includes(name))
           throw new Error(`${file}: <Route to="${name}" /> places no file route - ${names!.length ? `its file routes are ${names!.join(", ")}` : "it has none"}.`);
 
-        placed.add(name);
+        if (where == "Index" || where == "Default") warn(route, where, name, true);
+        else placed.add(name);
       } else if (coded(node) && !files.includes(node) && !OWN.has(node as object)) {
-        if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV && where != "render") warn(route, where, props.to as string);
+        if (where != "render") warn(route, where, props.to as string);
       } else if (!Base.is(typeOf(node)) || !props.to) find(props.children);
     });
 
