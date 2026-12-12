@@ -147,9 +147,11 @@ Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Layo
 mounts the file route `notes` there instead of in `children`. A name with no file route fails in the
 browser, naming the file routes there.
 
-Generation imports every route module in Node, through Vite's module runner with the app's aliases,
-to read `params` and `label` off `new X()` - keep browser globals out of module scope and field
-initialisers.
+Generation imports every route module in Node to read `params` and `label` off `new X()` - keep
+browser globals out of module scope and field initialisers. The app's Vite config applies there as
+in the browser - its plugins, aliases, `define` and mode - in dev through the dev server, which
+re-runs only what an edit changed, and in a build from `vite.config.ts`. `api/` imports and
+stylesheets load empty there - a CSS module's class names read as their keys.
 
 Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit
 to `new()` rebuilds it, and an edit to fields or `params` reloads the page.

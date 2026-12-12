@@ -35,8 +35,9 @@ every phase below is in. Does not land on `main` itself.
     `Params` today (`""`/`0` required, other values defaults, `[] as string[]` rest, last).
   - `label` (router `Route`), `fallback` and `catch()` (`Component`).
   - `static paths()` - prerendering, moved off the named export.
-- Params at generation: dev imports each route module through Vite's module runner (as prerendering
-  does), constructs a sample (`new X()`), reads `params` and `label`, releases it (`set(null)`),
+- Params at generation: dev imports each route module in a server environment of the dev server, so
+  the app's config (plugins, `define`, mode) applies and an edit re-runs only what it changed; a
+  build loads `vite.config.ts` as prerendering does, less the host's own plugins. It constructs a sample (`new X()`), reads `params` and `label`, releases it (`set(null)`),
   and emits exact patterns - no source parsing. Route modules must load without browser globals
   (already required for prerendering). In the browser dev builds the route with `X.new({ params })`.
   Constructor args apply after fields and before `new()`, so `new()` and `set()` factories see the
@@ -101,8 +102,8 @@ every phase below is in. Does not land on `main` itself.
   climbs Route `catch()`es to the nearest overridden `Default`, else the root's 404. A rest param
   keeps its `<Route to="*" as={Bare} />` (dev drops it from what renders; `Index` takes the rest).
   In-app redirects treat `missing` as unserved and load in full.
-- Generation stubs stylesheets as it stubs `api/`: Vite's CSS transform doesn't run under
-  `runnerImport`. A load error names browser globals only when one caused it.
+- Generation stubs stylesheets as it stubs `api/`, in dev's routes environment and the build's
+  `runnerImport` alike. A load error names browser globals only when one caused it.
 - A route's `fallback`/`catch()` cover its data, guards and children - not its own code load; the
   parent's cover that. Every route module but the root is a lazy chunk.
 - `catch()` keeps `Component`'s contract: set `this.fallback`, return a promise to hold it until it
