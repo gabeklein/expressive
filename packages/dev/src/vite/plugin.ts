@@ -349,6 +349,15 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${BUILT.join(" or ")}, so the server serves none of the app - \`import app from "${BUILT[0]}"\`.`);
     },
 
+    async closeBundle() {
+      if (this.environment?.name !== ROUTES_ENV || !generating) return;
+
+      const closing = generating;
+
+      generating = undefined;
+      await closing.close();
+    },
+
     async resolveId(id, importer, options) {
       if (this.environment?.name === ROUTES_ENV) return stubs.resolveId(this, id, importer);
 
