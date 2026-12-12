@@ -195,6 +195,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     const isDir = statSync(full).isDirectory();
     const ext = extname(entry);
 
+    if (reserved(entry, full, isDir, walk)) continue;
     if ((!isDir && !ROUTE_EXT.has(ext)) || skipped(entry, isDir)) continue;
 
     const wrong = renamed(entry, isDir, false, dir === appDir);
@@ -208,7 +209,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     const raw = routeOf(entry, isDir);
 
     if (!index && !raw) {
-      await plain(full, isDir, walk, !entry.startsWith("_"));
+      await plain(full, isDir, walk);
       continue;
     }
 
@@ -359,22 +360,27 @@ function name(node: RouteNode, taken: Set<string>) {
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
+/** Fails an entry whose name starts with `_`, which `app/` reserves. */
+function reserved(entry: string, full: string, dir: boolean, walk: Walk) {
+  if (entry.startsWith("_")) walk.found.push(`${nameOf(walk.appDir, full)}${dir ? "/" : ""}: \`_\` is reserved in app/ - rename it.`);
+
+  return entry.startsWith("_");
+}
+
 /** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
-async function plain(path: string, dir: boolean, walk: Walk, legacy: boolean): Promise<void> {
+async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
   if (dir) {
     for (const entry of readdirSync(path).sort()) {
       const full = join(path, entry);
       const isDir = statSync(full).isDirectory();
 
-      if ((!isDir && !ROUTE_EXT.has(extname(entry))) || skipped(entry, isDir)) continue;
+      if (reserved(entry, full, isDir, walk) || (!isDir && !ROUTE_EXT.has(extname(entry))) || skipped(entry, isDir)) continue;
       if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
-      else await plain(full, isDir, walk, legacy && !entry.startsWith("_"));
+      else await plain(full, isDir, walk);
     }
 
     return;
   }
-
-  if (!legacy) return;
 
   const source = readFileSync(path, "utf8");
 

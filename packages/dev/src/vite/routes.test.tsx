@@ -159,7 +159,7 @@ describe("codegen", () => {
   });
 
   it("will leave out a folder holding nothing to route", async () => {
-    const out = await generate({ "index.tsx": PAGE, "(empty)/_helper.ts": "export const x = 1;" });
+    const out = await generate({ "index.tsx": PAGE, "(empty)/helper.ts": "export const x = 1;" });
 
     expect(out).not.toContain("empty");
   });
@@ -279,17 +279,26 @@ describe("generation errors", () => {
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
   });
 
+  it("will fail a name starting with _ anywhere in app/, which it reserves", async () => {
+    const error: Error = await generate({
+      "index.tsx": PAGE,
+      "_x.tsx": PAGE,
+      "_lib/a.ts": "",
+      "(shop)/_cart.tsx": PAGE,
+      "util/deep/_notes.md": "",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual(["app/(shop)/_cart.tsx", "app/_lib/", "app/_x.tsx", "app/util/deep/_notes.md"].map(name => `${name}: \`_\` is reserved in app/ - rename it.`));
+  });
+
   it("will keep a plain file exporting a role as code once a (name) route exists", async () => {
     await expect(generate({
       "(about).tsx": PAGE,
       "about.tsx": "export const Page = () => null;",
-      "_x.tsx": "export const Page = 1;",
       "x.tsx": "export const Pages = 1; // Page",
       "y.tsx": "export const Other = 1; // Page",
-      "lib/_old/index.tsx": "export const Page = 1;",
       "util/readme.md": "Page",
       "util/a.test.tsx": "export const Page = 1;",
-      "util/_b.tsx": "export const Page = 1;",
     })).resolves.toContain("AboutRoute");
   });
 });
