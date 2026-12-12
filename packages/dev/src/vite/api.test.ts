@@ -359,6 +359,15 @@ describe("importErrors", () => {
     expect(importErrors(route, ["moved"], scan, [], [])).toEqual([...typed, "`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
   });
 
+  it("will refuse a value the client imports where a type shares its name", async () => {
+    const root = project({ "api/a.ts": "export const User = {}; export type User = { name: string }; export type Row = {};" });
+    const file = join(root, "api/a.ts");
+    const route = { name: "api/a.ts", file, kind: "call" as const, path: ["a"] };
+    const scan = await scanCalls(route, readFileSync(file, "utf8"), SOURCES, () => false);
+
+    expect(importErrors(route, ["User", "Row"], scan, [], [])).toEqual(["`User` is not a call - the client imports only async functions, Error classes and types from a plain module."]);
+  });
+
   const route = (path: string[], kind: "call" | "route" = "call", name = `api/${path.join("/")}.ts`) => ({ name, file: name, path, kind });
   const scan = { calls: ["rename", "avatar"], signatures: {}, errors: [{ name: "Taken" }, { name: "Sealed" }], problems: [] };
 

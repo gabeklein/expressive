@@ -133,11 +133,11 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
     else found.push(problem);
   }
 
-  return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body) };
+  return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body, names) };
 }
 
-/** A module's export names that never reach it as values: type-only ones, and ones re-exported from another module. */
-function exportedElsewhere(body: ReturnType<typeof moduleOf>["body"]) {
+/** A module's export names that never reach it as values: type-only ones, less any `values` also exports, and ones re-exported from another module. */
+function exportedElsewhere(body: ReturnType<typeof moduleOf>["body"], values: string[]) {
   const types: string[] = [];
   const forwarded: string[] = [];
 
@@ -156,7 +156,7 @@ function exportedElsewhere(body: ReturnType<typeof moduleOf>["body"]) {
     for (const spec of node.specifiers) (type || spec.exportKind === "type" ? types : node.source ? forwarded : []).push(spec.exported.type === "Identifier" ? spec.exported.name : String(spec.exported.value));
   }
 
-  return { types, forwarded };
+  return { types: types.filter(name => !values.includes(name)), forwarded };
 }
 
 /** Every module under `dir` - gates, routes and calls - with what is wrong with their names. */
