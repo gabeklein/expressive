@@ -522,7 +522,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
       const forget = (file: string) => {
-        server.environments[ROUTES_ENV].moduleGraph.onFileChange(file);
+        server.environments[ROUTES_ENV].moduleGraph.onFileChange(normalizePath(file));
 
         const seen = new Set<EvaluatedModuleNode>();
         const drop = (node?: EvaluatedModuleNode) => {
