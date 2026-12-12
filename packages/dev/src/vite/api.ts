@@ -103,19 +103,60 @@ export interface RouteScan {
   signatures: Exposed["signatures"];
   errors: ErrorClass[];
   problems: string[];
+  named?: Record<string, string[]>;
+  types?: string[];
+  forwarded?: string[];
 }
 
 /** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses cross to the client beside them. */
 export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name" | "file" | "kind" | "path">, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
   const { exports: names, classDefault } = await scanExports(source, file);
-  const { exports } = moduleOf(file, source);
+  const { exports, body } = moduleOf(file, source);
   const declared = [...names].filter(key => !served(key) && (isFunction(exports.get(key)) || isClassNode(exports.get(key))));
   const plain = declared.filter(key => { const value = exports.get(key); return isFunction(value) && !value.async && !value.generator; });
   const only = declared.filter(key => (kind === "call" ? isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async : !plain.includes(key)));
   const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set(only));
   const handled = new Set(declared.filter(key => isClassNode(exports.get(key))));
 
-  return { calls: kind === "call" ? calls : [], signatures, errors, problems: [...problems(name, names, kind, !path.length, !!classDefault, handled, calls), ...wrong] };
+  const found = problems(name, names, kind, !path.length, !!classDefault, handled, calls);
+
+  if (kind !== "call") return { calls: [], signatures, errors, problems: [...found, ...wrong] };
+
+  const owners = [...only].sort((a, b) => b.length - a.length);
+  const ownerOf = (problem: string) => owners.find(key => problem.startsWith(`${key}(`) || problem.startsWith(`${key} `) || problem.startsWith(`"${key}"`));
+  const named: Record<string, string[]> = {};
+
+  for (const problem of wrong) {
+    const owner = ownerOf(problem);
+
+    if (owner) (named[owner] ??= []).push(problem);
+    else found.push(problem);
+  }
+
+  return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body) };
+}
+
+/** A module's export names that never reach it as values: type-only ones, and ones re-exported from another module. */
+function exportedElsewhere(body: ReturnType<typeof moduleOf>["body"]) {
+  const types: string[] = [];
+  const forwarded: string[] = [];
+
+  for (const node of body) {
+    if (node.type !== "ExportNamedDeclaration") continue;
+
+    const type = node.exportKind === "type";
+
+    if (node.declaration) {
+      const { declaration } = node;
+
+      if (declaration.type === "TSTypeAliasDeclaration" || declaration.type === "TSInterfaceDeclaration") types.push(declaration.id.name);
+      continue;
+    }
+
+    for (const spec of node.specifiers) (type || spec.exportKind === "type" ? types : node.source ? forwarded : []).push(spec.exported.type === "Identifier" ? spec.exported.name : String(spec.exported.value));
+  }
+
+  return { types, forwarded };
 }
 
 /** Every module under `dir` - gates, routes and calls - with what is wrong with their names. */
@@ -228,11 +269,14 @@ const crossing = (route: ApiFile, other: Pick<ApiFile, "name">, name: string) =>
 export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][]): string[] {
   const errors = scan.errors.map(({ name }) => name);
   const found = [...scan.problems];
-  const taken = names === "*" ? [...scan.calls, ...errors] : names;
+  const named = scan.named ?? {};
+  const taken = (names === "*" ? [...scan.calls, ...errors, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
   const calls = taken.filter(name => scan.calls.includes(name));
 
-  for (const name of taken.filter(name => !calls.includes(name) && !errors.includes(name)))
-    found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from a plain module.`);
+  for (const name of taken)
+    if (named[name]) found.push(...named[name]);
+    else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - a call is declared in the module the client imports it from.`);
+    else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from a plain module.`);
 
   if (calls.length && route.path.some(part => part.startsWith(":")))
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);

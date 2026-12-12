@@ -1268,7 +1268,7 @@ describe("vite host", () => {
       const server = await serve(root);
 
       expect((await optimizeDeps(config, true)).optimized).toHaveProperty("client-dep");
-      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/db.ts - `db` is not a call - the client imports only async functions, Error classes and types from a plain module.");
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("app/index.tsx imports api/db.ts - `db` is re-exported from another module - a call is declared in the module the client imports it from.");
       expect((await server.environments.ssr.transformRequest("/app/index.tsx"))?.code).toContain("/api/db.ts");
     });
 
@@ -1281,8 +1281,9 @@ describe("vite host", () => {
         "lib/forwarded.ts": "import * as hello from '@routes/(hello)'; export const x = hello;",
         "lib/helper.ts": "import { db } from '@routes/db'; export const x = db;",
         "lib/sync.ts": "import def, { helper } from '@routes/db'; export const x = [def, helper];",
+        "lib/typed.ts": "import { account, User, Shape, Kind } from '@routes/account'; export const x = (user: User, shape: Shape, kind: Kind) => account;",
         "lib/whole.ts": "import * as db from '@routes/db'; import type { Row } from '@routes/db'; export { type Row as R } from '@routes/db'; export type * from '@routes/db'; export const x = db;",
-        "api/account.ts": "export type User = { name: string }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string, loud = false) { return loud ? name.toUpperCase() : name; }",
+        "api/account.ts": "export type User = { name: string }; export interface Shape {} type Inner = 1; export type { Inner as Kind }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string, loud = false) { return loud ? name.toUpperCase() : name; }",
         "api/(account).ts": "export type Row = {}; export class Gone extends Error {} export const GET = () => 1;",
         "api/admin/index.ts": "export default () => {};",
         "api/(hello).ts": "export { greet as GET } from './greet';",
@@ -1306,6 +1307,7 @@ describe("vite host", () => {
       await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/db.ts - `db` is not a call");
       await expect(server.transformRequest("/lib/sync.ts")).rejects.toThrow("lib/sync.ts imports api/db.ts - `default` is not a call - the client imports only async functions, Error classes and types from a plain module. `helper` is not a call");
       expect(await server.transformRequest("/lib/whole.ts")).toBeTruthy();
+      expect(await server.transformRequest("/lib/typed.ts")).toBeTruthy();
     });
 
     it("will define a route's error under a parent from another route, loading that stub first", async () => {

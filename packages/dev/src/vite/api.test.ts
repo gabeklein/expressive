@@ -338,6 +338,24 @@ describe("scanCalls", () => {
 });
 
 describe("importErrors", () => {
+  it("will report a plain module's problem with an export, or a re-exported call, only where the client imports it", async () => {
+    const root = project({
+      "api/a.ts": "export async function* stream() {} export async function ok() {} export { moved } from './impl'; export type { Row } from './impl'; export class Taken extends Error {}",
+      "api/impl.ts": "export async function moved() {} export type Row = {};",
+    });
+    const file = join(root, "api/a.ts");
+    const route = { name: "api/a.ts", file, kind: "call" as const, path: ["a"] };
+    const scan = await scanCalls(route, readFileSync(file, "utf8"), SOURCES, () => false);
+    const generator = "stream() is a generator - a call answers one value; return an array, or stream it from a route.";
+
+    expect([scan.calls, scan.problems]).toEqual([["ok"], []]);
+    expect(await apiErrors(root, SOURCES)).toEqual([]);
+    expect(importErrors(route, ["ok", "Taken", "Row"], scan, [], [])).toEqual([]);
+    expect(importErrors(route, ["stream"], scan, [], [])).toEqual([generator]);
+    expect(importErrors(route, "*", scan, [], [])).toEqual([generator]);
+    expect(importErrors(route, ["moved"], scan, [], [])).toEqual(["`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
+  });
+
   const route = (path: string[], kind: "call" | "route" = "call", name = `api/${path.join("/")}.ts`) => ({ name, file: name, path, kind });
   const scan = { calls: ["rename", "avatar"], signatures: {}, errors: [{ name: "Taken" }, { name: "Sealed" }], problems: [] };
 

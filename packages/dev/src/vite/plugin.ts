@@ -741,7 +741,7 @@ const FETCH: UserConfig = {
 
 const sourcesOf = (resolve: Sources["resolve"]): Sources => ({ resolve, read: path => readFileSync(path, "utf8") });
 
-/** What compiled module `code` takes from each specifier at runtime - `"*"` for all of it: a namespace, `export *` or a dynamic import. */
+/** What the source `code` of a client module takes from each specifier, `type` imports left out - `"*"` for all of it: a namespace, `export *` or a dynamic import. */
 function importsOf(file: string, code: string): Map<string, string[] | "*"> {
   const found = new Map<string, string[] | "*">();
   const take = (spec: string, names: string[] | "*") => {
