@@ -719,14 +719,30 @@ describe("vite host", () => {
   });
 
   it("will close while generating routes", { timeout: 30_000 }, async () => {
-    for (const delay of [0, 30, 60, 90]) {
-      const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));
-      const routes = server.transformRequest("/.expressive/routes.tsx").catch(error => error);
+    let release!: () => void;
+    let start!: () => void;
+    const held = new Promise<void>(resolve => (release = resolve));
+    const started = new Promise<void>(resolve => (start = resolve));
+    const server = await serve(project({
+      "app/index.tsx": PAGE,
+      "app/later.ts": "export const later = 1;",
+      "app/(a).tsx": `globalThis.routeStarted(); await globalThis.routeHeld; await import("./later"); export default () => null;`,
+    }));
 
-      await new Promise(resolve => setTimeout(resolve, delay));
-      await server.close();
-      await routes;
-    }
+    Object.assign(globalThis, { routeStarted: start, routeHeld: held });
+
+    const routes = server.transformRequest("/.expressive/routes.tsx").then(() => "generated", () => "failed");
+
+    await started;
+
+    const closed = server.close().then(() => "closed");
+
+    release();
+
+    expect(await closed).toBe("closed");
+    expect(await routes).toBe("failed");
+    delete (globalThis as any).routeStarted;
+    delete (globalThis as any).routeHeld;
   });
 
   it("will reload once an edit fixes a route tree that failed to generate, and log an edit that breaks it", { timeout: 30_000 }, async () => {
