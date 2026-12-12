@@ -85,19 +85,23 @@ it("will mark no default a Component where the app can't import @expressive/mvc"
   expect(plain).toMatchObject({ component: false });
 });
 
-it("will read route modules under the app's vite.config and mode, without the host's own plugins", async () => {
+it("will read route modules under the app's vite.config and mode, with the plugins a build applies less the host's own", async () => {
   const root = project({
     "vite.config.ts": `export default ({ mode }) => ({
       define: { __LABEL__: JSON.stringify("from define " + mode) },
       plugins: [
         [{ name: "words", resolveId: id => (id === "virtual:words" ? "\\0words" : undefined), load: id => (id === "\\0words" ? "export default 'from plugin';" : undefined) }],
         { name: "expressive", resolveId: () => { throw new Error("host plugin ran"); } },
+        { name: "served", apply: "serve", resolveId: () => { throw new Error("serve plugin ran"); } },
+        { name: "unbuilt", apply: ({}, env) => env.command !== "build" || env.isSsrBuild, resolveId: () => { throw new Error("unbuilt plugin ran"); } },
+        { name: "built", apply: "build", resolveId: id => (id === "virtual:built" ? "\\0built" : undefined), load: id => (id === "\\0built" ? "export default 'built';" : undefined), buildEnd() { globalThis.ended = "buildEnd"; }, closeBundle() { globalThis.ended = "closeBundle"; } },
         false,
       ],
     });`,
-    "app/(about).tsx": `import words from "virtual:words"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words };`,
+    "app/(about).tsx": `import words from "virtual:words"; import built from "virtual:built"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words, built };`,
   });
   const [about] = await routeModules(root, { resolve: SOURCES, mode: "staging" }).load([join(root, "app/(about).tsx")]);
 
-  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin" });
+  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin", built: "built" });
+  expect((globalThis as { ended?: string }).ended).toBeUndefined();
 });
