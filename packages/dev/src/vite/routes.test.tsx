@@ -261,8 +261,8 @@ describe("generation errors", () => {
 
   it("will fail old names, plain files still exporting a route role, and (name) routes no route reaches", async () => {
     await fails({ "[id].tsx": PAGE }).toThrow("app/[id].tsx: [id] is gone");
-    await fails({ "about.tsx": "export const Page = () => null;" }).toThrow("app/about.tsx: plain names are code now - rename it (about).tsx");
-    await fails({ "shop/index.tsx": "export const Layout = () => null;" }).toThrow("app/shop/index.tsx: plain names are code now - rename the folder (shop)/");
+    await fails({ "about.tsx": "export const Page = () => null;" }).toThrow("app/about.tsx: plain names are code now - rename it (about).tsx, or rename the export `Page` if it isn't a route.");
+    await fails({ "shop/index.tsx": "export const Layout = () => null;" }).toThrow("app/shop/index.tsx: plain names are code now - rename the folder (shop)/, or rename the export `Layout` if it isn't a route.");
     await fails({ "shop/(cart).tsx": PAGE }).toThrow("app/shop/(cart).tsx: unreachable route - its folder shop/ isn't a route. Name the folder (shop)/ or move it.");
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
   });

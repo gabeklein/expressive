@@ -378,7 +378,9 @@ async function plain(path: string, dir: boolean, walk: Walk, legacy: boolean): P
   const ext = extname(path);
   const raw = basename(path, ext);
 
-  walk.legacy.push(`${nameOf(walk.appDir, path)}: plain names are code now - ${raw === "index" ? `rename the folder (${basename(dirname(path))})/` : `rename it (${raw})${ext}`}`);
+  const roles = LEGACY.filter(role => exports.has(role)).map(role => `\`${role}\``).join(", ");
+
+  walk.legacy.push(`${nameOf(walk.appDir, path)}: plain names are code now - ${raw === "index" ? `rename the folder (${basename(dirname(path))})/` : `rename it (${raw})${ext}`}, or rename the export ${roles} if it isn't a route.`);
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {
