@@ -142,7 +142,7 @@ describe("launch", { timeout: 30_000 }, () => {
       "app/(timer).tsx": `
         import { Route } from "@expressive/dev";
         import { user } from "../api/user";
-        export default class Timer extends Route { new() { setTimeout(() => user(), 10); } render() { return <p>timer</p>; } }
+        export default class Timer extends Route { new() { globalThis.timerRendered.then(() => { user(); }); } render() { return <p>timer</p>; } }
       `,
       "app/(guarded).tsx": `
         import { Route } from "@expressive/dev";
@@ -157,6 +157,9 @@ describe("launch", { timeout: 30_000 }, () => {
       `,
     });
     const renderer = await launch(root);
+    let rendered!: () => void;
+
+    (globalThis as any).timerRendered = new Promise<void>(resolve => (rendered = resolve));
 
     expect(await renderer.paths()).toEqual(["/", "/account", "/broke", "/caught", "/guarded", "/later", "/timer"]);
     expect((await renderer.render("/") as Page).html).toContain("home</button>");
@@ -166,7 +169,9 @@ describe("launch", { timeout: 30_000 }, () => {
     expect((await renderer.render("/timer") as Page).html).toContain("<p>timer</p>");
     expect(await renderer.render("/guarded")).toBeNull();
     await expect(renderer.render("/broke")).rejects.toThrow("broke");
-    await new Promise(resolve => setTimeout(resolve, 20));
+    rendered();
+    await (globalThis as any).timerRendered;
+    delete (globalThis as any).timerRendered;
     renderer.close();
   });
 
