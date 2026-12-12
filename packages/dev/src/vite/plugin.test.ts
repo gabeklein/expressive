@@ -694,6 +694,19 @@ describe("vite host", () => {
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain('"app/(about).tsx"');
   });
 
+  it("will generate routes once a module a route failed to import is added", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(a).tsx": `import { label } from "./helper"; export default () => label;` }));
+    const server = await serve(root);
+    const routes = () => server.transformRequest("/.expressive/routes.tsx");
+
+    await expect(routes()).rejects.toThrow("helper");
+
+    writeFileSync(join(root, "app/helper.ts"), "export const label = 'a';");
+    server.watcher.emit("add", join(root, "app/helper.ts"));
+
+    expect((await routes())?.code).toContain('"app/(a).tsx"');
+  });
+
   it("will close while generating routes", { timeout: 30_000 }, async () => {
     for (const delay of [0, 30, 60, 90]) {
       const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { join, sep } from "node:path";
-import { loadConfigFromFile, mergeConfig, runnerImport, type InlineConfig, type Plugin, type PluginOption, type Rollup, type UserConfig } from "vite";
+import { loadConfigFromFile, mergeConfig, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import { viteConfigFile } from "./config";
@@ -47,13 +47,19 @@ const modules = (load: Modules["load"]): Modules => ({
   load,
 });
 
-/** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache. */
-export function devModules(runner: ModuleRunner): Modules {
+/** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">): Modules {
   return modules(async files => {
     const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
+    const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
 
-    return Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
+    if (loaded.some(each => "error" in each)) {
+      runner.clearCache();
+      graph.invalidateAll();
+    }
+
+    return loaded;
   });
 }
 

@@ -122,7 +122,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let mode: string | undefined;
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
-  const modules = () => (generating ? devModules(generating) : routeModules(root, { resolve: aliases, mode }));
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph) : routeModules(root, { resolve: aliases, mode }));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
