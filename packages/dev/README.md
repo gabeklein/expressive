@@ -33,7 +33,8 @@ vite.config.ts        optional, merged under the host's config
 
 In `app/`, `(name).tsx` is a route and `(name)/` a routed folder whose `index.tsx` is its own module;
 the segment is `name`. Plain files and folders are code - never routed, never scanned. A `(name)`
-below a plain folder is unreachable and fails generation. `*.test.*`, `*.spec.*` and `.d.ts` files
+below a plain folder is unreachable and fails generation, as does any name starting with `_` -
+`app/` reserves it. `*.test.*`, `*.spec.*` and `.d.ts` files
 are never routes. `(name).tsx` beside `(name)/index.tsx` fails - both serve `/name` - unless
 `(name).tsx` has a required param, which puts it below the folder (see Params).
 
@@ -721,7 +722,7 @@ const db = connect(env.DATABASE_URL);
 | --- | --- |
 | `app/about.tsx` - a plain name routes | `app/(about).tsx`; plain files are code |
 | `app/blog/index.tsx` | `app/(blog)/index.tsx` |
-| `_Button.tsx` to keep a file private | `Button.tsx` - `_` means nothing in `app/` |
+| `_Button.tsx` to keep a file private | `Button.tsx` - `_` is reserved in `app/`, and fails |
 | `Page`, `Layout`, `Loading`, `Catch` exports | `default` - a function, a `Component`, or a `Route` class with `Index`, `Layout`, `Fallback`, `Catch` and `Default` |
 | `export const Params = { id: "" }` in `app/` | `params = { id: "" }` on the Route |
 | `import { Params } from "."` | `import Room from "."`, then `Room.get().params` |

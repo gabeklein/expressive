@@ -18,8 +18,10 @@ every phase below is in. Does not land on `main` itself.
 
 - A plain file is never a route or a call. A plain folder is never scanned; a `(x)` under one fails
   ("unreachable route"). `(x).tsx` beside `(x)/` fails - a folder route lives in `(x)/index.tsx`.
-- `_` has no meaning. This reverses the earlier move from `(name)` to plain names - the
-  migration messages in `names.ts` flip.
+- `_` is reserved in app/: any file or folder starting with it fails, so it can take a meaning
+  later (server-private modules) without changing what an existing file does. In api/ it means
+  nothing. This reverses the earlier move from `(name)` to plain names - the migration messages in
+  `names.ts` flip.
 
 ## app/
 
