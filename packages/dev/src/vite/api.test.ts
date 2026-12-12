@@ -177,7 +177,6 @@ describe("apiErrors", () => {
     expect(await apiErrors(root, SOURCES)).toEqual([
       "api/(empty).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default.",
       "api/gate/index.ts: A folder's default is its gate - a function, not a class: export default () => { Session.new() }",
-      "api/index.ts: `spec` is not a gate export - move helpers to a plain module beside it, like helpers.ts.",
     ]);
   });
 
@@ -196,11 +195,11 @@ describe("apiErrors", () => {
   it("will say a route without a handler re-exports with export *", async () => {
     expect(await apiErrors(project({ "api/(x).ts": "export * from './store';", "api/(y).ts": "export * as all from './store'; export type * from './store';", "api/store.ts": GET.replace("GET", "get") }), SOURCES)).toEqual([
       "api/(x).ts: re-exports with `export *` - list the verbs by name: export { GET } from \"...\".",
-      "api/(y).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default. `all` is not a route export - move helpers to a plain module beside it, like helpers.ts.",
+      "api/(y).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default.",
     ]);
   });
 
-  it("will refuse verbs in a plain module, calls in a gate or route, and an error class twice on a gate's and route's path", async () => {
+  it("will refuse verbs in a plain module and an error class twice on a gate's and route's path", async () => {
     const root = project({
       "api/desk.ts": "export const GET = () => 1; export async function lock() {}",
       "api/gate/index.ts": "export default () => {}; export async function welcome() {}",
@@ -215,9 +214,7 @@ describe("apiErrors", () => {
     });
 
     expect(await apiErrors(root, SOURCES)).toEqual([
-      "api/(shop).ts: exports calls (`buy`), but a route serves HTTP. Move the calls to api/shop.ts.",
       "api/desk.ts: exports `GET`, but a plain module is code, never served - a route is named (name): move them to api/(desk).ts.",
-      "api/gate/index.ts: exports calls (`welcome`), but an index only gates its folder. Move the calls to api/gate.ts.",
       "api/vault/index.ts: `Sealed` is also exported by api/(vault).ts, and both would cross as /api/vault#Sealed - rename one.",
     ]);
   });
@@ -243,10 +240,10 @@ describe("reservedApi", () => {
 });
 
 describe("problems", () => {
-  it("will name exports a module's kind does not read", () => {
-    expect(problems("api/(a).ts", ["GET", "Get"], "route", false, false)).toEqual(["`Get` is not a route export - move helpers to a plain module beside it, like helpers.ts."]);
-    expect(problems("api/index.ts", ["default", "spec"], "gate", true, false)).toEqual(["`spec` is not a gate export - move helpers to a plain module beside it, like helpers.ts."]);
-    expect(problems("api/a.ts", ["rename", "spec", "default", "Params"], "call", false, false, new Set(["rename"]), ["rename"])).toEqual([]);
+  it("will let a gate, a route or a plain module export anything beside what it serves", () => {
+    expect(problems("api/(a).ts", ["GET", "Get", "helper", "rename"], "route", false, false)).toEqual([]);
+    expect(problems("api/index.ts", ["default", "spec", "rename"], "gate", true, false)).toEqual([]);
+    expect(problems("api/a.ts", ["rename", "spec", "default", "Params"], "call", false, false)).toEqual([]);
   });
 
   it("will take Params on a route or a folder's gate, but not in api/index.ts", () => {
@@ -263,21 +260,12 @@ describe("problems", () => {
     expect(problems("api/a/index.ts", ["default"], "gate", false, false)).toEqual([]);
   });
 
-  it("will refuse verbs in a gate or plain module and calls in a gate or route, naming where each belongs", () => {
-    const declared = new Set(["rename", "Taken"]);
-
-    expect(problems("api/account.ts", ["GET", "rename", "Taken"], "call", false, false, declared, ["rename"])).toEqual(["exports `GET`, but a plain module is code, never served - a route is named (name): move them to api/(account).ts."]);
+  it("will refuse verbs in a gate or plain module, naming where they belong", () => {
+    expect(problems("api/account.ts", ["GET", "rename", "Taken"], "call", false, false)).toEqual(["exports `GET`, but a plain module is code, never served - a route is named (name): move them to api/(account).ts."]);
     expect(problems("api/admin/desk.tsx", ["POST", "default"], "call", false, false)).toEqual(["exports `POST`, but a plain module is code, never served - a route is named (name): move them to api/admin/(desk).tsx."]);
-    expect(problems("api/gate/index.ts", ["default", "GET", "rename"], "gate", false, false, declared, ["rename"])).toEqual([
-      "exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(gate).ts.",
-      "exports calls (`rename`), but an index only gates its folder. Move the calls to api/gate.ts.",
-    ]);
-    expect(problems("api/index.ts", ["GET", "rename"], "gate", true, false, declared, ["rename"])).toEqual([
-      "exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(<name>).ts.",
-      "exports calls (`rename`), but an index only gates its folder.",
-    ]);
-    expect(problems("api/(account).ts", ["GET", "rename"], "route", false, false, declared, ["rename"])).toEqual(["exports calls (`rename`), but a route serves HTTP. Move the calls to api/account.ts."]);
-    expect(problems("api/account.ts", ["rename", "Taken"], "call", false, false, declared, ["rename"])).toEqual([]);
+    expect(problems("api/gate/index.ts", ["default", "GET", "rename"], "gate", false, false)).toEqual(["exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(gate).ts."]);
+    expect(problems("api/index.ts", ["GET", "rename"], "gate", true, false)).toEqual(["exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(<name>).ts."]);
+    expect(problems("api/account.ts", ["rename", "Taken"], "call", false, false)).toEqual([]);
   });
 });
 
@@ -290,7 +278,7 @@ describe("verifyApi", () => {
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {} })).not.toThrow();
   });
 
-  it("will pass a plain module's helpers and classes, refusing only its verbs, and a gate's class that is not an Error", () => {
+  it("will pass helpers and classes in any module, refusing only a plain module's verbs", () => {
     class Taken extends Error {}
     class Row {}
     const call = { name: "api/a.ts", path: ["a"], kind: "call" as const };
@@ -298,8 +286,8 @@ describe("verifyApi", () => {
     expect(() => verifyApi(call, { async rename() {}, Taken })).not.toThrow();
     expect(() => verifyApi(call, { GET: () => {}, async rename() {} })).toThrow("api/a.ts: exports `GET`, but a plain module is code");
     expect(() => verifyApi(call, { rename() {}, Row, limit: 3, default: () => {} })).not.toThrow();
-    expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {}, helper() {}, Taken })).toThrow("api/(a).ts: `helper` is not a route export - move helpers to a plain module beside it, like helpers.ts.");
-    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, { default: () => {}, Taken, Row })).toThrow("api/a/index.ts: Row is a class but not an Error - only error classes reach the client.");
+    expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {}, helper() {}, async buy() {}, Taken })).not.toThrow();
+    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, { default: () => {}, async allowed() {}, Taken, Row })).not.toThrow();
   });
 });
 
@@ -316,24 +304,20 @@ describe("scanCalls", () => {
     expect(problems).toEqual([]);
   });
 
-  it("will word a gate's class that is not an Error as verifyApi does at runtime", async () => {
-    const root = project({ "api/a/index.ts": "export class Row {} export default () => {};" });
+  it("will pass a gate's class and helpers, exposing only its error classes", async () => {
+    const root = project({ "api/a/index.ts": "export class Row {} export class Denied extends Error {} export async function allowed() { return true; } export const roles = []; export default () => {};" });
     const file = join(root, "api/a/index.ts");
-    const { problems } = await scanCalls({ name: "api/a/index.ts", file, kind: "gate", path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
+    const scan = await scanCalls({ name: "api/a/index.ts", file, kind: "gate", path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
 
-    expect(problems).toHaveLength(1);
-    expect(() => verifyApi({ name: "api/a/index.ts", kind: "gate", path: ["a"] }, { Row: class Row {}, default: () => {} })).toThrow(`api/a/index.ts: ${problems[0]}`);
+    expect([scan.calls, scan.errors, scan.problems]).toEqual([[], [{ name: "Denied" }], []]);
   });
 
-  it("will expose a route's error classes but no calls, and name its other functions", async () => {
+  it("will expose a route's error classes but no calls, passing its other functions", async () => {
     const root = project({ "api/(a).ts": "export class Taken extends Error {} export const GET = () => 1; export async function buy() {} export function help() {}" });
     const file = join(root, "api/(a).ts");
     const scan = await scanCalls({ name: "api/(a).ts", file, kind: "route", path: ["a"] }, readFileSync(file, "utf8"), SOURCES, () => false);
 
-    expect([scan.calls, scan.errors, scan.problems]).toEqual([[], [{ name: "Taken" }], [
-      "exports calls (`buy`), but a route serves HTTP. Move the calls to api/a.ts.",
-      "`help` is not a route export - move helpers to a plain module beside it, like helpers.ts.",
-    ]]);
+    expect([scan.calls, scan.errors, scan.problems]).toEqual([[], [{ name: "Taken" }], []]);
   });
 });
 

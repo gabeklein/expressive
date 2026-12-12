@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { isClass as isClassNode, moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
+import { moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { renamed, routeOf, skipped } from "./names";
@@ -23,68 +23,40 @@ const verbList = `${VERBS.join(", ")} or a default`;
 
 const served = (name: string) => name === "default" || VERBS.includes(name);
 
-const notError = (name: string) => `${name} is a class but not an Error - only error classes reach the client.`;
-
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
 const routeFor = (name: string) => name.replace(/([^/]+)(\.[jt]sx?)$/, "($1)$2");
 
 const callsFor = (name: string) => name.replace(/\/index(\.[jt]sx?)$/, "$1").replace(/\(([^/]+)\)(\.[jt]sx?)$/, "$1$2");
 
-/**
- * What is wrong with module `name`'s exports, for its kind - `names` its runtime exports, `classDefault` whether its `default` is a class.
- * `declared` are the exports checked elsewhere - its classes - and `calls` its async functions. A plain module is code: only verbs there fail.
- */
-export function problems(name: string, names: Iterable<string>, kind: Kind, root: boolean, classDefault: boolean, declared: ReadonlySet<string> = new Set(), calls: string[] = []): string[] {
+/** What is wrong with module `name`'s exports, for its kind - `names` its runtime exports, `classDefault` whether its `default` is a class. Only the served names are checked: a gate or route exports anything else for the server's own use. */
+export function problems(name: string, names: Iterable<string>, kind: Kind, root: boolean, classDefault: boolean): string[] {
   const found: string[] = [];
   const all = [...names];
   const verbs = all.filter(key => VERBS.includes(key));
   const gate = all.includes("default");
   const params = all.includes("Params");
-  const moved = calls.length ? ` Move the calls to ${callsFor(name)}.` : "";
-  const other = all.filter(key => !served(key) && key !== "Params" && !calls.includes(key) && !declared.has(key));
 
   if (kind === "gate") {
     if (verbs.length) found.push(`exports ${ticks(verbs)}, but an index only gates its folder - serve them from a route named for it: ${root ? "api/(<name>).ts" : routeFor(callsFor(name))}.`);
-    if (calls.length) found.push(`exports calls (${ticks(calls)}), but an index only gates its folder.${root ? "" : moved}`);
     if (root && params) found.push("exports Params, but api/ has no root param - declare it on a folder's index.");
     if (classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => { Session.new() }");
-    if (!gate && !params && !verbs.length && !calls.length) found.push("No gate - export default () => { ... }.");
+    if (!gate && !params && !verbs.length) found.push("No gate - export default () => { ... }.");
   }
 
   if (kind === "route") {
-    if (calls.length) found.push(`exports calls (${ticks(calls)}), but a route serves HTTP.${moved}`);
     if (gate && verbs.length) found.push("A default answers every method - export it or verbs, not both.");
     if (!gate && !verbs.length) found.push(`No handler - export ${verbList}.`);
   }
 
-  if (kind === "call") {
-    if (verbs.length) found.push(`exports ${ticks(verbs)}, but a plain module is code, never served - a route is named (name): move them to ${routeFor(name)}.`);
-
-    return found;
-  }
-
-  for (const key of other) found.push(`\`${key}\` is not ${kind === "gate" ? "a gate" : "a route"} export - move helpers to a plain module beside it, like helpers.ts.`);
+  if (kind === "call" && verbs.length) found.push(`exports ${ticks(verbs)}, but a plain module is code, never served - a route is named (name): move them to ${routeFor(name)}.`);
 
   return found;
 }
 
 /** Throw if a loaded module breaks the rules for its kind, naming its file. */
 export function verifyApi({ name, kind, path }: Omit<ApiRoute, "load">, exports: Exports): void {
-  const declared = new Set<string>();
-  const wrong: string[] = [];
-  const calls: string[] = [];
-
-  for (const key of Object.keys(exports).filter(key => !served(key) && typeof exports[key] == "function")) {
-    const value = exports[key] as Function;
-
-    if (isClass(value)) {
-      declared.add(key);
-      if (kind !== "call" && !(value.prototype instanceof Error)) wrong.push(notError(key));
-    } else if (Object.prototype.toString.call(value) === "[object AsyncFunction]") calls.push(key);
-  }
-
-  const found = [...problems(name, Object.keys(exports), kind, !path.length, isClass(exports.default), declared, calls), ...wrong];
+  const found = problems(name, Object.keys(exports), kind, !path.length, isClass(exports.default));
 
   for (const key of [...VERBS, "default"]) if (key in exports && typeof exports[key] != "function") found.push(`\`${key}\` is not a function.`);
 
@@ -112,13 +84,10 @@ export interface RouteScan {
 export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name" | "file" | "kind" | "path">, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
   const { exports: names, classDefault } = await scanExports(source, file);
   const { exports, body } = moduleOf(file, source);
-  const declared = [...names].filter(key => !served(key) && (isFunction(exports.get(key)) || isClassNode(exports.get(key))));
-  const plain = declared.filter(key => { const value = exports.get(key); return isFunction(value) && !value.async && !value.generator; });
-  const only = declared.filter(key => (kind === "call" ? isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async : !plain.includes(key)));
+  const only = kind === "call" ? [...names].filter(key => !served(key) && isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async) : [];
   const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set(only));
-  const handled = new Set(declared.filter(key => isClassNode(exports.get(key))));
 
-  const found = problems(name, names, kind, !path.length, !!classDefault, handled, calls);
+  const found = problems(name, names, kind, !path.length, !!classDefault);
 
   if (kind !== "call") return { calls: [], signatures, errors, problems: [...found, ...wrong] };
 

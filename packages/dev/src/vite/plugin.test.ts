@@ -1604,6 +1604,26 @@ describe("vite host", () => {
       await expect(buildBoth({ ...files, "app/index.tsx": PAGE })).resolves.toBeDefined();
     });
 
+    it("will let a gate export a class and helpers a plain module imports on the server, and refuse them to the client", async () => {
+      const root = realpathSync(project({
+        "app/index.tsx": "import { check } from '../api/admin/desk'; export default () => check",
+        "lib/helper.ts": "import { isAdmin } from '../api/admin/index'; export const x = isAdmin;",
+        "api/admin/index.ts": "export class Policy { allows(name: string) { return name === 'ada'; } } export function isAdmin(name: string) { return new Policy().allows(name); } export async function welcome() {} export default () => {};",
+        "api/admin/desk.ts": "import { isAdmin } from './index'; export async function check(name: string) { return isAdmin(name); }",
+      }));
+      const server = await serve(root);
+
+      await server.transformRequest("/app/index.tsx");
+      await server.listen(0);
+
+      const check = (name: string) => fetch(new URL("/api/admin/desk/check", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify([name]) });
+
+      expect(await (await check("ada")).json()).toBe(true);
+      expect(await (await check("bob")).json()).toBe(false);
+      expect((await fetch(new URL("/api/admin/welcome", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).status).toBe(404);
+      await expect(server.transformRequest("/lib/helper.ts")).rejects.toThrow("lib/helper.ts imports api/admin/index.ts - an index gates its folder on the server");
+    });
+
     it("will refuse in dev a route whose exports break the rules as it loads, and log a save's errors", async () => {
       const root = realpathSync(project({ "app/index.tsx": PAGE, "api/(hello).ts": "export const helper = () => {};", "api/(ok).ts": "import { Base } from './base'; export class Taken extends Base {} export const GET = () => 1;", "api/base.ts": "export class Base extends Error {}" }));
       const server = await serve(root);
@@ -1612,7 +1632,7 @@ describe("vite host", () => {
       await server.listen(0);
 
       const reply = await fetch(new URL("/api/hello", server.resolvedUrls!.local[0]));
-      const message = "api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default. `helper` is not a route export - move helpers to a plain module beside it, like helpers.ts.";
+      const message = "api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default.";
 
       expect([reply.status, (await reply.json()).message]).toEqual([500, message]);
 
@@ -1634,8 +1654,7 @@ describe("vite host", () => {
       expect(server).toMatch(/name: "api\/\(photo\)\.ts",\s*path: \["photo", ":id"\],\s*kind: "route",\s*module: /);
       expect(server).toContain("Admins only.");
       expect(client).not.toContain("Admins only.");
-      await expect(buildBoth({ "app/index.tsx": PAGE, "api/(hello).ts": "export const helper = 1;" })).rejects.toThrow("api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default. `helper` is not a route export");
-      await expect(buildBoth({ "app/index.tsx": PAGE, "api/(hello).ts": "export const GET = () => 1; export async function hi() {}" })).rejects.toThrow("api/(hello).ts: exports calls (`hi`), but a route serves HTTP. Move the calls to api/hello.ts.");
+      await expect(buildBoth({ "app/index.tsx": PAGE, "api/(hello).ts": "export const helper = 1;" })).rejects.toThrow("api/(hello).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default.");
     });
 
     it("builds the node service without an api/ table when there is no api/ folder", async () => {
