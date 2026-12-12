@@ -104,7 +104,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
   });
 }
 
-/** The app's `vite.config`, as a build reads it, less the host's own plugins and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
+/** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
 async function appConfig(root: string, mode = "production"): Promise<UserConfig> {
   const file = viteConfigFile(root);
   const env = { command: "build", mode, isSsrBuild: false, isPreview: false } as const;
@@ -113,7 +113,7 @@ async function appConfig(root: string, mode = "production"): Promise<UserConfig>
   if (!loaded) return {};
 
   const { config } = loaded;
-  const applies = ({ name, apply }: Plugin) => !name.startsWith("expressive") && (typeof apply == "function" ? apply(config, env) : apply !== "serve");
+  const applies = ({ name, apply }: Plugin) => name !== "expressive" && (typeof apply == "function" ? apply(config, env) : apply !== "serve");
   const plugins = (await flat(config.plugins)).filter(applies).map(({ apply, buildEnd, closeBundle, ...plugin }) => plugin);
 
   return { ...config, plugins };

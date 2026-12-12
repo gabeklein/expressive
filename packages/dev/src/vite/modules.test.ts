@@ -95,13 +95,14 @@ it("will read route modules under the app's vite.config and mode, with the plugi
         { name: "served", apply: "serve", resolveId: () => { throw new Error("serve plugin ran"); } },
         { name: "unbuilt", apply: ({}, env) => env.command !== "build" || env.isSsrBuild, resolveId: () => { throw new Error("unbuilt plugin ran"); } },
         { name: "built", apply: "build", resolveId: id => (id === "virtual:built" ? "\\0built" : undefined), load: id => (id === "\\0built" ? "export default 'built';" : undefined), buildEnd() { globalThis.ended = "buildEnd"; }, closeBundle() { globalThis.ended = "closeBundle"; } },
+        { name: "expressive-extra", apply: ({}, env) => env.command === "build", resolveId: id => (id === "virtual:extra" ? "\\0extra" : undefined), load: id => (id === "\\0extra" ? "export default 'extra';" : undefined) },
         false,
       ],
     });`,
-    "app/(about).tsx": `import words from "virtual:words"; import built from "virtual:built"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words, built };`,
+    "app/(about).tsx": `import words from "virtual:words"; import built from "virtual:built"; import extra from "virtual:extra"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words, built, extra };`,
   });
   const [about] = await routeModules(root, { resolve: SOURCES, mode: "staging" }).load([join(root, "app/(about).tsx")]);
 
-  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin", built: "built" });
+  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin", built: "built", extra: "extra" });
   expect((globalThis as { ended?: string }).ended).toBeUndefined();
 });
