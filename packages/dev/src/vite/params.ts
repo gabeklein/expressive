@@ -9,7 +9,7 @@ export interface Key {
   value?: string | number;
 }
 
-/** A route's `Params` declaration - its keys, and where its statement sits in the source. */
+/** An `api/` module's `Params` declaration - its keys, and where its statement sits in the source. */
 export interface Declared {
   keys: Key[];
   start: number;
@@ -24,7 +24,7 @@ const unwrap = (node: Node): Node => (WRAPPED.has(node.type) ? unwrap(node.expre
 
 const LITERAL = "an object literal - the build reads its keys and values from the source";
 
-/** The `Params` a module declares, or `undefined` - throws, naming `name`, for any shape the build can't read. */
+/** The `Params` an `api/` route or gate declares, or `undefined` - throws, naming `name`, for any shape the build can't read. An `app/` route declares a `params` field instead, read by `paramKeys`. */
 export function declared(name: string, file: string, source: string): Declared | undefined {
   if (!/\bParams\b/.test(source)) return;
 
