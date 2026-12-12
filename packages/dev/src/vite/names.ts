@@ -30,6 +30,7 @@ export function renamed(entry: string, dir: boolean, api: boolean, top = false):
 
   if (plain === "index") return api ? "index.ts gates its folder - serve the folder's own path from a route named for it, beside it: (<folder>).ts." : `it is the folder's own module - rename it index${ext}`;
   if (plain && /^[:*]/.test(plain)) return named;
+  if (plain && /["*:]/.test(plain)) return `a route name can't hold ", : or * - they would break its path; rename it.`;
   if (plain && dir && api) return `a folder in api/ has a plain name - the route is (${plain}).ts beside it, and ${plain}/ holds its helpers and its gate.`;
   if (plain) return;
   if (param?.startsWith("...") && api) return param === "..."

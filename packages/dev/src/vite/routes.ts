@@ -393,7 +393,7 @@ async function plain(path: string, dir: boolean, walk: Walk, legacy: boolean): P
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {
-  if (node.kind) node.alias = unique((node.name || "Index") + "Route", used);
+  if (node.kind) node.alias = unique((/^\d/.test(node.name) ? "_" : "") + (node.name || "Index") + "Route", used);
 
   for (const child of node.children) assignAliases(child, used);
 }

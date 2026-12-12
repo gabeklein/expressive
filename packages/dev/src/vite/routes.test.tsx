@@ -255,6 +255,13 @@ describe("generation errors", () => {
     }).toThrow(/a route with params beside .*\(c\)\/index\.tsx, which declares params too/);
   });
 
+  it("will prefix an alias that would start with a digit", async () => {
+    const out = await generate({ "(404).tsx": PAGE });
+
+    expect(out).toContain("const _404Route = route(");
+    expect(out).toContain('<Route to="404" as={_404Route} />');
+  });
+
   it("will fail two modules of one route, a leaf or a folder's index", async () => {
     await fails({ "(about).ts": "export default () => null;", "(about).tsx": PAGE }).toThrow("app/(about).ts and app/(about).tsx serve the same path - keep one.");
     await fails({ "(shop)/index.ts": "export default () => null;", "(shop)/index.tsx": PAGE }).toThrow("app/(shop)/index.ts and app/(shop)/index.tsx serve the same path - keep one.");

@@ -17,6 +17,11 @@ describe("routeOf", () => {
 });
 
 describe("renamed", () => {
+  it("will refuse a route name holding a quote, a colon or a star", () => {
+    expect(["(a\"b).tsx", "(a:b).tsx", "(a*b)"].map((entry, i) => renamed(entry, i === 2, false))).toEqual(Array(3).fill(`a route name can't hold ", : or * - they would break its path; rename it.`));
+    expect(renamed("(café-1).tsx", false, false)).toBeUndefined();
+  });
+
   it("will pass a (name) file in api/, refuse a (name) folder, and say what each old name became", () => {
     expect([renamed("(about).ts", false, true), renamed("about.ts", false, true), renamed("shop", true, true)]).toEqual([undefined, undefined, undefined]);
     expect(renamed("(shop)", true, true)).toBe("a folder in api/ has a plain name - the route is (shop).ts beside it, and shop/ holds its helpers and its gate.");
