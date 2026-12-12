@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
-import { loadConfigFromFile, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
+import { join, resolve as resolvePath } from "node:path";
+import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import { viteConfigFile } from "./config";
@@ -90,9 +90,12 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
       },
     };
 
-    const config = mergeConfig(await appConfig(root, mode), {
+    const app = await appConfig(root, mode);
+    const env = app.envDir === false ? {} : loadEnv(mode ?? "production", resolvePath(root, app.envDir ?? ""), app.envPrefix);
+    const config = mergeConfig(app, {
       root,
       mode,
+      define: Object.fromEntries(Object.entries(env).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)])),
       configFile: false,
       logLevel: "silent",
       resolve,

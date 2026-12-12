@@ -78,6 +78,31 @@ it("will leave api/ empty where an app plugin resolves to it directly", async ()
   expect(room).toMatchObject({ module: { kind: "undefined" } });
 });
 
+it("will read the app's .env into import.meta.env, as a build does", async () => {
+  const root = project({
+    ".env": "VITE_NAME=from env\nSECRET=kept out",
+    "config/.env": "APP_NAME=from config dir",
+    "app/(about).tsx": "export default () => null; export const name = import.meta.env.VITE_NAME; export const secret = import.meta.env.SECRET;",
+  });
+  const about = join(root, "app/(about).tsx");
+  const [plain] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(plain).toMatchObject({ module: { name: "from env", secret: undefined } });
+
+  writeFileSync(about, "export default () => null; export const name = import.meta.env.APP_NAME;");
+  writeFileSync(join(root, "vite.config.ts"), `export default { envDir: "config", envPrefix: "APP_" };`);
+
+  const [configured] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(configured).toMatchObject({ module: { name: "from config dir" } });
+
+  writeFileSync(join(root, "vite.config.ts"), "export default { envDir: false };");
+
+  const [none] = await routeModules(root, { resolve: SOURCES }).load([about]);
+
+  expect(none).toMatchObject({ module: { name: undefined } });
+});
+
 it("will mark no default a Component where the app can't import @expressive/mvc", async () => {
   const root = project({ "app/(plain).tsx": "export default class Plain {}" });
   const [plain] = await routeModules(root).load([join(root, "app/(plain).tsx")]);
