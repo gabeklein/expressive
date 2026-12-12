@@ -54,7 +54,7 @@ it("will import route modules in Node with the app's aliases, api/ and the built
     "app/plain.css": "body { margin: 0; }",
     "app/(styled).tsx": `import "./plain.css"; import sheet from "./sheet.module.css"; export default () => <h1 className={sheet.title} />; export const title = sheet.title;`,
   });
-  const modules = routeModules(root, SOURCES);
+  const modules = routeModules(root, { resolve: SOURCES });
   const [room, broke, login, styled] = await modules.load(["(room)", "(broke)", "(login)", "(styled)"].map(name => join(root, `app/${name}.tsx`)));
   const Room = (room as { module: { default: new () => { label: string; params: object } } }).module.default;
 
@@ -70,4 +70,21 @@ it("will mark no default a Component where the app can't import @expressive/mvc"
   const [plain] = await routeModules(root).load([join(root, "app/(plain).tsx")]);
 
   expect(plain).toMatchObject({ component: false });
+});
+
+it("will read route modules under the app's vite.config and mode, without the host's own plugins", async () => {
+  const root = project({
+    "vite.config.ts": `export default ({ mode }) => ({
+      define: { __LABEL__: JSON.stringify("from define " + mode) },
+      plugins: [
+        [{ name: "words", resolveId: id => (id === "virtual:words" ? "\\0words" : undefined), load: id => (id === "\\0words" ? "export default 'from plugin';" : undefined) }],
+        { name: "expressive", resolveId: () => { throw new Error("host plugin ran"); } },
+        false,
+      ],
+    });`,
+    "app/(about).tsx": `import words from "virtual:words"; export default () => null; export const label = __LABEL__; export const mode = import.meta.env.MODE; export { words };`,
+  });
+  const [about] = await routeModules(root, { resolve: SOURCES, mode: "staging" }).load([join(root, "app/(about).tsx")]);
+
+  expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin" });
 });

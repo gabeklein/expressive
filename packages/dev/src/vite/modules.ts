@@ -1,9 +1,14 @@
 import { realpathSync } from "node:fs";
 import { join, sep } from "node:path";
-import { runnerImport, type UserConfig } from "vite";
+import { loadConfigFromFile, mergeConfig, runnerImport, type InlineConfig, type Plugin, type PluginOption, type Rollup, type UserConfig } from "vite";
+import type { ModuleRunner } from "vite/module-runner";
 
+import { viteConfigFile } from "./config";
 import type { Loaded, Modules } from "./routes";
 import { scanExports } from "./scan";
+
+/** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
+export const ROUTES_ENV = "expressive_routes";
 
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
@@ -12,50 +17,100 @@ const STYLES = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(\?|$)/;
 const SHEET = "\0expressive:sheet";
 
 /**
- * Route modules read through Vite's module runner, as `index.ts` is for a build - resolved with the app's aliases,
- * JSX on `@expressive/dev`, and `api/` modules and the built server app stubbed empty so no server code runs.
- * Stylesheets are stubbed too - a CSS module's classes read as their own names.
+ * What a route module imports that generation must not run: `api/` modules and the built server app load empty,
+ * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function routeModules(root: string, resolve?: UserConfig["resolve"]): Modules {
+export function stubbed(root: string) {
   const api = join(realpathSync(root), "api") + sep;
 
   return {
-    exports: async (source, path) => (await scanExports(source, path)).exports,
+    async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
+      if (BUILT.test(id)) return CALLS + id;
+      if (STYLES.test(id)) return SHEET;
 
-    async load(files) {
-      const { module } = await runnerImport<{ default: Loaded[] }>(ENTRY, {
-        root,
-        configFile: false,
-        logLevel: "silent",
-        resolve,
-        oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
-        plugins: [{
-          name: "expressive:route-modules",
-          enforce: "pre",
-          async resolveId(id, importer) {
-            if (id === ENTRY) return "\0" + ENTRY;
-            if (BUILT.test(id)) return CALLS + id;
-            if (STYLES.test(id)) return SHEET;
+      const resolved = await context.resolve(id, importer, { skipSelf: true });
 
-            const resolved = await this.resolve(id, importer, { skipSelf: true });
-
-            if (resolved?.id.startsWith(api)) return CALLS + resolved.id;
-          },
-          load(id) {
-            if (id === "\0" + ENTRY)
-              return [
-                'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
-                "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
-                `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
-                "",
-              ].join("\n");
-            if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
-            if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
-          },
-        }],
-      });
-
-      return module.default;
+      if (resolved?.id.startsWith(api)) return CALLS + resolved.id;
+    },
+    load(id: string) {
+      if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
+      if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
   };
+}
+
+const modules = (load: Modules["load"]): Modules => ({
+  exports: async (source, path) => (await scanExports(source, path)).exports,
+  load,
+});
+
+/** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache. */
+export function devModules(runner: ModuleRunner): Modules {
+  return modules(async files => {
+    const { Component } = await runner.import("@expressive/mvc");
+    const component = (value: unknown) => typeof value == "function" && value.prototype instanceof Component;
+
+    return Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
+  });
+}
+
+/**
+ * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
+ * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
+ */
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}): Modules {
+  const stubs = stubbed(root);
+
+  return modules(async files => {
+    const plugin: Plugin = {
+      name: "expressive:route-modules",
+      enforce: "pre",
+      resolveId(id, importer) {
+        return id === ENTRY ? "\0" + ENTRY : stubs.resolveId(this, id, importer);
+      },
+      load(id) {
+        if (id !== "\0" + ENTRY) return stubs.load(id);
+
+        return [
+          'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
+          "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
+          `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          "",
+        ].join("\n");
+      },
+    };
+
+    const config = mergeConfig(await appConfig(root, mode), {
+      root,
+      mode,
+      configFile: false,
+      logLevel: "silent",
+      resolve,
+      oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
+      plugins: [plugin],
+    } satisfies InlineConfig);
+
+    return (await runnerImport<{ default: Loaded[] }>(ENTRY, config)).module.default;
+  });
+}
+
+/** The app's `vite.config`, as a build reads it, less the host's own plugins. */
+async function appConfig(root: string, mode = "production"): Promise<UserConfig> {
+  const file = viteConfigFile(root);
+  const loaded = file && (await loadConfigFromFile({ command: "build", mode }, file, root, "silent"));
+
+  if (!loaded) return {};
+
+  return { ...loaded.config, plugins: (await flat(loaded.config.plugins)).filter(plugin => !plugin.name.startsWith("expressive")) };
+}
+
+async function flat(options: PluginOption[] = []): Promise<Plugin[]> {
+  const out: Plugin[] = [];
+
+  for (const option of await Promise.all(options)) {
+    if (Array.isArray(option)) out.push(...(await flat(option)));
+    else if (option) out.push(option as Plugin);
+  }
+
+  return out;
 }

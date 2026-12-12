@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
-import type { ModuleRunner } from "vite/module-runner";
+import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
 
 import type { Settings } from "../settings";
 import { owns, type Api, type ApiRoute } from "../server/api";
@@ -15,7 +15,7 @@ import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths } from "./routes";
-import { routeModules } from "./modules";
+import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { apiParams, declared } from "./params";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -119,7 +119,10 @@ export function host(dotenv: boolean): Plugin<Host> {
   let prerendering = false;
   let settings: Settings | undefined;
   let aliases: UserConfig["resolve"];
-  const modules = () => routeModules(root, aliases);
+  let mode: string | undefined;
+  let stubs: ReturnType<typeof stubbed>;
+  let generating: ModuleRunner | undefined;
+  const modules = () => (generating ? devModules(generating) : routeModules(root, { resolve: aliases, mode }));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
@@ -292,7 +295,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
         optimizeDeps: { entries, include: DEPS },
         resolve: { alias: hosted() },
-        environments: { ssr: { resolve: { external: SHARED } } },
+        environments: { ssr: { resolve: { external: SHARED } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: SHARED }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
@@ -300,6 +303,8 @@ export function host(dotenv: boolean): Plugin<Host> {
 
     configResolved(config) {
       root = config.root;
+      mode = config.mode;
+      stubs = stubbed(root);
       generatedDir = join(root, GENERATED);
       mainId = join(generatedDir, MAIN);
       routesId = join(generatedDir, ROUTES);
@@ -345,6 +350,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async resolveId(id, importer, options) {
+      if (this.environment?.name === ROUTES_ENV) return stubs.resolveId(this, id, importer);
+
       const generated = generatedPath(id, importer);
 
       if (BUILT.includes(id)) return built(this, id, importer);
@@ -389,6 +396,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
 
     async load(id, options) {
+      if (this.environment?.name === ROUTES_ENV) return stubs.load(id);
+
       const file = id.split("?")[0];
       const route = !options?.ssr && apiRoute(file);
 
@@ -500,6 +509,25 @@ export function host(dotenv: boolean): Plugin<Host> {
     configureServer(server) {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
+      const routed = (generating = createServerModuleRunner(server.environments[ROUTES_ENV], { hmr: false }));
+
+      const forget = (file: string) => {
+        server.environments[ROUTES_ENV].moduleGraph.onFileChange(file);
+
+        const seen = new Set<EvaluatedModuleNode>();
+        const drop = (node?: EvaluatedModuleNode) => {
+          if (!node || seen.has(node)) return;
+
+          seen.add(node);
+          routed.evaluatedModules.invalidateModule(node);
+          node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
+        };
+
+        routed.evaluatedModules.getModulesByFile(normalizePath(file))?.forEach(drop);
+      };
+
+      server.watcher.on("change", forget);
+      server.watcher.on("unlink", forget);
       install();
       let pending: string | undefined;
 

@@ -628,6 +628,42 @@ describe("vite host", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("will generate routes in dev under the app's config - its plugins and define - with api/ and stylesheets stubbed, re-running only an edited module", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "app/plain.css": "body { margin: 0; }",
+      "api/room.ts": "throw new Error('server code ran');",
+      "app/prefix.ts": `import "./(about)"; export const prefix = "";`,
+      "app/(about).tsx": `import { Route } from "@expressive/dev"; import { prefix } from "./prefix"; import words from "virtual:words"; import { enter } from "../api/room"; import "./plain.css";
+        export default class About extends Route { label = prefix + __LABEL__ + " " + words + " " + typeof enter; }`,
+      "app/(other).tsx": `import { Route } from "@expressive/dev"; globalThis.otherRuns = (globalThis.otherRuns ?? 0) + 1; export default class Other extends Route { label = "other"; }`,
+    }));
+    const about = join(root, "app/(about).tsx");
+    const server = await serve(root, expressive(), SOURCES, [{
+      name: "app",
+      config: () => ({ define: { __LABEL__: JSON.stringify("defined") } }),
+      resolveId: id => (id === "virtual:words" ? "\0words" : undefined),
+      load: id => (id === "\0words" ? "export default 'worded';" : undefined),
+    }]);
+    const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+
+    expect(await routes()).toContain('label: "defined worded undefined"');
+    expect((globalThis as any).otherRuns).toBe(1);
+
+    writeFileSync(join(root, "app/prefix.ts"), `import "./(about)"; export const prefix = "edited";`);
+    server.watcher.emit("change", join(root, "app/prefix.ts"));
+
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "editeddefined worded undefined"'), { timeout: 15_000 });
+    expect((globalThis as any).otherRuns).toBe(1);
+
+    writeFileSync(about, "export const x = window.x; export default () => null;");
+    server.watcher.emit("change", about);
+
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("window is not defined - keep browser globals out of module scope and field initialisers")), { timeout: 15_000 });
+    delete (globalThis as any).otherRuns;
+  });
+
   it("will reload once an edit fixes a route tree that failed to generate, and log an edit that breaks it", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": "export const Page = () => 1;" }));
     const about = join(root, "app/(about).tsx");
