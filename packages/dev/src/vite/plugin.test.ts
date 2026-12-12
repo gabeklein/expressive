@@ -684,6 +684,16 @@ describe("vite host", () => {
     delete (globalThis as any).mvcLoads;
   });
 
+  it("will generate routes in dev where the app can't import @expressive/mvc", async () => {
+    const alias = [
+      { find: /^@expressive\/(?!mvc$)([^/]+)$/, replacement: `${PACKAGES}$1/src` },
+      { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+    ];
+    const server = await serve(realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": PAGE })), expressive(), { alias });
+
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain('"app/(about).tsx"');
+  });
+
   it("will close while generating routes", { timeout: 30_000 }, async () => {
     for (const delay of [0, 30, 60, 90]) {
       const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));

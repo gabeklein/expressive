@@ -50,8 +50,8 @@ const modules = (load: Modules["load"]): Modules => ({
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache. */
 export function devModules(runner: ModuleRunner): Modules {
   return modules(async files => {
-    const { Component } = await runner.import(COMPONENT);
-    const component = (value: unknown) => typeof value == "function" && value.prototype instanceof Component;
+    const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
+    const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
 
     return Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
   });
