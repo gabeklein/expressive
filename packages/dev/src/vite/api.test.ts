@@ -340,7 +340,7 @@ describe("scanCalls", () => {
 describe("importErrors", () => {
   it("will report a plain module's problem with an export, or a re-exported call, only where the client imports it", async () => {
     const root = project({
-      "api/a.ts": "export async function* stream() {} export async function ok() {} export { moved } from './impl'; export type { Row } from './impl'; export class Taken extends Error {}",
+      "api/a.ts": "export async function* stream() {} export async function ok() {} export { moved, moved as 'also moved' } from './impl'; export type { Row } from './impl'; type Local = 1; export { type Local }; async function dashed() {} export { dashed as 'a-b' }; export class Taken extends Error {} export class Typed extends Error { type = 'x'; }",
       "api/impl.ts": "export async function moved() {} export type Row = {};",
     });
     const file = join(root, "api/a.ts");
@@ -348,12 +348,15 @@ describe("importErrors", () => {
     const scan = await scanCalls(route, readFileSync(file, "utf8"), SOURCES, () => false);
     const generator = "stream() is a generator - a call answers one value; return an array, or stream it from a route.";
 
-    expect([scan.calls, scan.problems]).toEqual([["ok"], []]);
-    expect(await apiErrors(root, SOURCES)).toEqual([]);
-    expect(importErrors(route, ["ok", "Taken", "Row"], scan, [], [])).toEqual([]);
-    expect(importErrors(route, ["stream"], scan, [], [])).toEqual([generator]);
-    expect(importErrors(route, "*", scan, [], [])).toEqual([generator]);
-    expect(importErrors(route, ["moved"], scan, [], [])).toEqual(["`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
+    const typed = scan.problems;
+
+    expect([scan.calls, typed.length]).toEqual([["ok"], 1]);
+    expect(await apiErrors(root, SOURCES)).toEqual([`api/a.ts: ${typed[0]}`]);
+    expect(importErrors(route, ["ok", "Taken", "Row", "Local"], scan, [], [])).toEqual(typed);
+    expect(importErrors(route, ["stream"], scan, [], [])).toEqual([...typed, generator]);
+    expect(importErrors(route, ["a-b", "also moved"], scan, [], [])).toEqual([...typed, "\"a-b\" is not an identifier - the client stub could not export it.", "`also moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
+    expect(importErrors(route, "*", scan, [], [])).toEqual([...typed, generator, "\"a-b\" is not an identifier - the client stub could not export it."]);
+    expect(importErrors(route, ["moved"], scan, [], [])).toEqual([...typed, "`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
   });
 
   const route = (path: string[], kind: "call" | "route" = "call", name = `api/${path.join("/")}.ts`) => ({ name, file: name, path, kind });

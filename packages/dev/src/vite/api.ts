@@ -123,7 +123,7 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   if (kind !== "call") return { calls: [], signatures, errors, problems: [...found, ...wrong] };
 
   const owners = [...only].sort((a, b) => b.length - a.length);
-  const ownerOf = (problem: string) => owners.find(key => problem.startsWith(`${key}(`) || problem.startsWith(`${key} `) || problem.startsWith(`"${key}"`));
+  const ownerOf = (problem: string) => owners.find(key => problem.startsWith(`${key}(`) || problem.startsWith(`"${key}"`));
   const named: Record<string, string[]> = {};
 
   for (const problem of wrong) {
