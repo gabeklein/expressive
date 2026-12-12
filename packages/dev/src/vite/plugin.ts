@@ -715,6 +715,8 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
 
   server.watcher.add(appDir);
 
+  const inside = (file: string) => file === appDir || file.startsWith(appDir + sep);
+
   const reload = () => {
     const mod = server.moduleGraph.getModuleById(routesId);
     if (mod) server.moduleGraph.invalidateModule(mod);
@@ -722,14 +724,14 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
   };
 
   const moved = (file: string) => {
-    if (!file.startsWith(appDir)) return;
+    if (!inside(file)) return;
 
     changed();
     reload();
   };
 
   const edited = async (file: string) => {
-    if (!file.startsWith(appDir)) return;
+    if (!inside(file)) return;
 
     changed();
 

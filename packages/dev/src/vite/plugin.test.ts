@@ -614,6 +614,8 @@ describe("vite host", () => {
     await edit(index, "export default function Page( {");
     await edit(join(root, "app/helper.ts"), "export const x = 2;");
     server.watcher.emit("change", join(root, "elsewhere.ts"));
+    server.watcher.emit("add", join(root, "apps/(x).tsx"));
+    server.watcher.emit("change", join(root, "apps/(x).tsx"));
     expect(sent).toEqual([]);
 
     writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { params = { path: [] as string[] }; }`);
@@ -621,6 +623,9 @@ describe("vite host", () => {
 
     await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]), { timeout: 15_000 });
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain(`"kind": "rest"`);
+
+    server.watcher.emit("addDir", join(root, "app"));
+    expect(sent).toHaveLength(2);
   });
 
   it("will reload once an edit fixes a route tree that failed to generate, and log an edit that breaks it", { timeout: 30_000 }, async () => {
