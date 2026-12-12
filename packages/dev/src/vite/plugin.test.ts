@@ -664,6 +664,17 @@ describe("vite host", () => {
     delete (globalThis as any).otherRuns;
   });
 
+  it("will close while generating routes", { timeout: 30_000 }, async () => {
+    for (const delay of [0, 30, 60, 90]) {
+      const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));
+      const routes = server.transformRequest("/.expressive/routes.tsx").catch(error => error);
+
+      await new Promise(resolve => setTimeout(resolve, delay));
+      await server.close();
+      await routes;
+    }
+  });
+
   it("will reload once an edit fixes a route tree that failed to generate, and log an edit that breaks it", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": "export const Page = () => 1;" }));
     const about = join(root, "app/(about).tsx");

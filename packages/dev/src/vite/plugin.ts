@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
-import type { EvaluatedModuleNode, ModuleRunner } from "vite/module-runner";
+import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
 import { owns, type Api, type ApiRoute } from "../server/api";
@@ -509,7 +509,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     configureServer(server) {
       vite = server;
       const host = (runner = createServerModuleRunner(server.environments.ssr));
-      const routed = (generating = createServerModuleRunner(server.environments[ROUTES_ENV], { hmr: false }));
+      const generator = server.environments[ROUTES_ENV];
+      const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
       const forget = (file: string) => {
         server.environments[ROUTES_ENV].moduleGraph.onFileChange(file);
