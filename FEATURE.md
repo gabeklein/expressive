@@ -133,7 +133,9 @@ every phase below is in. Does not land on `main` itself.
 
 - `(name).ts` is an HTTP route: verbs or a `default` handler. The only modules in the URL tree.
 - `index.ts` in any `api/` folder gates everything below it (routes and calls), scoped by folder.
-  Gates only guard - a handler that answers belongs in a `(name)` module.
+  Gates only guard - a handler that answers belongs in a `(name)` module. A gate or route exports
+  anything beside what it serves (a gate's authorization helpers, for other server modules to
+  import); none of it is served, and the client imports only its types.
 - Calls: plain modules under `api/` that client code imports. Only imported names become endpoints;
   importing a non-call (not an async function, `Error` class or type) fails the build. Call URLs stay
   path-derived (`/api/admin/desk/list`) but aren't matched as routes. Client imports keep plain paths.

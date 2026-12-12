@@ -452,6 +452,8 @@ api/store.ts          plain code - a helper, never served
 ```
 
 `(name).ts` is an HTTP route and the only module in the URL tree. `index.ts` is its folder's gate.
+Either may export anything beside what it serves - a gate's authorization helpers, say, which other
+server modules import - but nothing more of it is served, and the client imports only its types.
 Any other file is plain code that exports anything; only the async functions the app imports from
 it are served, as calls. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
 the route at `/api/account` is `api/(account).ts` beside the folder. `*.test.*`,
@@ -570,10 +572,8 @@ other error reaches `Catch`.
 The dev server and the build fail on:
 
 - a route with no verbs and no `default`, or both; a class gate;
-- any other runtime export of a route or gate - a function that isn't async, a class that isn't an
-  `Error`, a value or a re-export (type exports are fine); a route re-exporting with `export *`
-  (the build only);
-- calls in a route or an `index.ts`, verbs in a plain module or an `index.ts`;
+- a route re-exporting with `export *` (the build only);
+- verbs in a plain module or an `index.ts`;
 - `Params` in `api/index.ts`;
 - a `(name)/` folder, a bracketed name or a name starting with `:` or `*`, each naming what it
   became; two of a kind on one path (`api/(dev).ts` and `api/(dev).tsx`);
