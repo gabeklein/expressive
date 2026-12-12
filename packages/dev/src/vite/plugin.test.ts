@@ -707,6 +707,17 @@ describe("vite host", () => {
     expect((await routes())?.code).toContain('"app/(a).tsx"');
   });
 
+  it("will generate routes in dev with api/ empty where an app plugin resolves to it directly", async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "api/room.ts": "throw new Error('server code ran');",
+      "app/(room).tsx": `import { Route } from "@expressive/dev"; import { enter } from "~api/room"; export default class Room extends Route { label = typeof enter; }`,
+    }));
+    const server = await serve(root, { name: "api-paths", enforce: "pre", resolveId: id => (id === "~api/room" ? join(root, "api/room.ts") : undefined) }, SOURCES, [expressive()]);
+
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain('label: "undefined"');
+  });
+
   it("will close while generating routes", { timeout: 30_000 }, async () => {
     for (const delay of [0, 30, 60, 90]) {
       const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));

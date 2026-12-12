@@ -65,6 +65,19 @@ it("will import route modules in Node with the app's aliases, api/ and the built
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
 });
 
+it("will leave api/ empty where an app plugin resolves to it directly", async () => {
+  const root = project({
+    "api/room.ts": "throw new Error('server code ran');",
+    "app/(room).tsx": `import { enter } from "~api/room"; export default () => null; export const kind = typeof enter;`,
+  });
+
+  writeFileSync(join(root, "vite.config.ts"), `export default { plugins: [{ name: "api-paths", enforce: "pre", resolveId: id => (id === "~api/room" ? ${JSON.stringify(join(root, "api/room.ts"))} : undefined) }] };`);
+
+  const [room] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(room).tsx")]);
+
+  expect(room).toMatchObject({ module: { kind: "undefined" } });
+});
+
 it("will mark no default a Component where the app can't import @expressive/mvc", async () => {
   const root = project({ "app/(plain).tsx": "export default class Plain {}" });
   const [plain] = await routeModules(root).load([join(root, "app/(plain).tsx")]);

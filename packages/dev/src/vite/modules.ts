@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
-import { join, sep } from "node:path";
-import { loadConfigFromFile, mergeConfig, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
+import { join } from "node:path";
+import { loadConfigFromFile, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import { viteConfigFile } from "./config";
@@ -22,7 +22,8 @@ const COMPONENT = "expressive:component";
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string) {
-  const api = join(realpathSync(root), "api") + sep;
+  const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
+  const api = (id: string) => dirs.some(dir => id.startsWith(dir));
 
   return {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
@@ -32,11 +33,11 @@ export function stubbed(root: string) {
 
       const resolved = await context.resolve(id, importer, { skipSelf: true });
 
-      if (resolved?.id.startsWith(api)) return CALLS + resolved.id;
+      if (resolved && api(resolved.id)) return CALLS + resolved.id;
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
-      if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
+      if (id.startsWith(CALLS) || api(id.split("?")[0])) return "export {};\nexport default undefined;\n";
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
   };
