@@ -15,6 +15,7 @@ const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
 const STYLES = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(\?|$)/;
 const SHEET = "\0expressive:sheet";
+const COMPONENT = "expressive:component";
 
 /**
  * What a route module imports that generation must not run: `api/` modules and the built server app load empty,
@@ -25,6 +26,7 @@ export function stubbed(root: string) {
 
   return {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
+      if (id === COMPONENT) return "\0" + COMPONENT;
       if (BUILT.test(id)) return CALLS + id;
       if (STYLES.test(id)) return SHEET;
 
@@ -33,6 +35,7 @@ export function stubbed(root: string) {
       if (resolved?.id.startsWith(api)) return CALLS + resolved.id;
     },
     load(id: string) {
+      if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
       if (id.startsWith(CALLS)) return "export {};\nexport default undefined;\n";
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
@@ -47,7 +50,7 @@ const modules = (load: Modules["load"]): Modules => ({
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache. */
 export function devModules(runner: ModuleRunner): Modules {
   return modules(async files => {
-    const { Component } = await runner.import("@expressive/mvc");
+    const { Component } = await runner.import(COMPONENT);
     const component = (value: unknown) => typeof value == "function" && value.prototype instanceof Component;
 
     return Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));

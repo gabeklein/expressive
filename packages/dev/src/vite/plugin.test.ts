@@ -664,6 +664,26 @@ describe("vite host", () => {
     delete (globalThis as any).otherRuns;
   });
 
+  it("will take a page from a package built on mvc as a Component, with mvc loaded once for generation", async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "app/(login).tsx": "import { Form } from 'forms'; export default class Login extends Form {}",
+      "node_modules/@expressive/mvc/package.json": `{ "name": "@expressive/mvc", "type": "module", "main": "index.js" }`,
+      "node_modules/@expressive/mvc/index.js": "globalThis.mvcLoads = (globalThis.mvcLoads ?? 0) + 1; export class Component {}",
+      "node_modules/forms/package.json": `{ "name": "forms", "type": "module", "main": "index.js", "peerDependencies": { "@expressive/mvc": "*" } }`,
+      "node_modules/forms/index.js": "import { Component } from '@expressive/mvc'; export class Form extends Component {}",
+    }));
+    const alias = [
+      { find: /^@expressive\/(?!mvc$)([^/]+)$/, replacement: `${PACKAGES}$1/src` },
+      { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+    ];
+    const server = await serve(root, expressive(), { alias });
+
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain('"app/(login).tsx"');
+    expect((globalThis as any).mvcLoads).toBe(1);
+    delete (globalThis as any).mvcLoads;
+  });
+
   it("will close while generating routes", { timeout: 30_000 }, async () => {
     for (const delay of [0, 30, 60, 90]) {
       const server = await serve(project({ "app/index.tsx": PAGE, "app/(a).tsx": PAGE }));
