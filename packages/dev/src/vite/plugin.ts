@@ -1177,19 +1177,17 @@ function inlined(text: string): string[] {
 
 const BASE64 = Array.from({ length: 128 }, (_, code) => /[A-Za-z0-9+/]/.test(String.fromCharCode(code)));
 
-/** Every script file below a folder, following links to files and folders - each real folder once - past dangling ones. */
-function scriptsIn(dir: string, seen = new Set<string>()): string[] {
+/** Every script file below a folder, following links to files and folders - but none back into a folder above - past dangling ones. */
+function scriptsIn(dir: string, above: string[] = []): string[] {
   const real = realpathSync(dir);
 
-  if (seen.has(real)) return [];
-
-  seen.add(real);
+  if (above.includes(real)) return [];
 
   return readdirSync(dir).flatMap(entry => {
     const full = join(dir, entry);
     const stat = statOf(full);
 
-    return !stat ? [] : stat.isDirectory() ? scriptsIn(full, seen) : stat.isFile() && SCRIPT.test(entry) ? [full] : [];
+    return !stat ? [] : stat.isDirectory() ? scriptsIn(full, [...above, real]) : stat.isFile() && SCRIPT.test(entry) ? [full] : [];
   });
 }
 

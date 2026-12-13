@@ -162,14 +162,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     routes.push(route);
   };
 
-  const seen = new Set<string>();
-
-  (function walk(folder: string, path: string[], above: string[]) {
+  (function walk(folder: string, path: string[], above: string[], folders: string[]) {
     const real = realpathSync(folder);
 
-    if (seen.has(real)) return;
-
-    seen.add(real);
+    if (folders.includes(real)) return;
 
     const entries = readdirSync(folder)
       .sort()
@@ -195,10 +191,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       else if (param) {
         params.push({ name: param.name, at: name(full) + (isDir ? "/" : ""), dir: isDir, rest: param.rest });
 
-        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name]);
+        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name], [...folders, real]);
         else if (param.rest) add(full, [...path, "*"], "route", param.name);
         else add(full, [...path, `:${param.name}`], "route");
-      } else if (isDir) walk(full, [...path, raw], above);
+      } else if (isDir) walk(full, [...path, raw], above, [...folders, real]);
       else if (raw === "index") add(full, path, "gate");
       else if (segment) add(full, [...path, segment], "route");
       else add(full, [...path, raw], "call");
@@ -208,7 +204,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     const pair = params.length == 2 && one.name == two.name && one.dir != two.dir && !one.rest && !two.rest;
 
     if (params.length > 1 && !pair) found.push(`${params.map(({ at }) => at).join(" and ")} each take the segment after /${["api", ...path].join("/")} - a folder holds one param; keep one.`);
-  })(dir, [], []);
+  })(dir, [], [], []);
 
   return { routes, problems: found };
 }

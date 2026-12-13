@@ -55,10 +55,27 @@ describe("scanApi", () => {
     ]);
   });
 
-  it("will walk each real folder once through a loop of links, and read no pipe", () => {
+  it("will list a folder under each name a link gives it", () => {
+    const root = project({ "api/shared/a.ts": CALL, "api/v1/b.ts": CALL, "lib/c.ts": CALL });
+
+    symlinkSync(join(root, "api/shared"), join(root, "api/a"), "dir");
+    symlinkSync(join(root, "api/v1"), join(root, "api/v2"), "dir");
+    for (const name of ["p", "q"]) symlinkSync(join(root, "lib"), join(root, `api/${name}`), "dir");
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a/a.ts", "api/p/c.ts", "api/q/c.ts", "api/shared/a.ts", "api/v1/b.ts", "api/v2/b.ts"]);
+  });
+
+  it("will end a loop of links at the folder it returns to", () => {
     const root = project({ "api/a.ts": CALL });
 
     for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a.ts"]);
+  });
+
+  it.skipIf(process.platform === "win32")("will read no pipe named like a module", () => {
+    const root = project({ "api/a.ts": CALL });
+
     execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
 
     expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a.ts"]);

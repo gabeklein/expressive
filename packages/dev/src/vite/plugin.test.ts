@@ -1809,10 +1809,39 @@ describe("vite host", () => {
         const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_/blank.ts": "  \r\n  ", ...files }));
         link?.(root);
         for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
-        execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
+        if (process.platform !== "win32") execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
         symlinkSync(join(root, "gone.ts"), join(root, "api/gone.ts"));
         await expect(built(root)).rejects.toThrow(`dist would carry ${carried} inlined in `);
       }
+    });
+
+    it("will route a folder in api/ under each name a link gives it, build imports through any, and name either in the build's check", async () => {
+      const CALL = `export async function k() { return "k"; }`;
+      const files = {
+        ...STYLES,
+        "app/s.css": "",
+        "app/index.tsx": `import { k } from "../api/shared/a"; import { k as j } from "../api/a/a"; import { k as q } from "../api/q/b"; export default () => <h1>{String([k, j, q])}</h1>;`,
+        "api/shared/a.ts": CALL,
+        "api/shared/(r).ts": "export const GET = () => 'r';",
+        "api/v1/(r).ts": "export const GET = () => 'v';",
+        "lib/b.ts": CALL,
+        "lib/(o).ts": "export const GET = () => 'o';",
+      };
+      const linked = (root: string) => {
+        symlinkSync(join(root, "api/shared"), join(root, "api/a"), "dir");
+        symlinkSync(join(root, "api/v1"), join(root, "api/v2"), "dir");
+        for (const name of ["p", "q"]) symlinkSync(join(root, "lib"), join(root, `api/${name}`), "dir");
+        return root;
+      };
+      const { default: app } = await built(linked(realpathSync(project(files))));
+      const status = async (path: string, method = "GET") => (await app.fetch(new Request(`http://localhost${path}`, { method, headers: { "content-type": "application/json" }, body: method == "POST" ? "[]" : undefined }), {}, {})).status;
+
+      expect(await status("/api/shared/a/k", "POST")).toBe(200);
+      for (const path of ["/api/shared/r", "/api/a/r", "/api/v1/r", "/api/v2/r", "/api/p/o", "/api/q/o"]) expect([path, await status(path)]).toEqual([path, 200]);
+
+      const leak = linked(realpathSync(project({ ...files, "app/index.tsx": `const u = () => new URL("../api/a/a.ts?inline", import.meta.url); export default () => <h1>{String(u)}</h1>;` })));
+
+      await expect(built(leak)).rejects.toThrow(/dist would carry api\/(a|shared)\/a\.ts inlined in /);
     });
 
     it("will build a client file identical to a server script, sourcemaps and all, and pass over dot files and dangling links", async () => {
