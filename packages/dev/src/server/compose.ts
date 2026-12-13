@@ -9,6 +9,8 @@ import { check } from "./check";
 export interface Parts {
   api?: Api;
   pages?: Pages;
+  /** `app/`'s `_` modules, their calls a POST to a page path. */
+  app?: Api;
   dev?: boolean;
 }
 
@@ -30,7 +32,7 @@ type Assets = NonNullable<AppOptions["assets"]>;
 const noop = () => {};
 
 /** The app from an entry's settings and the `api/` routes a host composes it with. */
-export function compose(settings: Settings = {}, { api, pages, dev = false }: Parts = {}): App {
+export function compose(settings: Settings = {}, { api, pages, app, dev = false }: Parts = {}): App {
   const { env: _, ...read } = settings;
   const { handle } = check(read);
   let warn = dev;
@@ -54,6 +56,7 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
 
       if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev).then(mutable);
       if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
+      if (await called(app, forward)) return callApi(forward, app!, dev).then(mutable);
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {
@@ -68,10 +71,12 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
     try {
       return await around(handle, { request, env: env as Env, ctx: filled }, below, failed);
     } catch (error) {
-      if (!api || !(await isCall(api, request))) return refuse(error, dev);
+      const calls = (api && (await isCall(api, request)) && api) || ((await called(app, request)) && app);
+
+      if (!calls) return refuse(error, dev);
       if (!(error instanceof HttpError)) console.error(error);
 
-      return failure(error, await errorsOf(api), dev);
+      return failure(error, await errorsOf(calls), dev);
     }
   };
 }
@@ -108,6 +113,9 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
     throw error;
   }
 }
+
+/** Whether `request` is a call to a `_` module - a POST to its path. */
+const called = async (app: Api | undefined, request: Request) => !!app && request.method === "POST" && (await isCall(app, request));
 
 async function errorsOf(api: Api) {
   try {

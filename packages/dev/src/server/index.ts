@@ -9,7 +9,7 @@ export { Cookies, Current, type CookieOptions, type ExecutionCtx } from "@expres
 export { HttpError, BadRequest, Unauthorized, PaymentRequired, Forbidden, NotFound, MethodNotAllowed, Conflict, Gone, PayloadTooLarge, UnprocessableEntity, TooManyRequests, InternalError, NotImplemented, ServiceUnavailable, Redirect } from "@expressive/rpc";
 export { register as registerEnv } from "@expressive/env";
 
-/** Entry plumbing: the `api/` folder's modules as the build imports them, and the prefix they serve under. */
+/** Entry plumbing: the `api/` folder's modules, or `app/`'s `_` modules, as the build imports them, and the prefix they serve under. */
 interface ApiRefs {
   prefix: string;
   routes: (Omit<ApiRoute, "load"> & { module: Exports })[];
@@ -18,18 +18,24 @@ interface ApiRefs {
 /**
  * The app from an entry's settings: `handle` around pages. For tests - no `api/` routes, and pages only through `assets`.
  *
- * `api` and `pages` are entry plumbing - the build passes them for `@expressive/dev/fetch` and `@expressive/dev/node`, and either installs rpc's request scope.
+ * `api`, `pages` and `app` are entry plumbing - the build passes them for `@expressive/dev/fetch` and `@expressive/dev/node`, and any installs rpc's request scope.
  *
  * @example
  * const app = compose(settings);
  * const page = await app(new Request("http://x/invite/abc"), { assets: { fetch: async () => new Response("<html></html>") } });
  */
-export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages): App {
-  if (api === undefined && pages === undefined) return app(settings);
+export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages, modules?: ApiRefs): App {
+  if (api === undefined && pages === undefined && modules === undefined) return app(settings);
 
   install();
 
-  const routes = api?.routes.map(({ module, ...ref }) => ({ ...ref, load: () => module }));
+  return app(settings, { api: refs(api), pages, app: refs(modules) });
+}
 
-  return app(settings, { api: routes && { prefix: api!.prefix, routes: () => routes }, pages });
+function refs(api?: ApiRefs | null) {
+  if (!api) return;
+
+  const routes = api.routes.map(({ module, ...ref }) => ({ ...ref, load: () => module }));
+
+  return { prefix: api.prefix, routes: () => routes };
 }

@@ -85,9 +85,9 @@ describe("vite host", () => {
     expect(routes?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
   });
 
-  it("will not scan specs, tests or declarations beside routes for dependencies", async () => {
+  it("will not scan specs, tests, declarations or _ server code beside routes for dependencies", async () => {
     const server = await serve(project({ "app/index.tsx": PAGE, "app/index.spec.ts": "import '@playwright/test';" }));
-    expect(server.config.optimizeDeps.entries).toEqual(["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts"]);
+    expect(server.config.optimizeDeps.entries).toEqual(["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*", "!app/**/_*/**"]);
   });
 
   it("single-file project: entry mounts app.tsx directly", async () => {
@@ -1397,6 +1397,163 @@ describe("vite host", () => {
     server.watcher.emit("change", join(root, "api/vault.ts"));
 
     expect([await call("shut"), await call("open")]).toEqual([200, 404]);
+  });
+
+  describe("_ modules", () => {
+    const RPC = "const { Current, Forbidden } = (globalThis as any).hostRpc;";
+    const MVC = "const { Model } = (globalThis as any).hostMvc;";
+
+    const HIDDEN = {
+      "index.html": "<html><body></body></html>",
+      "app/index.tsx": PAGE,
+      "app/_/session.ts": `${MVC} export class Session extends Model { user = "ann"; }`,
+      "app/_/index.ts": `${RPC} import { Session } from "./session"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); Session.new(); (globalThis as any).order = ["root"]; }; export async function ping() { return "pong"; }`,
+      "app/(admin)/index.tsx": `import * as report from "./_report"; import { save, Taken } from "./_"; import { ping } from "../_"; export default () => <h1>{String([report, save, Taken, ping])}</h1>;`,
+      "app/(admin)/_.ts": "export class Taken extends Error { status = 409; } export async function save(name: string) { if (name === 'taken') throw new Taken('taken'); return name; } export async function hidden() {}",
+      "app/(admin)/_report.ts": `import { Session } from "../_/session"; export default () => void (globalThis as any).order.push("report"); export async function monthly() { return [(globalThis as any).order, Session.get().user]; }`,
+    };
+
+    beforeAll(async () => {
+      (globalThis as any).hostRpc = await import("@expressive/rpc");
+    });
+
+    it("will answer a _ module's calls on page paths in dev, gates outermost first, and follow edits", async () => {
+      const root = realpathSync(project(HIDDEN));
+      const server = await serve(root);
+      const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+
+      const at = (path: string, init?: RequestInit) => fetch(new URL(path, server.resolvedUrls!.local[0]), init);
+      const call = async (path: string, body = "[]", pass = true) => {
+        const res = await at(path, { method: "POST", headers: { "content-type": "application/json", ...(pass && { "x-pass": "1" }) }, body });
+        return [res.status, res.status === 404 ? null : await res.json()];
+      };
+
+      expect((await call("/admin/save", '["a"]'))[0]).toBe(404);
+
+      await server.transformRequest("/app/(admin)/index.tsx");
+
+      expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
+      expect(await call("/admin/save", '{"name":"b"}')).toEqual([200, "b"]);
+      expect(await call("/admin/save", '["a"]', false)).toEqual([403, expect.objectContaining({ detail: "Sign in." })]);
+      expect(await call("/admin/save", '["taken"]')).toEqual([409, expect.objectContaining({ type: "/admin#Taken", detail: "taken" })]);
+      expect(await call("/admin/report/monthly")).toEqual([200, [["root", "report"], "ann"]]);
+      expect(await call("/ping")).toEqual([200, "pong"]);
+      expect((await call("/admin/hidden"))[0]).toBe(404);
+
+      const page = await at("/admin/save", { headers: { accept: "text/html" } });
+      const put = await at("/admin/save", { method: "PUT", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" });
+
+      expect([page.status, page.headers.get("content-type")]).toEqual([404, "text/html"]);
+      expect((await at("/admin", { headers: { accept: "text/html" } })).status).toBe(200);
+      expect(put.status).toBe(404);
+
+      const stub = (await server.transformRequest("/app/(admin)/_report.ts"))!.code;
+
+      expect(stub).toContain('"/admin/report"');
+      expect(stub).toContain("/.expressive/call.ts");
+      expect(stub).not.toContain("Session");
+      await expect(server.transformRequest("/app/_/session.ts")).rejects.toThrow("app/_/session.ts: a `_` helper is server code - the client never loads it.");
+
+      writeFileSync(join(root, "app/(admin)/_report.ts"), `export async function monthly() { return 1; } export async function weekly() { return 7; }`);
+      server.watcher.emit("change", join(root, "app/(admin)/_report.ts"));
+
+      expect(await call("/admin/report/weekly")).toEqual([200, 7]);
+
+      writeFileSync(join(root, "app/(admin)/_odd.ts"), "export class Odd extends Error { type = 1; } export async function odd() {}");
+      writeFileSync(join(root, "app/(admin)/_broke.ts"), "export async function (");
+      server.watcher.emit("add", join(root, "app/(admin)/_broke.ts"));
+      server.watcher.emit("change", join(root, "index.html"));
+
+      expect([await call("/admin/save", '["a"]'), (await call("/admin/odd"))[0]]).toEqual([[200, "a"], 404]);
+      expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^app\/\(admin\)\/_broke\.ts: /));
+
+      mkdirSync(join(root, "app/lib"));
+      writeFileSync(join(root, "app/lib/_x.ts"), "");
+      server.watcher.emit("add", join(root, "app/lib/_x.ts"));
+
+      expect((await call("/admin/save", '["a"]'))[0]).toBe(404);
+
+      rmSync(join(root, "app/lib"), { recursive: true });
+      rmSync(join(root, "app/(admin)/_report.ts"));
+      server.watcher.emit("unlink", join(root, "app/(admin)/_report.ts"));
+
+      expect([(await call("/admin/save", '["a"]'))[0], (await call("/admin/report/weekly"))[0]]).toEqual([200, 404]);
+    });
+
+    it("will refuse a client import of a _ helper or a name that isn't a call, and any import from outside the module's folder", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "app/(admin)/_.ts": "export const helper = () => {}; export async function save() {} export type Row = { id: string };",
+        "app/_/x.ts": "export type Row = { id: string };",
+        "app/(admin)/_bad.ts": "export class Bad extends Error { type = 1; } export async function f() {}",
+        "app/(admin)/(a).tsx": "import { helper } from './_'; export default () => <p>{String(helper)}</p>;",
+        "app/(admin)/(b).tsx": "import * as x from '../_/x'; export default () => <p>{String(x)}</p>;",
+        "app/(admin)/(c).tsx": "import { f } from './_bad'; export default () => <p>{String(f)}</p>;",
+        "app/(admin)/t.ts": "import { type Row } from '../_/x'; export const t = 1;",
+        "app/(blog).tsx": "import { monthly } from './(admin)/_report'; export default () => <p>{String(monthly)}</p>;",
+        "api/x.ts": "import { Session } from '../app/_/session'; export const x = Session;",
+      }));
+      const server = await serve(root);
+      const resolve = (spec: string, importer: string, options?: object) => server.environments.client.pluginContainer.resolveId(spec, join(root, importer), options);
+
+      await expect(server.transformRequest("/app/(admin)/(a).tsx")).rejects.toThrow("app/(admin)/(a).tsx imports app/(admin)/_.ts - `helper` is not a call - the client imports only async functions, Error classes and types from a `_` module.");
+      await expect(server.transformRequest("/app/(admin)/(b).tsx")).rejects.toThrow("app/(admin)/(b).tsx imports app/_/x.ts - a `_` helper is server code; the client imports calls, Error classes and types from a `_` module.");
+      await expect(server.transformRequest("/app/(admin)/_bad.ts")).rejects.toThrow("app/(admin)/_bad.ts: Bad declares `type`");
+      await expect(server.transformRequest("/app/(blog).tsx")).rejects.toThrow("app/(blog).tsx imports app/(admin)/_report.ts - a `_` module and its helpers are private to app/(admin)/ and below; move what both need to api/.");
+      await expect(server.ssrLoadModule("/api/x.ts")).rejects.toThrow("api/x.ts imports app/_/session.ts - a `_` module and its helpers are private to app/ and below");
+      expect((await resolve("../_/x", "app/(admin)/t.ts"))?.id).toBe(join(root, "app/_/x.ts"));
+      expect(await resolve("./_report", "app/(admin)/index.tsx", { scan: true })).toMatchObject({ id: `\0${join(root, "app/(admin)/_report.ts")}`, external: true });
+    });
+
+    it("will stub a _ module's error class extending another module's by its id", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "api/errors.ts": "export class Refused extends Error {}",
+        "app/_/index.ts": "export class Base extends Error {} export async function ping() {}",
+        "app/(admin)/_.ts": "import { Base } from '../_'; import { Refused } from '../../api/errors'; export class Taken extends Base {} export class Denied extends Refused {} export async function save() {}",
+      }));
+      const server = await serve(root);
+      const stub = (await server.transformRequest("/app/(admin)/_.ts"))!.code;
+
+      expect(stub).toContain('define("/admin#Taken", "Taken", "/#Base")');
+      expect(stub).toContain('define("/admin#Denied", "Denied", "/api/errors#Refused")');
+    });
+
+    it("will serve api/ through a single-file app in dev", async () => {
+      const server = await serve(project({ "app.tsx": "export default () => null;", "api/(hello).ts": "export const GET = () => 'hi';" }));
+      await server.listen(0);
+
+      expect(await (await fetch(new URL("/api/hello", server.resolvedUrls!.local[0]))).text()).toBe("hi");
+    });
+
+    it("builds a _ module's calls the client imports into the server, gates first, and none of its code into the client", async () => {
+      const root = project({
+        ...HIDDEN,
+        "index.ts": `export default { target: "fetch" };`,
+        "app/_/session.ts": `export const user = () => "SESSION_MARK";`,
+        "app/_/index.ts": `import { Current, Forbidden } from "@expressive/rpc"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); }; export async function ping() { return "pong"; }`,
+        "app/(admin)/_.ts": "export class Taken extends Error { status = 409; } export async function save(name: string) { if (name === 'taken') throw new Taken('taken'); return name; } export async function hidden() { return 'HIDDEN_MARK'; }",
+        "app/(admin)/_report.ts": `import { user } from "../_/session"; export default () => {}; export async function monthly() { return user(); }`,
+      });
+      const { default: app } = await built(root);
+      const call = async (path: string, body = "[]", pass = true) => {
+        const res = await app.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json", ...(pass && { "x-pass": "1" }) }, body }), {}, {});
+        return [res.status, res.status === 404 ? null : await res.json()];
+      };
+      const read = (dir: string) => readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js")).map(file => readFileSync(join(root, dir, file), "utf8")).join("\n");
+      const ASSETS = { fetch: async (request: Request) => (new URL(request.url).pathname === "/200.html" ? new Response("shell") : new Response(null, { status: 404 })) };
+
+      expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
+      expect(await call("/admin/save", '["a"]', false)).toEqual([403, expect.objectContaining({ detail: "Sign in." })]);
+      expect(await call("/admin/save", '["taken"]')).toEqual([409, expect.objectContaining({ type: "/admin#Taken" })]);
+      expect(await call("/admin/report/monthly")).toEqual([200, "SESSION_MARK"]);
+      expect(await call("/ping")).toEqual([200, "pong"]);
+      expect((await call("/admin/hidden"))[0]).toBe(404);
+      expect(await (await app.fetch(new Request("http://localhost/admin", { headers: { accept: "text/html" } }), { ASSETS }, {})).text()).toBe("shell");
+      expect(read("dist/client")).not.toMatch(/SESSION_MARK|HIDDEN_MARK|Sign in/);
+      expect(read("dist/server")).not.toContain("HIDDEN_MARK");
+    });
   });
 
   describe("api/", () => {

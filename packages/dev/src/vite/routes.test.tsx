@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 import { location, mount } from "../../test.setup";
 import { routed } from "../server/compose";
-import { generateRoutes, pagePatterns, staticPaths, type Modules } from "./routes";
+import { generateRoutes, pagePatterns, serverModules, staticPaths, type Modules } from "./routes";
 import { scanExports } from "./scan";
 
 const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
@@ -50,6 +50,12 @@ const generate = (files: Record<string, string>) => {
 
 const patterns = (files: Record<string, string>) => pagePatterns(join(write(files), "app"), modules);
 const listed = (files: Record<string, string>) => staticPaths(join(write(files), "app"), modules);
+const hidden = async (files: Record<string, string>, hosted?: string[]) => {
+  const root = write(files);
+  const list = await serverModules(join(root, "app"), modules, hosted);
+
+  return list.map(({ file, ...module }) => ({ ...module, file: file.slice(root.length + 1) }));
+};
 
 async function app(files: Record<string, string>, path: string) {
   const root = write(files);
@@ -309,21 +315,45 @@ describe("generation errors", () => {
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
   });
 
-  it("will fail a name starting with one _ anywhere in app/, in parentheses too, which it reserves", async () => {
+  it("will fail a _ name that is no server module, and a route name starting with one _", async () => {
     const error: Error = await generate({
       "index.tsx": PAGE,
       "_.tsx": PAGE,
-      "_x.tsx": PAGE,
-      "_lib/a.ts": "",
+      "_/helper.ts": "",
       "(_y).tsx": PAGE,
       "(_z)/index.tsx": PAGE,
-      "(shop)/_cart.tsx": PAGE,
-      "util/deep/_notes.md": "",
+      "_notes.md": "",
+      "util/deep/_x.ts": "",
+      "util/_y/a.ts": "",
+      "util/(_w).ts": "",
+      "_lib/a.ts": "",
+      "_/_inner.ts": "",
+      "_/sub/_deep/x.ts": "",
+      "_r.ts": "",
+      "_r/index.ts": "",
+      "_s.ts": "",
+      "_s.tsx": "",
+      "_t/index.ts": "",
+      "_t/index.tsx": "",
       "(shop)/__snapshots__/a.snap": "",
       "__mocks__/a.ts": "",
     }).catch(error => error);
 
-    expect(error.message.split("\n").sort()).toEqual(["app/(_y).tsx", "app/(_z)/", "app/(shop)/_cart.tsx", "app/_.tsx", "app/_lib/", "app/_x.tsx", "app/util/deep/_notes.md"].map(name => `${name}: \`_\` is reserved in app/ - rename it.`));
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(_y).tsx: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/(_z)/: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/_.tsx and app/_/ are one module - a `_` name is a file or a folder, never both; keep one.",
+      "app/_/_inner.ts: a `_` name inside a `_` folder means nothing - everything there is a helper; rename it.",
+      "app/_/sub/_deep/: a `_` name inside a `_` folder means nothing - everything there is a helper; rename it.",
+      "app/_lib/: a named module's folder holds it as index.ts - add one, or move these helpers into _/.",
+      "app/_notes.md: a `_` file is a server module, which is a script - keep other files in a `_` folder.",
+      "app/_r/index.ts and app/_r.ts are one module - a `_` name is a file or a folder, never both; keep one.",
+      "app/_s.ts and app/_s.tsx serve the same path - keep one.",
+      "app/_t/index.ts and app/_t/index.tsx serve the same path - keep one.",
+      "app/util/(_w).ts: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/util/_y/: a `_` module has no address here - its folder util/ isn't a route. Move it into a route folder, or name the folder (util)/.",
+      "app/util/deep/_x.ts: a `_` module has no address here - its folder deep/ isn't a route. Move it into a route folder, or name the folder (deep)/.",
+    ]);
   });
 
   it("will leave a __name to tools", async () => {
@@ -339,6 +369,95 @@ describe("generation errors", () => {
       "util/readme.md": "Page",
       "util/a.test.tsx": "export const Page = 1;",
     })).resolves.toContain("AboutRoute");
+  });
+});
+
+describe("serverModules", () => {
+  const CALL = "export async function save() {}";
+  const GATE = "export default () => {};";
+
+  it("will list each _ module at its folder's path, a named one below it, with whether it gates", async () => {
+    expect(await hidden({
+      "index.tsx": PAGE,
+      "_/index.ts": GATE + CALL,
+      "_/audit.ts": "export const audit = () => {};",
+      "(admin)/index.tsx": PAGE,
+      "(admin)/_/index.ts": CALL + " export let later;",
+      "(admin)/_report.ts": GATE + CALL,
+      "(admin)/_named/index.ts": CALL,
+      "(admin)/_named/lib.ts": "",
+      "(admin)/_report.test.ts": "",
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(claim)/index.tsx": PAGE,
+      "(claim).tsx": `${ROUTE} export default class Claim extends Route { params = { id: "" }; }`,
+      "(claim)/_/index.ts": CALL,
+      "(plain)/_.ts": GATE + CALL,
+    })).toEqual([
+      { file: "app/_/index.ts", name: "app/_/index.ts", path: [], gate: true },
+      { file: "app/(admin)/_/index.ts", name: "app/(admin)/_/index.ts", path: ["admin"], gate: false },
+      { file: "app/(admin)/_named/index.ts", name: "app/(admin)/_named/index.ts", path: ["admin", "named"], gate: false },
+      { file: "app/(admin)/_report.ts", name: "app/(admin)/_report.ts", path: ["admin", "report"], gate: true },
+      { file: "app/(claim)/_/index.ts", name: "app/(claim)/_/index.ts", path: ["claim"], gate: false },
+      { file: "app/(plain)/_.ts", name: "app/(plain)/_.ts", path: ["plain"], gate: true },
+    ]);
+  });
+
+  it("will keep a _ module beside a root rest param, and a gate over calls below it or over a module that doesn't parse", async () => {
+    expect((await hidden({
+      "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
+      "_/index.ts": GATE,
+      "(b)/_/index.ts": GATE,
+      "(b)/(c)/_x.ts": CALL,
+      "(d)/_/index.ts": GATE,
+      "(d)/_broken.ts": "export async function (",
+    })).map(({ name }) => name)).toEqual(["app/_/index.ts", "app/(b)/_/index.ts", "app/(b)/(c)/_x.ts", "app/(d)/_/index.ts", "app/(d)/_broken.ts"]);
+  });
+
+  it("will fail a _ module below params, beside a route of its name, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
+    const error: Error = await hidden({
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_/index.ts": "export async function api() {}",
+      "(api)/_/index.ts": CALL,
+      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; }`,
+      "(room)/_/index.ts": CALL,
+      "(room)/(sub)/_x.ts": CALL,
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(admin)/_claims.ts": CALL,
+      "(admin)/(users).tsx": PAGE,
+      "(admin)/_Users.ts": CALL,
+      "(a)/_/index.ts": GATE,
+      "(a)/_n.ts": GATE,
+      "(e)/_class.ts": "export default class Gate {} " + CALL,
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(a)/_/index.ts: its default gates nothing - no `_` module at or below its folder exports no async function. Export a call, or remove the gate.",
+      "app/(a)/_n.ts: its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
+      "app/(admin)/_Users.ts would serve /admin/Users, which app/(admin)/(users).tsx routes - rename one.",
+      "app/(admin)/_claims.ts would serve /admin/claims, which app/(admin)/(claims)/ routes - rename one.",
+      "app/(api)/_/index.ts would serve /api, which belongs to api/ - rename it.",
+      "app/(e)/_class.ts: a `_` module's default is its gate - a function, not a class: export default () => { Session.new() }",
+      "app/(room)/(sub)/_x.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
+      "app/(room)/_/index.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
+      "app/_/index.ts: api() would serve /api, which belongs to api/ - rename it.",
+      "app/_api.ts would serve /api, which app/(api)/ routes - rename one.",
+      "app/_api.ts would serve /api, which belongs to api/ - rename it.",
+    ]);
+  });
+
+  it("will fail a _ module whose calls would sit under a prefix the host serves", async () => {
+    const files = { "index.tsx": PAGE, "_assets.ts": CALL, "_/index.ts": "export async function Static() {}", "(blog)/_assets.ts": CALL };
+
+    await expect(hidden(files, ["assets", "static/files"])).rejects.toThrow([
+      "app/_/index.ts: Static() would serve /Static, which the host serves for static/files/ - rename it.",
+      "app/_assets.ts would serve /assets, which the host serves for assets/ - rename it.",
+    ].join("\n"));
+    expect(await hidden({ "index.tsx": PAGE })).toEqual([]);
+  });
+
+  it("will fail as generation does", async () => {
+    await expect(hidden({ "[id].tsx": PAGE })).rejects.toThrow("app/[id].tsx: [id] is gone");
   });
 });
 

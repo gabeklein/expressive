@@ -220,14 +220,22 @@ const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ .
 
 const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
 
-const apiImports = (from: string, api: ApiEntry) =>
-  (served(api) ?? []).map((route, i) =>
-    route.kind === "call"
-      ? `import { ${exposed(route).map((name, j) => `${name} as a${i}_${j}`).join(", ")} } from ${JSON.stringify(importRel(from, route.file))};`
-      : `import * as a${i} from ${JSON.stringify(importRel(from, route.file))};`,
-  );
+/** What the entry takes of a module: a call module's exposed names, a `_` gate's default, an `api/` gate's or route's all. */
+const taken = (route: ApiFile, hidden: boolean) => (route.kind === "call" ? exposed(route) : hidden ? ["default"] : undefined);
 
-const apiModule = (route: ApiFile, i: number) => (route.kind === "call" ? `{ ${exposed(route).map((name, j) => `${JSON.stringify(name)}: a${i}_${j}`).join(", ")} }` : `a${i}`);
+const apiImports = (from: string, api: ApiEntry, letter: string, hidden: boolean) =>
+  (served(api) ?? []).map((route, i) => {
+    const names = taken(route, hidden);
+    const spec = JSON.stringify(importRel(from, route.file));
+
+    return names ? `import { ${names.map((name, j) => `${name} as ${letter}${i}_${j}`).join(", ")} } from ${spec};` : `import * as ${letter}${i} from ${spec};`;
+  });
+
+const apiModule = (route: ApiFile, i: number, letter: string, hidden: boolean) => {
+  const names = taken(route, hidden);
+
+  return names ? `{ ${names.map((name, j) => `${JSON.stringify(name)}: ${letter}${i}_${j}`).join(", ")} }` : `${letter}${i}`;
+};
 
 const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
   const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
@@ -235,23 +243,24 @@ const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
 };
 
-const apiArg = (api: ApiEntry) => {
+const apiArg = (api: ApiEntry, letter: string, hidden: boolean) => {
   const routes = served(api);
 
-  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i)} }`).join(", ")}] }` : "null";
+  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter, hidden)} }`).join(", ")}] }` : "null";
 };
 
 const settingsImport = (project: Project, from: string) =>
   project.configPath ? `import settings from ${JSON.stringify(importRel(from, project.configPath))};` : `const settings = {};`;
 
-/** The app below a host - settings, `api/` modules and pages - that `/fetch` and `/node` serve. */
-export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages): string {
+/** The app below a host - settings, `api/` modules, pages and `app/`'s `_` modules - that `/fetch` and `/node` serve. */
+export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages, modules?: ApiEntry): string {
   return [
     `import { compose } from "@expressive/dev/server";`,
     settingsImport(project, from),
-    ...apiImports(from, api),
+    ...apiImports(from, api, "a", false),
+    ...(modules ? apiImports(from, modules, "m", true) : []),
     "",
-    `export default compose(settings, ${apiArg(api)}, ${JSON.stringify(pages)});`,
+    `export default compose(settings, ${apiArg(api, "a", false)}, ${JSON.stringify(pages)}${modules ? `, ${apiArg(modules, "m", true)}` : ""});`,
     "",
   ].join("\n");
 }

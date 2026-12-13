@@ -82,6 +82,17 @@ describe("compose for a build", () => {
     expect(await json(app(post("where", [], "/api/where")))).toEqual("here");
   });
 
+  it("will serve app/'s _ calls from the modules the entry passes, gates first", async () => {
+    const app = compose({}, null, {}, { prefix: "", routes: [
+      { name: "app/(admin)/_.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); } } },
+      { name: "app/(admin)/_.ts", path: ["admin"], kind: "call", calls: { add: ["a", "b"] }, classes: { "/admin#Taken": "Taken" }, module: tally },
+    ] });
+    const refused = await app(post("add", [1, 2], "/admin"));
+
+    expect([refused.status, (await refused.json()).type]).toEqual([409, "/admin#Taken"]);
+    expect(await json(app(new Request("http://localhost/admin/add", { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[1, 2]" })))).toEqual(3);
+  });
+
   it("will reply a thrown error class with its status", async () => {
     const response = await compose({}, refs, {})(post("add", [1, 0]));
 

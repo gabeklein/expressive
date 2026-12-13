@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
+import { isClass, moduleOf, type Value } from "@expressive/rpc/vite";
 
 import type { Key } from "./params";
 import { paramOf, parenthesised, renamed, routeOf, skipped } from "./names";
@@ -52,6 +53,22 @@ interface RouteNode {
   alias?: string;
   // A function index's folder: what binds its param, the page being only its index.
   frame?: string;
+  dir?: string;
+  server?: Hidden[];
+}
+
+/** A `_` module in a folder: its file, and its name - `""` for `_/index.ts`. */
+interface Hidden {
+  file: string;
+  module: string;
+}
+
+/** A `_` module: its file and name from the project, its calls' path below `base`, and whether it exports a gate. */
+export interface ServerModule {
+  file: string;
+  name: string;
+  path: string[];
+  gate: boolean;
 }
 
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
@@ -149,7 +166,27 @@ interface Walk {
   named: boolean;
 }
 
-async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
+/**
+ * The `_` modules in `app/`, each module's calls served at its path. Fails as generation does, and on a module whose calls
+ * would sit under a prefix in `hosted` - `"assets"` for `build.assetsDir` - or `api`.
+ */
+export async function serverModules(appDir: string, modules: Modules, hosted: string[] = []): Promise<ServerModule[]> {
+  const { list } = await scanApp(appDir, modules);
+  const found: string[] = [];
+
+  for (const { name, path, calls } of list)
+    for (const first of path.length ? [path[0]] : calls) {
+      const prefix = hosted.find(prefix => prefix.split("/")[0].toLowerCase() === first.toLowerCase());
+
+      if (prefix) found.push(`${name}${path.length ? "" : `: ${first}()`} would serve /${first}, which the host serves for ${prefix}/ - rename it.`);
+    }
+
+  if (found.length) throw new Error(found.join("\n"));
+
+  return list.map(({ file, name, path, gate }) => ({ file, name, path, gate }));
+}
+
+async function scanApp(appDir: string, modules: Modules): Promise<RouteNode & { list: Listed[] }> {
   const walk: Walk = { appDir, modules, found: [], legacy: [], named: false };
   const root = await scanDir(appDir, "", "", walk);
   const found = [...walk.found, ...(walk.named ? [] : walk.legacy)];
@@ -165,7 +202,54 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
 
   if (walk.found.length) throw new Error(walk.found.join("\n"));
 
-  return root;
+  const list = listServer(root, appDir);
+
+  if (list.found.length) throw new Error(list.found.join("\n"));
+
+  return Object.assign(root, { list: list.modules });
+}
+
+type Listed = ServerModule & { calls: string[] };
+
+const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
+const isAsync = (value: Value) => FUNCTION.has(value?.type ?? "") && !!(value as { async?: boolean }).async;
+
+/** Each `_` module with its path, failing one below params, one named like a route beside it, one that would serve `/api`, and a gate with no call to gate. */
+function listServer(root: RouteNode, appDir: string) {
+  const found: string[] = [];
+  const modules: Listed[] = [];
+
+  (function visit(node: RouteNode, path: string[], dynamic: boolean): boolean {
+    const params = dynamic || !!ownKeys(node).length;
+    const own = (node.server ?? []).map(({ file, module }) => {
+      const name = nameOf(appDir, file);
+      const { exports, errors } = moduleOf(file, readFileSync(file, "utf8"));
+      const calls = [...exports].filter(([key, value]) => key !== "default" && isAsync(value)).map(([key]) => key);
+      const at = module ? [...path, module] : path;
+      const child = module && node.children.find(child => child.segment.toLowerCase() === module.toLowerCase());
+
+      if (params) found.push(`${name}: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.`);
+      if (child) found.push(`${name} would serve /${at.join("/")}, which ${nameOf(appDir, child.dir ?? child.file!)}${child.dir ? "/" : ""} routes - rename one.`);
+      if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) found.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
+      if (at[0]?.toLowerCase() === "api") found.push(`${name} would serve /api, which belongs to api/ - rename it.`);
+      if (isClass(exports.get("default"))) found.push(`${name}: a \`_\` module's default is its gate - a function, not a class: export default () => { Session.new() }`);
+
+      modules.push({ file, name, path: at, gate: exports.has("default"), calls });
+
+      return { name, module, gate: exports.has("default"), calls: !!calls.length || !!errors.length };
+    });
+
+    const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment], params)).some(Boolean);
+    const any = below || own.some(({ calls }) => calls);
+
+    for (const { name, module, gate, calls } of own)
+      if (gate && !(module ? calls : any)) found.push(`${name}: its default gates nothing - ${module ? "the module exports" : "no `_` module at or below its folder exports"} no async function. Export a call, or remove the gate.`);
+
+    return any;
+  })(root, [], false);
+
+  return { found, modules };
 }
 
 /** Whether a node reaches the server's page patterns - a page at or below it. */
@@ -184,8 +268,12 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     const isDir = statSync(full).isDirectory();
     const ext = extname(entry);
 
-    if (reserved(entry, full, isDir, walk)) continue;
-    if ((!isDir && !ROUTE_EXT.has(ext)) || skipped(entry, isDir)) continue;
+    if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
+    if (UNDERSCORE.test(entry)) {
+      hidden(node, full, isDir, walk);
+      continue;
+    }
+    if (!isDir && !ROUTE_EXT.has(ext)) continue;
 
     const wrong = renamed(entry, isDir, false);
 
@@ -397,16 +485,55 @@ function keyOf({ name, rest }: { name: string; rest: boolean }, value: unknown):
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
-/** Fails an entry whose name, or name in parentheses, starts with one `_`, which `app/` reserves - `__name` is left to tools. */
+/** Fails a `(name)` starting with one `_` - `__name` is left to tools. */
 function reserved(entry: string, full: string, dir: boolean, walk: Walk) {
-  const taken = UNDERSCORE.test(entry.replace(/^\(/, ""));
+  const taken = /^\(_(?!_)/.test(entry);
 
-  if (taken) walk.found.push(`${nameOf(walk.appDir, full)}${dir ? "/" : ""}: \`_\` is reserved in app/ - rename it.`);
+  if (taken) walk.found.push(`${nameOf(walk.appDir, full)}${dir ? "/" : ""}: a route name can't start with \`_\` - \`_\` names are server modules; rename it.`);
 
   return taken;
 }
 
 const UNDERSCORE = /^_(?!_)/;
+
+const INDEX = /^index\.[jt]sx?$/;
+
+/** A `_` entry in a route folder: `_.ts` or `_/index.ts` the folder's server module, `_name.ts` or `_name/index.ts` a named one - failing another file, a file beside a folder of its name, and a `_` name inside. */
+function hidden(node: RouteNode, full: string, dir: boolean, walk: Walk) {
+  const name = nameOf(walk.appDir, full) + (dir ? "/" : "");
+  const ext = extname(full);
+  const raw = dir ? basename(full) : basename(full, ext);
+  const fail = (problem: string) => void walk.found.push(`${name}: ${problem}`);
+
+  if (!dir && !ROUTE_EXT.has(ext)) return fail("a `_` file is a server module, which is a script - keep other files in a `_` folder.");
+  if (!dir && raw === "_" && existsSync(join(dirname(full), "_"))) return void walk.found.push(`${name} and ${nameOf(walk.appDir, join(dirname(full), "_"))}/ are one module - a \`_\` name is a file or a folder, never both; keep one.`);
+
+  const index = dir ? readdirSync(full).sort().filter(entry => INDEX.test(entry) && !statSync(join(full, entry)).isDirectory()) : [];
+
+  if (dir) inside(full, walk);
+  if (dir && !index.length && raw !== "_") return fail(`a named module's folder holds it as index.ts - add one, or move these helpers into _/.`);
+  if (index.length > 1) return void walk.found.push(`${name}${index[0]} and ${name}${index[1]} serve the same path - keep one.`);
+  if (dir && !index.length) return;
+
+  const file = dir ? join(full, index[0]) : full;
+  const module = raw.slice(1);
+  const other = node.server?.find(other => other.module === module);
+
+  if (other) return void walk.found.push(`${nameOf(walk.appDir, other.file)} and ${nameOf(walk.appDir, file)} ${dirname(other.file) === dirname(file) ? "serve the same path -" : "are one module - a `_` name is a file or a folder, never both;"} keep one.`);
+
+  (node.server ??= []).push({ file, module });
+}
+
+/** Fails a `_` name below a `_` folder - everything there is a helper. */
+function inside(dir: string, walk: Walk) {
+  for (const entry of readdirSync(dir).sort()) {
+    const full = join(dir, entry);
+    const isDir = statSync(full).isDirectory();
+
+    if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` name inside a \`_\` folder means nothing - everything there is a helper; rename it.`);
+    if (isDir) inside(full, walk);
+  }
+}
 
 /** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
 async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
@@ -415,8 +542,10 @@ async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
       const full = join(path, entry);
       const isDir = statSync(full).isDirectory();
 
-      if (reserved(entry, full, isDir, walk) || (!isDir && !ROUTE_EXT.has(extname(entry))) || skipped(entry, isDir)) continue;
-      if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
+      if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
+      if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
+      else if (!isDir && !ROUTE_EXT.has(extname(entry))) continue;
+      else if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
       else await plain(full, isDir, walk);
     }
 
