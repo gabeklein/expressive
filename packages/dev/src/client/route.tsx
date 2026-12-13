@@ -3,6 +3,7 @@
 import { Component, Model, get, unbind } from "@expressive/mvc";
 import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
 import { NotFound, Redirect } from "@expressive/rpc";
+import { afterPass } from "@expressive/jsx";
 import { Fragment, childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 
 import { bind, boundOf, filled, pathOf, valid, values, type Bound } from "./params";
@@ -36,6 +37,12 @@ const CURRENT = new WeakMap<object, Route>();
 const WARNED = new WeakMap<Function, Set<string>>();
 const OWN = new WeakSet<object>();
 const RESET = new WeakSet<Route>();
+const LOADERS = new WeakSet<Function>();
+const MOUNTED = new Set<Route>();
+const UNFRAMED = new WeakSet<Function>();
+const FRAMED = new WeakSet<Base>();
+
+const dev = () => typeof window != "undefined" && !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
 
 /**
  * Router's `Route` for an app's route modules - a class `default` extends it.
@@ -160,12 +167,22 @@ Route.on({
     for (const key of ["Layout", "Index", "Default"] as const)
       if (declared(self, key))
         (hooks(self) as Record<string, Function>)[key] = function (this: Route, props: object) {
-          return place(self, declared(self, key)!.call(this, props), key);
+          const content = place(self, declared(self, key)!.call(this, props), key);
+
+          if (key == "Layout" && dev() && !declared(self, "render")) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Layout`, true));
+
+          return content;
         };
 
     if (Fallback && self.fallback === false) self.fallback = <Fallback />;
     Object.defineProperty(self, "render", { configurable: true, writable: true, value: function (this: Route) { return place(this, frame.call(this), "render"); } });
     Object.defineProperty(self, "catch", { configurable: true, writable: true, value: guarded });
+
+    if (!dev()) return;
+
+    MOUNTED.add(self);
+
+    return () => MOUNTED.delete(self);
   },
 });
 
@@ -213,6 +230,43 @@ function warn(route: Route, where: string, to: string, placed?: boolean) {
       ? `${type.name}: <Route to="${to}" /> in ${where} places nothing - ${where == "Index" ? "Index shows only on its Route's own path" : "Default shows only where no route below matches"}. Place it in Layout or render().`
       : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`,
   );
+}
+
+/** The generated file route below `children` that `path` reaches - none at the level's own path, or where nothing below serves it. */
+function reached(children: unknown, base: string, path: string): unknown {
+  for (const node of childrenOf(children)) {
+    const { as, to, children: inner } = propsOf(node);
+    const found = LOADERS.has(as as Function) ? serves([node], base, path) && node : inner && reached(inner, fullPattern(base, to as string), path);
+
+    if (found) return found;
+  }
+}
+
+/** After a frame renders and on each navigation from then on, check that it mounted the file route the path reaches below `at`. */
+function framing(at: Base, type: Function, name: string, placeable?: boolean) {
+  const check = () => unframed(at, type, name, placeable);
+
+  if (!FRAMED.has(at.is)) {
+    const unwatch = at.router.set("path", check);
+
+    FRAMED.add(at.is);
+    at.set(null, () => void unwatch());
+  }
+
+  check();
+}
+
+/** Say once per frame that a file route the path reaches below `at` isn't mounted - the frame left out its `children`. */
+function unframed(at: Base, type: Function, name: string, placeable?: boolean) {
+  if (UNFRAMED.has(type)) return;
+
+  const path = at.router.path;
+  const node = reached(at.props.children, at.path, path);
+
+  if (!node || [...MOUNTED].some(route => route.as === propsOf(node).as)) return;
+
+  UNFRAMED.add(type);
+  console.warn(`${name} rendered without its children - ${path} matched below and isn't shown. Render children${placeable ? `, or place the route with <Route to="${nameOf(node)}" />` : " where the routes below belong"}.`);
 }
 
 /** Whether a generated element is the claim a rest Route's file routes end with - it holds the rest for matching, rendering nothing. */
@@ -421,13 +475,17 @@ function rebuild(route: Route) {
 function routed(route: Base, path: string): boolean {
   let root: Base = route;
   while (root.parent) root = root.parent;
-  const visit = (children: unknown, base: string): boolean => childrenOf(children).some(node => {
+  return serves(root.props.children, "", path);
+}
+
+/** Whether generated routes in `children`, below `base`, serve `path`. */
+function serves(children: unknown, base: string, path: string): boolean {
+  return childrenOf(children).some(node => {
     const props = propsOf(node);
     if ((props.as as Record<symbol, unknown> | undefined)?.[UNMATCHED]) return false;
     const pattern = fullPattern(base, String(props.to ?? ""));
-    return (!props.children && !!matchPattern(props.none ? `${pattern}/*` : pattern, path)) || visit(props.children, pattern);
+    return (!props.children && !!matchPattern(props.none ? `${pattern}/*` : pattern, path)) || serves(props.children, pattern, path);
   });
-  return visit(root.props.children, "");
 }
 
 /** A method as declared on a prototype, through the binding mvc wraps it in. */
@@ -471,7 +529,7 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       failed = { error };
     }
 
-  return class Load extends Component {
+  const Load = class Load extends Component {
     fallback = false;
     route = get(Base);
     built = 0;
@@ -518,7 +576,11 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
 
       const Type = loaded as Model.Type<Route>;
 
-      if (!(Type.prototype instanceof Route)) return <Type>{children}</Type>;
+      if (!(Type.prototype instanceof Route)) {
+        if (dev() && !(Type.prototype instanceof Component)) afterPass(() => framing(route, Type, `${file}: the frame`));
+
+        return <Type>{children}</Type>;
+      }
 
       const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
       const self = this.is;
@@ -541,4 +603,8 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       return <Type key={`${JSON.stringify(params ?? null)}#${built}`} {...props}>{children}</Type>;
     }
   };
+
+  LOADERS.add(Load);
+
+  return Load;
 }

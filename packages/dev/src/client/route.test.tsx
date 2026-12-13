@@ -84,3 +84,17 @@ it("will leave an error to the server render, even under a catch()", async () =>
 
   await expect(serve("/page", () => { throw new NotFound("gone"); }, Frame)).rejects.toThrow("gone");
 });
+
+it("will not warn of a frame without its children on the server", async () => {
+  const warn = vi.spyOn(console, "warn");
+
+  class Frame extends Route {
+    protected Layout() {
+      return <nav>frame</nav>;
+    }
+  }
+
+  expect((await serve("/page", () => <h1>page</h1>, () => <nav>frame</nav>)).html).toContain("<nav>frame</nav>");
+  expect((await serve("/page", () => <h1>page</h1>, Frame)).html).toContain("<nav>frame</nav>");
+  expect(warn).not.toHaveBeenCalled();
+});

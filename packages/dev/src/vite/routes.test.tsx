@@ -982,6 +982,95 @@ describe("app", () => {
     warn.mockRestore();
   });
 
+  it("will warn once per frame that renders without its children where a file route below matched", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(admin)/index.tsx": "export default function AdminFrame() { return <nav>admin</nav>; }",
+      "(admin)/(claims).tsx": PAGE,
+      "(admin)/(users).tsx": PAGE,
+      "(desk)/index.tsx": "export default () => <nav>desk</nav>;",
+      "(desk)/(team)/(list).tsx": PAGE,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout() { return <section>hall</section>; } }`,
+      "(hall)/(notes).tsx": PAGE,
+    }, "/admin");
+
+    await shows(() => view.textContent, "admin");
+    expect(warn).not.toHaveBeenCalled();
+    go("/admin/claims");
+    await shows(() => warn.mock.calls.length, 1);
+    go("/admin/users");
+    go("/desk/team/list");
+    await shows(() => view.textContent, "desk");
+    go("/hall/notes");
+    await shows(() => view.textContent, "hall");
+    await shows(() => warn.mock.calls.length, 3);
+    expect(warn.mock.calls).toEqual([
+      ["app/(admin)/index.tsx: the frame rendered without its children - /admin/claims matched below and isn't shown. Render children where the routes below belong."],
+      ["app/(desk)/index.tsx: the frame rendered without its children - /desk/team/list matched below and isn't shown. Render children where the routes below belong."],
+      [`Hall: Layout rendered without its children - /hall/notes matched below and isn't shown. Render children, or place the route with <Route to="notes" />.`],
+    ]);
+  });
+
+  it("will not warn of a frame at its own path or a 404 below it, a leaf, a placement, an overridden render(), or a child suspended or redirecting", async () => {
+    const later = () => new Promise(done => (globalThis as any).waits = [...((globalThis as any).waits ?? []), done]);
+    const warn = vi.spyOn(console, "warn");
+    const MVC = `import { Redirect, Route } from "@expressive/dev"; import { set } from "@expressive/mvc";`;
+
+    (globalThis as any).later = later;
+
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout() { return <section>hall</section>; } protected Index() { return <p>index</p>; } protected Default() { return <p>lost</p>; } }`,
+      "(hall)/(notes).tsx": PAGE,
+      "(desk)/index.tsx": `${ROUTE} export default class Desk extends Route { protected Layout() { return <section>desk:<Route to="notes" /></section>; } }`,
+      "(desk)/(notes).tsx": "export default () => <>notes</>;",
+      "(till)/index.tsx": `${ROUTE} export default class Till extends Route { protected Layout() { return <section>till</section>; } render() { return <>by hand</>; } }`,
+      "(till)/(cash).tsx": PAGE,
+      "(room).tsx": `${ROUTE} export default class Room extends Route { protected Layout() { return <section>room</section>; } }`,
+      "(shop)/index.tsx": `${ROUTE} export default class Shop extends Route { protected Layout({ children }) { return <section>shop:{children}</section>; } protected Fallback() { return <p>waiting</p>; } }`,
+      "(shop)/(cart).tsx": `${MVC} export default class Cart extends Route { items = set(() => globalThis.later().then(() => "two"), true); render() { return <>{this.items}</>; } }`,
+      "(shop)/(away).tsx": `${MVC} export default class Away extends Route { new() { throw new Redirect("/room"); } }`,
+      "(mall)/index.tsx": "export default props => <main>mall:{props.children}</main>;",
+      "(mall)/(cart).tsx": `${MVC} export default class Cart extends Route { items = set(() => globalThis.later().then(() => "three"), true); render() { return <>{this.items}</>; } }`,
+      "(gate)/index.tsx": `${MVC} export default class Gate extends Route { owner = set(() => globalThis.later().then(() => "ada"), true); protected Layout({ children }) { return <section>{this.owner}:{children}</section>; } }`,
+      "(gate)/(a).tsx": "export default () => <>a</>;",
+    }, "/hall");
+
+    const release = async () => {
+      await vi.waitFor(() => expect((globalThis as any).waits?.length).toBeTruthy());
+      (globalThis as any).waits.shift()();
+    };
+
+    await shows(() => view.textContent, "hall");
+    go("/hall/nope");
+    await shows(() => view.querySelector("section")?.textContent, "hall");
+    go("/desk/notes");
+    await shows(() => view.textContent, "desk:notes");
+    go("/till/cash");
+    await shows(() => view.textContent, "by hand");
+    go("/room");
+    await shows(() => view.textContent, "room");
+    go("/shop/cart");
+    await shows(() => view.textContent, "shop:waiting");
+    await release();
+    await shows(() => view.textContent, "shop:two");
+    go("/shop/away");
+    await shows(() => view.textContent, "room");
+    go("/mall/cart");
+    await shows(() => (globalThis as any).waits?.length, 1);
+    await release();
+    await shows(() => view.textContent, "mall:three");
+    go("/gate");
+    await shows(() => (globalThis as any).waits?.length, 1);
+    go("/gate/a");
+    await release();
+    await shows(() => view.textContent, "ada:a");
+    expect(warn).not.toHaveBeenCalled();
+    delete (globalThis as any).later;
+    delete (globalThis as any).waits;
+  });
+
   it("will style Layout and Index by their keys in their Route's map", async () => {
     const warn = vi.spyOn(console, "warn");
     const { view } = await app({
