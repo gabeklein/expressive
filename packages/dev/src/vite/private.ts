@@ -13,6 +13,9 @@ const SKIP = /\.(test|spec)\.|\.d\.ts$/;
 
 const UNDERSCORE = /^_(?!_)/;
 
+/** A style file's name - a `_name.scss` partial is no server module. */
+export const STYLE = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$/;
+
 /** Where `file` sits among `app/`'s `_` entries: the folder owning it, and whether it is a `_` module or a helper - `undefined` outside them. */
 export function privateOf(appDir: string, file: string): { owner: string; module: boolean } | undefined {
   const app = normalizePath(appDir);
@@ -21,7 +24,7 @@ export function privateOf(appDir: string, file: string): { owner: string; module
   if (!path.startsWith(app + "/")) return;
 
   const parts = path.slice(app.length + 1).split("/");
-  const at = parts.findIndex(part => UNDERSCORE.test(part));
+  const at = parts.findIndex((part, index) => UNDERSCORE.test(part) && !(index === parts.length - 1 && STYLE.test(part)));
 
   if (at < 0) return;
 

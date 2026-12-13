@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, preprocessCSS, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type ResolvedConfig, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -95,6 +95,7 @@ export function expressive(): Plugin<Host> {
 
 export function host(dotenv: boolean): Plugin<Host> {
   let root = process.cwd();
+  let viteConfig: ResolvedConfig | undefined;
   let project: Project;
   let generatedDir: string;
   let mainId: string;
@@ -208,7 +209,6 @@ export function host(dotenv: boolean): Plugin<Host> {
       }
   };
 
-
   const ownsApi = (file: string) => !!apiRoute(file);
 
   const scans = new Map<string, { at: number; scan: Promise<RouteScan> }>();
@@ -274,13 +274,45 @@ export function host(dotenv: boolean): Plugin<Host> {
     return names;
   };
 
-  const styled = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
-    for (const [, spec] of code.matchAll(STYLE_IMPORT)) {
-      const file = (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? join(dirname(from), spec);
-      const kept = hiddenOf(file) ? "a `_` folder holds server code" : inApi(file) && "api/ holds server code";
+  const stubbedFiles = new Set<string>();
+  const inlined = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => (kept(file) ? false : typeof limit == "function" ? limit(file, content) : limit === undefined ? undefined : content.length < limit);
+  const kept = (file: string) => !!hiddenOf(file) || inApi(file);
+  const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
 
-      if (kept) context.error(`${relative(root, from)} imports ${relative(root, file)} - ${kept}; the client loads none of it. Keep shared styles outside it.`);
+  const pulled = async (context: Rollup.TransformPluginContext, code: string, id: string, seen = new Set([id])): Promise<string[]> => {
+    const from = id.split("?")[0];
+    const bare = code.replace(/\/\*[\s\S]*?\*\//g, "");
+    const inline = from.endsWith(".less") ? [...bare.matchAll(INLINED)].map(match => match[1]) : [];
+    const files = await Promise.all([...[...bare.matchAll(COMPOSED)].map(match => match[2]), ...inline].map(async spec => (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? join(dirname(from), spec)));
+    const found = files.filter(kept);
+
+    if (found.length) return found;
+
+    for (const file of files.filter(file => STYLED.test(file) && existsSync(file))) {
+      if (seen.has(file)) continue;
+
+      seen.add(file);
+      found.push(...(await pulled(context, readFileSync(file, "utf8"), file, seen)));
     }
+
+    const { deps } = await preprocessCSS(code, id, viteConfig!);
+
+    return [...new Set([...found, ...[...deps!].filter(kept)])];
+  };
+
+  const audit = (context: Rollup.PluginContext, bundle: Rollup.OutputBundle) => {
+    const found = new Map<string, string | undefined>();
+    const check = (id: string, exempt: boolean, from?: string) => {
+      const file = id.split("?")[0];
+
+      if (!id.startsWith("\0") && kept(file) && !(exempt && stubbedFiles.has(file)) && !found.has(file)) found.set(file, from);
+    };
+
+    for (const output of Object.values(bundle))
+      if (output.type === "chunk") for (const id of output.moduleIds) check(id, true, context.getModuleInfo(id)?.importers[0]);
+      else for (const name of output.originalFileNames) check(join(root, name), false);
+
+    if (found.size) context.error([...found].map(([file, from]) => `dist would carry ${relative(root, privacy?.logical(file) ?? file)}${from ? ` (from ${relative(root, from.split("?")[0])})` : ""} - ${SERVER_CODE}`).join("\n"));
   };
 
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
@@ -364,12 +396,13 @@ export function host(dotenv: boolean): Plugin<Host> {
         resolve: { alias: hosted() },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: SHARED } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: SHARED }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
-        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
+        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") }, assetsInlineLimit: inlined(user.build?.assetsInlineLimit) },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
     },
 
     configResolved(config) {
+      viteConfig = config;
       root = config.root;
       mode = config.mode;
       stubs = stubbed(root);
@@ -529,6 +562,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         const exposed = { ...hiddenAt(keyOf(file)), calls, signatures, errors };
         exposure.api.set(keyOf(file), exposed);
+        stubbedFiles.add(file);
 
         return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: base + module.path.join("/") });
       }
@@ -540,6 +574,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         const exposed = { ...apiAt(file), calls, signatures, errors };
         exposure.api.set(file, exposed);
+        stubbedFiles.add(file);
 
         return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") });
       }
@@ -603,7 +638,12 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const path = id.split("?")[0];
 
-      if (!options?.ssr && STYLE.test(path)) return void (await styled(this, code, path));
+      if (!options?.ssr && STYLED.test(id)) {
+        const found = await pulled(this, code, id);
+
+        if (found.length) this.error(`${relative(root, path)} pulls in ${found.map(file => relative(root, file)).join(", ")} - ${SERVER_CODE}`);
+        return;
+      }
 
       const problem = !options?.ssr && (await guardScript(code, path));
 
@@ -614,6 +654,7 @@ export function host(dotenv: boolean): Plugin<Host> {
     generateBundle(_options, bundle) {
       if (build === "client" && !prerendering) {
         render(bundle);
+        audit(this, bundle);
 
         for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
         rendered.clear();
@@ -962,7 +1003,10 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
   };
 
-  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle: (_options, bundle) => render(bundle) };
+  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle(_options, bundle) {
+      render(bundle);
+      audit(this, bundle);
+    } };
 
   return self;
 }
@@ -1092,9 +1136,11 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 
 const STUB = ["t", "v", "import"];
 
-const STYLE = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$/;
+const STYLED = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
 
-const STYLE_IMPORT = /@(?:import|use|forward|require)\s+(?:url\(\s*)?["']([^"']+)["']/g;
+const COMPOSED = /composes\s*:[^;}]*?\bfrom\s+(["'])([^"']+)\1/g;
+
+const INLINED = /@import\s*\([^)]*\binline\b[^)]*\)\s*(?:url\(\s*)?["']?([^"')\s;]+)/g;
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);

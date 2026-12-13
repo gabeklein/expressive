@@ -1656,29 +1656,110 @@ describe("vite host", () => {
       expect([reply.status, (await reply.json()).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /)]);
     });
 
-    it("will refuse a style's import from a _ folder or api/, in a build and dev, and keep other imports", async () => {
-      const files = {
-        ...HIDDEN,
-        "index.ts": `export default { target: "fetch" };`,
-        "app/index.tsx": `import "./s.css"; ${PAGE}`,
-        "app/_/x.css": `.a::after { content: "STYLE_MARK"; }`,
-        "api/x.css": `.b::after { content: "API_MARK"; }`,
-        "app/ok.css": ".c { color: red; }",
-      };
-      const cases = [
-        [`@import "./ok.css"; @import url("./_/x.css");`, "app/s.css imports app/_/x.css - a `_` folder holds server code; the client loads none of it. Keep shared styles outside it."],
-        [`@import '../api/x.css';`, "app/s.css imports api/x.css - api/ holds server code"],
-        [`@import "./_/missing";`, "app/s.css imports app/_/missing - a `_` folder holds server code"],
-      ] as const;
+    const PULLED = "`_` folders and api/ hold server code; the client gets none of it.";
 
-      for (const [css, refused] of cases) await expect(built(project({ ...files, "app/s.css": css }))).rejects.toThrow(refused);
+    const STYLES = {
+      ...HIDDEN,
+      "index.ts": `export default { target: "fetch" };`,
+      "app/index.tsx": `import "./s.css"; ${PAGE}`,
+      "app/_/x.css": `.a::after { content: "STYLE_MARK"; }`,
+      "app/_/y.module.css": `.b::after { content: "STYLE_MARK"; }`,
+      "api/x.css": `.b::after { content: "API_MARK"; }`,
+      "app/ok.css": ".c { color: red; }",
+      "app/m.module.css": ".m { color: blue; }",
+    };
 
-      const server = await serve(realpathSync(project({ ...files, "app/s.css": cases[0][0] })));
-      await expect(server.transformRequest("/app/s.css")).rejects.toThrow(cases[0][1]);
+    const styled = (root: string) => readdirSync(join(root, "dist/client/assets")).filter(file => file.endsWith(".css")).map(file => readFileSync(join(root, "dist/client/assets", file), "utf8")).join("");
 
-      const root = project({ ...files, "app/s.css": `@import "./ok.css";` });
+    it("will fail a build whose styles pull in a file from a _ folder or api/, however they reach it", async () => {
+      const page = (style: string) => ({ "app/index.tsx": `import c from "./${style}"; export default () => <h1>{String(c)}</h1>;` });
+      const cases: [Record<string, string>, string][] = [
+        [{ "app/s.css": `@import "./ok.css"; @import url("./_/x.css");` }, "app/s.css pulls in app/_/x.css"],
+        [{ "app/s.css": "@import url(./_/x.css);" }, "app/s.css pulls in app/_/x.css"],
+        [{ "app/s.css": `@import"./_/x.css";` }, "app/s.css pulls in app/_/x.css"],
+        [{ "app/s.css": `@import/**/"./_/x.css";` }, "app/s.css pulls in app/_/x.css"],
+        [{ "app/s.css": `@import "../api/x.css";` }, "app/s.css pulls in api/x.css"],
+        [{ "app/s.css": `@import "./_/x.css";`, "app/index.tsx": `import s from "./s.css?inline"; export default () => <h1>{s}</h1>;` }, "app/s.css pulls in app/_/x.css"],
+        [{ "app/s.module.css": `.a { composes: b from "./_/y.module.css"; }`, ...page("s.module.css") }, "app/s.module.css pulls in app/_/y.module.css"],
+        [{ "app/s.module.css": `.a { composes: n from "./n.module.css"; } .z { composes: n from "./n.module.css"; }`, "app/n.module.css": `.n { composes: b from "./_/y.module.css"; }`, ...page("s.module.css") }, "app/s.module.css pulls in app/_/y.module.css"],
+        [{ "app/s.module.css": `.a { composes: b from "./_/gone.module.css"; }`, ...page("s.module.css") }, "app/s.module.css pulls in app/_/gone.module.css"],
+        [{ "app/s.less": `@import (inline) "./_/x.css";`, ...page("s.less") }, "app/s.less pulls in app/_/x.css"],
+        [{ "app/s.css": ".a {}", "index.html": `<html><head><style>@import "./app/_/x.css";</style></head><body></body></html>` }, "index.html pulls in app/_/x.css"],
+        [{ "app/s.css": `.a { background: url("./_/index.ts"); }` }, "dist would carry app/_/index.ts"],
+        [{ "app/s.css": ".a {}", "app/_/x.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>", "index.html": `<html><body><img src="/app/_/x.svg"></body></html>` }, "dist would carry app/_/x.svg"],
+      ];
+
+      for (const [files, refused] of cases) await expect(built(project({ ...STYLES, ...files }))).rejects.toThrow(`${refused} - ${PULLED}`);
+    });
+
+    it("will build styles that only mention a _ file in a comment, compose public modules, and let a Sass partial live in app/", async () => {
+      const root = project({
+        ...STYLES,
+        "app/s.css": `/* @import "./_/x.css"; */ @import "./ok.css"; @import "./_partial.css";`,
+        "app/_partial.css": ".p { color: green; }",
+        "app/(admin)/_vars.css": ".v { color: teal; }",
+        "app/lib/_p.css": ".l { color: navy; }",
+        "app/_/_p.scss": "$c: red;",
+        "app/index.tsx": `import "./s.css"; import c from "./s.module.css"; import "./lib/_p.css"; export default () => <h1>{String(c)}</h1>;`,
+        "app/s.module.css": `.a { composes: m from "./m.module.css"; } .z { composes: m from "./m.module.css"; }`,
+      });
       await built(root);
-      expect(readdirSync(join(root, "dist/client/assets")).filter(file => file.endsWith(".css")).map(file => readFileSync(join(root, "dist/client/assets", file), "utf8")).join("")).toContain("red");
+
+      expect(styled(root)).toMatch(/red[\s\S]*green|green[\s\S]*red/);
+      expect(styled(root)).toMatch(/navy/);
+      expect(styled(root)).not.toContain("STYLE_MARK");
+    });
+
+    it("will fail a style that can't be compiled while it checks what it pulls in", async () => {
+      await expect(built(project({ ...STYLES, "app/s.module.css": `.a { composes: n from "./gone.module.css"; }`, "app/index.tsx": `import c from "./s.module.css"; export default () => <h1>{String(c)}</h1>;` }))).rejects.toThrow("fileResolve");
+      await expect(built(project({ ...STYLES, "app/s.less": `@import (inline) "./ok.txt";`, "app/ok.txt": "", "app/index.tsx": `import "./s.less"; ${PAGE}` }))).rejects.toThrow(/less/);
+    });
+
+    it("will refuse a style pulling in a _ file in dev", async () => {
+      const server = await serve(realpathSync(project({ ...STYLES, "app/s.css": "@import url(./_/x.css);" })));
+
+      await expect(server.transformRequest("/app/s.css")).rejects.toThrow(`app/s.css pulls in app/_/x.css - ${PULLED}`);
+    });
+
+    it("will fail a build that would carry a file from a _ folder or api/ as an asset, inlined or not", async () => {
+      const at = (url: string) => ({ "app/index.tsx": `const u = () => new URL(${JSON.stringify(url)}, import.meta.url); export default () => <h1>{String(u)}</h1>;` });
+      const cases: [Record<string, string>, string][] = [
+        [at("./_/index.ts"), "app/_/index.ts"],
+        [at("./_/session.ts"), "app/_/session.ts"],
+        [{ ...at("./_/big.txt"), "app/_/big.txt": "x".repeat(10_000) }, "app/_/big.txt"],
+        [{ ...at("../api/v.ts"), "api/v.ts": "export async function v() {}" }, "api/v.ts"],
+        [{ ...at("../api/_lib/k.ts"), "api/_lib/k.ts": "export const k = 1;" }, "api/_lib/k.ts"],
+        [{ "app/index.tsx": `import W from "./w.ts?worker"; export default () => <h1>{String(W)}</h1>;`, "app/w.ts": `postMessage(String(new URL("./_/index.ts", import.meta.url)));` }, "app/_/index.ts"],
+      ];
+
+      for (const [files, carried] of cases) await expect(built(project({ ...STYLES, "app/s.css": "", ...files }))).rejects.toThrow(`dist would carry ${carried} - ${PULLED}`);
+    });
+
+    it("will fail a build carrying _ code a plugin slipped past the import checks, naming what pulled it in", async () => {
+      const root = project({ ...STYLES, "app/s.css": "", "index.html": `<html><body><script type="module" src="/src/x.ts"></script></body></html>`, "src/x.ts": `import { s } from "sneak"; console.log(s);`, "app/_/h.ts": `export const s = "HELPER_MARK";` });
+      const sneak: Plugin = { name: "sneak", enforce: "pre", resolveId: id => (id === "sneak" ? join(root, "app/_/h.ts") : undefined), load: id => (id === join(root, "app/_/h.ts") ? `export const s = "HELPER_MARK";` : undefined) };
+      const config = clientBuild(root);
+
+      await expect(build({ ...config, plugins: [sneak, ...(config.plugins as Plugin[])], configFile: false, logLevel: "silent", resolve: SOURCES })).rejects.toThrow(`dist would carry app/_/h.ts (from src/x.ts) - ${PULLED}`);
+    });
+
+    it("will fail a single-file app's build that would carry an api/ file", async () => {
+      const root = project({ "index.html": "<html><body></body></html>", "index.ts": `export default { target: "fetch" };`, "app.tsx": `const u = () => new URL("./api/v.ts", import.meta.url); export default () => <h1>{String(u)}</h1>;`, "api/v.ts": "export async function v() {}" });
+
+      await expect(built(root)).rejects.toThrow(`dist would carry api/v.ts - ${PULLED}`);
+    });
+
+    it("will keep a user's inline limit for files outside _ folders and api/", async () => {
+      const files = { ...STYLES, "app/s.css": `.a { background: url("./logo.svg"); }`, "app/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>" };
+      const emitted = async (assetsInlineLimit?: number | ((file: string) => boolean | undefined)) => {
+        const root = project(files);
+        const config = clientBuild(root);
+
+        await build({ ...config, build: { ...config.build, assetsInlineLimit }, configFile: false, logLevel: "silent", resolve: SOURCES });
+        return readdirSync(join(root, "dist/client/assets")).some(file => file.endsWith(".svg"));
+      };
+
+      expect([await emitted(), await emitted(0), await emitted(100_000), await emitted(() => false), await emitted(() => undefined)]).toEqual([false, true, false, true, false]);
     });
 
     it("will serve _ modules from a root reached through a link", async () => {
@@ -1826,11 +1907,41 @@ describe("vite host", () => {
       "app/(other)/index.tsx": `const start = () => new Worker(new URL("./v.ts", import.meta.url), { type: "module" }); export default () => <h1>{String(start)}</h1>;`,
       "app/w.ts": `import { ping } from "./_"; import { pong } from "../api/calls"; Promise.all([ping(), pong()]).then(postMessage);`,
       "app/(other)/v.ts": `import { ping } from "../_"; import { pong } from "../../api/calls"; Promise.all([ping(), pong()]).then(postMessage);`,
-      "app/_/index.ts": `const mark = "MODULE_MARK"; export async function ping() { return mark; }`,
-      "api/calls.ts": `const mark = "API_MARK"; export async function pong() { return mark; }`,
+      "app/_/index.ts": `const mark = "MODULE_MARK"; export async function ping() { return mark; } export async function idle() { return mark; }`,
+      "api/calls.ts": `const mark = "API_MARK"; export async function pong() { return mark; } export async function rest() { return mark; }`,
     };
 
-    const client = (root: string) => readdirSync(join(root, "dist/client"), { recursive: true, encoding: "utf8" }).filter(file => /\.(js|map)$/.test(file)).map(file => readFileSync(join(root, "dist/client", file), "utf8")).join("\n");
+    const client = (root: string) => {
+      const code = readdirSync(join(root, "dist/client"), { recursive: true, encoding: "utf8" }).filter(file => /\.(js|map)$/.test(file)).map(file => readFileSync(join(root, "dist/client", file), "utf8")).join("\n");
+      return code + [...code.matchAll(/[A-Za-z0-9+/]{200,}={0,2}/g)].map(([blob]) => Buffer.from(blob, "base64").toString("latin1")).join("\n");
+    };
+
+    const status = async (app: { fetch: (request: Request, ...rest: object[]) => Promise<Response> }, path: string) => (await app.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {})).status;
+
+    it("will keep the calls no worker or page imports closed, and stub shared, inline and nested workers", async () => {
+      const root = project({
+        ...WORKERS,
+        "app/index.tsx": `import S from "./w.ts?sharedworker"; import I from "./i.ts?worker&inline"; export default () => <h1>{String([S, I])}</h1>;`,
+        "app/w.ts": `new Worker(new URL("./n.ts", import.meta.url), { type: "module" });`,
+        "app/n.ts": `import { ping } from "./_"; ping().then(postMessage);`,
+        "app/i.ts": `import { pong } from "../api/calls"; pong().then(postMessage);`,
+      });
+      const { default: app } = await built(root);
+
+      expect(client(root)).not.toMatch(/MODULE_MARK|API_MARK/);
+      expect([await status(app, "/ping"), await status(app, "/api/calls/pong"), await status(app, "/idle"), await status(app, "/api/calls/rest")]).toEqual([200, 200, 404, 404]);
+    });
+
+    it("will run a user's worker plugins beside the host's", async () => {
+      const root = project({ ...WORKERS, "app/w.ts": `import { ping } from "./_"; ping().then(() => postMessage("USER_MARK"));` });
+      const user: Plugin = { name: "user", transform: code => (code.includes("USER_MARK") ? code.replace("USER_MARK", "USER_DONE") : undefined) };
+      const config = clientBuild(root);
+
+      await build({ ...config, worker: { plugins: () => [user] }, configFile: false, logLevel: "silent", resolve: SOURCES });
+
+      expect(client(root)).toContain("USER_DONE");
+      expect(client(root)).not.toContain("MODULE_MARK");
+    });
 
     it("will build a worker's _ and api/ imports as stubs, both forms, and serve the calls it opens", async () => {
       const root = project(WORKERS);

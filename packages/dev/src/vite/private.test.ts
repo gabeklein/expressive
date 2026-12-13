@@ -22,6 +22,10 @@ describe("privateOf", () => {
     expect(["_/audit.ts", "_/sub/index.ts", "_report/lib.ts", "_notes.md", "(admin)/_/x/y.ts", "_types.d.ts", "_x.test.ts"].map(file => privateOf(APP, join(APP, file))?.module)).toEqual([false, false, false, false, false, false, false]);
   });
 
+  it("will pass over a _ style file - a partial - but not one in a _ folder", () => {
+    expect(["_vars.scss", "(admin)/_p.css", "lib/_x.less", "_/_p.scss", "_/x.css"].map(file => privateOf(APP, join(APP, file)))).toEqual([undefined, undefined, undefined, { owner: APP, module: false }, { owner: APP, module: false }]);
+  });
+
   it("will find nothing outside app/'s _ entries", () => {
     expect([APP, "/x/api/_x.ts", "/elsewhere/_x.ts", join(APP, "(a)/b.ts"), join(APP, "__mocks__/a.ts")].map(file => privateOf(APP, file))).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });

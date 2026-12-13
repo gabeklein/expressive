@@ -5,6 +5,7 @@ import { moduleOf, type Value } from "@expressive/rpc/vite";
 import type { Key } from "./params";
 import { paramOf, parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
+import { STYLE } from "./private";
 import { scanExports } from "./scan";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
@@ -295,7 +296,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     const ext = extname(entry);
 
     if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
-    if (UNDERSCORE.test(entry)) {
+    if (UNDERSCORE.test(entry) && !partial(entry, isDir)) {
       hidden(node, full, isDir, walk);
       continue;
     }
@@ -522,6 +523,9 @@ function reserved(entry: string, full: string, dir: boolean, walk: Walk) {
 
 const UNDERSCORE = /^_(?!_)/;
 
+/** A `_name` style file - a partial, plain code wherever it sits. */
+const partial = (entry: string, dir: boolean) => !dir && STYLE.test(entry);
+
 const INDEX = /^index\.[jt]sx?$/;
 
 /** A `_` entry in a route folder: `_.ts` or `_/index.ts` the folder's server module, `_name.ts` or `_name/index.ts` a named one - failing another file, a file beside a folder of its name, and a `_` name inside. */
@@ -554,7 +558,7 @@ function hidden(node: RouteNode, full: string, dir: boolean, walk: Walk) {
 /** Fails a `_` name below a `_` folder - everything there is a helper. */
 function inside(below: Entry[], walk: Walk) {
   for (const { entry, full, isDir } of below) {
-    if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` name inside a \`_\` folder means nothing - everything there is a helper; rename it.`);
+    if (UNDERSCORE.test(entry) && !partial(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` name inside a \`_\` folder means nothing - everything there is a helper; rename it.`);
     if (isDir) inside(entries(full, walk), walk);
   }
 }
@@ -595,7 +599,7 @@ async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
   if (dir) {
     for (const { entry, full, isDir } of entries(path, walk)) {
       if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
-      if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
+      if (UNDERSCORE.test(entry) && !partial(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
       else if (!isDir && !ROUTE_EXT.has(extname(entry))) continue;
       else if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
       else await plain(full, isDir, walk);

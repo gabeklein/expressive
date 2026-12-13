@@ -491,6 +491,12 @@ describe("serverModules", () => {
     expect(error.message.split("\n").sort()).toEqual(["app/(a)/_/h.ts", "app/(a)/shared", "app/_x.ts", "app/plain/lib"].map(name => `${name}: it is a link - app/ can't contain links; move the files in.`));
   });
 
+  it("will pass over _ style files - partials - in route, plain and _ folders", async () => {
+    const root = write({ "index.tsx": PAGE, "_vars.scss": "", "(a)/index.tsx": PAGE, "(a)/_p.css": "", "(a)/_.ts": "export async function f() {}", "lib/_x.less": "", "lib/x.ts": "", "_/_p.scss": "", "_/h.ts": "" });
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_.ts"]);
+  });
+
   it("will pass over links the walk never reads - dotfiles, an editor's dangling lock, node_modules, tests - and skip dot and node_modules folders", async () => {
     const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_.ts": "export async function f() {}", ".cache/(x).tsx": PAGE, "node_modules/pkg/(y).tsx": PAGE, "lib/x.ts": "" });
 
