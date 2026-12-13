@@ -336,7 +336,8 @@ import { rename, Taken } from "./_";
 - Direct imports only from the module's own folder and below - client and server, `api/` too, any path spelling. Shared server code goes in `api/`. A plain module in the folder may re-export a `_` module's calls further out - only stubs reach the client and gates still run: gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST - a call never shadows a page; other methods on page paths behave as before. One server serves both, dev and both targets.
 - Stubbed at generation and prerendering; never in the client bundle. Workers get stubs from `_` and `api/` under the same rules.
-- The client and worker builds fail on any `_`-folder or `api/` file reaching a chunk or emitted asset (`new URL`, CSS `url()`, `index.html`, plugins - "dist would carry ..."); such files never inline as data URIs. A style pulling one in (`@import`, `composes`, Sass `@use`/`load-css`, Less imports) fails the build and the dev transform.
+- Server scripts under `_` and `api/` never reach the client, as code or inlined bytes: the client and worker builds fail on a `_`-folder or `api/` file in a chunk or emitted asset, or on a server script's source or base64 anywhere in the output, sourcemaps included ("dist would carry ..."). Scripts under 32 non-space characters aren't searched for.
+- Other `_`-folder files are kept out of chunks and emitted assets, but style pipelines (`@import`, `composes`, preprocessor inlining) and `publicDir` aren't policed - keep server-only data in scripts.
 - `_name.css`/`.scss`/`.less`/... is a plain file, not a `_` module - Sass partials work in `app/`. A `_` folder stays private whatever it holds.
 - A `_` default that isn't a function at runtime refuses every call below it with 500 - dev and both builds.
 - Static paths only: a `_` module below a folder whose route declares params fails - take ids as arguments. A folder's rest param doesn't count.

@@ -691,12 +691,15 @@ import { rename, Taken } from "./_";
   answered as before. Pages and calls are served by one server, in dev and from either build target.
 - `_` modules are stubbed at generation and in prerendering, and never bundled for the client - a
   worker's imports from `_` modules and `api/` are stubs too, under the same rules.
-- The client build and every worker build check what they would ship: a file in a `_` folder or in
-  `api/` that reaches a chunk or an emitted asset - through `new URL(..., import.meta.url)`, a CSS
-  `url()`, an `<img>` in `index.html`, a plugin, anything - fails the build ("dist would carry
-  app/_/x.svg - ..."), and such files are never inlined as data URIs. A style that pulls one in -
-  `@import`, `composes`, Sass `@use` or `meta.load-css`, a Less import - fails the build and the dev
-  transform, naming the style. Stubs are all that crosses.
+- Server scripts under `_` folders and `api/` never reach the client, as code or as inlined bytes.
+  The client build and every worker build fail when one would: a file from a `_` folder or `api/`
+  in a chunk or an emitted asset (`new URL(..., import.meta.url)`, a CSS `url()`, an `<img>` in
+  `index.html`, a plugin - "dist would carry app/_/x.svg - ..."), or a server script's source or its
+  base64 anywhere in the output, sourcemaps included ("dist would carry app/_/index.ts in
+  assets/index-x.js - ..."). Scripts under 32 non-space characters aren't searched for.
+- Other files in a `_` folder are kept out of client chunks and emitted assets, but style pipelines
+  (`@import`, `composes`, preprocessor inlining) and `publicDir` aren't policed - keep server-only
+  data in scripts.
 - A style file named `_name.css` (or `.scss`, `.sass`, `.less`, `.styl`, ...) is a plain file, not a `_`
   module, so Sass partials work anywhere in `app/`. A `_` folder stays private whatever it holds.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev

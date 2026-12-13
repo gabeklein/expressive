@@ -39,9 +39,13 @@ app/(admin)/
   follows a file's real path, so nothing outside `app/` is ever private, nothing under a `_` folder is
   reachable through a link, and a hard link outside a `_` folder to a file in one isn't private.
 - Workers import `_` modules and `api/` as the client does - stubs, same rules.
-- The guarantee is an audit: the client build and every worker build fail when a file in a `_` folder or
-  `api/` would reach a chunk or an emitted asset, and such files never inline as data URIs. A style that
-  pulls one in fails the build and the dev transform. The import checks stay for their clearer messages.
+- The guarantee covers server scripts: those under `_` folders and `api/` never reach the client, as
+  code or inlined bytes. The client build and every worker build fail when a `_`-folder or `api/` file
+  would be a chunk module or an emitted asset, or when a server script's source or base64 appears in
+  any output, sourcemaps included (scripts under 32 non-space characters aren't searched for). The
+  import checks stay for their clearer messages.
+- Other files in a `_` folder are kept out of chunks and emitted assets, but style pipelines (`@import`,
+  `composes`, preprocessor inlining) and `publicDir` aren't policed - keep server-only data in scripts.
 - `_name.css`, `.scss`, `.less` and other style files are plain files, not `_` modules - Sass partials
   work in `app/`. A `_` folder stays private whatever it holds.
 
