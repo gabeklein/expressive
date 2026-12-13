@@ -356,7 +356,8 @@ describe('appearance', () => {
     ['a rule is a token', { _also: 'token' }, 'Rule "_also" must be an object.'],
     ['a rule array holds a token', { _also: [{ color: 'red' }, 'token'] }, 'Rule "_also" must be an object.'],
     ['a map uses an unknown condition', { $hover: { color: 'red' } }, 'Unknown condition "$hover".'],
-    ['a subcomponent is nested', { _Title: { color: 'red' } }, 'Subcomponent "_Title" must be at the top of a style() map.']
+    ['a subcomponent is nested', { _Title: { color: 'red' } }, 'Subcomponent "_Title" must be at the top of a style() map.'],
+    ['a subcomponent is in a condition', { ':hover': { '@media print': { _Title: {} } } }, 'Subcomponent "_Title" must be at the top of a style() map.']
   ])('will throw if %s', (_, map, message) => {
     expect(() => createStyleScope(undefined, map as any)).toThrow(message);
   });

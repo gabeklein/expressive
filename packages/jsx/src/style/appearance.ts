@@ -91,8 +91,7 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
     const key = defines ? written : alias(macros, written);
     const entry = flatten((value as StyleMap)[written], key);
 
-    if (SUBCOMPONENT.test(key))
-      throw new Error(`Subcomponent "${key}" must be at the top of a style() map.`);
+    nested(key);
 
     if (defines && key[0] == '$') macros[key] = entry;
     else if (key[0] == '_') {
@@ -142,12 +141,19 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
   return scope;
 }
 
+function nested(key: string) {
+  if (SUBCOMPONENT.test(key))
+    throw new Error(`Subcomponent "${key}" must be at the top of a style() map.`);
+}
+
 function lift(frame: Frame, paths: string[][], body: StyleMap, own: string[], source: StyleMap, macros: StyleMap) {
   const rest: StyleMap = {};
 
   for (const written of Object.keys(body)) {
     const key = alias(macros, written);
     const entry = flatten(body[written], key);
+
+    nested(key);
 
     if (key[0] == '_') {
       const name = key.slice(1);
