@@ -1617,8 +1617,10 @@ describe("vite host", () => {
         "src/x.ts": "export const kept = 'MODULE_MARK'; export async function save() {}",
       });
       symlinkSync(join(root, "src/x.ts"), join(root, "app/(admin)/_x.ts"));
+      symlinkSync(root, `${root}-link`, "dir");
+      dirs.push(`${root}-link`);
 
-      const server = await serve(realpathSync(root));
+      const server = await serve(`${root}-link`);
       await server.listen(0);
       const call = await fetch(new URL("/admin/save", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
 
@@ -1654,13 +1656,80 @@ describe("vite host", () => {
       expect([reply.status, (await reply.json()).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /)]);
     });
 
+    it("will refuse a style's import from a _ folder or api/, in a build and dev, and keep other imports", async () => {
+      const files = {
+        ...HIDDEN,
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": `import "./s.css"; ${PAGE}`,
+        "app/_/x.css": `.a::after { content: "STYLE_MARK"; }`,
+        "api/x.css": `.b::after { content: "API_MARK"; }`,
+        "app/ok.css": ".c { color: red; }",
+      };
+      const cases = [
+        [`@import "./ok.css"; @import url("./_/x.css");`, "app/s.css imports app/_/x.css - a `_` folder holds server code; the client loads none of it. Keep shared styles outside it."],
+        [`@import '../api/x.css';`, "app/s.css imports api/x.css - api/ holds server code"],
+        [`@import "./_/missing";`, "app/s.css imports app/_/missing - a `_` folder holds server code"],
+      ] as const;
+
+      for (const [css, refused] of cases) await expect(built(project({ ...files, "app/s.css": css }))).rejects.toThrow(refused);
+
+      const server = await serve(realpathSync(project({ ...files, "app/s.css": cases[0][0] })));
+      await expect(server.transformRequest("/app/s.css")).rejects.toThrow(cases[0][1]);
+
+      const root = project({ ...files, "app/s.css": `@import "./ok.css";` });
+      await built(root);
+      expect(readdirSync(join(root, "dist/client/assets")).filter(file => file.endsWith(".css")).map(file => readFileSync(join(root, "dist/client/assets", file), "utf8")).join("")).toContain("red");
+    });
+
+    it("will serve _ modules from a root reached through a link", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "app/_/q.sql": "SELECT 'DATA_MARK'" }));
+      symlinkSync(root, `${root}-link`, "dir");
+      dirs.push(`${root}-link`);
+
+      const server = await serve(`${root}-link`);
+      await server.listen(0);
+      await server.transformRequest("/app/(admin)/index.tsx");
+      const at = (path: string, init?: RequestInit) => fetch(new URL(path, server.resolvedUrls!.local[0]), init);
+      const save = await at("/admin/save", { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: '["a"]' });
+
+      expect([save.status, await save.json()]).toEqual([200, "a"]);
+      for (const path of ["/app/_/q.sql", `/@fs${root}/app/_/q.sql`, `/@fs${root}-link/app/_/q.sql`, `/@fs${root}-link/app/_/session.ts`]) expect([path, (await at(path)).status]).toEqual([path, 404]);
+      await expect(server.transformRequest("/app/_/session.ts")).rejects.toThrow("app/_/session.ts: a `_` helper is server code");
+    });
+
+    it("will leave paths under app/ that hold no _ file, and public/ files, as they were", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "public/app/_pub/logo.txt": "LOGO", "public/app/_x.ts": "PUBLIC_TS" }));
+      const server = await serve(root);
+      await server.listen(0);
+      const at = (path: string) => fetch(new URL(path, server.resolvedUrls!.local[0]));
+
+      expect(await (await at("/app/_pub/logo.txt")).text()).toBe("LOGO");
+      expect(await (await at("/app/_draft")).text()).not.toBe("Not found.");
+      expect(await (await at("/app/_/q.sql%E0")).text()).not.toContain("DATA_MARK");
+    });
+
+    it("will retry a failed _ scan on the next call, without waiting for a change under app/", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "app/(admin)/_report.ts": "export default class Gate {} export async function monthly() { return 1; }" }));
+      const server = await serve(root);
+      await server.listen(0);
+      const monthly = async () => {
+        const reply = await fetch(new URL("/admin/report/monthly", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" });
+        return [reply.status, await reply.json()];
+      };
+
+      expect(await monthly()).toEqual([500, { message: expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /) }]);
+      writeFileSync(join(root, "app/(admin)/_report.ts"), "export default () => {}; export async function monthly() { return 1; }");
+      await server.transformRequest("/app/(admin)/index.tsx");
+      expect(await monthly()).toEqual([200, 1]);
+    });
+
     it("will refuse every request for a file under _ but a module's stub", async () => {
       const root = realpathSync(project({ ...HIDDEN, "app/_/q.sql": "SELECT 'DATA_MARK'" }));
       const server = await serve(root);
       await server.listen(0);
       const at = (path: string) => fetch(new URL(path, server.resolvedUrls!.local[0]));
 
-      for (const path of ["/app/_/session.ts", "/app/_/q.sql", "/app/_/q.sql?raw", `/@fs${root}/app/_/q.sql`, `/@fs${root}/app/_/q.sql?raw`, `/@id/${root}/app/_/session.ts`, "/app/(admin)/_report.ts?raw", `/@fs${root}/app/(admin)/_report.ts?url`, "/app/_/%E0%A4%A"]) {
+      for (const path of ["/app/_/session.ts", "/app/_/q.sql", "/app/_/q.sql?raw", `/@fs${root}/app/_/q.sql`, `/@fs${root}/app/_/q.sql?raw`, `/@id/${root}/app/_/session.ts`, "/app/(admin)/_report.ts?raw", `/@fs${root}/app/(admin)/_report.ts?url`]) {
         const reply = await at(path);
         expect([path, reply.status, await reply.text()]).toEqual([path, 404, "Not found."]);
       }
@@ -1746,6 +1815,57 @@ describe("vite host", () => {
       expect(await (await app.fetch(new Request("http://localhost/admin", { headers: { accept: "text/html" } }), { ASSETS }, {})).text()).toBe("shell");
       expect(read("dist/client")).not.toMatch(/SESSION_MARK|HIDDEN_MARK|Sign in/);
       expect(read("dist/server")).not.toContain("HIDDEN_MARK");
+    });
+  });
+
+  describe("workers", () => {
+    const WORKERS = {
+      "index.html": "<html><body></body></html>",
+      "index.ts": `export default { target: "fetch" };`,
+      "app/index.tsx": `import W from "./w.ts?worker"; export default () => <h1>{String(W)}</h1>;`,
+      "app/(other)/index.tsx": `const start = () => new Worker(new URL("./v.ts", import.meta.url), { type: "module" }); export default () => <h1>{String(start)}</h1>;`,
+      "app/w.ts": `import { ping } from "./_"; import { pong } from "../api/calls"; Promise.all([ping(), pong()]).then(postMessage);`,
+      "app/(other)/v.ts": `import { ping } from "../_"; import { pong } from "../../api/calls"; Promise.all([ping(), pong()]).then(postMessage);`,
+      "app/_/index.ts": `const mark = "MODULE_MARK"; export async function ping() { return mark; }`,
+      "api/calls.ts": `const mark = "API_MARK"; export async function pong() { return mark; }`,
+    };
+
+    const client = (root: string) => readdirSync(join(root, "dist/client"), { recursive: true, encoding: "utf8" }).filter(file => /\.(js|map)$/.test(file)).map(file => readFileSync(join(root, "dist/client", file), "utf8")).join("\n");
+
+    it("will build a worker's _ and api/ imports as stubs, both forms, and serve the calls it opens", async () => {
+      const root = project(WORKERS);
+      const { default: app } = await built(root);
+      const call = async (path: string) => (await app.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {})).json();
+      const workers = readdirSync(join(root, "dist/client/assets")).filter(file => /^[wv]-.*\.js$/.test(file));
+
+      expect(workers).toHaveLength(2);
+      expect(client(root)).not.toMatch(/MODULE_MARK|API_MARK/);
+      expect([await call("/ping"), await call("/api/calls/pong")]).toEqual(["MODULE_MARK", "API_MARK"]);
+    });
+
+    it("will refuse a worker's import of a _ helper or an api/ route, both forms, in a build and dev", async () => {
+      const cases = [
+        [{ "app/_/h.ts": `export const s = "HELPER_MARK";`, "app/w.ts": `import { s } from "./_/h"; postMessage(s);` }, "app/w.ts imports app/_/h.ts - a `_` helper is server code"],
+        [{ "app/_/h.ts": `export const s = "HELPER_MARK";`, "app/(other)/v.ts": `import { s } from "../_/h"; postMessage(s);` }, "app/(other)/v.ts imports app/_/h.ts - a `_` helper is server code"],
+        [{ "api/(hi).ts": "export const GET = () => 'hi';", "app/w.ts": `import * as hi from "../api/(hi)"; postMessage(String(hi));` }, "app/w.ts imports api/(hi).ts - a (name) route serves HTTP"],
+      ] as const;
+
+      for (const [files, refused] of cases) await expect(built(project({ ...WORKERS, ...files }))).rejects.toThrow(refused);
+
+      const server = await serve(realpathSync(project({ ...WORKERS, ...cases[0][0] })));
+      await expect(server.transformRequest("/app/w.ts?worker_file&type=module")).rejects.toThrow(cases[0][1]);
+    });
+
+    it("will serve a worker's _ and api/ imports as stubs in dev, and answer the calls it opens", async () => {
+      const server = await serve(realpathSync(project(WORKERS)));
+      await server.listen(0);
+      const worker = await server.transformRequest("/app/w.ts?worker_file&type=module");
+      const call = async (path: string) => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).json();
+
+      expect(worker!.code).not.toMatch(/MODULE_MARK|API_MARK/);
+      await server.transformRequest("/app/_/index.ts");
+      await server.transformRequest("/api/calls.ts");
+      expect([await call("/ping"), await call("/api/calls/pong")]).toEqual(["MODULE_MARK", "API_MARK"]);
     });
   });
 

@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { extname } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { normalizePath } from "vite";
 
 import type { Sources } from "@expressive/rpc/vite";
@@ -43,7 +43,7 @@ const real = (path: string) => {
   }
 };
 
-/** `app/`'s files by their real path, in its real case, read as under `appDir` - a path that doesn't resolve read as written. */
+/** `app/`'s files by their real path, in its real case, read as under `appDir` - a path that doesn't resolve read as written; `written` judges a path by its folder's real path and its name as written. */
 export function canonical(appDir: string) {
   const app = normalizePath(appDir);
   let at: string | undefined;
@@ -59,7 +59,7 @@ export function canonical(appDir: string) {
     return inside ? app + found.slice(at!.length) : (found ?? path);
   };
 
-  return { logical, of: (file: string) => privateOf(appDir, logical(file)) };
+  return { logical, of: (file: string) => privateOf(appDir, logical(file)), written: (file: string) => privateOf(appDir, join(logical(dirname(file)), basename(file))) };
 }
 
 /** A `_` module's calls and error classes - its default is its gate, never a call. */

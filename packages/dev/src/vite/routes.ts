@@ -561,7 +561,7 @@ function inside(below: Entry[], walk: Walk) {
 
 type Entry = { entry: string; full: string; isDir: boolean };
 
-/** A folder's entries, sorted - failing a link, which `app/` can't hold, and what can't be read. */
+/** A folder's entries, sorted and without dotfiles or `node_modules` - failing a link the walk reads, which `app/` can't hold, and what can't be read. */
 function entries(dir: string, walk: Walk): Entry[] {
   const unread = (path: string, error: unknown, slash = "") => void walk.found.push(`${nameOf(walk.appDir, path)}${slash}: it can't be read - ${message(error)}`);
   let names: string[];
@@ -575,9 +575,12 @@ function entries(dir: string, walk: Walk): Entry[] {
   return names.flatMap(entry => {
     const full = join(dir, entry);
 
+    if (entry.startsWith(".") || entry === "node_modules") return [];
+
     try {
       const stat = lstatSync(full);
 
+      if (stat.isSymbolicLink() && skipped(entry, false)) return [];
       if (stat.isSymbolicLink()) return walk.found.push(`${nameOf(walk.appDir, full)}: it is a link - app/ can't contain links; move the files in.`), [];
 
       return [{ entry, full, isDir: stat.isDirectory() }];

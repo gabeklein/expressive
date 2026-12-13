@@ -491,6 +491,17 @@ describe("serverModules", () => {
     expect(error.message.split("\n").sort()).toEqual(["app/(a)/_/h.ts", "app/(a)/shared", "app/_x.ts", "app/plain/lib"].map(name => `${name}: it is a link - app/ can't contain links; move the files in.`));
   });
 
+  it("will pass over links the walk never reads - dotfiles, an editor's dangling lock, node_modules, tests - and skip dot and node_modules folders", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_.ts": "export async function f() {}", ".cache/(x).tsx": PAGE, "node_modules/pkg/(y).tsx": PAGE, "lib/x.ts": "" });
+
+    symlinkSync("gabe@host.1234:1700000000", join(root, "app/(a)/.#index.tsx"));
+    symlinkSync(join(root, "lib"), join(root, "app/.hidden"), "dir");
+    symlinkSync(join(root, "lib"), join(root, "app/node_modules/linked"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/x.test.ts"));
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_.ts"]);
+  });
+
   it.skipIf(process.getuid?.() === 0)("will fail a folder under app/ that can't be read, or whose entries can't be", async () => {
     const root = write({ "index.tsx": PAGE, "(locked)/index.tsx": PAGE, "(blind)/index.tsx": PAGE });
 

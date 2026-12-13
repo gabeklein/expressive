@@ -15,7 +15,7 @@ import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
-import { canonical, privateOf, reaches, scanServer, verifyServer } from "./private";
+import { canonical, reaches, scanServer, verifyServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -197,6 +197,17 @@ export function host(dotenv: boolean): Plugin<Host> {
   const apiRoute = (file: string) => (inApi(file) ? apiScanned().routes.find(route => normalizePath(route.file) === normalizePath(file)) : undefined);
 
   const imports = new Map<string, Map<string, string[] | "*">>();
+  const rendered = new Map<string, string[]>();
+
+  const render = (bundle: Rollup.OutputBundle) => {
+    for (const chunk of Object.values(bundle))
+      for (const [id, module] of Object.entries((chunk as Rollup.OutputChunk).modules ?? {})) {
+        const file = id.split("?")[0];
+
+        for (const key of new Set([file, privacy?.logical(file) ?? file])) rendered.set(key, [...(rendered.get(key) ?? []), ...module.renderedExports]);
+      }
+  };
+
 
   const ownsApi = (file: string) => !!apiRoute(file);
 
@@ -263,6 +274,15 @@ export function host(dotenv: boolean): Plugin<Host> {
     return names;
   };
 
+  const styled = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
+    for (const [, spec] of code.matchAll(STYLE_IMPORT)) {
+      const file = (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? join(dirname(from), spec);
+      const kept = hiddenOf(file) ? "a `_` folder holds server code" : inApi(file) && "api/ holds server code";
+
+      if (kept) context.error(`${relative(root, from)} imports ${relative(root, file)} - ${kept}; the client loads none of it. Keep shared styles outside it.`);
+    }
+  };
+
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
 
   const entries = () => [join(root, "index.ts"), join(root, "index.dev.ts")].map(file => existsSync(file) && file);
@@ -314,7 +334,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   const readShell = () =>
     project.htmlPath ? ensureBootstrap(readFileSync(project.htmlPath, "utf8")) : SHELL;
 
-  return {
+  const self: Plugin<Host> = {
     name: "expressive",
     enforce: "pre",
 
@@ -342,6 +362,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
         optimizeDeps: { entries, include: DEPS },
         resolve: { alias: hosted() },
+        worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: SHARED } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: SHARED }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
@@ -455,9 +476,9 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
       const hidden = resolved && hiddenOf(resolved.id.split("?")[0]);
-      const written = /^\.\.?\//.test(id) && project.appDir && privateOf(project.appDir, join(dirname(importer.split("?")[0]), id));
+      const written = /^\.\.?\//.test(id) && privacy?.written(join(dirname(importer.split("?")[0]), id));
 
-      if (resolved && written && !hidden) this.error(`${relative(root, importer)} imports ${id}, which leaves app/ for ${relative(root, resolved.id.split("?")[0])} - app/ can't contain links; move the files in.`);
+      if (resolved && written && !hidden) this.error(`${relative(root, importer.split("?")[0])} imports ${id}, which leaves app/ for ${relative(root, resolved.id.split("?")[0])} - app/ can't contain links; move the files in.`);
 
       if (hidden) {
         const file = resolved.id.split("?")[0];
@@ -466,8 +487,8 @@ export function host(dotenv: boolean): Plugin<Host> {
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
         if (normalizePath(from) === normalizePath(htmlId)) return resolved;
         if (!reaches(hidden.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
-          this.error(`${relative(root, importer)} imports ${relative(root, file)} - a \`_\` module and its helpers are private to ${relative(root, hidden.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
-        if (!options.ssr && !hidden.module && !typeOnly(from, id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a \`_\` helper is server code; the client imports calls, Error classes and types from a \`_\` module.`);
+          this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module and its helpers are private to ${relative(root, hidden.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
+        if (!options.ssr && !hidden.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` helper is server code; the client imports calls, Error classes and types from a \`_\` module.`);
 
         return resolved;
       }
@@ -480,10 +501,10 @@ export function host(dotenv: boolean): Plugin<Host> {
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
         const kind = apiRoute(file)?.kind;
 
-        if (!kind) this.error(`${relative(root, importer)} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
+        if (!kind) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (inApi(importer)) return resolved;
 
-        if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - ${serverOnly(kind)}`);
+        if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${serverOnly(kind)}`);
 
         return resolved;
       }
@@ -581,6 +602,9 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (stub) return { code: `export { default } from ${JSON.stringify(built(this, stub))};\n`, map: null };
 
       const path = id.split("?")[0];
+
+      if (!options?.ssr && STYLE.test(path)) return void (await styled(this, code, path));
+
       const problem = !options?.ssr && (await guardScript(code, path));
 
       if (problem) this.error(`${relative(root, path)} ${problem}`);
@@ -589,16 +613,10 @@ export function host(dotenv: boolean): Plugin<Host> {
 
     generateBundle(_options, bundle) {
       if (build === "client" && !prerendering) {
-        const rendered = new Map<string, string[]>();
-
-        for (const chunk of Object.values(bundle))
-          for (const [id, module] of Object.entries((chunk as Rollup.OutputChunk).modules ?? {})) {
-            const file = id.split("?")[0];
-
-            for (const key of new Set([file, privacy?.logical(file) ?? file])) rendered.set(key, [...(rendered.get(key) ?? []), ...module.renderedExports]);
-          }
+        render(bundle);
 
         for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
+        rendered.clear();
       }
 
       const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
@@ -751,7 +769,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const hiddenRouting: Api = {
         prefix: base.slice(0, -1),
-        routes: () => (hiddenTable ??= hiddenTableOf()),
+        routes: () => (hiddenTable ??= hiddenTableOf().catch(error => ((hiddenTable = undefined), Promise.reject(error)))),
       };
 
       const shifted = (file: string) => {
@@ -823,14 +841,15 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         try {
           const decoded = decodeURIComponent(path);
-          const files = [join(root, decoded), ...(/^\/@(fs|id)\//.test(decoded) ? [decoded.slice(4), join(root, decoded.slice(4))] : [])];
+          const named = /^\/@(fs|id)\//.test(decoded) ? decoded.slice(4).replace(/^\/__x00__/, "") : undefined;
+          const files = [join(root, decoded), ...(named ? [named, join(root, named)] : [])];
 
           return files.some(file => {
-            const hidden = hiddenOf(file);
+            const hidden = existsSync(file) && hiddenOf(file);
             return !!hidden && (!hidden.module || queried);
           });
         } catch {
-          return /\/_(?!_)/.test(path);
+          return false;
         }
       };
 
@@ -942,6 +961,10 @@ export function host(dotenv: boolean): Plugin<Host> {
       };
     },
   };
+
+  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle: (_options, bundle) => render(bundle) };
+
+  return self;
 }
 
 const serverOnly = (kind: "gate" | "route") => `${kind === "gate" ? "an index gates its folder" : "a (name) route serves HTTP"} on the server, so the client imports nothing from it; import calls from a plain module.`;
@@ -1068,6 +1091,10 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 }
 
 const STUB = ["t", "v", "import"];
+
+const STYLE = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$/;
+
+const STYLE_IMPORT = /@(?:import|use|forward|require)\s+(?:url\(\s*)?["']([^"']+)["']/g;
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);
