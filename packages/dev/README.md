@@ -689,7 +689,9 @@ import { rename, Taken } from "./_";
   gates still run - so gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST, so a call never shadows a page; any other method on a page path is
   answered as before. Pages and calls are served by one server, in dev and from either build target.
-- `_` modules are stubbed at generation and in prerendering, and never bundled for the client.
+- `_` modules are stubbed at generation and in prerendering, and never bundled for the client - a
+  worker's imports from `_` modules and `api/` are stubs too, under the same rules. A style can't
+  `@import` from a `_` folder or `api/`.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
   and either build.
 - Calls sit on static paths for now: a `_` module below a folder whose route declares params fails -
@@ -700,7 +702,9 @@ import { rename, Taken } from "./_";
   beside `(claims)/` or `(claims).tsx`); at `app/`, a module or a `_` call named `api`, or one on
   `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse;
   a link anywhere under `app/`, file or folder, wherever it points - move the files in; a folder under
-  `app/` that can't be read.
+  `app/` that can't be read. Generation skips dotfiles, `node_modules` and tests, links among them
+  too. Privacy follows a file's real path, so a hard link outside a `_` folder to a file in one isn't
+  private.
   The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save

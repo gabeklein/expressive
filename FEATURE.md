@@ -35,8 +35,11 @@ app/(admin)/
   server code goes in `api/`. The rule checks direct imports only; a re-export through a plain module
   opens nothing, since gates are the security boundary.
 - `app/` holds no links: a link anywhere under it, file or folder, wherever it points, fails generation -
-  move the files in. Privacy follows a file's real path, so nothing outside `app/` is ever private, and
-  nothing under a `_` folder is reachable another way.
+  move the files in; generation skips dotfiles, `node_modules` and tests, links among them too. Privacy
+  follows a file's real path, so nothing outside `app/` is ever private, nothing under a `_` folder is
+  reachable through a link, and a hard link outside a `_` folder to a file in one isn't private.
+- Workers import `_` modules and `api/` as the client does - stubs, same rules. A style can't `@import`
+  from a `_` folder or `api/`.
 
 ## Gates
 
