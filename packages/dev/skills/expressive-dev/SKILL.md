@@ -332,13 +332,13 @@ import { rename, Taken } from "./_";
 ```
 
 - Async exports the client imports are calls, as from a plain `api/` module - same wire, stubs, imported-only serving, `Error` classes by id (`/admin#Taken`), types. Nothing else imports from a `_` module on the client; nothing at all from a helper.
-- `default` is a gate, never a call: the folder module's gates its folder and below, a named one's its own calls. Outermost first (`app/_.ts` first), before every call, each time - `api/` gate semantics: throw to refuse (`HttpError` → status), `next` wraps, gate Models `X.get()`-able in the call. Nothing runs on page loads - guard a page from its Route. `api/index.ts` doesn't gate `_` calls.
-- Importable only from the module's own folder and below - client and server, `api/` too. Shared server code goes in `api/`.
+- `default` is a gate, never a call - re-exported too (`export { default } from`; `export *` carries none): the folder module's gates its folder and below, a named one's its own calls. Outermost first (`app/_.ts` first), before every call, each time - `api/` gate semantics: throw to refuse (`HttpError` → status), `next` wraps, gate Models `X.get()`-able in the call. Nothing runs on page loads - guard a page from its Route. `api/index.ts` doesn't gate `_` calls.
+- Direct imports only from the module's own folder and below - client and server, `api/` too, through links and any path spelling. Shared server code goes in `api/`. A plain module in the folder may re-export a `_` module's calls further out - only stubs reach the client and gates still run: gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST - a call never shadows a page; other methods on page paths behave as before. One server serves both, dev and both targets.
 - Stubbed at generation and prerendering; never in the client bundle.
 - Static paths only: a `_` module below a folder whose route declares params fails - take ids as arguments. A folder's rest param doesn't count.
-- Fail generation: `(_x)`; a `_` name inside a `_` folder; a `_` entry in a plain folder; `_x.ts` beside `_x/`; `_x/` without `index.ts` (`_/` may hold only helpers); a non-script `_` file; a named module named like a route beside it (`_claims.ts` + `(claims)/` or `(claims).tsx`); at `app/`, a module or `_` call named `api` or on `build.assetsDir`; a class gate; a gate with no call at or below it.
-- Dev: editing a `_` module re-registers its calls; adding or removing one updates routing.
+- Fail generation: `(_x)`; a `_` name inside a `_` folder; a `_` entry in a plain folder; `_x.ts` beside `_x/`; `_x/` without `index.ts` (`_/` may hold only helpers); a non-script `_` file; a named module named like a route beside it (`_claims.ts` + `(claims)/` or `(claims).tsx`); at `app/`, a module or `_` call named `api` or on `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse. The build also fails on a problem in an unimported `_` module, as for `api/`.
+- Dev: editing a `_` module re-registers its calls; adding or removing one updates routing. A save under `app/` logs `_` problems; while the modules fail, a POST to a page path answers 500 naming the failure. Helpers and other files under `_` answer 404.
 
 ## env and index.dev.ts
 

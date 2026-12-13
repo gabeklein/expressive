@@ -675,14 +675,18 @@ import { rename, Taken } from "./_";
   same stubs, only imported calls served, `Error` classes crossing by id, types free. `rename`
   above is `POST /admin/rename`; `monthly` in `_report.ts` is `POST /admin/report/monthly`. The
   client imports nothing else from a `_` module and nothing at all from a helper.
-- A `_` module's `default` is a gate, never a call: `_.ts`'s or `_/index.ts`'s gates every call in
+- A `_` module's `default` is a gate, never a call - a re-exported one too (`export { default } from
+  "./gate"`), though `export *` carries no default: `_.ts`'s or `_/index.ts`'s gates every call in
   its folder and below, a named module's only its own. Gates run outermost first - `app/_.ts`'s
   first - before every call, each time, with `api/` gates' semantics: finish to pass, throw to refuse
   (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
-- A `_` module and its helpers are importable only from their own folder and below - client and
-  server code alike, `api/` included. Shared server code goes in `api/`.
+- A `_` module or helper may be imported directly only from its own folder and below - client and
+  server code alike, `api/` included, linked folders and any spelling of the path too. Shared server
+  code goes in `api/`. The check is on direct imports: a plain module in the folder can re-export a
+  `_` module's calls further out. That opens nothing - the client still gets only stubs, and the
+  gates still run - so gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST, so a call never shadows a page; any other method on a page path is
   answered as before. Pages and calls are served by one server, in dev and from either build target.
 - `_` modules are stubbed at generation and in prerendering, and never bundled for the client.
@@ -692,9 +696,12 @@ import { rename, Taken } from "./_";
   has no address); `_x.ts` beside `_x/`, a `_x/` without `index.ts` (but `_/` may hold only helpers),
   or a `_` file that isn't a script; a named module named like a route in its folder (`_claims.ts`
   beside `(claims)/` or `(claims).tsx`); at `app/`, a module or a `_` call named `api`, or one on
-  `build.assetsDir`; a class gate; a gate with no call at or below it.
+  `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse.
+  The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
-In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up.
+In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save
+under `app/` logs what is wrong with the `_` modules, and while one fails, a POST to a page path
+answers a 500 naming it. Requests for helpers and other files under a `_` folder answer 404.
 
 ### env and index.dev.ts
 

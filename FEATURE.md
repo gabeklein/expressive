@@ -30,9 +30,10 @@ app/(admin)/
 - A `_` module sits in a route folder or `app/` itself. One in a plain folder fails - it has no address.
 - Its async exports are calls, opened by client import as in `api/`. The client imports only its calls,
   `Error` classes and types; anything else fails.
-- A `_` module and its helpers are importable only from their own route folder and below - client or
-  server. A cross-folder import fails, so `(folder)/` never appears in an import path. Shared server
-  code goes in `api/`.
+- A `_` module and its helpers are importable directly only from their own route folder and below -
+  client or server. A cross-folder import fails, so `(folder)/` never appears in an import path. Shared
+  server code goes in `api/`. The rule checks direct imports only; a re-export through a plain module
+  opens nothing, since gates are the security boundary.
 
 ## Gates
 
