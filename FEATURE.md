@@ -44,7 +44,7 @@ app/(admin)/
 - The guarantee covers server scripts - `.ts .tsx .js .jsx .mjs .cjs .mts .cts` files under `_` folders
   and `api/`: they never reach the client through Vite's module graph, emitted assets or asset inlining.
   The client build and every worker build fail when a `_`-folder or `api/` file would be a chunk module
-  or an emitted asset, or when a server script is inlined as a `data:` URI in JS, CSS or HTML output.
+  or an emitted asset, or when a server script is inlined as a base64 `data:` URI (Vite's inlining) in JS, CSS or HTML output.
   The import checks stay for their clearer messages.
 - Outside it: style preprocessors that read files themselves (Less `@import (inline)` or `data-uri()`,
   `@import`, `composes`), plugins that read files and emit their own output, and `publicDir`. Other

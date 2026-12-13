@@ -696,8 +696,8 @@ import { rename, Taken } from "./_";
   inlining: the client build and every worker build fail if one would. That covers a file from a `_`
   folder or `api/` as a chunk module or an emitted asset (`new URL(..., import.meta.url)`, a CSS
   `url()`, an `<img>` in `index.html` - "dist would carry app/_/x.svg - ..."), and a server script
-  inlined as a `data:` URI in JS, CSS or HTML output ("dist would carry app/_/index.ts inlined in
-  assets/index-x.css - ...").
+  inlined as a base64 `data:` URI (Vite's inlining) in JS, CSS or HTML output ("dist would carry
+  app/_/index.ts inlined in assets/index-x.css - ...").
 - Outside the guarantee: style preprocessors that read files themselves (Less `@import (inline)` or
   `data-uri()`, `@import` and `composes` in general), plugins that read files and emit their own output,
   and `publicDir`. Other files in a `_` folder are kept out of chunks and emitted assets, but keep
