@@ -1594,6 +1594,28 @@ describe("vite host", () => {
       await gated(request => fetch(server.resolvedUrls!.local[0].replace(/\/$/, "") + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: "[]" }));
     });
 
+    it("will serve a _ module written as .mjs or .mts, in dev and a build", async () => {
+      const files = {
+        "index.html": "<html><body></body></html>",
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": `import { m } from "./_m.mjs"; import { t } from "./_t/index.mts"; export default () => <h1>{String([m, t])}</h1>;`,
+        "app/_m.mjs": "export async function m() { return 'm'; }",
+        "app/_t/index.mts": "export async function t(): Promise<string> { return 't'; }",
+      };
+      const { default: app } = await built(project(files));
+      const server = await serve(realpathSync(project(files)));
+      await server.listen(0);
+      await server.transformRequest("/app/index.tsx");
+      const post = { method: "POST", headers: { "content-type": "application/json" }, body: "[]" };
+
+      for (const path of ["/m/m", "/t/t"]) {
+        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
+        const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
+
+        expect([path, await prod.json(), await dev.json()]).toEqual([path, path[1], path[1]]);
+      }
+    });
+
     it("will run a re-exported default as a gate in a build", async () => {
       const { default: app } = await built(project(GATES(`import { Current, Forbidden } from "@expressive/rpc";`)));
 
@@ -1940,6 +1962,17 @@ describe("vite host", () => {
       expect(await (await at("/app/_/q.sql%E0")).text()).not.toContain("DATA_MARK");
     });
 
+    it("will answer a _ module's call in dev before a proxy or source file that shares its path", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "admin/save": "a file at the call's path" }));
+      const proxy: Plugin = { name: "proxy", config: () => ({ server: { proxy: { "/admin/report": "http://127.0.0.1:9" } } }) };
+      const server = await serve(root, expressive(), SOURCES, [proxy]);
+      await server.listen(0);
+      await server.transformRequest("/app/(admin)/index.tsx");
+      const post = async (path: string) => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: '["a"]' })).json();
+
+      expect([await post("/admin/save"), await post("/admin/report/monthly")]).toEqual(["a", [["root", "report"], "ann"]]);
+    });
+
     it("will keep pages and handle working in dev while a broken _ module refuses only its own calls, logging each problem once", async () => {
       const root = realpathSync(project({
         ...HIDDEN,
@@ -1969,7 +2002,7 @@ describe("vite host", () => {
 
       expect([status, JSON.parse(String(body)).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: it doesn't parse - /)]);
       expect(body).not.toContain("\\u001b");
-      expect(await post("/blog/anything")).toEqual([500, expect.stringContaining("app/(blog)/_.ts: its default gates nothing")]);
+      expect(await post("/blog/anything")).toEqual([500, expect.stringContaining("app/(blog)/_.ts: `_` names are server modules, and its default gates nothing")]);
       await expect(server.transformRequest("/app/(admin)/(r).tsx")).rejects.toThrow("app/(admin)/_report.ts: it doesn't parse - ");
 
       writeFileSync(join(root, "app/(admin)/_report.ts"), "export async function weekly( {");

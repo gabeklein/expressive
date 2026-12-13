@@ -2,7 +2,7 @@ import { install } from "@expressive/rpc/protocol";
 
 import type { App, Settings } from "../settings";
 import { verifyGate, type ApiRoute, type Exports } from "./api";
-import { compose as app, type Pages } from "./compose";
+import { compose as composed, type Pages } from "./compose";
 
 export type { App, AppOptions } from "../settings";
 export { Cookies, Current, type CookieOptions, type ExecutionCtx } from "@expressive/rpc";
@@ -25,11 +25,11 @@ interface ApiRefs {
  * const page = await app(new Request("http://x/invite/abc"), { assets: { fetch: async () => new Response("<html></html>") } });
  */
 export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages, modules?: ApiRefs): App {
-  if (api === undefined && pages === undefined && modules === undefined) return app(settings);
+  if (api === undefined && pages === undefined && modules === undefined) return composed(settings);
 
   install();
 
-  return app(settings, { api: refs(api), pages, app: refs(modules, gate) });
+  return composed(settings, { api: refs(api), pages, server: refs(modules, gate) });
 }
 
 /** A `_` module's gate as loaded, refusing every call when its default is no function. */

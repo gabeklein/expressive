@@ -59,7 +59,7 @@ describe("compose", () => {
   it("will answer a POST to a _ module's path as a call, after api/ and before pages, its gates outermost first", async () => {
     const order: string[] = [];
     const save = async (name: string) => [...order.splice(0), name];
-    const app = compose({}, { api, app: { prefix: "", routes: () => [
+    const app = compose({}, { api, server: { prefix: "", routes: () => [
       { name: "app/_.ts", path: [], kind: "gate", load: () => ({ default: () => void order.push("root") }) },
       { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "gate", load: () => ({ default: () => void order.push("report") }) },
       { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "call", calls: { save: ["name"] }, load: () => ({ save }) },
@@ -75,8 +75,8 @@ describe("compose", () => {
 
   it("will answer a _ call handle refused as a call", async () => {
     const handle = () => { throw new Taken("held"); };
-    const hidden = { prefix: "", routes: () => [{ name: "app/_.ts", path: [], kind: "call" as const, calls: { add: ["a", "b"] }, load: () => calls }] };
-    const app = compose({ handle }, { api, app: hidden });
+    const server = { prefix: "", routes: () => [{ name: "app/_.ts", path: [], kind: "call" as const, calls: { add: ["a", "b"] }, load: () => calls }] };
+    const app = compose({ handle }, { api, server });
     const called = await app(new Request("http://localhost/add", { method: "POST", headers: { "content-type": "application/json" }, body: "[1, 1]" }));
     const page = await app(new Request("http://localhost/add"));
 

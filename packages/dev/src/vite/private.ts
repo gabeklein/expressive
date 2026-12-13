@@ -1,17 +1,12 @@
 import { realpathSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { normalizePath } from "vite";
 
 import type { Sources } from "@expressive/rpc/vite";
 
 import { callScan, type RouteScan } from "./api";
+import { isIndex, isServer, skipped, UNDERSCORE } from "./names";
 import { scanExports } from "./scan";
-
-const SCRIPT = new Set([".ts", ".tsx", ".js", ".jsx"]);
-
-const SKIP = /\.(test|spec)\.|\.d\.ts$/;
-
-const UNDERSCORE = /^_(?!_)/;
 
 /** A style file's name - a `_name.scss` partial is no server module. */
 export const STYLE = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$/;
@@ -30,7 +25,7 @@ export function privateOf(appDir: string, file: string): { owner: string; module
 
   const [entry, below, ...rest] = parts.slice(at);
   const owner = [app, ...parts.slice(0, at)].join("/");
-  const module = below === undefined ? SCRIPT.has(extname(entry)) && !SKIP.test(entry) : !rest.length && /^index\.[jt]sx?$/.test(below);
+  const module = below === undefined ? isServer(entry) && !skipped(entry, false) : !rest.length && isIndex(below);
 
   return { owner, module };
 }

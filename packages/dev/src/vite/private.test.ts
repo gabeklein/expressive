@@ -11,15 +11,16 @@ const APP = "/x/app";
 
 describe("privateOf", () => {
   it("will read a _ module's owner folder, and a helper's", () => {
-    expect(["_.ts", "_/index.ts", "_report.ts", "_report/index.tsx", "(admin)/_/index.ts", "(admin)/_report.ts"].map(file => privateOf(APP, join(APP, file)))).toEqual([
+    expect(["_.ts", "_/index.ts", "_report.ts", "_report/index.tsx", "(admin)/_/index.ts", "(admin)/_report.ts", "_m.mjs", "_t/index.mts"].map(file => privateOf(APP, join(APP, file)))).toEqual([
       { owner: APP, module: true },
       { owner: APP, module: true },
       { owner: APP, module: true },
       { owner: APP, module: true },
       { owner: join(APP, "(admin)"), module: true },
       { owner: join(APP, "(admin)"), module: true },
+      ...Array(2).fill({ owner: APP, module: true }),
     ]);
-    expect(["_/audit.ts", "_/sub/index.ts", "_report/lib.ts", "_notes.md", "(admin)/_/x/y.ts", "_types.d.ts", "_x.test.ts"].map(file => privateOf(APP, join(APP, file))?.module)).toEqual([false, false, false, false, false, false, false]);
+    expect(["_/audit.ts", "_/sub/index.ts", "_report/lib.ts", "_notes.md", "(admin)/_/x/y.ts", "_types.d.ts", "_x.test.ts", "_c.cjs", "_u/index.cts"].map(file => privateOf(APP, join(APP, file))?.module)).toEqual([false, false, false, false, false, false, false, false, false]);
   });
 
   it("will pass over a _ style file - a partial - but not one in a _ folder", () => {

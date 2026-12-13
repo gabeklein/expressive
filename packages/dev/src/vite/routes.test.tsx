@@ -326,6 +326,8 @@ describe("generation errors", () => {
       "(_y).tsx": PAGE,
       "(_z)/index.tsx": PAGE,
       "_notes.md": "",
+      "_old.cjs": "",
+      "_older.cts": "",
       "util/deep/_x.ts": "",
       "util/_y/a.ts": "",
       "util/(_w).ts": "",
@@ -348,8 +350,10 @@ describe("generation errors", () => {
       "app/_.tsx and app/_/ are one module - a `_` name is a file or a folder, never both; keep one.",
       "app/_/_inner.ts: a `_` name inside a `_` folder means nothing - everything there is a helper; rename it.",
       "app/_/sub/_deep/: a `_` name inside a `_` folder means nothing - everything there is a helper; rename it.",
-      "app/_lib/: a named module's folder holds it as index.ts - add one, or move these helpers into _/.",
+      "app/_lib/: `_` names are server modules, and a named module's folder holds it as index.ts - add one, or move these helpers into _/.",
       "app/_notes.md: a `_` file is a server module, which is a script - keep other files in a `_` folder.",
+      "app/_old.cjs: a `_` file is a server module, which is an ES module - rename it _old.js.",
+      "app/_older.cts: a `_` file is a server module, which is an ES module - rename it _older.ts.",
       "app/_r/index.ts and app/_r.ts are one module - a `_` name is a file or a folder, never both; keep one.",
       "app/_s.ts and app/_s.tsx serve the same path - keep one.",
       "app/_t/index.ts and app/_t/index.tsx serve the same path - keep one.",
@@ -450,8 +454,8 @@ describe("serverModules", () => {
     }).catch(error => error);
 
     expect(error.message.split("\n").sort()).toEqual([
-      "app/(a)/_/index.ts: its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
-      "app/(a)/_n.ts: its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
+      "app/(a)/_/index.ts: `_` names are server modules, and its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
+      "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
       "app/(admin)/_Users.ts would serve /admin/Users, which app/(admin)/(users).tsx routes - rename one.",
       "app/(admin)/_claims.ts would serve /admin/claims, which app/(admin)/(claims)/ routes - rename one.",
       "app/(api)/_/index.ts would serve /api, which belongs to api/ - rename it.",

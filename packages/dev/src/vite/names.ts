@@ -2,6 +2,25 @@ import { basename, extname } from "node:path";
 
 const SKIP = /\.(test|spec)\.|\.d\.ts$/;
 
+/** A route or `api/` module's extension. */
+export const MODULE = new Set([".ts", ".tsx", ".js", ".jsx"]);
+
+/** A `_` module's extension - an ES module. */
+const SERVER = new Set([...MODULE, ".mjs", ".mts"]);
+
+/** A script's extension - any server script's, CommonJS too. */
+const SCRIPT = new Set([...SERVER, ".cjs", ".cts"]);
+
+export const isServer = (entry: string) => SERVER.has(extname(entry));
+
+export const isScript = (entry: string) => SCRIPT.has(extname(entry));
+
+/** Whether a file is a `_` folder's module - its `index` script. */
+export const isIndex = (entry: string) => isServer(entry) && basename(entry, extname(entry)) === "index";
+
+/** A `_` name - a server module or its folder; `__name` is left to tools. */
+export const UNDERSCORE = /^_(?!_)/;
+
 const OLD = /^\(.*\)$/;
 
 const NAMED = /^\(([^()[\]]+)\)$/;

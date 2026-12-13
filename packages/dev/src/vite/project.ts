@@ -221,18 +221,18 @@ const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ .
 const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
 
 /** What the entry takes of a module: a call module's exposed names, a `_` gate's default, an `api/` gate's or route's all. */
-const taken = (route: ApiFile, hidden: boolean) => (route.kind === "call" ? exposed(route) : hidden ? ["default"] : undefined);
+const taken = (route: ApiFile, server: boolean) => (route.kind === "call" ? exposed(route) : server ? ["default"] : undefined);
 
-const apiImports = (from: string, api: ApiEntry, letter: string, hidden: boolean) =>
+const apiImports = (from: string, api: ApiEntry, letter: string, server: boolean) =>
   (served(api) ?? []).map((route, i) => {
-    const names = taken(route, hidden);
+    const names = taken(route, server);
     const spec = JSON.stringify(importRel(from, route.file));
 
     return names ? `import { ${names.map((name, j) => `${name} as ${letter}${i}_${j}`).join(", ")} } from ${spec};` : `import * as ${letter}${i} from ${spec};`;
   });
 
-const apiModule = (route: ApiFile, i: number, letter: string, hidden: boolean) => {
-  const names = taken(route, hidden);
+const apiModule = (route: ApiFile, i: number, letter: string, server: boolean) => {
+  const names = taken(route, server);
 
   return names ? `{ ${names.map((name, j) => `${JSON.stringify(name)}: ${letter}${i}_${j}`).join(", ")} }` : `${letter}${i}`;
 };
@@ -243,10 +243,10 @@ const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
 };
 
-const apiArg = (api: ApiEntry, letter: string, hidden: boolean) => {
+const apiArg = (api: ApiEntry, letter: string, server: boolean) => {
   const routes = served(api);
 
-  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter, hidden)} }`).join(", ")}] }` : "null";
+  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter, server)} }`).join(", ")}] }` : "null";
 };
 
 const settingsImport = (project: Project, from: string) =>

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -23,7 +23,8 @@ import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
+import { apiErrors, descend, entriesOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
+import { isScript } from "./names";
 
 const MAIN = "main.tsx";
 const ROUTES = "routes.tsx";
@@ -140,36 +141,36 @@ export function host(dotenv: boolean): Plugin<Host> {
     return !known || routed(known, pathname) ? 200 : 404;
   };
 
-  let listed: Promise<ServerModule[]> | undefined;
-  const hiddenFiles = new Map<string, ServerModule>();
+  let serverListing: Promise<ServerModule[]> | undefined;
+  const serverFiles = new Map<string, ServerModule>();
 
   /** Every `_` module generation finds, each with what is wrong with it. */
-  const hiddenList = () =>
-    (listed ??= serverModules(project.appDir!, modules(), [assetsDir]).then(
+  const serverList = () =>
+    (serverListing ??= serverModules(project.appDir!, modules(), [assetsDir]).then(
       list => {
-        hiddenFiles.clear();
-        for (const module of list) hiddenFiles.set(normalizePath(module.file), module);
-        if (list.some(({ problems }) => problems.length)) listed = undefined;
+        serverFiles.clear();
+        for (const module of list) serverFiles.set(normalizePath(module.file), module);
+        if (list.some(({ problems }) => problems.length)) serverListing = undefined;
         return list;
       },
-      error => ((listed = undefined), Promise.reject(error)),
+      error => ((serverListing = undefined), Promise.reject(error)),
     ));
 
-  const hiddenOf = (file: string) => privacy?.of(file);
+  const privateOf = (file: string) => privacy?.of(file);
   const keyOf = (file: string) => privacy!.logical(file);
-  const hiddenAt = (key: string) => ({ file: key, pattern: hiddenFiles.get(key)!.path, module: "" });
-  const located = (file: string) => (inApi(file) ? apiAt(file) : hiddenAt(keyOf(file)));
-  const ownsServer = (file: string) => ownsApi(file) || hiddenFiles.has(keyOf(file));
+  const serverAt = (key: string) => ({ file: key, pattern: serverFiles.get(key)!.path, module: "" });
+  const located = (file: string) => (inApi(file) ? apiAt(file) : serverAt(keyOf(file)));
+  const ownsServer = (file: string) => ownsApi(file) || serverFiles.has(keyOf(file));
 
   /** The `_` module at `file`, failing on one generation doesn't find and on one that breaks the rules. */
-  const listedAt = async (context: Pick<Rollup.PluginContext, "error">, file: string) => {
-    const module = (await hiddenList(), hiddenFiles.get(keyOf(file))) ?? context.error(`${relative(root, file)} isn't among the \`_\` modules generation found - check its name and place, then save it again.`);
+  const serverModuleAt = async (context: Pick<Rollup.PluginContext, "error">, file: string) => {
+    const module = (await serverList(), serverFiles.get(keyOf(file))) ?? context.error(`${relative(root, file)} isn't among the \`_\` modules generation found - check its name and place, then save it again.`);
 
     if (module.problems.length) context.error(module.problems.join("\n"));
 
     return module;
   };
-  const hiddenFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
+  const serverFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
 
   const own = (id: string, importer?: string) =>
     (id === "@expressive/dom" && importer === mainId) ||
@@ -238,7 +239,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   /** Every `_` module with its scan and what is wrong with it - its place and form first, then its exports. */
   const serverChecked = async (sources: Sources) =>
     Promise.all(
-      (await hiddenList()).map(async module => {
+      (await serverList()).map(async module => {
         if (module.problems.length) return { ...module, scan: undefined };
 
         const scan = await serverScan(module.file, sources);
@@ -256,17 +257,17 @@ export function host(dotenv: boolean): Plugin<Host> {
   const opens = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
     const api = existsSync(apiDir) && !inApi(from);
 
-    if ((!api && !project.appDir) || hiddenOf(from) || from.includes("/node_modules/")) return;
+    if ((!api && !project.appDir) || privateOf(from) || from.includes("/node_modules/")) return;
 
     for (const taken of imports.values()) taken.delete(from);
 
     for (const [spec, names] of importsOf(from, code)) {
       const file = (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? "";
 
-      if (hiddenOf(file)?.module) {
-        const module = await listedAt(context, file);
+      if (privateOf(file)?.module) {
+        const module = await serverModuleAt(context, file);
         const scan = await serverScan(file, resolving(context));
-        const wrong = importErrors(hiddenFile(module), names, scan, [], [], "a `_` module");
+        const wrong = importErrors(serverFile(module), names, scan, [], [], "a `_` module");
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${module.name} - ${wrong.join(" ")}`);
         record(keyOf(file), from, names);
@@ -305,23 +306,23 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 
   const stubbedIds = new Set<string>();
-  const kept = (file: string) => !!hiddenOf(file) || inApi(file);
+  const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
 
   const guard = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => {
-    if (kept(file)) return false;
+    if (isPrivate(file)) return false;
     if (typeof limit == "function") return limit(file, content);
 
     return content.length >= Number(limit) ? false : content.length < VITE_INLINE_LIMIT ? undefined : true;
   };
 
-  const serverScripts = () =>
+  const privateScripts = () =>
     (scripts ??= new Map(
       [project.appDir, existsSync(apiDir) ? apiDir : undefined]
         .flatMap(dir => (dir ? scriptsIn(dir) : []))
-        .filter(kept)
+        .filter(isPrivate)
         .flatMap(file => {
           const source = readFileSync(file, "utf8");
           return normal(source).trim() ? [[digest(source), file] as const] : [];
@@ -334,7 +335,7 @@ export function host(dotenv: boolean): Plugin<Host> {
     const check = (id: string, exempt: boolean, from?: string) => {
       const file = id.split("?")[0];
 
-      if (!id.startsWith("\0") && kept(file) && !(exempt && stubbedIds.has(id)) && !found.has(file)) found.set(file, from);
+      if (!id.startsWith("\0") && isPrivate(file) && !(exempt && stubbedIds.has(id)) && !found.has(file)) found.set(file, from);
     };
 
     for (const output of Object.values(bundle)) {
@@ -344,7 +345,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const text = output.type === "chunk" ? output.code : typeof output.source == "string" ? output.source : textOf(output.source);
 
       for (const bytes of inlined(text ?? "")) {
-        const file = serverScripts().get(digest(bytes));
+        const file = privateScripts().get(digest(bytes));
 
         if (file) carried.push(`dist would carry ${named(file)} inlined in ${output.fileName} - ${SERVER_CODE}`);
       }
@@ -547,20 +548,20 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (!importer || (!api && !project.appDir)) return;
 
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
-      const hidden = resolved && hiddenOf(resolved.id.split("?")[0]);
+      const place = resolved && privateOf(resolved.id.split("?")[0]);
       const written = /^\.\.?\//.test(id) && privacy?.written(join(dirname(importer.split("?")[0]), id));
 
-      if (resolved && written && !hidden) this.error(`${relative(root, importer.split("?")[0])} imports ${id}, which leaves app/ for ${relative(root, resolved.id.split("?")[0])} - app/ can't contain links; move the files in.`);
+      if (resolved && written && !place) this.error(`${relative(root, importer.split("?")[0])} imports ${id}, which leaves app/ for ${relative(root, resolved.id.split("?")[0])} - app/ can't contain links; move the files in.`);
 
-      if (hidden) {
+      if (place) {
         const file = resolved.id.split("?")[0];
         const from = importer.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
         if (normalizePath(from) === normalizePath(htmlId)) return resolved;
-        if (!reaches(hidden.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
-          this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module and its helpers are private to ${relative(root, hidden.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
-        if (!options.ssr && !hidden.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` helper is server code; the client imports calls, Error classes and types from a \`_\` module.`);
+        if (!reaches(place.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
+          this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module and its helpers are private to ${relative(root, place.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
+        if (!options.ssr && !place.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` helper is server code; the client imports calls, Error classes and types from a \`_\` module.`);
 
         return resolved;
       }
@@ -589,17 +590,17 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const file = id.split("?")[0];
       const route = !options?.ssr && apiRoute(file);
-      const hidden = !options?.ssr && hiddenOf(file);
+      const place = !options?.ssr && privateOf(file);
 
-      if (hidden && !hidden.module) this.error(`${relative(root, file)}: a \`_\` helper is server code - the client never loads it.`);
+      if (place && !place.module) this.error(`${relative(root, file)}: a \`_\` helper is server code - the client never loads it.`);
 
-      if (hidden) {
-        const module = await listedAt(this, file);
+      if (place) {
+        const module = await serverModuleAt(this, file);
         const { problems, calls, signatures, errors } = await serverScan(file, resolving(this));
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
-        const exposed = { ...hiddenAt(keyOf(file)), calls, signatures, errors };
+        const exposed = { ...serverAt(keyOf(file)), calls, signatures, errors };
         exposure.api.set(keyOf(file), exposed);
         stubbedIds.add(id);
 
@@ -635,10 +636,10 @@ export function host(dotenv: boolean): Plugin<Host> {
           return serverEntry(project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
         case appId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
-          const list = project.appDir ? await hiddenList() : [];
-          const hidden = list.flatMap(module => [{ ...hiddenFile(module), ...exposure.idsOf(normalizePath(module.file)) }, ...(module.gate ? [{ ...hiddenFile(module), kind: "gate" as const }] : [])]);
+          const list = project.appDir ? await serverList() : [];
+          const served = list.flatMap(module => [{ ...serverFile(module), ...exposure.idsOf(normalizePath(module.file)) }, ...(module.gate ? [{ ...serverFile(module), kind: "gate" as const }] : [])]);
 
-          return appModule(project, generatedDir, api, await pages(), list.length ? { prefix: base.slice(0, -1), routes: hidden } : undefined);
+          return appModule(project, generatedDir, api, await pages(), list.length ? { prefix: base.slice(0, -1), routes: served } : undefined);
         }
         case fetchId:
           return fetchModule(settings?.target);
@@ -798,14 +799,14 @@ export function host(dotenv: boolean): Plugin<Host> {
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
-      let hiddenTable: Promise<{ routes: ApiRoute[]; broken: ServerModule[] }> | undefined;
+      let serverTable: Promise<{ routes: ApiRoute[]; broken: ServerModule[] }> | undefined;
 
       /** The `_` modules that serve as routes, and those that break the rules, which serve nothing. */
-      const hiddenTableOf = async () => {
+      const serverTableOf = async () => {
         const checked = await serverChecked(sources);
         const scanned = new Exposure();
 
-        for (const { file, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors });
+        for (const { file, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...serverAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors });
 
         const routes = checked.flatMap(({ file, name, path, problems }): ApiRoute[] => {
           if (problems.length) return [];
@@ -834,15 +835,15 @@ export function host(dotenv: boolean): Plugin<Host> {
         return { routes, broken: checked.filter(({ problems }) => problems.length) };
       };
 
-      const hiddenTabled = () =>
-        (hiddenTable ??= hiddenTableOf().then(
-          table => ((table.broken.length && (hiddenTable = undefined)), table),
-          error => ((hiddenTable = undefined), Promise.reject(error)),
+      const serverTabled = () =>
+        (serverTable ??= serverTableOf().then(
+          table => ((table.broken.length && (serverTable = undefined)), table),
+          error => ((serverTable = undefined), Promise.reject(error)),
         ));
 
-      const hiddenRouting: Api = {
+      const serverRouting: Api = {
         prefix: base.slice(0, -1),
-        routes: async () => (await hiddenTabled()).routes,
+        routes: async () => (await serverTabled()).routes,
       };
 
       /** What is wrong with a broken `_` module a POST would reach - its path at or below the module's - `undefined` for none. */
@@ -855,7 +856,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const shifted = (file: string) => {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
 
-        hiddenTable = listed = undefined;
+        serverTable = serverListing = undefined;
       };
 
       const reported = async (file: string) => {
@@ -910,7 +911,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         }
       };
 
-      const hiddenPath = (request: Request) => {
+      const privatePath = (request: Request) => {
         const { pathname, searchParams } = new URL(request.url);
         const path = pathname.slice(base.length - 1);
         const queried = [...searchParams.keys()].some(key => !STUB.includes(key));
@@ -921,8 +922,8 @@ export function host(dotenv: boolean): Plugin<Host> {
           const files = [join(root, decoded), ...(named ? [named, join(root, named)] : [])];
 
           return files.some(file => {
-            const hidden = existsSync(file) && hiddenOf(file);
-            return !!hidden && (!hidden.module || queried);
+            const place = existsSync(file) && privateOf(file);
+            return !!place && (!place.module || queried);
           });
         } catch {
           return false;
@@ -955,20 +956,20 @@ export function host(dotenv: boolean): Plugin<Host> {
         try {
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
-          if (hiddenPath(request)) return await send(res, new Response("Not found.", { status: 404 }));
-          if (owned ? stubbed(request) : skipped(request)) return next();
+          if (privatePath(request)) return await send(res, new Response("Not found.", { status: 404 }));
 
           let broken: string | undefined;
           const called =
             !owned &&
             !!privacy &&
             request.method === "POST" &&
-            (await hiddenTabled().then(
-              table => !(broken = refusal(table.broken, request)) && isCall(hiddenRouting, request),
+            (await serverTabled().then(
+              table => !(broken = refusal(table.broken, request)) && isCall(serverRouting, request),
               error => ((broken = (error as Error).message), false),
             ));
 
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
+          if (!called && (owned ? stubbed(request) : skipped(request))) return next();
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();
@@ -996,7 +997,7 @@ export function host(dotenv: boolean): Plugin<Host> {
             },
           };
 
-          const app = compose(settings, { api: existsSync(apiDir) ? routing : undefined, app: project.appDir ? hiddenRouting : undefined, dev: true });
+          const app = compose(settings, { api: existsSync(apiDir) ? routing : undefined, server: project.appDir ? serverRouting : undefined, dev: true });
           const reply = await app(request, { env: await view(settings), ctx, assets });
 
           if (!fell || reply.status !== 404 || !reply.headers.has(FELL)) {
@@ -1210,25 +1211,10 @@ const BASE64 = Array.from({ length: 128 }, (_, code) => /[A-Za-z0-9+/]/.test(Str
 
 /** Every script file below a folder, following links to files and folders - but none back into a folder above - past dangling ones. */
 function scriptsIn(dir: string, above: string[] = []): string[] {
-  const real = realpathSync(dir);
+  const chain = descend(dir, above);
 
-  if (above.includes(real)) return [];
-
-  return readdirSync(dir).flatMap(entry => {
-    const full = join(dir, entry);
-    const stat = statOf(full);
-
-    return !stat ? [] : stat.isDirectory() ? scriptsIn(full, [...above, real]) : stat.isFile() && SCRIPT.test(entry) ? [full] : [];
-  });
+  return !chain ? [] : entriesOf(dir).flatMap(({ entry, full, isDir }) => (isDir ? scriptsIn(full, chain) : isScript(entry) ? [full] : []));
 }
-
-const statOf = (path: string) => {
-  try {
-    return statSync(path);
-  } catch {
-    return;
-  }
-};
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -1240,8 +1226,6 @@ const textOf = (bytes: Uint8Array) => {
     return;
   }
 };
-
-const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);

@@ -5,10 +5,8 @@ import { VERBS, type ApiRoute, type Exports } from "../server/api";
 import { moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
-import { paramOf, renamed, routeOf, skipped } from "./names";
+import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
 import { scanExports } from "./scan";
-
-const EXT = new Set([".ts", ".tsx", ".js", ".jsx"]);
 
 export interface ApiFile extends Omit<ApiRoute, "load"> {
   file: string;
@@ -170,23 +168,17 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   };
 
   (function walk(folder: string, path: string[], above: string[], folders: string[]) {
-    const real = realpathSync(folder);
+    const chain = descend(folder, folders);
 
-    if (folders.includes(real)) return;
+    if (!chain) return;
 
-    const entries = readdirSync(folder)
-      .sort()
-      .flatMap(entry => {
-        const stat = statOf(join(folder, entry));
-        return stat?.isDirectory() || stat?.isFile() ? [{ entry, isDir: stat.isDirectory() }] : [];
-      });
+    const entries = entriesOf(folder);
     const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];
 
-    for (const { entry, isDir } of entries) {
-      const full = join(folder, entry);
+    for (const { entry, full, isDir } of entries) {
       const ext = extname(entry);
 
-      if ((!isDir && !EXT.has(ext)) || skipped(entry, isDir)) continue;
+      if ((!isDir && !MODULE.has(ext)) || skipped(entry, isDir)) continue;
 
       const wrong = renamed(entry, isDir, true);
       const raw = isDir ? entry : basename(entry, ext);
@@ -198,10 +190,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       else if (param) {
         params.push({ name: param.name, at: name(full) + (isDir ? "/" : ""), dir: isDir, rest: param.rest });
 
-        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name], [...folders, real]);
+        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name], chain);
         else if (param.rest) add(full, [...path, "*"], "route", param.name);
         else add(full, [...path, `:${param.name}`], "route");
-      } else if (isDir) walk(full, [...path, raw], above, [...folders, real]);
+      } else if (isDir) walk(full, [...path, raw], above, chain);
       else if (raw === "index") add(full, path, "gate");
       else if (segment) add(full, [...path, segment], "route");
       else add(full, [...path, raw], "call");
@@ -214,6 +206,25 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   })(dir, [], [], []);
 
   return { routes, problems: found };
+}
+
+/** A folder's files and folders, sorted, following links - past dangling ones and anything else. */
+export function entriesOf(folder: string) {
+  return readdirSync(folder)
+    .sort()
+    .flatMap(entry => {
+      const full = join(folder, entry);
+      const stat = statOf(full);
+
+      return stat?.isDirectory() || stat?.isFile() ? [{ entry, full, isDir: stat.isDirectory() }] : [];
+    });
+}
+
+/** The real folders down to `folder` - `undefined` when it links back into one `above` it. */
+export function descend(folder: string, above: string[]): string[] | undefined {
+  const real = realpathSync(folder);
+
+  return above.includes(real) ? undefined : [...above, real];
 }
 
 /** A path's stat, following links - `undefined` for a dangling one. */
