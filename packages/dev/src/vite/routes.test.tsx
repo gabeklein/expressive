@@ -1071,6 +1071,40 @@ describe("app", () => {
     delete (globalThis as any).waits;
   });
 
+  it("will not warn of a frame that suspends or throws before it renders, or that reads its children but shows them only sometimes", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const MVC = `import { Route } from "@expressive/dev"; import { Component } from "@expressive/mvc";`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(slow)/index.tsx": `let done; const wait = new Promise(resolve => (globalThis.ready = () => { done = true; resolve(); })); export default props => { if (!done) throw wait; return <nav>slow:{props.children}</nav>; };`,
+      "(slow)/(x).tsx": "export default () => <>x</>;",
+      "(broke)/index.tsx": `export default () => { throw new Error("frame broke"); };`,
+      "(broke)/(x).tsx": PAGE,
+      "(gate)/index.tsx": `${MVC} class Gate extends Component { ok = false; new() { globalThis.login = () => (this.ok = true); } render() { return this.ok ? this.props.children : <b>sign in</b>; } } export default props => <Gate>{props.children}</Gate>;`,
+      "(gate)/(x).tsx": "export default () => <>in</>;",
+      "(menu)/index.tsx": `${MVC} export default class Menu extends Route { open = false; new() { globalThis.open = () => (this.open = true); } protected Layout({ children }) { return <section>menu:{this.open && children}</section>; } }`,
+      "(menu)/(x).tsx": "export default () => <>items</>;",
+    }, "/slow/x");
+
+    await vi.waitFor(() => expect((globalThis as any).ready).toBeDefined());
+    (globalThis as any).ready();
+    await shows(() => view.textContent, "slow:x");
+    go("/broke/x");
+    await shows(() => view.querySelector("h1")?.textContent, "Something went wrong");
+    go("/gate/x");
+    await shows(() => view.textContent, "sign in");
+    (globalThis as any).login();
+    await shows(() => view.textContent, "in");
+    go("/menu/x");
+    await shows(() => view.textContent, "menu:");
+    (globalThis as any).open();
+    await shows(() => view.textContent, "menu:items");
+    expect(warn).not.toHaveBeenCalled();
+    error.mockRestore();
+    for (const key of ["ready", "login", "open"]) delete (globalThis as any)[key];
+  });
+
   it("will style Layout and Index by their keys in their Route's map", async () => {
     const warn = vi.spyOn(console, "warn");
     const { view } = await app({
