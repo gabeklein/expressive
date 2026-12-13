@@ -150,7 +150,8 @@ browser, naming the file routes there.
 
 Generation imports every route module in Node to read `params` and `label` off `new X()` - keep
 browser globals out of module scope and field initialisers. In dev it runs in the dev server, under
-the app's whole Vite config, and re-runs only what an edit changed. A build reads `vite.config.ts`
+the app's whole Vite config, and re-runs what an edit changed as Vite's module graph tracks it -
+`import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts`
 and applies the plugins a build applies (by their `apply`) but the host's own, without their
 `buildEnd` or `closeBundle`; `.env` values reach `import.meta.env.NAME` there. `api/` imports and
 stylesheets load empty - a CSS module's class names read as their keys.

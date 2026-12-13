@@ -178,10 +178,6 @@ pages to update.
 
 ## Open
 
-- Dev's routes runner drops a module on a watcher change to its file or an import of it, not on
-  what `import.meta.glob` or `addWatchFile` track: a route reading those regenerates stale until its
-  own file changes.
-
 - Dev's imported-call registry only grows with transforms: a client module that drops an import
   stops opening it once it is transformed again, but a deleted module's imports stay open until
   the dev server restarts. The stub of a plain module still lists all its calls in dev; only the
