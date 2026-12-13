@@ -28,7 +28,7 @@ app/                  file-based routes - frontend only; (name) routes, the rest
   (convoy).tsx        /convoy/:id  params = { id: "" } - the detail, under (convoy)/index
   (docs).tsx          /docs/*      params = { path: [] as string[] } - rest
   format.ts           -            plain - code, never a route
-  ui/                 -            plain - code, never scanned
+  ui/                 -            plain - code, never routed
 app.tsx | src/app.tsx single root component instead of app/ (default export)
 api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
 index.ts              optional server settings: export default config({ port, handle, target }) - see Settings
@@ -40,7 +40,7 @@ vite.config.ts        optional, merged under the host's
 ```
 
 - `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
-- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed or scanned. `_` is reserved: any name starting with it fails generation. A `(name)` below a plain folder fails generation (unreachable).
+- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. `_` is reserved: any name starting with it fails generation. A `(name)` below a plain folder fails generation (unreachable).
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
 - `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name` - unless `(name).tsx` has a required `params` key (see Params).
 - `app/`: `[id]`, `[...]`, `:x`, `*x` names fail generation, each naming what it became. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.
@@ -236,7 +236,7 @@ export default app;
 
 ## api/ routes
 
-A root `api/` folder beside `app/` is server code under `/api`. `(name).ts` is an HTTP route - verbs or a `default` - and the only module in the URL tree: `api/(logout).ts` → `/api/logout`, `api/(photo).ts` with `Params = { id: "" }` → `/api/photo/:id`. `index.ts` is its folder's gate. A gate or route may export anything beside what it serves - helpers other server modules import - but nothing more of it is served, and the client imports only its types. Any other file is plain code - a helper, a store, calls - and exports anything; the async functions the client imports from it are its calls, and nothing else of it is served. Folders are plain - `api/account/` holds `(me).ts` at `/api/account/me`; the route at `/api/account` is `api/(account).ts` beside it. `*.test.*`, `*.spec.*`, `.d.ts` are skipped. Routes take no parameters; read the request from `Current`, URL params through `Params` (see Params).
+A root `api/` folder beside `app/` is server code under `/api`. `(name).ts` is an HTTP route - verbs or a `default` - and the only module in the URL tree: `api/(logout).ts` → `/api/logout`, `api/(photo).ts` with `Params = { id: "" }` → `/api/photo/:id`. `index.ts` is its folder's gate. A gate or route may export anything beside what it serves - helpers other server modules import - but nothing more of it is served, and the client imports only its types. An export differing from a served name only by case (`params`, `post`), or `HEAD`, fails. Any other file is plain code - a helper, a store, calls - and exports anything; the async functions the client imports from it are its calls, and nothing else of it is served. Folders are plain - `api/account/` holds `(me).ts` at `/api/account/me`; the route at `/api/account` is `api/(account).ts` beside it. `*.test.*`, `*.spec.*`, `.d.ts` are skipped. Routes take no parameters; read the request from `Current`, URL params through `Params` (see Params).
 
 ```ts
 // api/store.ts - plain code
