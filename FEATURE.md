@@ -34,6 +34,9 @@ app/(admin)/
   client or server. A cross-folder import fails, so `(folder)/` never appears in an import path. Shared
   server code goes in `api/`. The rule checks direct imports only; a re-export through a plain module
   opens nothing, since gates are the security boundary.
+- `app/` holds no links: a link anywhere under it, file or folder, wherever it points, fails generation -
+  move the files in. Privacy follows a file's real path, so nothing outside `app/` is ever private, and
+  nothing under a `_` folder is reachable another way.
 
 ## Gates
 
@@ -43,6 +46,7 @@ app/(admin)/
   by entering a route, and nothing runs on page loads: page guards stay in the Route (`new()` or a
   required field), whose server data comes through calls.
 - A gate with no calls at or below it fails: it gates nothing.
+- A declared default that isn't a function at runtime refuses every call it would gate with a 500.
 - `app/_.ts` or `app/_/index.ts` gates every `_` call. `api/index.ts` stays `/api`'s gate; an app that wants one
   session for both starts it from a helper the `api/` gate exports.
 

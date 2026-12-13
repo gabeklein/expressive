@@ -683,25 +683,31 @@ import { rename, Taken } from "./_";
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
 - A `_` module or helper may be imported directly only from its own folder and below - client and
-  server code alike, `api/` included, linked folders and any spelling of the path too. Shared server
+  server code alike, `api/` included, and any spelling of the path too. Shared server
   code goes in `api/`. The check is on direct imports: a plain module in the folder can re-export a
   `_` module's calls further out. That opens nothing - the client still gets only stubs, and the
   gates still run - so gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST, so a call never shadows a page; any other method on a page path is
   answered as before. Pages and calls are served by one server, in dev and from either build target.
 - `_` modules are stubbed at generation and in prerendering, and never bundled for the client.
+- A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
+  and either build.
 - Calls sit on static paths for now: a `_` module below a folder whose route declares params fails -
   take ids as arguments. A folder's rest param doesn't count.
 - Generation fails on: `(_name)`; a `_` name inside a `_` folder; a `_` entry in a plain folder (it
   has no address); `_x.ts` beside `_x/`, a `_x/` without `index.ts` (but `_/` may hold only helpers),
   or a `_` file that isn't a script; a named module named like a route in its folder (`_claims.ts`
   beside `(claims)/` or `(claims).tsx`); at `app/`, a module or a `_` call named `api`, or one on
-  `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse.
+  `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse;
+  a link anywhere under `app/`, file or folder, wherever it points - move the files in; a folder under
+  `app/` that can't be read.
   The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save
 under `app/` logs what is wrong with the `_` modules, and while one fails, a POST to a page path
-answers a 500 naming it. Requests for helpers and other files under a `_` folder answer 404.
+answers a 500 naming it. A link added under `app/` fails generation on the next change. Every request
+for a file under a `_` folder - its path, `/@fs/`, `/@id/`, any query - answers 404, a module's stub
+aside.
 
 ### env and index.dev.ts
 
