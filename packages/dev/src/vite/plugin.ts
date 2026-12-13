@@ -1152,55 +1152,44 @@ const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
 
-const QUOTES: Record<string, string> = { '"': '"', "'": "'", "`": "`", "(": ")" };
-
-const HEADER = /data:([^,\s"'`()\\<>]{0,256}),/y;
-
-const BASE64 = /[A-Za-z0-9+/]{0,67108864}={0,2}/y;
-
-const PERCENT = /[\w\-.!~*%/:;=?@&+$,#'()]{0,201326592}/y;
-
 /** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
 const digest = (text: string) => createHash("sha256").update(normal(text)).digest("hex");
 
 const normal = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 
-/** What each `data:` URI in a text holds, decoded from base64 or percent-encoding - each payload read only as far as its own alphabet goes. */
+/** What each base64 payload in a text holds - every run of the alphabet after a `;base64,`. */
 function inlined(text: string): string[] {
   const found: string[] = [];
+  let end = 0;
 
-  for (let at = text.indexOf("data:"); at >= 0; at = text.indexOf("data:", at)) {
-    HEADER.lastIndex = at;
-    const header = HEADER.exec(text);
+  for (let at = text.indexOf(";base64,"); at >= 0; at = text.indexOf(";base64,", end)) {
+    const start = at + 8;
 
-    if (!header) {
-      at += 5;
-      continue;
-    }
+    end = start;
+    while (end < text.length && BASE64[text.charCodeAt(end)]) end++;
+    for (let pad = 0; pad < 2 && text.charCodeAt(end) === 61; pad++) end++;
 
-    const base64 = /;base64$/i.test(header[1]);
-    const pattern = base64 ? BASE64 : PERCENT;
-    const close = QUOTES[text[at - 1]];
-
-    pattern.lastIndex = HEADER.lastIndex;
-
-    const run = pattern.exec(text)![0];
-    const payload = !base64 && close && run.includes(close) ? run.slice(0, run.indexOf(close)) : run;
-
-    found.push(base64 ? Buffer.from(payload, "base64").toString("utf8") : decoded(payload));
-    at = HEADER.lastIndex + payload.length;
+    found.push(Buffer.from(text.slice(start, end), "base64").toString("utf8"));
   }
 
   return found;
 }
 
-/** Every script below a folder, following links to files and folders, past dangling ones. */
-function scriptsIn(dir: string): string[] {
+const BASE64 = Array.from({ length: 128 }, (_, code) => /[A-Za-z0-9+/]/.test(String.fromCharCode(code)));
+
+/** Every script file below a folder, following links to files and folders - each real folder once - past dangling ones. */
+function scriptsIn(dir: string, seen = new Set<string>()): string[] {
+  const real = realpathSync(dir);
+
+  if (seen.has(real)) return [];
+
+  seen.add(real);
+
   return readdirSync(dir).flatMap(entry => {
     const full = join(dir, entry);
     const stat = statOf(full);
 
-    return !stat ? [] : stat.isDirectory() ? scriptsIn(full) : SCRIPT.test(entry) ? [full] : [];
+    return !stat ? [] : stat.isDirectory() ? scriptsIn(full, seen) : stat.isFile() && SCRIPT.test(entry) ? [full] : [];
   });
 }
 
@@ -1220,14 +1209,6 @@ const textOf = (bytes: Uint8Array) => {
     return UTF8.decode(bytes);
   } catch {
     return;
-  }
-};
-
-const decoded = (payload: string) => {
-  try {
-    return decodeURIComponent(payload);
-  } catch {
-    return payload;
   }
 };
 

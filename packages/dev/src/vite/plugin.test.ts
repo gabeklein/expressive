@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
@@ -1727,25 +1729,33 @@ describe("vite host", () => {
       for (const [extra, carried] of cases) await expect(built(project({ ...files, ...extra }))).rejects.toThrow(carried);
     });
 
-    it("will read data URIs however they're quoted or encoded, and match a script with or without a BOM or CRLF", async () => {
+    it("will read base64 payloads a plugin emits, and match a script with or without a BOM or CRLF", async () => {
       const SCRIPT = `export const secret = 'SCRIPT_MARK'; export async function ping() { return secret; }`;
       const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_/index.ts": SCRIPT, "api/k.ts": `\uFEFFexport const k = "API_MARK";\r\n` }));
-      const percent = (text: string) => `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`;
+      const base64 = (text: string) => `data:text/plain;base64,${Buffer.from(text).toString("base64")}`;
       const leak: Plugin = {
         name: "leak",
         generateBundle() {
-          this.emitFile({ type: "asset", fileName: "a.css", source: `.a { background: url("${percent(SCRIPT)}"); } .b { background: url("data:nothing") } .c { background: url("data:text/plain,%E0") }` });
-          this.emitFile({ type: "asset", fileName: "b.cjs", source: `export const u = "${percent(SCRIPT)}";` });
-          this.emitFile({ type: "asset", fileName: "c.html", source: `<img src=${percent('export const k = "API_MARK";\n')}><img src=data:,x` });
-          this.emitFile({ type: "asset", fileName: "d.txt", source: percent(SCRIPT) });
-          this.emitFile({ type: "asset", fileName: "e.js", source: `const u = "${percent("unrelated")}` });
-          this.emitFile({ type: "asset", fileName: "f.js", source: `const u = '${percent('export const k = "API_MARK";\n')}'+'more';` });
+          this.emitFile({ type: "asset", fileName: "a.css", source: `.a { background: url("${base64(SCRIPT)}"); } .b { background: url("data:nothing;base64,") }` });
+          this.emitFile({ type: "asset", fileName: "c.html", source: `<img src=${base64('export const k = "API_MARK";\n')}>` });
+          this.emitFile({ type: "asset", fileName: "e.js", source: `const u = "${base64("unrelated")}";` });
+          this.emitFile({ type: "asset", fileName: "f.txt", source: `data:text/plain,${encodeURIComponent(SCRIPT)}` });
         },
       };
       const config = clientBuild(root);
       const error: Error = await build({ ...config, plugins: [...(config.plugins as Plugin[]), leak], configFile: false, logLevel: "silent", resolve: SOURCES }).catch(error => error);
 
-      expect(error.message.match(/dist would carry .* inlined in \S+/g)).toEqual(["dist would carry app/_/index.ts inlined in a.css", "dist would carry app/_/index.ts inlined in b.cjs", "dist would carry api/k.ts inlined in c.html", "dist would carry app/_/index.ts inlined in d.txt", "dist would carry api/k.ts inlined in f.js"]);
+      expect(error.message.match(/dist would carry .* inlined in \S+/g)).toEqual(["dist would carry app/_/index.ts inlined in a.css", "dist would carry api/k.ts inlined in c.html"]);
+    });
+
+    it("will find an inlined script after any text that only looks like a data URI", async () => {
+      const SCRIPT = `export async function ping() { return "padded"; }`.padEnd(63, " ");
+      const cases: Record<string, string>[] = [
+        { "app/s.css": ".a { --meta-data: 1,2; background: url(./_/index.ts?inline); }", "app/index.tsx": `import "./s.css"; ${PAGE}` },
+        { "index.html": `<html><body><div style="--meta-data:1,2;background:url(./app/_/index.ts?inline)"></div></body></html>`, "app/s.css": "" },
+      ];
+
+      for (const files of cases) await expect(built(project({ ...STYLES, "app/_/index.ts": SCRIPT, ...files }))).rejects.toThrow(/dist would carry app\/_\/index\.ts inlined in /);
     });
 
     it("will read a base64 payload no further than its alphabet, whatever follows it and however outputs are named", async () => {
@@ -1770,13 +1780,18 @@ describe("vite host", () => {
       }
     });
 
-    it("will read many unclosed data URIs in a large output in one pass", async () => {
-      const root = project({ ...STYLES, "app/s.css": "" });
-      const many: Plugin = { name: "many", generateBundle() { this.emitFile({ type: "asset", fileName: "many.txt", source: `"data:,abc `.repeat(20_000) + `"data:text/plain;base64,${"A".repeat(4_000_000)}` }); this.emitFile({ type: "asset", fileName: "bin.dat", source: new Uint8Array([0xff, 0xfe, 0x00]) }); } };
+    it("will read large inlined assets and many look-alike data URIs in one pass, under Node", async () => {
+      const root = project({ ...STYLES, "app/s.css": "", "app/big.woff2": "", "app/index.tsx": `import font from "./big.woff2?inline"; export default () => <h1>{font.length}</h1>;` });
+      const many: Plugin = { name: "many", generateBundle() { this.emitFile({ type: "asset", fileName: "many.txt", source: "'data:,".repeat(40_000) + ";base64,".repeat(40_000) }); this.emitFile({ type: "asset", fileName: "bin.dat", source: new Uint8Array([0xff, 0xfe, 0x00]) }); } };
       const config = clientBuild(root);
+
+      writeFileSync(join(root, "app/big.woff2"), randomBytes(6_000_000));
+
       const started = performance.now();
 
       await build({ ...config, plugins: [...(config.plugins as Plugin[]), many], configFile: false, logLevel: "silent", resolve: SOURCES });
+      expect(process.versions.bun).toBeUndefined();
+      expect(readdirSync(join(root, "dist/client/assets")).filter(file => file.endsWith(".js")).map(file => readFileSync(join(root, "dist/client/assets", file), "utf8").length).some(length => length > 8_000_000)).toBe(true);
       expect(performance.now() - started).toBeLessThan(30_000);
     });
 
@@ -1793,6 +1808,9 @@ describe("vite host", () => {
       for (const [files, carried, link] of cases) {
         const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_/blank.ts": "  \r\n  ", ...files }));
         link?.(root);
+        for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
+        execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
+        symlinkSync(join(root, "gone.ts"), join(root, "api/gone.ts"));
         await expect(built(root)).rejects.toThrow(`dist would carry ${carried} inlined in `);
       }
     });

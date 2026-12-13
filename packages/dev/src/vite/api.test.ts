@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -52,6 +53,15 @@ describe("scanApi", () => {
       ["api/keys.ts", ["keys"]],
       ["api/sub/y.ts", ["sub", "y"]],
     ]);
+  });
+
+  it("will walk each real folder once through a loop of links, and read no pipe", () => {
+    const root = project({ "api/a.ts": CALL });
+
+    for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
+    execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a.ts"]);
   });
 
   it("will take an index as its folder's gate, a (name) as a route and any other module as plain, leaving tests and declarations out", () => {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
@@ -162,12 +162,20 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     routes.push(route);
   };
 
+  const seen = new Set<string>();
+
   (function walk(folder: string, path: string[], above: string[]) {
+    const real = realpathSync(folder);
+
+    if (seen.has(real)) return;
+
+    seen.add(real);
+
     const entries = readdirSync(folder)
       .sort()
       .flatMap(entry => {
         const stat = statOf(join(folder, entry));
-        return stat ? [{ entry, isDir: stat.isDirectory() }] : [];
+        return stat?.isDirectory() || stat?.isFile() ? [{ entry, isDir: stat.isDirectory() }] : [];
       });
     const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];
 
