@@ -38,8 +38,12 @@ app/(admin)/
   move the files in; generation skips dotfiles, `node_modules` and tests, links among them too. Privacy
   follows a file's real path, so nothing outside `app/` is ever private, nothing under a `_` folder is
   reachable through a link, and a hard link outside a `_` folder to a file in one isn't private.
-- Workers import `_` modules and `api/` as the client does - stubs, same rules. A style can't `@import`
-  from a `_` folder or `api/`.
+- Workers import `_` modules and `api/` as the client does - stubs, same rules.
+- The guarantee is an audit: the client build and every worker build fail when a file in a `_` folder or
+  `api/` would reach a chunk or an emitted asset, and such files never inline as data URIs. A style that
+  pulls one in fails the build and the dev transform. The import checks stay for their clearer messages.
+- `_name.css`, `.scss`, `.less` and other style files are plain files, not `_` modules - Sass partials
+  work in `app/`. A `_` folder stays private whatever it holds.
 
 ## Gates
 

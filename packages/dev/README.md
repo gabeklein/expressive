@@ -690,8 +690,15 @@ import { rename, Taken } from "./_";
 - Pages answer GET, calls POST, so a call never shadows a page; any other method on a page path is
   answered as before. Pages and calls are served by one server, in dev and from either build target.
 - `_` modules are stubbed at generation and in prerendering, and never bundled for the client - a
-  worker's imports from `_` modules and `api/` are stubs too, under the same rules. A style can't
-  `@import` from a `_` folder or `api/`.
+  worker's imports from `_` modules and `api/` are stubs too, under the same rules.
+- The client build and every worker build check what they would ship: a file in a `_` folder or in
+  `api/` that reaches a chunk or an emitted asset - through `new URL(..., import.meta.url)`, a CSS
+  `url()`, an `<img>` in `index.html`, a plugin, anything - fails the build ("dist would carry
+  app/_/x.svg - ..."), and such files are never inlined as data URIs. A style that pulls one in -
+  `@import`, `composes`, Sass `@use` or `meta.load-css`, a Less import - fails the build and the dev
+  transform, naming the style. Stubs are all that crosses.
+- A style file named `_name.css` (or `.scss`, `.sass`, `.less`, `.styl`, ...) is a plain file, not a `_`
+  module, so Sass partials work anywhere in `app/`. A `_` folder stays private whatever it holds.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
   and either build.
 - Calls sit on static paths for now: a `_` module below a folder whose route declares params fails -
