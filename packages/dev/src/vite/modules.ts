@@ -4,7 +4,7 @@ import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, 
 import type { ModuleRunner } from "vite/module-runner";
 
 import { viteConfigFile } from "./config";
-import { canonical } from "./private";
+import { canonical, STYLE } from "./private";
 import type { Loaded, Modules } from "./routes";
 import { scanExports } from "./scan";
 
@@ -14,7 +14,6 @@ export const ROUTES_ENV = "expressive_routes";
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
-const STYLES = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(\?|$)/;
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
 
@@ -31,7 +30,7 @@ export function stubbed(root: string) {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
       if (id === COMPONENT) return "\0" + COMPONENT;
       if (BUILT.test(id)) return CALLS + id;
-      if (STYLES.test(id)) return SHEET;
+      if (STYLE.test(id.split("?")[0])) return SHEET;
 
       const resolved = await context.resolve(id, importer, { skipSelf: true });
 

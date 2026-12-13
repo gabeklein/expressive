@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServerModuleRunner, normalizePath, parseSync, preprocessCSS, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type ResolvedConfig, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -95,7 +95,6 @@ export function expressive(): Plugin<Host> {
 
 export function host(dotenv: boolean): Plugin<Host> {
   let root = process.cwd();
-  let viteConfig: ResolvedConfig | undefined;
   let project: Project;
   let generatedDir: string;
   let mainId: string;
@@ -274,45 +273,50 @@ export function host(dotenv: boolean): Plugin<Host> {
     return names;
   };
 
-  const stubbedFiles = new Set<string>();
-  const inlined = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => (kept(file) ? false : typeof limit == "function" ? limit(file, content) : limit === undefined ? undefined : content.length < limit);
+  const stubbedIds = new Set<string>();
   const kept = (file: string) => !!hiddenOf(file) || inApi(file);
+  const named = (file: string) => relative(root, privacy?.logical(file) ?? file);
   const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
+  let scripts: { file: string; needles: string[] }[] | undefined;
 
-  const pulled = async (context: Rollup.TransformPluginContext, code: string, id: string, seen = new Set([id])): Promise<string[]> => {
-    const from = id.split("?")[0];
-    const bare = code.replace(/\/\*[\s\S]*?\*\//g, "");
-    const inline = from.endsWith(".less") ? [...bare.matchAll(INLINED)].map(match => match[1]) : [];
-    const files = await Promise.all([...[...bare.matchAll(COMPOSED)].map(match => match[2]), ...inline].map(async spec => (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? join(dirname(from), spec)));
-    const found = files.filter(kept);
+  const guard = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => {
+    if (kept(file)) return false;
+    if (typeof limit == "function") return limit(file, content);
 
-    if (found.length) return found;
-
-    for (const file of files.filter(file => STYLED.test(file) && existsSync(file))) {
-      if (seen.has(file)) continue;
-
-      seen.add(file);
-      found.push(...(await pulled(context, readFileSync(file, "utf8"), file, seen)));
-    }
-
-    const { deps } = await preprocessCSS(code, id, viteConfig!);
-
-    return [...new Set([...found, ...[...deps!].filter(kept)])];
+    return content.length >= Number(limit) ? false : content.length < VITE_INLINE_LIMIT ? undefined : true;
   };
+
+  const serverScripts = () =>
+    (scripts ??= [project.appDir, existsSync(apiDir) ? apiDir : undefined]
+      .flatMap(dir => (dir ? readdirSync(dir, { recursive: true, encoding: "utf8" }).map(name => join(dir, name)) : []))
+      .filter(file => SCRIPT.test(file) && !/(^|\/)(node_modules|\.[^/]*)\//.test(normalizePath(relative(root, file))) && kept(file) && statSync(file).isFile())
+      .flatMap(file => {
+        const source = readFileSync(file, "utf8");
+
+        return source.replace(/\s/g, "").length < SCAN_FLOOR ? [] : [{ file, needles: [...new Set([source, JSON.stringify(source).slice(1, -1), Buffer.from(source).toString("base64")])] }];
+      }));
 
   const audit = (context: Rollup.PluginContext, bundle: Rollup.OutputBundle) => {
     const found = new Map<string, string | undefined>();
+    const carried: string[] = [];
     const check = (id: string, exempt: boolean, from?: string) => {
       const file = id.split("?")[0];
 
-      if (!id.startsWith("\0") && kept(file) && !(exempt && stubbedFiles.has(file)) && !found.has(file)) found.set(file, from);
+      if (!id.startsWith("\0") && kept(file) && !(exempt && stubbedIds.has(id)) && !found.has(file)) found.set(file, from);
     };
 
-    for (const output of Object.values(bundle))
+    for (const output of Object.values(bundle)) {
       if (output.type === "chunk") for (const id of output.moduleIds) check(id, true, context.getModuleInfo(id)?.importers[0]);
-      else for (const name of output.originalFileNames) check(join(root, name), false);
+      else for (const name of output.originalFileNames) check(resolve(root, name), false);
 
-    if (found.size) context.error([...found].map(([file, from]) => `dist would carry ${relative(root, privacy?.logical(file) ?? file)}${from ? ` (from ${relative(root, from.split("?")[0])})` : ""} - ${SERVER_CODE}`).join("\n"));
+      const texts = output.type === "chunk" ? [output.code, output.map?.toString() ?? ""] : [Buffer.from(output.source).toString("utf8")];
+
+      for (const { file, needles } of serverScripts()) if (texts.some(text => needles.some(needle => text.includes(needle)))) carried.push(`dist would carry ${named(file)} in ${output.fileName} - ${SERVER_CODE}`);
+    }
+
+    const problems = [...[...found].map(([file, from]) => `dist would carry ${named(file)}${from ? ` (from ${relative(root, from.split("?")[0])})` : ""} - ${SERVER_CODE}`), ...carried];
+
+    if (problems.length) context.error(problems.join("\n"));
   };
 
   const apiAt = (file: string) => ({ file, pattern: ["api", ...apiRoute(file)!.path], module: "" });
@@ -396,13 +400,12 @@ export function host(dotenv: boolean): Plugin<Host> {
         resolve: { alias: hosted() },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: SHARED } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: SHARED }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
-        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") }, assetsInlineLimit: inlined(user.build?.assetsInlineLimit) },
+        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
     },
 
     configResolved(config) {
-      viteConfig = config;
       root = config.root;
       mode = config.mode;
       stubs = stubbed(root);
@@ -424,11 +427,17 @@ export function host(dotenv: boolean): Plugin<Host> {
       apiPrefix = `${base}api`;
       privacy = project.appDir ? canonical(project.appDir) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
+
+      if (config.command === "build")
+        for (const options of [config.build, ...Object.values(config.environments).filter(environment => environment.consumer === "client").map(environment => environment.build)])
+          options.assetsInlineLimit = guard(options.assetsInlineLimit);
     },
 
     async buildStart() {
       if (build === "client") {
         builds.set(root, (exposure = new Exposure()));
+        stubbedIds.clear();
+        scripts = undefined;
 
         const declared = (route: ApiFile, { errors }: RouteScan) => errors.length && route.kind !== "call" && exposure.api.set(route.file, { ...apiAt(route.file), calls: [], signatures: {}, errors });
         const errors = existsSync(apiDir) ? await apiErrors(root, resolving(this), declared) : [];
@@ -562,7 +571,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         const exposed = { ...hiddenAt(keyOf(file)), calls, signatures, errors };
         exposure.api.set(keyOf(file), exposed);
-        stubbedFiles.add(file);
+        stubbedIds.add(id);
 
         return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: base + module.path.join("/") });
       }
@@ -574,7 +583,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         const exposed = { ...apiAt(file), calls, signatures, errors };
         exposure.api.set(file, exposed);
-        stubbedFiles.add(file);
+        stubbedIds.add(id);
 
         return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") });
       }
@@ -638,12 +647,6 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const path = id.split("?")[0];
 
-      if (!options?.ssr && STYLED.test(id)) {
-        const found = await pulled(this, code, id);
-
-        if (found.length) this.error(`${relative(root, path)} pulls in ${found.map(file => relative(root, file)).join(", ")} - ${SERVER_CODE}`);
-        return;
-      }
 
       const problem = !options?.ssr && (await guardScript(code, path));
 
@@ -651,20 +654,23 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (!options?.ssr) await opens(this, code, path);
     },
 
-    generateBundle(_options, bundle) {
-      if (build === "client" && !prerendering) {
-        render(bundle);
-        audit(this, bundle);
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        if (build === "client" && !prerendering) {
+          render(bundle);
+          audit(this, bundle);
 
-        for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
-        rendered.clear();
-      }
+          for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
+          rendered.clear();
+        }
 
-      const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
+        const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
 
-      if (!entry || entry.fileName === BOOT) return;
+        if (!entry || entry.fileName === BOOT) return;
 
-      this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(entry.fileName, dotenv) });
+        this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(entry.fileName, dotenv) });
+      },
     },
 
     transformIndexHtml: {
@@ -1003,9 +1009,12 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
   };
 
-  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle(_options, bundle) {
-      render(bundle);
-      audit(this, bundle);
+  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        render(bundle);
+        audit(this, bundle);
+      },
     } };
 
   return self;
@@ -1136,11 +1145,12 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
 
 const STUB = ["t", "v", "import"];
 
-const STYLED = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
+const VITE_INLINE_LIMIT = 4096;
 
-const COMPOSED = /composes\s*:[^;}]*?\bfrom\s+(["'])([^"']+)\1/g;
+const SCAN_FLOOR = 32;
 
-const INLINED = /@import\s*\([^)]*\binline\b[^)]*\)\s*(?:url\(\s*)?["']?([^"')\s;]+)/g;
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);
