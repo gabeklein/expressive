@@ -40,7 +40,7 @@ vite.config.ts        optional, merged under the host's
 ```
 
 - `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
-- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. `_` is reserved: any name starting with it fails generation. A `(name)` below a plain folder fails generation (unreachable).
+- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. `_` is reserved: any name starting with one `_`, `(_x)` too, fails generation; `__name` (`__snapshots__`, `__mocks__`) is left to tools. A `(name)` below a plain folder fails generation (unreachable).
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
 - `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name` - unless `(name).tsx` has a required `params` key (see Params).
 - `app/`: `[id]`, `[...]`, `:x`, `*x` names fail generation, each naming what it became. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.

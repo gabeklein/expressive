@@ -33,8 +33,8 @@ vite.config.ts        optional, merged under the host's config
 
 In `app/`, `(name).tsx` is a route and `(name)/` a routed folder whose `index.tsx` is its own module;
 the segment is `name`. Plain files and folders are code - never routed. A `(name)`
-below a plain folder is unreachable and fails generation, as does any name starting with `_` -
-`app/` reserves it. `*.test.*`, `*.spec.*` and `.d.ts` files
+below a plain folder is unreachable and fails generation, as does any name starting with one `_`,
+in parentheses too - `app/` reserves it, leaving tools' `__snapshots__` and `__mocks__` alone. `*.test.*`, `*.spec.*` and `.d.ts` files
 are never routes. `(name).tsx` beside `(name)/index.tsx` fails - both serve `/name` - unless
 `(name).tsx` has a required param, which puts it below the folder (see Params).
 
