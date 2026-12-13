@@ -17,7 +17,9 @@ every phase below is in. Does not land on `main` itself.
 `(name)` has an address. `index` is a folder's own module. Everything else is plain code.
 
 - A plain file is never a route or a call. A plain folder is never routed; a `(x)` under one fails
-  ("unreachable route"). `(x).tsx` beside `(x)/` fails - a folder route lives in `(x)/index.tsx`.
+  ("unreachable route"). `(x).tsx` beside `(x)/` fails - a folder route lives in `(x)/index.tsx` -
+  unless the leaf has a required param: list and detail, `(x).tsx` with `{ id: "" }` serves
+  `/x/:id` inside `(x)/index.tsx`'s route.
 - `_` is reserved in app/: any file or folder starting with one `_`, in parentheses too (`(_x)`),
   fails, so it can take a meaning
   later (server-private modules) without changing what an existing file does. In api/ it means
@@ -194,9 +196,6 @@ pages to update.
 - Typed placement (`to` checked against file children) vs plain strings.
 - NavLinks don't list placements: they walk the declared route tree, and placements live in a
   Route's rendered JSX. Breadcrumbs work through the placement's `label`.
-- Leaf beside folder: the Rule above fails `(x).tsx` beside `(x)/`, but phase 2 kept phase 1's
-  list/detail exception (a leaf with a required param nests under the folder's index). Decide
-  whether it goes.
 - The hooks may belong on router's `Route` - dev's `Route#render()` holds the whole orchestration so
   it can move up as is.
 - An unfollowable `Redirect` (a chain, a bad protocol) still reaches `Catch`, as it reaches
