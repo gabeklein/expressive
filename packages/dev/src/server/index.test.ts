@@ -93,6 +93,16 @@ describe("compose for a build", () => {
     expect(await json(app(new Request("http://localhost/admin/add", { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[1, 2]" })))).toEqual(3);
   });
 
+  it("will refuse every call below a _ gate whose default is no function", async () => {
+    const app = compose({}, null, {}, { prefix: "", routes: [
+      { name: "app/_.ts", path: [], kind: "gate", module: { default: undefined } },
+      { name: "app/_.ts", path: [], kind: "call", calls: { add: ["a", "b"] }, module: tally },
+    ] });
+    const refused = await app(post("add", [1, 2], ""));
+
+    expect(refused.status).toBe(500);
+  });
+
   it("will reply a thrown error class with its status", async () => {
     const response = await compose({}, refs, {})(post("add", [1, 0]));
 

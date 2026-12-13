@@ -3,7 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Component } from "@expressive/mvc";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { location, mount } from "../../test.setup";
@@ -476,6 +476,35 @@ describe("serverModules", () => {
 
     expect(error.message).toMatch(/^app\/\(d\)\/_broken\.ts: it doesn't parse - /);
     expect(error.message).not.toContain("gates nothing");
+  });
+
+  it("will fail a link anywhere under app/, wherever it points", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_/index.ts": "export async function f() {}", "plain/x.ts": "", "lib/x.ts": "" });
+
+    symlinkSync(join(root, "app/(a)/_"), join(root, "app/(a)/shared"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/_x.ts"));
+    symlinkSync(join(root, "lib"), join(root, "app/plain/lib"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/_/h.ts"));
+
+    const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual(["app/(a)/_/h.ts", "app/(a)/shared", "app/_x.ts", "app/plain/lib"].map(name => `${name}: it is a link - app/ can't contain links; move the files in.`));
+  });
+
+  it.skipIf(process.getuid?.() === 0)("will fail a folder under app/ that can't be read, or whose entries can't be", async () => {
+    const root = write({ "index.tsx": PAGE, "(locked)/index.tsx": PAGE, "(blind)/index.tsx": PAGE });
+
+    chmodSync(join(root, "app/(locked)"), 0o000);
+    chmodSync(join(root, "app/(blind)"), 0o444);
+
+    try {
+      const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+      expect(error.message.split("\n").sort()).toEqual([expect.stringMatching(/^app\/\(blind\)\/index\.tsx: it can't be read - .*EACCES/), expect.stringMatching(/^app\/\(locked\)\/: it can't be read - .*EACCES/)]);
+    } finally {
+      chmodSync(join(root, "app/(locked)"), 0o755);
+      chmodSync(join(root, "app/(blind)"), 0o755);
+    }
   });
 
   it("will fail as generation does", async () => {

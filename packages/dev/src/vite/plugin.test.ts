@@ -1464,8 +1464,12 @@ describe("vite host", () => {
       server.watcher.emit("add", join(root, "app/(admin)/_odd.ts"));
       server.watcher.emit("change", join(root, "index.html"));
 
-      expect([await call("/admin/save", '["a"]'), (await call("/admin/odd"))[0]]).toEqual([[200, "a"], 404]);
+      expect([await call("/admin/save", '["a"]'), await call("/admin/odd")]).toEqual(Array(2).fill([500, { message: expect.stringMatching(/^app\/\(admin\)\/_odd\.ts: Odd declares `type`/) }]));
       await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^app\/\(admin\)\/_odd\.ts: Odd declares `type`/)));
+
+      rmSync(join(root, "app/(admin)/_odd.ts"));
+      server.watcher.emit("unlink", join(root, "app/(admin)/_odd.ts"));
+      expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
 
       writeFileSync(join(root, "app/(admin)/_broke.ts"), "export async function (");
       server.watcher.emit("add", join(root, "app/(admin)/_broke.ts"));
@@ -1592,33 +1596,97 @@ describe("vite host", () => {
       await gated(request => app.fetch(request, {}, {}));
     });
 
-    it("will keep a _ module in a linked route folder out of the client, and refuse requests for helpers and other files under _", async () => {
+    it("will refuse every call below a declared default that is no function, in dev and a build", async () => {
+      const files = { ...GATES(""), "app/_g/gate.ts": "export let gate; export default undefined;", "app/(admin)/_/index.ts": "let g; export { g as default }; export async function save() { return 'saved'; }" };
+      const { default: app } = await built(project(files));
+      const server = await serve(realpathSync(project(files)));
+      await server.listen(0);
+      for (const page of ["index.tsx", "(admin)/index.tsx", "(admin)/(users)/index.tsx"]) await server.transformRequest(`/app/${page}`);
+      const call = (fetch: (request: Request) => Promise<Response>, path: string) => fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).then(res => res.status);
+      const dev = (request: Request) => fetch(server.resolvedUrls!.local[0].replace(/\/$/, "") + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: "[]" });
+
+      for (const path of ["/ping", "/admin/save", "/admin/users/list"]) expect([path, await call(request => app.fetch(request, {}, {}), path), await call(dev, path)]).toEqual([path, 500, 500]);
+    });
+
+    it("will refuse a link under app/ in dev and the build, and an import through one", async () => {
       const root = project({
         "index.html": "<html><body></body></html>",
         "index.ts": `export default { target: "fetch" };`,
         "app/index.tsx": PAGE,
-        "shared/admin/index.tsx": "import { save } from './_'; export default () => <h1>{String(save)}</h1>;",
-        "shared/admin/_/index.ts": "import { mark } from './helper'; export const kept = 'MODULE_MARK'; export async function save() { return mark(); }",
-        "shared/admin/_/helper.ts": "export const mark = () => 'HELPER_MARK';",
-        "shared/admin/_/data.txt": "DATA_MARK",
+        "app/(admin)/index.tsx": "import { save } from './_x'; export default () => <h1>{String(save)}</h1>;",
+        "src/x.ts": "export const kept = 'MODULE_MARK'; export async function save() {}",
       });
-      symlinkSync(join(root, "shared/admin"), join(root, "app/(admin)"), "dir");
+      symlinkSync(join(root, "src/x.ts"), join(root, "app/(admin)/_x.ts"));
 
       const server = await serve(realpathSync(root));
       await server.listen(0);
+      const call = await fetch(new URL("/admin/save", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+
+      await expect(server.transformRequest("/app/(admin)/index.tsx")).rejects.toThrow("app/(admin)/index.tsx imports ./_x, which leaves app/ for src/x.ts - app/ can't contain links; move the files in.");
+      expect([call.status, (await call.json()).message]).toEqual([500, "app/(admin)/_x.ts: it is a link - app/ can't contain links; move the files in."]);
+      await expect(built(root)).rejects.toThrow("app/(admin)/_x.ts: it is a link - app/ can't contain links; move the files in.");
+    });
+
+    it("will fail generation and every _ call once a link appears under app/ while dev runs", async () => {
+      const root = realpathSync(project(HIDDEN));
+      const server = await serve(root);
+      server.ws.send = (() => {}) as any;
+      await server.listen(0);
+      await server.transformRequest("/.expressive/routes.tsx");
+      const call = () => fetch(new URL("/admin/report/monthly", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+      const refused = "app/shared: it is a link - app/ can't contain links; move the files in.";
+
+      expect((await call()).status).not.toBe(500);
+      symlinkSync(join(root, "app/_"), join(root, "app/shared"), "dir");
+      server.watcher.emit("addDir", join(root, "app/shared"));
+
+      await expect(server.transformRequest("/.expressive/routes.tsx")).rejects.toThrow(refused);
+      const reply = await call();
+      expect([reply.status, (await reply.json()).message]).toEqual([500, refused]);
+    });
+
+    it("will answer every _ call with a module's scan problem in dev", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "app/(admin)/_report.ts": "export async function monthly() {} export default class Gate {}" }));
+      const server = await serve(root);
+      await server.listen(0);
+      const reply = await fetch(new URL("/admin/report/monthly", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+
+      expect([reply.status, (await reply.json()).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /)]);
+    });
+
+    it("will refuse every request for a file under _ but a module's stub", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "app/_/q.sql": "SELECT 'DATA_MARK'" }));
+      const server = await serve(root);
+      await server.listen(0);
       const at = (path: string) => fetch(new URL(path, server.resolvedUrls!.local[0]));
 
-      for (const path of ["/app/(admin)/_/helper.ts", "/app/(admin)/_/data.txt", "/shared/admin/_/helper.ts", "/app/(admin)/_/%E0%A4%A"]) {
+      for (const path of ["/app/_/session.ts", "/app/_/q.sql", "/app/_/q.sql?raw", `/@fs${root}/app/_/q.sql`, `/@fs${root}/app/_/q.sql?raw`, `/@id/${root}/app/_/session.ts`, "/app/(admin)/_report.ts?raw", `/@fs${root}/app/(admin)/_report.ts?url`, "/app/_/%E0%A4%A"]) {
         const reply = await at(path);
-        expect([path, reply.status === 200, await reply.text()]).toEqual([path, false, expect.not.stringMatching(/HELPER_MARK|DATA_MARK/)]);
+        expect([path, reply.status, await reply.text()]).toEqual([path, 404, "Not found."]);
       }
 
-      const read = (dir: string) => readdirSync(join(root, dir), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js")).map(file => readFileSync(join(root, dir, file), "utf8")).join("\n");
-      const { default: app } = await built(root);
-      const saved = await app.fetch(new Request("http://localhost/admin/save", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {});
+      for (const path of ["/app/(admin)/_report.ts", "/app/(admin)/_report.ts?import&t=1", `/@fs${root}/app/(admin)/_report.ts`]) {
+        const reply = await at(path);
+        expect([path, reply.status, await reply.text()]).toEqual([path, 200, expect.stringContaining('"/admin/report"')]);
+      }
 
-      expect(await saved.json()).toBe("HELPER_MARK");
-      expect(read("dist/client")).not.toMatch(/MODULE_MARK|HELPER_MARK|DATA_MARK/);
+      expect((await at("/api/%E0%A4%A")).status).not.toBe(200);
+    });
+
+    it("will serve _ and api/ calls in dev at the root for a relative base", async () => {
+      const root = realpathSync(project({
+        "app/index.tsx": "import { ping } from './_'; import { pong } from '../api/calls'; export default () => <h1>{String([ping, pong])}</h1>;",
+        "app/_.ts": "export async function ping() { return 'ping'; }",
+        "api/calls.ts": "export async function pong() { return 'pong'; }",
+      }));
+      const server = await createServer({ root, base: "./", configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { watch: null } });
+      servers.push(server);
+      await server.listen(0);
+      await server.transformRequest("/app/index.tsx");
+
+      const call = async (path: string) => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" })).json();
+
+      expect([await call("/ping"), await call("/api/calls/pong")]).toEqual(["ping", "pong"]);
     });
 
     it("will serve _ and api/ calls under a base, and at the root for a relative one", async () => {

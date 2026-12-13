@@ -67,50 +67,34 @@ describe("canonical", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "private-")));
     dirs.push(root);
 
-    for (const file of ["app/(a)/_/helper.ts", "shared/admin/_.ts", "shared/admin/_x/data.txt", "api/x.ts"]) {
+    for (const file of ["app/(a)/_/helper.ts", "app/_.ts", "src/_x.ts", "src/h.ts"]) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), "");
     }
 
-    symlinkSync(join(root, "shared/admin"), join(root, "app/(admin)"), "dir");
-    symlinkSync(join(root, "app"), join(root, "app/(a)/loop"), "dir");
-    symlinkSync(join(root, "missing"), join(root, "app/dead"), "dir");
+    symlinkSync(join(root, "src"), join(root, "app/(linked)"), "dir");
+    symlinkSync(join(root, "src/h.ts"), join(root, "app/_h.ts"));
+    symlinkSync(join(root, "app"), join(root, "app-link"), "dir");
 
     return root;
   }
 
-  it("will map a file reached through a linked folder back into app/", () => {
+  it("will read a file by its real path, private only inside the real app/", () => {
     const root = project();
     const app = canonical(join(root, "app"));
 
-    expect(app.logical(join(root, "shared/admin/_.ts"))).toBe(join(root, "app/(admin)/_.ts"));
-    expect([app.of(join(root, "shared/admin/_.ts")), app.of(join(root, "shared/admin/_x/data.txt"))]).toEqual([
-      { owner: join(root, "app/(admin)"), module: true },
-      { owner: join(root, "app/(admin)"), module: false },
-    ]);
-    expect([app.of(join(root, "app/(a)/loop/(a)/_/helper.ts")), app.of(join(root, "api/x.ts")), app.of("\0virtual"), app.of(join(root, "node_modules/x/_y.ts"))]).toEqual([{ owner: join(root, "app/(a)"), module: false }, undefined, undefined, undefined]);
+    expect([app.of(join(root, "app/_.ts")), app.of(join(root, "app/(a)/_/helper.ts"))]).toEqual([{ owner: join(root, "app"), module: true }, { owner: join(root, "app/(a)"), module: false }]);
+    expect([app.of(join(root, "app/(linked)/_x.ts")), app.of(join(root, "app/_h.ts")), app.of(join(root, "src/_x.ts"))]).toEqual([undefined, undefined, undefined]);
+    expect(app.logical(join(root, "app/_h.ts"))).toBe(join(root, "src/h.ts"));
+    expect([app.of(join(root, "app/_missing.ts")), app.of("\0virtual"), app.of("bare")]).toEqual([{ owner: join(root, "app"), module: true }, undefined, undefined]);
   });
 
-  it("will read a file in another case as its own where the filesystem ignores case", () => {
+  it("will read app/ through a link to it, and a file in another case as its own where the filesystem ignores case", () => {
     const root = project();
-    const app = canonical(join(root, "app"));
     const upper = join(root, "APP/(a)/_/helper.ts");
 
-    expect(app.of(upper)).toEqual(existsSync(upper) ? { owner: join(root, "app/(a)"), module: false } : undefined);
-  });
-
-  it("will find links again after a reset", () => {
-    const root = project();
-    const app = canonical(join(root, "app"));
-
-    expect(app.of(join(root, "elsewhere/_.ts"))).toBeUndefined();
-
-    mkdirSync(join(root, "elsewhere"));
-    writeFileSync(join(root, "elsewhere/_.ts"), "");
-    symlinkSync(join(root, "elsewhere"), join(root, "app/(late)"), "dir");
-
-    expect(app.of(join(root, "elsewhere/_.ts"))).toBeUndefined();
-    app.reset();
-    expect(app.of(join(root, "elsewhere/_.ts"))).toEqual({ owner: join(root, "app/(late)"), module: true });
+    expect(canonical(join(root, "app-link")).of(join(root, "app/_.ts"))).toEqual({ owner: join(root, "app-link"), module: true });
+    expect(canonical(join(root, "app")).of(upper)).toEqual(existsSync(upper) ? { owner: join(root, "app/(a)"), module: false } : undefined);
+    expect(canonical(join(root, "nowhere")).of(join(root, "app/_.ts"))).toBeUndefined();
   });
 });

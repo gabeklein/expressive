@@ -18,7 +18,7 @@ interface ApiRefs {
 /**
  * The app from an entry's settings: `handle` around pages. For tests - no `api/` routes, and pages only through `assets`.
  *
- * `api`, `pages` and `app` are entry plumbing - the build passes them for `@expressive/dev/fetch` and `@expressive/dev/node`, and any installs rpc's request scope.
+ * `api`, `pages` and `modules` (`app/`'s `_` modules) are entry plumbing - the build passes them for `@expressive/dev/fetch` and `@expressive/dev/node`, and any installs rpc's request scope.
  *
  * @example
  * const app = compose(settings);
@@ -29,13 +29,20 @@ export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages
 
   install();
 
-  return app(settings, { api: refs(api), pages, app: refs(modules) });
+  return app(settings, { api: refs(api), pages, app: refs(modules, gate) });
 }
 
-function refs(api?: ApiRefs | null) {
+/** A `_` module's gate as loaded, refusing every call when its default is no function. */
+function gate({ name, kind }: Omit<ApiRoute, "load">, module: Exports): Exports {
+  if (kind === "gate" && typeof module.default != "function") throw new Error(`${name}: its default is ${typeof module.default}, but a \`_\` module's default is its gate - a function.`);
+
+  return module;
+}
+
+function refs(api?: ApiRefs | null, verify = (_: Omit<ApiRoute, "load">, module: Exports) => module) {
   if (!api) return;
 
-  const routes = api.routes.map(({ module, ...ref }) => ({ ...ref, load: () => module }));
+  const routes = api.routes.map(({ module, ...ref }) => ({ ...ref, load: () => verify(ref, module) }));
 
   return { prefix: api.prefix, routes: () => routes };
 }

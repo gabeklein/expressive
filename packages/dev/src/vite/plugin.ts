@@ -15,7 +15,7 @@ import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
-import { canonical, reaches, scanServer, verifyServer } from "./private";
+import { canonical, privateOf, reaches, scanServer, verifyServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -455,6 +455,9 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const resolved = await this.resolve(id, importer, { ...options, skipSelf: true });
       const hidden = resolved && hiddenOf(resolved.id.split("?")[0]);
+      const written = /^\.\.?\//.test(id) && project.appDir && privateOf(project.appDir, join(dirname(importer.split("?")[0]), id));
+
+      if (resolved && written && !hidden) this.error(`${relative(root, importer)} imports ${id}, which leaves app/ for ${relative(root, resolved.id.split("?")[0])} - app/ can't contain links; move the files in.`);
 
       if (hidden) {
         const file = resolved.id.split("?")[0];
@@ -709,12 +712,16 @@ export function host(dotenv: boolean): Plugin<Host> {
       const hiddenTableOf = async (): Promise<ApiRoute[]> => {
         const list = await hiddenList();
         const scanned = new Exposure();
+        const found: string[] = [];
 
-        await Promise.all(list.map(async ({ file }) => {
+        await Promise.all(list.map(async ({ file, name }) => {
           const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
 
-          if (!problems.length) scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls, signatures, errors });
+          if (problems.length) found.push(`${name}: ${problems.join(" ")}`);
+          else scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls, signatures, errors });
         }));
+
+        if (found.length) throw new Error(found.sort().join("\n"));
 
         return list.flatMap(({ file, name, path }) => {
           const key = normalizePath(file);
@@ -751,7 +758,6 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
 
         hiddenTable = listed = undefined;
-        privacy.reset();
       };
 
       const reported = async (file: string) => {
@@ -801,7 +807,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const stubbed = (request: Request) => {
         if (request.method !== "GET" && request.method !== "HEAD") return false;
 
-        const path = new URL(request.url).pathname.slice(server.config.base.length - 1);
+        const path = new URL(request.url).pathname.slice(base.length - 1);
 
         try {
           return !!apiRoute(join(root, decodeURIComponent(path)));
@@ -811,13 +817,20 @@ export function host(dotenv: boolean): Plugin<Host> {
       };
 
       const hiddenPath = (request: Request) => {
-        const path = new URL(request.url).pathname.slice(base.length - 1);
+        const { pathname, searchParams } = new URL(request.url);
+        const path = pathname.slice(base.length - 1);
+        const queried = [...searchParams.keys()].some(key => !STUB.includes(key));
 
         try {
-          const hidden = hiddenOf(join(root, decodeURIComponent(path)));
-          return !!hidden && !hidden.module;
+          const decoded = decodeURIComponent(path);
+          const files = [join(root, decoded), ...(/^\/@(fs|id)\//.test(decoded) ? [decoded.slice(4), join(root, decoded.slice(4))] : [])];
+
+          return files.some(file => {
+            const hidden = hiddenOf(file);
+            return !!hidden && (!hidden.module || queried);
+          });
         } catch {
-          return false;
+          return /\/_(?!_)/.test(path);
         }
       };
 
@@ -851,7 +864,7 @@ export function host(dotenv: boolean): Plugin<Host> {
           if (owned ? stubbed(request) : skipped(request)) return next();
 
           let broken: Error | undefined;
-          const called = !owned && !!privacy && request.method === "POST" && (await hiddenList().then(() => isCall(hiddenRouting, request), error => ((broken = error), false)));
+          const called = !owned && !!privacy && request.method === "POST" && (await Promise.resolve(hiddenRouting.routes()).then(() => isCall(hiddenRouting, request), error => ((broken = error), false)));
 
           if (broken) return await send(res, Response.json({ message: broken.message }, { status: 500 }));
           const settings = await api.config();
@@ -1053,6 +1066,8 @@ async function buildConfig(project: Project, resolve?: UserConfig["resolve"]): P
   const { module } = await runnerImport<{ default?: Settings }>(project.configPath, { root: project.root, configFile: false, logLevel: "silent", resolve });
   return check(module.default ?? {}, Object.keys(module));
 }
+
+const STUB = ["t", "v", "import"];
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);

@@ -142,3 +142,13 @@ it("will import route modules with app/'s _ modules and helpers left empty", asy
 
   expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
 });
+
+it("will stub a _ file of any kind as an empty module, never parsing it as what its name says", async () => {
+  const root = project({
+    "app/_/data.json": "{ not json",
+    "app/(admin)/index.tsx": `import data from "../_/data.json"; export default () => <h1>{String(data)}</h1>;`,
+  });
+  const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
+
+  expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
+});

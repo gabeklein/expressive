@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import { moduleOf, type Value } from "@expressive/rpc/vite";
 
@@ -291,9 +291,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
   const taken = new Map<string, string>();
   const params: string[] = [];
 
-  for (const entry of readdirSync(dir).sort()) {
-    const full = join(dir, entry);
-    const isDir = statSync(full).isDirectory();
+  for (const { entry, full, isDir } of entries(dir, walk)) {
     const ext = extname(entry);
 
     if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
@@ -536,9 +534,10 @@ function hidden(node: RouteNode, full: string, dir: boolean, walk: Walk) {
   if (!dir && !ROUTE_EXT.has(ext)) return fail("a `_` file is a server module, which is a script - keep other files in a `_` folder.");
   if (!dir && raw === "_" && existsSync(join(dirname(full), "_"))) return void walk.found.push(`${name} and ${nameOf(walk.appDir, join(dirname(full), "_"))}/ are one module - a \`_\` name is a file or a folder, never both; keep one.`);
 
-  const index = dir ? readdirSync(full).sort().filter(entry => INDEX.test(entry) && !statSync(join(full, entry)).isDirectory()) : [];
+  const below = dir ? entries(full, walk) : [];
+  const index = below.filter(({ entry, isDir }) => INDEX.test(entry) && !isDir).map(({ entry }) => entry);
 
-  if (dir) inside(full, walk);
+  inside(below, walk);
   if (dir && !index.length && raw !== "_") return fail(`a named module's folder holds it as index.ts - add one, or move these helpers into _/.`);
   if (index.length > 1) return void walk.found.push(`${name}${index[0]} and ${name}${index[1]} serve the same path - keep one.`);
   if (dir && !index.length) return;
@@ -553,23 +552,45 @@ function hidden(node: RouteNode, full: string, dir: boolean, walk: Walk) {
 }
 
 /** Fails a `_` name below a `_` folder - everything there is a helper. */
-function inside(dir: string, walk: Walk) {
-  for (const entry of readdirSync(dir).sort()) {
-    const full = join(dir, entry);
-    const isDir = statSync(full).isDirectory();
-
+function inside(below: Entry[], walk: Walk) {
+  for (const { entry, full, isDir } of below) {
     if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` name inside a \`_\` folder means nothing - everything there is a helper; rename it.`);
-    if (isDir) inside(full, walk);
+    if (isDir) inside(entries(full, walk), walk);
   }
+}
+
+type Entry = { entry: string; full: string; isDir: boolean };
+
+/** A folder's entries, sorted - failing a link, which `app/` can't hold, and what can't be read. */
+function entries(dir: string, walk: Walk): Entry[] {
+  const unread = (path: string, error: unknown, slash = "") => void walk.found.push(`${nameOf(walk.appDir, path)}${slash}: it can't be read - ${message(error)}`);
+  let names: string[];
+
+  try {
+    names = readdirSync(dir).sort();
+  } catch (error) {
+    return unread(dir, error, "/"), [];
+  }
+
+  return names.flatMap(entry => {
+    const full = join(dir, entry);
+
+    try {
+      const stat = lstatSync(full);
+
+      if (stat.isSymbolicLink()) return walk.found.push(`${nameOf(walk.appDir, full)}: it is a link - app/ can't contain links; move the files in.`), [];
+
+      return [{ entry, full, isDir: stat.isDirectory() }];
+    } catch (error) {
+      return unread(full, error), [];
+    }
+  });
 }
 
 /** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
 async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
   if (dir) {
-    for (const entry of readdirSync(path).sort()) {
-      const full = join(path, entry);
-      const isDir = statSync(full).isDirectory();
-
+    for (const { entry, full, isDir } of entries(path, walk)) {
       if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
       if (UNDERSCORE.test(entry)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
       else if (!isDir && !ROUTE_EXT.has(extname(entry))) continue;
