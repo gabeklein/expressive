@@ -49,6 +49,7 @@ app/(admin)/
 - Outside it: style preprocessors that read files themselves (Less `@import (inline)` or `data-uri()`,
   `@import`, `composes`), plugins that read files and emit their own output, and `publicDir`. Other
   files in a `_` folder are kept out of chunks and emitted assets - keep server-only data in scripts.
+- A `_` module is an ES module - `.ts .tsx .js .jsx .mjs .mts`; `_name.cjs` or `.cts` fails generation.
 - `_name.css`, `.scss`, `.less` and other style files are plain files, not `_` modules - Sass partials
   work in `app/`. A `_` folder stays private whatever it holds.
 
@@ -60,6 +61,9 @@ app/(admin)/
   by entering a route, and nothing runs on page loads: page guards stay in the Route (`new()` or a
   required field), whose server data comes through calls.
 - A gate with no calls at or below it fails: it gates nothing.
+- A `_` module that breaks a rule of its own (a class gate, a gate over nothing, unparsed, named like a
+  route, on `/api` or `build.assetsDir`, below params) fails the build. In dev it serves nothing: a POST
+  at or below its path answers 500 naming it, and pages, other modules and `handle` keep working.
 - A declared default that isn't a function at runtime refuses every call it would gate with a 500.
 - `app/_.ts` or `app/_/index.ts` gates every `_` call. `api/index.ts` stays `/api`'s gate; an app that wants one
   session for both starts it from a helper the `api/` gate exports.
@@ -75,7 +79,8 @@ app/(admin)/
   - a named module named like a static child route of its folder (`_claims` beside `(claims)/` or
     `(claims).tsx`) - both would own `/admin/claims/...`;
   - at `app/`, a module or a `_/` call named `api`, or matching `build.assetsDir`, which the host serves.
-    Calls are served under `base` like pages, so `base` needs no check.
+    `_` calls are served under `base`, so `base` needs no check - though pages don't route under a
+    non-root `base` yet.
 - Until param inheritance lands, a `_` module below a folder whose route declares params fails
   generation; a folder's rest param doesn't count.
 - Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,

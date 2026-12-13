@@ -436,12 +436,12 @@ export default config({
   give - a rest param's below it. Paths are files: any other navigation - a code route in a `render()`, a path below a
   `Default` - gets the shell with 404 and the app renders it; another request there gets the bare
   404.
-- With a non-root Vite `base`, all of `api/` serves under `<base>api`; pages don't route under one
-  yet.
+- With a non-root Vite `base`, all of `api/` serves under `<base>api` and `_` module calls under
+  `<base>`; pages don't route under one yet.
 - In dev, Vite's own requests skip it: paths outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`,
   `/node_modules/*`, `/.expressive/*` other than calls, `/__inspect`, `/__open-in-editor`,
   `server.proxy`'s prefixes, the bare `?import`, `?url` and `?raw` flags, and source files under
-  the root outside `public/`. Calls and `/api` paths never skip it. A request it passes that is neither a file nor a navigation goes on to
+  the root outside `public/`. Calls - `api/`'s and `_` modules' - and `/api` paths never skip it. A request it passes that is neither a file nor a navigation goes on to
   Vite's middlewares, with the headers `handle` added and the request it forwarded.
 - A navigation never reaches a later middleware - dev answers it with the shell first. A Vite plugin
   in `vite.config.ts` that serves pages from its own `configureServer` middleware needs
@@ -702,6 +702,9 @@ import { rename, Taken } from "./_";
   `data-uri()`, `@import` and `composes` in general), plugins that read files and emit their own output,
   and `publicDir`. Other files in a `_` folder are kept out of chunks and emitted assets, but keep
   server-only data in scripts.
+- A `_` module is an ES module: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs` or `.mts`. A `_name.cjs` or
+  `_name.cts` fails generation - CommonJS can't be stubbed - though helpers in a `_` folder may be
+  any script.
 - A style file named `_name.css` (or `.scss`, `.sass`, `.less`, `.styl`, ...) is a plain file, not a `_`
   module, so Sass partials work anywhere in `app/`. A `_` folder stays private whatever it holds.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
@@ -710,19 +713,22 @@ import { rename, Taken } from "./_";
   take ids as arguments. A folder's rest param doesn't count.
 - Generation fails on: `(_name)`; a `_` name inside a `_` folder; a `_` entry in a plain folder (it
   has no address); `_x.ts` beside `_x/`, a `_x/` without `index.ts` (but `_/` may hold only helpers),
-  or a `_` file that isn't a script; a named module named like a route in its folder (`_claims.ts`
-  beside `(claims)/` or `(claims).tsx`); at `app/`, a module or a `_` call named `api`, or one on
-  `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse;
-  a link anywhere under `app/`, file or folder, wherever it points - move the files in; a folder under
-  `app/` that can't be read. Generation skips dotfiles, `node_modules` and tests, links among them
-  too. Privacy follows a file's real path: a hard link is a path of its own, so one outside a `_` folder
+  or a `_` file that isn't an ES module script; a link anywhere under `app/`, file or folder, wherever
+  it points - move the files in; a folder under `app/` that can't be read. Generation skips dotfiles,
+  `node_modules` and tests, links among them too.
+- The build fails on a `_` module that breaks a rule of its own: a named module named like a route in
+  its folder (`_claims.ts` beside `(claims)/` or `(claims).tsx`); at `app/`, a module or a `_` call
+  named `api`, or one on `build.assetsDir`; a class gate; a gate with no call at or below it; a module
+  that doesn't parse. Privacy follows a file's real path: a hard link is a path of its own, so one outside a `_` folder
   is an ordinary client file - importing it, `?raw` included, ships it, though inlining it as a `data:`
   URI fails the build when its bytes match a server script.
   The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save
-under `app/` logs what is wrong with the `_` modules, and while one fails, a POST to a page path
-answers a 500 naming it. A link added under `app/` fails generation on the next change. Every request
+under `app/` logs what is wrong with each `_` module, once. A module that breaks a rule serves
+nothing: a POST at or below its path - below a broken gate, every call it would gate - answers a 500
+naming the problem, while pages, the other modules and `handle` keep working. A link added under
+`app/` fails generation on the next change. Every request
 for a file under a `_` folder - its path, `/@fs/`, `/@id/`, any query - answers 404, a module's stub
 aside.
 
