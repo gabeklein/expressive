@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -39,6 +39,21 @@ const SOURCES: Sources = {
 };
 
 describe("scanApi", () => {
+  it("will keep dot-named entries, follow links, and pass over dangling ones", () => {
+    const root = project({ "api/.well-known/x.ts": CALL, "api/.hidden.ts": CALL, "lib/keys.ts": CALL, "lib/sub/y.ts": CALL });
+
+    symlinkSync(join(root, "lib/keys.ts"), join(root, "api/keys.ts"));
+    symlinkSync(join(root, "lib/sub"), join(root, "api/sub"), "dir");
+    symlinkSync(join(root, "gone.ts"), join(root, "api/.#keys.ts"));
+
+    expect(scanApi(root).routes.map(({ name, path }) => [name, path])).toEqual([
+      ["api/.hidden.ts", [".hidden"]],
+      ["api/.well-known/x.ts", [".well-known", "x"]],
+      ["api/keys.ts", ["keys"]],
+      ["api/sub/y.ts", ["sub", "y"]],
+    ]);
+  });
+
   it("will take an index as its folder's gate, a (name) as a route and any other module as plain, leaving tests and declarations out", () => {
     const root = project({
       "api/index.ts": GATE,

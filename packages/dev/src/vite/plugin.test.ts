@@ -1735,16 +1735,66 @@ describe("vite host", () => {
         name: "leak",
         generateBundle() {
           this.emitFile({ type: "asset", fileName: "a.css", source: `.a { background: url("${percent(SCRIPT)}"); } .b { background: url("data:nothing") } .c { background: url("data:text/plain,%E0") }` });
-          this.emitFile({ type: "asset", fileName: "b.js", source: `export const u = '${percent(SCRIPT).replace(/'/g, "\\'")}';` });
+          this.emitFile({ type: "asset", fileName: "b.cjs", source: `export const u = "${percent(SCRIPT)}";` });
           this.emitFile({ type: "asset", fileName: "c.html", source: `<img src=${percent('export const k = "API_MARK";\n')}><img src=data:,x` });
           this.emitFile({ type: "asset", fileName: "d.txt", source: percent(SCRIPT) });
           this.emitFile({ type: "asset", fileName: "e.js", source: `const u = "${percent("unrelated")}` });
+          this.emitFile({ type: "asset", fileName: "f.js", source: `const u = '${percent('export const k = "API_MARK";\n')}'+'more';` });
         },
       };
       const config = clientBuild(root);
       const error: Error = await build({ ...config, plugins: [...(config.plugins as Plugin[]), leak], configFile: false, logLevel: "silent", resolve: SOURCES }).catch(error => error);
 
-      expect(error.message.match(/dist would carry .* inlined in \S+/g)).toEqual(["dist would carry app/_/index.ts inlined in a.css", "dist would carry app/_/index.ts inlined in b.js", "dist would carry api/k.ts inlined in c.html"]);
+      expect(error.message.match(/dist would carry .* inlined in \S+/g)).toEqual(["dist would carry app/_/index.ts inlined in a.css", "dist would carry app/_/index.ts inlined in b.cjs", "dist would carry api/k.ts inlined in c.html", "dist would carry app/_/index.ts inlined in d.txt", "dist would carry api/k.ts inlined in f.js"]);
+    });
+
+    it("will read a base64 payload no further than its alphabet, whatever follows it and however outputs are named", async () => {
+      const SCRIPT = `export async function ping() { return "padded"; }`.padEnd(63, " ");
+      const files = { ...STYLES, "app/s.css": `.a { background: url("./_/index.ts?inline") no-repeat; color: red; }`, "app/_/index.ts": SCRIPT, "app/pic.png": "x" };
+      const page = (code: string) => ({ "app/index.tsx": `${code} export default () => <h1>{String(typeof s)}</h1>;` });
+      const cases: [Record<string, string>, InlineConfig["build"]][] = [
+        [{ "index.html": `<html><body><img srcset="./app/_/index.ts?inline 1x, ./app/pic.png 2x"></body></html>` }, {}],
+        [page(`import s from "./s.css?inline";`), { minify: false }],
+        [page(`import "./s.css"; const s = 1;`), { minify: false, rollupOptions: { output: { format: "iife" } } }],
+        [{ ...page(`import s from "./w.ts?worker&inline";`), "app/w.ts": `import s from "./s.css?inline"; postMessage(s);` }, { minify: false }],
+        [page(`const s = () => new URL("./_/index.ts?inline", import.meta.url);`), { rollupOptions: { output: { entryFileNames: "assets/[name]-[hash].cjs", chunkFileNames: "assets/[name]-[hash].cjs" } } }],
+        [page(`const s = () => new URL("./_/index.ts?inline", import.meta.url);`), { rollupOptions: { output: { entryFileNames: "assets/[name]-[hash].jsx", chunkFileNames: "assets/[name]-[hash].jsx" } } }],
+        [page(`import "./s.css"; const s = 1;`), { rollupOptions: { output: { assetFileNames: "assets/[name]-[hash].style" } } }],
+      ];
+
+      expect(Buffer.byteLength(SCRIPT) % 3).toBe(0);
+
+      for (const [extra, options] of cases) {
+        const config = clientBuild(project({ ...files, ...extra }));
+        await expect(build({ ...config, build: { ...config.build, ...options }, configFile: false, logLevel: "silent", resolve: SOURCES })).rejects.toThrow(/dist would carry app\/_\/index\.ts inlined in /);
+      }
+    });
+
+    it("will read many unclosed data URIs in a large output in one pass", async () => {
+      const root = project({ ...STYLES, "app/s.css": "" });
+      const many: Plugin = { name: "many", generateBundle() { this.emitFile({ type: "asset", fileName: "many.txt", source: `"data:,abc `.repeat(20_000) + `"data:text/plain;base64,${"A".repeat(4_000_000)}` }); this.emitFile({ type: "asset", fileName: "bin.dat", source: new Uint8Array([0xff, 0xfe, 0x00]) }); } };
+      const config = clientBuild(root);
+      const started = performance.now();
+
+      await build({ ...config, plugins: [...(config.plugins as Plugin[]), many], configFile: false, logLevel: "silent", resolve: SOURCES });
+      expect(performance.now() - started).toBeLessThan(30_000);
+    });
+
+    it("will take every script under a _ folder or api/ as server code - dot-named, linked or in a linked folder", async () => {
+      const KEYS = `export const keys = "KEYS_MARK"; export async function read() { return keys; }`;
+      const at = (url: string) => ({ "app/index.tsx": `const u = () => new URL(${JSON.stringify(url)}, import.meta.url); export default () => <h1>{String(u)}</h1>;` });
+      const cases: [Record<string, string>, string, ((root: string) => void)?][] = [
+        [{ ...at("./_/.secret.ts?inline"), "app/_/.secret.ts": KEYS }, "app/_/.secret.ts"],
+        [{ ...at("../api/.internal/keys.ts?inline"), "api/.internal/keys.ts": KEYS }, "api/.internal/keys.ts"],
+        [{ ...at("../api/keys.ts?inline"), "lib/keys.ts": KEYS }, "api/keys.ts", root => symlinkSync(join(root, "lib/keys.ts"), join(root, "api/keys.ts"))],
+        [{ ...at("../api/sub/keys.ts?inline"), "lib/keys.ts": KEYS }, "api/sub/keys.ts", root => symlinkSync(join(root, "lib"), join(root, "api/sub"), "dir")],
+      ];
+
+      for (const [files, carried, link] of cases) {
+        const root = realpathSync(project({ ...STYLES, "app/s.css": "", "app/_/blank.ts": "  \r\n  ", ...files }));
+        link?.(root);
+        await expect(built(root)).rejects.toThrow(`dist would carry ${carried} inlined in `);
+      }
     });
 
     it("will build a client file identical to a server script, sourcemaps and all, and pass over dot files and dangling links", async () => {

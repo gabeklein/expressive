@@ -166,7 +166,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     const entries = readdirSync(folder)
       .sort()
       .flatMap(entry => {
-        const stat = entry.startsWith(".") ? undefined : statOf(join(folder, entry));
+        const stat = statOf(join(folder, entry));
         return stat ? [{ entry, isDir: stat.isDirectory() }] : [];
       });
     const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];

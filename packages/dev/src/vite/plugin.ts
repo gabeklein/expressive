@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -276,7 +276,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   const stubbedIds = new Set<string>();
   const kept = (file: string) => !!hiddenOf(file) || inApi(file);
-  const named = (file: string) => relative(root, privacy?.logical(file) ?? file);
+  const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
   const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
 
@@ -290,11 +290,11 @@ export function host(dotenv: boolean): Plugin<Host> {
   const serverScripts = () =>
     (scripts ??= new Map(
       [project.appDir, existsSync(apiDir) ? apiDir : undefined]
-        .flatMap(dir => (dir ? readdirSync(dir, { recursive: true, encoding: "utf8" }).map(name => join(dir, name)) : []))
-        .filter(file => SCRIPT.test(file) && !/(^|\/)(node_modules\/|\.)/.test(normalizePath(relative(root, file))) && kept(file) && lstatSync(file).isFile())
+        .flatMap(dir => (dir ? scriptsIn(dir) : []))
+        .filter(kept)
         .flatMap(file => {
           const source = readFileSync(file, "utf8");
-          return source ? [[digest(source), file] as const] : [];
+          return normal(source).trim() ? [[digest(source), file] as const] : [];
         }),
     ));
 
@@ -311,9 +311,9 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (output.type === "chunk") for (const id of output.moduleIds) check(id, true, context.getModuleInfo(id)?.importers[0]);
       else for (const name of output.originalFileNames) check(resolve(root, name), false);
 
-      if (!INLINING.test(output.fileName)) continue;
+      const text = output.type === "chunk" ? output.code : typeof output.source == "string" ? output.source : textOf(output.source);
 
-      for (const bytes of inlined(output.type === "chunk" ? output.code : Buffer.from(output.source).toString("utf8"))) {
+      for (const bytes of inlined(text ?? "")) {
         const file = serverScripts().get(digest(bytes));
 
         if (file) carried.push(`dist would carry ${named(file)} inlined in ${output.fileName} - ${SERVER_CODE}`);
@@ -1152,44 +1152,76 @@ const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
 
-const INLINING = /\.(m?js|css|html?)$/;
-
 const QUOTES: Record<string, string> = { '"': '"', "'": "'", "`": "`", "(": ")" };
 
-const UNQUOTED = /[\s>]/g;
+const HEADER = /data:([^,\s"'`()\\<>]{0,256}),/y;
+
+const BASE64 = /[A-Za-z0-9+/]{0,67108864}={0,2}/y;
+
+const PERCENT = /[\w\-.!~*%/:;=?@&+$,#'()]{0,201326592}/y;
 
 /** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
-const digest = (text: string) => createHash("sha256").update(text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n")).digest("hex");
+const digest = (text: string) => createHash("sha256").update(normal(text)).digest("hex");
 
-/** What each `data:` URI in a text holds, decoded from base64 or percent-encoding. */
+const normal = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+
+/** What each `data:` URI in a text holds, decoded from base64 or percent-encoding - each payload read only as far as its own alphabet goes. */
 function inlined(text: string): string[] {
   const found: string[] = [];
 
-  for (let at = text.indexOf("data:"); at >= 0; at = text.indexOf("data:", at + 5)) {
-    const close = QUOTES[text[at - 1]];
-    let end = at;
+  for (let at = text.indexOf("data:"); at >= 0; at = text.indexOf("data:", at)) {
+    HEADER.lastIndex = at;
+    const header = HEADER.exec(text);
 
-    for (;;) {
-      UNQUOTED.lastIndex = end;
-      end = close ? text.indexOf(close, end) : (UNQUOTED.exec(text)?.index ?? -1);
-      if (end < at) end = text.length;
-      if (text[end - 1] !== "\\" || end >= text.length) break;
-      end++;
+    if (!header) {
+      at += 5;
+      continue;
     }
 
-    const uri = text.slice(at, end).replace(/\\(.)/g, "$1");
-    const comma = uri.indexOf(",");
+    const base64 = /;base64$/i.test(header[1]);
+    const pattern = base64 ? BASE64 : PERCENT;
+    const close = QUOTES[text[at - 1]];
 
-    if (comma < 0) continue;
+    pattern.lastIndex = HEADER.lastIndex;
 
-    const payload = uri.slice(comma + 1);
+    const run = pattern.exec(text)![0];
+    const payload = !base64 && close && run.includes(close) ? run.slice(0, run.indexOf(close)) : run;
 
-    if (/;base64$/i.test(uri.slice(0, comma))) found.push(Buffer.from(payload, "base64").toString("utf8"));
-    else found.push(decoded(payload));
+    found.push(base64 ? Buffer.from(payload, "base64").toString("utf8") : decoded(payload));
+    at = HEADER.lastIndex + payload.length;
   }
 
   return found;
 }
+
+/** Every script below a folder, following links to files and folders, past dangling ones. */
+function scriptsIn(dir: string): string[] {
+  return readdirSync(dir).flatMap(entry => {
+    const full = join(dir, entry);
+    const stat = statOf(full);
+
+    return !stat ? [] : stat.isDirectory() ? scriptsIn(full) : SCRIPT.test(entry) ? [full] : [];
+  });
+}
+
+const statOf = (path: string) => {
+  try {
+    return statSync(path);
+  } catch {
+    return;
+  }
+};
+
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/** Bytes read as UTF-8 text - `undefined` for binary. */
+const textOf = (bytes: Uint8Array) => {
+  try {
+    return UTF8.decode(bytes);
+  } catch {
+    return;
+  }
+};
 
 const decoded = (payload: string) => {
   try {
