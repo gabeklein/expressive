@@ -1,53 +1,72 @@
 # Server modules (`feat/server-modules`)
 
 Trunk for server-private `_` modules in `@expressive/dev`'s `app/`. Stacked on `feat/explicit-routes`,
-which reserves `_` in `app/` for this. Does not land on `main` itself.
+which reserved `_` in `app/` for this. Does not land on `main` itself.
 
 ## Goals
 
-- Server code a route uses sits beside that route, not in a distant `api/` module only it imports.
-- One mechanism: a `_` module opens calls the same way an `api/` call module does, by import.
-- Never bundled for the client, never routed, never reachable from another route folder.
+- Server code a route uses sits in that route's folder, not in a distant `api/` module only it imports.
+- One mechanism: a `_` module opens calls the way an `api/` plain module does - by client import.
+- Never bundled for the client, never a page, never importable from another route folder.
 - `api/` stays as is: HTTP routes, gates, and server code shared across the app.
-- The session is ambient: the app never handles a cookie.
 
 ## Shape
 
-- `_name.ts` in `app/` is server-private. A client import of one of its async exports becomes a
-  call, as from an `api/` plain module. Anything else imported at runtime fails.
-- Everything under a `_` folder is server-private - helpers a `_` module imports.
-- `_.ts` or `_/index.ts` is a route folder's server half. Its `default` runs on entering the route,
-  imported or not: the server-side guard and loader. Throwing denies. It may export helpers and calls
-  beside it.
-- A `_` module is importable only from its own folder and below. A cross-folder import fails the
-  build, so `(folder)/` never appears in an import path. Shared server code goes in `api/`.
+```
+app/(admin)/
+  index.tsx
+  _/                 the folder's server half - or _.ts, with no helpers
+    index.ts           default: gate; other async exports: calls
+    audit.ts           helpers
+  _report.ts         a named module - or _report/ with index.ts and helpers
+  (claims)/ ...
+```
 
-## Session
+- A `_` module is `_.ts` / `_/index.ts` (the folder's, nameless) or `_name.ts` / `_name/index.ts`
+  (named). A name is a file or a folder, never both. `_/` may hold only helpers; `_name/` needs its
+  `index.ts`.
+- Everything else under a `_` folder is a helper: server-only, exposes nothing. A `_` name inside a `_`
+  folder fails.
+- A `_` module sits in a route folder or `app/` itself. One in a plain folder fails - it has no address.
+- Its async exports are calls, opened by client import as in `api/`. The client imports only its calls,
+  `Error` classes and types; anything else fails.
+- A `_` module and its helpers are importable only from their own route folder and below - client or
+  server. A cross-folder import fails, so `(folder)/` never appears in an import path. Shared server
+  code goes in `api/`.
 
-- The host issues one opaque session cookie on a request's first need: `HttpOnly`, `Secure`,
-  `SameSite=Lax`, shared by `api/` routes and `_` calls. The client never sees it.
-- Each request resolves its session from the cookie; a session-scoped Model tells `_` and `api/`
-  code who is calling, without a gate.
-- The app binds an identity to the session explicitly (sign-in, a status check). The session always
-  exists; its identity is whatever the app last bound.
-- A 401 is handled in the router: the nearest Route's `Catch` or `reset()`, or a redirect to sign-in.
+## Gates
+
+- A `_` module's `default` is always a gate, never a call.
+- `_.ts`'s or `_/index.ts`'s default gates every call in its folder and below; a named module's gates its own calls.
+- Gates run outermost first, before every call, each time - as `api/` folder gates do. Nothing is granted
+  by entering a route, and nothing runs on page loads: page guards stay in the Route (`new()` or a
+  required field), whose server data comes through calls.
+- A gate with no calls at or below it fails: it gates nothing.
+- `app/_.ts` or `app/_/index.ts` gates every `_` call. `api/index.ts` stays `/api`'s gate; an app that wants one
+  session for both starts it from a helper the `api/` gate exports.
 
 ## Wire
 
-- `api/` keeps `/api/*`.
-- Candidate: a `_` call is a POST to its page's own URL - GET is the page, POST acts on it. Calls
-  inherit the page's params, lifting the "no call below a Params folder" rule.
-- Several calls per page need a discriminator that can't collide with child or param routes. A static
-  overlap failing the build is acceptable.
+- A call is `POST <route path>/<module>/<function>`; `_.ts` and `_/index.ts` have no module segment.
+  `(admin)/_report.ts`'s `monthly` is `POST /admin/report/monthly`; `(admin)/_/index.ts`'s `save` is
+  `POST /admin/save`.
+- Pages answer GET and calls POST, so a call never shadows a page.
+- `api/` keeps `/api/*`. Pages and calls must be served by one server.
+- Fail the build:
+  - a named module named like a static child route of its folder (`_claims` beside `(claims)/` or
+    `(claims).tsx`) - both would own `/admin/claims/...`;
+  - at `app/`, a module or a `_/` call named `api`, or matching `build.assetsDir`, which the host serves.
+    Calls are served under `base` like pages, so `base` needs no check.
+- Until param inheritance lands, a `_` module below a folder whose route declares params fails
+  generation; a folder's rest param doesn't count.
+- Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,
+  checked like any argument.
 
-## Open
+## Later
 
-1. Helper folder name: `_/` or `_api/`; whether `_.ts` and `_/index.ts` may coexist.
-2. Whether entering a route grants its calls to the session (enforced, stateful), or authorization
-   stays explicit per call.
-3. The discriminator for several calls on one page, and the overlap rule against child and param
-   routes.
-4. Session storage on Workers (signed cookie, or Durable Object/KV), rotation, and how an app binds
-   identity from its auth library.
-5. The CLI host: in-process calls with no transport - is there a session there?
-6. Route generation: `_` modules in the routes environment, presumably stubbed like `api/`.
+- A folder's `_/` calls inheriting its list/detail leaf's params: `(claim)/_/index.ts`'s `save` at
+  `POST /claim/7/save` beside `(claim).tsx` with `{ id: "" }`, `id` readable on the server.
+- A session the host owns: one opaque `HttpOnly`, `Secure`, `SameSite=Lax` cookie shared by `api/` and `_`
+  calls, a session-scoped Model, identity bound by the app, 401 handled in the router. Storage on
+  Workers (signed cookie or Durable Object/KV) and rotation are open.
+- The CLI host: in-process calls with no transport - is there a session?
