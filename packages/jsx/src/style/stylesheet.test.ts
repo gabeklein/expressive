@@ -104,10 +104,13 @@ describe('style map types', () => {
   it('will accept subcomponents only at the top of a map', () => {
     const shared: Map = { color: 'gray' };
     const map: Map = { _Title: [shared, { _rowHead: { pill: 2 } }], _active: { color: 'blue' } };
+    Sides.use(shared, () => shared);
     // @ts-expect-error - a subcomponent nested in a rule
     const rule: Map = { _list: { _Title: {} } };
     // @ts-expect-error - a subcomponent nested in a condition
     const condition: Map = { $wide: { _Title: {} } };
+    // @ts-expect-error - a subcomponent nested in a state
+    const state: style.Map = { ':hover': [{ _Title: {} }] };
     // @ts-expect-error - a subcomponent nested in a subcomponent
     const sub: Map = { _Title: { _Badge: {} } };
     // @ts-expect-error - a subcomponent nested in an array body
@@ -115,7 +118,7 @@ describe('style map types', () => {
     // @ts-expect-error - pack rules hold no subcomponents
     Sides.use({ _Title: {} });
 
-    expect([map, rule, condition, sub, array]).toHaveLength(5);
+    expect([map, rule, condition, state, sub, array]).toHaveLength(6);
   });
 
   it('will keep property and macro names on a rule body for typo suggestions', () => {

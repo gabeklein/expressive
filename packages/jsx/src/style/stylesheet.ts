@@ -127,7 +127,7 @@ class Style {
    */
   static use<T extends Style>(
     this: new () => T,
-    ...rules: Rules<T, Scope<T>>[]
+    ...rules: NoInfer<Rules<T, Scope<T>>>[]
   ): style.Apply<T> {
     const { tokens } = fields(this);
     const given = resolve(rules, tokens);
