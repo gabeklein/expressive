@@ -279,16 +279,25 @@ describe("generation errors", () => {
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
   });
 
-  it("will fail a name starting with _ anywhere in app/, which it reserves", async () => {
+  it("will fail a name starting with one _ anywhere in app/, in parentheses too, which it reserves", async () => {
     const error: Error = await generate({
       "index.tsx": PAGE,
+      "_.tsx": PAGE,
       "_x.tsx": PAGE,
       "_lib/a.ts": "",
+      "(_y).tsx": PAGE,
+      "(_z)/index.tsx": PAGE,
       "(shop)/_cart.tsx": PAGE,
       "util/deep/_notes.md": "",
+      "(shop)/__snapshots__/a.snap": "",
+      "__mocks__/a.ts": "",
     }).catch(error => error);
 
-    expect(error.message.split("\n").sort()).toEqual(["app/(shop)/_cart.tsx", "app/_lib/", "app/_x.tsx", "app/util/deep/_notes.md"].map(name => `${name}: \`_\` is reserved in app/ - rename it.`));
+    expect(error.message.split("\n").sort()).toEqual(["app/(_y).tsx", "app/(_z)/", "app/(shop)/_cart.tsx", "app/_.tsx", "app/_lib/", "app/_x.tsx", "app/util/deep/_notes.md"].map(name => `${name}: \`_\` is reserved in app/ - rename it.`));
+  });
+
+  it("will leave a __name to tools", async () => {
+    await expect(generate({ "index.tsx": PAGE, "__snapshots__/a.snap": "", "(shop)/__mocks__/a.ts": "", "(shop)/index.tsx": PAGE })).resolves.toBeDefined();
   });
 
   it("will keep a plain file exporting a role as code once a (name) route exists", async () => {

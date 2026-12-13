@@ -360,12 +360,16 @@ function name(node: RouteNode, taken: Set<string>) {
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
 
-/** Fails an entry whose name starts with `_`, which `app/` reserves. */
+/** Fails an entry whose name, or name in parentheses, starts with one `_`, which `app/` reserves - `__name` is left to tools. */
 function reserved(entry: string, full: string, dir: boolean, walk: Walk) {
-  if (entry.startsWith("_")) walk.found.push(`${nameOf(walk.appDir, full)}${dir ? "/" : ""}: \`_\` is reserved in app/ - rename it.`);
+  const taken = UNDERSCORE.test(entry.replace(/^\(/, ""));
 
-  return entry.startsWith("_");
+  if (taken) walk.found.push(`${nameOf(walk.appDir, full)}${dir ? "/" : ""}: \`_\` is reserved in app/ - rename it.`);
+
+  return taken;
 }
+
+const UNDERSCORE = /^_(?!_)/;
 
 /** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
 async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
