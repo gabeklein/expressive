@@ -691,15 +691,17 @@ import { rename, Taken } from "./_";
   answered as before. Pages and calls are served by one server, in dev and from either build target.
 - `_` modules are stubbed at generation and in prerendering, and never bundled for the client - a
   worker's imports from `_` modules and `api/` are stubs too, under the same rules.
-- Server scripts under `_` folders and `api/` never reach the client, as code or as inlined bytes.
-  The client build and every worker build fail when one would: a file from a `_` folder or `api/`
-  in a chunk or an emitted asset (`new URL(..., import.meta.url)`, a CSS `url()`, an `<img>` in
-  `index.html`, a plugin - "dist would carry app/_/x.svg - ..."), or a server script's source or its
-  base64 anywhere in the output, sourcemaps included ("dist would carry app/_/index.ts in
-  assets/index-x.js - ..."). Scripts under 32 non-space characters aren't searched for.
-- Other files in a `_` folder are kept out of client chunks and emitted assets, but style pipelines
-  (`@import`, `composes`, preprocessor inlining) and `publicDir` aren't policed - keep server-only
-  data in scripts.
+- Server scripts - `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts` files under `_`
+  folders and `api/` - never reach the client through Vite's module graph, emitted assets or asset
+  inlining: the client build and every worker build fail if one would. That covers a file from a `_`
+  folder or `api/` as a chunk module or an emitted asset (`new URL(..., import.meta.url)`, a CSS
+  `url()`, an `<img>` in `index.html` - "dist would carry app/_/x.svg - ..."), and a server script
+  inlined as a `data:` URI in JS, CSS or HTML output ("dist would carry app/_/index.ts inlined in
+  assets/index-x.css - ...").
+- Outside the guarantee: style preprocessors that read files themselves (Less `@import (inline)` or
+  `data-uri()`, `@import` and `composes` in general), plugins that read files and emit their own output,
+  and `publicDir`. Other files in a `_` folder are kept out of chunks and emitted assets, but keep
+  server-only data in scripts.
 - A style file named `_name.css` (or `.scss`, `.sass`, `.less`, `.styl`, ...) is a plain file, not a `_`
   module, so Sass partials work anywhere in `app/`. A `_` folder stays private whatever it holds.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
@@ -713,8 +715,8 @@ import { rename, Taken } from "./_";
   `build.assetsDir`; a class gate; a gate with no call at or below it; a `_` module that doesn't parse;
   a link anywhere under `app/`, file or folder, wherever it points - move the files in; a folder under
   `app/` that can't be read. Generation skips dotfiles, `node_modules` and tests, links among them
-  too. Privacy follows a file's real path, so a hard link outside a `_` folder to a file in one isn't
-  private.
+  too. Privacy follows a file's real path: a hard link is a path of its own, so one outside a `_` folder
+  is an ordinary client file and whatever it holds ships.
   The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save

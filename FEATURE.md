@@ -36,16 +36,18 @@ app/(admin)/
   opens nothing, since gates are the security boundary.
 - `app/` holds no links: a link anywhere under it, file or folder, wherever it points, fails generation -
   move the files in; generation skips dotfiles, `node_modules` and tests, links among them too. Privacy
-  follows a file's real path, so nothing outside `app/` is ever private, nothing under a `_` folder is
-  reachable through a link, and a hard link outside a `_` folder to a file in one isn't private.
+  follows a file's real path, so nothing outside `app/` is ever private and nothing under a `_` folder is
+  reachable through a link. A hard link is a path of its own: one outside a `_` folder is an ordinary
+  client file, and whatever it holds ships.
 - Workers import `_` modules and `api/` as the client does - stubs, same rules.
-- The guarantee covers server scripts: those under `_` folders and `api/` never reach the client, as
-  code or inlined bytes. The client build and every worker build fail when a `_`-folder or `api/` file
-  would be a chunk module or an emitted asset, or when a server script's source or base64 appears in
-  any output, sourcemaps included (scripts under 32 non-space characters aren't searched for). The
-  import checks stay for their clearer messages.
-- Other files in a `_` folder are kept out of chunks and emitted assets, but style pipelines (`@import`,
-  `composes`, preprocessor inlining) and `publicDir` aren't policed - keep server-only data in scripts.
+- The guarantee covers server scripts - `.ts .tsx .js .jsx .mjs .cjs .mts .cts` files under `_` folders
+  and `api/`: they never reach the client through Vite's module graph, emitted assets or asset inlining.
+  The client build and every worker build fail when a `_`-folder or `api/` file would be a chunk module
+  or an emitted asset, or when a server script is inlined as a `data:` URI in JS, CSS or HTML output.
+  The import checks stay for their clearer messages.
+- Outside it: style preprocessors that read files themselves (Less `@import (inline)` or `data-uri()`,
+  `@import`, `composes`), plugins that read files and emit their own output, and `publicDir`. Other
+  files in a `_` folder are kept out of chunks and emitted assets - keep server-only data in scripts.
 - `_name.css`, `.scss`, `.less` and other style files are plain files, not `_` modules - Sass partials
   work in `app/`. A `_` folder stays private whatever it holds.
 
