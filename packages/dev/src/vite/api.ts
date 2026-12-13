@@ -163,12 +163,16 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   };
 
   (function walk(folder: string, path: string[], above: string[]) {
-    const entries = readdirSync(folder).sort();
+    const entries = readdirSync(folder)
+      .sort()
+      .flatMap(entry => {
+        const stat = entry.startsWith(".") ? undefined : statOf(join(folder, entry));
+        return stat ? [{ entry, isDir: stat.isDirectory() }] : [];
+      });
     const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];
 
-    for (const entry of entries) {
+    for (const { entry, isDir } of entries) {
       const full = join(folder, entry);
-      const isDir = statSync(full).isDirectory();
       const ext = extname(entry);
 
       if ((!isDir && !EXT.has(ext)) || skipped(entry, isDir)) continue;
@@ -199,6 +203,15 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   })(dir, [], []);
 
   return { routes, problems: found };
+}
+
+/** A path's stat, following links - `undefined` for a dangling one. */
+function statOf(path: string) {
+  try {
+    return statSync(path);
+  } catch {
+    return;
+  }
 }
 
 const STAR = "re-exports with `export *` - list the verbs by name: export { GET } from \"...\".";

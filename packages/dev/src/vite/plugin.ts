@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -277,7 +278,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   const kept = (file: string) => !!hiddenOf(file) || inApi(file);
   const named = (file: string) => relative(root, privacy?.logical(file) ?? file);
   const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
-  let scripts: { file: string; needles: string[] }[] | undefined;
+  let scripts: Map<string, string> | undefined;
 
   const guard = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => {
     if (kept(file)) return false;
@@ -287,14 +288,15 @@ export function host(dotenv: boolean): Plugin<Host> {
   };
 
   const serverScripts = () =>
-    (scripts ??= [project.appDir, existsSync(apiDir) ? apiDir : undefined]
-      .flatMap(dir => (dir ? readdirSync(dir, { recursive: true, encoding: "utf8" }).map(name => join(dir, name)) : []))
-      .filter(file => SCRIPT.test(file) && !/(^|\/)(node_modules|\.[^/]*)\//.test(normalizePath(relative(root, file))) && kept(file) && statSync(file).isFile())
-      .flatMap(file => {
-        const source = readFileSync(file, "utf8");
-
-        return source.replace(/\s/g, "").length < SCAN_FLOOR ? [] : [{ file, needles: [...new Set([source, JSON.stringify(source).slice(1, -1), Buffer.from(source).toString("base64")])] }];
-      }));
+    (scripts ??= new Map(
+      [project.appDir, existsSync(apiDir) ? apiDir : undefined]
+        .flatMap(dir => (dir ? readdirSync(dir, { recursive: true, encoding: "utf8" }).map(name => join(dir, name)) : []))
+        .filter(file => SCRIPT.test(file) && !/(^|\/)(node_modules\/|\.)/.test(normalizePath(relative(root, file))) && kept(file) && lstatSync(file).isFile())
+        .flatMap(file => {
+          const source = readFileSync(file, "utf8");
+          return source ? [[digest(source), file] as const] : [];
+        }),
+    ));
 
   const audit = (context: Rollup.PluginContext, bundle: Rollup.OutputBundle) => {
     const found = new Map<string, string | undefined>();
@@ -309,9 +311,13 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (output.type === "chunk") for (const id of output.moduleIds) check(id, true, context.getModuleInfo(id)?.importers[0]);
       else for (const name of output.originalFileNames) check(resolve(root, name), false);
 
-      const texts = output.type === "chunk" ? [output.code, output.map?.toString() ?? ""] : [Buffer.from(output.source).toString("utf8")];
+      if (!INLINING.test(output.fileName)) continue;
 
-      for (const { file, needles } of serverScripts()) if (texts.some(text => needles.some(needle => text.includes(needle)))) carried.push(`dist would carry ${named(file)} in ${output.fileName} - ${SERVER_CODE}`);
+      for (const bytes of inlined(output.type === "chunk" ? output.code : Buffer.from(output.source).toString("utf8"))) {
+        const file = serverScripts().get(digest(bytes));
+
+        if (file) carried.push(`dist would carry ${named(file)} inlined in ${output.fileName} - ${SERVER_CODE}`);
+      }
     }
 
     const problems = [...[...found].map(([file, from]) => `dist would carry ${named(file)}${from ? ` (from ${relative(root, from.split("?")[0])})` : ""} - ${SERVER_CODE}`), ...carried];
@@ -646,7 +652,6 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (stub) return { code: `export { default } from ${JSON.stringify(built(this, stub))};\n`, map: null };
 
       const path = id.split("?")[0];
-
 
       const problem = !options?.ssr && (await guardScript(code, path));
 
@@ -1147,10 +1152,54 @@ const STUB = ["t", "v", "import"];
 
 const VITE_INLINE_LIMIT = 4096;
 
-const SCAN_FLOOR = 32;
+const INLINING = /\.(m?js|css|html?)$/;
+
+const QUOTES: Record<string, string> = { '"': '"', "'": "'", "`": "`", "(": ")" };
+
+const UNQUOTED = /[\s>]/g;
+
+/** A text's hash, read the same with or without a byte order mark or CRLF line ends. */
+const digest = (text: string) => createHash("sha256").update(text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n")).digest("hex");
+
+/** What each `data:` URI in a text holds, decoded from base64 or percent-encoding. */
+function inlined(text: string): string[] {
+  const found: string[] = [];
+
+  for (let at = text.indexOf("data:"); at >= 0; at = text.indexOf("data:", at + 5)) {
+    const close = QUOTES[text[at - 1]];
+    let end = at;
+
+    for (;;) {
+      UNQUOTED.lastIndex = end;
+      end = close ? text.indexOf(close, end) : (UNQUOTED.exec(text)?.index ?? -1);
+      if (end < at) end = text.length;
+      if (text[end - 1] !== "\\" || end >= text.length) break;
+      end++;
+    }
+
+    const uri = text.slice(at, end).replace(/\\(.)/g, "$1");
+    const comma = uri.indexOf(",");
+
+    if (comma < 0) continue;
+
+    const payload = uri.slice(comma + 1);
+
+    if (/;base64$/i.test(uri.slice(0, comma))) found.push(Buffer.from(payload, "base64").toString("utf8"));
+    else found.push(decoded(payload));
+  }
+
+  return found;
+}
+
+const decoded = (payload: string) => {
+  try {
+    return decodeURIComponent(payload);
+  } catch {
+    return payload;
+  }
+};
 
 const SCRIPT = /\.[cm]?[jt]sx?$/;
-
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);
