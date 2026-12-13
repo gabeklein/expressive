@@ -23,6 +23,8 @@ const verbList = `${VERBS.join(", ")} or a default`;
 
 const served = (name: string) => name === "default" || VERBS.includes(name);
 
+const NEAR = [...VERBS, "HEAD", "Params", "default"];
+
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
 const routeFor = (name: string) => name.replace(/([^/]+)(\.[jt]sx?)$/, "($1)$2");
@@ -47,6 +49,13 @@ export function problems(name: string, names: Iterable<string>, kind: Kind, root
   if (kind === "route") {
     if (gate && verbs.length) found.push("A default answers every method - export it or verbs, not both.");
     if (!gate && !verbs.length) found.push(`No handler - export ${verbList}.`);
+  }
+
+  if (kind !== "call") for (const key of all) {
+    const near = NEAR.find(name => name !== key && name.toLowerCase() === key.toLowerCase());
+
+    if (key === "HEAD" || near === "HEAD") found.push(`\`${key}\` is not served - GET answers HEAD.`);
+    else if (near) found.push(`\`${key}\` is not served - did you mean \`${near}\`?`);
   }
 
   if (kind === "call" && verbs.length) found.push(`exports ${ticks(verbs)}, but a plain module is code, never served - a route is named (name): move them to ${routeFor(name)}.`);

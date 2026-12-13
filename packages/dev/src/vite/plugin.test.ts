@@ -1530,7 +1530,8 @@ describe("vite host", () => {
         "api/admin.ts": "export async function staff() { return 1; } export async function unused() { return 2; }",
         "api/account.ts": "export class Taken extends Error {} export async function account() { return 'acct'; } export async function rename() { return 1; }",
         "api/other.ts": "export async function hidden() { return 3; }",
-        "api/vault/index.ts": "export class Sealed extends Error {} export default () => { throw new Sealed('no'); };",
+        "api/vault/index.ts": "export class Sealed extends Error {} export async function welcome() { return 'w'; } export function isAdmin() { return 'adm'; } export default () => { throw new Sealed('no'); };",
+        "api/(open).ts": "export async function greet() { return 'g'; } export const GET = () => 1;",
       };
       const readable = await buildBoth(files);
 
@@ -1539,6 +1540,8 @@ describe("vite host", () => {
       expect(readable.server).toMatch(/calls: \{\s*"?account"?: \[\]\s*\},\s*classes: \{\s*"\/api\/account#Taken": "Taken"/);
       expect(readable.server).toMatch(/calls: \{\s*"?staff"?: \[\]\s*\}/);
       expect(readable.server).not.toMatch(/"(rename|unused)"/);
+      expect(readable.server).not.toMatch(/"(welcome|isAdmin|greet)"/);
+      expect(readable.client).not.toMatch(/welcome|isAdmin|greet/);
       expect(readable.server).toMatch(/path: \["vault"\],\s*kind: "gate",\s*calls: \{\},\s*classes: \{\s*"\/api\/vault#Sealed": "Sealed"\s*\}/);
     });
 

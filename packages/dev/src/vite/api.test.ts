@@ -241,9 +241,15 @@ describe("reservedApi", () => {
 
 describe("problems", () => {
   it("will let a gate, a route or a plain module export anything beside what it serves", () => {
-    expect(problems("api/(a).ts", ["GET", "Get", "helper", "rename"], "route", false, false)).toEqual([]);
+    expect(problems("api/(a).ts", ["GET", "helper", "rename"], "route", false, false)).toEqual([]);
     expect(problems("api/index.ts", ["default", "spec", "rename"], "gate", true, false)).toEqual([]);
     expect(problems("api/a.ts", ["rename", "spec", "default", "Params"], "call", false, false)).toEqual([]);
+  });
+
+  it("will refuse a gate's or a route's export that differs from a served name by case, and HEAD", () => {
+    expect(problems("api/(a).ts", ["GET", "post", "params", "HEAD"], "route", false, false)).toEqual(["`post` is not served - did you mean `POST`?", "`params` is not served - did you mean `Params`?", "`HEAD` is not served - GET answers HEAD."]);
+    expect(problems("api/a/index.ts", ["Default", "Head"], "gate", false, false)).toEqual(["No gate - export default () => { ... }.", "`Default` is not served - did you mean `default`?", "`Head` is not served - GET answers HEAD."]);
+    expect(problems("api/a.ts", ["params", "head"], "call", false, false)).toEqual([]);
   });
 
   it("will take Params on a route or a folder's gate, but not in api/index.ts", () => {
