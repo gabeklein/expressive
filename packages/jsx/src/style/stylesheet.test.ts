@@ -101,6 +101,23 @@ describe('style map types', () => {
     expect([map, token, typo]).toHaveLength(3);
   });
 
+  it('will accept subcomponents only at the top of a map', () => {
+    const shared: Map = { color: 'gray' };
+    const map: Map = { _Title: [shared, { _rowHead: { pill: 2 } }], _active: { color: 'blue' } };
+    // @ts-expect-error - a subcomponent nested in a rule
+    const rule: Map = { _list: { _Title: {} } };
+    // @ts-expect-error - a subcomponent nested in a condition
+    const condition: Map = { $wide: { _Title: {} } };
+    // @ts-expect-error - a subcomponent nested in a subcomponent
+    const sub: Map = { _Title: { _Badge: {} } };
+    // @ts-expect-error - a subcomponent nested in an array body
+    const array: Map = { _list: [{ _Title: {} }] };
+    // @ts-expect-error - pack rules hold no subcomponents
+    Sides.use({ _Title: {} });
+
+    expect([map, rule, condition, sub, array]).toHaveLength(5);
+  });
+
   it('will keep property and macro names on a rule body for typo suggestions', () => {
     type Named<T> = T extends unknown ? 'paddingTop' | 'pill' extends keyof T ? true : false : never;
     const named: false extends Named<NonNullable<Map['_select']>> ? never : true = true;

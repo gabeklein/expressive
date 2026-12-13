@@ -31,7 +31,7 @@ type Bare<K> = K extends `$${infer N}` ? N : never;
 
 type Tokens<T> = { readonly [K in Variable<T> as Bare<K>]: string };
 
-type Rules<T> = style.Map<T> | ((tokens: Tokens<T>) => style.Map<T>) | false | null | undefined;
+type Rules<T, M = style.Map<T>> = M | ((tokens: Tokens<T>) => M) | false | null | undefined;
 
 type Argument<F> = F extends (...args: infer P) => any
   ? P extends [] ? true : P[0] | (undefined extends P[0] ? true : never)
@@ -41,14 +41,28 @@ type Key<T> =
   | style.Property
   | Macro<T>
   | `--${string}`
-  | `_${string}`
+  | `_${Uncapitalize<string>}`
   | Named<T>
   | Variable<T>
   | style.Condition;
 
-type Layers<T> = readonly (style.Map<T> | Layers<T> | false | null | undefined)[] & { [K in style.Property | Macro<T>]?: unknown };
+type Layers<T> = readonly (Scope<T> | Layers<T> | false | null | undefined)[] & { [K in style.Property | Macro<T>]?: unknown };
 
-type Body<T> = style.Map<T> | Layers<T>;
+type Body<T> = Scope<T> | Layers<T>;
+
+type Scope<T, S extends string = never> = {
+  [K in Key<T> | S]?:
+    K extends Named<T> & Variable<T> ? Body<T> | Assigned<T, K> :
+    K extends `_${string}` | style.Condition | Named<T> ? Body<T> :
+    Assigned<T, K>;
+};
+
+type Assigned<T, K> =
+  K extends Macro<T> ? Argument<T[K & keyof T]> :
+  K extends Single ? number | Literal :
+  K extends Numbers<T> | Variable<T> | `--${string}` ? style.Value :
+  K extends Numeric ? Zero :
+  Literal;
 
 type Literal = string | boolean | null | undefined | readonly Literal[];
 
@@ -79,19 +93,11 @@ declare namespace style {
    * Body of a `style()` map - declarations, macro calls, rules and conditions.
    *
    * Bare keys are declarations or calls to a macro of `T`. `_name` opens a rule or descendant scope.
+   * `_Name` styles a subcomponent, at the top of a map only.
    * `:state`, `@media …` and a `$name` condition of `T` apply their body conditionally; a `$name` variable of `T` takes a value.
    * A rule or condition body may be an array of maps, merged in order.
    */
-  type Map<T = {}> = {
-    [K in Key<T>]?:
-      K extends Named<T> & Variable<T> ? Body<T> | Value :
-      K extends `_${string}` | Condition | Named<T> ? Body<T> :
-      K extends Macro<T> ? Argument<T[K]> :
-      K extends Single ? number | Literal :
-      K extends Numbers<T> | Variable<T> | `--${string}` ? Value :
-      K extends Numeric ? Zero :
-      Literal;
-  };
+  type Map<T = {}> = Scope<T, `_${Capitalize<string>}`>;
 
   /** A `style()` whose maps may call the macros of `T`. */
   interface Apply<T> {
@@ -121,7 +127,7 @@ class Style {
    */
   static use<T extends Style>(
     this: new () => T,
-    ...rules: Rules<T>[]
+    ...rules: Rules<T, Scope<T>>[]
   ): style.Apply<T> {
     const { tokens } = fields(this);
     const given = resolve(rules, tokens);
