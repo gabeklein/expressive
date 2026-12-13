@@ -622,6 +622,11 @@ describe("vite host", () => {
     server.watcher.emit("unlink", join(root, "app/(b).tsx"));
     await vi.waitFor(async () => expect(await routes()).not.toContain("(b).tsx"), { timeout: 15_000 });
     expect(sent.filter(payload => (payload as { type: string }).type === "full-reload")).toHaveLength(2);
+
+    writeFileSync(join(root, "app/(b).tsx"), PAGE);
+    server.watcher.emit("add", join(root, "app/(b).tsx"));
+    await vi.waitFor(async () => expect(await routes()).toContain("(b).tsx"), { timeout: 15_000 });
+    expect(sent.filter(payload => (payload as { type: string }).type === "full-reload")).toHaveLength(3);
   });
 
   it("will rescan page routes after a change under app/, and after a scan that failed", async () => {

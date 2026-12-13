@@ -391,7 +391,7 @@ export function report(route: Route, error: Error) {
 const follow = Base.prototype.catch as (this: Base, error: Error) => Promise<void>;
 
 function guarded(this: Route, error: Error): Promise<void> {
-  caughts++;
+  if (DEV) caughts++;
 
   if (!(error instanceof RouterRedirect || (error instanceof Redirect && error.location))) return caught(this, error);
 

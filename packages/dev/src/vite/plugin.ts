@@ -776,14 +776,14 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
     server.ws.send({ type: "full-reload" });
   };
 
-  const moved = (file: string) => {
+  const moved = (file: string, event: string) => {
     if (!inside(file)) return;
 
     changed();
-    if (!server.environments[ROUTES_ENV].moduleGraph.getModulesByFile(normalizePath(file))?.size) reload();
+    if (event != "unlink" || !server.environments[ROUTES_ENV].moduleGraph.getModulesByFile(normalizePath(file))?.size) reload();
   };
 
-  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);
+  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, (file: string) => moved(file, event));
 
   return async (file: string, affected: boolean) => {
     if (!affected && !inside(file)) return;
