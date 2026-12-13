@@ -54,6 +54,12 @@ every phase below is in. Does not land on `main` itself.
   Only a class extending `Route` from `@expressive/dev` is sampled for `params` and `label`; any
   other class or value fails. Generation tells a `Component` class by importing `@expressive/mvc`
   through the same module runner, so it is the app's copy.
+- In development, a function frame or a Route's `Layout` that leaves out the matched file route
+  below warns once per function or class. A generated `<Route as={Load}>` mounts wherever the frame
+  renders `children` or a placement, matched or not, so the check - after the frame renders and on
+  each navigation from then on - asks whether one for the file route the path reaches is mounted.
+  Not at the frame's own path, for a `Default`, under an overridden `render()`, on the server or in
+  production.
 - A Route's render is protected subcomponents, bound to the Route like any mvc PascalCase method:
   - `Layout({ children })` - a frame only; `children` is the outlet, whatever the Route resolved
     to: its `Index`, the matched file child, or its `Default`. Placements and pathless groups stay
@@ -196,5 +202,3 @@ pages to update.
   it can move up as is.
 - An unfollowable `Redirect` (a chain, a bad protocol) still reaches `Catch`, as it reaches
   `catch()`.
-- A function as a folder index's default export that never renders `children` hides every route below it, silently -
-  the source-analysis warning went with the named exports.
