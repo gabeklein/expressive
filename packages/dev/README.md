@@ -716,7 +716,8 @@ import { rename, Taken } from "./_";
   a link anywhere under `app/`, file or folder, wherever it points - move the files in; a folder under
   `app/` that can't be read. Generation skips dotfiles, `node_modules` and tests, links among them
   too. Privacy follows a file's real path: a hard link is a path of its own, so one outside a `_` folder
-  is an ordinary client file and whatever it holds ships.
+  is an ordinary client file - importing it, `?raw` included, ships it, though inlining it as a `data:`
+  URI fails the build when its bytes match a server script.
   The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save

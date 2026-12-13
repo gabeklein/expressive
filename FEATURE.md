@@ -38,7 +38,8 @@ app/(admin)/
   move the files in; generation skips dotfiles, `node_modules` and tests, links among them too. Privacy
   follows a file's real path, so nothing outside `app/` is ever private and nothing under a `_` folder is
   reachable through a link. A hard link is a path of its own: one outside a `_` folder is an ordinary
-  client file, and whatever it holds ships.
+  client file - importing it, `?raw` included, ships it, while inlining it as a `data:` URI fails the
+  build when its bytes match a server script.
 - Workers import `_` modules and `api/` as the client does - stubs, same rules.
 - The guarantee covers server scripts - `.ts .tsx .js .jsx .mjs .cjs .mts .cts` files under `_` folders
   and `api/`: they never reach the client through Vite's module graph, emitted assets or asset inlining.
