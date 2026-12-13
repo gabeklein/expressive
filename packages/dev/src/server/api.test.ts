@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 import { Current, Forbidden } from "@expressive/rpc";
 
-import type { Api, ApiRoute, Exports } from "./api";
+import { verifyGate, type Api, type ApiRoute, type Exports } from "./api";
 import { compose } from "./compose";
 import { install } from "./install";
 
@@ -441,5 +441,13 @@ describe("api calls", () => {
     expect(await (await fetch("/base/api/shop/buy", call())).json()).toBe(1);
     expect((await fetch("/base/api/plain/buy", call())).status).toBe(404);
     expect((await fetch("/base/api", call())).status).toBe(404);
+  });
+});
+
+describe("verifyGate", () => {
+  it("will throw on a default that is no function", () => {
+    expect(() => verifyGate("app/_.ts", { default: 1 })).toThrow("app/_.ts: its default is number, but a `_` module's default is its gate - a function: export default () => { Session.new() }");
+    expect(() => verifyGate("app/_.ts", { default: () => {}, save: async () => {} })).not.toThrow();
+    expect(() => verifyGate("app/_.ts", {})).not.toThrow();
   });
 });

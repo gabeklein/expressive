@@ -50,11 +50,14 @@ const generate = (files: Record<string, string>) => {
 
 const patterns = (files: Record<string, string>) => pagePatterns(join(write(files), "app"), modules);
 const listed = (files: Record<string, string>) => staticPaths(join(write(files), "app"), modules);
-const hidden = async (files: Record<string, string>, hosted?: string[]) => {
+const servers = async (files: Record<string, string>, hosted?: string[]) => {
   const root = write(files);
   const list = await serverModules(join(root, "app"), modules, hosted);
+  const problems = list.flatMap(({ problems }) => problems);
 
-  return list.map(({ file, ...module }) => ({ ...module, file: file.slice(root.length + 1) }));
+  if (problems.length) throw new Error(problems.join("\n"));
+
+  return list.map(({ file, problems: _, ...module }) => ({ ...module, file: file.slice(root.length + 1) }));
 };
 
 async function app(files: Record<string, string>, path: string) {
@@ -377,7 +380,7 @@ describe("serverModules", () => {
   const GATE = "export default () => {};";
 
   it("will list each _ module at its folder's path, a named one below it, with whether it gates", async () => {
-    expect(await hidden({
+    expect(await servers({
       "index.tsx": PAGE,
       "_/index.ts": GATE + CALL,
       "_/audit.ts": "export const audit = () => {};",
@@ -403,7 +406,7 @@ describe("serverModules", () => {
   });
 
   it("will keep a _ module beside a root rest param and a gate over calls below it, reading a re-exported default as a gate but not export *", async () => {
-    expect((await hidden({
+    expect((await servers({
       "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
       "_/index.ts": GATE,
       "(b)/_/index.ts": GATE,
@@ -429,7 +432,7 @@ describe("serverModules", () => {
   });
 
   it("will fail a _ module below params, beside a route of its name, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
-    const error: Error = await hidden({
+    const error: Error = await servers({
       "index.tsx": PAGE,
       "_api.ts": CALL,
       "_/index.ts": "export async function api() {}",
@@ -452,7 +455,7 @@ describe("serverModules", () => {
       "app/(admin)/_Users.ts would serve /admin/Users, which app/(admin)/(users).tsx routes - rename one.",
       "app/(admin)/_claims.ts would serve /admin/claims, which app/(admin)/(claims)/ routes - rename one.",
       "app/(api)/_/index.ts would serve /api, which belongs to api/ - rename it.",
-      "app/(e)/_class.ts: a `_` module's default is its gate - a function, not a class: export default () => { Session.new() }",
+      "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
       "app/(room)/(sub)/_x.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
       "app/(room)/_/index.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
       "app/_/index.ts: api() would serve /api, which belongs to api/ - rename it.",
@@ -464,15 +467,23 @@ describe("serverModules", () => {
   it("will fail a _ module whose calls would sit under a prefix the host serves", async () => {
     const files = { "index.tsx": PAGE, "_assets.ts": CALL, "_/index.ts": "export async function Static() {}", "(blog)/_assets.ts": CALL };
 
-    await expect(hidden(files, ["assets", "static/files"])).rejects.toThrow([
+    await expect(servers(files, ["assets", "static/files"])).rejects.toThrow([
       "app/_/index.ts: Static() would serve /Static, which the host serves for static/files/ - rename it.",
       "app/_assets.ts would serve /assets, which the host serves for assets/ - rename it.",
     ].join("\n"));
-    expect(await hidden({ "index.tsx": PAGE })).toEqual([]);
+    expect(await servers({ "index.tsx": PAGE })).toEqual([]);
+  });
+
+  it("will list a broken _ module with its problems beside the ones that serve, and still generate pages", async () => {
+    const root = write({ "index.tsx": PAGE, "(d)/index.tsx": PAGE, "(d)/_broken.ts": "export async function (", "(e)/_.ts": GATE, "_ok.ts": CALL });
+    const list = await serverModules(join(root, "app"), modules);
+
+    expect(list.map(({ name, problems }) => [name, problems.length])).toEqual([["app/_ok.ts", 0], ["app/(d)/_broken.ts", 1], ["app/(e)/_.ts", 1]]);
+    expect(await pagePatterns(join(root, "app"), modules)).toEqual(["/", "/d"]);
   });
 
   it("will fail a _ module that doesn't parse, in place of judging its gate", async () => {
-    const error: Error = await hidden({ "index.tsx": PAGE, "(d)/_broken.ts": GATE + " export async function (" }).catch(error => error);
+    const error: Error = await servers({ "index.tsx": PAGE, "(d)/_broken.ts": GATE + " export async function (" }).catch(error => error);
 
     expect(error.message).toMatch(/^app\/\(d\)\/_broken\.ts: it doesn't parse - /);
     expect(error.message).not.toContain("gates nothing");
@@ -525,7 +536,7 @@ describe("serverModules", () => {
   });
 
   it("will fail as generation does", async () => {
-    await expect(hidden({ "[id].tsx": PAGE })).rejects.toThrow("app/[id].tsx: [id] is gone");
+    await expect(servers({ "[id].tsx": PAGE })).rejects.toThrow("app/[id].tsx: [id] is gone");
   });
 });
 

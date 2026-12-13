@@ -1466,7 +1466,8 @@ describe("vite host", () => {
       server.watcher.emit("add", join(root, "app/(admin)/_odd.ts"));
       server.watcher.emit("change", join(root, "index.html"));
 
-      expect([await call("/admin/save", '["a"]'), await call("/admin/odd")]).toEqual(Array(2).fill([500, { message: expect.stringMatching(/^app\/\(admin\)\/_odd\.ts: Odd declares `type`/) }]));
+      expect(await call("/admin/odd/odd")).toEqual([500, { message: expect.stringMatching(/^app\/\(admin\)\/_odd\.ts: Odd declares `type`/) }]);
+      expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
       await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^app\/\(admin\)\/_odd\.ts: Odd declares `type`/)));
 
       rmSync(join(root, "app/(admin)/_odd.ts"));
@@ -1476,7 +1477,8 @@ describe("vite host", () => {
       writeFileSync(join(root, "app/(admin)/_broke.ts"), "export async function (");
       server.watcher.emit("add", join(root, "app/(admin)/_broke.ts"));
 
-      expect(await call("/admin/save", '["a"]')).toEqual([500, { message: expect.stringContaining("app/(admin)/_broke.ts: it doesn't parse - ") }]);
+      expect(await call("/admin/broke/f")).toEqual([500, { message: expect.stringContaining("app/(admin)/_broke.ts: it doesn't parse - ") }]);
+      expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
       await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("app/(admin)/_broke.ts: it doesn't parse - ")));
 
       rmSync(join(root, "app/(admin)/_broke.ts"));
@@ -1936,6 +1938,51 @@ describe("vite host", () => {
       expect(await (await at("/app/_pub/logo.txt")).text()).toBe("LOGO");
       expect(await (await at("/app/_draft")).text()).not.toBe("Not found.");
       expect(await (await at("/app/_/q.sql%E0")).text()).not.toContain("DATA_MARK");
+    });
+
+    it("will keep pages and handle working in dev while a broken _ module refuses only its own calls, logging each problem once", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "index.ts": "export default { async handle({ request }: any) { if (new URL(request.url).pathname === '/hook') return new Response('hooked'); } };",
+        "app/(admin)/_report.ts": "export async function monthly( {",
+        "app/(admin)/index.tsx": `import { save } from "./_"; export default () => <h1>{String(save)}</h1>;`,
+        "app/(admin)/(r).tsx": `import { monthly } from "./_report"; export default () => <h1>{String(monthly)}</h1>;`,
+        "app/(blog)/index.tsx": PAGE,
+        "app/(blog)/_.ts": "export default () => {};",
+      }));
+      const server = await serve(root);
+      const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+      const at = (path: string, init?: RequestInit) => fetch(new URL(path, server.resolvedUrls!.local[0]), init);
+      const post = async (path: string) => {
+        const reply = await at(path, { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: '["a"]' });
+        return [reply.status, await reply.text()];
+      };
+
+      await server.transformRequest("/app/(admin)/index.tsx");
+
+      for (const path of ["/", "/admin", "/blog"]) expect([path, (await at(path, { headers: { accept: "text/html" } })).status]).toEqual([path, 200]);
+      expect(await post("/hook")).toEqual([200, "hooked"]);
+      expect(await post("/admin/save")).toEqual([200, '"a"']);
+
+      const [status, body] = await post("/admin/report/monthly");
+
+      expect([status, JSON.parse(String(body)).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: it doesn't parse - /)]);
+      expect(body).not.toContain("\\u001b");
+      expect(await post("/blog/anything")).toEqual([500, expect.stringContaining("app/(blog)/_.ts: its default gates nothing")]);
+      await expect(server.transformRequest("/app/(admin)/(r).tsx")).rejects.toThrow("app/(admin)/_report.ts: it doesn't parse - ");
+
+      writeFileSync(join(root, "app/(admin)/_report.ts"), "export async function weekly( {");
+      server.watcher.emit("change", join(root, "app/(admin)/_report.ts"));
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("_report.ts: it doesn't parse")));
+      await new Promise(done => setTimeout(done, 200));
+      expect(logged.mock.calls.filter(([message]) => String(message).includes("_report.ts"))).toHaveLength(1);
+
+      writeFileSync(join(root, "app/(admin)/_report.ts"), "export async function monthly() { return 1; }");
+      server.watcher.emit("change", join(root, "app/(admin)/_report.ts"));
+      await server.transformRequest("/app/(admin)/(r).tsx");
+
+      expect(await post("/admin/report/monthly")).toEqual([200, "1"]);
     });
 
     it("will retry a failed _ scan on the next call, without waiting for a change under app/", async () => {

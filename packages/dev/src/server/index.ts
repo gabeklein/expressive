@@ -1,7 +1,7 @@
 import { install } from "@expressive/rpc/protocol";
 
 import type { App, Settings } from "../settings";
-import type { ApiRoute, Exports } from "./api";
+import { verifyGate, type ApiRoute, type Exports } from "./api";
 import { compose as app, type Pages } from "./compose";
 
 export type { App, AppOptions } from "../settings";
@@ -34,7 +34,7 @@ export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages
 
 /** A `_` module's gate as loaded, refusing every call when its default is no function. */
 function gate({ name, kind }: Omit<ApiRoute, "load">, module: Exports): Exports {
-  if (kind === "gate" && typeof module.default != "function") throw new Error(`${name}: its default is ${typeof module.default}, but a \`_\` module's default is its gate - a function.`);
+  if (kind === "gate") verifyGate(name, module);
 
   return module;
 }

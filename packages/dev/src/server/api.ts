@@ -174,7 +174,8 @@ const pick = (names: string[], exports: Exports) => Object.fromEntries(names.map
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((part, i) => part === b[i]);
 
-const decoded = (segment: string) => {
+/** A path segment decoded - as written when it isn't valid. */
+export const decoded = (segment: string) => {
   try {
     return decodeURIComponent(segment);
   } catch {
@@ -194,6 +195,16 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path)
         return { calls: pick(Object.keys(calls), exports), classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])) };
       },
     }));
+}
+
+const GATE = "a `_` module's default is its gate - a function: export default () => { Session.new() }";
+
+/** Why `_` module `name`'s default, of kind `kind`, is no gate. */
+export const notGate = (name: string, kind: string) => `${name}: its default is ${kind}, but ${GATE}`;
+
+/** Throw if a loaded `_` module's default is no function, naming its file. */
+export function verifyGate(name: string, exports: Exports): void {
+  if ("default" in exports && typeof exports.default != "function") throw new Error(notGate(name, typeof exports.default));
 }
 
 /** Whether `request`'s path names a call: a call module's path, then the call. */

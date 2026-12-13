@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 import type { Sources } from "@expressive/rpc/vite";
 
-import { canonical, privateOf, reaches, scanServer, verifyServer } from "./private";
+import { canonical, privateOf, reaches, scanServer } from "./private";
 
 const APP = "/x/app";
 
@@ -45,18 +45,6 @@ describe("scanServer", () => {
     const scan = await scanServer("/x/app/_.ts", "export default () => {}; export async function save(id: string) {} export async function GET() {} export const helper = () => {}; export class Taken extends Error {}", SOURCES, () => false);
 
     expect([scan.calls, scan.signatures, scan.errors, scan.problems]).toEqual([["save", "GET"], { save: ["id"], GET: [] }, [{ name: "Taken" }], []]);
-  });
-
-  it("will refuse a class gate", async () => {
-    expect((await scanServer("/x/app/_.ts", "export default class Gate {}", SOURCES, () => false)).problems).toEqual(["a `_` module's default is its gate - a function, not a class: export default () => { Session.new() }"]);
-  });
-});
-
-describe("verifyServer", () => {
-  it("will throw on a default that is no function", () => {
-    expect(() => verifyServer("app/_.ts", { default: 1 })).toThrow("app/_.ts: `default` is not a function - a `_` module's default is its gate");
-    expect(() => verifyServer("app/_.ts", { default: () => {}, save: async () => {} })).not.toThrow();
-    expect(() => verifyServer("app/_.ts", {})).not.toThrow();
   });
 });
 

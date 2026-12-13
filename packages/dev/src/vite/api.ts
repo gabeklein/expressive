@@ -77,6 +77,13 @@ const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFun
 
 const isFunction = (value: Value): value is ESTree.Function | ESTree.ArrowFunctionExpression => FUNCTION.has(value?.type ?? "");
 
+/** Which of `names`, exported from a module, it declares as async functions. */
+export function asyncExports(file: string, source: string, names: string[]): string[] {
+  const { exports } = moduleOf(file, source);
+
+  return names.filter(key => isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async);
+}
+
 /** A call module's calls and error classes, and what is wrong with a module's exports. */
 export interface RouteScan {
   calls: string[];
@@ -104,8 +111,8 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
 
 /** A module's calls - its async functions `callable` takes, of `names` it exports - and error classes, with `found` and its problems, each call's under its name. */
 export async function callScan(file: string, source: string, sources: Sources, owned: (file: string) => boolean, names: string[], callable: (name: string) => boolean, found: string[]): Promise<RouteScan> {
-  const { exports, body } = moduleOf(file, source);
-  const only = names.filter(key => callable(key) && isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async);
+  const { body } = moduleOf(file, source);
+  const only = asyncExports(file, source, names.filter(callable));
   const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set(only));
   const owners = [...only].sort((a, b) => b.length - a.length);
   const ownerOf = (problem: string) => owners.find(key => problem.startsWith(`${key}(`) || problem.startsWith(`"${key}"`));

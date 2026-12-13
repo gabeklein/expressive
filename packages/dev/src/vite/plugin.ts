@@ -4,11 +4,12 @@ import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
-import { isCall, owns, type Api, type ApiRoute } from "../server/api";
+import { decoded, isCall, owns, verifyGate, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
@@ -16,7 +17,7 @@ import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
-import { canonical, reaches, scanServer, verifyServer } from "./private";
+import { canonical, reaches, scanServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -142,11 +143,13 @@ export function host(dotenv: boolean): Plugin<Host> {
   let listed: Promise<ServerModule[]> | undefined;
   const hiddenFiles = new Map<string, ServerModule>();
 
+  /** Every `_` module generation finds, each with what is wrong with it. */
   const hiddenList = () =>
     (listed ??= serverModules(project.appDir!, modules(), [assetsDir]).then(
       list => {
         hiddenFiles.clear();
         for (const module of list) hiddenFiles.set(normalizePath(module.file), module);
+        if (list.some(({ problems }) => problems.length)) listed = undefined;
         return list;
       },
       error => ((listed = undefined), Promise.reject(error)),
@@ -158,8 +161,14 @@ export function host(dotenv: boolean): Plugin<Host> {
   const located = (file: string) => (inApi(file) ? apiAt(file) : hiddenAt(keyOf(file)));
   const ownsServer = (file: string) => ownsApi(file) || hiddenFiles.has(keyOf(file));
 
-  const listedAt = async (context: Pick<Rollup.PluginContext, "error">, file: string) =>
-    (await hiddenList(), hiddenFiles.get(keyOf(file))) ?? context.error(`${relative(root, file)} isn't among the \`_\` modules generation found - check its name and place, then save it again.`);
+  /** The `_` module at `file`, failing on one generation doesn't find and on one that breaks the rules. */
+  const listedAt = async (context: Pick<Rollup.PluginContext, "error">, file: string) => {
+    const module = (await hiddenList(), hiddenFiles.get(keyOf(file))) ?? context.error(`${relative(root, file)} isn't among the \`_\` modules generation found - check its name and place, then save it again.`);
+
+    if (module.problems.length) context.error(module.problems.join("\n"));
+
+    return module;
+  };
   const hiddenFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
 
   const own = (id: string, importer?: string) =>
@@ -224,6 +233,20 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, resolving(context), ownsApi));
 
+  const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
+
+  /** Every `_` module with its scan and what is wrong with it - its place and form first, then its exports. */
+  const serverChecked = async (sources: Sources) =>
+    Promise.all(
+      (await hiddenList()).map(async module => {
+        if (module.problems.length) return { ...module, scan: undefined };
+
+        const scan = await serverScan(module.file, sources);
+
+        return { ...module, scan, problems: scan.problems.length ? [`${module.name}: ${scan.problems.join(" ")}`] : [] };
+      }),
+    );
+
   const record = (file: string, from: string, names: string[] | "*") => {
     if (!imports.has(file)) imports.set(file, new Map());
     imports.get(file)!.set(from, names);
@@ -242,7 +265,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (hiddenOf(file)?.module) {
         const module = await listedAt(context, file);
-        const scan = await cached(file, source => scanServer(file, source, resolving(context), ownsServer));
+        const scan = await serverScan(file, resolving(context));
         const wrong = importErrors(hiddenFile(module), names, scan, [], [], "a `_` module");
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${module.name} - ${wrong.join(" ")}`);
@@ -272,6 +295,13 @@ export function host(dotenv: boolean): Plugin<Host> {
       else taken.forEach(name => names.add(name));
 
     return names;
+  };
+
+  /** Of a module's calls, those the client imports. */
+  const openOf = <T>(file: string, all: Record<string, T>) => {
+    const open = opened(file);
+
+    return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
   };
 
   const stubbedIds = new Set<string>();
@@ -450,15 +480,9 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         if (errors.length) this.error(errors.join("\n"));
 
-        const hidden: string[] = [];
+        const broken = privacy ? (await serverChecked(resolving(this))).flatMap(({ problems }) => problems) : [];
 
-        for (const { file, name } of privacy ? await hiddenList() : []) {
-          const { problems } = await scanServer(file, readFileSync(file, "utf8"), resolving(this), ownsServer);
-
-          if (problems.length) hidden.push(`${name}: ${problems.join(" ")}`);
-        }
-
-        if (hidden.length) this.error(hidden.join("\n"));
+        if (broken.length) this.error(broken.join("\n"));
       }
 
       if (build === "server") {
@@ -571,7 +595,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (hidden) {
         const module = await listedAt(this, file);
-        const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), resolving(this), ownsServer);
+        const { problems, calls, signatures, errors } = await serverScan(file, resolving(this));
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
@@ -753,10 +777,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         return routes.map(({ file, ...route }) => ({
           ...route,
           get calls() {
-            const all = scanned.idsOf(file).calls;
-            const open = opened(file);
-
-            return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
+            return openOf(file, scanned.idsOf(file).calls);
           },
           get classes() {
             const { exports } = moduleOf(file, readFileSync(file, "utf8"));
@@ -777,27 +798,22 @@ export function host(dotenv: boolean): Plugin<Host> {
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
-      let hiddenTable: Promise<ApiRoute[]> | undefined;
+      let hiddenTable: Promise<{ routes: ApiRoute[]; broken: ServerModule[] }> | undefined;
 
-      const hiddenTableOf = async (): Promise<ApiRoute[]> => {
-        const list = await hiddenList();
+      /** The `_` modules that serve as routes, and those that break the rules, which serve nothing. */
+      const hiddenTableOf = async () => {
+        const checked = await serverChecked(sources);
         const scanned = new Exposure();
-        const found: string[] = [];
 
-        await Promise.all(list.map(async ({ file, name }) => {
-          const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
+        for (const { file, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors });
 
-          if (problems.length) found.push(`${name}: ${problems.join(" ")}`);
-          else scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls, signatures, errors });
-        }));
+        const routes = checked.flatMap(({ file, name, path, problems }): ApiRoute[] => {
+          if (problems.length) return [];
 
-        if (found.length) throw new Error(found.sort().join("\n"));
-
-        return list.flatMap(({ file, name, path }) => {
           const key = normalizePath(file);
           const load = async () => {
             const exports = await host.import(file);
-            verifyServer(name, exports);
+            verifyGate(name, exports);
             return exports;
           };
 
@@ -806,22 +822,34 @@ export function host(dotenv: boolean): Plugin<Host> {
             path,
             kind: "call",
             get calls() {
-              const all = scanned.idsOf(key).calls;
-              const open = opened(key);
-
-              return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
+              return openOf(key, scanned.idsOf(key).calls);
             },
             classes: scanned.idsOf(key).classes,
             load,
           };
 
-          return [call, { name, path, kind: "gate" as const, load }];
+          return [call, { name, path, kind: "gate", load }];
         });
+
+        return { routes, broken: checked.filter(({ problems }) => problems.length) };
       };
+
+      const hiddenTabled = () =>
+        (hiddenTable ??= hiddenTableOf().then(
+          table => ((table.broken.length && (hiddenTable = undefined)), table),
+          error => ((hiddenTable = undefined), Promise.reject(error)),
+        ));
 
       const hiddenRouting: Api = {
         prefix: base.slice(0, -1),
-        routes: () => (hiddenTable ??= hiddenTableOf().catch(error => ((hiddenTable = undefined), Promise.reject(error)))),
+        routes: async () => (await hiddenTabled()).routes,
+      };
+
+      /** What is wrong with a broken `_` module a POST would reach - its path at or below the module's - `undefined` for none. */
+      const refusal = (broken: ServerModule[], request: Request) => {
+        const path = new URL(request.url).pathname.slice(base.length - 1).split("/").filter(Boolean).slice(0, -1).map(decoded);
+
+        return broken.find(module => module.path.every((part, i) => path[i] === part))?.problems.join("\n");
       };
 
       const shifted = (file: string) => {
@@ -834,11 +862,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
 
         try {
-          for (const { file, name } of await hiddenList()) {
-            const { problems } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
-
-            if (problems.length) server.config.logger.error(`${name}: ${problems.join(" ")}`);
-          }
+          for (const { problems } of await serverChecked(sources)) for (const problem of problems) server.config.logger.error(problem);
         } catch (error) {
           server.config.logger.error(`${(error as Error).message}`);
         }
@@ -934,10 +958,17 @@ export function host(dotenv: boolean): Plugin<Host> {
           if (hiddenPath(request)) return await send(res, new Response("Not found.", { status: 404 }));
           if (owned ? stubbed(request) : skipped(request)) return next();
 
-          let broken: Error | undefined;
-          const called = !owned && !!privacy && request.method === "POST" && (await Promise.resolve(hiddenRouting.routes()).then(() => isCall(hiddenRouting, request), error => ((broken = error), false)));
+          let broken: string | undefined;
+          const called =
+            !owned &&
+            !!privacy &&
+            request.method === "POST" &&
+            (await hiddenTabled().then(
+              table => !(broken = refusal(table.broken, request)) && isCall(hiddenRouting, request),
+              error => ((broken = (error as Error).message), false),
+            ));
 
-          if (broken) return await send(res, Response.json({ message: broken.message }, { status: 500 }));
+          if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();

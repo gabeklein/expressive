@@ -1,12 +1,13 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
-import { moduleOf, type Value } from "@expressive/rpc/vite";
 
 import type { Key } from "./params";
 import { paramOf, parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
 import { STYLE } from "./private";
 import { scanExports } from "./scan";
+import { asyncExports } from "./api";
+import { notGate } from "../server/api";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
 const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
@@ -71,6 +72,8 @@ export interface ServerModule {
   name: string;
   path: string[];
   gate: boolean;
+  // What is wrong with it, each problem naming it - empty for a module that serves.
+  problems: string[];
 }
 
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
@@ -169,26 +172,24 @@ interface Walk {
 }
 
 /**
- * The `_` modules in `app/`, each module's calls served at its path. Fails as generation does, and on a module whose calls
- * would sit under a prefix in `hosted` - `"assets"` for `build.assetsDir` - or `api`.
+ * The `_` modules in `app/`, each with its path and what is wrong with it: one that would fail generation - below params, named
+ * like a route, serving `/api`, unparsed, a class gate, a gate with nothing to gate - or whose calls would sit under a prefix in
+ * `hosted`, `"assets"` for `build.assetsDir`. Throws only as generation does.
  */
 export async function serverModules(appDir: string, modules: Modules, hosted: string[] = []): Promise<ServerModule[]> {
-  const { list } = await scanApp(appDir, modules);
-  const found: string[] = [];
+  const listed = await listServer(await scanApp(appDir, modules), appDir);
 
-  for (const { name, path, calls } of list)
+  for (const { name, path, calls, problems } of listed)
     for (const first of path.length ? [path[0]] : calls) {
       const prefix = hosted.find(prefix => prefix.split("/")[0].toLowerCase() === first.toLowerCase());
 
-      if (prefix) found.push(`${name}${path.length ? "" : `: ${first}()`} would serve /${first}, which the host serves for ${prefix}/ - rename it.`);
+      if (prefix) problems.push(`${name}${path.length ? "" : `: ${first}()`} would serve /${first}, which the host serves for ${prefix}/ - rename it.`);
     }
 
-  if (found.length) throw new Error(found.join("\n"));
-
-  return list.map(({ file, name, path, gate }) => ({ file, name, path, gate }));
+  return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
 }
 
-async function scanApp(appDir: string, modules: Modules): Promise<RouteNode & { list: Listed[] }> {
+async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
   const walk: Walk = { appDir, modules, found: [], legacy: [], named: false };
   const root = await scanDir(appDir, "", "", walk);
   const found = [...walk.found, ...(walk.named ? [] : walk.legacy)];
@@ -204,22 +205,14 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode & { 
 
   if (walk.found.length) throw new Error(walk.found.join("\n"));
 
-  const list = await listServer(root, appDir);
-
-  if (list.found.length) throw new Error(list.found.join("\n"));
-
-  return Object.assign(root, { list: list.modules });
+  return root;
 }
 
 type Listed = ServerModule & { calls: string[] };
 
-const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
-
-const isAsync = (value: Value) => FUNCTION.has(value?.type ?? "") && !!(value as { async?: boolean }).async;
-
 type Read = { gate: boolean; classDefault?: boolean; calls: string[] } | { error: string };
 
-/** Each `_` module's gate, class default and async exports, or why it doesn't parse. */
+/** Each `_` module's gate, class default and calls, or why it doesn't parse. */
 async function readServer(root: RouteNode): Promise<Map<string, Read>> {
   const files: string[] = [];
 
@@ -232,19 +225,17 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
     const source = readFileSync(file, "utf8");
 
     try {
-      const { exports: names, classDefault } = await scanExports(source, file);
-      const { exports } = moduleOf(file, source);
+      const { exports, classDefault } = await scanExports(source, file);
 
-      return [file, { gate: names.includes("default"), classDefault, calls: [...exports].filter(([key, value]) => key !== "default" && isAsync(value)).map(([key]) => key) }];
+      return [file, { gate: exports.includes("default"), classDefault, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
     } catch (error) {
       return [file, { error: message(error) }];
     }
   })));
 }
 
-/** Each `_` module with its path, failing one below params, one named like a route beside it, one that would serve `/api`, one that doesn't parse, and a gate with no call to gate. */
-async function listServer(root: RouteNode, appDir: string) {
-  const found: string[] = [];
+/** Each `_` module with its path and what is wrong with it: below params, named like a route beside it, serving `/api`, unparsed, a class gate, or a gate with no call to gate. */
+async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
   const modules: Listed[] = [];
   const read = await readServer(root);
 
@@ -256,29 +247,32 @@ async function listServer(root: RouteNode, appDir: string) {
       const { gate, classDefault, calls } = "error" in scan ? { gate: false, classDefault: false, calls: [] } : scan;
       const at = module ? [...path, module] : path;
       const child = module && node.children.find(child => child.segment.toLowerCase() === module.toLowerCase());
+      const problems: string[] = [];
 
-      if ("error" in scan) found.push(`${name}: it doesn't parse - ${scan.error}`);
-      if (params) found.push(`${name}: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.`);
-      if (child) found.push(`${name} would serve /${at.join("/")}, which ${nameOf(appDir, child.dir ?? child.file!)}${child.dir ? "/" : ""} routes - rename one.`);
-      if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) found.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
-      if (at[0]?.toLowerCase() === "api") found.push(`${name} would serve /api, which belongs to api/ - rename it.`);
-      if (classDefault) found.push(`${name}: a \`_\` module's default is its gate - a function, not a class: export default () => { Session.new() }`);
+      if ("error" in scan) problems.push(`${name}: it doesn't parse - ${scan.error}`);
+      if (params) problems.push(`${name}: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.`);
+      if (child) problems.push(`${name} would serve /${at.join("/")}, which ${nameOf(appDir, child.dir ?? child.file!)}${child.dir ? "/" : ""} routes - rename one.`);
+      if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) problems.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
+      if (at[0]?.toLowerCase() === "api") problems.push(`${name} would serve /api, which belongs to api/ - rename it.`);
+      if (classDefault) problems.push(notGate(name, "a class"));
 
-      modules.push({ file, name, path: at, gate, calls });
+      const listed = { file, name, path: at, gate, calls, problems };
 
-      return { name, module, gate, calls: !!calls.length || "error" in scan };
+      modules.push(listed);
+
+      return { listed, module, calls: !!calls.length || "error" in scan };
     });
 
     const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment], params)).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
-    for (const { name, module, gate, calls } of own)
-      if (gate && !(module ? calls : any)) found.push(`${name}: its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
+    for (const { listed, module, calls } of own)
+      if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
 
     return any;
   })(root, [], false);
 
-  return { found, modules };
+  return modules;
 }
 
 /** Whether a node reaches the server's page patterns - a page at or below it. */

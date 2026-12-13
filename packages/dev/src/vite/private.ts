@@ -67,14 +67,7 @@ export function canonical(appDir: string) {
 
 /** A `_` module's calls and error classes - its default is its gate, never a call. */
 export async function scanServer(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
-  const { exports, classDefault } = await scanExports(source, file);
+  const { exports } = await scanExports(source, file);
 
-  return callScan(file, source, sources, owned, exports, key => key !== "default", classDefault ? [GATE] : []);
-}
-
-const GATE = "a `_` module's default is its gate - a function, not a class: export default () => { Session.new() }";
-
-/** Throw if a loaded `_` module's default is no function, naming its file. */
-export function verifyServer(name: string, exports: Record<string, unknown>): void {
-  if ("default" in exports && typeof exports.default != "function") throw new Error(`${name}: \`default\` is not a function - ${GATE}`);
+  return callScan(file, source, sources, owned, exports, key => key !== "default", []);
 }
