@@ -62,8 +62,8 @@ A route module's `default` export is its route - the only export that counts.
 
 - A function, or a `Component` class from `@expressive/mvc`: a leaf's page, or on a folder's
   `index` the frame, given the matched route below as `children`. It has no params - it renders as
-  given, its state its own. In development, a function frame that never mounts a matched file route
-  below warns once.
+  given, its state its own. In development, a function frame that ignores `children` - never reads
+  them - while a file route below matches warns once.
 - A class extending `Route` from `@expressive/dev`: the route and its level's state - fields,
   `new()` and methods as on any Component; `X.get()` finds it below. A Route with only fields is a
   state or guard level with no frame of its own.
@@ -77,7 +77,7 @@ fields, and re-render when those change:
 
 | Hook | Shows |
 | --- | --- |
-| `Layout({ children })` | The level's frame. `children` is what the Route resolved to: its `Index`, the matched file route below, or its `Default`. In development, leaving out a matched file route below - unplaced and not in `children` - warns once per class; not at its own path, for a `Default`, or under an overridden `render()`. |
+| `Layout({ children })` | The level's frame. `children` is what the Route resolved to: its `Index`, the matched file route below, or its `Default`. In development, a `Layout` that ignores `children` - never reads them, nor places the matched file route below - warns once per class; one showing them only sometimes doesn't, nor does one at its own path or under an overridden `render()`. |
 | `Index()` | The Route's own path - a leaf Route's whole page. Under a rest param, the paths below that no file route matches too. |
 | `Default({ path })` | Inside `Layout`, where nothing below the Route matches - an unmatched path, or a `NotFound` thrown below. `path` is the unmatched rest. Not overridden, the `NotFound` goes up to the next Route's, ending at the root's plain 404. |
 | `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does. |

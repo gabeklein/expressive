@@ -54,12 +54,14 @@ every phase below is in. Does not land on `main` itself.
   Only a class extending `Route` from `@expressive/dev` is sampled for `params` and `label`; any
   other class or value fails. Generation tells a `Component` class by importing `@expressive/mvc`
   through the same module runner, so it is the app's copy.
-- In development, a function frame or a Route's `Layout` that leaves out the matched file route
-  below warns once per function or class. A generated `<Route as={Load}>` mounts wherever the frame
-  renders `children` or a placement, matched or not, so the check - after the frame renders and on
-  each navigation from then on - asks whether one for the file route the path reaches is mounted.
-  Not at the frame's own path, for a `Default`, under an overridden `render()`, on the server or in
-  production.
+- In development, a function frame or a Route's `Layout` that ignores its `children` while a file
+  route below matches warns once per function or class. `children` reaches the frame through a
+  getter; a frame that read it, even to show it sometimes, never warns. Otherwise the check - once
+  the frame has returned (a `Layout`) or committed (a function frame, through a sibling that commits
+  with it), and on each navigation from then on - asks whether the generated `<Route as={Load}>` of
+  the file route the path reaches is mounted, as a placement mounts it. Not at the frame's own path,
+  under an overridden `render()`, after a route's `catch()` ran in that render, on the server or in
+  production builds, which drop the check.
 - A Route's render is protected subcomponents, bound to the Route like any mvc PascalCase method:
   - `Layout({ children })` - a frame only; `children` is the outlet, whatever the Route resolved
     to: its `Index`, the matched file child, or its `Default`. Placements and pathless groups stay
