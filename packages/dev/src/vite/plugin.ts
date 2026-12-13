@@ -15,7 +15,7 @@ import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
-import { privateOf, reaches, scanServer, verifyServer } from "./private";
+import { canonical, reaches, scanServer, verifyServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -112,6 +112,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let apiDir: string;
   let apiPrefix: string;
   let base: string;
+  let privacy: ReturnType<typeof canonical> | undefined;
   let vite: ViteDevServer | undefined;
   let layout: string | undefined;
   let runner: ModuleRunner | undefined;
@@ -144,16 +145,20 @@ export function host(dotenv: boolean): Plugin<Host> {
     (listed ??= serverModules(project.appDir!, modules(), [assetsDir]).then(
       list => {
         hiddenFiles.clear();
-        for (const module of list) hiddenFiles.set(module.file, module);
+        for (const module of list) hiddenFiles.set(normalizePath(module.file), module);
         return list;
       },
       error => ((listed = undefined), Promise.reject(error)),
     ));
 
-  const hiddenOf = (file: string) => (project.appDir ? privateOf(project.appDir, file) : undefined);
-  const hiddenAt = (file: string) => ({ file, pattern: hiddenFiles.get(file)!.path, module: "" });
-  const located = (file: string) => (inApi(file) ? apiAt(file) : hiddenAt(file));
-  const ownsServer = (file: string) => ownsApi(file) || hiddenFiles.has(file);
+  const hiddenOf = (file: string) => privacy?.of(file);
+  const keyOf = (file: string) => privacy!.logical(file);
+  const hiddenAt = (key: string) => ({ file: key, pattern: hiddenFiles.get(key)!.path, module: "" });
+  const located = (file: string) => (inApi(file) ? apiAt(file) : hiddenAt(keyOf(file)));
+  const ownsServer = (file: string) => ownsApi(file) || hiddenFiles.has(keyOf(file));
+
+  const listedAt = async (context: Pick<Rollup.PluginContext, "error">, file: string) =>
+    (await hiddenList(), hiddenFiles.get(keyOf(file))) ?? context.error(`${relative(root, file)} isn't among the \`_\` modules generation found - check its name and place, then save it again.`);
   const hiddenFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
 
   const own = (id: string, importer?: string) =>
@@ -225,12 +230,12 @@ export function host(dotenv: boolean): Plugin<Host> {
       const file = (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? "";
 
       if (hiddenOf(file)?.module) {
-        const module = (await hiddenList()).find(module => module.file === file)!;
+        const module = await listedAt(context, file);
         const scan = await cached(file, source => scanServer(file, source, resolving(context), ownsServer));
         const wrong = importErrors(hiddenFile(module), names, scan, [], [], "a `_` module");
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${module.name} - ${wrong.join(" ")}`);
-        record(file, from, names);
+        record(keyOf(file), from, names);
         continue;
       }
 
@@ -361,8 +366,9 @@ export function host(dotenv: boolean): Plugin<Host> {
       indexId = join(generatedDir, INDEX);
       htmlId = join(root, "index.html");
       apiDir = join(root, "api");
-      apiPrefix = `${config.base}api`;
-      base = config.base;
+      base = config.base.startsWith(".") ? "/" : config.base;
+      apiPrefix = `${base}api`;
+      privacy = project.appDir ? canonical(project.appDir) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
     },
 
@@ -374,6 +380,16 @@ export function host(dotenv: boolean): Plugin<Host> {
         const errors = existsSync(apiDir) ? await apiErrors(root, resolving(this), declared) : [];
 
         if (errors.length) this.error(errors.join("\n"));
+
+        const hidden: string[] = [];
+
+        for (const { file, name } of privacy ? await hiddenList() : []) {
+          const { problems } = await scanServer(file, readFileSync(file, "utf8"), resolving(this), ownsServer);
+
+          if (problems.length) hidden.push(`${name}: ${problems.join(" ")}`);
+        }
+
+        if (hidden.length) this.error(hidden.join("\n"));
       }
 
       if (build === "server") {
@@ -445,8 +461,8 @@ export function host(dotenv: boolean): Plugin<Host> {
         const from = importer.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
-        if (from === htmlId) return resolved;
-        if (!reaches(hidden.owner, from) && !from.startsWith(generatedDir + sep))
+        if (normalizePath(from) === normalizePath(htmlId)) return resolved;
+        if (!reaches(hidden.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
           this.error(`${relative(root, importer)} imports ${relative(root, file)} - a \`_\` module and its helpers are private to ${relative(root, hidden.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
         if (!options.ssr && !hidden.module && !typeOnly(from, id)) this.error(`${relative(root, importer)} imports ${relative(root, file)} - a \`_\` helper is server code; the client imports calls, Error classes and types from a \`_\` module.`);
 
@@ -482,13 +498,13 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (hidden && !hidden.module) this.error(`${relative(root, file)}: a \`_\` helper is server code - the client never loads it.`);
 
       if (hidden) {
-        const module = (await hiddenList()).find(module => module.file === file)!;
+        const module = await listedAt(this, file);
         const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), resolving(this), ownsServer);
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
-        const exposed = { ...hiddenAt(file), calls, signatures, errors };
-        exposure.api.set(file, exposed);
+        const exposed = { ...hiddenAt(keyOf(file)), calls, signatures, errors };
+        exposure.api.set(keyOf(file), exposed);
 
         return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: base + module.path.join("/") });
       }
@@ -522,7 +538,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case appId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
           const list = project.appDir ? await hiddenList() : [];
-          const hidden = list.flatMap(module => [{ ...hiddenFile(module), ...exposure.idsOf(module.file) }, ...(module.gate ? [{ ...hiddenFile(module), kind: "gate" as const }] : [])]);
+          const hidden = list.flatMap(module => [{ ...hiddenFile(module), ...exposure.idsOf(normalizePath(module.file)) }, ...(module.gate ? [{ ...hiddenFile(module), kind: "gate" as const }] : [])]);
 
           return appModule(project, generatedDir, api, await pages(), list.length ? { prefix: base.slice(0, -1), routes: hidden } : undefined);
         }
@@ -575,7 +591,8 @@ export function host(dotenv: boolean): Plugin<Host> {
         for (const chunk of Object.values(bundle))
           for (const [id, module] of Object.entries((chunk as Rollup.OutputChunk).modules ?? {})) {
             const file = id.split("?")[0];
-            rendered.set(file, [...(rendered.get(file) ?? []), ...module.renderedExports]);
+
+            for (const key of new Set([file, privacy?.logical(file) ?? file])) rendered.set(key, [...(rendered.get(key) ?? []), ...module.renderedExports]);
           }
 
         for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
@@ -693,17 +710,14 @@ export function host(dotenv: boolean): Plugin<Host> {
         const list = await hiddenList();
         const scanned = new Exposure();
 
-        await Promise.all(list.map(async ({ file, name }) => {
-          try {
-            const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
+        await Promise.all(list.map(async ({ file }) => {
+          const { problems, calls, signatures, errors } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
 
-            if (!problems.length) scanned.api.set(file, { ...hiddenAt(file), calls, signatures, errors });
-          } catch (error) {
-            server.config.logger.error(`${name}: ${error}`);
-          }
+          if (!problems.length) scanned.api.set(normalizePath(file), { ...hiddenAt(normalizePath(file)), calls, signatures, errors });
         }));
 
-        return list.flatMap(({ file, name, path, gate }) => {
+        return list.flatMap(({ file, name, path }) => {
+          const key = normalizePath(file);
           const load = async () => {
             const exports = await host.import(file);
             verifyServer(name, exports);
@@ -715,26 +729,43 @@ export function host(dotenv: boolean): Plugin<Host> {
             path,
             kind: "call",
             get calls() {
-              const all = scanned.idsOf(file).calls;
-              const open = opened(file);
+              const all = scanned.idsOf(key).calls;
+              const open = opened(key);
 
               return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
             },
-            classes: scanned.idsOf(file).classes,
+            classes: scanned.idsOf(key).classes,
             load,
           };
 
-          return gate ? [call, { name, path, kind: "gate", load }] : [call];
+          return [call, { name, path, kind: "gate" as const, load }];
         });
       };
 
       const hiddenRouting: Api = {
         prefix: base.slice(0, -1),
-        routes: () => (hiddenTable ??= hiddenTableOf().catch(error => ((hiddenTable = undefined), Promise.reject(error)))),
+        routes: () => (hiddenTable ??= hiddenTableOf()),
       };
 
       const shifted = (file: string) => {
-        if (file.startsWith(project.appDir + sep)) hiddenTable = listed = undefined;
+        if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
+
+        hiddenTable = listed = undefined;
+        privacy.reset();
+      };
+
+      const reported = async (file: string) => {
+        if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
+
+        try {
+          for (const { file, name } of await hiddenList()) {
+            const { problems } = await scanServer(file, readFileSync(file, "utf8"), sources, ownsServer);
+
+            if (problems.length) server.config.logger.error(`${name}: ${problems.join(" ")}`);
+          }
+        } catch (error) {
+          server.config.logger.error(`${(error as Error).message}`);
+        }
       };
 
       const moved = (file: string) => inApi(file) && (table = apiScan = undefined);
@@ -751,7 +782,9 @@ export function host(dotenv: boolean): Plugin<Host> {
         }
       };
 
-      if (project.appDir) for (const event of ["add", "unlink", "addDir", "unlinkDir", "change"]) server.watcher.on(event, shifted);
+      for (const event of ["add", "unlink", "addDir", "unlinkDir", "change"]) server.watcher.on(event, shifted);
+      server.watcher.on("add", reported);
+      server.watcher.on("change", reported);
       server.watcher.on("add", moved);
       server.watcher.on("unlink", moved);
       server.watcher.on("addDir", moved);
@@ -772,6 +805,17 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         try {
           return !!apiRoute(join(root, decodeURIComponent(path)));
+        } catch {
+          return false;
+        }
+      };
+
+      const hiddenPath = (request: Request) => {
+        const path = new URL(request.url).pathname.slice(base.length - 1);
+
+        try {
+          const hidden = hiddenOf(join(root, decodeURIComponent(path)));
+          return !!hidden && !hidden.module;
         } catch {
           return false;
         }
@@ -803,9 +847,13 @@ export function host(dotenv: boolean): Plugin<Host> {
         try {
           const owned = existsSync(apiDir) && owns(routing, new URL(request.url).pathname);
 
+          if (hiddenPath(request)) return await send(res, new Response("Not found.", { status: 404 }));
           if (owned ? stubbed(request) : skipped(request)) return next();
 
-          const called = !owned && !!project.appDir && request.method === "POST" && (await isCall(hiddenRouting, request));
+          let broken: Error | undefined;
+          const called = !owned && !!privacy && request.method === "POST" && (await hiddenList().then(() => isCall(hiddenRouting, request), error => ((broken = error), false)));
+
+          if (broken) return await send(res, Response.json({ message: broken.message }, { status: 500 }));
           const settings = await api.config();
 
           if (!owned && !called && !settings.handle) return next();

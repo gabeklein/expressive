@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
-import { isClass, moduleOf, type Value } from "@expressive/rpc/vite";
+import { moduleOf, type Value } from "@expressive/rpc/vite";
 
 import type { Key } from "./params";
 import { paramOf, parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
+import { scanExports } from "./scan";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
 const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
@@ -202,7 +203,7 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode & { 
 
   if (walk.found.length) throw new Error(walk.found.join("\n"));
 
-  const list = listServer(root, appDir);
+  const list = await listServer(root, appDir);
 
   if (list.found.length) throw new Error(list.found.join("\n"));
 
@@ -215,36 +216,63 @@ const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFun
 
 const isAsync = (value: Value) => FUNCTION.has(value?.type ?? "") && !!(value as { async?: boolean }).async;
 
-/** Each `_` module with its path, failing one below params, one named like a route beside it, one that would serve `/api`, and a gate with no call to gate. */
-function listServer(root: RouteNode, appDir: string) {
+type Read = { gate: boolean; classDefault?: boolean; calls: string[] } | { error: string };
+
+/** Each `_` module's gate, class default and async exports, or why it doesn't parse. */
+async function readServer(root: RouteNode): Promise<Map<string, Read>> {
+  const files: string[] = [];
+
+  (function list(node: RouteNode) {
+    for (const { file } of node.server ?? []) files.push(file);
+    node.children.forEach(list);
+  })(root);
+
+  return new Map(await Promise.all(files.map(async (file): Promise<[string, Read]> => {
+    const source = readFileSync(file, "utf8");
+
+    try {
+      const { exports: names, classDefault } = await scanExports(source, file);
+      const { exports } = moduleOf(file, source);
+
+      return [file, { gate: names.includes("default"), classDefault, calls: [...exports].filter(([key, value]) => key !== "default" && isAsync(value)).map(([key]) => key) }];
+    } catch (error) {
+      return [file, { error: message(error) }];
+    }
+  })));
+}
+
+/** Each `_` module with its path, failing one below params, one named like a route beside it, one that would serve `/api`, one that doesn't parse, and a gate with no call to gate. */
+async function listServer(root: RouteNode, appDir: string) {
   const found: string[] = [];
   const modules: Listed[] = [];
+  const read = await readServer(root);
 
   (function visit(node: RouteNode, path: string[], dynamic: boolean): boolean {
     const params = dynamic || !!ownKeys(node).length;
     const own = (node.server ?? []).map(({ file, module }) => {
       const name = nameOf(appDir, file);
-      const { exports, errors } = moduleOf(file, readFileSync(file, "utf8"));
-      const calls = [...exports].filter(([key, value]) => key !== "default" && isAsync(value)).map(([key]) => key);
+      const scan = read.get(file)!;
+      const { gate, classDefault, calls } = "error" in scan ? { gate: false, classDefault: false, calls: [] } : scan;
       const at = module ? [...path, module] : path;
       const child = module && node.children.find(child => child.segment.toLowerCase() === module.toLowerCase());
 
+      if ("error" in scan) found.push(`${name}: it doesn't parse - ${scan.error}`);
       if (params) found.push(`${name}: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.`);
       if (child) found.push(`${name} would serve /${at.join("/")}, which ${nameOf(appDir, child.dir ?? child.file!)}${child.dir ? "/" : ""} routes - rename one.`);
       if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) found.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
       if (at[0]?.toLowerCase() === "api") found.push(`${name} would serve /api, which belongs to api/ - rename it.`);
-      if (isClass(exports.get("default"))) found.push(`${name}: a \`_\` module's default is its gate - a function, not a class: export default () => { Session.new() }`);
+      if (classDefault) found.push(`${name}: a \`_\` module's default is its gate - a function, not a class: export default () => { Session.new() }`);
 
-      modules.push({ file, name, path: at, gate: exports.has("default"), calls });
+      modules.push({ file, name, path: at, gate, calls });
 
-      return { name, module, gate: exports.has("default"), calls: !!calls.length || !!errors.length };
+      return { name, module, gate, calls: !!calls.length || "error" in scan };
     });
 
     const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment], params)).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
     for (const { name, module, gate, calls } of own)
-      if (gate && !(module ? calls : any)) found.push(`${name}: its default gates nothing - ${module ? "the module exports" : "no `_` module at or below its folder exports"} no async function. Export a call, or remove the gate.`);
+      if (gate && !(module ? calls : any)) found.push(`${name}: its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
 
     return any;
   })(root, [], false);

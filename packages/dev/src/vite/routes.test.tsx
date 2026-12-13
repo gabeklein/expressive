@@ -402,15 +402,30 @@ describe("serverModules", () => {
     ]);
   });
 
-  it("will keep a _ module beside a root rest param, and a gate over calls below it or over a module that doesn't parse", async () => {
+  it("will keep a _ module beside a root rest param and a gate over calls below it, reading a re-exported default as a gate but not export *", async () => {
     expect((await hidden({
       "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
       "_/index.ts": GATE,
       "(b)/_/index.ts": GATE,
       "(b)/(c)/_x.ts": CALL,
-      "(d)/_/index.ts": GATE,
-      "(d)/_broken.ts": "export async function (",
-    })).map(({ name }) => name)).toEqual(["app/_/index.ts", "app/(b)/_/index.ts", "app/(b)/(c)/_x.ts", "app/(d)/_/index.ts", "app/(d)/_broken.ts"]);
+      "(d)/_/index.ts": "export { default } from './_/gate';",
+      "(d)/_/gate.ts": GATE,
+      "(d)/_x.ts": CALL,
+      "(e)/_.ts": "export { gate as default } from './_g'; " + CALL,
+      "(e)/_g.ts": "export const gate = () => {}; " + CALL,
+      "(f)/_.ts": "export * from './_g'; " + CALL,
+      "(f)/_g.ts": GATE + CALL,
+    })).map(({ name, gate }) => [name, gate])).toEqual([
+      ["app/_/index.ts", true],
+      ["app/(b)/_/index.ts", true],
+      ["app/(b)/(c)/_x.ts", false],
+      ["app/(d)/_/index.ts", true],
+      ["app/(d)/_x.ts", false],
+      ["app/(e)/_.ts", true],
+      ["app/(e)/_g.ts", false],
+      ["app/(f)/_.ts", false],
+      ["app/(f)/_g.ts", true],
+    ]);
   });
 
   it("will fail a _ module below params, beside a route of its name, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
@@ -432,7 +447,7 @@ describe("serverModules", () => {
     }).catch(error => error);
 
     expect(error.message.split("\n").sort()).toEqual([
-      "app/(a)/_/index.ts: its default gates nothing - no `_` module at or below its folder exports no async function. Export a call, or remove the gate.",
+      "app/(a)/_/index.ts: its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
       "app/(a)/_n.ts: its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
       "app/(admin)/_Users.ts would serve /admin/Users, which app/(admin)/(users).tsx routes - rename one.",
       "app/(admin)/_claims.ts would serve /admin/claims, which app/(admin)/(claims)/ routes - rename one.",
@@ -454,6 +469,13 @@ describe("serverModules", () => {
       "app/_assets.ts would serve /assets, which the host serves for assets/ - rename it.",
     ].join("\n"));
     expect(await hidden({ "index.tsx": PAGE })).toEqual([]);
+  });
+
+  it("will fail a _ module that doesn't parse, in place of judging its gate", async () => {
+    const error: Error = await hidden({ "index.tsx": PAGE, "(d)/_broken.ts": GATE + " export async function (" }).catch(error => error);
+
+    expect(error.message).toMatch(/^app\/\(d\)\/_broken\.ts: it doesn't parse - /);
+    expect(error.message).not.toContain("gates nothing");
   });
 
   it("will fail as generation does", async () => {
