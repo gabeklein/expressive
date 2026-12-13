@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -122,6 +122,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let mode: string | undefined;
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
+  let updated: (update: HotUpdateOptions) => void;
   const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph) : routeModules(root, { resolve: aliases, mode }));
   let routes: string | undefined;
   let failed = false;
@@ -359,6 +360,13 @@ export function host(dotenv: boolean): Plugin<Host> {
       await closing.close();
     },
 
+    hotUpdate: {
+      order: "post",
+      handler(update) {
+        if (this.environment.name === ROUTES_ENV) updated(update);
+      },
+    },
+
     async resolveId(id, importer, options) {
       if (this.environment?.name === ROUTES_ENV) return stubs.resolveId(this, id, importer);
 
@@ -522,23 +530,6 @@ export function host(dotenv: boolean): Plugin<Host> {
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
-      const forget = (file: string) => {
-        server.environments[ROUTES_ENV].moduleGraph.onFileChange(normalizePath(file));
-
-        const seen = new Set<EvaluatedModuleNode>();
-        const drop = (node?: EvaluatedModuleNode) => {
-          if (!node || seen.has(node)) return;
-
-          seen.add(node);
-          routed.evaluatedModules.invalidateModule(node);
-          node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
-        };
-
-        routed.evaluatedModules.getModulesByFile(normalizePath(file))?.forEach(drop);
-      };
-
-      server.watcher.on("change", forget);
-      server.watcher.on("unlink", forget);
       install();
       let pending: string | undefined;
 
@@ -554,7 +545,24 @@ export function host(dotenv: boolean): Plugin<Host> {
         return fresh;
       };
 
-      watchRoutes(server, project, routesId, regenerated, () => (scanned = undefined));
+      const edited = watchRoutes(server, project, routesId, regenerated, () => (scanned = undefined));
+
+      updated = ({ type, file, modules }) => {
+        const invalid = new Set<EnvironmentModuleNode>();
+        const dropped = new Set<EvaluatedModuleNode>();
+        const drop = (node?: EvaluatedModuleNode) => {
+          if (!node || dropped.has(node)) return;
+
+          dropped.add(node);
+          routed.evaluatedModules.invalidateModule(node);
+          node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
+        };
+
+        modules.forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
+        invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
+
+        if (dropped.size || type === "update") edited(file, dropped.size > 0);
+      };
 
       let table: Promise<ApiRoute[]> | undefined;
 
@@ -750,11 +758,9 @@ const serverOnly = (kind: "gate" | "route") => `${kind === "gate" ? "an index ga
 
 function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void) {
   const { appDir } = project;
-  if (!appDir) return;
+  const inside = (file: string) => !!appDir && (file === appDir || file.startsWith(appDir + sep));
 
-  server.watcher.add(appDir);
-
-  const inside = (file: string) => file === appDir || file.startsWith(appDir + sep);
+  if (appDir) server.watcher.add(appDir);
 
   const reload = () => {
     const mod = server.moduleGraph.getModuleById(routesId);
@@ -769,8 +775,10 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
     reload();
   };
 
-  const edited = async (file: string) => {
-    if (!inside(file)) return;
+  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);
+
+  return async (file: string, affected: boolean) => {
+    if (!affected && !inside(file)) return;
 
     changed();
 
@@ -780,9 +788,6 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
       server.config.logger.error(`${error}`);
     }
   };
-
-  for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);
-  server.watcher.on("change", edited);
 }
 
 function hosted() {

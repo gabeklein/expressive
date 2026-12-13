@@ -664,6 +664,54 @@ describe("vite host", () => {
     delete (globalThis as any).otherRuns;
   });
 
+  it("will regenerate routes when a file a route globs is added, changed or removed, or one a plugin watches changes", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "posts/a.md": "one",
+      "words.txt": "worded",
+      "app/(blog).tsx": `import { Route } from "@expressive/dev"; import words from "virtual:words";
+        const posts = import.meta.glob("../posts/*.md", { eager: true, query: "?raw", import: "default" });
+        export default class Blog extends Route { label = words + ":" + Object.entries(posts).map(([path, text]) => path.slice(9) + "=" + text).join(","); }`,
+    }));
+    const server = await serve(root, expressive(), SOURCES, [{
+      name: "app",
+      resolveId: id => (id === "virtual:words" ? "\0words" : undefined),
+      load(id) {
+        if (id !== "\0words") return;
+
+        this.addWatchFile(join(root, "words.txt"));
+
+        return `export default ${JSON.stringify(readFileSync(join(root, "words.txt"), "utf8"))};`;
+      },
+    }]);
+    const sent: unknown[] = [];
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+    const edit = async (event: "add" | "change" | "unlink", file: string, source?: string) => {
+      if (source === undefined) rmSync(join(root, file));
+      else writeFileSync(join(root, file), source);
+
+      server.watcher.emit(event, join(root, file));
+    };
+
+    server.ws.send = ((payload: { triggeredBy?: string }) => void (payload.triggeredBy || sent.push(payload))) as any;
+
+    expect(await routes()).toContain('label: "worded:a.md=one"');
+
+    await edit("add", "posts/b.md", "two");
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "worded:a.md=one,b.md=two"'), { timeout: 15_000 });
+
+    await edit("change", "posts/a.md", "uno");
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "worded:a.md=uno,b.md=two"'), { timeout: 15_000 });
+
+    await edit("unlink", "posts/b.md");
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "worded:a.md=uno"'), { timeout: 15_000 });
+
+    await edit("change", "words.txt", "said");
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "said:a.md=uno"'), { timeout: 15_000 });
+
+    expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }, { type: "full-reload" }, { type: "full-reload" }]);
+  });
+
   it("will take a page from a package built on mvc as a Component, with mvc loaded once for generation", async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
