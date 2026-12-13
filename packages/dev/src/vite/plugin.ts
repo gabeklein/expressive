@@ -122,7 +122,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let mode: string | undefined;
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
-  let updated: (update: HotUpdateOptions) => void;
+  let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
   const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph) : routeModules(root, { resolve: aliases, mode }));
   let routes: string | undefined;
   let failed = false;
@@ -561,8 +561,16 @@ export function host(dotenv: boolean): Plugin<Host> {
         modules.forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
         invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
-        if (dropped.size || type === "update") edited(file, dropped.size > 0);
+        if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
+
+      if (server.config.server.hmr === false)
+        for (const [event, type] of [["change", "update"], ["unlink", "delete"]] as const)
+          server.watcher.on(event, (path: string) => {
+            const file = normalizePath(path);
+
+            updated({ type, file, modules: [...(generator.moduleGraph.getModulesByFile(file) ?? [])] });
+          });
 
       let table: Promise<ApiRoute[]> | undefined;
 
@@ -772,7 +780,7 @@ function watchRoutes(server: ViteDevServer, project: Project, routesId: string, 
     if (!inside(file)) return;
 
     changed();
-    reload();
+    if (!server.environments[ROUTES_ENV].moduleGraph.getModulesByFile(normalizePath(file))?.size) reload();
   };
 
   for (const event of ["add", "unlink", "addDir", "unlinkDir"]) server.watcher.on(event, moved);

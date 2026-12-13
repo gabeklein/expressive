@@ -12,6 +12,7 @@ import { clientBuild, serverBuild } from "./build";
 import { expressive, runtime } from "./plugin";
 
 const PAGE = "export default function Page(){ return <h1>hi</h1> }";
+const ROUTED = (label: string) => `import { Route } from "@expressive/dev"; export default class A extends Route { label = ${JSON.stringify(label)}; }`;
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 
 const SOURCES: InlineConfig["resolve"] = {
@@ -565,12 +566,62 @@ describe("vite host", () => {
     const sent: unknown[] = [];
     server.ws.send = ((payload: unknown) => void sent.push(payload)) as any;
 
+    writeFileSync(join(root, "app/(about).tsx"), PAGE);
     server.watcher.emit("add", join(root, "app/(about).tsx"));
+    expect(sent).toEqual([{ type: "full-reload" }]);
     await server.transformRequest("/.expressive/routes.tsx");
+    rmSync(join(root, "app/(about).tsx"));
     server.watcher.emit("unlink", join(root, "app/(about).tsx"));
     server.watcher.emit("add", join(root, "elsewhere.ts"));
 
-    expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]);
+    await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }, { type: "full-reload" }]), { timeout: 15_000 });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("will regenerate routes once a file outside app/ that broke generation is fixed", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "lib/name.ts": `export const name = "one";`,
+      "app/(a).tsx": `import { Route } from "@expressive/dev"; import { name } from "../lib/name"; export default class A extends Route { label = name; }`,
+    }));
+    const server = await serve(root);
+    const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+    const edit = (source: string) => {
+      writeFileSync(join(root, "lib/name.ts"), source);
+      server.watcher.emit("change", join(root, "lib/name.ts"));
+    };
+
+    expect(await routes()).toContain('label: "one"');
+
+    edit(`throw new Error("boom"); export const name = "x";`);
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("boom")), { timeout: 15_000 });
+
+    edit(`export const name = "three";`);
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "three"'), { timeout: 15_000 });
+  });
+
+  it("will regenerate routes on edits where hot updates are off", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(a).tsx": ROUTED("a"), "app/(b).tsx": PAGE }));
+    const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { watch: null, hmr: false } });
+    const sent: unknown[] = [];
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+
+    servers.push(server);
+    server.ws.send = ((payload: { triggeredBy?: string }) => void (payload.triggeredBy || sent.push(payload))) as any;
+
+    expect(await routes()).toContain('label: "a"');
+
+    writeFileSync(join(root, "app/(a).tsx"), ROUTED("edited"));
+    server.watcher.emit("change", join(root, "app/(a).tsx"));
+    server.watcher.emit("change", join(root, "elsewhere.ts"));
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "edited"'), { timeout: 15_000 });
+
+    rmSync(join(root, "app/(b).tsx"));
+    server.watcher.emit("unlink", join(root, "app/(b).tsx"));
+    await vi.waitFor(async () => expect(await routes()).not.toContain("(b).tsx"), { timeout: 15_000 });
+    expect(sent.filter(payload => (payload as { type: string }).type === "full-reload")).toHaveLength(2);
   });
 
   it("will rescan page routes after a change under app/, and after a scan that failed", async () => {
