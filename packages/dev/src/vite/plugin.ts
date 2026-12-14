@@ -884,7 +884,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const refusal = ({ broken, paths }: ServerTable, request: Request) => broken.find(module => names(paths.get(module.file), request))?.problems.join("\n");
 
       const shifted = (file: string) => {
-        if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
+        if (!privacy || (normalizePath(file) !== normalizePath(apiDir) && !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/"))) return;
 
         serverTable = serverListing = undefined;
       };

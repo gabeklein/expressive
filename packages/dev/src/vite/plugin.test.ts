@@ -2135,6 +2135,20 @@ describe("vite host", () => {
       for (const path of ["/admin/save", "/rpc/admin/save"]) expect(await post(path)).toEqual([path, 500, expect.stringContaining("app/_index.ts: it doesn't parse - ")]);
     });
 
+    it("will reserve /api against a _ module in dev once an api/ folder appears", async () => {
+      const root = realpathSync(project({ ...HIDDEN, "app/(api)/index.tsx": `import { save } from "./_index"; export default () => <h1>{String(save)}</h1>;`, "app/(api)/_index.ts": "export async function save() {}" }));
+      const server = await serve(root);
+      await server.listen(0);
+
+      await server.transformRequest("/app/(api)/_index.ts");
+      mkdirSync(join(root, "api"));
+      writeFileSync(join(root, "api/echo.ts"), "export async function echo() {}");
+      server.watcher.emit("addDir", join(root, "api"));
+      await server.environments.client.moduleGraph.invalidateAll();
+
+      await expect(server.transformRequest("/app/(api)/_index.ts")).rejects.toThrow("app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.");
+    });
+
     it("will retry a failed _ scan on the next call, without waiting for a change under app/", async () => {
       const root = realpathSync(project({ ...HIDDEN, "app/(admin)/_report.ts": "export default class Gate {} export async function monthly() { return 1; }" }));
       const server = await serve(root);
