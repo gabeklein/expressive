@@ -87,10 +87,13 @@ app/(admin)/
     `base`, so `base` needs no check - though pages don't route under a non-root `base` yet.
 - Fail generation: a module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, which would
   break its path.
-- Calls belong to a folder's path, never its params. A `_` module below a route with params is served
-  at its folders' static path, every param segment left out: `(admin)/(claim)/_index.ts`'s `assignId`
-  beside `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`, and takes the id as an
-  argument. No param reaches `Current`, and gates match the static path.
+- A `_` module in a `[name]/` folder is served at its real path: `(order)/[id]/_index.ts`'s `total` is
+  `POST /order/:id/total`. Its calls and default gate read the matched params on `this`, as strings,
+  through the same `thisOf()` as `api/` routes; gates above run outermost first, each with its own
+  level's params. The client stub fills each param from the page it calls from, and throws naming the
+  param when that page sits outside the folder. A `[...name]/` folder holds no `_` module - the rest
+  leaves its calls no path. A static name wins over a param, so a param never collides with `/api` or
+  `build.assetsDir`.
 - Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,
   checked like any argument.
 
