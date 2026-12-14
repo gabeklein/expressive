@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
-import { namesOf, paramKeys, required, segments, variants, type Key } from "./params";
-import { parenthesised, renamed, routeOf, skipped } from "./names";
+import type { Key } from "./params";
+import { paramOf, parenthesised, renamed, routeOf, skipped } from "./names";
 import { importRel, UNMATCHED } from "./project";
 
 const ROUTE_EXT = new Set([".tsx", ".jsx", ".ts", ".js"]);
@@ -17,7 +17,7 @@ const REMOVED: Record<string, string> = {
   Layout: "protected Layout() on the Route",
   Loading: "protected Fallback() on the Route",
   Catch: "protected Catch() on the Route",
-  Params: 'a params field - params = { id: "" }',
+  Params: "a [name] folder or file on the route's path - [id]/ or [id].tsx",
   label: "a label field",
   paths: "static paths()",
   Router: "removed - the root renders Router from @expressive/dev",
@@ -36,14 +36,18 @@ interface RouteNode {
   segment: string;
   name: string;
   file?: string;
+  dir?: string;
   isLeaf: boolean;
   children: RouteNode[];
   kind?: "class" | "function";
   label?: string;
   lost?: boolean;
   paths?: boolean;
-  keys?: Key[];
-  names?: string[];
+  // The `[name]` this level declares, and the field its module gives it.
+  param?: { name: string; rest: boolean };
+  fields?: Record<string, unknown>;
+  key?: Key;
+  above?: Key[];
   taken?: string[];
   alias?: string;
 }
@@ -96,19 +100,17 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
 
 /** Every page route's pattern, as the router matches it - `/blog/:slug`, and `/docs/*` beside its bare `/docs`. */
 export async function pagePatterns(appDir: string, modules: Modules): Promise<string[]> {
-  const patterns: string[] = [];
+  const patterns = new Set<string>();
 
   (function walk(node: RouteNode, path: string, full: boolean) {
-    const own = !node.isLeaf && hasRest(node) ? `${path}/*` : path;
-
-    if (node.kind) patterns.push(...(own.endsWith("/*") ? [own.slice(0, -2) || "/", own] : [own || "/"]));
+    if (node.kind) for (const pattern of path.endsWith("/*") ? [path.slice(0, -2), path] : [path]) patterns.add(pattern || "/");
     if (!full) return;
 
     for (const child of node.children)
       for (const { to, full } of variantsOf(child, true)) walk(child, below(path, to), full);
   })(await scanApp(appDir, modules), "", true);
 
-  return patterns;
+  return [...patterns];
 }
 
 /**
@@ -116,27 +118,22 @@ export async function pagePatterns(appDir: string, modules: Modules): Promise<st
  * below a `:param` or `*`, modules whose route class has `static paths()` are returned to list their own.
  */
 export async function staticPaths(appDir: string, modules: Modules): Promise<{ paths: string[]; sources: string[] }> {
-  const paths: string[] = [];
+  const paths = new Set<string>();
   const sources: string[] = [];
 
   (function walk(node: RouteNode, path: string, dynamic: boolean, full: boolean) {
-    if ((dynamic || hasRest(node)) && node.paths && !sources.includes(node.file!)) sources.push(node.file!);
-    if (!dynamic && node.kind) paths.push(path || "/");
+    if (dynamic && node.paths) sources.push(node.file!);
+    if (!dynamic && node.kind) paths.add(path || "/");
     if (!full) return;
 
     for (const child of node.children)
-      for (const { to, full } of variantsOf(child)) walk(child, below(path, to), dynamic || /(^|\/)[:*]/.test(to), full);
+      for (const { to, full } of variantsOf(child)) walk(child, below(path, to), dynamic || /^[:*]/.test(to), full);
   })(await scanApp(appDir, modules), "", false, true);
 
-  return { paths, sources };
+  return { paths: [...paths], sources };
 }
 
-const below = (path: string, to: string) => `${path}/${to}`;
-
-const hasRest = (node: RouteNode) => node.keys?.at(-1)?.kind === "rest";
-
-/** The keys a node's own segments carry - a folder's rest is claimed below it instead. */
-const ownKeys = (node: RouteNode): Key[] => (node.isLeaf ? node.keys ?? [] : (node.keys ?? []).filter(key => key.kind !== "rest"));
+const below = (path: string, to: string) => (to ? `${path}/${to}` : path);
 
 function newNode(fields: Partial<RouteNode>): RouteNode {
   return { segment: "", name: "", children: [], isLeaf: false, ...fields };
@@ -161,34 +158,24 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
 
   if (walk.found.length) throw new Error(walk.found.join("\n"));
 
-  arrange(root);
-  name(root, new Set());
+  clash(root, walk);
+  keyed(root, [], walk);
 
-  (function reserve(node: RouteNode, dynamic: boolean) {
-    const own = dynamic || !!ownKeys(node).length;
-
-    for (const child of node.children) {
-      if (child.taken && child.keys![0].kind !== "rest")
-        child.taken = node.children.filter(other => other !== child && claims(other, own)).map(other => other.segment.toLowerCase());
-
-      reserve(child, own);
-    }
-  })(root, false);
+  if (walk.found.length) throw new Error(walk.found.join("\n"));
 
   return root;
 }
 
-/** Whether a node's segment reaches the server's page patterns - a page at or below it. */
-function claims(node: RouteNode, dynamic: boolean): boolean {
-  const own = dynamic || !!ownKeys(node).length;
-
-  return !!node.kind || node.children.some(child => claims(child, own));
+/** Whether a node reaches the server's page patterns - a page at or below it. */
+function claims(node: RouteNode): boolean {
+  return !!node.kind || node.children.some(claims);
 }
 
 async function scanDir(dir: string, segment: string, name: string, walk: Walk): Promise<RouteNode> {
   const { appDir } = walk;
-  const node = newNode({ segment, name });
+  const node = newNode({ segment, name, dir });
   const taken = new Map<string, string>();
+  const params: string[] = [];
 
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -207,32 +194,42 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
 
     const index = !isDir && basename(entry, ext) === "index";
     const raw = routeOf(entry, isDir);
+    const param = paramOf(entry, isDir);
 
-    if (!index && !raw) {
+    if (!index && !raw && !param) {
       await plain(full, isDir, walk);
       continue;
     }
 
-    if (raw) walk.named = true;
+    if (raw || param) walk.named = true;
+
+    const below = name + pascal(raw ?? param?.name ?? "");
+
+    if (param) params.push(nameOf(appDir, full) + (isDir ? "/" : ""));
 
     if (isDir) {
-      node.children.push(await scanDir(full, raw!, name + pascal(raw!), walk));
+      const child = await scanDir(full, raw ?? "", below, walk);
+
+      if (param?.rest && child.children.length) walk.found.push(`${nameOf(appDir, full)}/: a rest param takes the rest of the path - nothing routes below it. Keep index alone in it.`);
+      else if (!param?.rest || child.file) node.children.push(Object.assign(child, param && { param, isLeaf: param.rest }));
       continue;
     }
 
-    const other = taken.get(index ? "" : raw!);
+    const other = taken.get(index ? "" : raw ?? `[${param!.name}]`);
 
     if (other) {
       walk.found.push(`${nameOf(appDir, other)} and ${nameOf(appDir, full)} serve the same path - keep one.`);
       continue;
     }
 
-    taken.set(index ? "" : raw!, full);
+    taken.set(index ? "" : raw ?? `[${param!.name}]`, full);
     await removed(full, walk);
 
     if (index) node.file = full;
-    else node.children.push(newNode({ segment: raw!, name: name + pascal(raw!), file: full, isLeaf: true }));
+    else node.children.push(newNode({ segment: raw ?? "", name: below, file: full, isLeaf: true, ...(param && { param }) }));
   }
+
+  if (params.length > 1) walk.found.push(`${params.join(" and ")} each take the segment after /${nameOf(appDir, dir).split("/").slice(1).map(part => part.replace(/^\((.*)\)$/, "$1")).join("/")} - a folder holds one param; keep one.`);
 
   return node;
 }
@@ -264,12 +261,12 @@ async function describe(root: RouteNode, walk: Walk) {
       walk.found.push((error as Error).message);
     }
   });
-
-  if (root.keys?.some(key => key.kind !== "rest"))
-    walk.found.push(`${nameOf(walk.appDir, root.file!)}: the root can't declare named params - it has no segment of its own. Declare them on a folder's index or a leaf, or a rest param here: params = { path: [] as string[] }.`);
 }
 
 const LOAD = "route modules load in Node at generation to read params and label";
+
+/** A field's value as a param could take it - a string, a number or a list of strings. */
+const routable = (value: unknown) => typeof value == "string" || typeof value == "number" || Array.isArray(value);
 const GLOBALS = /\b(window|document|navigator|location|localStorage|sessionStorage|HTMLElement|customElements|requestAnimationFrame|matchMedia)\b is not defined/;
 
 /** Why a module failed at generation - naming browser globals only where one was the cause. */
@@ -296,7 +293,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
 
-  let sample: { params?: unknown; label?: unknown; set(value: null): void };
+  let sample: { label?: unknown; set(value: null): void };
 
   try {
     sample = new (value as unknown as new () => typeof sample)();
@@ -305,8 +302,10 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   }
 
   try {
-    const { params, label } = sample;
+    const { label } = sample;
 
+    if (Object.prototype.hasOwnProperty.call(sample, "params"))
+      throw new Error(`${name}: a params field is gone - a param is a [name] folder or file on the route's path, [id]/ or [id].tsx, and the route takes it as a field: id = "".`);
     if (label !== undefined && typeof label != "string") throw new Error(`${name}: label must be a string.`);
 
     return {
@@ -314,7 +313,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
       label,
       lost: overrides(value, "Default"),
       paths: typeof (value as { paths?: unknown }).paths == "function",
-      ...(params !== undefined && { keys: paramKeys(name, params) }),
+      fields: { ...sample },
     };
   } finally {
     sample.set(null);
@@ -331,31 +330,66 @@ function overrides(type: Function, key: string): boolean {
   return false;
 }
 
-/** A leaf beside a folder of its name is its detail, moved below it - else they clash. */
-function arrange(node: RouteNode) {
-  for (const leaf of [...node.children]) {
-    const folder = leaf.isLeaf && node.children.find(other => !other.isLeaf && other.segment.toLowerCase() === leaf.segment.toLowerCase());
+/** Fails a leaf beside a folder of its name that serves its path too, or differs from it in case. */
+function clash(node: RouteNode, walk: Walk) {
+  for (const leaf of node.children) {
+    const folder = leaf.isLeaf && !leaf.param && node.children.find(other => !other.isLeaf && !other.param && other.segment.toLowerCase() === leaf.segment.toLowerCase());
 
     if (!folder) continue;
-    if (folder.segment !== leaf.segment) throw new Error(`${leaf.file} and the folder (${folder.segment})/ differ only in case - URLs match in any case, so name them alike.`);
-    if (leaf.keys && folder.keys) throw new Error(`${leaf.file}: a route with params beside ${folder.file}, which declares params too - /${leaf.segment}/… would be either. Declare them in one place.`);
-    if (!leaf.keys?.some(required) && folder.kind) throw new Error(`${leaf.file} and ${folder.file} both serve /${leaf.segment} - keep one.`);
-    if (!leaf.keys) continue;
-
-    node.children.splice(node.children.indexOf(leaf), 1);
-    folder.children.push(Object.assign(leaf, { segment: "", taken: [] }));
+    if (folder.segment !== leaf.segment) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and the folder (${folder.segment})/ differ only in case - URLs match in any case, so name them alike.`);
+    else if (folder.kind) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and ${nameOf(walk.appDir, folder.file!)} both serve /${leaf.segment} - keep one.`);
   }
 
-  node.children.forEach(arrange);
+  node.children.forEach(child => clash(child, walk));
 }
 
-/** Names for each node's keys that no ancestor's param already took. */
-function name(node: RouteNode, taken: Set<string>) {
-  const above = new Set(taken);
+/** Each param's key from its module's field, the params above each node, and the static names beside each param. */
+function keyed(node: RouteNode, above: Key[], walk: Walk) {
+  const where = (at: RouteNode) => (at.file ? nameOf(walk.appDir, at.file) : `${nameOf(walk.appDir, at.dir!)}/`);
 
-  if (node.keys) node.names = namesOf(node.keys, node.isLeaf ? new Set(above) : above);
+  node.above = node.key ? above.slice(0, -1) : above;
 
-  for (const child of node.children) name(child, above);
+  for (const [name, value] of Object.entries(node.fields ?? {})) {
+    const key = above.find(key => key.name === name);
+
+    if (key && routable(value) && kindOf(value) !== key.kind) walk.found.push(`${where(node)}: ${name} is the [${name}] param above it - declare it ${name} = ${DECLARE[key.kind]}.`);
+  }
+
+  for (const child of node.children) {
+    const { param } = child;
+
+    if (!param) {
+      keyed(child, above, walk);
+      continue;
+    }
+
+    if (above.some(key => key.name === param.name)) walk.found.push(`${where(child)}: [${param.name}] is a param above it already - rename one.`);
+
+    const key = keyOf(param, child.fields?.[param.name]);
+
+    if (!key) {
+      walk.found.push(`${where(child)}: ${param.name} is ${param.rest ? "the rest of the path - declare it " + param.name + ": string[] = []" : "a URL param - declare it " + param.name + ' = "" or ' + param.name + " = 0"}.`);
+      continue;
+    }
+
+    if (key.value !== undefined && node.kind) walk.found.push(`${where(child)} and ${where(node)} both serve the folder's path - [${param.name}] has a default, so its bare path is the folder's; keep one.`);
+    if (key.kind !== "rest") child.taken = node.children.filter(other => !other.param && claims(other)).map(other => other.segment.toLowerCase());
+
+    child.key = key;
+    keyed(child, [...above, key], walk);
+  }
+}
+
+const DECLARE = { string: '""', number: "0", rest: "[] as string[]" };
+
+const kindOf = (value: unknown) => (Array.isArray(value) ? "rest" : typeof value);
+
+/** A param's key from the field its module declares for it - none for a value it can't take. */
+function keyOf({ name, rest }: { name: string; rest: boolean }, value: unknown): Key | undefined {
+  if (rest) return value === undefined || (Array.isArray(value) && !value.length) ? { name, kind: "rest" } : undefined;
+  if (value === undefined) return { name, kind: "string" };
+  if (typeof value == "string") return value ? { name, kind: "string", value } : { name, kind: "string" };
+  if (typeof value == "number" && Number.isFinite(value)) return value ? { name, kind: "number", value } : { name, kind: "number" };
 }
 
 const nameOf = (appDir: string, file: string) => relative(dirname(appDir), file).split(sep).join("/");
@@ -403,7 +437,7 @@ async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {
-  if (node.kind) node.alias = unique((/^\d/.test(node.name) ? "_" : "") + (node.name || "Index") + "Route", used);
+  if (node.kind || node.taken?.length) node.alias = unique((/^\d/.test(node.name) ? "_" : "") + (node.name || "Index") + "Route", used);
 
   for (const child of node.children) assignAliases(child, used);
 }
@@ -422,19 +456,20 @@ function collect(root: RouteNode, outDir: string, project: string) {
 
   (function walk(node: RouteNode) {
     if (node.alias) {
-      const spec = JSON.stringify(importRel(outDir, node.file!));
+      const spec = node.file && JSON.stringify(importRel(outDir, node.file));
       const file = sourceOf(node, project);
-      const args = [node === root ? `${node.alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
+      const args = [!spec ? "undefined" : node === root ? `${node.alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
+      const keys = node.key ? [node.key] : [];
 
-      const names = node.children.filter(child => claims(child, false)).map(child => child.segment);
+      const names = node.children.filter(child => !child.param && claims(child)).map(child => child.segment);
 
-      args.push(node.keys?.length ? `{ level: ${JSON.stringify({ tag: file, keys: node.keys })}, names: ${JSON.stringify(node.names)}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""} }` : "undefined");
-      args.push(String(hasRest(node)));
+      args.push(keys.length || node.above!.length ? `{ level: ${JSON.stringify({ tag: file, keys })}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""}${node.above!.length ? `, above: ${JSON.stringify(node.above)}` : ""} }` : "undefined");
+      args.push(String(node.key?.kind === "rest"));
       if (names.length) args.push(JSON.stringify(names));
       while (args.at(-1) === "undefined" || args.at(-1) === "false") args.pop();
 
       if (node === root) imports.push(`import * as ${node.alias}Module from ${spec};`);
-      else files.push([file, node.alias]);
+      else if (spec) files.push([file, node.alias]);
 
       loaders.push(`const ${node.alias} = route(${args.join(", ")});`);
     }
@@ -445,31 +480,29 @@ function collect(root: RouteNode, outDir: string, project: string) {
   return { imports, loaders, files };
 }
 
-/** The paths a node serves - with params, the bare path through the full one, and only the full one holds the routes below. */
-function variantsOf(node: RouteNode, marked = false): { to: string; full: boolean }[] {
-  const { names, segment } = node;
-  const keys = ownKeys(node);
+/** The paths a node serves - a param with a default its bare path too, and only the full one holds the routes below. */
+function variantsOf({ key, segment }: RouteNode, marked = false): { to: string; full: boolean }[] {
+  if (!key) return [{ to: segment, full: true }];
+  if (key.kind === "rest") return [{ to: "*", full: true }];
 
-  if (!keys.length) return [{ to: segment, full: true }];
+  const to = `:${marked && key.kind === "number" ? "#" : ""}${key.name}`;
 
-  const named = marked ? keys.map((key, i) => (key.kind === "number" ? "#" + names![i] : names![i])) : names!;
-
-  return variants(keys).map(count => ({ to: [segment, ...segments(keys, named, count)].filter(Boolean).join("/"), full: count === keys.length }));
+  return key.value === undefined ? [{ to, full: true }] : [{ to: "", full: false }, { to, full: true }];
 }
 
-const sourceOf = (node: RouteNode, project: string): string => relative(project, node.file!).split(sep).join("/");
+const sourceOf = (node: RouteNode, project: string): string => relative(project, node.file ?? node.dir!).split(sep).join("/") + (node.file ? "" : "/");
 
 function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = false): string[] {
   const pad = "  ".repeat(depth);
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
   const as = node.alias;
 
-  const claim = hasRest(node) ? [`${pad}  <Route to="*" as={Bare} />`] : node.lost ? [`${pad}  <Route none as={lost} />`] : node.isLeaf ? [] : [`${pad}  <Route none as={missing} />`];
+  const claim = node.lost ? [`${pad}  <Route none as={lost} />`] : node.isLeaf ? [] : [`${pad}  <Route none as={missing} />`];
 
   if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { to, label, as }, full && node.lost ? [`${pad}  <Route as={Bare} />`, ...claim] : []));
 
-  const rivals = hasRest(node) || node.children.some(child => !!ownKeys(child).length);
-  const inner = node.children.flatMap(child => emitNode(child, false, depth + 1, rivals));
+  const rivals = node.children.some(child => child.param);
+  const inner = [...node.children].sort((a, b) => Number(!!a.param) - Number(!!b.param)).flatMap(child => emitNode(child, false, depth + 1, rivals));
   const bare = node.kind ? [`${pad}  <Route as={Bare} />`] : [];
   if (!isRoot && !bare.length && !inner.length) return [];
 

@@ -60,8 +60,9 @@ class Returned extends Component {
  * Its default `render()` places the optional hooks: `Layout` around `Index` at its own path or the matched file route
  * below, `Fallback` while that suspends, `Catch` for an error, `Default` where nothing below matches.
  * Override `render()` to route by hand - `this.children` is the matched file route below, empty at its own path.
- * A `params` field declares URL params: `""` or `0` required, another string or number the bare path's default,
- * `[] as string[]` the rest of the path, last. The URL fills them before `new()`; a change rebuilds the route.
+ * A `[name]` folder or file on its path is a URL param it takes as a field of that name: `""` or `0` required,
+ * another string or number the bare path's default, `[] as string[]` the rest of the path. The URL fills them
+ * before `new()`; a change rebuilds the route.
  * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
  */
 export class Route extends Base {
@@ -121,12 +122,8 @@ export class Route extends Base {
     const { children } = this;
     let content: Component.Node = Index && <Index />;
 
-    if (children && Index) {
-      const rest = this.to === "*" && <Route to="*" as={Index} />;
-
-      if (rest) OWN.add(rest as object);
-      content = <>{children}<Route as={Index} />{rest}</>;
-    } else if (children) content = children;
+    if (children && Index) content = <>{children}<Route as={Index} /></>;
+    else if (children) content = children;
 
     if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
 
@@ -143,7 +140,7 @@ export class Route extends Base {
    * Navigate relative to this Route.
    *
    * A string resolves against its anchor - below a path that left out a default, the default fills in.
-   * An object sets this route's own params in place - on a route declaring `params`, its keys, defaults filled.
+   * An object sets this route's own param in place - on a `[name]` route, that name, its default filled.
    */
   goto(to: string | Record<string, string | number | string[]> = ".", replace = false) {
     const host = HOSTS.get(this.is);
@@ -282,9 +279,6 @@ function unframed(at: Base) {
   console.warn(`${name} rendered without its children - ${path} matched below and isn't shown. Render children${placeable ? `, or place the route with <Route to="${nameOf(node)}" />` : " where the routes below belong"}.`);
 }
 
-/** Whether a generated element is the claim a rest Route's file routes end with - it holds the rest for matching, rendering nothing. */
-const rests = (node: unknown) => propsOf(node).to === "*";
-
 const nameOf = (node: unknown) => String(propsOf(node).to ?? "").split("/")[0];
 
 /** A `<Route to>` routing code - with `as` or content. */
@@ -343,13 +337,13 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
   find(tree);
 
-  if (!placed.size && !files.some(rests)) return tree;
+  if (!placed.size) return tree;
 
   const claims: Component.Node[] = [];
 
   const fill = (node: Component.Node): Component.Node => {
     if (files.includes(node) && propsOf(node).none) return void claims.push(node), null;
-    if (files.includes(node)) return placed.has(nameOf(node)) || rests(node) ? null : node;
+    if (files.includes(node)) return placed.has(nameOf(node)) ? null : node;
     if (!isElement(node)) return node;
 
     const props = propsOf(node);
@@ -524,7 +518,7 @@ function checked(value: unknown, file: string): Function {
  * A route module as the generated tree renders it, loaded on first render unless given:
  * a route class built with the params its route matched, or a function given the content below.
  */
-function load(source: Source, file: string, used?: Set<string>, bound?: Bound, rest = false, names: string[] = []) {
+function load(source: Source | undefined, file: string, used?: Set<string>, bound?: Bound, rest = false, names: string[] = []) {
   let loaded: Function | undefined;
   let failed: { error: unknown } | undefined;
   let pending: Promise<void> | undefined;
@@ -537,7 +531,7 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       .catch(error => void (failed = { error }))
       .finally(() => (pending = undefined)));
 
-  if (!lazy)
+  if (!lazy && source)
     try {
       accept(source);
     } catch (error) {
@@ -580,6 +574,7 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       if (bound) bind(route, bound);
 
       if (bound && !valid(route, bound)) throw Object.assign(new NotFound(), { [UNMATCHED]: true });
+      if (!source) return children;
 
       if (failed) {
         const { error } = failed;
@@ -590,21 +585,21 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
       if (!loaded) throw fetch();
 
       const Type = loaded as Model.Type<Route>;
+      const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
 
       if (!(Type.prototype instanceof Route)) {
         if (DEV && !(Type.prototype instanceof Component)) {
           let read = false;
-          const given = { get children() { return (read = true), children; } };
+          const given = { ...params, get children() { return (read = true), children; } };
           const before = caughts;
           const done = () => caughts == before && framing(route, Type, `${file}: the frame`, () => read);
 
           return <>{jsx(Type, given)}<Returned done={done} /></>;
         }
 
-        return <Type>{children}</Type>;
+        return jsx(Type, { ...params, children });
       }
 
-      const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
       const self = this.is;
       const props: Record<string, unknown> = {
         is: (made: Route) => {
@@ -619,10 +614,9 @@ function load(source: Source, file: string, used?: Set<string>, bound?: Bound, r
 
       BUILT.set(this.is, methodSource(Type, "new"));
 
-      if (params) props.params = params;
       if (rest) props.to = "*";
 
-      return <Type key={`${JSON.stringify(params ?? null)}#${built}`} {...props}>{children}</Type>;
+      return <Type key={`${JSON.stringify(params ?? null)}#${built}`} {...params} {...props}>{children}</Type>;
     }
   };
 

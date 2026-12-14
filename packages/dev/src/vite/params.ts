@@ -24,7 +24,7 @@ const unwrap = (node: Node): Node => (WRAPPED.has(node.type) ? unwrap(node.expre
 
 const LITERAL = "an object literal - the build reads its keys and values from the source";
 
-/** The `Params` an `api/` route or gate declares, or `undefined` - throws, naming `name`, for any shape the build can't read. An `app/` route declares a `params` field instead, read by `paramKeys`. */
+/** The `Params` an `api/` route or gate declares, or `undefined` - throws, naming `name`, for any shape the build can't read. An `app/` route declares its params as `[name]` folders and files instead. */
 export function declared(name: string, file: string, source: string): Declared | undefined {
   if (!/\bParams\b/.test(source)) return;
 
@@ -57,39 +57,20 @@ function keysOf(name: string, init: Node | undefined): Key[] {
     return keyOf(name, key, unwrap(prop.value));
   });
 
-  return ordered(name, "Params", keys);
+  return ordered(name, keys);
 }
 
 /** Keys in a valid order - a rest last, no required key after a default. */
-function ordered(name: string, field: string, keys: Key[]): Key[] {
+function ordered(name: string, keys: Key[]): Key[] {
   keys.forEach(({ name: key, kind, value }, i) => {
     const last = i === keys.length - 1;
 
-    if (kind === "rest" && !last) throw new Error(`${name}: ${field}.${key} is a rest param - it takes the rest of the path, so it comes last.`);
+    if (kind === "rest" && !last) throw new Error(`${name}: Params.${key} is a rest param - it takes the rest of the path, so it comes last.`);
     if (i && value === undefined && kind !== "rest" && keys.slice(0, i).some(prior => prior.value !== undefined || prior.kind === "rest"))
-      throw new Error(`${name}: ${field}.${key} is required after a default - only trailing params can have defaults, since a missing middle segment can't be told apart from a missing last one.`);
+      throw new Error(`${name}: Params.${key} is required after a default - only trailing params can have defaults, since a missing middle segment can't be told apart from a missing last one.`);
   });
 
   return keys;
-}
-
-/** A route class's `params`, read from a sample instance - throws, naming `name`, for a value it can't route. */
-export function paramKeys(name: string, params: unknown): Key[] {
-  if (!params || typeof params != "object" || Array.isArray(params) || Object.getPrototypeOf(params) !== Object.prototype)
-    throw new Error(`${name}: params must be a plain object - params = { id: "" }.`);
-
-  const keys = Object.entries(params).map(([key, value]): Key => {
-    if (typeof value == "string" || (typeof value == "number" && Number.isFinite(value))) {
-      const kind = typeof value as "string" | "number";
-      return value ? { name: key, kind, value } : { name: key, kind };
-    }
-
-    if (Array.isArray(value) && !value.length) return { name: key, kind: "rest" };
-
-    throw new Error(`${name}: params.${key} must be a string, a number or \`[] as string[]\` (the rest of the path).`);
-  });
-
-  return ordered(name, "params", keys);
 }
 
 function keyOf(name: string, key: string, value: Node): Key {

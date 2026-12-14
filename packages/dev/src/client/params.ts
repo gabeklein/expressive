@@ -3,18 +3,18 @@ import type { Route } from "@expressive/router";
 import { NUMBER } from "../number";
 import type { Key } from "../vite/params";
 
-/** A route module's params: its tag and keys. */
+/** A route's own param: its tag, and the key of the `[name]` it serves - none for a route below one. */
 export interface Level {
   tag: string;
   keys: Key[];
 }
 
-/** A generated route's params - its level, and the names its keys match as. */
+/** A generated route's params - its own level, and those of the `[name]`s above it. */
 export interface Bound {
   level: Level;
-  names: string[];
-  /** Static names beside its first key - a param never takes one. */
+  // Static names beside its own key - a param never takes one.
   taken?: string[];
+  above?: Key[];
 }
 
 const LAST = new WeakMap<Route, Record<string, unknown>>();
@@ -27,13 +27,12 @@ export const bind = (route: Route, bound: Bound) => void BOUND.set(route.is, bou
 /** How many keys a route's own path fills - the params in its `to`, less a rest. */
 const carried = (route: Route) => route.to.split("/").filter(part => part.startsWith(":")).length;
 
-const rawOf = (match: Record<string, string>, { level, names }: Bound) =>
-  level.keys.map((key, i) => (key.kind === "rest" ? match["*"] : match[names[i]]));
+const rawOf = (match: Record<string, string>, keys: Key[]) => keys.map(key => (key.kind === "rest" ? match["*"] : match[key.name]));
 
 /** Whether a matched route's segments convert - a number key holds a number, the first key no static name beside it. */
 export function valid(route: Route, bound: Bound): boolean {
   const { match } = route;
-  const raw = match && rawOf(match, bound);
+  const raw = match && rawOf(match, bound.level.keys);
 
   return !raw || (!bound.taken?.includes(raw[0]?.toLowerCase()!) && raw.every((raw, i) => bound.level.keys[i].kind !== "number" || raw === undefined || NUMBER.test(raw)));
 }
@@ -44,8 +43,9 @@ export function values(route: Route, bound: Bound, match = route.match): Record<
 
   if (!match) return LAST.get(is);
 
-  const raw = rawOf(match, bound);
-  const found = Object.fromEntries(bound.level.keys.map(({ name, kind, value }, i) => [
+  const keys = [...(bound.above ?? []), ...bound.level.keys];
+  const raw = rawOf(match, keys);
+  const found = Object.fromEntries(keys.map(({ name, kind, value }, i) => [
     name,
     kind === "rest" ? (raw[i] ? raw[i]!.split("/") : []) : raw[i] === undefined ? value : kind === "number" ? Number(raw[i]) : raw[i],
   ]));
@@ -83,7 +83,7 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
 
   for (const key in next)
     if (!keys.some(({ name }) => name === key))
-      throw new Error(`${bound.level.tag}: params has no "${key}" - it declares ${keys.map(({ name }) => name).join(", ")}.`);
+      throw new Error(`${bound.level.tag}: goto() sets the route's own param - "${key}" isn't it${keys.length ? `, ${keys[0].name} is` : "; it has none"}.`);
 
   if (anchor.includes("/:")) throw new Error(`${bound.level.tag}: params are set while its route matches - this one no longer does.`);
 

@@ -44,24 +44,24 @@ describe("launch", { timeout: 30_000 }, () => {
         style(Layout, { color: "teal" });
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
-      "app/(blog).tsx": `
+      "app/(blog)/[slug].tsx": `
         import { Route } from "@expressive/dev";
         export default class Blog extends Route {
-          params = { slug: "" };
+          slug = "";
           static paths = async () => ["/blog/a", "/blog/b"];
-          render() { return <h3>{this.params.slug}</h3>; }
+          render() { return <h3>{this.slug}</h3>; }
         }
       `,
     });
     const renderer = await launch(root);
 
     expect(await renderer.paths()).toEqual(["/", "/about", "/blog/a", "/blog/b"]);
-    expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/(blog).tsx"] });
+    expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/(blog)/[slug].tsx"] });
 
     const b = await renderer.render("/blog/b") as Page;
 
     expect(b.html).toContain("<h3>b</h3>");
-    expect(b.files).toEqual(["app/(blog).tsx"]);
+    expect(b.files).toEqual(["app/(blog)/[slug].tsx"]);
 
     const about = await renderer.render("/about") as Page;
 
@@ -150,10 +150,10 @@ describe("launch", { timeout: 30_000 }, () => {
         export default class Guard extends Route { protected async new() { await user(); } render() { return <p>guarded</p>; } }
       `,
       "app/(broke).tsx": `export default () => { throw new Error("broke"); };`,
-      "app/(blog).tsx": `
+      "app/(blog)/[slug].tsx": `
         import { Route } from "@expressive/dev";
-        import { slugs } from "../api/user";
-        export default class Post extends Route { params = { slug: "" }; static paths = () => slugs(); render() { return <p>post</p>; } }
+        import { slugs } from "../../api/user";
+        export default class Post extends Route { slug = ""; static paths = () => slugs(); render() { return <p>post</p>; } }
       `,
     });
     const renderer = await launch(root);

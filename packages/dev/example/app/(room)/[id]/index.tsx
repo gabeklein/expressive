@@ -1,11 +1,11 @@
 import { Link, Route } from "@expressive/dev";
 import { Component, set } from "@expressive/mvc";
 
-import { enter } from "../../api/room";
+import { enter } from "../../../api/room";
 
 export default class Room extends Route {
-  params = { id: "new" };
-  id = set(() => (this.params.id == "new" ? "new" : enter(this.params.id)), true);
+  id = "new";
+  entered = set(() => (this.id == "new" ? "new" : enter(this.id)), true);
 
   protected Layout({ children }: { children?: Component.Node }) {
     return (
@@ -19,7 +19,7 @@ export default class Room extends Route {
   }
 
   protected Index() {
-    const { id } = this;
+    const { entered: id } = this;
 
     if (id == "new") return <h1>New room</h1>;
 

@@ -4,8 +4,8 @@ import { set } from "@expressive/mvc";
 import { note } from "../../api/note";
 
 export default class Note extends Route {
-  params = { id: "" };
-  text = set(() => note(this.params.id), true);
+  id = "";
+  text = set(() => note(this.id), true);
 
   render() {
     return (

@@ -73,7 +73,7 @@ describe("vite host", () => {
   });
 
   it("routed project: entry mounts the generated router module on @expressive/dom", async () => {
-    const server = await serve(project({ "app/index.tsx": PAGE, "app/(blog).tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { params = { slug: "" }; }` }));
+    const server = await serve(project({ "app/index.tsx": PAGE, "app/(blog)/[slug].tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { slug = ""; }` }));
 
     const main = await server.transformRequest("/.expressive/main.tsx");
     expect(main?.code).toContain("dom/src/index");
@@ -81,7 +81,7 @@ describe("vite host", () => {
 
     const routes = await server.transformRequest("/.expressive/routes.tsx");
     expect(routes?.code).toContain("/app/index.tsx");
-    expect(routes?.code).toContain('to: "blog/:slug"');
+    expect(routes?.code).toContain('to: ":slug"');
     expect(routes?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
   });
 
@@ -288,14 +288,14 @@ describe("vite host", () => {
     const server = await serve(project({
       "app/index.tsx": PAGE,
       "app/(about).tsx": PAGE,
-      "app/(blog).tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { params = { slug: "" }; static paths() { return []; } }`,
+      "app/(blog)/[slug].tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { slug = ""; static paths() { return []; } }`,
     }));
 
     const entry = await server.pluginContainer.load(join(server.config.root, ".expressive/prerender.tsx"));
     const code = typeof entry == "string" ? entry : entry!.code;
 
     expect(code).toContain(`import * as routes from "./routes.tsx";`);
-    expect(code).toContain(`import p0 from "../app/(blog).tsx";`);
+    expect(code).toContain(`import p0 from "../app/(blog)/[slug].tsx";`);
     expect(code).toContain(`const found = ["/","/about"];`);
     expect(code).not.toContain("app/index.tsx");
     expect(await server.transformRequest("/.expressive/prerender.tsx")).toBeTruthy();
@@ -674,11 +674,11 @@ describe("vite host", () => {
     server.watcher.emit("change", join(root, "apps/(x).tsx"));
     expect(sent).toEqual([]);
 
-    writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { params = { path: [] as string[] }; }`);
+    writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { protected Default() { return null; } }`);
     server.watcher.emit("change", index);
 
     await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]), { timeout: 15_000 });
-    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain(`"kind": "rest"`);
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).toContain("as: lost");
 
     server.watcher.emit("addDir", join(root, "app"));
     expect(sent).toHaveLength(2);

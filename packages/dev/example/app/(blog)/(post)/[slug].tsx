@@ -1,11 +1,11 @@
 import { Route } from "@expressive/dev";
 import { get } from "@expressive/mvc";
 
-import { served } from "../../api/served";
-import Blog from "./index";
+import { served } from "../../../api/served";
+import Blog from "..";
 
 export default class Post extends Route {
-  params = { slug: "" };
+  slug = "";
   blog = get(Blog);
   shown = "";
 
@@ -14,12 +14,12 @@ export default class Post extends Route {
   }
 
   render() {
-    const { blog, shown, where, params } = this;
-    const known = blog.feed.posts.includes(params.slug);
+    const { blog, shown, where, slug } = this;
+    const known = blog.feed.posts.includes(slug);
 
     return (
       <>
-        <h1>Post: {params.slug}{known ? "" : " (draft)"}</h1>
+        <h1>Post: {slug}{known ? "" : " (draft)"}</h1>
         <button onClick={where}>Where</button>
         <output>{shown}</output>
       </>

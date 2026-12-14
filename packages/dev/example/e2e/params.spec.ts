@@ -1,6 +1,6 @@
 import { expect, test } from "./fixture";
 
-test("reads three levels of params, one interleaved, with the same key at two", async ({ page, open }) => {
+test("reads three levels of params, the page below taking its ancestors' as props", async ({ page, open }) => {
   await open("/org/acme/staff/team/core/member/bob");
   await expect(page.getByRole("heading")).toHaveText("bob of team core at acme");
 

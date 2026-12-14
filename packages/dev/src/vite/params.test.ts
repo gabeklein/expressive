@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { apiParams, declared, namesOf, paramKeys, segments, variants, type Key } from "./params";
+import { apiParams, declared, namesOf, segments, variants, type Key } from "./params";
 
 const keys = (source: string) => declared("app/(x).tsx", "/app/(x).tsx", source)?.keys;
 
@@ -77,29 +77,5 @@ describe("apiParams", () => {
     const bare = new Function("current", code.replace(/^import .*$/m, "const __params = current;").replace("export const", "return"))({ get: () => ({ params: { page: "3" } }) });
 
     expect({ ...bare }).toEqual({ id: "me", page: 3, path: [] });
-  });
-});
-
-describe("paramKeys", () => {
-  it("will read keys off a sampled params field", () => {
-    expect(paramKeys("app/(x).tsx", { id: "", n: 0, tab: "info", page: 2, path: [] })).toEqual([
-      { name: "id", kind: "string" },
-      { name: "n", kind: "number" },
-      { name: "tab", kind: "string", value: "info" },
-      { name: "page", kind: "number", value: 2 },
-      { name: "path", kind: "rest" },
-    ]);
-  });
-
-  it("will refuse params that are not a plain object of strings, numbers and one rest", () => {
-    const fails = (params: unknown) => () => paramKeys("app/(x).tsx", params);
-
-    expect(fails([])).toThrow('app/(x).tsx: params must be a plain object - params = { id: "" }.');
-    expect(fails(new Map())).toThrow("params must be a plain object");
-    expect(fails({ id: true })).toThrow('app/(x).tsx: params.id must be a string, a number or `[] as string[]` (the rest of the path).');
-    expect(fails({ id: NaN })).toThrow("params.id must be");
-    expect(fails({ id: ["a"] })).toThrow("params.id must be");
-    expect(fails({ path: [], id: "" })).toThrow("app/(x).tsx: params.path is a rest param - it takes the rest of the path, so it comes last.");
-    expect(fails({ tab: "x", id: "" })).toThrow("params.id");
   });
 });

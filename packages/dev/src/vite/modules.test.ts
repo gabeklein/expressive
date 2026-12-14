@@ -43,7 +43,7 @@ it("will import route modules in Node with the app's aliases, api/ and the built
       import { enter } from "../api/room";
       import { shared } from "~/shared";
       export default class Room extends Route {
-        params = { id: "" };
+        id = "";
         label = shared;
         render() { return <h1>{String(enter)} {String(app)}</h1>; }
       }
@@ -56,9 +56,9 @@ it("will import route modules in Node with the app's aliases, api/ and the built
   });
   const modules = routeModules(root, { resolve: SOURCES });
   const [room, broke, login, styled] = await modules.load(["(room)", "(broke)", "(login)", "(styled)"].map(name => join(root, `app/${name}.tsx`)));
-  const Room = (room as { module: { default: new () => { label: string; params: object } } }).module.default;
+  const Room = (room as { module: { default: new () => { label: string; id: string } } }).module.default;
 
-  expect(new Room()).toMatchObject({ label: "shared", params: { id: "" } });
+  expect(new Room()).toMatchObject({ label: "shared", id: "" });
   expect((broke as { error: Error }).error.message).toBe("broke");
   expect((styled as { module: { title: string } }).module.title).toBe("title");
   expect([room, login].map(each => (each as { component: boolean }).component)).toEqual([true, true]);

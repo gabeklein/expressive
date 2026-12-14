@@ -1,9 +1,9 @@
 import { Route } from "@expressive/dev";
 
 export default class Convoy extends Route {
-  params = { id: "" };
+  id = "";
 
   render() {
-    return <h1>Convoy {this.params.id}</h1>;
+    return <h1>Convoy {this.id}</h1>;
   }
 }

@@ -2,16 +2,16 @@ import { Link, Route } from "@expressive/dev";
 import { set } from "@expressive/mvc";
 
 export default class Hall extends Route {
-  params = { id: "" };
-  id = set(async () => {
+  id = "";
+  seen = set(async () => {
     await new Promise(done => setTimeout(done, 200));
-    return this.params.id;
+    return this.id;
   }, true);
 
   render() {
     return (
       <>
-        <h1>Hall {this.params.id} of {this.id}</h1>
+        <h1>Hall {this.id} of {this.seen}</h1>
         <Link to="/hall/2">Hall 2</Link>
       </>
     );

@@ -1,9 +1,9 @@
 import { Route } from "@expressive/dev";
 
 export default class Team extends Route {
-  params = { id: "" };
+  team = "";
 
   protected Index() {
-    return <h1>Team {this.params.id}</h1>;
+    return <h1>Team {this.team}</h1>;
   }
 }

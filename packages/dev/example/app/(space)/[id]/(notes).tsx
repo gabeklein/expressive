@@ -7,6 +7,6 @@ export default class Notes extends Route {
   space = get(Space);
 
   render() {
-    return <h1>Notes for {this.space.params.id}</h1>;
+    return <h1>Notes for {this.space.id}</h1>;
   }
 }

@@ -114,11 +114,11 @@ describe("prerender", () => {
       "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
       "app/(away).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("https://auth.example.com/login"); };`,
       "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export default () => { throw new NotFound(); };`,
-      "app/(blog).tsx": `import { NotFound, Route } from "@expressive/dev";
+      "app/(blog)/[slug].tsx": `import { NotFound, Route } from "@expressive/dev";
         export default class Post extends Route {
-          params = { slug: "" };
+          slug = "";
           static paths = () => ["/blog/a", "/blog/gone", "/blgo/typo"];
-          render() { const { slug } = this.params; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; }
+          render() { const { slug } = this; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; }
         }`,
     }, `<html><head></head><body><div id="root"></div></body></html>`);
 

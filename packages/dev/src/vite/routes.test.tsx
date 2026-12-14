@@ -98,49 +98,57 @@ describe("codegen", () => {
     expect(out).toContain('const loads = { "app/(about).tsx": AboutRoute };');
   });
 
-  it("will route a leaf's params below its name, one route per path a default leaves out", async () => {
+  it("will route a [name] leaf below its folder, one route per path a default leaves out, a rest last", async () => {
     const out = await generate({
-      "(post).tsx": `${ROUTE} export default class Post extends Route { params = { slug: "" }; }`,
-      "(list).tsx": `${ROUTE} export default class List extends Route { params = { tab: "all", page: 1 }; }`,
-      "(docs).tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; }`,
+      "(post)/[slug].tsx": PAGE,
+      "(list)/[page].tsx": `${ROUTE} export default class List extends Route { page = 1; }`,
+      "(docs)/[...rest].tsx": `${ROUTE} export default class Docs extends Route { rest: string[] = []; }`,
     });
 
-    expect(out).toContain('<Route to="post/:slug" as={PostRoute} />');
-    expect(out).toContain('<Route to="list" as={ListRoute} />');
-    expect(out).toContain('<Route to="list/:tab" as={ListRoute} />');
-    expect(out).toContain('<Route to="list/:tab/:page" as={ListRoute} />');
-    expect(out).toContain('<Route to="docs/*" as={DocsRoute} />');
+    expect(out).toMatch(/<Route to="post">\s*<Route to=":slug" as={PostSlugRoute} \/>/);
+    expect(out).toMatch(/<Route to="list">\s*<Route to="" as={ListPageRoute} \/>\s*<Route to=":page" as={ListPageRoute} \/>/);
+    expect(out).toContain('<Route to="*" as={DocsRestRoute} />');
+    expect(out).toContain('{ level: {"tag":"app/(post)/[slug].tsx","keys":[{"name":"slug","kind":"string"}]} }');
+    expect(out).toContain('{"name":"page","kind":"number","value":1}');
     expect(out).toContain(", true);");
   });
 
-  it("will move a folder below its index's params, serving a placeholder at the bare path", async () => {
+  it("will route a [name] folder's pages below the param, its index the detail beside the folder's own list", async () => {
     const out = await generate({
-      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; }`,
-      "(room)/(notes).tsx": PAGE,
+      "(order)/index.tsx": PAGE,
+      "(order)/(new).tsx": PAGE,
+      "(order)/[id]/index.tsx": `${ROUTE} export default class Detail extends Route { id = 0; }`,
+      "(order)/[id]/(log).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="room\/:id" as={RoomRoute}>\s*<Route as={Bare} \/>\s*<Route to="notes" as={RoomNotesRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="order" as={OrderRoute}>\s*<Route as={Bare} \/>\s*<Route to="new" as={OrderNewRoute} \/>\s*<Route to=":id" as={OrderIdRoute}>\s*<Route as={Bare} \/>\s*<Route to="log" as={OrderIdLogRoute} \/>/);
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/index.tsx","keys":[{"name":"id","kind":"number"}]}, taken: ["new"] }');
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/(log).tsx","keys":[]}, above: [{"name":"id","kind":"number"}] }');
   });
 
-  it("will claim the rest below a rest index, and pass a folder without a default through", async () => {
+  it("will claim the rest for a rest leaf beside a folder's pages, and pass a folder without a default through", async () => {
     const out = await generate({
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; }`,
+      "(docs)/index.tsx": PAGE,
       "(docs)/(intro).tsx": PAGE,
+      "(docs)/[...rest]/index.tsx": PAGE,
       "(shop)/(cart).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="docs" as={DocsRoute}>\s*<Route as={Bare} \/>\s*<Route to="intro" as={DocsIntroRoute} \/>\s*<Route to="\*" as={Bare} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="docs" as={DocsRoute}>\s*<Route as={Bare} \/>\s*<Route to="intro" as={DocsIntroRoute} \/>\s*<Route to="\*" as={DocsRestRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
     expect(out).toMatch(/<Route to="shop">\s*<Route to="cart"/);
   });
 
-  it("will pass a folder without a default through where a param contends", async () => {
+  it("will pass a folder without a default through where a param contends, and guard a param folder without one", async () => {
     const out = await generate({
-      "(post).tsx": `${ROUTE} export default class Post extends Route { params = { slug: "" }; }`,
       "(shop)/(cart).tsx": PAGE,
+      "[slug]/(view).tsx": PAGE,
     });
 
     expect(out).toMatch(/<Route to="shop" as={Through}>\s*<Route to="cart"/);
     expect(out).toContain("const Through = props => props.children;");
+    expect(out).toContain('const SlugRoute = route(undefined, "app/[slug]/", used, { level: {"tag":"app/[slug]/","keys":[{"name":"slug","kind":"string"}]}, taken: ["shop"] }, false, ["view"]);');
+    expect(out).toMatch(/<Route to=":slug" as={SlugRoute}>\s*<Route to="view"/);
+    expect(out).not.toContain('"app/[slug]/": SlugRoute');
   });
 
   it("will end each folder in a claim throwing NotFound, a Route overriding Default its own, on a leaf too", async () => {
@@ -162,28 +170,6 @@ describe("codegen", () => {
     const out = await generate({ "index.tsx": PAGE, "(empty)/helper.ts": "export const x = 1;" });
 
     expect(out).not.toContain("empty");
-  });
-
-  it("will nest a leaf with params under the folder of its name, after the static routes beside it", async () => {
-    const out = await generate({
-      "(convoy).tsx": `${ROUTE} export default class Convoy extends Route { params = { id: "" }; }`,
-      "(convoy)/index.tsx": PAGE,
-      "(convoy)/(maker).tsx": PAGE,
-    });
-
-    expect(out).toMatch(/<Route to="convoy" as={ConvoyRoute_?}>\s*<Route as={Bare} \/>/);
-    expect(out).toContain('<Route to="maker" as={ConvoyMakerRoute} />');
-    expect(out).toMatch(/<Route to=":id" as={ConvoyRoute_?} \/>/);
-    expect(out).toContain('names: ["id"], taken: ["maker"] }');
-  });
-
-  it("will rename a key an ancestor took", async () => {
-    const out = await generate({
-      "(org)/index.tsx": `${ROUTE} export default class Org extends Route { params = { id: "" }; }`,
-      "(org)/(team).tsx": `${ROUTE} export default class Team extends Route { params = { id: "" }; }`,
-    });
-
-    expect(out).toContain('<Route to="team/:id~1" as={OrgTeamRoute} />');
   });
 
   it("will suffix an alias another route already took", async () => {
@@ -214,7 +200,7 @@ describe("generation errors", () => {
     await fails({ "index.tsx": "export const Page = () => null; export const Layout = () => null; export const Loading = null; export const Catch = null; export const Router = null;" })
       .toThrow("app/index.tsx: only default counts in a route module - Page: protected Index() on the Route; Layout: protected Layout() on the Route; Loading: protected Fallback() on the Route; Catch: protected Catch() on the Route; Router: removed - the root renders Router from @expressive/dev.");
     await fails({ "(blog).tsx": 'export const Params = { slug: "" }; export const label = "Blog"; export const paths = () => []; export default () => null;' })
-      .toThrow('app/(blog).tsx: only default counts in a route module - Params: a params field - params = { id: "" }; label: a label field; paths: static paths().');
+      .toThrow("app/(blog).tsx: only default counts in a route module - Params: a [name] folder or file on the route's path - [id]/ or [id].tsx; label: a label field; paths: static paths().");
   });
 
   it("will fail a module that can't load in Node, or whose class can't be sampled", async () => {
@@ -233,26 +219,46 @@ describe("generation errors", () => {
     await fails({ "(c).tsx": `import { Model } from "@expressive/mvc"; export default class C extends Model {}` })
       .toThrow("app/(c).tsx: the default export C is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.");
     await fails({ "(d).tsx": `${ROUTE} export default class D extends Route { label = 5; }` }).toThrow("app/(d).tsx: label must be a string.");
-    await fails({ "(e).tsx": `${ROUTE} export default class E extends Route { params = { on: true }; }` })
-      .toThrow("app/(e).tsx: params.on must be a string, a number or `[] as string[]` (the rest of the path).");
+    await fails({ "(e).tsx": `${ROUTE} export default class E extends Route { params = { id: "" }; }` })
+      .toThrow('app/(e).tsx: a params field is gone - a param is a [name] folder or file on the route\'s path, [id]/ or [id].tsx, and the route takes it as a field: id = "".');
   });
 
   it("will leave an index without a default as a plain folder", async () => {
     await expect(generate({ "(shop)/index.tsx": "export const x = 1;", "(shop)/(cart).tsx": PAGE })).resolves.toMatch(/<Route to="shop">/);
   });
 
-  it("will fail named params on the root", async () => {
-    await fails({ "index.tsx": `${ROUTE} export default class Home extends Route { params = { id: "" }; }` })
-      .toThrow("app/index.tsx: the root can't declare named params - it has no segment of its own. Declare them on a folder's index or a leaf, or a rest param here: params = { path: [] as string[] }.");
+  it("will fail a param its module can't type, one named for an ancestor's, two in a folder, a rest with routes below, and a default its folder's page serves", async () => {
+    const error: Error = await generate({
+      "index.tsx": PAGE,
+      "(a)/[on].tsx": `${ROUTE} export default class A extends Route { on = true; }`,
+      "(b)/[...rest].tsx": `${ROUTE} export default class B extends Route { rest = ""; }`,
+      "(c)/[id]/[id]/(x).tsx": PAGE,
+      "(g)/index.tsx": PAGE,
+      "(g)/[page].tsx": `${ROUTE} export default class G extends Route { page = 1; }`,
+      "(h)/[n]/index.tsx": `${ROUTE} export default class H extends Route { n = 0; }`,
+      "(h)/[n]/(i).tsx": `${ROUTE} export default class I extends Route { n = ""; }`,
+      "(j)/[list]/(k).tsx": `${ROUTE} export default class K extends Route { list: string[] = []; }`,
+      "(l)/[...rest]/x.ts": "",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(a)/[on].tsx: on is a URL param - declare it on = \"\" or on = 0.",
+      "app/(b)/[...rest].tsx: rest is the rest of the path - declare it rest: string[] = [].",
+      "app/(c)/[id]/[id]/: [id] is a param above it already - rename one.",
+      "app/(g)/[page].tsx and app/(g)/index.tsx both serve the folder's path - [page] has a default, so its bare path is the folder's; keep one.",
+      "app/(h)/[n]/(i).tsx: n is the [n] param above it - declare it n = 0.",
+      "app/(j)/[list]/(k).tsx: list is the [list] param above it - declare it list = \"\".",
+    ]);
+    expect((await generate({ "(d)/[x].tsx": PAGE, "(d)/[y]/(z).tsx": PAGE, "(e)/[...rest]/(f).tsx": PAGE }).catch(error => error)).message.split("\n").sort()).toEqual([
+      "app/(d)/[x].tsx and app/(d)/[y]/ each take the segment after /d - a folder holds one param; keep one.",
+      "app/(e)/[...rest]/: a rest param takes the rest of the path - nothing routes below it. Keep index alone in it.",
+    ]);
   });
 
   it("will fail a leaf beside a folder of its name that serves the same path, or differs in case", async () => {
     await fails({ "(a).tsx": PAGE, "(a)/index.tsx": PAGE }).toThrow(/\(a\)\.tsx and .*\(a\)\/index\.tsx both serve \/a - keep one\./);
     await fails({ "(b).tsx": PAGE, "(B)/(c).tsx": PAGE }).toThrow(/\(b\)\.tsx and the folder \(B\)\/ differ only in case/);
-    await fails({
-      "(c).tsx": `${ROUTE} export default class C extends Route { params = { id: "" }; }`,
-      "(c)/index.tsx": `${ROUTE} export default class D extends Route { params = { tab: "" }; }`,
-    }).toThrow(/a route with params beside .*\(c\)\/index\.tsx, which declares params too/);
+    await fails({ "(c)/[id].tsx": PAGE, "(c)/[id]/index.tsx": PAGE }).toThrow("app/(c)/[id]/ and app/(c)/[id].tsx each take the segment after /c - a folder holds one param; keep one.");
   });
 
   it("will prefix an alias that would start with a digit", async () => {
@@ -272,7 +278,7 @@ describe("generation errors", () => {
   });
 
   it("will fail old names, plain files still exporting a route role, and (name) routes no route reaches", async () => {
-    await fails({ "[id].tsx": PAGE }).toThrow("app/[id].tsx: [id] is gone");
+    await fails({ "[].tsx": PAGE }).toThrow("app/[].tsx: a param needs a name - [id].tsx.");
     await fails({ "about.tsx": "export const Page = () => null;" }).toThrow("app/about.tsx: plain names are code now - rename it (about).tsx, or rename the export `Page` if it isn't a route.");
     await fails({ "shop/index.tsx": "export const Layout = () => null;" }).toThrow("app/shop/index.tsx: plain names are code now - rename the folder (shop)/, or rename the export `Layout` if it isn't a route.");
     await fails({ "shop/(cart).tsx": PAGE }).toThrow("app/shop/(cart).tsx: unreachable route - its folder shop/ isn't a route. Name the folder (shop)/ or move it.");
@@ -317,18 +323,18 @@ describe("pagePatterns", () => {
     expect((await patterns({
       "index.tsx": PAGE,
       "(about).tsx": PAGE,
-      "(issue).tsx": `${ROUTE} export default class Issue extends Route { params = { number: 0 }; }`,
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; }`,
+      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; }`,
+      "(docs)/[...rest].tsx": PAGE,
       "(blog)/index.tsx": `${ROUTE} export default class Blog extends Route { catch() {} }`,
-      "(blog)/(post).tsx": `${ROUTE} export default class Post extends Route { params = { slug: "" }; }`,
+      "(blog)/(post)/[slug].tsx": PAGE,
       "(news)/index.tsx": `${ROUTE} export default class News extends Route { protected Default() { return null; } }`,
       "(news)/(item).tsx": PAGE,
       "(help).tsx": `${ROUTE} export default class Help extends Route { protected Default() { return null; } }`,
       "(shop)/(cart).tsx": PAGE,
-      "(space)/index.tsx": `${ROUTE} export default class Space extends Route { params = { id: "lobby" }; }`,
-      "(space)/(notes).tsx": PAGE,
-      "(convoy).tsx": `${ROUTE} export default class Convoy extends Route { params = { id: "" }; }`,
+      "(space)/[id]/index.tsx": `${ROUTE} export default class Space extends Route { id = "lobby"; }`,
+      "(space)/[id]/(notes).tsx": PAGE,
       "(convoy)/index.tsx": PAGE,
+      "(convoy)/[id].tsx": PAGE,
       "(convoy)/(fleet)/(list).tsx": PAGE,
     })).sort()).toEqual([
       "/", "/about", "/blog", "/blog/post/:slug", "/convoy", "/convoy/:id", "/convoy/fleet/list", "/docs", "/docs/*",
@@ -337,7 +343,7 @@ describe("pagePatterns", () => {
   });
 
   it("will claim every path for a rest param on the root", async () => {
-    expect(await patterns({ "index.tsx": `${ROUTE} export default class Home extends Route { params = { path: [] as string[] }; }` })).toEqual(["/", "/*"]);
+    expect((await patterns({ "index.tsx": PAGE, "[...rest].tsx": PAGE })).sort()).toEqual(["/", "/*"]);
   });
 });
 
@@ -346,15 +352,16 @@ describe("staticPaths", () => {
     const found = await listed({
       "index.tsx": PAGE,
       "(about).tsx": PAGE,
-      "(space)/index.tsx": `${ROUTE} export default class Space extends Route { params = { id: "lobby" }; }`,
-      "(space)/(notes).tsx": PAGE,
-      "(blog).tsx": `${ROUTE} export default class Post extends Route { params = { slug: "" }; static paths() { return []; } }`,
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; static paths() { return []; } }`,
-      "(plain).tsx": `${ROUTE} export default class Plain extends Route { params = { id: "" }; }`,
+      "(space)/[id]/index.tsx": `${ROUTE} export default class Space extends Route { id = "lobby"; }`,
+      "(space)/[id]/(notes).tsx": PAGE,
+      "(blog)/[slug].tsx": `${ROUTE} export default class Post extends Route { static paths() { return []; } }`,
+      "(docs)/index.tsx": PAGE,
+      "(docs)/[...rest].tsx": `${ROUTE} export default class Docs extends Route { static paths() { return []; } }`,
+      "(plain)/[id].tsx": PAGE,
     });
 
     expect(found.paths.sort()).toEqual(["/", "/about", "/docs", "/space"]);
-    expect(found.sources.map(file => file.split("/app/")[1]).sort()).toEqual(["(blog).tsx", "(docs)/index.tsx"]);
+    expect(found.sources.map(file => file.split("/app/")[1]).sort()).toEqual(["(blog)/[slug].tsx", "(docs)/[...rest].tsx"]);
   });
 });
 
@@ -362,15 +369,15 @@ describe("app", () => {
   it("will render a class route with params, its frame and children, and a code route at its bare path", async () => {
     const { view } = await app({
       "index.tsx": `${ROUTE} export default class Home extends Route { render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`,
-      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; seen = ""; new() { this.seen = this.params.id; } render() { return <section><h2>room {this.seen}</h2>{this.children}<Route as={() => <h1>overview</h1>} /></section>; } }`,
-      "(room)/(notes).tsx": `export default () => <h1>notes</h1>;`,
+      "(room)/[id]/index.tsx": `${ROUTE} export default class Room extends Route { id = ""; seen = ""; new() { this.seen = this.id; } render() { return <section><h2>room {this.seen}</h2>{this.children}<Route as={() => <h1>overview</h1>} /></section>; } }`,
+      "(room)/[id]/(notes).tsx": `export default ({ id }) => <h1>notes {id}</h1>;`,
     }, "/room/7");
 
     await shows(() => view.textContent, "room 7overview");
     go("/room/7/notes");
-    await shows(() => view.textContent, "room 7notes");
+    await shows(() => view.textContent, "room 7notes 7");
     go("/room/8/notes");
-    await shows(() => view.textContent, "room 8notes");
+    await shows(() => view.textContent, "room 8notes 8");
     go("/");
     await shows(() => view.textContent, "home");
   });
@@ -419,7 +426,7 @@ describe("app", () => {
   it("will 404 for a segment that isn't a number, and set params in place", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(issue).tsx": `${ROUTE} export default class Issue extends Route { params = { number: 0 }; render() { const { number } = this.params; return <button onClick={() => this.goto({ number: number + 1 })}>{typeof number} {number}</button>; } }`,
+      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; render() { const { number } = this; return <button onClick={() => this.goto({ number: number + 1 })}>{typeof number} {number}</button>; } }`,
     }, "/issue/seven");
 
     await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
@@ -433,22 +440,22 @@ describe("app", () => {
   it("will fill a default into a relative link below its bare path, and refuse a key it doesn't declare", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(space)/index.tsx": `import { Link, Route } from "@expressive/dev";
+      "(space)/[id]/index.tsx": `import { Link, Route } from "@expressive/dev";
         export default class Space extends Route {
-          params = { id: "lobby" };
+          id = "lobby";
           note = "";
           render() {
             const bad = () => { try { this.goto({ nope: 1 }); } catch (error) { this.note = error.message; } };
-            return <>{this.children}<Route as={() => <><h1>{this.params.id}</h1><p>{this.note}</p><Link to="notes">Notes</Link><button onClick={bad}>bad</button></>} /></>;
+            return <>{this.children}<Route as={() => <><h1>{this.id}</h1><p>{this.note}</p><Link to="notes">Notes</Link><button onClick={bad}>bad</button></>} /></>;
           }
         }`,
-      "(space)/(notes).tsx": `import Space from "."; export default () => <h1>notes for {Space.get().params.id}</h1>;`,
+      "(space)/[id]/(notes).tsx": `import Space from "."; export default () => <h1>notes for {Space.get().id}</h1>;`,
     }, "/space");
 
     await shows(() => view.querySelector("h1")?.textContent, "lobby");
     expect(view.querySelector("a")!.getAttribute("href")).toBe("/space/lobby/notes");
     view.querySelector("button")!.click();
-    await shows(() => view.querySelector("p")?.textContent, 'app/(space)/index.tsx: params has no "nope" - it declares id.');
+    await shows(() => view.querySelector("p")?.textContent, 'app/(space)/[id]/index.tsx: goto() sets the route\'s own param - "nope" isn\'t it, id is.');
     view.querySelector("a")!.click();
     await shows(() => view.querySelector("h1")?.textContent, "notes for lobby");
   });
@@ -456,7 +463,7 @@ describe("app", () => {
   it("will hand a rest leaf the path below it", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(files).tsx": `${ROUTE} export default class Files extends Route { params = { path: [] as string[] }; render() { return <h1>{this.params.path.join("|") || "none"}</h1>; } }`,
+      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <h1>{this.rest.join("|") || "none"}</h1>; } }`,
     }, "/files/a/b");
 
     await shows(() => view.textContent, "a|b");
@@ -464,11 +471,13 @@ describe("app", () => {
     await shows(() => view.textContent, "none");
   });
 
-  it("will hand a rest index the path below it, beside the routes there", async () => {
+  it("will hand a rest leaf the path below it, beside the routes there, and a function page its params, through a param folder", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; render() { return <>{this.children}<Route as={() => <h1>docs</h1>} /><Route none as={() => <h1>docs {this.params.path.join("/")}</h1>} /></>; } }`,
+      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { protected Index() { return <h1>docs</h1>; } }`,
       "(docs)/(intro).tsx": `export default () => <h1>intro</h1>;`,
+      "(docs)/[...rest].tsx": `export default ({ rest }) => <h1>docs {rest.join("/")}</h1>;`,
+      "[team]/(about).tsx": `export default ({ team }) => <h1>about {team}</h1>;`,
     }, "/docs");
 
     await shows(() => view.textContent, "docs");
@@ -476,6 +485,8 @@ describe("app", () => {
     await shows(() => view.textContent, "intro");
     go("/docs/a/b");
     await shows(() => view.textContent, "docs a/b");
+    go("/core/about");
+    await shows(() => view.textContent, "about core");
   });
 
   it("will show the root's error screen for a render error, logging it, and render again on retry", async () => {
@@ -582,14 +593,14 @@ describe("app", () => {
   it("will frame Index or the matched route below in Layout, hooks bound to the route", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(room)/index.tsx": `${ROUTE}
+      "(room)/[id]/index.tsx": `${ROUTE}
         export default class Room extends Route {
-          params = { id: "" };
+          id = "";
           name = "room";
-          protected Layout({ children }) { return <section><button onClick={() => (this.name = "hall")}>{this.name} {this.params.id}</button>:{children}</section>; }
-          protected Index = () => <>overview {this.params.id}</>;
+          protected Layout({ children }) { return <section><button onClick={() => (this.name = "hall")}>{this.name} {this.id}</button>:{children}</section>; }
+          protected Index = () => <>overview {this.id}</>;
         }`,
-      "(room)/(notes).tsx": `export default () => <>notes</>;`,
+      "(room)/[id]/(notes).tsx": `export default () => <>notes</>;`,
       "(tally).tsx": `${ROUTE} export default class Tally extends Route { count = 3; protected Index() { return <h1>{this.count}</h1>; } }`,
     }, "/room/7");
 
@@ -714,16 +725,16 @@ describe("app", () => {
   it("will mount a placed file route where Layout places it, leaving it out of children, and label it", async () => {
     const files = {
       "index.tsx": FRAME,
-      "(room)/index.tsx": `${ROUTE}
+      "(room)/[id]/index.tsx": `${ROUTE}
         export default class Room extends Route {
-          params = { id: "" };
+          id = "";
           protected Layout({ children }) { return <section><b>room</b>[{children}]<Route to="notes" label="Notes" /></section>; }
           protected Index() { return <>overview</>; }
           protected Default({ path }) { return <>no {path}</>; }
         }`,
-      "(room)/(notes)/index.tsx": `${ROUTE} export default props => <>notes {Route.get().parent.label}{props.children}<Route as={() => <>:all</>} /></>;`,
-      "(room)/(notes)/(draft).tsx": `export default () => <>:draft</>;`,
-      "(room)/(log).tsx": `export default () => <>log</>;`,
+      "(room)/[id]/(notes)/index.tsx": `${ROUTE} export default props => <>notes {Route.get().parent.label}{props.children}<Route as={() => <>:all</>} /></>;`,
+      "(room)/[id]/(notes)/(draft).tsx": `export default () => <>:draft</>;`,
+      "(room)/[id]/(log).tsx": `export default () => <>log</>;`,
     };
     const { view } = await app(files, "/room/1");
 
@@ -743,13 +754,13 @@ describe("app", () => {
 
     const { view: hall } = await app({
       "index.tsx": FRAME,
-      "(hall)/index.tsx": `${ROUTE}
+      "(hall)/[id]/index.tsx": `${ROUTE}
         export default class Hall extends Route {
-          params = { id: "lobby" };
+          id = "lobby";
           protected Layout({ children }) { return <section>[{children}]<Route to="notes" /></section>; }
-          protected Index() { return <>hall {this.params.id}</>; }
+          protected Index() { return <>hall {this.id}</>; }
         }`,
-      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+      "(hall)/[id]/(notes).tsx": `export default () => <>notes</>;`,
     }, "/hall");
 
     await shows(() => hall.textContent, "[hall lobby]");
@@ -758,11 +769,10 @@ describe("app", () => {
   });
 
   it("will render a pathless group only where a placement inside it matches, and a plain wrapper always", async () => {
-    const room = (params: string) => `${ROUTE}
+    const room = `${ROUTE}
       const Staff = ({ children }) => <>staff:{children};</>;
       const Plain = ({ children }) => <>plain:{children};</>;
       export default class Room extends Route {
-        ${params}
         protected Layout({ children }) {
           return <section>[{children}]<Route as={Staff}><Route to="a" /></Route><Plain><Route to="b" /></Plain></section>;
         }
@@ -770,10 +780,11 @@ describe("app", () => {
       }`;
     const { view } = await app({
       "index.tsx": FRAME,
-      "(room)/index.tsx": room(""),
+      "(room)/index.tsx": room,
       "(room)/(a).tsx": `export default () => <>a</>;`,
       "(room)/(b).tsx": `export default () => <>b</>;`,
-      "(hall)/index.tsx": room("params = { path: [] as string[] };"),
+      "(hall)/index.tsx": room,
+      "(hall)/[...rest].tsx": `export default () => <>overview</>;`,
       "(hall)/(a).tsx": `export default () => <>a</>;`,
       "(hall)/(b).tsx": `export default () => <>b</>;`,
       "(hall)/(c).tsx": `export default () => <>c</>;`,
@@ -808,15 +819,15 @@ describe("app", () => {
         protected Index() { return <>home</>; }
         ${own}
       }`;
-    const claimant = `${ROUTE} export default class Claimant extends Route { params = { id: "" }; protected Index() { return <>claimant {this.params.id}</>; } }`;
+    const claimant = `${ROUTE} export default class Claimant extends Route { id = ""; protected Index() { return <>claimant {this.id}</>; } }`;
     const { view } = await app({
       "index.tsx": FRAME,
       "(admin)/index.tsx": admin("protected Default({ path }) { return <>lost {path}</>; }"),
-      "(admin)/(claimant).tsx": claimant,
+      "(admin)/(claimant)/[id].tsx": claimant,
       "(admin)/(claims).tsx": `export default () => <>claims</>;`,
       "(admin)/(audit).tsx": `export default () => <>audit</>;`,
       "(desk)/index.tsx": admin(""),
-      "(desk)/(claimant).tsx": claimant,
+      "(desk)/(claimant)/[id].tsx": claimant,
       "(desk)/(claims).tsx": `export default () => <>claims</>;`,
     }, "/admin/claimant/260001");
 
@@ -1124,7 +1135,7 @@ describe("app", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("will hand a nested folder Route's rest to Index, and unmatched paths to the root's Default", async () => {
+  it("will hand a nested param folder's rest to a page below it, and unmatched paths to the root's Default", async () => {
     const files = {
       "index.tsx": `import { Route } from "@expressive/dev";
         export default class App extends Route {
@@ -1133,13 +1144,14 @@ describe("app", () => {
           protected Default() { return <p>lost</p>; }
         }`,
       "(admin)/index.tsx": `${ROUTE} export default class Admin extends Route { protected Layout({ children }) { return <section>admin:{children}</section>; } }`,
-      "(admin)/(claim)/index.tsx": `${ROUTE}
+      "(admin)/(claim)/[id]/index.tsx": `${ROUTE}
         export default class Claim extends Route {
-          params = { id: "", tab: [] as string[] };
-          protected Layout({ children }) { return <>claim {this.params.id}:{children}</>; }
-          protected Index() { return <>{this.params.tab.join("/") || "summary"}</>; }
+          id = "";
+          protected Layout({ children }) { return <>claim {this.id}:{children}</>; }
+          protected Index() { return <>summary</>; }
         }`,
-      "(admin)/(claim)/(notes).tsx": `export default () => <>notes</>;`,
+      "(admin)/(claim)/[id]/[...tab].tsx": `export default ({ tab }) => <>{tab.join("/")}</>;`,
+      "(admin)/(claim)/[id]/(notes).tsx": `export default () => <>notes</>;`,
     };
     const { view } = await app(files, "/admin/claim/7");
 
@@ -1261,8 +1273,8 @@ describe("app", () => {
   it("will set an index's params from a page below it, through the route that built it, going to its path", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; render() { return <>{this.children}</>; } }`,
-      "(room)/(notes).tsx": `import Room from "."; export default () => { const room = Room.get(); return <button onClick={() => room.goto({ id: "9" })}>notes {room.params.id}</button>; };`,
+      "(room)/[id]/index.tsx": `${ROUTE} export default class Room extends Route { id = ""; render() { return <>{this.children}</>; } }`,
+      "(room)/[id]/(notes).tsx": `import Room from "."; export default () => { const room = Room.get(); return <button onClick={() => room.goto({ id: "9" })}>notes {room.id}</button>; };`,
     }, "/room/1/notes");
 
     await shows(() => view.textContent, "notes 1");
@@ -1467,7 +1479,7 @@ describe("app errors", () => {
       "index.tsx": FRAME,
       "(away).tsx": GUARD(`export default class Away extends Route { new() { throw new Redirect("https://elsewhere.test/x"); } }`),
       "(lost).tsx": GUARD(`export default class Lost extends Route { new() { throw new Redirect("/nowhere"); } }`),
-      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { params = { path: [] as string[] }; render() { return <h1>docs {this.params.path.join("/")}</h1>; } }`,
+      "(docs)/[...rest].tsx": `export default ({ rest }) => <h1>docs {rest.join("/")}</h1>;`,
       "(deep).tsx": GUARD(`export default class Deep extends Route { new() { throw new Redirect("/docs/a/b"); } }`),
     }, "/away");
 
@@ -1510,22 +1522,28 @@ describe("app errors", () => {
     const { view } = await app({
       "index.tsx": `import { Link, Route } from "@expressive/dev"; export default props => <main><Link to="about">about</Link>{props.children}<Route as={() => <h1>home</h1>} /></main>;`,
       "(about).tsx": PAGE,
-      "(room)/index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Room extends Route { params = { id: "" }; new() { globalThis.room = this; } render() { return <><Link to="notes">notes</Link>{this.children}<Route as={() => <h1>room</h1>} /></>; } }`,
-      "(files).tsx": `${ROUTE} export default class Files extends Route { params = { path: [] as string[] }; render() { return <button onClick={() => this.goto({ path: ["x", "y"] })}>{this.params.path.join("/")}</button>; } }`,
+      "(room)/[id]/(log).tsx": `${ROUTE} export default class Log extends Route { new() { globalThis.log = this; } }`,
+      "(room)/[id]/index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Room extends Route { id = ""; new() { globalThis.room = this; } render() { return <><Link to="notes">notes</Link>{this.children}<Route as={() => <h1>room</h1>} /></>; } }`,
+      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <button onClick={() => this.goto({ rest: ["x", "y"] })}>{this.rest.join("/")}</button>; } }`,
     }, "/room/1");
 
     await shows(() => view.querySelector("h1")?.textContent, "room");
     expect([...view.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(["/about", "/room/1/notes"]);
+    go("/room/1/log");
+    await vi.waitFor(() => expect((globalThis as any).log).toBeDefined());
+    expect(() => (globalThis as any).log.goto({ id: "2" })).toThrow(`app/(room)/[id]/(log).tsx: goto() sets the route's own param - "id" isn't it; it has none.`);
+    go("/room/1");
 
     const room = (globalThis as any).room;
 
     room.goto();
     go("/files/a");
     await shows(() => view.textContent, "abouta");
-    expect(() => room.goto({ id: "2" })).toThrow("app/(room)/index.tsx: params are set while its route matches - this one no longer does.");
+    expect(() => room.goto({ id: "2" })).toThrow("app/(room)/[id]/index.tsx: params are set while its route matches - this one no longer does.");
     view.querySelector("button")!.click();
     await shows(() => window.location.pathname, "/files/x/y");
     delete (globalThis as any).room;
+    delete (globalThis as any).log;
   });
 
   it("will show the root's error screen for a root module that resolves no component", async () => {
