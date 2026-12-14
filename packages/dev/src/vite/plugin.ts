@@ -558,7 +558,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         const from = importer.split("?")[0];
 
         if ("scan" in options && options.scan) return { id: `\0${resolved.id}`, external: true };
-        if (normalizePath(from) === normalizePath(htmlId)) return resolved;
+        if (!build && normalizePath(from) === normalizePath(htmlId)) return resolved;
         if (!reaches(place.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
           this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module is private to ${relative(root, place.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
         if (!options.ssr && !place.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - it is server code but no \`_\` module; the client imports only a \`_\` module's calls, Error classes and types.`);

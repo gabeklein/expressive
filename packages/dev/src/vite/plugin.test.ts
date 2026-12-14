@@ -1656,6 +1656,13 @@ describe("vite host", () => {
       }
     });
 
+    it("will refuse a build whose index.html imports a _ module, by src or inline", async () => {
+      const files = { ...STYLES, "app/s.css": "", "app/_index.ts": "export async function ping() {}" };
+      const scripts = [`<script type="module" src="./app/_index.ts"></script>`, `<script type="module">import "/app/_index.ts";</script>`];
+
+      for (const script of scripts) await expect(built(project({ ...files, "index.html": `<html><body>${script}</body></html>` }))).rejects.toThrow("index.html imports app/_index.ts - a `_` module is private to app/ and below; move what both need to api/.");
+    });
+
     it("will run a re-exported default as a gate in a build", async () => {
       const { default: app } = await built(project(GATES(`import { Current, Forbidden } from "@expressive/rpc";`)));
 
