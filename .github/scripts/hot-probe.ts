@@ -1571,15 +1571,15 @@ async function params() {
   const room = (id: string) => `import { Route } from '@expressive/dev';
 
 export default class Room extends Route {
-  params = { id: '${id}' };
+  id = '${id}';
   name = '';
 
   protected new() {
-    this.name = this.params.id;
+    this.name = this.id;
   }
 
   render() {
-    return <><h1>Room {this.name}</h1><p id="read">{this.params.id}</p></>;
+    return <><h1>Room {this.name}</h1><p id="read">{this.id}</p></>;
   }
 }
 `;
@@ -1588,7 +1588,7 @@ export default class Room extends Route {
   write(dir, {
     'app/index.tsx': `export default props => props.children;
 `,
-    'app/(room)/index.tsx': room('lobby')
+    'app/(room)/[id]/index.tsx': room('lobby')
   });
 
   const vite = await createServer({
@@ -1614,14 +1614,14 @@ export default class Room extends Route {
     await shows('#read', 'lobby');
     await browser.eval(`window.__probe = 'alive'`);
 
-    await Bun.write(join(dir, 'app/(room)/index.tsx'), room('hall'));
+    await Bun.write(join(dir, 'app/(room)/[id]/index.tsx'), room('hall'));
     await shows('h1', 'Room hall');
     await shows('#read', 'hall');
 
-    if ((await browser.eval('window.__probe')) == 'alive') throw new Error('the params edit kept the page - its routes would keep the old default');
+    if ((await browser.eval('window.__probe')) == 'alive') throw new Error('the param default edit kept the page - its routes would keep the old default');
 
     ok = true;
-    console.log('PASS [dev] a route\'s params default edited - the page reloads with the new default');
+    console.log('PASS [dev] a route\'s param default edited - the page reloads with the new default');
   } catch (error) {
     console.log(`FAIL [dev] params default edit - ${error instanceof Error ? error.message : error}`);
   } finally {
