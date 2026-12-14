@@ -36,7 +36,7 @@ const tally = {
   Taken,
 };
 
-const refs: NonNullable<Parameters<typeof compose>[1]> = {
+const refs: NonNullable<NonNullable<Parameters<typeof compose>[1]>["api"]> = {
   prefix: "/api",
   routes: [{ name: "api/tally.ts", path: ["tally"], kind: "call", calls: { add: ["a", "b"], name: [] }, classes: { Taken: "Taken" }, module: tally }],
 };
@@ -48,7 +48,7 @@ const json = async (response: Response | Promise<Response>) => (await response).
 
 describe("compose for a build", () => {
   it("will answer calls with the env the host passed, else 404", async () => {
-    const app = compose({ target: "fetch" }, refs, {});
+    const app = compose({ target: "fetch" }, { api: refs, pages: {} });
 
     expect(await json(app(post("add", [2, 3])))).toEqual(5);
     expect(await json(app(post("name", []), { env: { NAME: "prod" } as object }))).toEqual("prod");
@@ -59,7 +59,7 @@ describe("compose for a build", () => {
 
   it("will serve pages through assets with the shell for a page route", async () => {
     const assets = { fetch: async (request: Request) => (new URL(request.url).pathname === "/200.html" ? new Response("shell") : new Response(null, { status: 404 })) };
-    const app = compose({}, null, { patterns: ["/blog/:slug"] });
+    const app = compose({}, { pages: { patterns: ["/blog/:slug"] } });
 
     expect(await (await app(new Request("http://localhost/blog/a"), { assets })).text()).toBe("shell");
     expect((await app(new Request("http://localhost/blog/a"))).status).toBe(404);
@@ -69,12 +69,12 @@ describe("compose for a build", () => {
     const hello = { GET: () => ({ hello: Current.get().params.id }) };
     const gate = { default: () => {} };
     const account = { async rename(name: string) { return `${name}!`; }, Taken };
-    const app = compose({}, { prefix: "/api", routes: [
+    const app = compose({}, { api: { prefix: "/api", routes: [
       { name: "api/index.ts", path: [], kind: "gate", module: gate },
       { name: "api/(hello).ts", path: [":id"], kind: "route", module: hello },
       { name: "api/account.ts", path: ["account"], kind: "call", calls: { rename: ["name"] }, classes: { t1: "Taken" }, module: account },
       { name: "api/where.ts", path: ["where"], kind: "call", calls: { where: [] }, module: { where: async () => "here" } },
-    ] });
+    ] } });
 
     expect(await json(app(new Request("http://localhost/api/a")))).toEqual({ hello: "a" });
     expect((await app(new Request("http://localhost/api/a/b"))).status).toBe(404);
@@ -83,10 +83,10 @@ describe("compose for a build", () => {
   });
 
   it("will serve app/'s _ calls from the modules the entry passes, gates first", async () => {
-    const app = compose({}, null, {}, { prefix: "", routes: [
+    const app = compose({}, { pages: {}, modules: { prefix: "", routes: [
       { name: "app/(admin)/_index.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); } } },
       { name: "app/(admin)/_index.ts", path: ["admin"], kind: "call", calls: { add: ["a", "b"] }, classes: { "/admin#Taken": "Taken" }, module: tally },
-    ] });
+    ] } });
     const refused = await app(post("add", [1, 2], "/admin"));
 
     expect([refused.status, (await refused.json()).type]).toEqual([409, "/admin#Taken"]);
@@ -94,17 +94,17 @@ describe("compose for a build", () => {
   });
 
   it("will refuse every call below a _ gate whose default is no function", async () => {
-    const app = compose({}, null, {}, { prefix: "", routes: [
+    const app = compose({}, { pages: {}, modules: { prefix: "", routes: [
       { name: "app/_index.ts", path: [], kind: "gate", module: { default: undefined } },
       { name: "app/_index.ts", path: [], kind: "call", calls: { add: ["a", "b"] }, module: tally },
-    ] });
+    ] } });
     const refused = await app(post("add", [1, 2], ""));
 
     expect(refused.status).toBe(500);
   });
 
   it("will reply a thrown error class with its status", async () => {
-    const response = await compose({}, refs, {})(post("add", [1, 0]));
+    const response = await compose({}, { api: refs, pages: {} })(post("add", [1, 0]));
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ type: "Taken", detail: "zero" });
@@ -118,7 +118,7 @@ describe("compose for a build", () => {
         if (new URL(request.url).pathname === "/hello") return new Response("hello");
         return next();
       },
-    }, refs, {});
+    }, { api: refs, pages: {} });
 
     expect(await (await app(new Request("http://localhost/hello"), { ctx })).text()).toBe("hello");
     expect(await json(app(post("add", [1, 2]), { ctx }))).toEqual(3);

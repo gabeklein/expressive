@@ -260,7 +260,7 @@ export function appModule(project: Project, from: string, api: ApiEntry, pages: 
     ...apiImports(from, api, "a", false),
     ...(modules ? apiImports(from, modules, "m", true) : []),
     "",
-    `export default compose(settings, ${apiArg(api, "a", false)}, ${JSON.stringify(pages)}${modules ? `, ${apiArg(modules, "m", true)}` : ""});`,
+    `export default compose(settings, { api: ${apiArg(api, "a", false)}, pages: ${JSON.stringify(pages)}${modules ? `, modules: ${apiArg(modules, "m", true)}` : ""} });`,
     "",
   ].join("\n");
 }

@@ -863,7 +863,7 @@ describe("vite host", () => {
     const { server } = await buildBoth({ "app.tsx": "export default () => <h1>hi</h1>" }, { assetsDir: "static/" });
 
     expect(server).toContain('from "@expressive/dev/server"');
-    expect(server).toContain(`compose({}, null, { "assetsDir": "static" })`);
+    expect(server).toMatch(/compose\(\{\}, \{\s*api: null,\s*pages: \{ "?assetsDir"?: "static" \}\s*\}\)/);
     expect(server).toMatch(/import\.meta\.url\)\), env, "static"\)/);
   });
 
@@ -2653,7 +2653,7 @@ describe("vite host", () => {
       const { server } = await buildBoth({ "app/index.tsx": PAGE });
 
       expect(server).not.toContain("prefix:");
-      expect(server).toMatch(/compose\({}, null, /);
+      expect(server).toMatch(/compose\(\{\}, \{\s*api: null,/);
     });
   });
 

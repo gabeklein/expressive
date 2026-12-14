@@ -15,21 +15,29 @@ interface ApiRefs {
   routes: (Omit<ApiRoute, "load"> & { module: Exports })[];
 }
 
+/** Entry plumbing: what the build passes `compose()` for `@expressive/dev/fetch` and `@expressive/dev/node`. */
+interface Parts {
+  api?: ApiRefs | null;
+  pages?: Pages;
+  // `app/`'s `_` modules.
+  modules?: ApiRefs;
+}
+
 /**
  * The app from an entry's settings: `handle` around pages. For tests - no `api/` routes, and pages only through `assets`.
  *
- * `api`, `pages` and `modules` (`app/`'s `_` modules) are entry plumbing - the build passes them for `@expressive/dev/fetch` and `@expressive/dev/node`, and any installs rpc's request scope.
+ * `parts` is entry plumbing - the build passes it, and passing it installs rpc's request scope.
  *
  * @example
  * const app = compose(settings);
  * const page = await app(new Request("http://x/invite/abc"), { assets: { fetch: async () => new Response("<html></html>") } });
  */
-export function compose(settings?: Settings, api?: ApiRefs | null, pages?: Pages, modules?: ApiRefs): App {
-  if (api === undefined && pages === undefined && modules === undefined) return composed(settings);
+export function compose(settings?: Settings, parts?: Parts): App {
+  if (!parts) return composed(settings);
 
   install();
 
-  return composed(settings, { api: refs(api), pages, server: refs(modules, gate) });
+  return composed(settings, { api: refs(parts.api), pages: parts.pages, server: refs(parts.modules, gate) });
 }
 
 /** A `_` module's gate as loaded, refusing every call when its default is no function. */
