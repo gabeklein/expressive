@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import type { Key } from "./params";
-import { isScript, isServer, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE } from "./names";
+import { isScript, isServer, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
 import { importRel, UNMATCHED } from "./project";
 import { STYLE } from "./private";
 import { scanExports } from "./scan";
@@ -540,6 +540,10 @@ function serverEntry(node: RouteNode, full: string, dir: boolean, walk: Walk) {
   if (raw === "_") return fail(`a folder's own server module is _index${ext} - rename it.`);
 
   const module = raw === "_index" ? "" : raw.slice(1);
+  const broken = unsafe(module, "a `_` module's name");
+
+  if (broken) return fail(broken);
+
   const other = node.server?.find(other => other.module === module);
 
   if (other) return void walk.found.push(`${nameOf(walk.appDir, other.file)} and ${nameOf(walk.appDir, full)} serve the same path - keep one.`);
