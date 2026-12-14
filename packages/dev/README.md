@@ -684,7 +684,7 @@ import { rename, Taken } from "./_index";
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
 - A `_` module may be imported directly only from its own folder and below - client and server code
-  alike, `api/` included, and any spelling of the path too. So `(claim).tsx` may import a sibling
+  alike, `api/` and `index.html` included, and any spelling of the path too. So `(claim).tsx` may import a sibling
   `./_report`; to keep a module to one route, give the route a folder and put it in
   `(route)/_index.ts`. Shared server code goes in `api/`. The check is on direct imports: a plain
   module in the folder can re-export a `_` module's calls further out. That opens nothing - the
