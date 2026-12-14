@@ -1631,7 +1631,19 @@ describe("vite host", () => {
       const reply = await app.fetch(new Request("http://localhost/api/save", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {});
 
       expect(await reply.json()).toBe("saved");
-      await expect(built(project({ ...files, "api/echo.ts": "export async function echo() {}" }))).rejects.toThrow("app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.");
+      await expect(built(project({ ...files, "api/echo.ts": "export async function echo() {}" }))).rejects.toThrow("app/(api) would serve /api, which belongs to the api/ folder - move it.");
+
+      const named = {
+        "index.html": "<html><body></body></html>",
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": `import { save } from "./_api"; export default () => <h1>{String(save)}</h1>;`,
+        "app/_api.ts": "export async function save() { return 'saved'; }",
+      };
+      const { default: alone } = await built(project(named));
+      const saved = await alone.fetch(new Request("http://localhost/api/save", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {});
+
+      expect(await saved.json()).toBe("saved");
+      await expect(built(project({ ...named, "api/echo.ts": "export async function echo() {}" }))).rejects.toThrow("app/_api.ts would serve /api");
     });
 
     it("will serve a _ module written as .mjs or .mts, in dev and a build", async () => {
