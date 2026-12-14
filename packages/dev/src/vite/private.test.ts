@@ -42,7 +42,7 @@ const SOURCES: Sources = {
 
 describe("scanServer", () => {
   it("will take async exports as calls, leaving the default gate and verbs to nothing special", async () => {
-    const scan = await scanServer("/x/app/_.ts", "export default () => {}; export async function save(id: string) {} export async function GET() {} export const helper = () => {}; export class Taken extends Error {}", SOURCES, () => false);
+    const scan = await scanServer("/x/app/_index.ts", "export default () => {}; export async function save(id: string) {} export async function GET() {} export const helper = () => {}; export class Taken extends Error {}", SOURCES, () => false);
 
     expect([scan.calls, scan.signatures, scan.errors, scan.problems]).toEqual([["save", "GET"], { save: ["id"], GET: [] }, [{ name: "Taken" }], []]);
   });

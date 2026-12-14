@@ -89,7 +89,7 @@ describe("vite host", () => {
 
   it("will not scan specs, tests, declarations or _ server code beside routes for dependencies", async () => {
     const server = await serve(project({ "app/index.tsx": PAGE, "app/index.spec.ts": "import '@playwright/test';" }));
-    expect(server.config.optimizeDeps.entries).toEqual(["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*", "!app/**/_*/**"]);
+    expect(server.config.optimizeDeps.entries).toEqual(["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*"]);
   });
 
   it("single-file project: entry mounts app.tsx directly", async () => {
@@ -1722,7 +1722,7 @@ describe("vite host", () => {
       expect([reply.status, (await reply.json()).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /)]);
     });
 
-    const PULLED = "`_` folders and api/ hold server code; the client gets none of it.";
+    const PULLED = "`_` modules and api/ hold server code; the client gets none of it.";
 
     const STYLES = {
       ...HIDDEN,

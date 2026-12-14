@@ -446,8 +446,8 @@ describe("api calls", () => {
 
 describe("verifyGate", () => {
   it("will throw on a default that is no function", () => {
-    expect(() => verifyGate("app/_.ts", { default: 1 })).toThrow("app/_.ts: its default is number, but a `_` module's default is its gate - a function: export default () => { Session.new() }");
-    expect(() => verifyGate("app/_.ts", { default: () => {}, save: async () => {} })).not.toThrow();
-    expect(() => verifyGate("app/_.ts", {})).not.toThrow();
+    expect(() => verifyGate("app/_index.ts", { default: 1 })).toThrow("app/_index.ts: its default is number, but a `_` module's default is its gate - a function: export default () => { Session.new() }");
+    expect(() => verifyGate("app/_index.ts", { default: () => {}, save: async () => {} })).not.toThrow();
+    expect(() => verifyGate("app/_index.ts", {})).not.toThrow();
   });
 });

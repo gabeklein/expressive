@@ -84,8 +84,8 @@ describe("compose for a build", () => {
 
   it("will serve app/'s _ calls from the modules the entry passes, gates first", async () => {
     const app = compose({}, null, {}, { prefix: "", routes: [
-      { name: "app/(admin)/_.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); } } },
-      { name: "app/(admin)/_.ts", path: ["admin"], kind: "call", calls: { add: ["a", "b"] }, classes: { "/admin#Taken": "Taken" }, module: tally },
+      { name: "app/(admin)/_index.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); } } },
+      { name: "app/(admin)/_index.ts", path: ["admin"], kind: "call", calls: { add: ["a", "b"] }, classes: { "/admin#Taken": "Taken" }, module: tally },
     ] });
     const refused = await app(post("add", [1, 2], "/admin"));
 
@@ -95,8 +95,8 @@ describe("compose for a build", () => {
 
   it("will refuse every call below a _ gate whose default is no function", async () => {
     const app = compose({}, null, {}, { prefix: "", routes: [
-      { name: "app/_.ts", path: [], kind: "gate", module: { default: undefined } },
-      { name: "app/_.ts", path: [], kind: "call", calls: { add: ["a", "b"] }, module: tally },
+      { name: "app/_index.ts", path: [], kind: "gate", module: { default: undefined } },
+      { name: "app/_index.ts", path: [], kind: "call", calls: { add: ["a", "b"] }, module: tally },
     ] });
     const refused = await app(post("add", [1, 2], ""));
 

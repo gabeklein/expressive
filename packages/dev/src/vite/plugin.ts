@@ -308,7 +308,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   const stubbedIds = new Set<string>();
   const isPrivate = (file: string) => !!privateOf(file) || inApi(file);
   const named = (file: string) => relative(root, inApi(file) ? file : privacy!.logical(file));
-  const SERVER_CODE = "`_` folders and api/ hold server code; the client gets none of it.";
+  const SERVER_CODE = "`_` modules and api/ hold server code; the client gets none of it.";
   let scripts: Map<string, string> | undefined;
 
   const guard = (limit: BuildOptions["assetsInlineLimit"]) => (file: string, content: Buffer) => {
@@ -426,7 +426,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       if (reserved.length) throw new Error(reserved.join("\n"));
 
       const entries = project.appDir
-        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*", "!app/**/_*/**"]
+        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*"]
         : [importRel(root, project.appPath!)];
 
       return {
