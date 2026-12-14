@@ -716,12 +716,13 @@ import { rename, Taken } from "./_index";
   `assignId` under `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`. Pass ids as
   arguments.
 - Generation fails on: `(_name)`; any `_` folder - a module is one file; `_.ts` (the folder's module
-  is `_index.ts`); a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
+  is `_index.ts`); a module name holding `"`, `:`, `*`, `#` or `?`, which would break its path; a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
   module script; two `_` modules on one path (`_index.ts` and `_index.tsx`); a link anywhere under
   `app/`, file or folder, wherever it points - move the files in; a folder under `app/` that can't be
   read. Generation skips dotfiles, `node_modules` and tests, links among them too.
 - The build fails on a `_` module that breaks a rule of its own: `_name.ts` beside a `(name)/` folder;
-  at `app/`, a module or a `_index.ts` call named `api`, or one on `build.assetsDir`; a class gate; a
+  a call under `/api` beside an `api/` folder, or under `build.assetsDir` - every segment compared,
+  the message naming the folder, module or call to rename; a class gate; a
   gate with no call at or below it; a module that doesn't parse. A `_index.ts` call named like a
   sibling module or route is fine - `POST /admin/report` is not `POST /admin/report/<name>`, and
   pages answer GET. The build also fails on a problem in a `_` module nothing imports, as for `api/`.
@@ -731,8 +732,10 @@ import { rename, Taken } from "./_index";
 
 In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save
 under `app/` logs what is wrong with each `_` module, once. A module that breaks a rule serves
-nothing: a POST at or below its path - below a broken gate, every call it would gate - answers a 500
-naming the problem, while pages, the other modules and `handle` keep working. A link added under
+nothing: a call at or below its path - below a broken gate, every call it would gate - answers a 500
+naming the problem, while pages, the other modules, `handle` and every POST that isn't a call keep
+working. A call is told apart by the names its module exports, as last scanned - read from the text
+when the module doesn't parse; while generation has failed from the start, no POST is a call. A link added under
 `app/` fails generation on the next change. Every request for a `_` file - its path, `/@fs/`,
 `/@id/`, any query - answers 404, a module's stub aside.
 

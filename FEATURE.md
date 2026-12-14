@@ -60,9 +60,10 @@ app/(admin)/
   required field), whose server data comes through calls.
 - A gate with no calls at or below it fails: it gates nothing.
 - A `_` module that breaks a rule of its own (a class gate, a gate over nothing, unparsed, beside a
-  folder of its name, on `/api` or `build.assetsDir`) fails the build. In dev it serves
-  nothing: a POST at or below its path answers 500 naming it, and pages, other modules and `handle` keep
-  working.
+  folder of its name, calls under `/api` or `build.assetsDir`) fails the build. In dev it serves
+  nothing: a call at or below its path answers 500 naming it, and pages, other modules, `handle` and
+  every POST that isn't a call keep working. A call is told apart by the names its module exports, as
+  last scanned - read from the text when it doesn't parse.
 - A declared default that isn't a function at runtime refuses every call it would gate with a 500.
 - `app/_index.ts` gates every `_` call. `api/index.ts` stays `/api`'s gate; an app that wants one session
   for both starts it from a function the `api/` gate exports.
@@ -76,7 +77,9 @@ app/(admin)/
 - `api/` keeps `/api/*`. Pages and calls must be served by one server.
 - Fail the build:
   - `_claims.ts` beside a `(claims)/` folder - that folder's module is `(claims)/_index.ts`;
-  - at `app/`, a module or a `_index.ts` call named `api`, or matching `build.assetsDir`, which the host serves.
+  - a call under `/api` beside an `api/` folder, or under `build.assetsDir`, which the host serves -
+    compared on every segment, naming the folder, module or call to rename;
+  - a module name holding `"`, `:`, `*`, `#` or `?`, which would break its path.
     `_` calls are served under `base`, so `base` needs no check - though pages don't route under a
     non-root `base` yet.
 - Calls belong to a folder's path, never its params. A `_` module below a route with params is served
