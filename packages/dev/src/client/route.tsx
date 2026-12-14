@@ -6,6 +6,7 @@ import { NotFound, Redirect } from "@expressive/rpc";
 import { afterPass } from "@expressive/jsx";
 import { Fragment, childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 
+import { calledAt } from "./call";
 import { bind, boundOf, filled, pathOf, valid, values, type Bound } from "./params";
 
 type Module = { default?: unknown };
@@ -149,6 +150,7 @@ export class Route extends Base {
 }
 
 Object.defineProperty(Route, ROUTE, { value: load });
+Object.defineProperty(Route, Symbol.for("@expressive/dev#call"), { value: calledAt });
 
 const hooks = (route: Route) => route as unknown as Hooks;
 

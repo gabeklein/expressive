@@ -9,12 +9,12 @@ import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type 
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
-import { decoded, isCall, owns, verifyGate, type Api, type ApiRoute } from "../server/api";
+import { decoded, fits, isCall, owns, verifyGate, type Api, type ApiRoute } from "../server/api";
 import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
@@ -623,7 +623,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case callId:
           if (prerendering) return PRERENDER_CALL;
 
-          return `export { call, define } from "@expressive/rpc";\n`;
+          return project.appDir ? CALLER : `export { call, define } from "@expressive/rpc";\n`;
         case mainId:
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
@@ -877,7 +877,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       const names = (paths: string[][] | undefined, request: Request) => {
         const path = new URL(request.url).pathname.slice(base.length - 1).split("/").filter(Boolean).map(decoded);
 
-        return !!paths?.some(call => call.length == path.length && call.every((part, i) => path[i] === part));
+        return !!paths?.some(call => fits(call, path));
       };
 
       /** What is wrong with a broken `_` module whose own call a POST names - `undefined` for none. */

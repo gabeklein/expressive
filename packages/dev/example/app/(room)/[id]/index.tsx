@@ -2,7 +2,7 @@ import { Link, Route } from "@expressive/dev";
 import { Component, set } from "@expressive/mvc";
 
 import { enter } from "../../../api/room";
-import { topic } from "../_index";
+import { topic } from "./_index";
 
 export default class Room extends Route {
   id = "new";
@@ -30,7 +30,7 @@ export default class Room extends Route {
         <h1>Room {id}</h1>
         <Link to={`/room/${id}/notes`}>Notes</Link> {" | "}
         <Link to="/room/2">Room 2</Link>
-        <button onClick={async () => (this.topic = await topic(id))}>Topic</button>
+        <button onClick={async () => (this.topic = await topic())}>Topic</button>
         <output>{said}</output>
       </>
     );

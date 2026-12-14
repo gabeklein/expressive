@@ -55,7 +55,6 @@ interface RouteNode {
   alias?: string;
   // A function index's folder: what binds its param, the page being only its index.
   frame?: string;
-  dir?: string;
   server?: ServerEntry[];
 }
 
@@ -245,7 +244,7 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
   })));
 }
 
-/** Each `_` module with its path - its folders' static segments, never their params - and what is wrong with it: named for a route folder beside it, unparsed, a class gate, or a gate with no call to gate. */
+/** Each `_` module with its path - its folders' segments, a param as `:name` - and what is wrong with it: named for a route folder beside it, unparsed, a class gate, or a gate with no call to gate. */
 async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
   const modules: Listed[] = [];
   const read = await readServer(root);
@@ -270,7 +269,7 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
       return { listed, module, calls: !!calls.length || "error" in scan };
     });
 
-    const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment])).some(Boolean);
+    const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.param ? `:${child.param.name}` : child.segment])).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
     for (const { listed, module, calls } of own)
@@ -329,6 +328,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
       const child = await scanDir(full, raw ?? "", below, walk);
 
       if (param?.rest && child.children.length) walk.found.push(`${nameOf(appDir, full)}/: a rest param takes the rest of the path - nothing routes below it. Keep index alone in it.`);
+      else if (param?.rest && child.server) walk.found.push(...child.server.map(({ file }) => `${nameOf(appDir, file)}: [...${param.name}] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.`));
       else if (!param?.rest || child.file) node.children.push(Object.assign(child, param && { param, isLeaf: param.rest }));
       continue;
     }

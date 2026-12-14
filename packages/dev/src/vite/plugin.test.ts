@@ -341,6 +341,18 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
+  it("will serve a call module filling params from the page only to an app/ project", async () => {
+    const load = async (files: Record<string, string>) => {
+      const root = project(files);
+      const host = expressive();
+      await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
+      return (host.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(root), ".expressive/call.ts"));
+    };
+
+    expect(await load({ "app/index.tsx": PAGE })).toContain('Symbol.for("@expressive/dev#call")');
+    expect(await load({ "app.tsx": "export default () => <h1>hi</h1>" })).toBe('export { call, define } from "@expressive/rpc";\n');
+  });
+
   it("will throw if config is read before the dev server runs", async () => {
     await expect(expressive().api!.config()).rejects.toThrow("The dev server is not running.");
   });
@@ -1593,30 +1605,36 @@ describe("vite host", () => {
       await gated(request => fetch(server.resolvedUrls!.local[0].replace(/\/$/, "") + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: "[]" }));
     });
 
-    it("will serve a _ module below a param route at the folder's static path, its pages still taking the params, in dev and a build", async () => {
+    it("will serve a _ module in a [name] folder at the param's path, its calls and gate reading the params on this, the gates above their own, in dev and a build", async () => {
       const files = {
         "index.html": "<html><body></body></html>",
         "index.ts": `export default { target: "fetch" };`,
         "app/index.tsx": PAGE,
-        "app/(admin)/(claim)/index.tsx": `import { Route } from "@expressive/dev"; import { assignId } from "./_index"; import { log } from "./_notes"; export default class Claim extends Route { params = { id: "" }; render() { return <h1>{String([assignId, log])}</h1>; } }`,
-        "app/(admin)/(claim)/_index.ts": "export default () => {}; export async function assignId(id: string) { return 'assigned ' + id; }",
-        "app/(admin)/(claim)/_notes.ts": "export async function log(id: string) { return 'logged ' + id; }",
+        "app/(order)/_index.ts": "export default function (this: object) { if (Object.keys(this).length) throw new Error('params above'); }",
+        "app/(order)/[id]/index.tsx": `import { Route } from "@expressive/dev"; import { total } from "./_index"; import { log } from "./_notes"; export default class Order extends Route { id = ""; render() { return <h1>{String([total, log])}</h1>; } }`,
+        "app/(order)/[id]/_index.ts": "export default function (this: { id: string }) { if (this.id === '0') throw new Error('no order 0'); } export async function total(n: number): Promise<string>; export async function total(this: { id: string }, n: number) { return this.id + ':' + n; }",
+        "app/(order)/[id]/_notes.ts": "export async function log(this: { id: string }, n: number) { return 'logged ' + this.id + n; }",
       };
       const { default: app } = await built(project(files));
       const server = await serve(realpathSync(project(files)));
       await server.listen(0);
-      await server.transformRequest("/app/(admin)/(claim)/index.tsx");
-      const post = { method: "POST", headers: { "content-type": "application/json" }, body: '["7"]' };
+      await server.transformRequest("/app/(order)/[id]/index.tsx");
+      const stub = await server.transformRequest("/app/(order)/[id]/_index.ts");
+      const post = { method: "POST", headers: { "content-type": "application/json" }, body: '{ "n": 2 }' };
 
-      for (const [path, reply] of [["/admin/claim/assignId", "assigned 7"], ["/admin/claim/notes/log", "logged 7"]]) {
+      expect(stub!.code).toContain('"/order/:id"');
+
+      for (const [path, status, reply] of [["/order/7/total", 200, "7:2"], ["/order/a%20b/notes/log", 200, "logged a b2"], ["/order/0/total", 500, undefined]] as const) {
         const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
         const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
+        const body = (reply: Response) => (reply.status === 200 ? reply.json() : undefined);
 
-        expect([path, await prod.json(), await dev.json()]).toEqual([path, reply, reply]);
+        expect([path, prod.status, dev.status, await body(prod), await body(dev)]).toEqual([path, status, status, reply, reply]);
       }
 
-      expect((await fetch(new URL("/admin/claim/7", server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } })).status).toBe(200);
-      expect((await app.fetch(new Request("http://localhost/admin/claim/7/assignId", post), {}, {})).status).toBe(404);
+      expect((await fetch(new URL("/order/7", server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } })).status).toBe(200);
+      expect((await app.fetch(new Request("http://localhost/order/total", post), {}, {})).status).toBe(404);
+      expect((await app.fetch(new Request("http://localhost/order/7/8/total", post), {}, {})).status).toBe(404);
     });
 
     it("will fail a _ module under /api only beside an api/ folder", async () => {
@@ -2145,6 +2163,30 @@ describe("vite host", () => {
       change("app/_index.ts", "export default ( export async function ping() {}");
 
       for (const path of ["/admin/save", "/rpc/admin/save"]) expect(await post(path)).toEqual([path, 500, expect.stringContaining("app/_index.ts: it doesn't parse - ")]);
+    });
+
+    it("will refuse in dev the calls at and below a broken module in a [name] folder, at any value of the param", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "app/(order)/[id]/_index.ts": "export default () => {}; export async function total(this: { id: string }) { return this.id; }",
+        "app/(order)/[id]/(line)/_index.ts": "export async function add(this: { id: string }) { return 'add ' + this.id; }",
+        "app/(order)/[id]/(line)/index.tsx": `import { add } from "./_index"; import { total } from "../_index"; export default () => <h1>{String([add, total])}</h1>;`,
+      }));
+      const server = await serve(root);
+      vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+      await server.transformRequest("/app/(order)/[id]/(line)/index.tsx");
+      const post = async (path: string) => {
+        const reply = await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" });
+        return [path, reply.status, await reply.text()];
+      };
+
+      expect(await post("/order/7/line/add")).toEqual(["/order/7/line/add", 200, '"add 7"']);
+
+      writeFileSync(join(root, "app/(order)/[id]/_index.ts"), "export default ( export async function total() {}");
+      server.watcher.emit("change", join(root, "app/(order)/[id]/_index.ts"));
+
+      for (const path of ["/order/7/total", "/order/8/line/add"]) expect(await post(path)).toEqual([path, 500, expect.stringContaining("app/(order)/[id]/_index.ts: it doesn't parse - ")]);
     });
 
     it("will reserve /api against a _ module in dev once an api/ folder appears", async () => {

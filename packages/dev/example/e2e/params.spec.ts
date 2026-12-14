@@ -104,8 +104,9 @@ test("shows a Default on every path the routes below it leave, answered with a 4
   expect((await request.get("/docs/data.json")).status()).toBe(404);
 });
 
-test("serves a _ module below a param route at its folder's static path, the id passed as an argument", async ({ page, request, open }) => {
+test("serves a _ module in a [name] folder at the room's path, its call and gate reading the id on this", async ({ page, request, open }) => {
   const sent: string[] = [];
+  const topic = (id: string) => request.post(`/room/${id}/topic`, { data: [] });
 
   page.on("request", request => {
     if (request.method() == "POST") sent.push(new URL(request.url()).pathname);
@@ -114,6 +115,8 @@ test("serves a _ module below a param route at its folder's static path, the id 
   await open("/room/7");
   await page.getByRole("button", { name: "Topic" }).click();
   await expect(page.locator("output")).toHaveText("Room 7 is open");
-  expect(sent).toContain("/room/topic");
-  expect((await request.post("/room/7/topic", { data: ["7"] })).status()).not.toBe(200);
+  expect(sent).toContain("/room/7/topic");
+  expect(await (await topic("9")).json()).toBe("Room 9 is open");
+  expect((await topic("0")).status()).toBe(403);
+  expect((await request.post("/room/topic", { data: [] })).status()).not.toBe(200);
 });

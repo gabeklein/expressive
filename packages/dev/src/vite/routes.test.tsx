@@ -400,7 +400,7 @@ describe("serverModules", () => {
       "(admin)/(users).tsx": PAGE,
       "(admin)/_users.ts": CALL,
       "(claim)/index.tsx": PAGE,
-      "(claim).tsx": `${ROUTE} export default class Claim extends Route { params = { id: "" }; }`,
+      "(claim)/[id]/index.tsx": `${ROUTE} export default class Claim extends Route { id = ""; }`,
       "(claim)/_index.ts": CALL,
       "(plain)/_index.ts": GATE + CALL,
     })).toEqual([
@@ -416,7 +416,8 @@ describe("serverModules", () => {
 
   it("will keep a _ module beside a root rest param and a gate over calls below it, reading a re-exported default as a gate but not export *", async () => {
     expect((await servers({
-      "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
       "_index.ts": GATE,
       "(b)/_index.ts": GATE,
       "(b)/(c)/_x.ts": CALL,
@@ -439,25 +440,29 @@ describe("serverModules", () => {
     ]);
   });
 
-  it("will serve a _ module below params at its folders' static path, every param segment left out", async () => {
+  it("will serve a _ module in a [name] folder at the param's path, beside the static names there", async () => {
     expect((await servers({
-      "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
       "_index.ts": CALL,
-      "(admin)/(claim)/index.tsx": `${ROUTE} export default class Claim extends Route { params = { id: "" }; }`,
-      "(admin)/(claim)/_index.ts": GATE + CALL,
-      "(admin)/(claim)/_notes.ts": CALL,
-      "(admin)/(claim)/(line)/index.tsx": `${ROUTE} export default class Line extends Route { params = { n: 0, part: "a" }; }`,
-      "(admin)/(claim)/(line)/_index.ts": CALL,
-      "(convoy)/index.tsx": PAGE,
-      "(convoy).tsx": `${ROUTE} export default class Convoy extends Route { params = { id: "" }; }`,
-      "(convoy)/_index.ts": CALL,
+      "(order)/index.tsx": PAGE,
+      "(order)/_index.ts": CALL,
+      "(order)/[id]/index.tsx": `${ROUTE} export default class Order extends Route { id = ""; }`,
+      "(order)/[id]/_index.ts": GATE + CALL,
+      "(order)/[id]/_notes.ts": CALL,
+      "(order)/[id]/(line)/[n]/_index.ts": CALL,
+      "(order)/[id]/(line)/[n]/index.tsx": PAGE,
     })).map(({ name, path }) => [name, path.join("/")])).toEqual([
       ["app/_index.ts", ""],
-      ["app/(admin)/(claim)/_index.ts", "admin/claim"],
-      ["app/(admin)/(claim)/_notes.ts", "admin/claim/notes"],
-      ["app/(admin)/(claim)/(line)/_index.ts", "admin/claim/line"],
-      ["app/(convoy)/_index.ts", "convoy"],
+      ["app/(order)/_index.ts", "order"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+      ["app/(order)/[id]/_notes.ts", "order/:id/notes"],
+      ["app/(order)/[id]/(line)/[n]/_index.ts", "order/:id/line/:n"],
     ]);
+  });
+
+  it("will fail a _ module in a rest folder, which leaves its calls no path", async () => {
+    await expect(servers({ "index.tsx": PAGE, "(docs)/[...rest]/index.tsx": PAGE, "(docs)/[...rest]/_index.ts": CALL })).rejects.toThrow("app/(docs)/[...rest]/_index.ts: [...rest] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.");
   });
 
   it("will fail a _ module named for a route folder beside it, a class gate, and a gate over nothing", async () => {
@@ -466,14 +471,14 @@ describe("serverModules", () => {
       "_api.ts": CALL,
       "_index.ts": "export async function api() {}",
       "(api)/_index.ts": CALL,
-      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; }`,
+      "(room)/index.tsx": PAGE,
       "(room)/(chat)/index.tsx": PAGE,
       "(room)/(chat)/_index.ts": CALL,
       "(room)/_chat.ts": CALL,
       "(admin)/(claims)/index.tsx": PAGE,
       "(admin)/_claims.ts": CALL,
       "(admin)/(Pair)/index.tsx": PAGE,
-      "(admin)/(Pair).tsx": `${ROUTE} export default class Pair extends Route { params = { id: "" }; }`,
+      "(admin)/(Pair)/[id].tsx": PAGE,
       "(admin)/_pair.ts": CALL,
       "(a)/_index.ts": GATE,
       "(a)/_n.ts": GATE,
@@ -500,6 +505,7 @@ describe("serverModules", () => {
       "(Static)/_index.ts": "export async function files() {} export async function other() {}",
       "(Static)/_other.ts": CALL,
       "(cdn)/(assets)/(deep)/_index.ts": CALL,
+      "(cdn)/[id]/_index.ts": "export async function assets() {}",
       "(edge)/_files.ts": CALL,
       "(blog)/_assets.ts": CALL,
       "(blog)/(api)/_index.ts": CALL,
@@ -581,7 +587,7 @@ describe("serverModules", () => {
   });
 
   it("will fail as generation does", async () => {
-    await expect(servers({ "[id].tsx": PAGE })).rejects.toThrow("app/[id].tsx: [id] is gone");
+    await expect(servers({ "[...path].tsx": PAGE })).rejects.toThrow("app/[...path].tsx: [...path] would set the route's own `path` prop - rename it.");
   });
 });
 

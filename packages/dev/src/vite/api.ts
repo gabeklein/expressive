@@ -272,11 +272,13 @@ export async function apiErrors(root: string, sources: Sources, scanned?: (route
 const crossing = (route: ApiFile, other: Pick<ApiFile, "name">, name: string) =>
   `${route.name}: \`${name}\` is also exported by ${other.name}, and both would cross as /api/${route.path.join("/")}#${name} - rename one.`;
 
+const PLAIN = "a plain module";
+
 /**
  * What is wrong with the client importing `names` from plain module `route` - `"*"` for the whole module.
  * `beside` are the gates and routes on its path, with the error classes each exports.
  */
-export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][], from = "a plain module"): string[] {
+export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][], from = PLAIN): string[] {
   const errors = scan.errors.map(({ name }) => name);
   const found = [...scan.problems];
   const named = scan.named ?? {};
@@ -288,7 +290,7 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
     else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - a call is declared in the module the client imports it from.`);
     else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
 
-  if (calls.length && route.path.some(part => part.startsWith(":")))
+  if (calls.length && from === PLAIN && route.path.some(part => part.startsWith(":")))
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
 
   for (const call of calls) {

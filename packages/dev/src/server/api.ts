@@ -1,4 +1,4 @@
-import { Forbidden, NotFound } from "@expressive/rpc";
+import { Current, Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
@@ -174,6 +174,15 @@ const pick = (names: string[], exports: Exports) => Object.fromEntries(names.map
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((part, i) => part === b[i]);
 
+/** Whether decoded `path` fits a module's `pattern` - each `:name` taking one segment, the rest as written. */
+export const fits = (pattern: string[], path: string[]) => pattern.length === path.length && pattern.every((part, i) => part.startsWith(":") || part === path[i]);
+
+/** A function run with the params the request matched on its path as `this`. */
+const bound = (fn: Function) =>
+  function (...args: unknown[]) {
+    return fn.apply(thisOf(Current.get().params), args);
+  };
+
 /** A path segment decoded - as written when it isn't valid. */
 export const decoded = (segment: string) => {
   try {
@@ -188,11 +197,16 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path)
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
     .map(({ path: at, calls = {}, classes = {}, load }) => ({
-      pattern: same(at, path) ? raw : at,
+      pattern: fits(at, path) ? at.map((part, i) => (part.startsWith(":") ? part : raw[i])) : at,
       signatures: calls,
       exports: async () => {
         const exports = await load();
-        return { calls: pick(Object.keys(calls), exports), classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])) };
+        const found = pick(Object.keys(calls), exports);
+
+        return {
+          calls: Object.fromEntries(Object.entries(found).filter(([, fn]) => typeof fn == "function").map(([name, fn]) => [name, bound(fn as Function)])),
+          classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])),
+        };
       },
     }));
 }
@@ -217,7 +231,7 @@ export async function isCall(api: Api, request: Request): Promise<boolean> {
   const name = path.pop() ?? "";
 
   try {
-    return (await api.routes()).some(route => !!route.calls && Object.hasOwn(route.calls, name) && same(route.path, path));
+    return (await api.routes()).some(route => !!route.calls && Object.hasOwn(route.calls, name) && fits(route.path, path));
   } catch {
     return false;
   }
@@ -240,7 +254,9 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
 
     const gates: Seats = async pattern => {
       const gate = routes.find(route => route.kind === "gate" && same(route.path, pattern.map(decoded)));
-      if (gate) return (await gate.load()).default as () => unknown;
+      const run = gate && ((await gate.load()).default as () => unknown);
+
+      if (run) return bound(run) as () => unknown;
     };
 
     return await dispatch(request, () => endpoints, dev, gates, skip);
