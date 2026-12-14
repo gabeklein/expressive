@@ -18,44 +18,45 @@ tsconfig: `"jsxImportSource": "@expressive/dev"` - dom's runtime and its `Model`
 ## Layout
 
 ```
-app/                  file-based routes - frontend only; (name) routes, the rest is code
-  index.tsx           /            default: the root route - see Route modules
-  (about).tsx         /about       leaf
-  (blog)/index.tsx    /blog        folder = scope; its index is the folder's route
-  (post).tsx          /post/:slug  params = { slug: "" } - see Params
-  (room)/index.tsx    /room/:id    params = { id: "" } - the folder moves below it
-  (convoy)/index.tsx  /convoy      the list
-  (convoy).tsx        /convoy/:id  params = { id: "" } - the detail, under (convoy)/index
-  (docs).tsx          /docs/*      params = { path: [] as string[] } - rest
-  format.ts           -            plain - code, never a route
-  ui/                 -            plain - code, never routed
-app.tsx | src/app.tsx single root component instead of app/ (default export)
-api/                  optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
-index.ts              optional server settings: export default config({ port, handle, target }) - see Settings
-server.ts             optional server entry over the built app, /fetch or /node (server.ts, below)
-index.dev.ts          optional, dev only: index.ts's settings plus env() - see env and index.dev.ts
-index.html            optional shell (#root and the entry script injected if missing)
-vite.config.ts        optional, merged under the host's
-.env, .env.*          optional - see Environment
+app/                      file-based routes - frontend only; (name) routes, the rest is code
+  index.tsx               /               default: the root route - see Route modules
+  (about).tsx             /about          leaf
+  (blog)/index.tsx        /blog           folder = scope; its index is the folder's route
+  (post)/[slug].tsx       /post/:slug     a param - see Params
+  (order)/index.tsx       /order          the list
+  (order)/(new).tsx       /order/new      a static name beats the param beside it
+  (order)/[id]/index.tsx  /order/:id      the detail, framing the routes below it
+  (order)/[id]/(log).tsx  /order/:id/log
+  (docs)/[...rest].tsx    /docs/*         rest
+  format.ts               -               plain - code, never a route
+  ui/                     -               plain - code, never routed
+app.tsx | src/app.tsx     single root component instead of app/ (default export)
+api/                      optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
+index.ts                  optional server settings: export default config({ port, handle, target }) - see Settings
+server.ts                 optional server entry over the built app, /fetch or /node (server.ts, below)
+index.dev.ts              optional, dev only: index.ts's settings plus env() - see env and index.dev.ts
+index.html                optional shell (#root and the entry script injected if missing)
+vite.config.ts            optional, merged under the host's
+.env, .env.*              optional - see Environment
 ```
 
 - `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
 - `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. `_` is reserved: any name starting with one `_`, `(_x)` too, fails generation; `__name` (`__snapshots__`, `__mocks__`) is left to tools. A `(name)` below a plain folder fails generation (unreachable).
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
-- `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name` - unless `(name).tsx` has a required `params` key (see Params).
-- `app/`: `[id]`, `[...]`, `:x`, `*x` names fail generation, each naming what it became. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.
+- `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside `(name)/index.tsx` fails generation - both serve `/name`. `[name]` and `[...name]` are params (see Params).
+- `app/`: a param without a name (`[]`, `[...]`), one that isn't an identifier, one named for a prop the route owns (`[children]`, `[path]`, `[Index]`…), and `:x` or `*x` names fail generation. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.
 - `api/`: `(name).ts` is a route, `index.ts` its folder's gate, any other file plain code whose client-imported async functions are calls; folders are plain. `_` means nothing in `api/` either. A `(name)/` folder, `[id]` and `[...]` names fail, each naming what it became (`(name).ts` beside a plain `name/`, a `Params` export, a `default` or rest param).
 
 ## Route modules
 
 A route module's default export is its route - the only export that counts; exporting a class there binds it to that place in the tree.
 
-- A function, or a `Component` class from `@expressive/mvc` (a `Form` subclass included): a leaf's page, or on a folder's `index` the frame, given the matched route below as `children` (`this.props.children` in a class). No params - it renders as given, its state its own. In development, a function frame that ignores `children` - never reads them - while a file route below matches warns once; take `{ children }` in one that shows them only sometimes.
+- A function, or a `Component` class from `@expressive/mvc` (a `Form` subclass included): a leaf's page, or on a folder's `index` the frame, given the matched route below as `children` (`this.props.children` in a class). Params on its path arrive as props, each a required string - `({ id }: { id: string })`; its state is its own. In development, a function frame that ignores `children` - never reads them - while a file route below matches warns once; take `{ children }` in one that shows them only sometimes.
 - A class extending `Route` from `@expressive/dev`: the route and its level's state - fields, `new()` and methods as on any Component; `X.get()` finds it below. A Route with only fields is a state or gate level with no frame of its own.
 - Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
-- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `protected Index()`, `protected Layout()`, `protected Fallback()`, `protected Catch()`, `params`, `label`, `static paths()` on the Route; the root renders `Router` from `@expressive/dev` - no custom one.
+- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `protected Index()`, `protected Layout()`, `protected Fallback()`, `protected Catch()`, a `[name]` folder or file, `label`, `static paths()` on the Route - a `params` field fails too, naming `[name]`; the root renders `Router` from `@expressive/dev` - no custom one.
 
-A Route's render is built from protected subcomponents, each bound to the Route - they read `this.params` and its fields, and re-render when those change:
+A Route's render is built from protected subcomponents, each bound to the Route - they read its fields, params included, and re-render when those change:
 
 | Hook | Shows |
 | --- | --- |
@@ -108,31 +109,41 @@ export default class Blog extends Route {
 - A placement's `label` names the level above the placed route - `Route.get().parent.label` reads it there.
 - A pathless group, `<Route as={Staff}>…placements…</Route>`, renders `Staff` only where a route inside it matches; a plain `<Staff>…</Staff>` always renders.
 - Navigating away from `Catch` (`this.goto("/")`, a link, back) ends the error; returning to the path builds the Route again.
-- Built when its route enters, with `params` applied before `new()`; a param change rebuilds it, leaving destroys it. Its effects start in the browser only.
+- Built when its route enters, with its params applied before `new()`; a param change rebuilds it, leaving destroys it. Its effects start in the browser only.
 - Guard in `new()`: throw `Redirect` or `NotFound`. Data a page needs before it shows is a required field, `set(fn, true)`, read in `render()` - its route holds in-app navigation until it resolves, and shows `fallback` on a cold load; a rejection reaches `catch()`. An async `new()` holds nothing - its rejection reaches the `catch()` above. `new()` runs once per instance, so a sign-out guard there does not re-run - read the session while rendering when the page must react.
 - `fallback` - shown while its data or a route below suspends on a cold load - `Fallback` is its component form. Default none - the nearest one above shows. Its own code load is the parent's.
 - `catch(error)` - catches its data, guards and the routes below, `NotFound` included - `Default` and `Catch` are its component forms. Set `this.fallback` to show something; return a promise to hold it until it settles - resolving renders afresh. The path changing or a hot update ends it too. Throwing or rejecting hands the error to the `catch()` above; a route without one passes errors up. Unmatched paths below a folder throw `NotFound` there; with nothing to take it, the root shows a plain 404.
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()`, a required field. From an event handler or effect, `Route.get().goto(path)`. A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`). A redirect immediately followed by another, or one that can't be followed (a bad URL or protocol), shows `catch()` or `Catch`; `a → b → c` stops at `b`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`), a string.
 - `static paths()` - below a required or rest param, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
-- Generation imports every route module in Node to read `params` and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there, and stylesheets too - a CSS module's class names read as their keys.
-- Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields or `params` reloads the page. A hot update ends a shown `catch()` or `Catch`; a shown `Default` takes the edit in place.
+- Generation imports every route module in Node to read its params' fields and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there, and stylesheets too - a CSS module's class names read as their keys.
+- Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields reloads the page. A hot update ends a shown `catch()` or `Catch`; a shown `Default` takes the edit in place.
 
 Each module but the root is its own chunk, loaded on first entry - the `fallback` above covers it.
 
 ## Params
 
-A route's URL params are its `params` field - navigation info, not state: where the user is now.
+A param is a folder or file named `[name]` in `app/` - navigation info, not state: where the user is now. Static names beside it win, so each level keeps its list, its other pages, its detail and their support files in one folder:
+
+```
+app/(order)/index.tsx         /order           the list
+app/(order)/(new).tsx         /order/new       not an id
+app/(order)/[id]/index.tsx    /order/:id       the detail's Route, framing what's below
+app/(order)/[id]/(log).tsx    /order/:id/log
+app/(docs)/[...rest].tsx      /docs/*          rest: the path below, string[]
+```
+
+A route takes the params on its path - its own and those above it - as props. A Route class declares the ones it uses as fields; the initial value sets the type and default:
 
 ```tsx
-// app/(room)/index.tsx - /room and /room/:id; (notes).tsx beside it serves /room/:id/notes
+// app/(room)/[id]/index.tsx - /room and /room/:id; (notes).tsx beside it serves /room/:id/notes
 import { Route } from "@expressive/dev";
 import { set } from "@expressive/mvc";
-import { enter } from "../../api/room";
+import { enter } from "../../../api/room";
 
 export default class Room extends Route {
-  params = { id: "new" };
-  name = set(() => enter(this.params.id), true);
+  id = "new";
+  name = set(() => enter(this.id), true);
 
   render() {
     return <>{this.children}<Route as={() => <h1>{this.name}</h1>} /></>;
@@ -141,22 +152,19 @@ export default class Room extends Route {
 ```
 
 ```tsx
-// app/(room)/(notes).tsx
-import Room from ".";
-export default () => <h1>Notes for {Room.get().params.id}</h1>;
+// app/(room)/[id]/(notes).tsx
+export default ({ id }: { id: string }) => <h1>Notes for {id}</h1>;
 ```
 
-- An object literal; keys are segments in order, each value the type and default. `""` or `0` - the URL must supply it. Another string or number - the bare path's default. `[] as string[]` - the rest of the path: last, never required. Only trailing params take defaults.
-- On a leaf, params follow its name: `(blog).tsx` with `{ slug: "" }` → `/blog/:slug`. On a folder's `index`, the whole folder moves below them and serves no children without them - `/room/notes` is room "notes".
-- List and detail: `(convoy)/index.tsx` is the list at `/convoy`; `(convoy).tsx` with `{ id: "" }` serves `/convoy/:id` inside `(convoy)/index`'s route - every `/convoy/*` URL passes through it. A detail with routes of its own (`/convoy/:id/log`) needs the param on the index instead.
-- A static name wins over a param at its level: beside `(convoy)/(maker)/index.tsx` with `{ id: "" }`, `/convoy/maker/3` is the maker and `/convoy/maker` a 404 in `(convoy)/index`'s `catch()` - never convoy "maker".
-- A rest param reads the path below as a param: on an `index`, the root's included, routes below still match and what they leave renders `Index`, a 200. A path that fits a param route but fails it - a non-number, a static sibling's name - still 404s. To show a not-found view or redirect old paths, override `Default` instead.
-- A default serves the bare path and the param path: `/room` and `/room/new` render alike, as separate visits - moving between them rebuilds the route. A relative link on the bare path fills the default (`notes` on `/room` → `/room/new/notes`). `this.goto({ id })` - or `Room.get().goto({ id })` below - goes to the route's own path with them, defaults filled.
-- A number that doesn't convert, or a missing required segment, doesn't match - the nearest `Default` or `catch()` above shows the 404 and nothing at the level loads.
-- Read `this.params` on the route, `Room.get().params` below it. Typed from the literal; JSDoc on a key shows on hover.
+- `id = ""` or `id = 0` - the URL must supply it. Another string or number - the bare path's default; such a `[name]` can't sit beside its folder's `index`, which serves that path too. `rest: string[] = []` on a `[...rest]` route - the rest of the path. A function page, or a Route without the field, gets a required string.
+- A route below a param declares it with the same type or leaves it out - a mismatch fails generation, as does a field neither a string, a number nor a list. `Room.get().id` reads it from the Route that declares it.
+- One param per folder; a name used twice on one path fails. A rest param's folder holds `index` alone.
+- A static name wins over a param at its level: beside `(convoy)/(maker)/[id].tsx`, `/convoy/maker/3` is the maker and `/convoy/maker` a 404 in `(convoy)/index`'s `catch()` - never convoy "maker".
+- A default serves the bare path and the param path: `/room` and `/room/new` render alike, as separate visits - moving between them rebuilds the route. A relative link on the bare path fills the default (`notes` on `/room` → `/room/new/notes`). `this.goto({ id })` - or `Room.get().goto({ id })` below - goes to the route's own path with it, defaults filled; only the route whose `[name]` it is sets it.
+- A param change builds the Route again - a new id is a new page. A number that doesn't convert, or a missing required segment, doesn't match - the nearest `Default` or `catch()` above shows the 404 and nothing at the level loads.
+- Typechecking can't see a param's folder: renaming `[id]` to `[key]` leaves a stale `id` field to read its default - rename the fields with the folder.
 - Prerendering: a defaulted bare path renders like a static page; a required or rest param needs `static paths()`.
-- `api/` routes and gates declare an `export const Params` literal the same way and read them in the request, across `await`. A call module can't.
-- Fail generation: a value other than a string, a number or `[] as string[]`; a required key after a default; a rest before the end; named params at the root; a leaf with params beside a folder whose index declares them, or with no required key beside an index route.
+- `api/` routes and gates declare an `export const Params` literal and read them in the request, across `await`. A call module can't.
 
 ## Commands
 
@@ -197,7 +205,7 @@ export default config({
 - A thrown `HttpError` answers its status - a call's error on a call, else JSON `{ message }` (`Redirect` sets `Location`). Else a logged 500, message in dev only.
 - Below it: an `api/` call or route under `/api`, else the file or `<path>/index.html` - Node: from `dist/client`; `fetch` target: from `assets`, default `env.ASSETS`; dev: from `public/`. Else the shell (`200.html`, else `index.html`) for GET or HEAD outside `build.assetsDir` - 200 where a page route matches, 404 for an unmatched navigation (`accept` has `text/html`), so the app shows its 404. Else a bare 404 - a stale chunk never gets HTML. Built, other methods get 404. Single-file (`app.tsx`): every navigation gets the shell with 200.
 - With a non-root Vite `base`, `api/` serves under `<base>api`; pages don't route under one yet.
-- Page routes are `app/` route modules with a `default`, at the patterns their `params` give - a rest param's below it. Any other navigation gets the shell with 404 and the app renders it - a code route, or the nearest `Default`; other requests there get the bare 404.
+- Page routes are `app/` route modules with a `default`, at the patterns their `[name]` folders and files give - a rest param's below it. Any other navigation gets the shell with 404 and the app renders it - a code route, or the nearest `Default`; other requests there get the bare 404.
 - Dev skips it for Vite's requests: outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`, `/node_modules/*`, `/.expressive/*` but calls, `/__inspect`, `/__open-in-editor`, `server.proxy` prefixes, bare `?import`/`?url`/`?raw`, source files outside `public/`. Calls and `/api` paths never skip. A passed request that is neither file nor navigation continues to Vite's middlewares with `handle`'s headers and forwarded request. Navigations get the shell first - a `vite.config.ts` plugin serving pages from its `configureServer` middleware needs `enforce: "pre"`.
 
 `env` - the request's bindings, below.
@@ -291,7 +299,7 @@ export default () => legacy.fetch;
   - Only the calls client code imports are callable, in dev too - registered as the importing module is transformed, so a call nothing imports 404s. A namespace import, `export *` or a dynamic `import()` of the module takes all of its calls. The server build holds a plain module only through what reaches it - a route's or gate's import, or the client's calls and error classes by name - so one nothing reaches (fixtures, dev tooling) never ships.
   - Static paths only: an imported call below a folder with `Params` fails dev and the build - take the id as an argument.
   - The client may import a plain module's async functions, `Error` subclasses and types - importing any other name fails; only types from a route or gate.
-  - Guarding a page: a required field on its route class calls, `set(() => members(this.params.id), true)`, read in `render()`, so the folder gates run before the page shows. A `Redirect` (or a subclass) navigates - any other error, 3xx `status` included, reaches `catch()`; settling what it returns builds the route again. Every call still runs its gates.
+  - Guarding a page: a required field on its route class calls, `set(() => members(this.id), true)`, read in `render()`, so the folder gates run before the page shows. A `Redirect` (or a subclass) navigates - any other error, 3xx `status` included, reaches `catch()`; settling what it returns builds the route again. Every call still runs its gates.
 - `Cookies` (from `@expressive/dev/server`): a subclass declares cookies as fields; `AppCookies.get()` reads this request's and `AppCookies.set({ ... })` sends `Set-Cookie` with the reply. `Current` is the lower level, in calls, gates and routes: `.request`, `.url`, `.cookies`, `.params`, `.env`, read-only, and `setHeader(name, value)`. Gates and routes also read the body and reply through it - `json(check?)`, `text()`, `send`, `ctx` - `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
 - Process-wide state: a module-level `X.new(Context.root)`, found by `get()` from any call.
