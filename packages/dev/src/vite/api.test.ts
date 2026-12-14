@@ -222,16 +222,17 @@ describe("apiErrors", () => {
 
 describe("reservedApi", () => {
   it("will name what would serve /api beside an api/ folder, in any case", () => {
-    const files = { "app/api/": "", "app/api.tsx": "", "app/api.ts": "", "public/api/": "", "app/apis.tsx": "", "app/_api.tsx": "" };
+    const files = { "app/(api)/": "", "app/(api).tsx": "", "app/(api).js": "", "public/api/": "", "app/api/": "", "app/api.tsx": "", "app/(apis).tsx": "", "app/(api).css": "" };
 
     expect(reservedApi(project({ ...files, "api/index.ts": GET }))).toEqual([
-      "app/api would serve /api, which belongs to the api/ folder - move it.",
-      "app/api.ts would serve /api, which belongs to the api/ folder - move it.",
-      "app/api.tsx would serve /api, which belongs to the api/ folder - move it.",
+      "app/(api) would serve /api, which belongs to the api/ folder - move it.",
+      "app/(api).js would serve /api, which belongs to the api/ folder - move it.",
+      "app/(api).tsx would serve /api, which belongs to the api/ folder - move it.",
       "public/api would serve /api, which belongs to the api/ folder - move it.",
     ]);
-    expect(reservedApi(project({ "app/API.tsx": "", "public/Api/": "", "api/index.ts": GET }))).toEqual([
-      "app/API.tsx would serve /api, which belongs to the api/ folder - move it.",
+    expect(reservedApi(project({ "app/(API).tsx": "", "app/(Api)/": "", "public/Api/": "", "api/index.ts": GET }))).toEqual([
+      "app/(API).tsx would serve /api, which belongs to the api/ folder - move it.",
+      "app/(Api) would serve /api, which belongs to the api/ folder - move it.",
       "public/Api would serve /api, which belongs to the api/ folder - move it.",
     ]);
     expect(reservedApi(project({ "api/index.ts": GET }))).toEqual([]);

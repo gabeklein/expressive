@@ -271,7 +271,7 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
 }
 
 const RESERVED: Record<string, (entry: string) => boolean> = {
-  app: entry => /^api(\.[jt]sx?)?$/.test(entry),
+  app: entry => /^\(api\)(\.[jt]sx?)?$/.test(entry),
   public: entry => entry === "api",
 };
 

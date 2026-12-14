@@ -583,7 +583,7 @@ The dev server and the build fail on:
   became; two of a kind on one path (`api/(dev).ts` and `api/(dev).tsx`);
 - one error class name exported by a gate and a route on one path - the build fails; dev logs it on
   save;
-- `app/api/`, `app/api.tsx` or `public/api/` beside `api/`, in any case;
+- `app/(api)/`, `app/(api).tsx` or `public/api/` beside `api/`, in any case;
 - a client module importing, through an alias too, anything but types from a route or a gate, or
   from a plain module a name that isn't an async function or `Error` class, a call below a folder
   with `Params`, a call named like a route in its folder, or an error class a gate or route on its
