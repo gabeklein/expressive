@@ -1475,7 +1475,7 @@ describe("vite host", () => {
       server.watcher.emit("unlink", join(root, "app/(admin)/_odd.ts"));
       expect(await call("/admin/save", '["a"]')).toEqual([200, "a"]);
 
-      writeFileSync(join(root, "app/(admin)/_broke.ts"), "export async function (");
+      writeFileSync(join(root, "app/(admin)/_broke.ts"), "export async function f(");
       server.watcher.emit("add", join(root, "app/(admin)/_broke.ts"));
 
       expect(await call("/admin/broke/f")).toEqual([500, { message: expect.stringContaining("app/(admin)/_broke.ts: it doesn't parse - ") }]);
@@ -1659,7 +1659,7 @@ describe("vite host", () => {
       for (const path of ["/ping", "/admin/save", "/admin/users/list"]) expect([path, await call(request => app.fetch(request, {}, {}), path), await call(dev, path)]).toEqual([path, 500, 500]);
     });
 
-    it("will refuse a link under app/ in dev and the build, and an import through one", async () => {
+    it("will refuse a link under app/ in dev and the build, and an import through one, passing on a POST with no listing yet to tell a call by", async () => {
       const root = project({
         "index.html": "<html><body></body></html>",
         "index.ts": `export default { target: "fetch" };`,
@@ -1676,7 +1676,7 @@ describe("vite host", () => {
       const call = await fetch(new URL("/admin/save", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
 
       await expect(server.transformRequest("/app/(admin)/index.tsx")).rejects.toThrow("app/(admin)/index.tsx imports ./_x, which leaves app/ for src/x.ts - app/ can't contain links; move the files in.");
-      expect([call.status, (await call.json()).message]).toEqual([500, "app/(admin)/_x.ts: it is a link - app/ can't contain links; move the files in."]);
+      expect(call.status).toBe(404);
       await expect(built(root)).rejects.toThrow("app/(admin)/_x.ts: it is a link - app/ can't contain links; move the files in.");
     });
 
@@ -2024,7 +2024,7 @@ describe("vite host", () => {
 
       expect([status, JSON.parse(String(body)).message]).toEqual([500, expect.stringMatching(/^app\/\(admin\)\/_report\.ts: it doesn't parse - /)]);
       expect(body).not.toContain("\\u001b");
-      expect(await post("/blog/anything")).toEqual([500, expect.stringContaining("app/(blog)/_index.ts: `_` names are server modules, and its default gates nothing")]);
+      expect((await post("/blog/anything"))[0]).toBe(404);
       await expect(server.transformRequest("/app/(admin)/(r).tsx")).rejects.toThrow("app/(admin)/_report.ts: it doesn't parse - ");
 
       writeFileSync(join(root, "app/(admin)/_report.ts"), "export async function weekly( {");
@@ -2038,6 +2038,49 @@ describe("vite host", () => {
       await server.transformRequest("/app/(admin)/(r).tsx");
 
       expect(await post("/admin/report/monthly")).toEqual([200, "1"]);
+    });
+
+    it("will refuse only calls in dev while generation or the root module is broken, passing every other POST to handle and Vite's proxy", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "index.ts": "export default { async handle({ request, next }: any) { return new URL(request.url).pathname === '/hook' ? new Response('hooked') : next(); } };",
+      }));
+      const server = await createServer({
+        root,
+        configFile: false,
+        logLevel: "silent",
+        plugins: [expressive()],
+        resolve: SOURCES,
+        optimizeDeps: { noDiscovery: true, include: [] },
+        server: { watch: null, proxy: { "/graphql": "http://127.0.0.1:9" } },
+      });
+      servers.push(server);
+      vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+      const post = async (path: string) => {
+        const reply = await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: "[]" });
+        return [path, reply.status, await reply.text()];
+      };
+      const passed = async () => {
+        expect(await post("/hook")).toEqual(["/hook", 200, "hooked"]);
+        expect((await post("/graphql"))[1]).not.toBe(500);
+        expect((await post("/admin/nothing"))[1]).toBe(404);
+      };
+
+      await server.transformRequest("/app/(admin)/index.tsx");
+      expect(await post("/admin/save")).toEqual(["/admin/save", 204, ""]);
+
+      writeFileSync(join(root, "app/_index.ts"), "export default ( export async function ping() {}");
+      server.watcher.emit("change", join(root, "app/_index.ts"));
+
+      for (const path of ["/ping", "/admin/save", "/admin/report/monthly"]) expect(await post(path)).toEqual([path, 500, expect.stringContaining("app/_index.ts: it doesn't parse - ")]);
+      await passed();
+
+      writeFileSync(join(root, "app/(bad).tsx"), "export default class Bad extends Route { params = 1; }");
+      server.watcher.emit("add", join(root, "app/(bad).tsx"));
+
+      for (const path of ["/ping", "/admin/save"]) expect((await post(path))[1]).toBe(500);
+      await passed();
     });
 
     it("will retry a failed _ scan on the next call, without waiting for a change under app/", async () => {
