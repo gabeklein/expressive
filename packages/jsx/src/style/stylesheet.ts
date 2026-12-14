@@ -302,10 +302,9 @@ function emit(block: Block, depth: number, styles: Styles): string {
       if (index < 0) index = positions.length;
 
       positions.splice(index, 0, [depth, block.ordinal]);
-      styles.insert(
-        at.reduceRight((rule, condition) => `${condition}{${rule}}`, `${selector.replace('%', name)}{${css}}`),
-        index
-      );
+      const rule = at.reduceRight((rule, condition) => `${condition}{${rule}}`, `${selector.replace('%', name)}{${css}}`);
+
+      styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
     }
   }
 
