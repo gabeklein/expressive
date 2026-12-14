@@ -1,6 +1,10 @@
 import { documentOf } from '@expressive/jsx';
 import type { Claim, Declaration, Styles, StyleTarget } from '@expressive/jsx';
 
+type Position = [depth: number, ordinal: number];
+
+const ENTRY = /^\/\*([^,*]+),([^*]+)\*\/(?:@[^{]*\{)*([^{]*)/;
+const OWN = /(?:^|\s)\.([\w-]+)/;
 const known = new WeakMap<StyleTarget, Styles>();
 const roots = new WeakMap<Document, Map<object, HTMLStyleElement>>();
 
@@ -19,18 +23,76 @@ function stylesOf(target: StyleTarget): Styles {
 
 function sheet(document: Document): Styles {
   let element: HTMLStyleElement | undefined;
+  let names: Set<string> | undefined;
+  let positions: Position[] = [];
 
-  return {
+  const styles: Styles = {
     open() {
-      element = document.createElement('style');
+      const found = !element && prerendered(document);
+
+      if (found) {
+        [element, names, positions] = found;
+        styles.hashed = true;
+      }
+      else {
+        names = undefined;
+        element = document.createElement('style');
+        document.head.append(element);
+      }
+
       element.dataset.expressive = 'dom';
-      document.head.append(element);
     },
     live: () => !!element?.sheet,
-    insert: (rule, index) => element!.sheet!.insertRule(rule, index),
+    insert(rule, index) {
+      if (names) {
+        const [, depth, ordinal, selector] = ENTRY.exec(rule)!;
+
+        if (names.has(own(selector)!)) return;
+
+        index = positions.findIndex(([d, o]) => d > +depth || d == +depth && o > +ordinal);
+        if (index < 0) index = positions.length;
+        positions.splice(index, 0, [+depth, +ordinal]);
+      }
+
+      element!.sheet!.insertRule(rule, index);
+    },
     root: (key, css) => root(document, key, css),
     serialize: (declarations) => serialize(document, declarations)
   };
+
+  return styles;
+}
+
+function prerendered(document: Document): [HTMLStyleElement, Set<string>, Position[]] | undefined {
+  for (const element of document.head.querySelectorAll<HTMLStyleElement>('style:not([data-expressive])')) {
+    const text = element.textContent!;
+
+    if (!ENTRY.test(text)) continue;
+
+    const rules = element.sheet!.cssRules;
+    const names = new Set<string>();
+    const positions: Position[] = [];
+
+    for (const [, depth, ordinal, selector] of text.matchAll(new RegExp(ENTRY.source, 'gm'))) {
+      const name = own(selector);
+
+      if (name != own(selectorOf(rules[positions.length]))) continue;
+
+      names.add(name!);
+      positions.push([+depth, +ordinal]);
+    }
+
+    return [element, names, positions];
+  }
+}
+
+function selectorOf(rule: CSSRule | undefined): string {
+  while (rule && !('selectorText' in rule)) rule = (rule as CSSGroupingRule).cssRules[0];
+  return rule ? (rule as CSSStyleRule).selectorText : '';
+}
+
+function own(selector: string) {
+  return selector.match(OWN)?.[1];
 }
 
 function adopted(shadow: ShadowRoot): Styles {
@@ -92,7 +154,7 @@ function serialize(document: Document, declarations: Declaration) {
 }
 
 function applyClaim(element: Element, before: Claim | undefined, after: Claim) {
-  const previous = before || { className: '', declarations: {} };
+  const previous = before || { className: element.getAttribute('class') || '', declarations: {} };
 
   if (previous.className !== after.className) {
     if (after.className) element.setAttribute('class', after.className);
