@@ -185,7 +185,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     if (reserved(entry, full, isDir, walk)) continue;
     if ((!isDir && !ROUTE_EXT.has(ext)) || skipped(entry, isDir)) continue;
 
-    const wrong = renamed(entry, isDir, false, dir === appDir);
+    const wrong = renamed(entry, isDir, false);
 
     if (wrong) {
       walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);

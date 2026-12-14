@@ -52,7 +52,7 @@ test("answers a page whose number param isn't one with a 404", async ({ request 
   expect((await request.get("/issue/seven", html)).status()).toBe(404);
 });
 
-test("reads an api module's Params from the request", async ({ request }) => {
+test("hands an api/ route its [name] params on this", async ({ request }) => {
   expect(await (await request.get("/api/page")).json()).toEqual({ page: 1 });
   expect(await (await request.get("/api/page/3")).json()).toEqual({ page: 3 });
   expect((await request.get("/api/page/three")).status()).toBe(404);

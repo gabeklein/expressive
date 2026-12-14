@@ -80,21 +80,46 @@ describe("scanApi", () => {
     }));
 
     expect(problems).toEqual([
-      "api/(:y).ts: a name starting with : or * reads as a param - name the route (name).ts and declare a Params export.",
+      "api/(:y).ts: a name starting with : or * reads as a param - name it [name].ts.",
       "api/(log): a folder in api/ has a plain name - the route is (log).ts beside it, and log/ holds its helpers and its gate.",
       "api/(two).ts and api/(two).tsx serve the same path - keep one.",
-      "api/:x.ts: a name starting with : or * reads as a param - name the route (name).ts and declare a Params export.",
+      "api/:x.ts: a name starting with : or * reads as a param - name it [name].ts.",
       "api/two.ts and api/two.tsx serve the same path - keep one.",
     ]);
   });
 
-  it("will name what each bracketed name became", () => {
+  it("will route a [name] file or folder as a param, static names first, and a [...name] file as the rest", () => {
     const { routes, problems } = scanApi(project({
-      "api/[...]/index.ts": GET,
+      "api/(photo).ts": GET,
       "api/photo/[id].ts": GET,
-      "api/auth/[...].ts": GET,
-      "api/auth/[...rest].ts": GET,
+      "api/photo/(new).ts": GET,
+      "api/photo/[id]/index.ts": GATE,
+      "api/photo/[id]/(log).ts": GET,
       "api/[slug].ts": GET,
+      "api/docs/[...path].ts": GET,
+    }));
+
+    expect(problems).toEqual([]);
+    expect(routes.map(({ name, path, kind, rest }) => [name, path, kind, rest])).toEqual([
+      ["api/(photo).ts", ["photo"], "route", undefined],
+      ["api/[slug].ts", [":slug"], "route", undefined],
+      ["api/docs/[...path].ts", ["docs", "*"], "route", "path"],
+      ["api/photo/(new).ts", ["photo", "new"], "route", undefined],
+      ["api/photo/[id]/(log).ts", ["photo", ":id", "log"], "route", undefined],
+      ["api/photo/[id]/index.ts", ["photo", ":id"], "gate", undefined],
+      ["api/photo/[id].ts", ["photo", ":id"], "route", undefined],
+    ]);
+  });
+
+  it("will refuse a param it can't name, a rest folder, one named twice on a path, and two in a folder", () => {
+    const { routes, problems } = scanApi(project({
+      "api/a/[].ts": GET,
+      "api/a/[...].ts": GET,
+      "api/a/[a-b].ts": GET,
+      "api/b/[...rest]/index.ts": GATE,
+      "api/c/[id]/[id].ts": GET,
+      "api/d/[x].ts": GET,
+      "api/d/[y]/(z).ts": GET,
       "api/(index).ts": GET,
       "api/(a)(b).ts": GET,
       "api/account/index.ts": GATE,
@@ -103,62 +128,28 @@ describe("scanApi", () => {
     expect(problems).toEqual([
       "api/(a)(b).ts: a route is named (name) - one plain name in parentheses, no brackets.",
       "api/(index).ts: index.ts gates its folder - serve the folder's own path from a route named for it, beside it: (<folder>).ts.",
-      "api/[...]: [...] is gone - a route's default answers its path and everything below it, so export default from (<folder>).ts, or declare a rest param on it: export const Params = { path: [] as string[] }.",
-      'api/[slug].ts: [slug] is gone - api/ has no root param. Move it into a folder: api/(<folder>).ts with export const Params = { slug: "" }.',
-      "api/auth/[...].ts: [...] is gone - a route's default answers its path and everything below it, so export default from (<folder>).ts, or declare a rest param on it: export const Params = { path: [] as string[] }.",
-      "api/auth/[...rest].ts: [...rest] is gone - declare a rest param on a route named for the folder, beside it as (<folder>).ts: export const Params = { rest: [] as string[] }.",
-      'api/photo/[id].ts: [id] is gone - declare the param in a module named for the folder, beside it as (<folder>).ts: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.',
+      "api/a/[...].ts: a rest param needs a name - [...rest].ts.",
+      "api/a/[].ts: a param needs a name - [id].ts.",
+      "api/a/[a-b].ts: [a-b] names a field of this - use letters, digits, _ or $, not starting with a digit.",
+      "api/b/[...rest]: a rest param takes the rest of the path, leaving none for a folder - serve it from a route, [...rest].ts.",
+      "api/c/[id]/[id].ts: [id] is a param above it already - rename one.",
+      "api/d/[x].ts and api/d/[y]/ each take the segment after /api/d - a folder holds one param; keep one.",
     ]);
-    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts"]);
-  });
-
-  it("will route a module's Params below its name, and a folder below its index's, once per path a default leaves out", () => {
-    const { routes, problems } = scanApi(project({
-      "api/(photo).ts": 'export const Params = { id: "" }; export const GET = () => 1;',
-      "api/account/index.ts": 'export const Params = { id: "me" }; export default () => {};',
-      "api/account/(avatar).ts": "export const Params = { id: 0 }; export const GET = () => 1;",
-      "api/account/(files).ts": "export const Params = { path: [] as string[] }; export const GET = () => 1;",
-      "api/account/team/index.ts": GATE,
-    }));
-
-    expect(problems).toEqual([]);
-    expect(routes.map(({ name, path, kind, numeric }) => [name, path, kind, numeric])).toEqual([
-      ["api/(photo).ts", ["photo", ":id"], "route", undefined],
-      ["api/account/(avatar).ts", ["account", ":id", "avatar", ":id~1"], "route", ["id~1"]],
-      ["api/account/(files).ts", ["account", ":id", "files", "*"], "route", undefined],
-      ["api/account/index.ts", ["account"], "gate", undefined],
-      ["api/account/index.ts", ["account", ":id"], "gate", undefined],
-      ["api/account/team/index.ts", ["account", ":id", "team"], "gate", undefined],
-    ]);
-    expect(routes[0].params).toEqual({ keys: [{ name: "id", kind: "string" }], names: ["id"] });
-  });
-
-  it("will refuse Params it can't read, and a rest in an index", () => {
-    const { routes, problems } = scanApi(project({
-      "api/(photo).ts": "const base = {}; export const Params = { ...base }; export const GET = () => 1;",
-      "api/docs/index.ts": "export const Params = { path: [] as string[] }; export default () => {};",
-      "api/docs/(page).ts": GET,
-    }));
-
-    expect(problems).toEqual([
-      "api/(photo).ts: Params can't spread - list each key in an object literal - the build reads its keys and values from the source.",
-      "api/docs/index.ts: a rest param takes the rest of the path, leaving none for the routes below - declare it on a route.",
-    ]);
-    expect(routes.map(({ path }) => path)).toEqual([["photo"], ["docs", "page"], ["docs"]]);
+    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/d/[x].ts", "api/d/[y]/(z).ts"]);
   });
 
   it("will route a route, its calls and its folder's gate on one path", () => {
     const { routes, problems } = scanApi(project({
-      "api/(convoy).ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+      "api/(convoy).ts": GET,
       "api/convoy.ts": CALL,
       "api/convoy/index.ts": GATE,
-      "api/convoy/(maker).ts": 'export const Params = { id: "" }; export const GET = () => 1;',
+      "api/convoy/(maker).ts": GET,
     }));
 
     expect(problems).toEqual([]);
     expect(routes.map(({ name, path, kind }) => [name, path, kind])).toEqual([
-      ["api/(convoy).ts", ["convoy", ":id"], "route"],
-      ["api/convoy/(maker).ts", ["convoy", "maker", ":id"], "route"],
+      ["api/(convoy).ts", ["convoy"], "route"],
+      ["api/convoy/(maker).ts", ["convoy", "maker"], "route"],
       ["api/convoy/index.ts", ["convoy"], "gate"],
       ["api/convoy.ts", ["convoy"], "call"],
     ]);
@@ -248,15 +239,16 @@ describe("problems", () => {
   });
 
   it("will refuse a gate's or a route's export that differs from a served name by case, and HEAD", () => {
-    expect(problems("api/(a).ts", ["GET", "post", "params", "HEAD"], "route", false, false)).toEqual(["`post` is not served - did you mean `POST`?", "`params` is not served - did you mean `Params`?", "`HEAD` is not served - GET answers HEAD."]);
+    expect(problems("api/(a).ts", ["GET", "post", "params", "HEAD"], "route", false, false)).toEqual(["`post` is not served - did you mean `POST`?", "`HEAD` is not served - GET answers HEAD."]);
     expect(problems("api/a/index.ts", ["Default", "Head"], "gate", false, false)).toEqual(["No gate - export default () => { ... }.", "`Default` is not served - did you mean `default`?", "`Head` is not served - GET answers HEAD."]);
     expect(problems("api/a.ts", ["params", "head"], "call", false, false)).toEqual([]);
   });
 
-  it("will take Params on a route or a folder's gate, but not in api/index.ts", () => {
-    expect(problems("api/(a).ts", ["GET", "Params"], "route", false, false)).toEqual([]);
-    expect(problems("api/a/index.ts", ["Params"], "gate", false, false)).toEqual([]);
-    expect(problems("api/index.ts", ["default", "Params"], "gate", true, false)).toEqual(["exports Params, but api/ has no root param - declare it on a folder's index."]);
+  it("will refuse a stale Params on a route or gate, naming the [name] that replaced it", () => {
+    const stale = "export const Params is gone - a param is a [name] folder or file on the path, api/photo/[id].ts, and its handlers and gates read it on this: export function GET(this: { id: string }).";
+
+    expect(problems("api/(a).ts", ["GET", "Params"], "route", false, false)).toEqual([stale]);
+    expect(problems("api/a/index.ts", ["Params"], "gate", false, false)).toEqual([stale]);
   });
 
   it("will refuse a class gate, a default beside verbs, and a gate or route with nothing it serves", () => {
@@ -379,7 +371,7 @@ describe("importErrors", () => {
       "avatar() matches the route api/account/(avatar).ts - rename one.",
       "`Sealed` is also exported by api/account/index.ts, and both would cross as /api/account#Sealed - rename one.",
     ]);
-    expect(importErrors(route(["room", ":id", "notes"]), ["rename", "Taken"], scan, [], [])).toEqual(["rename() - a call can't sit below a folder with Params, which it has no page URL to fill from; move it to a static path and take the value as an argument."]);
+    expect(importErrors(route(["room", ":id", "notes"]), ["rename", "Taken"], scan, [], [])).toEqual(["rename() - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument."]);
     expect(importErrors(route(["room", ":id", "notes"]), ["Taken"], { ...scan, problems: ["broken"] }, [], [])).toEqual(["broken"]);
   });
 });

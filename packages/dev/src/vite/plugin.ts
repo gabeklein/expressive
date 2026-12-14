@@ -16,7 +16,6 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, staticPaths } from "./routes";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
-import { apiParams, declared } from "./params";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -490,13 +489,6 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (problem) this.error(`${relative(root, path)} ${problem}`);
       if (!options?.ssr) await opens(this, code, path);
-
-      const verbs = options?.ssr && apiRoute(path);
-      const own = verbs && declared(relative(root, path).split(sep).join("/"), path, code);
-
-      if (!own || !verbs.params) return;
-
-      return { code: code.slice(0, own.start) + apiParams(own.keys, verbs.params.names) + code.slice(own.end), map: null };
     },
 
     generateBundle(_options, bundle) {

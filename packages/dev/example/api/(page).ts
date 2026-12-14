@@ -1,3 +1,1 @@
-export const Params = { number: 1 };
-
-export const GET = () => ({ page: Params.number });
+export const GET = () => ({ page: 1 });

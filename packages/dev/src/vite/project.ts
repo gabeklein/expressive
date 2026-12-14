@@ -229,10 +229,10 @@ const apiImports = (from: string, api: ApiEntry) =>
 
 const apiModule = (route: ApiFile, i: number) => (route.kind === "call" ? `{ ${exposed(route).map((name, j) => `${JSON.stringify(name)}: a${i}_${j}`).join(", ")} }` : `a${i}`);
 
-const apiRef = ({ name, path, kind, calls, classes, numeric }: ApiFile) => {
+const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
   const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
 
-  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
+  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
 };
 
 const apiArg = (api: ApiEntry) => {

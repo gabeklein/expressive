@@ -1,8 +1,6 @@
 import { BadRequest, Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
-import { NUMBER } from "../number";
-
 export type Exports = Record<string, unknown>;
 
 /** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and what it is - a folder's `index` gate, a `(name)` route or a plain module of calls. */
@@ -14,8 +12,8 @@ export interface ApiRoute {
   calls?: Endpoint["signatures"];
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
-  /** Params that match only a number. */
-  numeric?: string[];
+  /** The name a `[...name]` route takes the rest of the path as. */
+  rest?: string;
   load(): Exports | Promise<Exports>;
 }
 
@@ -42,6 +40,13 @@ export const VERBS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const SAFE = ["GET", "HEAD", "OPTIONS"];
 
 const trees = new WeakMap<ApiRoute[], Node>();
+
+/** The params a module's handler or gate sees as `this` - each `[name]` matched on its path, a rest as `string[]`. */
+export function thisOf(params: Record<string, string>, rest?: string): Record<string, string | string[]> {
+  const { "*": below, ...named } = params;
+
+  return rest ? { ...named, [rest]: below!.split("/") } : named;
+}
 
 /** Whether `pathname` belongs to the folder: `prefix` itself or below it. */
 export const owns = ({ prefix }: Api, pathname: string) => pathname === prefix || pathname.startsWith(prefix + "/");
@@ -141,10 +146,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   }
 
   const { gates, route, params, below = [] } = match(treeOf(await api.routes()), segments);
-  const numeric = (at: { route: ApiRoute; params: Record<string, string> }) => at.route.numeric?.every(name => at.params[name] === undefined || NUMBER.test(at.params[name])) ?? true;
-
-  if (![...gates, ...(route ? [{ route, params: params! }] : [])].every(numeric)) throw new NotFound(`${pathname} - a segment there must be a number.`);
-  const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as (() => unknown) | undefined })));
+  const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as Function | undefined })));
   const active = loaded.filter(gate => gate.run);
   const exports = route && (await route.load());
   const verbs = exports ? VERBS.filter(verb => verb in exports) : [];
@@ -152,7 +154,10 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || exports.default : caught?.exports.default;
 
   const last = async (): Promise<Response> => {
-    if (handler) return layer(handler as () => unknown, undefined, { params: caught?.params ?? params, dev });
+    if (handler) {
+      const at = caught ?? { route: route!, params: params! };
+      return layer(() => (handler as Function).call(thisOf(at.params, at.route.rest)), undefined, { params: at.params, dev });
+    }
     if (!verbs.length) throw new NotFound(api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`);
 
     const allow = verbs.flatMap(verb => (verb === "GET" ? [verb, "HEAD"] : [verb])).join(", ");
@@ -163,7 +168,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   };
 
   const chain = (at: number): Promise<Response> =>
-    at < active.length ? layer(active[at].run!, () => chain(at + 1), { params: active[at].params, dev }) : last();
+    at < active.length ? layer(() => active[at].run!.call(thisOf(active[at].params)), () => chain(at + 1), { params: active[at].params, dev }) : last();
 
   return within(request, [], () => chain(0));
 }

@@ -51,17 +51,19 @@ describe("api routes", () => {
     expect(await (await fetch("/api/files/a/b%2Fc")).json()).toEqual({ "*": "a/b/c" });
   });
 
-  it("will 404 a segment that must be a number and isn't, at the route or a gate above it", async () => {
-    const gate = vi.fn();
+  it("will hand handlers and gates the params on their path as this, a rest as a list, and a catch-all its own", async () => {
+    const seen: unknown[] = [];
     const fetch = serve([
-      { ...route(["org", ":id"], { default: gate }, "gate"), numeric: ["id"] },
-      { ...route(["org", ":id", "page", ":n"], { GET: () => Current.get().params }), numeric: ["n"] },
+      route(["org", ":id"], { default() { seen.push(this); } }, "gate"),
+      route(["org", ":id", "page", ":n"], { GET() { return this; } }),
+      { ...route(["org", ":id", "docs", "*"], { GET() { return this; } }), rest: "path" },
+      route(["org", ":id", "any"], { default() { return [this, Current.get().params]; } }),
     ]);
 
     expect(await (await fetch("/api/org/1/page/2")).json()).toEqual({ id: "1", n: "2" });
-    expect((await fetch("/api/org/1/page/two")).status).toBe(404);
-    expect((await fetch("/api/org/one/page/2")).status).toBe(404);
-    expect(gate).toHaveBeenCalledOnce();
+    expect(await (await fetch("/api/org/1/docs/a/b")).json()).toEqual({ id: "1", path: ["a", "b"] });
+    expect(await (await fetch("/api/org/1/any/x/y")).json()).toEqual([{ id: "1" }, { id: "1", "*": "x/y" }]);
+    expect(seen).toEqual([{ id: "1" }, { id: "1" }, { id: "1" }]);
   });
 
   it("will answer HEAD by GET without a body, and list HEAD in Allow beside GET", async () => {

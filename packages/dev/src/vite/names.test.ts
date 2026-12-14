@@ -22,23 +22,20 @@ describe("renamed", () => {
     expect(renamed("(café-1).tsx", false, false)).toBeUndefined();
   });
 
-  it("will pass a (name) file in api/, refuse a (name) folder, and say what each old name became", () => {
-    expect([renamed("(about).ts", false, true), renamed("about.ts", false, true), renamed("shop", true, true)]).toEqual([undefined, undefined, undefined]);
+  it("will pass a (name) file or a [name] param in api/, refuse a (name) folder and a rest folder", () => {
+    expect([renamed("(about).ts", false, true), renamed("about.ts", false, true), renamed("shop", true, true), renamed("[id].ts", false, true), renamed("[id]", true, true), renamed("[...rest].ts", false, true), renamed("[children].ts", false, true)]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
     expect(renamed("(shop)", true, true)).toBe("a folder in api/ has a plain name - the route is (shop).ts beside it, and shop/ holds its helpers and its gate.");
     expect(renamed("(index).ts", false, true)).toBe("index.ts gates its folder - serve the folder's own path from a route named for it, beside it: (<folder>).ts.");
-    expect(renamed("[id].ts", false, true)).toBe('[id] is gone - declare the param in a module named for the folder, beside it as (<folder>).ts: export const Params = { id: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.');
-    expect(renamed("[...rest].ts", false, true)).toBe("[...rest] is gone - declare a rest param on a route named for the folder, beside it as (<folder>).ts: export const Params = { rest: [] as string[] }.");
-    expect(renamed("[...].ts", false, true)).toMatch(/^\[\.\.\.\] is gone - a route's default answers its path and everything below it/);
-    expect(renamed("[id]", true, true)).toBe('[id] is gone - move its routes up a level and declare the param on the index there, which moves that folder\'s routes below it: export const Params = { id: "" }.');
-    expect(renamed("[id].ts", false, true, true)).toBe('[id] is gone - api/ has no root param. Move it into a folder: api/(<folder>).ts with export const Params = { id: "" }.');
-    expect(renamed("(:x).ts", false, true)).toBe("a name starting with : or * reads as a param - name the route (name).ts and declare a Params export.");
+    expect(renamed("[...rest]", true, true)).toBe("a rest param takes the rest of the path, leaving none for a folder - serve it from a route, [...rest].ts.");
+    expect(renamed("[a-b].ts", false, true)).toBe("[a-b] names a field of this - use letters, digits, _ or $, not starting with a digit.");
+    expect(renamed("(:x).ts", false, true)).toBe("a name starting with : or * reads as a param - name it [name].ts.");
     expect(renamed("(a)(b).ts", false, true)).toBe("a route is named (name) - one plain name in parentheses, no brackets.");
-    expect(renamed("*.ts", false, true)).toBe("a name starting with : or * reads as a param - name the route (name).ts and declare a Params export.");
+    expect(renamed("*.ts", false, true)).toBe("a name starting with : or * reads as a param - name it [name].ts.");
   });
 
   it("will pass a (name) or a [name] param in app/, and fail a param it can't name", () => {
     expect([renamed("(about).tsx", false, false), renamed("(shop)", true, false), renamed("about.tsx", false, false)]).toEqual([undefined, undefined, undefined]);
-    expect([renamed("[id].tsx", false, false), renamed("[id]", true, false), renamed("[...rest].tsx", false, false), renamed("[slug].tsx", false, false, true)]).toEqual([undefined, undefined, undefined, undefined]);
+    expect([renamed("[id].tsx", false, false), renamed("[id]", true, false), renamed("[...rest].tsx", false, false), renamed("[slug].tsx", false, false)]).toEqual([undefined, undefined, undefined, undefined]);
     expect(renamed("(index).tsx", false, false)).toBe("it is the folder's own module - rename it index.tsx");
     expect(renamed("[].tsx", false, false)).toBe("a param needs a name - [id].tsx.");
     expect(renamed("[...]", true, false)).toBe("a rest param needs a name - [...rest]/.");
