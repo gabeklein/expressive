@@ -711,8 +711,10 @@ import { rename, Taken } from "./_index";
   module, so Sass partials work anywhere in `app/`.
 - A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
   and either build.
-- Calls sit on static paths for now: a `_` module below a folder whose route declares params fails -
-  take ids as arguments. A folder's rest param doesn't count.
+- Calls belong to a folder's path, never its params: below a route with params, a `_` module is served
+  at its folders' static path with every param segment left out - `(admin)/(claim)/_index.ts`'s
+  `assignId` under `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`. Pass ids as
+  arguments.
 - Generation fails on: `(_name)`; any `_` folder - a module is one file; `_.ts` (the folder's module
   is `_index.ts`); a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
   module script; two `_` modules on one path (`_index.ts` and `_index.tsx`); a link anywhere under

@@ -60,7 +60,7 @@ app/(admin)/
   required field), whose server data comes through calls.
 - A gate with no calls at or below it fails: it gates nothing.
 - A `_` module that breaks a rule of its own (a class gate, a gate over nothing, unparsed, beside a
-  folder of its name, on `/api` or `build.assetsDir`, below params) fails the build. In dev it serves
+  folder of its name, on `/api` or `build.assetsDir`) fails the build. In dev it serves
   nothing: a POST at or below its path answers 500 naming it, and pages, other modules and `handle` keep
   working.
 - A declared default that isn't a function at runtime refuses every call it would gate with a 500.
@@ -79,15 +79,15 @@ app/(admin)/
   - at `app/`, a module or a `_index.ts` call named `api`, or matching `build.assetsDir`, which the host serves.
     `_` calls are served under `base`, so `base` needs no check - though pages don't route under a
     non-root `base` yet.
-- Until param inheritance lands, a `_` module below a folder whose route declares params fails
-  generation; a folder's rest param doesn't count.
+- Calls belong to a folder's path, never its params. A `_` module below a route with params is served
+  at its folders' static path, every param segment left out: `(admin)/(claim)/_index.ts`'s `assignId`
+  beside `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`, and takes the id as an
+  argument. No param reaches `Current`, and gates match the static path.
 - Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,
   checked like any argument.
 
 ## Later
 
-- A folder's `_index.ts` calls inheriting its list/detail leaf's params: `(claim)/_index.ts`'s `save` at
-  `POST /claim/7/save` beside `(claim).tsx` with `{ id: "" }`, `id` readable on the server.
 - A session the host owns: one opaque `HttpOnly`, `Secure`, `SameSite=Lax` cookie shared by `api/` and `_`
   calls, a session-scoped Model, identity bound by the app, 401 handled in the router. Storage on
   Workers (signed cookie or Durable Object/KV) and rotation are open.
