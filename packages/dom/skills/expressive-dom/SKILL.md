@@ -367,7 +367,7 @@ Put `css` in a `<style>` in the document head. Calls are independent and can run
 - Text the parser merged is split back; markup that differs is replaced where it differs, and leftover nodes and attributes are removed. Matching attributes are not rewritten and `autoFocus` does not refocus.
 - A subtree that suspends keeps its server markup - no fallback, no listeners - and is adopted once it renders. One the server did not render shows its fallback.
 - A head element replaces its identical server copy from `head` - a stylesheet link once the new one loads. Without `head` in the page, an identical shell element is replaced instead.
-- Keep `css` in its `<style>` in the head: the first render or hydrate into the document adopts it as its sheet - server class names kept, rules it holds not reinserted. Without it, the client opens its own sheet under plain names.
+- Keep `css` in its `<style>` in the head, comments intact: the document's first styled render or hydrate adopts it as its sheet - server class names kept, rules it holds not reinserted. One render's `css` per document; others are not adopted. Without it, the client opens its own sheet under plain names.
 
 ## Hot reload (Vite)
 
