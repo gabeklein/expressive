@@ -280,7 +280,7 @@ function emit(block: Block, depth: number, styles: Styles): string {
   ).join('');
   const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
   const css = block.group ? `\0${groups++}` : styles.serialize(block.declarations);
-  const key = [...at, selector, css, block.ordinal].join('\0');
+  const key = [...at, selector, block.group ? css : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [
     depth ? `${block.name}-d${depth}` : block.name,
     ...when.map((condition) => typeof condition == 'string' ? condition : condition.on.name + condition.state),
