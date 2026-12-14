@@ -2,10 +2,12 @@ import { Link, Route } from "@expressive/dev";
 import { Component, set } from "@expressive/mvc";
 
 import { enter } from "../../../api/room";
+import { topic } from "../_index";
 
 export default class Room extends Route {
   id = "new";
   entered = set(() => (this.id == "new" ? "new" : enter(this.id)), true);
+  topic = "";
 
   protected Layout({ children }: { children?: Component.Node }) {
     return (
@@ -19,7 +21,7 @@ export default class Room extends Route {
   }
 
   protected Index() {
-    const { entered: id } = this;
+    const { entered: id, topic: said } = this;
 
     if (id == "new") return <h1>New room</h1>;
 
@@ -28,6 +30,8 @@ export default class Room extends Route {
         <h1>Room {id}</h1>
         <Link to={`/room/${id}/notes`}>Notes</Link> {" | "}
         <Link to="/room/2">Room 2</Link>
+        <button onClick={async () => (this.topic = await topic(id))}>Topic</button>
+        <output>{said}</output>
       </>
     );
   }
