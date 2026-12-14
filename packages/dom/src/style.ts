@@ -3,7 +3,7 @@ import type { Claim, Declaration, Styles, StyleTarget } from '@expressive/jsx';
 
 type Position = [depth: number, ordinal: number];
 
-const ENTRY = /^\/\*([^,*]+),([^*]+)\*\/(?:@[^{]*\{)*([^{]*)/;
+const ENTRY = /^\s*\/\*(\d+),(-?[\d.]+)\*\/(.*)\{/;
 const OWN = /(?:^|\s)\.([\w-]+)/;
 const known = new WeakMap<StyleTarget, Styles>();
 const roots = new WeakMap<Document, Map<object, HTMLStyleElement>>();
@@ -45,9 +45,9 @@ function sheet(document: Document): Styles {
     live: () => !!element?.sheet,
     insert(rule, index) {
       if (names) {
-        const [, depth, ordinal, selector] = ENTRY.exec(rule)!;
+        const [, depth, ordinal, prelude] = ENTRY.exec(rule)!;
 
-        if (names.has(own(selector)!)) return;
+        if (names.has(prelude)) return;
 
         index = positions.findIndex(([d, o]) => d > +depth || d == +depth && o > +ordinal);
         if (index < 0) index = positions.length;
@@ -73,12 +73,13 @@ function prerendered(document: Document): [HTMLStyleElement, Set<string>, Positi
     const names = new Set<string>();
     const positions: Position[] = [];
 
-    for (const [, depth, ordinal, selector] of text.matchAll(new RegExp(ENTRY.source, 'gm'))) {
-      const name = own(selector);
+    for (const [, depth, ordinal, prelude] of text.matchAll(new RegExp(ENTRY.source, 'gm'))) {
+      const rule = rules[positions.length];
+      const selector = rule && selectorOf(rule);
 
-      if (name != own(selectorOf(rules[positions.length]))) continue;
+      if (!rule || selector && own(selector) != own(prelude.slice(prelude.lastIndexOf('{') + 1))) continue;
 
-      names.add(name!);
+      names.add(prelude);
       positions.push([+depth, +ordinal]);
     }
 
@@ -86,9 +87,9 @@ function prerendered(document: Document): [HTMLStyleElement, Set<string>, Positi
   }
 }
 
-function selectorOf(rule: CSSRule | undefined): string {
+function selectorOf(rule: CSSRule | undefined): string | undefined {
   while (rule && !('selectorText' in rule)) rule = (rule as CSSGroupingRule).cssRules[0];
-  return rule ? (rule as CSSStyleRule).selectorText : '';
+  return rule && (rule as CSSStyleRule).selectorText;
 }
 
 function own(selector: string) {
@@ -154,7 +155,7 @@ function serialize(document: Document, declarations: Declaration) {
 }
 
 function applyClaim(element: Element, before: Claim | undefined, after: Claim) {
-  const previous = before || { className: element.getAttribute('class') || '', declarations: {} };
+  const previous = before || { className: '', declarations: {} };
 
   if (previous.className !== after.className) {
     if (after.className) element.setAttribute('class', after.className);

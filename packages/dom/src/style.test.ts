@@ -261,8 +261,8 @@ describe('prerendered sheet', () => {
     const sheet = page.head.appendChild(page.createElement('style'));
     const root = page.body.appendChild(page.createElement('main'));
 
-    other.textContent = '.other{color: red;}';
-    sheet.textContent = css;
+    other.textContent = '/* reset, base */ .other{color: red;}';
+    sheet.textContent = `\n  ${css}`;
     root.innerHTML = html;
 
     return { page, root, sheet };
@@ -285,7 +285,8 @@ describe('prerendered sheet', () => {
     hydrate(createElement(Card, {}), root);
 
     expect(observer.takeRecords()).toEqual([]);
-    expect(page.querySelectorAll('style[data-expressive=dom]')).toEqual(page.querySelectorAll('style:nth-child(2)'));
+    expect(page.querySelectorAll('style[data-expressive=dom]')).toHaveLength(1);
+    expect(sheet.dataset.expressive).toBe('dom');
     expect(sheet.sheet!.cssRules).toHaveLength(before);
   });
 
@@ -317,5 +318,34 @@ describe('prerendered sheet', () => {
     hydrate(createElement(Panel, {}), root);
 
     expect(selectors(sheet)).toEqual(['.Panel', '.Panel_b']);
+  });
+
+  it('will keep its place past a rule or group the browser emptied', async () => {
+    const Card = () => createElement('section', { children: [createElement('b', {}), createElement('i', {})] });
+
+    style(Card, { color: 'blue', '@media (min-width: 1px)': { color: 'red' }, _b: { color: 'red' }, _i: { color: 'red' } });
+
+    const { root, sheet } = await prerender(createElement(Card, {}));
+    const rules = sheet.sheet!;
+
+    (rules.cssRules[1] as CSSMediaRule).deleteRule(0);
+    rules.deleteRule(2);
+    hydrate(createElement(Card, {}), root);
+
+    expect(selectors(sheet)).toEqual(['.Card', '.Card_b', '.Card_i']);
+    expect([...rules.cssRules].filter((rule) => rule.cssText.startsWith('@media'))).toHaveLength(1);
+  });
+
+  it('will insert a scoped rule beside one it holds under the same state', async () => {
+    const List = (props: { more?: boolean }) => createElement('ul', { children: [createElement('li', {}), props.more && createElement('em', {})] });
+
+    style(List, { ':has(> .k)': { _li: { color: 'red' }, _em: { color: 'blue' } } });
+
+    const { page, root, sheet } = await prerender(createElement(List, {}));
+
+    hydrate(createElement(List, {}), root);
+    render(createElement(List, { more: true }), page.body.appendChild(page.createElement('div')));
+
+    expect([...sheet.sheet!.cssRules].filter((rule) => rule.cssText.includes('List_em'))).toHaveLength(1);
   });
 });
