@@ -799,27 +799,38 @@ export function host(dotenv: boolean): Plugin<Host> {
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
-      let serverTable: Promise<{ routes: ApiRoute[]; broken: ServerModule[] }> | undefined;
+      type ServerTable = { routes: ApiRoute[]; broken: ServerModule[]; paths: Map<string, string[][]> };
 
-      /** Each `_` module's call paths as last scanned, by file - what tells a call from any other POST while a module or generation is broken. */
-      let callPaths = new Map<string, string[][]>();
+      let serverTable: Promise<ServerTable> | undefined;
+      let lastTable: ServerTable | undefined;
 
-      /** The `_` modules that serve as routes, and those that break the rules, which serve nothing. */
-      const serverTableOf = async () => {
+      /**
+       * The `_` modules that serve as routes; those that break the rules serve nothing, each a gate refusing every call at or below it.
+       * `paths` are each module's call paths - scanned, else read from its text with those `last` knew - which tell a call from any other POST.
+       */
+      const serverTableOf = async (last = new Map<string, string[][]>()): Promise<ServerTable> => {
         const checked = await serverChecked(sources);
         const scanned = new Exposure();
-        const last = callPaths;
-
-        callPaths = new Map();
+        const paths = new Map<string, string[][]>();
 
         for (const { file, path, scan } of checked) {
-          const calls = (scan ?? (await serverScan(file, sources).catch(() => undefined)))?.calls ?? exportedNames(file);
-          const known = calls.length ? calls.map(call => [...path, call]) : last.get(file);
+          const read = scan ?? (await serverScan(file, sources).catch(() => undefined));
+          const known = read ? read.calls.map(call => [...path, call]) : [...exportedNames(file).map(call => [...path, call]), ...(last.get(file) ?? [])];
 
-          if (known) callPaths.set(file, known);
+          paths.set(file, known);
         }
 
         for (const { file, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...serverAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors });
+
+        const broken = checked.filter(({ problems }) => problems.length);
+        const refusing = broken.map(({ name, path, problems }): ApiRoute => ({
+          name,
+          path,
+          kind: "gate",
+          load: () => {
+            throw new Error(problems.join("\n"));
+          },
+        }));
 
         const routes = checked.flatMap(({ file, name, path, problems }): ApiRoute[] => {
           if (problems.length) return [];
@@ -845,33 +856,32 @@ export function host(dotenv: boolean): Plugin<Host> {
           return [call, { name, path, kind: "gate", load }];
         });
 
-        return { routes, broken: checked.filter(({ problems }) => problems.length) };
+        return { routes: [...refusing, ...routes], broken, paths };
       };
 
       const serverTabled = () =>
-        (serverTable ??= serverTableOf().then(
-          table => ((table.broken.length && (serverTable = undefined)), table),
+        (serverTable ??= serverTableOf(lastTable?.paths).then(
+          table => ((lastTable = table), (table.broken.length && (serverTable = undefined)), table),
           error => ((serverTable = undefined), Promise.reject(error)),
         ));
 
-      const serverRouting: Api = {
-        prefix: base.slice(0, -1),
-        routes: async () => (await serverTabled()).routes,
+      /** `app/`'s `_` calls for one request, all from the one table it first asks for. */
+      const serverRoutingOf = (): Api & { table: () => Promise<ServerTable> } => {
+        let table: Promise<ServerTable> | undefined;
+        const once = () => (table ??= serverTabled());
+
+        return { prefix: base.slice(0, -1), routes: async () => (await once()).routes, table: once };
       };
 
-      /** The call a POST names, its path as scanned - `undefined` for any other request. */
-      const callAt = (request: Request) => {
+      /** Whether a POST names one of `paths`, a module's calls. */
+      const names = (paths: string[][] | undefined, request: Request) => {
         const path = new URL(request.url).pathname.slice(base.length - 1).split("/").filter(Boolean).map(decoded);
 
-        return [...callPaths.values()].flat().find(call => call.length == path.length && call.every((part, i) => path[i] === part));
+        return !!paths?.some(call => call.length == path.length && call.every((part, i) => path[i] === part));
       };
 
-      /** What is wrong with a broken `_` module a call would reach - its module at or below the broken one's path - `undefined` for none. */
-      const refusal = (broken: ServerModule[], request: Request) => {
-        const call = callAt(request);
-
-        return call && broken.find(module => module.path.every((part, i) => call[i] === part))?.problems.join("\n");
-      };
+      /** What is wrong with a broken `_` module whose own call a POST names - `undefined` for none. */
+      const refusal = ({ broken, paths }: ServerTable, request: Request) => broken.find(module => names(paths.get(module.file), request))?.problems.join("\n");
 
       const shifted = (file: string) => {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
@@ -979,13 +989,14 @@ export function host(dotenv: boolean): Plugin<Host> {
           if (privatePath(request)) return await send(res, new Response("Not found.", { status: 404 }));
 
           let broken: string | undefined;
+          const serverRouting = serverRoutingOf();
           const called =
             !owned &&
             !!privacy &&
             request.method === "POST" &&
-            (await serverTabled().then(
-              table => !(broken = refusal(table.broken, request)) && isCall(serverRouting, request),
-              error => ((broken = callAt(request) && (error as Error).message), false),
+            (await serverRouting.table().then(
+              table => !(broken = refusal(table, request)) && isCall(serverRouting, request),
+              error => ((broken = names([...(lastTable?.paths.values() ?? [])].flat(), request) ? (error as Error).message : undefined), false),
             ));
 
           if (broken) return await send(res, Response.json({ message: stripVTControlCharacters(broken) }, { status: 500 }));

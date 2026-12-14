@@ -2105,6 +2105,36 @@ describe("vite host", () => {
       await passed();
     });
 
+    it("will refuse in dev every call below a broken module through its own gate, however the request arrives, and only a broken module's own calls besides", async () => {
+      const root = realpathSync(project({
+        ...HIDDEN,
+        "index.ts": "export default { async handle({ request, next }: any) { const url = new URL(request.url); return url.pathname.startsWith('/rpc/') ? next(new Request(new URL(url.pathname.slice(4), url), request)) : next(); } };",
+        "app/(admin)/_index.ts": "export async function save(name: string) { return name; } export async function report() { return 'own'; }",
+        "app/(admin)/index.tsx": `import * as report from "./_report"; import { save, report as own } from "./_index"; export default () => <h1>{String([report, save, own])}</h1>;`,
+      }));
+      const server = await serve(root);
+      vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
+      await server.listen(0);
+      await server.transformRequest("/app/(admin)/index.tsx");
+      const post = async (path: string) => {
+        const reply = await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json", "x-pass": "1" }, body: '["a"]' });
+        return [path, reply.status, await reply.text()];
+      };
+      const change = (file: string, code: string) => (writeFileSync(join(root, file), code), server.watcher.emit("change", join(root, file)));
+
+      expect(await post("/rpc/admin/save")).toEqual(["/rpc/admin/save", 200, '"a"']);
+      expect((await post("/admin/report/monthly"))[1]).toBe(200);
+
+      change("app/(admin)/_report.ts", "export { weekly }; export async function (");
+
+      expect(await post("/admin/report/monthly")).toEqual(["/admin/report/monthly", 500, expect.stringContaining("app/(admin)/_report.ts: it doesn't parse - ")]);
+      expect(await post("/admin/report")).toEqual(["/admin/report", 200, '"own"']);
+
+      change("app/_index.ts", "export default ( export async function ping() {}");
+
+      for (const path of ["/admin/save", "/rpc/admin/save"]) expect(await post(path)).toEqual([path, 500, expect.stringContaining("app/_index.ts: it doesn't parse - ")]);
+    });
+
     it("will retry a failed _ scan on the next call, without waiting for a change under app/", async () => {
       const root = realpathSync(project({ ...HIDDEN, "app/(admin)/_report.ts": "export default class Gate {} export async function monthly() { return 1; }" }));
       const server = await serve(root);
