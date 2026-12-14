@@ -431,15 +431,37 @@ describe("serverModules", () => {
     ]);
   });
 
-  it("will fail a _ module below params, named for a route folder beside it, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
+  it("will serve a _ module below params at its folders' static path, every param segment left out", async () => {
+    expect((await servers({
+      "index.tsx": `${ROUTE} export default class Root extends Route { params = { path: [] as string[] }; }`,
+      "_index.ts": CALL,
+      "(admin)/(claim)/index.tsx": `${ROUTE} export default class Claim extends Route { params = { id: "" }; }`,
+      "(admin)/(claim)/_index.ts": GATE + CALL,
+      "(admin)/(claim)/_notes.ts": CALL,
+      "(admin)/(claim)/(line)/index.tsx": `${ROUTE} export default class Line extends Route { params = { n: 0, part: "a" }; }`,
+      "(admin)/(claim)/(line)/_index.ts": CALL,
+      "(convoy)/index.tsx": PAGE,
+      "(convoy).tsx": `${ROUTE} export default class Convoy extends Route { params = { id: "" }; }`,
+      "(convoy)/_index.ts": CALL,
+    })).map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/_index.ts", ""],
+      ["app/(admin)/(claim)/_index.ts", "admin/claim"],
+      ["app/(admin)/(claim)/_notes.ts", "admin/claim/notes"],
+      ["app/(admin)/(claim)/(line)/_index.ts", "admin/claim/line"],
+      ["app/(convoy)/_index.ts", "convoy"],
+    ]);
+  });
+
+  it("will fail a _ module named for a route folder beside it, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
     const error: Error = await servers({
       "index.tsx": PAGE,
       "_api.ts": CALL,
       "_index.ts": "export async function api() {}",
       "(api)/_index.ts": CALL,
       "(room)/index.tsx": `${ROUTE} export default class Room extends Route { params = { id: "" }; }`,
-      "(room)/_index.ts": CALL,
-      "(room)/(sub)/_x.ts": CALL,
+      "(room)/(chat)/index.tsx": PAGE,
+      "(room)/(chat)/_index.ts": CALL,
+      "(room)/_chat.ts": CALL,
       "(admin)/(claims)/index.tsx": PAGE,
       "(admin)/_claims.ts": CALL,
       "(admin)/(Pair)/index.tsx": PAGE,
@@ -457,8 +479,7 @@ describe("serverModules", () => {
       "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
       "app/(api)/_index.ts would serve /api, which belongs to api/ - rename it.",
       "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
-      "app/(room)/(sub)/_x.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
-      "app/(room)/_index.ts: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.",
+      "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
       "app/_api.ts would serve /api, which belongs to api/ - rename it.",
       "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
       "app/_index.ts: api() would serve /api, which belongs to api/ - rename it.",

@@ -171,8 +171,8 @@ interface Walk {
 }
 
 /**
- * The `_` modules in `app/`, each with its path and what is wrong with it: one that would fail generation - below params, named
- * for a route folder, serving `/api`, unparsed, a class gate, a gate with nothing to gate - or whose calls would sit under a prefix in
+ * The `_` modules in `app/`, each with its path and what is wrong with it: one that would fail generation - named for a route
+ * folder, serving `/api`, unparsed, a class gate, a gate with nothing to gate - or whose calls would sit under a prefix in
  * `hosted`, `"assets"` for `build.assetsDir`. Throws only as generation does.
  */
 export async function serverModules(appDir: string, modules: Modules, hosted: string[] = []): Promise<ServerModule[]> {
@@ -233,13 +233,12 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
   })));
 }
 
-/** Each `_` module with its path and what is wrong with it: below params, named for a route folder beside it, serving `/api`, unparsed, a class gate, or a gate with no call to gate. */
+/** Each `_` module with its path - its folders' static segments, never their params - and what is wrong with it: named for a route folder beside it, serving `/api`, unparsed, a class gate, or a gate with no call to gate. */
 async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
   const modules: Listed[] = [];
   const read = await readServer(root);
 
-  (function visit(node: RouteNode, path: string[], dynamic: boolean): boolean {
-    const params = dynamic || !!node.key;
+  (function visit(node: RouteNode, path: string[]): boolean {
     const own = (node.server ?? []).map(({ file, module }) => {
       const name = nameOf(appDir, file);
       const scan = read.get(file)!;
@@ -249,7 +248,6 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
       const problems: string[] = [];
 
       if ("error" in scan) problems.push(`${name}: it doesn't parse - ${scan.error}`);
-      if (params) problems.push(`${name}: its folder sits below params, which its calls have no page URL to fill from - move it to a folder without params and take ids as arguments.`);
       if (folder) problems.push(`${name}: \`${basename(folder)}\` is a folder: its server module is \`${nameOf(appDir, join(folder, `_index${extname(file)}`))}\`.`);
       if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) problems.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
       if (at[0]?.toLowerCase() === "api") problems.push(`${name} would serve /api, which belongs to api/ - rename it.`);
@@ -262,14 +260,14 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
       return { listed, module, calls: !!calls.length || "error" in scan };
     });
 
-    const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment], params)).some(Boolean);
+    const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.segment])).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
     for (const { listed, module, calls } of own)
       if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: \`_\` names are server modules, and its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
 
     return any;
-  })(root, [], false);
+  })(root, []);
 
   return modules;
 }

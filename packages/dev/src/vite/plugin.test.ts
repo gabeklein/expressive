@@ -1593,6 +1593,32 @@ describe("vite host", () => {
       await gated(request => fetch(server.resolvedUrls!.local[0].replace(/\/$/, "") + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: "[]" }));
     });
 
+    it("will serve a _ module below a param route at the folder's static path, its pages still taking the params, in dev and a build", async () => {
+      const files = {
+        "index.html": "<html><body></body></html>",
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": PAGE,
+        "app/(admin)/(claim)/index.tsx": `import { Route } from "@expressive/dev"; import { assignId } from "./_index"; import { log } from "./_notes"; export default class Claim extends Route { params = { id: "" }; render() { return <h1>{String([assignId, log])}</h1>; } }`,
+        "app/(admin)/(claim)/_index.ts": "export default () => {}; export async function assignId(id: string) { return 'assigned ' + id; }",
+        "app/(admin)/(claim)/_notes.ts": "export async function log(id: string) { return 'logged ' + id; }",
+      };
+      const { default: app } = await built(project(files));
+      const server = await serve(realpathSync(project(files)));
+      await server.listen(0);
+      await server.transformRequest("/app/(admin)/(claim)/index.tsx");
+      const post = { method: "POST", headers: { "content-type": "application/json" }, body: '["7"]' };
+
+      for (const [path, reply] of [["/admin/claim/assignId", "assigned 7"], ["/admin/claim/notes/log", "logged 7"]]) {
+        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
+        const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
+
+        expect([path, await prod.json(), await dev.json()]).toEqual([path, reply, reply]);
+      }
+
+      expect((await fetch(new URL("/admin/claim/7", server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } })).status).toBe(200);
+      expect((await app.fetch(new Request("http://localhost/admin/claim/7/assignId", post), {}, {})).status).toBe(404);
+    });
+
     it("will serve a _ module written as .mjs or .mts, in dev and a build", async () => {
       const files = {
         "index.html": "<html><body></body></html>",
