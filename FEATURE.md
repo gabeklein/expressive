@@ -29,7 +29,9 @@ app/(admin)/
 - A `_` module sits in a route folder or `app/` itself. One in a plain folder fails - it has no address.
 - Its async exports are calls, opened by client import as in `api/`. The client imports only its calls,
   `Error` classes and types; anything else fails.
-- A `_` module is importable directly only from its own route folder and below - client or server, `index.html` too. So a
+- A `_` module is importable directly only from its own route folder and below - client or server. A
+  build holds `index.html` to it too; dev can't, since Vite gives every module request `index.html` as
+  its importer. So a
   leaf `(claim).tsx` may import a sibling `./_report`; `(route)/_index.ts` keeps a module to one route. A
   cross-folder import fails, so `(folder)/` never appears in an import path. Shared server code goes in
   `api/`. The rule checks direct imports only; a re-export through a plain module opens nothing, since
@@ -61,9 +63,12 @@ app/(admin)/
 - A gate with no calls at or below it fails: it gates nothing.
 - A `_` module that breaks a rule of its own (a class gate, a gate over nothing, unparsed, beside a
   folder of its name, calls under `/api` or `build.assetsDir`) fails the build. In dev it serves
-  nothing: a call at or below its path answers 500 naming it, and pages, other modules, `handle` and
-  every POST that isn't a call keep working. A call is told apart by the names its module exports, as
-  last scanned - read from the text when it doesn't parse.
+  nothing: a call at or below its path answers 500 naming it - its gate refuses inside dispatch, so a
+  `handle` that rewrites the URL reaches the refusal too - and pages, other modules, `handle` and every
+  POST that isn't a call keep working. Its own calls, which have no route, are told apart by the names
+  it exports, as last scanned - read from its text when it doesn't parse. While generation fails, the
+  last listing's calls answer its error. Unknown: a call added since, or any call when generation broke
+  before the session's first POST.
 - A declared default that isn't a function at runtime refuses every call it would gate with a 500.
 - `app/_index.ts` gates every `_` call. `api/index.ts` stays `/api`'s gate; an app that wants one session
   for both starts it from a function the `api/` gate exports.
@@ -78,10 +83,10 @@ app/(admin)/
 - Fail the build:
   - `_claims.ts` beside a `(claims)/` folder - that folder's module is `(claims)/_index.ts`;
   - a call under `/api` beside an `api/` folder, or under `build.assetsDir`, which the host serves -
-    compared on every segment, naming the folder, module or call to rename;
-  - a module name holding `"`, `:`, `*`, `#` or `?`, which would break its path.
-    `_` calls are served under `base`, so `base` needs no check - though pages don't route under a
-    non-root `base` yet.
+    compared on every segment, naming the folder, module or call to rename. `_` calls are served under
+    `base`, so `base` needs no check - though pages don't route under a non-root `base` yet.
+- Fail generation: a module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, which would
+  break its path.
 - Calls belong to a folder's path, never its params. A `_` module below a route with params is served
   at its folders' static path, every param segment left out: `(admin)/(claim)/_index.ts`'s `assignId`
   beside `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`, and takes the id as an

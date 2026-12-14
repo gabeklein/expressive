@@ -684,7 +684,8 @@ import { rename, Taken } from "./_index";
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
 - A `_` module may be imported directly only from its own folder and below - client and server code
-  alike, `api/` and `index.html` included, and any spelling of the path too. So `(claim).tsx` may import a sibling
+  alike, `api/` included, and any spelling of the path too. A build holds `index.html` to it as
+  well; dev can't, since Vite gives every module request `index.html` as its importer. So `(claim).tsx` may import a sibling
   `./_report`; to keep a module to one route, give the route a folder and put it in
   `(route)/_index.ts`. Shared server code goes in `api/`. The check is on direct imports: a plain
   module in the folder can re-export a `_` module's calls further out. That opens nothing - the
@@ -716,7 +717,7 @@ import { rename, Taken } from "./_index";
   `assignId` under `(claim)/index.tsx` with `{ id: "" }` is `POST /admin/claim/assignId`. Pass ids as
   arguments.
 - Generation fails on: `(_name)`; any `_` folder - a module is one file; `_.ts` (the folder's module
-  is `_index.ts`); a module name holding `"`, `:`, `*`, `#` or `?`, which would break its path; a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
+  is `_index.ts`); a module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, which would break its path; a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
   module script; two `_` modules on one path (`_index.ts` and `_index.tsx`); a link anywhere under
   `app/`, file or folder, wherever it points - move the files in; a folder under `app/` that can't be
   read. Generation skips dotfiles, `node_modules` and tests, links among them too.
@@ -734,8 +735,11 @@ In dev, an edit to a `_` module re-registers its calls, and one added or removed
 under `app/` logs what is wrong with each `_` module, once. A module that breaks a rule serves
 nothing: a call at or below its path - below a broken gate, every call it would gate - answers a 500
 naming the problem, while pages, the other modules, `handle` and every POST that isn't a call keep
-working. A call is told apart by the names its module exports, as last scanned - read from the text
-when the module doesn't parse; while generation has failed from the start, no POST is a call. A link added under
+working. A broken module's gate refuses inside dispatch, so a `handle` that rewrites the URL reaches it
+too. Its own calls have no route; they are told apart by the names it exports, as last scanned - read
+from its text when it doesn't parse - and while generation fails, the last listing's calls answer its
+error. A call is unknown, and passes on, when it was added since, or when generation broke before the
+session's first POST. A link added under
 `app/` fails generation on the next change. Every request for a `_` file - its path, `/@fs/`,
 `/@id/`, any query - answers 404, a module's stub aside.
 
