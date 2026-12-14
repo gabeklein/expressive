@@ -146,7 +146,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
   /** Every `_` module generation finds, each with what is wrong with it. */
   const serverList = () =>
-    (serverListing ??= serverModules(project.appDir!, modules(), [assetsDir]).then(
+    (serverListing ??= serverModules(project.appDir!, modules(), { ...(existsSync(apiDir) && { api: "belongs to api/" }), [assetsDir]: `the host serves for ${assetsDir}/` }).then(
       list => {
         serverFiles.clear();
         for (const module of list) serverFiles.set(normalizePath(module.file), module);

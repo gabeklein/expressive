@@ -172,20 +172,32 @@ interface Walk {
 
 /**
  * The `_` modules in `app/`, each with its path and what is wrong with it: one that would fail generation - named for a route
- * folder, serving `/api`, unparsed, a class gate, a gate with nothing to gate - or whose calls would sit under a prefix in
- * `hosted`, `"assets"` for `build.assetsDir`. Throws only as generation does.
+ * folder, unparsed, a class gate, a gate with nothing to gate - or whose calls would sit under a prefix in `taken`, which
+ * says who serves it: `{ assets: "the host serves for assets/" }`. Throws only as generation does.
  */
-export async function serverModules(appDir: string, modules: Modules, hosted: string[] = []): Promise<ServerModule[]> {
+export async function serverModules(appDir: string, modules: Modules, taken: Record<string, string> = {}): Promise<ServerModule[]> {
   const listed = await listServer(await scanApp(appDir, modules), appDir);
 
-  for (const { name, path, calls, problems } of listed)
-    for (const first of path.length ? [path[0]] : calls) {
-      const prefix = hosted.find(prefix => prefix.split("/")[0].toLowerCase() === first.toLowerCase());
-
-      if (prefix) problems.push(`${name}${path.length ? "" : `: ${first}()`} would serve /${first}, which the host serves for ${prefix}/ - rename it.`);
-    }
+  for (const module of listed) for (const [prefix, owner] of Object.entries(taken)) module.problems.push(...under(module, prefix, owner));
 
   return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
+}
+
+/** What would put a module's calls under `prefix`, compared on every segment - its folder or name, or a call completing it. */
+function under({ file, name, path, calls }: Listed, prefix: string, owner: string): string[] {
+  const at = prefix.toLowerCase().split("/");
+  const same = (part: string, i: number) => part.toLowerCase() === at[i];
+
+  if (at.length <= path.length && at.every((part, i) => path[i].toLowerCase() === part)) {
+    const end = at.length - 1;
+    const what = end == path.length - 1 && !basename(file).startsWith("_index.") ? "it" : `\`(${path[end]})\``;
+
+    return [`${name} would serve /${path.join("/")}, under /${prefix}, which ${owner} - rename ${what}.`];
+  }
+
+  if (at.length != path.length + 1 || !path.every(same)) return [];
+
+  return calls.filter(call => same(call, path.length)).map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, under /${prefix}, which ${owner} - rename it.`);
 }
 
 async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
@@ -233,7 +245,7 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
   })));
 }
 
-/** Each `_` module with its path - its folders' static segments, never their params - and what is wrong with it: named for a route folder beside it, serving `/api`, unparsed, a class gate, or a gate with no call to gate. */
+/** Each `_` module with its path - its folders' static segments, never their params - and what is wrong with it: named for a route folder beside it, unparsed, a class gate, or a gate with no call to gate. */
 async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
   const modules: Listed[] = [];
   const read = await readServer(root);
@@ -249,8 +261,6 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
 
       if ("error" in scan) problems.push(`${name}: it doesn't parse - ${scan.error}`);
       if (folder) problems.push(`${name}: \`${basename(folder)}\` is a folder: its server module is \`${nameOf(appDir, join(folder, `_index${extname(file)}`))}\`.`);
-      if (!at.length) for (const call of calls.filter(call => call.toLowerCase() === "api")) problems.push(`${name}: ${call}() would serve /api, which belongs to api/ - rename it.`);
-      if (at[0]?.toLowerCase() === "api") problems.push(`${name} would serve /api, which belongs to api/ - rename it.`);
       if (classDefault) problems.push(notGate(name, "a class"));
 
       const listed = { file, name, path: at, gate, calls, problems };

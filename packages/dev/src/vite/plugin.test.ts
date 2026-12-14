@@ -1619,6 +1619,21 @@ describe("vite host", () => {
       expect((await app.fetch(new Request("http://localhost/admin/claim/7/assignId", post), {}, {})).status).toBe(404);
     });
 
+    it("will fail a _ module under /api only beside an api/ folder", async () => {
+      const files = {
+        "index.html": "<html><body></body></html>",
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": PAGE,
+        "app/(api)/index.tsx": `import { save } from "./_index"; export default () => <h1>{String(save)}</h1>;`,
+        "app/(api)/_index.ts": "export async function save() { return 'saved'; }",
+      };
+      const { default: app } = await built(project(files));
+      const reply = await app.fetch(new Request("http://localhost/api/save", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }), {}, {});
+
+      expect(await reply.json()).toBe("saved");
+      await expect(built(project({ ...files, "api/echo.ts": "export async function echo() {}" }))).rejects.toThrow("app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.");
+    });
+
     it("will serve a _ module written as .mjs or .mts, in dev and a build", async () => {
       const files = {
         "index.html": "<html><body></body></html>",

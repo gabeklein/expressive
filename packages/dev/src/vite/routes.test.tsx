@@ -50,9 +50,9 @@ const generate = (files: Record<string, string>) => {
 
 const patterns = (files: Record<string, string>) => pagePatterns(join(write(files), "app"), modules);
 const listed = (files: Record<string, string>) => staticPaths(join(write(files), "app"), modules);
-const servers = async (files: Record<string, string>, hosted?: string[]) => {
+const servers = async (files: Record<string, string>, taken?: Record<string, string>) => {
   const root = write(files);
-  const list = await serverModules(join(root, "app"), modules, hosted);
+  const list = await serverModules(join(root, "app"), modules, taken);
   const problems = list.flatMap(({ problems }) => problems);
 
   if (problems.length) throw new Error(problems.join("\n"));
@@ -452,7 +452,7 @@ describe("serverModules", () => {
     ]);
   });
 
-  it("will fail a _ module named for a route folder beside it, on /api or a host's prefix, a class gate, and a gate over nothing", async () => {
+  it("will fail a _ module named for a route folder beside it, a class gate, and a gate over nothing", async () => {
     const error: Error = await servers({
       "index.tsx": PAGE,
       "_api.ts": CALL,
@@ -477,22 +477,37 @@ describe("serverModules", () => {
       "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
       "app/(admin)/_claims.ts: `(claims)` is a folder: its server module is `app/(admin)/(claims)/_index.ts`.",
       "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
-      "app/(api)/_index.ts would serve /api, which belongs to api/ - rename it.",
       "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
       "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
-      "app/_api.ts would serve /api, which belongs to api/ - rename it.",
       "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
-      "app/_index.ts: api() would serve /api, which belongs to api/ - rename it.",
     ]);
   });
 
-  it("will fail a _ module whose calls would sit under a prefix the host serves", async () => {
-    const files = { "index.tsx": PAGE, "_assets.ts": CALL, "_index.ts": "export async function Static() {}", "(blog)/_assets.ts": CALL };
+  it("will fail a _ module whose calls would sit under a prefix another server owns, compared on every segment, naming what to rename", async () => {
+    const files = {
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_index.ts": "export async function Static() {} export async function API() {}",
+      "(api)/_index.ts": CALL,
+      "(Static)/_index.ts": "export async function files() {} export async function other() {}",
+      "(Static)/_other.ts": CALL,
+      "(cdn)/(assets)/(deep)/_index.ts": CALL,
+      "(edge)/_files.ts": CALL,
+      "(blog)/_assets.ts": CALL,
+      "(blog)/(api)/_index.ts": CALL,
+    };
+    const taken = { api: "belongs to api/", "static/files": "the host serves for static/files/", "cdn/assets": "the host serves for cdn/assets/", "edge/files": "the host serves for edge/files/" };
 
-    await expect(servers(files, ["assets", "static/files"])).rejects.toThrow([
-      "app/_assets.ts would serve /assets, which the host serves for assets/ - rename it.",
-      "app/_index.ts: Static() would serve /Static, which the host serves for static/files/ - rename it.",
-    ].join("\n"));
+    expect((await servers(files, taken).catch(error => error)).message.split("\n").sort()).toEqual([
+      "app/(Static)/_index.ts: files() would serve /Static/files, under /static/files, which the host serves for static/files/ - rename it.",
+      "app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.",
+      "app/(cdn)/(assets)/(deep)/_index.ts would serve /cdn/assets/deep, under /cdn/assets, which the host serves for cdn/assets/ - rename `(assets)`.",
+      "app/(edge)/_files.ts would serve /edge/files, under /edge/files, which the host serves for edge/files/ - rename it.",
+      "app/_api.ts would serve /api, under /api, which belongs to api/ - rename it.",
+      "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
+      "app/_index.ts: API() would serve /API, under /api, which belongs to api/ - rename it.",
+    ]);
+    expect(await servers(files).catch(error => error.message)).toBe("app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.");
     expect(await servers({ "index.tsx": PAGE })).toEqual([]);
   });
 
