@@ -18,7 +18,7 @@ const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
 
 /**
- * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` modules and helpers and the built server app load empty,
+ * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string) {

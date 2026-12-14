@@ -10,21 +10,20 @@ import { canonical, privateOf, reaches, scanServer } from "./private";
 const APP = "/x/app";
 
 describe("privateOf", () => {
-  it("will read a _ module's owner folder, and a helper's", () => {
-    expect(["_.ts", "_/index.ts", "_report.ts", "_report/index.tsx", "(admin)/_/index.ts", "(admin)/_report.ts", "_m.mjs", "_t/index.mts"].map(file => privateOf(APP, join(APP, file)))).toEqual([
-      { owner: APP, module: true },
-      { owner: APP, module: true },
-      { owner: APP, module: true },
-      { owner: APP, module: true },
-      { owner: join(APP, "(admin)"), module: true },
-      { owner: join(APP, "(admin)"), module: true },
+  it("will read a _ module's owner folder, and take any other _ file as server code but no module", () => {
+    expect(["_index.ts", "_report.ts", "_report.tsx", "(admin)/_index.ts", "(admin)/_report.ts", "_m.mjs", "_t.mts"].map(file => privateOf(APP, join(APP, file)))).toEqual([
+      ...Array(3).fill({ owner: APP, module: true }),
+      ...Array(2).fill({ owner: join(APP, "(admin)"), module: true }),
       ...Array(2).fill({ owner: APP, module: true }),
     ]);
-    expect(["_/audit.ts", "_/sub/index.ts", "_report/lib.ts", "_notes.md", "(admin)/_/x/y.ts", "_types.d.ts", "_x.test.ts", "_c.cjs", "_u/index.cts"].map(file => privateOf(APP, join(APP, file))?.module)).toEqual([false, false, false, false, false, false, false, false, false]);
+    expect(["_notes.md", "_types.d.ts", "_x.test.ts", "_c.cjs", "_/x.ts", "(admin)/_x/y.ts"].map(file => privateOf(APP, join(APP, file)))).toEqual([
+      ...Array(5).fill({ owner: APP, module: false }),
+      { owner: join(APP, "(admin)"), module: false },
+    ]);
   });
 
-  it("will pass over a _ style file - a partial - but not one in a _ folder", () => {
-    expect(["_vars.scss", "(admin)/_p.css", "lib/_x.less", "_/_p.scss", "_/x.css"].map(file => privateOf(APP, join(APP, file)))).toEqual([undefined, undefined, undefined, { owner: APP, module: false }, { owner: APP, module: false }]);
+  it("will pass over a _ style file - a partial", () => {
+    expect(["_vars.scss", "(admin)/_p.css", "lib/_x.less"].map(file => privateOf(APP, join(APP, file)))).toEqual([undefined, undefined, undefined]);
   });
 
   it("will find nothing outside app/'s _ entries", () => {
@@ -60,7 +59,7 @@ describe("canonical", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "private-")));
     dirs.push(root);
 
-    for (const file of ["app/(a)/_/helper.ts", "app/_.ts", "src/_x.ts", "src/h.ts"]) {
+    for (const file of ["app/(a)/_report.ts", "app/_index.ts", "src/_x.ts", "src/h.ts"]) {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), "");
     }
@@ -76,7 +75,7 @@ describe("canonical", () => {
     const root = project();
     const app = canonical(join(root, "app"));
 
-    expect([app.of(join(root, "app/_.ts")), app.of(join(root, "app/(a)/_/helper.ts"))]).toEqual([{ owner: join(root, "app"), module: true }, { owner: join(root, "app/(a)"), module: false }]);
+    expect([app.of(join(root, "app/_index.ts")), app.of(join(root, "app/(a)/_report.ts"))]).toEqual([{ owner: join(root, "app"), module: true }, { owner: join(root, "app/(a)"), module: true }]);
     expect([app.of(join(root, "app/(linked)/_x.ts")), app.of(join(root, "app/_h.ts")), app.of(join(root, "src/_x.ts"))]).toEqual([undefined, undefined, undefined]);
     expect(app.logical(join(root, "app/_h.ts"))).toBe(join(root, "src/h.ts"));
     expect([app.of(join(root, "app/_missing.ts")), app.of("\0virtual"), app.of("bare")]).toEqual([{ owner: join(root, "app"), module: true }, undefined, undefined]);
@@ -84,10 +83,10 @@ describe("canonical", () => {
 
   it("will read app/ through a link to it, and a file in another case as its own where the filesystem ignores case", () => {
     const root = project();
-    const upper = join(root, "APP/(a)/_/helper.ts");
+    const upper = join(root, "APP/(a)/_report.ts");
 
-    expect(canonical(join(root, "app-link")).of(join(root, "app/_.ts"))).toEqual({ owner: join(root, "app-link"), module: true });
-    expect(canonical(join(root, "app")).of(upper)).toEqual(existsSync(upper) ? { owner: join(root, "app/(a)"), module: false } : undefined);
-    expect(canonical(join(root, "nowhere")).of(join(root, "app/_.ts"))).toBeUndefined();
+    expect(canonical(join(root, "app-link")).of(join(root, "app/_index.ts"))).toEqual({ owner: join(root, "app-link"), module: true });
+    expect(canonical(join(root, "app")).of(upper)).toEqual(existsSync(upper) ? { owner: join(root, "app/(a)"), module: true } : undefined);
+    expect(canonical(join(root, "nowhere")).of(join(root, "app/_index.ts"))).toBeUndefined();
   });
 });

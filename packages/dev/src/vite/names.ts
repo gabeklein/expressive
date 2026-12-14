@@ -15,9 +15,6 @@ export const isServer = (entry: string) => SERVER.has(extname(entry));
 
 export const isScript = (entry: string) => SCRIPT.has(extname(entry));
 
-/** Whether a file is a `_` folder's module - its `index` script. */
-export const isIndex = (entry: string) => isServer(entry) && basename(entry, extname(entry)) === "index";
-
 /** A `_` name - a server module or its folder; `__name` is left to tools. */
 export const UNDERSCORE = /^_(?!_)/;
 

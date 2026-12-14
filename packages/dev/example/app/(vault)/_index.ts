@@ -1,6 +1,6 @@
 import { Current, Forbidden } from "@expressive/dev/server";
 
-import { greeting } from "./greet";
+import { greeting } from "../../api/vault";
 
 export default () => {
   if (Current.get().cookies.vault != "open") throw new Forbidden("The vault is shut.");

@@ -5,13 +5,13 @@ import { normalizePath } from "vite";
 import type { Sources } from "@expressive/rpc/vite";
 
 import { callScan, type RouteScan } from "./api";
-import { isIndex, isServer, skipped, UNDERSCORE } from "./names";
+import { isServer, skipped, UNDERSCORE } from "./names";
 import { scanExports } from "./scan";
 
 /** A style file's name - a `_name.scss` partial is no server module. */
 export const STYLE = /\.(css|scss|sass|less|styl|stylus|pcss|postcss|sss)$/;
 
-/** Where `file` sits among `app/`'s `_` entries: the folder owning it, and whether it is a `_` module or a helper - `undefined` outside them. */
+/** Where `file` sits among `app/`'s `_` entries: the folder owning it, and whether it is a `_` module - a `_` script directly in it - or other server code, such as a test or a file in a `_` folder generation refuses; `undefined` outside them. */
 export function privateOf(appDir: string, file: string): { owner: string; module: boolean } | undefined {
   const app = normalizePath(appDir);
   const path = normalizePath(file);
@@ -23,9 +23,8 @@ export function privateOf(appDir: string, file: string): { owner: string; module
 
   if (at < 0) return;
 
-  const [entry, below, ...rest] = parts.slice(at);
   const owner = [app, ...parts.slice(0, at)].join("/");
-  const module = below === undefined ? isServer(entry) && !skipped(entry, false) : !rest.length && isIndex(below);
+  const module = at === parts.length - 1 && isServer(parts[at]) && !skipped(parts[at], false);
 
   return { owner, module };
 }

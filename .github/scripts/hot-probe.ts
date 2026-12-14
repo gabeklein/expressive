@@ -1485,18 +1485,18 @@ async function modules() {
   write(dir, {
     'app/index.tsx': `export default () => <h1>home</h1>;
 `,
-    'app/(desk)/index.tsx': `import { greet } from './_';
+    'app/(desk)/index.tsx': `import { greet } from './_index';
 import { total } from './_ledger';
 
 export default () => <h1>{String([greet, total])}</h1>;
 `,
-    'app/(desk)/_/index.ts': `import { word } from './word';
+    'app/(desk)/_index.ts': `import { word } from '../../api/word';
 
 export default () => {};
 
 export async function greet(name: string) { return word + ' ' + name; }
 `,
-    'app/(desk)/_/word.ts': `export const word = 'hi';
+    'api/word.ts': `export const word = 'hi';
 `,
     'app/(desk)/_ledger.ts': `export async function total() { return 1; }
 `
@@ -1530,13 +1530,13 @@ export async function greet(name: string) { return word + ' ' + name; }
   try {
     await until(() => loaded('/app/(desk)/index.tsx', '/desk/greet', '200 "hi ada"', '["ada"]'), 20000);
 
-    await Bun.write(join(dir, 'app/(desk)/_/index.ts'), (await Bun.file(join(dir, 'app/(desk)/_/index.ts')).text()).replace("word + ' '", "word + ', '"));
+    await Bun.write(join(dir, 'app/(desk)/_index.ts'), (await Bun.file(join(dir, 'app/(desk)/_index.ts')).text()).replace("word + ' '", "word + ', '"));
     await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
 
-    await Bun.write(join(dir, 'app/(desk)/_/word.ts'), "export const word = 'hello';\n");
+    await Bun.write(join(dir, 'api/word.ts'), "export const word = 'hello';\n");
     await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
 
-    if ((await fetch(`${at}/app/(desk)/_/word.ts`)).status != 404) throw new Error('a helper was served');
+    if ((await fetch(`${at}/app/(desk)/_index.ts?raw`)).status != 404) throw new Error("a module's source was served");
 
     await Bun.write(join(dir, 'app/(desk)/_extra.ts'), "export async function more() { return 'more'; }\n");
     await Bun.write(join(dir, 'app/(desk)/(more).tsx'), "import { more } from './_extra';\n\nexport default () => <h1>{String(more)}</h1>;\n");
@@ -1556,7 +1556,7 @@ export async function greet(name: string) { return word + ' ' + name; }
     await until(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
 
     ok = true;
-    console.log('PASS [server] `_` module call and helper edited, a module added and removed, a broken module refusing only its calls, then fixed');
+    console.log('PASS [server] `_` module call and its api/ import edited, a module added and removed, a broken module refusing only its calls, then fixed');
   } catch (error) {
     console.log(`FAIL [server] \`_\` module edit - ${error instanceof Error ? error.message : error}`);
   } finally {

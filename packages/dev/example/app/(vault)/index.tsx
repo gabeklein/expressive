@@ -1,6 +1,6 @@
 import { Route } from "@expressive/dev";
 
-import { enter } from "./_";
+import { enter } from "./_index";
 import { total } from "./_ledger";
 
 export default class Vault extends Route {

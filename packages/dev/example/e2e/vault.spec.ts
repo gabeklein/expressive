@@ -21,6 +21,6 @@ test("answers the folder's own calls and a named module's once the gate admits t
   await expect(page.locator("output")).toHaveText("42");
 });
 
-test("never serves a _ module's source or its helper", async ({ request }) => {
-  for (const path of ["/app/(vault)/_/greet.ts", "/app/(vault)/_/index.ts?raw", "/app/(vault)/_ledger.ts?raw"]) expect([path, (await request.get(path)).status()]).toEqual([path, 404]);
+test("never serves a _ module's source", async ({ request }) => {
+  for (const path of ["/app/(vault)/_index.ts?raw", "/app/(vault)/_ledger.ts?raw", "/app/(vault)/_index.ts?url"]) expect([path, (await request.get(path)).status()]).toEqual([path, 404]);
 });

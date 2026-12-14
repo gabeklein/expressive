@@ -132,11 +132,11 @@ it("will read route modules under the app's vite.config and mode, with the plugi
   expect((globalThis as { ended?: string }).ended).toBeUndefined();
 });
 
-it("will import route modules with app/'s _ modules and helpers left empty", async () => {
+it("will import route modules with app/'s _ modules left empty", async () => {
   const root = project({
-    "app/(admin)/_.ts": "throw new Error('server code ran'); export async function save() {}",
-    "app/(admin)/_/audit.ts": "throw new Error('helper ran');",
-    "app/(admin)/index.tsx": `import { save } from "./_"; import * as audit from "./_/audit"; export default () => <h1>{String(save)} {Object.keys(audit).length}</h1>;`,
+    "app/(admin)/_index.ts": "throw new Error('server code ran'); export async function save() {}",
+    "app/(admin)/_audit.ts": "throw new Error('named module ran');",
+    "app/(admin)/index.tsx": `import { save } from "./_index"; import * as audit from "./_audit"; export default () => <h1>{String(save)} {Object.keys(audit).length}</h1>;`,
   });
   const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
 
@@ -145,8 +145,8 @@ it("will import route modules with app/'s _ modules and helpers left empty", asy
 
 it("will stub a _ file of any kind as an empty module, never parsing it as what its name says", async () => {
   const root = project({
-    "app/_/data.json": "{ not json",
-    "app/(admin)/index.tsx": `import data from "../_/data.json"; export default () => <h1>{String(data)}</h1>;`,
+    "app/_data.json": "{ not json",
+    "app/(admin)/index.tsx": `import data from "../_data.json"; export default () => <h1>{String(data)}</h1>;`,
   });
   const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
 
