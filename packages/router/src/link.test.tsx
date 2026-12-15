@@ -238,11 +238,11 @@ describe('Link.match / Link.active', () => {
     expect(a.getAttribute('class')).toBe(null);
     expect(renders).toBe(1);
 
-    await act(async () => router.current.goto('/about'));
+    await act(async () => router.current.go('/about'));
     expect(a.getAttribute('class')).toBe('active');
     expect(renders).toBe(2);
 
-    await act(async () => router.current.goto('/'));
+    await act(async () => router.current.go('/'));
     expect(a.getAttribute('class')).toBe(null);
   });
 
@@ -261,7 +261,7 @@ describe('Link.match / Link.active', () => {
     );
     expect(renders).toBe(1);
 
-    await act(async () => router.current.goto('/about'));
+    await act(async () => router.current.go('/about'));
     expect(renders).toBe(1);
   });
 });

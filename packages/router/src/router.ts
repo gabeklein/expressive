@@ -23,7 +23,7 @@ interface LocationRouter extends Navigation {
   path: string;
   hash: string;
   query: map.Insert<string, string>;
-  goto(to: string): void;
+  go(to: string): void;
 }
 
 const ACTIVE = new WeakMap<object, object>();
@@ -51,7 +51,7 @@ export class Router extends Component {
   /**
    * Canonical query state - a reactive map. Read `query.get('foo')` to track a
    * param; write `query.set('foo', ...)` (or `delete`) to navigate: a direct
-   * mutation pushes a new history entry, same as if it arrived via `goto`.
+   * mutation pushes a new history entry, same as if it arrived via `go`.
    *
    * Keys and values are `string` (URL params carry no other type); a param
    * that is absent reads back as `undefined`.
@@ -65,7 +65,7 @@ export class Router extends Component {
     const url = normalize(withQuery(this.path, this.query, value));
     if (this.get(null) || url === this.url) throw false;
 
-    this.goto(url);
+    this.go(url);
     throw false;
   });
 
@@ -85,7 +85,7 @@ export class Router extends Component {
   }
 
   set url(to: string) {
-    this.goto(to);
+    this.go(to);
   }
 
   /**
@@ -101,11 +101,14 @@ export class Router extends Component {
   }
 
   /**
-   * Navigate to an absolute url - path, query and hash.
+   * Navigate to an absolute url, or move through history by a number of entries.
    *
-   * Throws on a relative path - resolve those through a Route. `replace` overwrites the current entry.
+   * A string is a path with optional query and hash; a relative one throws - resolve those through a Route.
+   * `replace` overwrites the current entry. A number moves by that many entries and ignores `replace`.
    */
-  goto(to: string, replace = false) {
+  go(to: string | number, replace = false) {
+    if (typeof to == 'number') return this.step(deltaOf(to));
+
     assertAbsolute(to);
     this.next(normalize(to), replace);
   }
@@ -132,9 +135,8 @@ export class Router extends Component {
     this.go(-1);
   }
 
-  /** Move by a relative history delta. */
-  go(delta: number) {
-    delta = deltaOf(delta);
+  /** Move by a whole history delta - override to bind a different history. */
+  protected step(delta: number) {
     const index = this.index + delta;
 
     if (!delta || index < 0 || index >= this.entries.length) return;
@@ -261,7 +263,7 @@ export function bindLocation(router: LocationRouter) {
 
     const next = new Map(query);
     next.set(key, value);
-    router.goto(withQuery(router.path, next, router.hash));
+    router.go(withQuery(router.path, next, router.hash));
     return this;
   };
 
@@ -272,17 +274,17 @@ export function bindLocation(router: LocationRouter) {
 
     const next = new Map(query);
     next.delete(key);
-    router.goto(withQuery(router.path, next, router.hash));
+    router.go(withQuery(router.path, next, router.hash));
     return true;
   };
 
   query.clear = function () {
     if (LOCATING.has(router) || router.get(null)) return clear.call(this);
-    if (query.size) router.goto(router.path + router.hash);
+    if (query.size) router.go(router.path + router.hash);
   };
 }
 
-export function deltaOf(delta: number) {
+function deltaOf(delta: number) {
   return Number.isFinite(delta) ? Math.trunc(delta) : 0;
 }
 

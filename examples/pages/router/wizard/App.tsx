@@ -85,7 +85,7 @@ const Progress = () => {
         <button
           key={step.path}
           className={i === at ? 'step here' : at < 0 || i < at ? 'step past' : 'step'}
-          onClick={() => router.goto(step.path)}>
+          onClick={() => router.go(step.path)}>
           <b>{i + 1}</b> {step.label}
         </button>
       ))}
@@ -102,11 +102,11 @@ const Controls = (props: { children?: Component.Node }) => {
 
   return (
     <div className="controls">
-      <button disabled={!back} onClick={() => router.goto(back.path)}>
+      <button disabled={!back} onClick={() => router.go(back.path)}>
         Back
       </button>
       {props.children || (
-        <button onClick={() => router.goto(next.path)}>Continue</button>
+        <button onClick={() => router.go(next.path)}>Continue</button>
       )}
     </div>
   );
@@ -154,7 +154,7 @@ const Review = () => {
 
   const submit = () => {
     me.submitted = true;
-    router.goto('/done');
+    router.go('/done');
   };
 
   return (
@@ -191,7 +191,7 @@ const Done = () => {
     me.email = '';
     me.agreed = false;
     me.submitted = false;
-    router.goto('/name');
+    router.go('/name');
   };
 
   return (

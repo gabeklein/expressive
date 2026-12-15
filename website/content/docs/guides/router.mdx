@@ -77,12 +77,12 @@ A page reads its nearest `Route` like any contextual instance:
 import { Route } from '@expressive/router';
 
 function Mission() {
-  const { match, query, goto } = Route.get();
+  const { match, query, go } = Route.get();
 
   if (match) return (
     <article>
       <h2>Operation {match.codename}</h2>
-      <button onClick={() => goto({ codename: 'thunderball' })}>
+      <button onClick={() => go({ codename: 'thunderball' })}>
         Next mission
       </button>
       <p>view: {query.get('view') ?? 'summary'}</p>
@@ -97,9 +97,9 @@ function Mission() {
 - `matched` is the boolean render dependency for a Route itself.
 - `path` is the route's absolute pattern path.
 - `query` is the router-wide reactive query Map.
-- `goto(string)` resolves relative to this route; an absolute string starts at
+- `go(string)` resolves relative to this route; an absolute string starts at
   `/`.
-- `goto(params)` changes params declared by this route while preserving the
+- `go(params)` changes params declared by this route while preserving the
   others.
 - `resolve(string)` returns the resolved path without navigating.
 
@@ -112,8 +112,8 @@ Navigating from `/missions/a` to `/missions/b` preserves the page instance.
 `url`:
 
 ```tsx
-router.goto('/missions?sort=urgency#briefing');
-router.goto('/missions', true); // replace current history entry
+router.go('/missions?sort=urgency#briefing');
+router.go('/missions', true); // replace current history entry
 router.url = '/missions?sort=urgency#briefing'; // push
 router.back();
 router.go(-2);
@@ -134,7 +134,7 @@ document.
 
 The query is a reactive `Map<string, string>`, not an object. Reading one key
 subscribes to that key. `set`, `delete`, and `clear` navigate through the same
-settlement path as `goto`; each effective mutation pushes an entry. URL-driven
+settlement path as `go`; each effective mutation pushes an entry. URL-driven
 changes reconcile the existing Map in place.
 
 Query values are strings. Repeated keys collapse to the last value and the URL
@@ -198,7 +198,7 @@ class Account extends Component {
 
 A redirect replaces the history entry on a cold load and pushes during in-app
 navigation, so Back still reaches the page the visitor came from. In an event
-handler or effect, call `Route.get().goto()` instead.
+handler or effect, call `Route.get().go()` instead.
 
 The `Route.redirect` prop runs before a matched route enters:
 
@@ -237,7 +237,7 @@ const Report = lazy(() => import('./Report'));
 <Route to="reports/:id" fallback={<Spinner />} as={Report} />;
 ```
 
-Every navigation (`goto`, `Link`, query writes, `back`/`go`, and Back/Forward)
+Every navigation (`go`, `Link`, query writes, `back`/`go(delta)`, and Back/Forward)
 passes through protected `Router.navigate(work)`. Its default is
 `pending(work)` from `@expressive/mvc`, which the React adapter applies as a
 non-urgent transition, so an in-app navigation which suspends holds the
@@ -263,7 +263,7 @@ Do not read `navigating` in the component that reconstructs the deferred route
 tree; that urgent read can forfeit the hold. Overlapping navigation is
 latest-wins: superseded work cannot later change the page, history, or status.
 
-For `goto`, `Link`, and query writes, `BrowserRouter` updates the address after
+For `go`, `Link`, and query writes, `BrowserRouter` updates the address after
 the screen settles. Browser Back/Forward and external History API calls change
 the address first, because the browser owns those operations.
 
@@ -337,7 +337,7 @@ the owning instance should use `AbortController` or its own generation check.
 - Request-path routing, redirects, loader serialization, and hydration are not
   a supported SSR routing system today.
 - On React Native, use `Router` and render navigation UI from native host
-  components that call `goto`. `BrowserRouter`, `Link`, and `NavLinks` are
+  components that call `go`. `BrowserRouter`, `Link`, and `NavLinks` are
   DOM-facing.
 - A Component may own its own `Router` as a field. Routes it renders match that
   router, with location and history isolated from any outer router, which suits
@@ -372,7 +372,7 @@ it('renders a mission', async () => {
 
 Use `BrowserRouter` integration tests when behavior depends on the address bar,
 History API, query serialization, Back/Forward, or navigation settlement. Await
-the UI with the renderer's normal async helpers; `goto()` intentionally returns
+the UI with the renderer's normal async helpers; `go()` intentionally returns
 `void`, while `navigating` reports presentation state.
 
 ## See it running

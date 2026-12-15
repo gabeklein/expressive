@@ -780,7 +780,7 @@ describe("app", () => {
   it("will 404 for a segment that isn't a number, and set params in place", async () => {
     const { view } = await app({
       "index.tsx": FRAME,
-      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; render() { const { number } = this; return <button onClick={() => this.goto({ number: number + 1 })}>{typeof number} {number}</button>; } }`,
+      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; render() { const { number } = this; return <button onClick={() => this.go({ number: number + 1 })}>{typeof number} {number}</button>; } }`,
     }, "/issue/seven");
 
     await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
@@ -799,7 +799,7 @@ describe("app", () => {
           id = "lobby";
           note = "";
           render() {
-            const bad = () => { try { this.goto({ nope: 1 }); } catch (error) { this.note = error.message; } };
+            const bad = () => { try { this.go({ nope: 1 }); } catch (error) { this.note = error.message; } };
             return <>{this.children}<Route as={() => <><h1>{this.id}</h1><p>{this.note}</p><Link to="notes">Notes</Link><button onClick={bad}>bad</button></>} /></>;
           }
         }`,
@@ -809,7 +809,7 @@ describe("app", () => {
     await shows(() => view.querySelector("h1")?.textContent, "lobby");
     expect(view.querySelector("a")!.getAttribute("href")).toBe("/space/lobby/notes");
     view.querySelector("button")!.click();
-    await shows(() => view.querySelector("p")?.textContent, 'app/(space)/[id]/index.tsx: goto() sets the route\'s own param - "nope" isn\'t it, id is.');
+    await shows(() => view.querySelector("p")?.textContent, 'app/(space)/[id]/index.tsx: go() sets the route\'s own param - "nope" isn\'t it, id is.');
     view.querySelector("a")!.click();
     await shows(() => view.querySelector("h1")?.textContent, "notes for lobby");
   });
@@ -1510,7 +1510,7 @@ describe("app", () => {
       "(shop)/index.tsx": `${ROUTE}
         export default class Shop extends Route {
           protected Layout({ children }) { return <section>shop:{children}</section>; }
-          protected Catch({ error }) { return <button onClick={() => this.goto("/shop")}>{error.message}</button>; }
+          protected Catch({ error }) { return <button onClick={() => this.go("/shop")}>{error.message}</button>; }
         }`,
       "(shop)/(cart).tsx": `export default () => { throw new Error("empty"); };`,
       "(shop)/(till).tsx": `export default () => <>till</>;`,
@@ -1602,7 +1602,7 @@ describe("app", () => {
     const { view } = await app({
       "index.tsx": FRAME,
       "(room)/[id]/index.tsx": `${ROUTE} export default class Room extends Route { id = ""; render() { return <>{this.children}</>; } }`,
-      "(room)/[id]/(notes).tsx": `import Room from "."; export default () => { const room = Room.get(); return <button onClick={() => room.goto({ id: "9" })}>notes {room.id}</button>; };`,
+      "(room)/[id]/(notes).tsx": `import Room from "."; export default () => { const room = Room.get(); return <button onClick={() => room.go({ id: "9" })}>notes {room.id}</button>; };`,
     }, "/room/1/notes");
 
     await shows(() => view.textContent, "notes 1");
@@ -1857,18 +1857,18 @@ describe("app errors", () => {
 
     const tab = (globalThis as any).tab;
 
-    expect(() => tab.goto({ tab: ".." })).toThrow(`app/(d)/[tab].tsx: goto() can't set tab to ".." - a URL drops an empty, "." or ".." segment.`);
-    expect(() => tab.goto({ tab: "" })).toThrow(`can't set tab to ""`);
+    expect(() => tab.go({ tab: ".." })).toThrow(`app/(d)/[tab].tsx: go() can't set tab to ".." - a URL drops an empty, "." or ".." segment.`);
+    expect(() => tab.go({ tab: "" })).toThrow(`can't set tab to ""`);
     go("/f/a");
     await shows(() => view.textContent, "files a");
 
     const files = (globalThis as any).files;
 
-    expect(() => files.goto({ rest: ["x", "."] })).toThrow(`app/(f)/[...rest].tsx: goto() can't set rest to ["x","."] - a URL drops an empty, "." or ".." segment.`);
+    expect(() => files.go({ rest: ["x", "."] })).toThrow(`app/(f)/[...rest].tsx: go() can't set rest to ["x","."] - a URL drops an empty, "." or ".." segment.`);
     go("/");
     await shows(() => view.textContent, "home");
-    expect(() => tab.goto({ tab: "x" })).toThrow("app/(d)/[tab].tsx: params are set while its route matches - this one no longer does.");
-    expect(() => files.goto({ rest: ["z"] })).toThrow("app/(f)/[...rest].tsx: params are set while its route matches - this one no longer does.");
+    expect(() => tab.go({ tab: "x" })).toThrow("app/(d)/[tab].tsx: params are set while its route matches - this one no longer does.");
+    expect(() => files.go({ rest: ["z"] })).toThrow("app/(f)/[...rest].tsx: params are set while its route matches - this one no longer does.");
     delete (globalThis as any).tab;
     delete (globalThis as any).files;
   });
@@ -1909,30 +1909,39 @@ describe("app errors", () => {
     delete (globalThis as any).built;
   });
 
-  it("will refuse params set on a route that no longer matches, and go to its own path with no arguments", async () => {
+  it("will refuse params set on a route that no longer matches, go to its own path with \".\", do nothing for a falsy target and move history for a number", async () => {
     const { view } = await app({
       "index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Home extends Route { protected Layout(props) { return <main><Link to="about">about</Link>{props.children}</main>; } protected Index() { return <h1>home</h1>; } }`,
       "(about).tsx": PAGE,
       "(room)/[id]/(log).tsx": `${ROUTE} export default class Log extends Route { new() { globalThis.log = this; } }`,
       "(room)/[id]/index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Room extends Route { id = ""; new() { globalThis.room = this; } render() { return <><Link to="notes">notes</Link>{this.children}<Route as={() => <h1>room</h1>} /></>; } }`,
-      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <button onClick={() => this.goto({ rest: ["x", "y"] })}>{this.rest.join("/")}</button>; } }`,
+      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <button onClick={() => this.go({ rest: ["x", "y"] })}>{this.rest.join("/")}</button>; } }`,
     }, "/room/1");
 
     await shows(() => view.querySelector("h1")?.textContent, "room");
     expect([...view.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(["/about", "/room/1/notes"]);
     go("/room/1/log");
     await vi.waitFor(() => expect((globalThis as any).log).toBeDefined());
-    (globalThis as any).log.goto({});
+    (globalThis as any).log.go({});
     await shows(() => window.location.pathname, "/room/1/log");
-    expect(() => (globalThis as any).log.goto({ id: "2" })).toThrow(`app/(room)/[id]/(log).tsx: goto() sets the route's own param - "id" isn't it; it has none.`);
+    expect(() => (globalThis as any).log.go({ id: "2" })).toThrow(`app/(room)/[id]/(log).tsx: go() sets the route's own param - "id" isn't it; it has none.`);
     go("/room/1");
 
     const room = (globalThis as any).room;
 
-    room.goto();
+    room.go(".");
+    room.go(null);
+    room.go("");
+    await shows(() => window.location.pathname, "/room/1");
+
+    const back = vi.spyOn(window.history, "go").mockImplementation(() => {});
+
+    room.go(-1);
+    expect(back).toHaveBeenCalledWith(-1);
+    back.mockRestore();
     go("/files/a");
     await shows(() => view.textContent, "abouta");
-    expect(() => room.goto({ id: "2" })).toThrow("app/(room)/[id]/index.tsx: params are set while its route matches - this one no longer does.");
+    expect(() => room.go({ id: "2" })).toThrow("app/(room)/[id]/index.tsx: params are set while its route matches - this one no longer does.");
     view.querySelector("button")!.click();
     await shows(() => window.location.pathname, "/files/x/y");
     delete (globalThis as any).room;

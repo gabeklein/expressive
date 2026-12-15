@@ -94,7 +94,7 @@ it('will treat a headless scope as a section, not a link', async () => {
 });
 
 it('will mark the active link and update on navigation', async () => {
-  router.current.goto('/a');
+  router.current.go('/a');
 
   const view = await renderAct(
     <Route as={Page}>
@@ -104,7 +104,7 @@ it('will mark the active link and update on navigation', async () => {
   );
   expect(current(view)).toBe('/a');
 
-  await act(async () => router.current.goto('/b'));
+  await act(async () => router.current.go('/b'));
   expect(current(view)).toBe('/b');
 });
 
@@ -145,7 +145,7 @@ it('will wrap a group via an overridden Group slot', async () => {
     }
   }
 
-  router.current.goto('/docs/a');
+  router.current.go('/docs/a');
 
   const view = await renderAct(
     <Route as={page(Sectioned)}>
@@ -161,7 +161,7 @@ it('will wrap a group via an overridden Group slot', async () => {
   expect(section.dataset.active).toBe('true');
   expect(links(view)).toEqual(['/docs/a', '/b']);
 
-  await act(() => router.current.goto('/b'));
+  await act(() => router.current.go('/b'));
   expect(section.dataset.active).toBe('false');
 });
 
@@ -172,7 +172,7 @@ it('will mark an anonymous group active while a route in it matches', async () =
     }
   }
 
-  router.current.goto('/a');
+  router.current.go('/a');
 
   const view = await renderAct(
     <Route as={page(Sectioned)}>
@@ -253,7 +253,7 @@ it('will list routes declared after it in a single-pass render', async () => {
 });
 
 it('will mark a scope with a page active while a child matches', async () => {
-  router.current.goto('/docs/a');
+  router.current.go('/docs/a');
 
   const view = await renderAct(
     <Route as={Page}>
@@ -315,7 +315,7 @@ it('will re-render only the rows whose match changes on navigation', async () =>
     }
   }
 
-  router.current.goto('/a');
+  router.current.go('/a');
 
   await renderAct(
     <Route as={page(Counted)}>
@@ -327,12 +327,12 @@ it('will re-render only the rows whose match changes on navigation', async () =>
   );
 
   renders.length = 0;
-  await act(async () => router.current.goto('/b'));
+  await act(async () => router.current.go('/b'));
   expect(renders.sort()).toEqual(['/a', '/b']);
 
-  await act(async () => router.current.goto('/d/1'));
+  await act(async () => router.current.go('/d/1'));
   renders.length = 0;
-  await act(async () => router.current.goto('/d/2'));
+  await act(async () => router.current.go('/d/2'));
   expect(renders).toEqual([]);
 });
 
@@ -404,7 +404,7 @@ it('will read shape from JSX props and a render() override, not fields or runtim
 });
 
 it('will render the same nav in a single pass as after mount', async () => {
-  router.current.goto('/docs/a');
+  router.current.go('/docs/a');
 
   const tree = (
     <Route as={Page}>

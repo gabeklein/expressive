@@ -85,7 +85,7 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
   const anchor = route.router.anchor(route).slice(0, -1);
 
   for (const key in next)
-    if (key !== own?.name) throw new Error(`${tag}: goto() sets the route's own param - "${key}" isn't it${own ? `, ${own.name} is` : "; it has none"}.`);
+    if (key !== own?.name) throw new Error(`${tag}: go() sets the route's own param - "${key}" isn't it${own ? `, ${own.name} is` : "; it has none"}.`);
 
   if (!route.match) throw new Error(`${tag}: params are set while its route matches - this one no longer does.`);
 
@@ -98,7 +98,7 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
   const tail = own.kind === "rest" ? (value as string[]) : [String(value)];
   const lost = tail.find(part => part === "" || part === "." || part === "..");
 
-  if (lost !== undefined) throw new Error(`${tag}: goto() can't set ${own.name} to ${JSON.stringify(own.kind === "rest" ? value : lost)} - a URL drops an empty, "." or ".." segment.`);
+  if (lost !== undefined) throw new Error(`${tag}: go() can't set ${own.name} to ${JSON.stringify(own.kind === "rest" ? value : lost)} - a URL drops an empty, "." or ".." segment.`);
 
   return [...kept, ...tail.map(encodeURIComponent)].join("/");
 }

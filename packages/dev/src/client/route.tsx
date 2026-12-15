@@ -131,21 +131,24 @@ export class Route extends Base {
   }
 
   /**
-   * Navigate relative to this Route.
+   * Navigate relative to this Route, or move through history by a number of entries.
    *
    * A string resolves against its anchor - below a path that left out a default, the default fills in.
    * An object sets this route's own param in place - on a `[name]` route, that name, its default filled.
+   * A falsy `to` does nothing.
    */
-  goto(to: string | Record<string, string | number | string[]> = ".", replace = false) {
+  go(to?: string | number | Record<string, string | number | string[]> | false | null, replace = false) {
+    if (!to || typeof to != "object") return super.go(to as string, replace);
+
     const host = HOSTS.get(this.is);
 
-    if (typeof to != "string" && host) return host.goto(to as Record<string, string>, replace);
+    if (host) return host.go(to as Record<string, string>, replace);
 
     const bound = boundOf(this);
 
-    if (typeof to == "string" || !bound) return super.goto(to as Record<string, string>, replace);
+    if (!bound) return super.go(to as Record<string, string>, replace);
 
-    this.router.goto(pathOf(this, bound, to), replace);
+    this.router.go(pathOf(this, bound, to), replace);
   }
 }
 
