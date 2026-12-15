@@ -91,10 +91,11 @@ app/(admin)/
   `POST /order/:id/total`. Its calls and default gate read the matched params on `this`, as strings,
   through the same `thisOf()` as `api/` routes; gates above run outermost first, each with its own
   level's params - decoded, unvalidated client input. The client stub fills each param from the page's
-  path when the call is made, and rejects naming the param when that page sits outside the folder;
-  from a worker, a param path rejects. A static module whose call a param path also serves fails. A `[...name]/` folder holds no `_` module - the rest
-  leaves its calls no path. A static name wins over a param, so a param never collides with `/api` or
-  `build.assetsDir`.
+  path as the call is made, and rejects naming the param when that page sits outside the folder;
+  outside a page - a worker - a param path rejects, and a worker's stub carries no router. A static
+  module whose call a param path also serves fails, unless its folder routes a page there, which the
+  param never takes. A `[...name]/` folder holds no `_` module - the rest leaves its calls no path.
+  A static name wins over a param, so a param never collides with `/api` or `build.assetsDir`.
 - Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,
   checked like any argument.
 
