@@ -40,19 +40,10 @@ const RESET = new WeakSet<Route>();
 const LOADERS = new WeakSet<Function>();
 const MOUNTED = new Set<Route>();
 const UNFRAMED = new WeakSet<Function>();
-const FRAMES = new WeakMap<Base, { type: Function; name: string; read: () => boolean; placeable?: boolean }>();
-let caughts = 0;
+const FRAMES = new WeakMap<Base, { type: Function; name: string; read: () => boolean }>();
 
 const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof window != "undefined";
 
-/** Calls `done` once committed and on each new `done` - placed after a frame, it commits only once the frame has rendered. */
-class Returned extends Component {
-  done!: () => void;
-
-  protected new() {
-    this.get(current => void current.done());
-  }
-}
 
 /**
  * Router's `Route` for an app's route modules - a class `default` extends it.
@@ -179,7 +170,7 @@ Route.on({
           const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
           const content = place(self, declared(self, key)!.call(this, given), key);
 
-          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Layout`, () => read, true));
+          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Layout`, () => read));
 
           return content;
         };
@@ -253,20 +244,20 @@ function reached(children: unknown, base: string, path: string): unknown {
 }
 
 /** After a frame returns and on each navigation from then on, check that it read or mounted the file route the path reaches below `at`. */
-function framing(at: Base, type: Function, name: string, read: () => boolean, placeable?: boolean) {
+function framing(at: Base, type: Function, name: string, read: () => boolean) {
   if (!FRAMES.has(at.is)) {
     const unwatch = at.router.set("path", () => unframed(at));
 
     at.set(null, () => void unwatch());
   }
 
-  FRAMES.set(at.is, { type, name, read, placeable });
+  FRAMES.set(at.is, { type, name, read });
   unframed(at);
 }
 
 /** Say once per frame that it ignored its `children` while a file route the path reaches below `at` went unmounted. */
 function unframed(at: Base) {
-  const { type, name, read, placeable } = FRAMES.get(at.is)!;
+  const { type, name, read } = FRAMES.get(at.is)!;
 
   if (UNFRAMED.has(type) || read()) return;
 
@@ -276,7 +267,7 @@ function unframed(at: Base) {
   if (!node || [...MOUNTED].some(route => route.as === propsOf(node).as)) return;
 
   UNFRAMED.add(type);
-  console.warn(`${name} rendered without its children - ${path} matched below and isn't shown. Render children${placeable ? `, or place the route with <Route to="${nameOf(node)}" />` : " where the routes below belong"}.`);
+  console.warn(`${name} rendered without its children - ${path} matched below and isn't shown. Render children, or place the route with <Route to="${nameOf(node)}" />.`);
 }
 
 const nameOf = (node: unknown) => String(propsOf(node).to ?? "").split("/")[0];
@@ -385,8 +376,6 @@ export function report(route: Route, error: Error) {
 const follow = Base.prototype.catch as (this: Base, error: Error) => Promise<void>;
 
 function guarded(this: Route, error: Error): Promise<void> {
-  if (DEV) caughts++;
-
   if (!(error instanceof RouterRedirect || (error instanceof Redirect && error.location))) return caught(this, error);
 
   const router = this.router.is;
@@ -587,18 +576,7 @@ function load(source: Source | undefined, file: string, used?: Set<string>, boun
       const Type = loaded as Model.Type<Route>;
       const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
 
-      if (!(Type.prototype instanceof Route)) {
-        if (DEV && !(Type.prototype instanceof Component)) {
-          let read = false;
-          const given = { ...params, get children() { return (read = true), children; } };
-          const before = caughts;
-          const done = () => caughts == before && framing(route, Type, `${file}: the frame`, () => read);
-
-          return <>{jsx(Type, given)}<Returned done={done} /></>;
-        }
-
-        return jsx(Type, { ...params, children });
-      }
+      if (!(Type.prototype instanceof Route)) return jsx(Type, { ...params });
 
       const self = this.is;
       const props: Record<string, unknown> = {

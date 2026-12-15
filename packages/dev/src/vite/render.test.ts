@@ -40,8 +40,9 @@ describe("launch", { timeout: 30_000 }, () => {
     const root = project({
       "app/index.tsx": `
         import { Route, style } from "@expressive/dev";
-        export default function Layout(props) { return <main><title>Site</title>{props.children}<Route as={() => <h1>home</h1>} /></main>; }
+        function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
         style(Layout, { color: "teal" });
+        export default class Site extends Route { protected Layout(props) { return <Layout>{props.children}</Layout>; } protected Index() { return <h1>home</h1>; } }
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog)/[slug].tsx": `
@@ -76,7 +77,7 @@ describe("launch", { timeout: 30_000 }, () => {
 
   it("will report where a page redirects", async () => {
     const root = project({
-      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/index.tsx": `export default () => <p>home</p>;`,
       "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
     });
     const renderer = await launch(root);
@@ -92,7 +93,7 @@ describe("launch", { timeout: 30_000 }, () => {
       export default class Gate extends Route { new() { throw ${error}; } render() { return <p>gated</p>; } }
     `;
     const root = project({
-      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/index.tsx": `export default () => <p>home</p>;`,
       "app/(signin).tsx": `export default () => <p>signin</p>;`,
       "app/(old).tsx": gate(`new Redirect("/signin")`),
       "app/(away).tsx": gate(`new Redirect("https://auth.example.com/login")`),
@@ -182,9 +183,8 @@ describe("launch", { timeout: 30_000 }, () => {
         export async function user() { return "ada"; }
       `,
       "app/index.tsx": `
-        import { Route } from "@expressive/dev";
         import { user, Taken } from "../api/account";
-        export default props => <>{props.children}<Route as={() => <button onClick={() => user()}>{Taken.name}</button>} /></>;
+        export default () => <button onClick={() => user()}>{Taken.name}</button>;
       `,
       "app/(account).tsx": `
         import { Route } from "@expressive/dev";
@@ -224,7 +224,6 @@ describe("launch", { timeout: 30_000 }, () => {
 
   it("will fail before rendering when a required field rejects", async () => {
     const root = project({
-      "app/index.tsx": `export default props => props.children;`,
       "app/(home)/index.tsx": `
         import { Route } from "@expressive/dev";
         import { set } from "@expressive/mvc";

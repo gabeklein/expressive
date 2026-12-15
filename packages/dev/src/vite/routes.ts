@@ -50,6 +50,8 @@ interface RouteNode {
   above?: Key[];
   taken?: string[];
   alias?: string;
+  // A function index's folder: what binds its param, the page being only its index.
+  frame?: string;
 }
 
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
@@ -437,7 +439,10 @@ async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
 }
 
 function assignAliases(node: RouteNode, used: Set<string>): void {
-  if (node.kind || node.taken?.length) node.alias = unique((/^\d/.test(node.name) ? "_" : "") + (node.name || "Index") + "Route", used);
+  const name = (/^\d/.test(node.name) ? "_" : "") + (node.name || "Index");
+
+  if (node.kind || node.taken?.length) node.alias = unique(name + "Route", used);
+  if (page(node) && node.key) node.frame = unique(name + "Level", used);
 
   for (const child of node.children) assignAliases(child, used);
 }
@@ -455,24 +460,26 @@ function collect(root: RouteNode, outDir: string, project: string) {
   const files: [string, string][] = [];
 
   (function walk(node: RouteNode) {
-    if (node.alias) {
-      const spec = node.file && JSON.stringify(importRel(outDir, node.file));
+    const loader = (alias: string, spec?: string) => {
       const file = sourceOf(node, project);
-      const args = [!spec ? "undefined" : node === root ? `${node.alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
+      const args = [!spec ? "undefined" : node === root ? `${alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
       const keys = node.key ? [node.key] : [];
 
       const names = node.children.filter(child => !child.param && claims(child)).map(child => child.segment);
 
       args.push(keys.length || node.above!.length ? `{ level: ${JSON.stringify({ tag: file, keys })}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""}${node.above!.length ? `, above: ${JSON.stringify(node.above)}` : ""} }` : "undefined");
       args.push(String(node.key?.kind === "rest"));
-      if (names.length) args.push(JSON.stringify(names));
+      if (names.length && !page(node)) args.push(JSON.stringify(names));
       while (args.at(-1) === "undefined" || args.at(-1) === "false") args.pop();
 
-      if (node === root) imports.push(`import * as ${node.alias}Module from ${spec};`);
-      else if (spec) files.push([file, node.alias]);
+      if (node === root && spec) imports.push(`import * as ${alias}Module from ${spec};`);
+      else if (spec) files.push([file, alias]);
 
-      loaders.push(`const ${node.alias} = route(${args.join(", ")});`);
-    }
+      loaders.push(`const ${alias} = route(${args.join(", ")});`);
+    };
+
+    if (node.frame) loader(node.frame);
+    if (node.alias) loader(node.alias, node.file && JSON.stringify(importRel(outDir, node.file)));
 
     node.children.forEach(walk);
   })(root);
@@ -492,6 +499,9 @@ function variantsOf({ key, segment }: RouteNode, marked = false): { to: string; 
 
 const sourceOf = (node: RouteNode, project: string): string => relative(project, node.file ?? node.dir!).split(sep).join("/") + (node.file ? "" : "/");
 
+/** Whether a folder's index is a page only - a function or Component, which frames nothing below. */
+const page = (node: RouteNode) => !node.isLeaf && node.kind === "function";
+
 function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = false): string[] {
   const pad = "  ".repeat(depth);
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
@@ -503,14 +513,16 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
 
   const rivals = node.children.some(child => child.param);
   const inner = [...node.children].sort((a, b) => Number(!!a.param) - Number(!!b.param)).flatMap(child => emitNode(child, false, depth + 1, rivals));
-  const bare = node.kind ? [`${pad}  <Route as={Bare} />`] : [];
+  const own = page(node);
+  const bare = node.kind ? [`${pad}  <Route as={${own ? as : "Bare"}} />`] : [];
+  const frame = own ? node.frame : as;
   if (!isRoot && !bare.length && !inner.length) return [];
 
   return variantsOf(node)
     .filter(({ full }) => full || bare.length)
     .flatMap(({ to, full }) => route(
       pad,
-      { to: isRoot ? undefined : to, label, as: as ?? (contend ? "Through" : undefined) },
+      { to: isRoot ? undefined : to, label, as: frame ?? (contend ? "Through" : undefined) },
       full ? [...bare, ...inner, ...claim] : bare,
       isRoot ? "Root" : "Route",
     ));

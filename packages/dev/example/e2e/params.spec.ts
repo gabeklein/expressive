@@ -58,6 +58,21 @@ test("hands an api/ route its [name] params on this", async ({ request }) => {
   expect((await request.get("/api/page/three")).status()).toBe(404);
 });
 
+test("renders a function index as its folder's page alone, its detail and the pages below without it", async ({ page, open }) => {
+  await open("/order");
+  await expect(page.getByRole("heading")).toHaveText("Orders");
+
+  await page.getByRole("link", { name: "Order 7" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Order 7");
+
+  await page.getByRole("link", { name: "Items" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Items of order 7");
+
+  await open("/order/7");
+  await page.getByRole("link", { name: "All orders" }).click();
+  await expect(page.getByRole("heading")).toHaveText("Orders");
+});
+
 test("serves a list and its detail pages at one level, a static name winning over the param", async ({ page, open, request }) => {
   await open("/convoy");
   await expect(page.getByRole("heading")).toHaveText("Convoys");

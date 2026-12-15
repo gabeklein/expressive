@@ -1,11 +1,11 @@
 /** @jsxImportSource @expressive/dev */
 
 import { renderToString } from "@expressive/dom/server";
-import { Redirect as RouterRedirect } from "@expressive/router";
+import { Route as Base, Redirect as RouterRedirect } from "@expressive/router";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { NotFound, Redirect } from "@expressive/rpc";
-import { Route } from "./route";
+import { catches, Route } from "./route";
 import { Router } from "./router";
 
 type Load = (source: { default?: unknown }, file: string) => typeof Route;
@@ -22,7 +22,7 @@ const serve = (path: string, Page: unknown, own?: unknown) => {
 
   return renderToString(
     <Router path={path}>
-      <Route as={load({ default: own ?? ((props: { children?: unknown }) => props.children) }, "app/index.tsx")}>
+      <Route as={own ? load({ default: own }, "app/index.tsx") : undefined}>
         <Route to="page" as={load({ default: Page }, "app/(page).tsx")} />
         <Route to="next" as={() => <p>next</p>} />
       </Route>
@@ -94,7 +94,10 @@ it("will not warn of a frame without its children on the server", async () => {
     }
   }
 
-  expect((await serve("/page", () => <h1>page</h1>, () => <nav>frame</nav>)).html).toContain("<nav>frame</nav>");
   expect((await serve("/page", () => <h1>page</h1>, Frame)).html).toContain("<nav>frame</nav>");
   expect(warn).not.toHaveBeenCalled();
+});
+
+it("will leave an error to the routes above a plain router Route", () => {
+  expect(catches(Base.new(), new NotFound())).toBe(false);
 });

@@ -110,7 +110,7 @@ describe("prerender", () => {
     ] } };`;
     const root = built({
       "vite.config.mjs": config,
-      "app/index.tsx": `import { Route } from "@expressive/dev"; export default props => <>{props.children}<Route as={() => <p>home</p>} /></>;`,
+      "app/index.tsx": `export default () => <p>home</p>;`,
       "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
       "app/(away).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("https://auth.example.com/login"); };`,
       "app/(lost).tsx": `import { NotFound } from "@expressive/dev"; export default () => { throw new NotFound(); };`,
