@@ -37,7 +37,8 @@ In `app/`, `(name).tsx` is a route and `(name)/` a routed folder whose `index.ts
 the segment is `name`. Plain files and folders are code - never routed. A `(name)`
 below a plain folder is unreachable and fails generation, as does any name starting with one `_`,
 in parentheses too - `app/` reserves it, leaving tools' `__snapshots__` and `__mocks__` alone. `*.test.*`, `*.spec.*` and `.d.ts` files
-are never routes. `(name).tsx` beside `(name)/index.tsx` fails - both serve `/name`. `[name]` and
+are never routes. `(name).tsx` beside a `(name)/` folder that routes anything fails - the folder's
+page is its `index`. `[name]` and
 `[...name]` are params (see Params).
 
 House style: a route module holds its own page or Route class, never a re-export. Support files
@@ -65,8 +66,8 @@ A route module's `default` export is its route - the only export that counts.
 
 - A function, or a `Component` class from `@expressive/mvc`: a page - a leaf's, or on a folder's
   `index` the folder's own path alone. It never frames: the routes below its folder render without
-  it, inside the nearest Route above. It takes the params on its path as props, each a required
-  string - `({ id }: { id: string })`. Its state is its own.
+  it, inside the nearest Route above. It takes the params on its path as props, each typed as the
+  `[name]` module's Route declares it, else a string - `({ id }: { id: string })`. Its state is its own.
 - A class extending `Route` from `@expressive/dev`: the route and its level's state - fields,
   `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
   `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
@@ -77,7 +78,7 @@ A route module's `default` export is its route - the only export that counts.
   generation, naming each replacement below - as does a `params` field on a Route.
 
 A Route renders through protected hooks, each bound to the Route - they read its fields, params
-included,, and re-render when those change:
+included, and re-render when those change:
 
 | Hook | Shows |
 | --- | --- |
@@ -177,7 +178,7 @@ app/(order)/index.tsx         /order           the list - a function, so /order/
 app/(order)/(new).tsx         /order/new       not an id
 app/(order)/[id]/index.tsx    /order/:id       the detail's Route, framing what's below
 app/(order)/[id]/(log).tsx    /order/:id/log
-app/(order)/[id]/_status.ts   -                support for the detail, in its own folder
+app/(order)/[id]/status.ts    -                support for the detail, in its own folder
 app/(docs)/[...rest].tsx      /docs/*          a rest param: the path below, as string[]
 ```
 
@@ -226,9 +227,15 @@ rest: string[] = [];        // [...rest]: /docs → []; /docs/a/b → ["a", "b"]
 
 - `""` or `0` means the URL must supply the segment. Any other value is what the bare path gets -
   a `[name]` with a default can't sit beside its folder's `index`, which serves that path too.
-- A function page, or a Route without the field, gets a required string.
+- The `[name]` module sets the param's type and default - `[id].tsx`, or `[id]/index.tsx` for a
+  folder. Every route on its path gets it so: a function page below `[id]/index.tsx` with `id = 0`
+  gets a number. With no Route field there - a function, or no `index` - it is a required string.
 - A route below a param declares it with the same type, or leaves it out - `id = 0` above and
-  `id = ""` below fails generation, as does a field that is neither a string, a number nor a list.
+  `id = ""` below fails generation, naming the module that sets it, as does any other value for
+  that field (`id = false`, `id = null`).
+- Values arrive decoded, in `app/` and `api/` alike - `/order/a%20b` gives `"a b"`, and each
+  segment of a rest decodes alone, so `%2F` stays inside it. A segment that doesn't decode (`%ZZ`)
+  arrives as written.
   `Room.get().id` reads it from the Route that declares it, too.
 - One param per folder; a name used twice on one path fails. A rest param takes the rest of the
   path: its folder holds `index` alone.
@@ -480,7 +487,7 @@ api/store.ts          plain code - a helper, never served
 `(name).ts` is an HTTP route and the only module in the URL tree. `index.ts` is its folder's gate.
 Either may export anything beside what it serves - a gate's authorization helpers, say, which other
 server modules import - but nothing more of it is served, and the client imports only its types.
-An export differing from a served name only by case (`params`, `post`), or `HEAD`, fails.
+An export differing from a served name only by case (`post`), or `HEAD`, fails.
 Any other file is plain code that exports anything; only the async functions the app imports from
 it are served, as calls. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
 the route at `/api/account` is `api/(account).ts` beside the folder. `*.test.*`,
@@ -537,10 +544,12 @@ export async function POST() {
   empty segment never matches, except inside a rest after its first.
 - A `[name]` file is a route at that param, a `[name]/` folder holds the routes, calls and gate
   below it, and `[...name].ts` is a route taking the rest of the path - a rest folder fails. Names
-  follow `app/`'s rules: one param per folder, none named twice on one path, each an identifier.
+  follow `app/`'s rules: one param per folder - `[id].ts` and `[id]/` are one - none named twice
+  on one path, each an identifier.
 - Handlers and gates get the params matched on their path as `this` - their own and those above -
   typed by the author: `export function GET(this: { id: string })`. Write them as functions; an
-  arrow ignores `this`. Every value is a string and a rest a `string[]` - there are no field
+  arrow ignores `this`. Every value is a decoded string, as in `app/`, and a rest a `string[]` of
+  its decoded segments - there are no field
   initialisers to read, so no numbers and no defaults: check a number yourself and throw
   `NotFound`, and serve a bare path from its own route (`api/(page).ts` beside `api/page/[n].ts`).
 - `Current.get().params` stays: the raw match, untyped, with a catch-all's rest in `"*"`.
