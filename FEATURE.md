@@ -90,8 +90,9 @@ app/(admin)/
 - A `_` module in a `[name]/` folder is served at its real path: `(order)/[id]/_index.ts`'s `total` is
   `POST /order/:id/total`. Its calls and default gate read the matched params on `this`, as strings,
   through the same `thisOf()` as `api/` routes; gates above run outermost first, each with its own
-  level's params. The client stub fills each param from the page it calls from, and throws naming the
-  param when that page sits outside the folder. A `[...name]/` folder holds no `_` module - the rest
+  level's params - decoded, unvalidated client input. The client stub fills each param from the page's
+  path when the call is made, and rejects naming the param when that page sits outside the folder;
+  from a worker, a param path rejects. A static module whose call a param path also serves fails. A `[...name]/` folder holds no `_` module - the rest
   leaves its calls no path. A static name wins over a param, so a param never collides with `/api` or
   `build.assetsDir`.
 - Leaves have no server half. A leaf's calls live in its folder's modules and take ids as arguments,

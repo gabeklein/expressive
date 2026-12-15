@@ -717,8 +717,10 @@ import { rename, Taken } from "./_index";
   `(order)/[id]/_index.ts`'s `total` is `POST /order/:id/total`, and `_notes.ts` beside it serves
   `POST /order/:id/notes/<call>`. Its calls and its default gate read the matched params on `this`, as
   strings; gates above run outermost first, each with its own level's params on `this`. The client
-  fills each param from the page it calls from, so a call made outside the folder's pages throws,
-  naming the param it lacks. Give a call a bare overload so the client calls it without `this`:
+  fills each param from the page's path when the call is made - a call after an `await` goes to the
+  page the user is on by then - and a call made outside the folder's pages rejects, naming the param
+  it lacks. Param paths are page-only: a worker's call to one rejects, and its other calls go out as
+  they are. Give a call a bare overload so the client calls it without `this`:
 
   ```ts
   // app/(order)/[id]/_index.ts
@@ -733,8 +735,15 @@ import { rename, Taken } from "./_index";
   }
   ```
 
+  Params on `this` are client input: decoded, unvalidated, any string - `/` and `..` included. A
+  page's `id = 0` doesn't constrain the call's path, and `POST /order/new/total` reaches `[id]`'s
+  `total` with `id` `"new"` - check them as you would any argument.
+
   A `_` module in a `[...name]/` folder fails generation - the rest of the path leaves its calls none. A
   param never collides with `/api` or `build.assetsDir`: a static name wins over a param, as for pages.
+  So a module beside the param folder whose path and call a param path also serves fails the build -
+  `(vault)/_ledger.ts`'s `x` beside `(vault)/[id]/_index.ts`'s `x` would answer `/vault/ledger/x`,
+  which the `[id]` page "ledger" calls.
 - Generation fails on: `(_name)`; any `_` folder - a module is one file; `_.ts` (the folder's module
   is `_index.ts`); a module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, which would break its path; a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
   module script; two `_` modules on one path (`_index.ts` and `_index.tsx`); a link anywhere under
