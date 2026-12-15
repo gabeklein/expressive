@@ -14,7 +14,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
@@ -623,7 +623,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case callId:
           if (prerendering) return PRERENDER_CALL;
 
-          return CALLER;
+          return project.appDir ? CALLER : PLAIN_CALL;
         case mainId:
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
@@ -948,8 +948,8 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         try {
           const decoded = decodeURIComponent(path);
-          const named = /^\/@(fs|id)\//.test(decoded) ? decoded.slice(4).replace(/^\/__x00__/, "").replace(/^\/(?=[A-Za-z]:)/, "") : undefined;
-          const files = [join(root, decoded), ...(named ? [named, join(root, named)] : [])];
+          const named = /^\/@(fs|id)\//.test(decoded) ? decoded.slice(4).replace(/^\/__x00__/, "") : undefined;
+          const files = [join(root, decoded), ...(named ? [named, named.replace(/^\/(?=[A-Za-z]:)/, ""), join(root, named)] : [])];
 
           return files.some(file => {
             const place = existsSync(file) && privateOf(file);
@@ -1077,7 +1077,11 @@ export function host(dotenv: boolean): Plugin<Host> {
     },
   };
 
-  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load: self.load, transform: self.transform, generateBundle: {
+  const worker: Plugin = { name: "expressive:worker", enforce: "pre", resolveId: self.resolveId, load(id, options) {
+      if (id === callId && project.appDir) return WORKER_CALL;
+
+      return (self.load as Function).call(this, id, options);
+    }, transform: self.transform, generateBundle: {
       order: "post",
       handler(_options, bundle) {
         render(bundle);

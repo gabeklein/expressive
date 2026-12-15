@@ -476,6 +476,21 @@ describe("serverModules", () => {
     ]);
   });
 
+  it("will pass a static module's call where its folder routes a page, which a param beside it never takes", async () => {
+    const listed = await servers({
+      "index.tsx": PAGE,
+      "(order)/[id]/index.tsx": PAGE,
+      "(order)/[id]/_index.ts": "export async function save() {}",
+      "(order)/(new)/index.tsx": PAGE,
+      "(order)/(new)/_index.ts": "export async function save() {}",
+    });
+
+    expect(listed.map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/(order)/(new)/_index.ts", "order/new"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+    ]);
+  });
+
   it("will fail a _ module in a rest folder, which leaves its calls no path", async () => {
     await expect(servers({ "index.tsx": PAGE, "(docs)/[...rest]/index.tsx": PAGE, "(docs)/[...rest]/_index.ts": CALL })).rejects.toThrow("app/(docs)/[...rest]/_index.ts: [...rest] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.");
   });

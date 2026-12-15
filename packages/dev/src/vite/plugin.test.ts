@@ -341,22 +341,32 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve a call module that rejects a call with params outside a page, sending one without them as it is", async () => {
+  it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, and rpc's own with no app/", async () => {
     const root = project({ "app/index.tsx": PAGE });
     const host = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
-    const code = await (host.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(root), ".expressive/call.ts"));
-    const file = join(import.meta.dirname, "../../build", `call-${process.pid}.mjs`);
+    const load = (plugin: Plugin, at = root) => (plugin.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(at), ".expressive/call.ts"));
+    const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "build");
+    const worker = (await config.worker.plugins([])).plugins.find(({ name }) => name === "expressive:worker")!;
+    const plain = expressive();
+    const single = project({ "app.tsx": PAGE });
 
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, code);
+    const lone = (await (await resolveConfig({ root: single, configFile: false, logLevel: "silent", plugins: [plain] }, "build")).worker.plugins([])).plugins.find(({ name }) => name === "expressive:worker")!;
+    symlinkSync(join(import.meta.dirname, "../../../../node_modules"), join(root, "node_modules"));
+    writeFileSync(join(root, "call.mjs"), await load(host));
+    writeFileSync(join(root, "worker.mjs"), await load(worker));
 
-    const { call } = await import(/* @vite-ignore */ file);
+    const { call } = await import(/* @vite-ignore */ join(root, "call.mjs"));
+    const { call: fromWorker } = await import(/* @vite-ignore */ join(root, "worker.mjs"));
     const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
     const page = { document: {}, location: { pathname: "/order", href: "http://localhost/order" } };
+    const refused = "total() is served at /order/:id/total, its params filled from the page that calls it - only a page has them; call it from one.";
 
     try {
-      await expect(call("/order/:id", "total")).rejects.toThrow("total() is served at /order/:id/total, its params filled from the page that calls it - a worker has no page; call it from one.");
+      expect([await load(plain, single), await load(lone, single)]).toEqual([`export { call, define } from "@expressive/rpc";\n`, `export { call, define } from "@expressive/rpc";\n`]);
+      expect(await load(worker)).not.toContain("@expressive/dev");
+      await expect(call("/order/:id", "total")).rejects.toThrow(refused);
+      await expect(fromWorker("/order/:id", "total")).rejects.toThrow(refused);
       Object.assign(globalThis, page);
 
       const pending = call("/order/:id", "total");
@@ -364,13 +374,17 @@ describe("vite host", () => {
       expect(pending).toBeInstanceOf(Promise);
       await expect(pending).rejects.toThrow("total() is served at /order/:id/total, and /order has no id to fill it from - call it from a page under /order/:id.");
       page.location.pathname = "/order/7";
-      await call("/order/:id", "total");
+
+      const archived = call("/order/:id", "archive");
+
+      page.location.pathname = "/order/8";
+      await archived;
       await call("/admin", "save");
-      expect(sent.mock.calls.map(([url]) => url)).toEqual(["/order/7/total", "/admin/save"]);
+      await fromWorker("/admin", "save");
+      expect(sent.mock.calls.map(([url]) => url)).toEqual(["/order/7/archive", "/admin/save", "/admin/save"]);
     } finally {
       for (const key of Object.keys(page)) delete (globalThis as Record<string, unknown>)[key];
       sent.mockRestore();
-      rmSync(file, { force: true });
     }
   });
 
@@ -2391,6 +2405,7 @@ describe("vite host", () => {
       const workers = readdirSync(join(root, "dist/client/assets")).filter(file => /^[wv]-.*\.js$/.test(file));
 
       expect(workers).toHaveLength(2);
+      for (const file of workers) expect(readFileSync(join(root, "dist/client/assets", file), "utf8")).not.toContain("@expressive/dev#call");
       expect(client(root)).not.toMatch(/MODULE_MARK|API_MARK/);
       expect([await call("/ping"), await call("/api/calls/pong")]).toEqual(["MODULE_MARK", "API_MARK"]);
     });

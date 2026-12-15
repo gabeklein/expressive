@@ -175,20 +175,31 @@ interface Walk {
  * says who serves it: `{ assets: "the host serves for assets/" }`. Throws only as generation does.
  */
 export async function serverModules(appDir: string, modules: Modules, taken: Record<string, string> = {}): Promise<ServerModule[]> {
-  const listed = await listServer(await scanApp(appDir, modules), appDir);
+  const root = await scanApp(appDir, modules);
+  const listed = await listServer(root, appDir);
+  const pages = new Set<string>();
+
+  (function walk(node: RouteNode, path: string[]) {
+    if (claims(node)) pages.add(path.join("/"));
+    for (const child of node.children) walk(child, [...path, child.param ? `:${child.param.name}` : child.segment]);
+  })(root, []);
 
   for (const module of listed) for (const [prefix, owner] of Object.entries(taken)) module.problems.push(...under(module, prefix, owner));
-  for (const module of listed) module.problems.push(...shadows(module, listed));
+  for (const module of listed) module.problems.push(...shadows(module, listed, pages));
 
   return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
 }
 
-/** The calls a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger". */
-function shadows({ name, path, calls }: Listed, listed: Listed[]): string[] {
+/**
+ * The calls a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger".
+ * A static name that routes a page, at `pages`, is never the param's, so it takes nothing.
+ */
+function shadows({ name, path, calls }: Listed, listed: Listed[], pages: Set<string>): string[] {
   const param = (part: string) => part.startsWith(":");
 
   return listed.flatMap(other => {
-    const covers = other.path.length === path.length && other.path.some((part, i) => param(part) && !param(path[i])) && other.path.every((part, i) => param(part) || part === path[i]);
+    const taken = (part: string, i: number) => param(part) && !param(path[i]) && !pages.has(path.slice(0, i + 1).join("/"));
+    const covers = other.path.length === path.length && other.path.some(taken) && other.path.every((part, i) => param(part) || part === path[i]);
     const shared = covers ? calls.filter(call => other.calls.includes(call)) : [];
 
     return shared.map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, which ${other.name}'s ${call}() at /${[...other.path, call].join("/")} serves for that value - rename one.`);

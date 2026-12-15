@@ -161,22 +161,40 @@ ${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run
 `;
 }
 
-/** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from. */
+/** The call module with no app/, rpc's own. */
+export const PLAIN_CALL = `export { call, define } from "@expressive/rpc";\n`;
+
+const NO_PAGE = `throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - only a page has them; call it from one.\`);`;
+
+/** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from, as it is when called. */
 export const CALLER = `\
 import { call as send, define } from "@expressive/rpc";
 
 export { define };
 
-const fill = async (path, name) => {
+const fill = (path, name) => {
   if (!path.includes("/:")) return path;
-  if (typeof document == "undefined") throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - a worker has no page; call it from one.\`);
+  if (typeof document == "undefined") ${NO_PAGE}
 
-  const { Route } = await import("@expressive/dev");
+  const at = location.pathname;
 
-  return Route[Symbol.for("@expressive/dev#call")](path, name, location.pathname);
+  return import("@expressive/dev").then(({ Route }) => Route[Symbol.for("@expressive/dev#call")](path, name, at));
 };
 
 export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
+`;
+
+/** A worker's call module: rpc's \`call\`, refusing a call with params - a worker has no page to fill them from. */
+export const WORKER_CALL = `\
+import { call as send, define } from "@expressive/rpc";
+
+export { define };
+
+export const call = async (path, name, ...args) => {
+  if (path.includes("/:")) ${NO_PAGE}
+
+  return send(path, name, ...args);
+};
 `;
 
 export const PRERENDER_CALL = `\
