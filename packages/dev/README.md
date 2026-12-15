@@ -232,17 +232,19 @@ rest: string[] = [];        // [...rest]: /docs → []; /docs/a/b → ["a", "b"]
   gets a number. With no Route field there - a function, or no `index` - it is a required string.
 - A route below a param declares it with the same type, or leaves it out - `id = 0` above and
   `id = ""` below fails generation, naming the module that sets it, as does any other value for
-  that field (`id = false`, `id = null`).
+  that field (`id = false`, `id = null`). `Room.get().id` reads it from the Route that declares it,
+  too.
 - Values arrive decoded, in `app/` and `api/` alike - `/order/a%20b` gives `"a b"`, and each
   segment of a rest decodes alone, so `%2F` stays inside it. A segment that doesn't decode (`%ZZ`)
-  arrives as written.
-  `Room.get().id` reads it from the Route that declares it, too.
+  arrives as written. Static names and number checks see the decoded value, so `/%73hop` is the
+  static `shop`, never a param.
 - One param per folder; a name used twice on one path fails. A rest param takes the rest of the
   path: its folder holds `index` alone.
 - A static name wins over a param at its level, so a param can't take a static sibling's name.
 - A param change builds the Route again - a new id is a new page. A default serves the bare path
-  and the param path alike, as separate visits. `this.goto({ id })` goes to the route's own path with
-  it, defaults filled.
+  and the param path alike, as separate visits. `this.goto({ id })`, while the route matches, goes
+  to the route's own path with it, defaults filled; an empty, `.` or `..` value throws, as a URL
+  would drop it.
 - A number that doesn't convert, or a missing required segment, doesn't match - the nearest
   `Default` above shows the 404.
 - Typechecking can't see a param's folder: renaming `[id]` to `[key]` leaves a stale `id` field to
