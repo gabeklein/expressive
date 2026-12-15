@@ -87,9 +87,23 @@ describe("vite host", () => {
     expect(routes?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
   });
 
-  it("will not scan specs, tests, declarations or _ server code beside routes for dependencies", async () => {
-    const server = await serve(project({ "app/index.tsx": PAGE, "app/index.spec.ts": "import '@playwright/test';" }));
-    expect(server.config.optimizeDeps.entries).toEqual(["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*"]);
+  it("will scan route modules alone for dependencies - no specs, tests, declarations, _ server code or plain files", async () => {
+    const server = await serve(project({
+      "app/index.tsx": PAGE,
+      "app/index.spec.ts": "import '@playwright/test';",
+      "app/index.d.ts": "",
+      "app/_index.ts": "export async function x() {}",
+      "app/.hidden.tsx": PAGE,
+      "app/(shop)/index.tsx": PAGE,
+      "app/(shop)/[id].tsx": PAGE,
+      "app/(shop)/[...rest]/index.tsx": PAGE,
+      "app/(shop)/(cart).test.tsx": PAGE,
+      "app/(shop)/stock.ts": "export const stock = 1;",
+      "app/(shop)/notes.md": "",
+      "app/lib/index.ts": "export const lib = 1;",
+    }));
+
+    expect(server.config.optimizeDeps.entries).toEqual(["app/\\(shop\\)/\\[...rest\\]/index.tsx", "app/\\(shop\\)/\\[id\\].tsx", "app/\\(shop\\)/index.tsx", "app/index.tsx"]);
   });
 
   it("single-file project: entry mounts app.tsx directly", async () => {
@@ -2527,6 +2541,35 @@ describe("vite host", () => {
 
       await expect(serve(project(files))).rejects.toThrow("public/api would serve /api, which belongs to the api/ folder - move it.");
       await expect(buildBoth(files)).rejects.toThrow("public/api would serve /api");
+    });
+
+    it("will scan the client's dependencies from its pages alone, never what only server code imports", async () => {
+      const root = project({
+        "app/index.tsx": "import 'root-dep'; export default () => 'home';",
+        "app/(shop)/index.tsx": "import { look } from './_index'; import { ping } from '../../api/calls'; import { shown } from './shown'; export default () => [look, ping, shown];",
+        "app/(shop)/[id].tsx": "import 'param-dep'; export default () => 'item';",
+        "app/(shop)/shown.ts": "import 'support-dep'; export const shown = 1;",
+        "app/(shop)/_index.ts": "import { stock } from './stock'; export async function look() { return stock; }",
+        "app/(shop)/stock.ts": "import 'server-dep'; export const stock = 1;",
+        "app/lib/unused.ts": "import 'unused-dep'; export const unused = 1;",
+        "api/calls.ts": "import { stock } from '../app/(shop)/stock'; export async function ping() { return stock; }",
+        "node_modules/root-dep/package.json": `{ "name": "root-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/root-dep/index.js": "export default 1;",
+        "node_modules/param-dep/package.json": `{ "name": "param-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/param-dep/index.js": "export default 1;",
+        "node_modules/support-dep/package.json": `{ "name": "support-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/support-dep/index.js": "export default 1;",
+        "node_modules/server-dep/package.json": `{ "name": "server-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/server-dep/index.js": "export default 1;",
+        "node_modules/unused-dep/package.json": `{ "name": "unused-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/unused-dep/index.js": "export default 1;",
+      });
+      const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES }, "serve");
+      const optimized = Object.keys((await optimizeDeps(config, true)).optimized);
+
+      expect(optimized).toEqual(expect.arrayContaining(["root-dep", "param-dep", "support-dep"]));
+      expect(optimized).not.toEqual(expect.arrayContaining(["server-dep"]));
+      expect(optimized).not.toEqual(expect.arrayContaining(["unused-dep"]));
     });
 
     it("will throw if client code imports from api/, but not crawl it for dependencies", async () => {

@@ -16,7 +16,7 @@ import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
-import { CALL, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
+import { CALL, clientEntries, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
@@ -425,9 +425,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (reserved.length) throw new Error(reserved.join("\n"));
 
-      const entries = project.appDir
-        ? ["app/**/*.{ts,tsx,js,jsx}", "!app/**/*.{spec,test}.*", "!app/**/*.d.ts", "!app/**/_*"]
-        : [importRel(root, project.appPath!)];
+      const entries = project.appDir ? clientEntries(root, project.appDir) : [importRel(root, project.appPath!)];
 
       return {
         root,

@@ -120,6 +120,29 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
   ].join("\n");
 }
 
+/**
+ * The route modules under `appDir` as glob patterns relative to `root` - where the client's dependency scan starts.
+ * Nothing else under `app/` is a client entry: a plain file is crawled only if a page imports it, so what only server code reaches stays out.
+ */
+export function clientEntries(root: string, appDir: string): string[] {
+  const found: string[] = [];
+
+  (function walk(dir: string) {
+    for (const entry of readdirSync(dir).sort()) {
+      const full = join(dir, entry);
+      const isDir = lstatSync(full).isDirectory();
+
+      if (entry.startsWith(".") || UNDERSCORE.test(entry) || skipped(entry, isDir)) continue;
+      if (isDir) {
+        if (parenthesised(entry, true) || paramOf(entry, true)) walk(full);
+      } else if (MODULE.has(extname(entry)) && (basename(entry, extname(entry)) === "index" || parenthesised(entry, false) || paramOf(entry, false)))
+        found.push(relative(root, full).split(sep).join("/").replace(/[()[\]{}*?!+@|]/g, "\\$&"));
+    }
+  })(appDir);
+
+  return found;
+}
+
 /** Every page route's pattern, as the router matches it - `/blog/:slug`, and `/docs/*` beside its bare `/docs`. */
 export async function pagePatterns(appDir: string, modules: Modules): Promise<string[]> {
   const patterns = new Set<string>();
