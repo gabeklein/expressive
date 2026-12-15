@@ -10,9 +10,9 @@ on the dev server.
 app/                      file-based routes - frontend only; (name) routes, the rest is code
   index.tsx               /               the root route
   (about).tsx             /about          a leaf
-  (blog)/index.tsx        /blog           a routed folder; its index is the folder's route
+  (blog)/index.tsx        /blog           a routed folder; its index is the folder's route - a Route frames below
   (post)/[slug].tsx       /post/:slug     a param - see Params
-  (order)/index.tsx       /order          the list
+  (order)/index.tsx       /order          the list - a function, the folder's page alone
   (order)/(new).tsx       /order/new      a static name beats the param beside it
   (order)/[id]/index.tsx  /order/:id      the detail, framing the routes below it
   (order)/[id]/(log).tsx  /order/:id/log
@@ -63,13 +63,13 @@ imports them, so `tsc` checks them only through `include`. Add any folder they i
 
 A route module's `default` export is its route - the only export that counts.
 
-- A function, or a `Component` class from `@expressive/mvc`: a leaf's page, or on a folder's
-  `index` the frame, given the matched route below as `children`, and the params on its path as
-  props, each a required string - `({ id }: { id: string })`. Its state is its own. In development, a function frame that ignores `children` - never reads
-  them - while a file route below matches warns once; take `{ children }` in one that shows them only
-  sometimes.
+- A function, or a `Component` class from `@expressive/mvc`: a page - a leaf's, or on a folder's
+  `index` the folder's own path alone. It never frames: the routes below its folder render without
+  it, inside the nearest Route above. It takes the params on its path as props, each a required
+  string - `({ id }: { id: string })`. Its state is its own.
 - A class extending `Route` from `@expressive/dev`: the route and its level's state - fields,
-  `new()` and methods as on any Component; `X.get()` finds it below. A Route with only fields is a
+  `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
+  `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
   state or guard level with no frame of its own.
 - Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a
   default fails; an `index` without one passes its folder through.
@@ -173,7 +173,7 @@ is now. Static names beside it win, so each level keeps its list, its other page
 one folder:
 
 ```
-app/(order)/index.tsx         /order           the list
+app/(order)/index.tsx         /order           the list - a function, so /order/7 renders without it
 app/(order)/(new).tsx         /order/new       not an id
 app/(order)/[id]/index.tsx    /order/:id       the detail's Route, framing what's below
 app/(order)/[id]/(log).tsx    /order/:id/log
@@ -198,6 +198,18 @@ export default class Room extends Route {
     return <h1>{this.name}</h1>;
   }
 }
+```
+
+```tsx
+// app/(order)/index.tsx - /order alone: a function frames nothing, so the detail below never shows it
+import { Link } from "@expressive/dev";
+
+export default () => (
+  <>
+    <h1>Orders</h1>
+    <Link to="/order/7">Order 7</Link>
+  </>
+);
 ```
 
 ```tsx
@@ -752,6 +764,7 @@ const db = connect(env.DATABASE_URL);
 | `export const Params = { id: "" }` in `app/` | an `[id]/` folder or `[id].tsx` file, and `id = ""` on the Route |
 | `import { Params } from "."` | `{ id }` as a prop, or `import Room from "."`, then `Room.get().id` |
 | `export const label`, `export const paths` | `label` field, `static paths()` |
+| a folder `index` function framing the routes below | a `Route` class with `Layout({ children })` - a function `index` is the folder's own page alone |
 | a class `default` (Model or Component) as route state | a `Route` class |
 | a folder `Catch` handling `NotFound` | `Default({ path })` on the folder's Route |
 | a root `Router` export | gone - the root renders dev's `Router` |
