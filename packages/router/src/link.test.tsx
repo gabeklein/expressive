@@ -89,6 +89,22 @@ describe('Link', () => {
     expect(router.current.path).toBe('/about');
   });
 
+  it('will go where its href says with an empty to, inside a param route', async () => {
+    location('/room/7/notes?tab=1');
+
+    const a = render(
+      <Route to="/room/:id">
+        <Route to="notes">
+          <Link to="">room</Link>
+        </Route>
+      </Route>
+    ).container.querySelector('a')!;
+
+    expect(a.getAttribute('href')).toBe('/room/7/notes/');
+    expect(await click(a)).toBe(false);
+    expect(window.location.pathname + window.location.search).toBe('/room/7/notes');
+  });
+
   it.each([
     ['will ignore meta-click', {}, { metaKey: true }],
     ['will ignore ctrl-click', {}, { ctrlKey: true }],

@@ -137,7 +137,7 @@ export class Route extends Base {
    * An object sets this route's own param in place - on a `[name]` route, that name, its default filled.
    * A falsy `to` does nothing.
    */
-  go(to?: string | number | Record<string, string | number | string[]> | false | null, replace = false) {
+  go(to?: string | number | Record<string, string | number | string[]> | false | null | void, replace = false) {
     if (!to || typeof to != "object") return super.go(to as string, replace);
 
     const host = HOSTS.get(this.is);

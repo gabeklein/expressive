@@ -218,7 +218,7 @@ export class Route extends Component {
    * A falsy `to` does nothing, so a target that may be missing passes straight in.
    * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry.
    */
-  go(to?: string | number | Route.Params | false | null, replace = false) {
+  go(to?: string | number | Route.Params | false | null | void, replace = false) {
     if (!to) return;
 
     if (typeof to === 'number') return this.router.go(to);

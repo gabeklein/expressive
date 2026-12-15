@@ -105,6 +105,7 @@ it("will leave an error to the routes above a plain router Route", () => {
 it("will leave setting params in place to the router on a code route", async () => {
   let router: Router | undefined;
   let path: string | undefined;
+  let saved: Promise<void> | undefined;
   const stop = Router.on({ setup(self) { router = self; } });
   const Plain = () => {
     const route = Route.get();
@@ -112,6 +113,7 @@ it("will leave setting params in place to the router on a code route", async () 
     if (!path) {
       route.go({ id: "2" });
       path = router!.path;
+      saved = Promise.resolve<string | void>(undefined).then(to => route.go(to));
     }
 
     return <p>plain</p>;
@@ -123,5 +125,6 @@ it("will leave setting params in place to the router on a code route", async () 
     </Router>
   ).finally(stop);
 
+  await saved;
   expect(path).toBe("/plain/2");
 });

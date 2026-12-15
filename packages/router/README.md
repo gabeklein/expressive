@@ -170,7 +170,7 @@ class Account extends Component {
 
 An async `new()` redirects after the page has shown - throw before the first
 `await` to decide before render. In an event handler or effect, navigate with
-`Route.get().go()` instead. On React, filter `Redirect` out of `createRoot`'s
+`Route.get().go(path)` instead. On React, filter `Redirect` out of `createRoot`'s
 `onCaughtError`, which logs every error a boundary catches.
 
 `Route.redirect` also accepts a synchronous or async entry guard. A non-empty

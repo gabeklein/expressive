@@ -173,7 +173,7 @@ const BlogPost = () => {
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |
 | `route.anchor`    | `string`                          | Directory-style anchor for relative navigation.                         |
-| `route.go(to)`  | -                                 | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below). |
+| `route.go(to)`  | -                                 | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below); a number moves through history; a falsy `to` does nothing. |
 | `route.resolve(to)` | `string`                        | Resolve a (possibly relative) url to an absolute pathname.              |
 | `route.parent`    | `Route \| undefined`              | Nearest ancestor Route.                                                 |
 | `route.inner`     | `Route[]`                         | Registered child Routes, declaration order. Filter on `label` for step lists and progress. |
@@ -326,7 +326,7 @@ class Account extends Component {
 
 - A render-time throw during a pushed in-app navigation keeps the current screen until the target is ready - on dom, and on React 18+ with a concurrent root. A cold load, a replacing navigation, an older React or preact shows the Route's `fallback` instead.
 - An async `new()` redirects after the page has shown. To decide before render, throw before the first `await`, or use the `redirect` prop.
-- Effects and event handlers navigate with `Route.get().go()` - a throw there is just an error.
+- Effects and event handlers navigate with `Route.get().go(path)` - a throw there is just an error.
 - A redirect caught before the previous one lands passes on as an error - the loop guard.
 - Every `Route` is a `catch` boundary: it handles `Redirect` and passes any other error to the next boundary up. Any `catch` between the throw and the Route sees it first - a `Route` subclass returns `super.catch(error)`, any other rejects what it doesn't handle.
 - React logs every error a boundary catches through `onCaughtError`. Pass one to `createRoot` that skips `Redirect`.

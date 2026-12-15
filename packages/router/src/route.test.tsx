@@ -164,6 +164,19 @@ describe('Route', () => {
       expect(window.history.length).toBe(before);
     });
 
+    it('will take what a call that may return nothing resolves to', async () => {
+      const leaf = leafAt('/posts/foo', '/posts/:id');
+      const save = async (moved: boolean): Promise<string | void> => {
+        if (moved) return '/posts/bar';
+      };
+      const go = (to: string | void) => leaf.go(to);
+
+      await act(() => save(false).then(go));
+      expect(router.current.url).toBe('/posts/foo');
+      await act(() => save(true).then(go));
+      expect(router.current.url).toBe('/posts/bar');
+    });
+
     it('will move through history given a number', async () => {
       const leaf = leafAt('/posts/foo', '/posts/:id');
       const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
