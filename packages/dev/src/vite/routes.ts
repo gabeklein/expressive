@@ -179,7 +179,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
   const taken = new Map<string, string>();
   const params: string[] = [];
 
-  for (const entry of readdirSync(dir)) {
+  for (const entry of readdirSync(dir).sort()) {
     const full = join(dir, entry);
     const isDir = statSync(full).isDirectory();
     const ext = extname(entry);
@@ -268,7 +268,6 @@ async function describe(root: RouteNode, walk: Walk) {
 const LOAD = "route modules load in Node at generation to read params and label";
 
 /** A field's value as a param could take it - a string, a number or a list of strings. */
-const routable = (value: unknown) => typeof value == "string" || typeof value == "number" || Array.isArray(value);
 const GLOBALS = /\b(window|document|navigator|location|localStorage|sessionStorage|HTMLElement|customElements|requestAnimationFrame|matchMedia)\b is not defined/;
 
 /** Why a module failed at generation - naming browser globals only where one was the cause. */
@@ -332,7 +331,7 @@ function overrides(type: Function, key: string): boolean {
   return false;
 }
 
-/** Fails a leaf beside a folder of its name that serves its path too, or differs from it in case. */
+/** Fails a leaf beside a folder of its name that routes anything, or differs from it in case. */
 function clash(node: RouteNode, walk: Walk) {
   for (const leaf of node.children) {
     const folder = leaf.isLeaf && !leaf.param && node.children.find(other => !other.isLeaf && !other.param && other.segment.toLowerCase() === leaf.segment.toLowerCase());
@@ -340,13 +339,14 @@ function clash(node: RouteNode, walk: Walk) {
     if (!folder) continue;
     if (folder.segment !== leaf.segment) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and the folder (${folder.segment})/ differ only in case - URLs match in any case, so name them alike.`);
     else if (folder.kind) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and ${nameOf(walk.appDir, folder.file!)} both serve /${leaf.segment} - keep one.`);
+    else if (claims(folder)) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} sits beside the folder (${folder.segment})/, which routes below /${leaf.segment} - a folder's page is its index; move it to (${folder.segment})/index${extname(leaf.file!)}.`);
   }
 
   node.children.forEach(child => clash(child, walk));
 }
 
 /** Each param's key from its module's field, the params above each node, and the static names beside each param. */
-function keyed(node: RouteNode, above: Key[], walk: Walk) {
+function keyed(node: RouteNode, above: Key[], walk: Walk, owners = new Map<Key, string>()) {
   const where = (at: RouteNode) => (at.file ? nameOf(walk.appDir, at.file) : `${nameOf(walk.appDir, at.dir!)}/`);
 
   node.above = node.key ? above.slice(0, -1) : above;
@@ -354,14 +354,14 @@ function keyed(node: RouteNode, above: Key[], walk: Walk) {
   for (const [name, value] of Object.entries(node.fields ?? {})) {
     const key = above.find(key => key.name === name);
 
-    if (key && routable(value) && kindOf(value) !== key.kind) walk.found.push(`${where(node)}: ${name} is the [${name}] param above it - declare it ${name} = ${DECLARE[key.kind]}.`);
+    if (key && value !== undefined && kindOf(value) !== key.kind) walk.found.push(`${where(node)}: ${name} is the [${name}] param above it, ${owners.get(key)} - declare it ${name} = ${DECLARE[key.kind]}, or change its type there.`);
   }
 
   for (const child of node.children) {
     const { param } = child;
 
     if (!param) {
-      keyed(child, above, walk);
+      keyed(child, above, walk, owners);
       continue;
     }
 
@@ -378,7 +378,8 @@ function keyed(node: RouteNode, above: Key[], walk: Walk) {
     if (key.kind !== "rest") child.taken = node.children.filter(other => !other.param && claims(other)).map(other => other.segment.toLowerCase());
 
     child.key = key;
-    keyed(child, [...above, key], walk);
+    owners.set(key, child.file ? `typed by ${where(child)}` : `a string, as ${where(child)} has no index to type it`);
+    keyed(child, [...above, key], walk, owners);
   }
 }
 
@@ -463,11 +464,10 @@ function collect(root: RouteNode, outDir: string, project: string) {
     const loader = (alias: string, spec?: string) => {
       const file = sourceOf(node, project);
       const args = [!spec ? "undefined" : node === root ? `${alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
-      const keys = node.key ? [node.key] : [];
 
       const names = node.children.filter(child => !child.param && claims(child)).map(child => child.segment);
 
-      args.push(keys.length || node.above!.length ? `{ level: ${JSON.stringify({ tag: file, keys })}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""}${node.above!.length ? `, above: ${JSON.stringify(node.above)}` : ""} }` : "undefined");
+      args.push(node.key || node.above!.length ? `{ level: ${JSON.stringify({ tag: file, ...(node.key && { key: node.key }) })}${node.taken?.length ? `, taken: ${JSON.stringify(node.taken)}` : ""}${node.above!.length ? `, above: ${JSON.stringify(node.above)}` : ""} }` : "undefined");
       args.push(String(node.key?.kind === "rest"));
       if (names.length && !page(node)) args.push(JSON.stringify(names));
       while (args.at(-1) === "undefined" || args.at(-1) === "false") args.pop();

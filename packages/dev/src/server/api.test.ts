@@ -62,8 +62,9 @@ describe("api routes", () => {
 
     expect(await (await fetch("/api/org/1/page/2")).json()).toEqual({ id: "1", n: "2" });
     expect(await (await fetch("/api/org/1/docs/a/b")).json()).toEqual({ id: "1", path: ["a", "b"] });
+    expect(await (await fetch("/api/org/1/docs/a%2Fb/c%20d/%ZZ")).json()).toEqual({ id: "1", path: ["a/b", "c d", "%ZZ"] });
     expect(await (await fetch("/api/org/1/any/x/y")).json()).toEqual([{ id: "1" }, { id: "1", "*": "x/y" }]);
-    expect(seen).toEqual([{ id: "1" }, { id: "1" }, { id: "1" }]);
+    expect(seen).toEqual([{ id: "1" }, { id: "1" }, { id: "1" }, { id: "1" }]);
   });
 
   it("will answer HEAD by GET without a body, and list HEAD in Allow beside GET", async () => {
@@ -135,10 +136,10 @@ describe("api routes", () => {
     }
   });
 
-  it("will answer 400 for a malformed escape", async () => {
-    const reply = await serve([route([":id"], { GET: () => "hi" })])("/api/%E0%A4%A");
+  it("will keep a segment with a malformed escape as written, as app/ does", async () => {
+    const reply = await serve([route([":id"], { GET() { return this; } })])("/api/%E0%A4%A");
 
-    expect([reply.status, (await reply.json()).message]).toEqual([400, "/api/%E0%A4%A has a malformed escape."]);
+    expect(await reply.json()).toEqual({ id: "%E0%A4%A" });
   });
 
   it("will match case-sensitively, fixed before a param before the rest, without backtracking", async () => {
@@ -266,14 +267,14 @@ describe("api routes", () => {
     expect((await fetch("/api/files//a")).status).toBe(404);
   });
 
-  it("will answer HEAD without a body on a 404, a 400, a load failure and a gate's refusal", async () => {
+  it("will answer HEAD without a body on a 404, a load failure and a gate's refusal", async () => {
     const fetch = serve([
       route(["dev"], { default: () => { throw new Forbidden("Dev only."); } }, "gate"),
       route(["dev", "mail"], { GET: () => "mail" }),
       { ...route(["broken"], {}), load: async () => { throw new Error("syntax"); } },
     ]);
 
-    for (const [path, status] of [["/api/nope", 404], ["/api/%E0%A4%A", 400], ["/api/broken", 500], ["/api/dev/mail", 403], ["/api/dev/nope", 403]] as const) {
+    for (const [path, status] of [["/api/nope", 404], ["/api/%E0%A4%A", 404], ["/api/broken", 500], ["/api/dev/mail", 403], ["/api/dev/nope", 403]] as const) {
       const reply = await fetch(path, { method: "HEAD" });
       expect([path, reply.status, await reply.text()]).toEqual([path, status, ""]);
     }
@@ -430,8 +431,8 @@ describe("api calls", () => {
 
     expect(await (await fetch("/api/caf%C3%A9/my%20notes/list", call())).json()).toBe("notes");
     expect(await (await fetch("/api/(x)/x", call())).json()).toBe("x");
-    expect((await fetch("/api/caf%C3%A9/%E0%A4%A/list", call())).status).toBe(400);
-    expect(seen).toEqual(["gate"]);
+    expect((await fetch("/api/caf%C3%A9/%E0%A4%A/list", call())).status).toBe(404);
+    expect(seen).toEqual(["gate", "gate"]);
   });
 
   it("will answer a call under another prefix, and none for a route with only error classes", async () => {

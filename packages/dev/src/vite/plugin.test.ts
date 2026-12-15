@@ -1447,7 +1447,7 @@ describe("vite host", () => {
       const raw = await at("/api/admin/store.ts", { headers: { "x-admin": "1" } });
 
       expect([raw.status, await raw.text()]).toEqual([200, expect.not.stringMatching(/root|helper/)]);
-      expect((await at("/api/%E0%A4%A")).status).toBe(400);
+      expect((await at("/api/%E0%A4%A")).status).toBe(404);
       const helper = await at("/api/admin/store", { headers: { "x-admin": "1" } });
       const hidden = await at("/api/admin/store/hidden", { method: "POST", headers: { "x-admin": "1", "content-type": "application/json" }, body: "[]" });
 

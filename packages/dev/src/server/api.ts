@@ -1,4 +1,4 @@
-import { BadRequest, Forbidden, NotFound } from "@expressive/rpc";
+import { Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
@@ -41,11 +41,11 @@ const SAFE = ["GET", "HEAD", "OPTIONS"];
 
 const trees = new WeakMap<ApiRoute[], Node>();
 
-/** The params a module's handler or gate sees as `this` - each `[name]` matched on its path, a rest as `string[]`. */
-export function thisOf(params: Record<string, string>, rest?: string): Record<string, string | string[]> {
-  const { "*": below, ...named } = params;
+/** The params a module's handler or gate sees as `this` - each `[name]` matched on its path, a rest as its segments, `tail`. */
+export function thisOf(params: Record<string, string>, rest?: string, tail: string[] = []): Record<string, string | string[]> {
+  const { "*": _, ...named } = params;
 
-  return rest ? { ...named, [rest]: below!.split("/") } : named;
+  return rest ? { ...named, [rest]: tail } : named;
 }
 
 /** Whether `pathname` belongs to the folder: `prefix` itself or below it. */
@@ -82,6 +82,8 @@ interface Match {
   gates: Gate[];
   route?: ApiRoute;
   params?: Record<string, string>;
+  // A rest route's segments, decoded one by one.
+  tail?: string[];
   /** Modules above an unmatched path, deepest first, whose `default` may answer it. */
   below?: Below[];
 }
@@ -114,7 +116,7 @@ function match(root: Node, segments: string[]): Match {
       node = node.param.node;
     } else if (node.splat) {
       params["*"] = segments.slice(i).join("/");
-      return { gates, route: node.splat, params };
+      return { gates, route: node.splat, params, tail: segments.slice(i) };
     } else return fall(i + 1);
 
     gate(node);
@@ -135,17 +137,12 @@ async function catchAll(below: Below[]) {
 export async function serveApi(request: Request, api: Api, dev: boolean): Promise<Response> {
   const { pathname } = new URL(request.url);
   const { method } = request;
-  let segments: string[];
 
   if (!SAFE.includes(method) && request.headers.get("sec-fetch-site") === "cross-site") throw new Forbidden(`${method} ${pathname} is refused from another site.`);
 
-  try {
-    segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decodeURIComponent);
-  } catch {
-    throw new BadRequest(`${pathname} has a malformed escape.`);
-  }
+  const segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decoded);
 
-  const { gates, route, params, below = [] } = match(treeOf(await api.routes()), segments);
+  const { gates, route, params, tail, below = [] } = match(treeOf(await api.routes()), segments);
   const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as Function | undefined })));
   const active = loaded.filter(gate => gate.run);
   const exports = route && (await route.load());
@@ -156,7 +153,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   const last = async (): Promise<Response> => {
     if (handler) {
       const at = caught ?? { route: route!, params: params! };
-      return layer(() => (handler as Function).call(thisOf(at.params, at.route.rest)), undefined, { params: at.params, dev });
+      return layer(() => (handler as Function).call(thisOf(at.params, at.route.rest, tail)), undefined, { params: at.params, dev });
     }
     if (!verbs.length) throw new NotFound(api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`);
 

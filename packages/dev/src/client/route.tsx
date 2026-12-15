@@ -457,12 +457,12 @@ function caught(route: Route, error: Error): Promise<void> {
   });
 }
 
-/** Build the route classes at and below a route again - a caught error's content renders afresh. */
+/** Build the route classes at and below a route again that still match - a caught error's content renders afresh. */
 function rebuild(route: Route) {
   const host = HOSTS.get(route.is);
 
   for (const load of LOADS)
-    for (let at: Base | undefined = load.route; at; at = at.parent)
+    for (let at: Base | undefined = load.route.matched ? load.route : undefined; at; at = at.parent)
       if (at.is === route.is || at.is === host) {
         load.built++;
         break;
@@ -562,6 +562,7 @@ function load(source: Source | undefined, file: string, used?: Set<string>, boun
       if (lazy) used?.add(file);
       if (bound) bind(route, bound);
 
+      if (!route.matched) return null;
       if (bound && !valid(route, bound)) throw Object.assign(new NotFound(), { [UNMATCHED]: true });
       if (!source) return children;
 

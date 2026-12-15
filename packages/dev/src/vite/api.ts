@@ -156,7 +156,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
 
   (function walk(folder: string, path: string[], above: string[]) {
     const entries = readdirSync(folder).sort();
-    const params = new Map<string, string>();
+    const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];
 
     for (const entry of entries) {
       const full = join(folder, entry);
@@ -173,7 +173,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       if (wrong) found.push(`${name(full)}: ${wrong}`);
       else if (param && above.includes(param.name)) found.push(`${name(full)}: [${param.name}] is a param above it already - rename one.`);
       else if (param) {
-        params.set(param.name, params.get(param.name) ?? name(full) + (isDir ? "/" : ""));
+        params.push({ name: param.name, at: name(full) + (isDir ? "/" : ""), dir: isDir, rest: param.rest });
 
         if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name]);
         else if (param.rest) add(full, [...path, "*"], "route", param.name);
@@ -184,7 +184,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       else add(full, [...path, raw], "call");
     }
 
-    if (params.size > 1) found.push(`${[...params.values()].join(" and ")} each take the segment after /${["api", ...path].join("/")} - a folder holds one param; keep one.`);
+    const [one, two] = params;
+    const pair = params.length == 2 && one.name == two.name && one.dir != two.dir && !one.rest && !two.rest;
+
+    if (params.length > 1 && !pair) found.push(`${params.map(({ at }) => at).join(" and ")} each take the segment after /${["api", ...path].join("/")} - a folder holds one param; keep one.`);
   })(dir, [], []);
 
   return { routes, problems: found };

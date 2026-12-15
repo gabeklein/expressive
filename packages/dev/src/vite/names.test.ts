@@ -37,6 +37,8 @@ describe("renamed", () => {
     expect([renamed("(about).tsx", false, false), renamed("(shop)", true, false), renamed("about.tsx", false, false)]).toEqual([undefined, undefined, undefined]);
     expect([renamed("[id].tsx", false, false), renamed("[id]", true, false), renamed("[...rest].tsx", false, false), renamed("[slug].tsx", false, false)]).toEqual([undefined, undefined, undefined, undefined]);
     expect(renamed("(index).tsx", false, false)).toBe("it is the folder's own module - rename it index.tsx");
+    expect(renamed("(index)", true, false)).toBe("a folder's own page is its index module, so no folder is named (index) - rename it.");
+    expect(["[params]", "[constructor]", "[toString]", "[then]"].map(name => renamed(name, true, false))).toEqual(["params", "constructor", "toString", "then"].map(name => `[${name}] would set the route's own \`${name}\` prop - rename it.`));
     expect(renamed("[].tsx", false, false)).toBe("a param needs a name - [id].tsx.");
     expect(renamed("[...]", true, false)).toBe("a rest param needs a name - [...rest]/.");
     expect(renamed("[a-b].tsx", false, false)).toBe("[a-b] names a prop - use letters, digits, _ or $, not starting with a digit.");

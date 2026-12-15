@@ -120,6 +120,12 @@ describe("scanApi", () => {
       "api/c/[id]/[id].ts": GET,
       "api/d/[x].ts": GET,
       "api/d/[y]/(z).ts": GET,
+      "api/e/[id].ts": GET,
+      "api/e/[...id].ts": GET,
+      "api/f/[id]/(g).ts": GET,
+      "api/f/[...id].ts": GET,
+      "api/h/[id].ts": GET,
+      "api/h/[id]/(i).ts": GET,
       "api/(index).ts": GET,
       "api/(a)(b).ts": GET,
       "api/account/index.ts": GATE,
@@ -134,8 +140,10 @@ describe("scanApi", () => {
       "api/b/[...rest]: a rest param takes the rest of the path, leaving none for a folder - serve it from a route, [...rest].ts.",
       "api/c/[id]/[id].ts: [id] is a param above it already - rename one.",
       "api/d/[x].ts and api/d/[y]/ each take the segment after /api/d - a folder holds one param; keep one.",
+      "api/e/[...id].ts and api/e/[id].ts each take the segment after /api/e - a folder holds one param; keep one.",
+      "api/f/[...id].ts and api/f/[id]/ each take the segment after /api/f - a folder holds one param; keep one.",
     ]);
-    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/d/[x].ts", "api/d/[y]/(z).ts"]);
+    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/d/[x].ts", "api/d/[y]/(z).ts", "api/e/[...id].ts", "api/e/[id].ts", "api/f/[...id].ts", "api/f/[id]/(g).ts", "api/h/[id]/(i).ts", "api/h/[id].ts"]);
   });
 
   it("will route a route, its calls and its folder's gate on one path", () => {

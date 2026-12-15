@@ -108,7 +108,7 @@ describe("codegen", () => {
     expect(out).toMatch(/<Route to="post">\s*<Route to=":slug" as={PostSlugRoute} \/>/);
     expect(out).toMatch(/<Route to="list">\s*<Route to="" as={ListPageRoute} \/>\s*<Route to=":page" as={ListPageRoute} \/>/);
     expect(out).toContain('<Route to="*" as={DocsRestRoute} />');
-    expect(out).toContain('{ level: {"tag":"app/(post)/[slug].tsx","keys":[{"name":"slug","kind":"string"}]} }');
+    expect(out).toContain('{ level: {"tag":"app/(post)/[slug].tsx","key":{"name":"slug","kind":"string"}} }');
     expect(out).toContain('{"name":"page","kind":"number","value":1}');
     expect(out).toContain(", true);");
   });
@@ -122,8 +122,8 @@ describe("codegen", () => {
     });
 
     expect(out).toMatch(/<Route to="order">\s*<Route as={OrderRoute} \/>\s*<Route to="new" as={OrderNewRoute} \/>\s*<Route to=":id" as={OrderIdRoute}>\s*<Route as={Bare} \/>\s*<Route to="log" as={OrderIdLogRoute} \/>/);
-    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/index.tsx","keys":[{"name":"id","kind":"number"}]}, taken: ["new"] }');
-    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/(log).tsx","keys":[]}, above: [{"name":"id","kind":"number"}] }');
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"number"}}, taken: ["new"] }');
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/(log).tsx"}, above: [{"name":"id","kind":"number"}] }');
   });
 
   it("will make a function index its folder's page alone, a param folder bound by a level of its own", async () => {
@@ -132,8 +132,8 @@ describe("codegen", () => {
       "(order)/[id]/(log).tsx": PAGE,
     });
 
-    expect(out).toContain('const OrderIdLevel = route(undefined, "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","keys":[{"name":"id","kind":"string"}]} });');
-    expect(out).toContain('const OrderIdRoute = route(() => import("../app/(order)/[id]/index.tsx"), "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","keys":[{"name":"id","kind":"string"}]} });');
+    expect(out).toContain('const OrderIdLevel = route(undefined, "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"string"}} });');
+    expect(out).toContain('const OrderIdRoute = route(() => import("../app/(order)/[id]/index.tsx"), "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"string"}} });');
     expect(out).toMatch(/<Route to=":id" as={OrderIdLevel}>\s*<Route as={OrderIdRoute} \/>\s*<Route to="log" as={OrderIdLogRoute} \/>/);
   });
 
@@ -157,7 +157,7 @@ describe("codegen", () => {
 
     expect(out).toMatch(/<Route to="shop" as={Through}>\s*<Route to="cart"/);
     expect(out).toContain("const Through = props => props.children;");
-    expect(out).toContain('const SlugRoute = route(undefined, "app/[slug]/", used, { level: {"tag":"app/[slug]/","keys":[{"name":"slug","kind":"string"}]}, taken: ["shop"] }, false, ["view"]);');
+    expect(out).toContain('const SlugRoute = route(undefined, "app/[slug]/", used, { level: {"tag":"app/[slug]/","key":{"name":"slug","kind":"string"}}, taken: ["shop"] }, false, ["view"]);');
     expect(out).toMatch(/<Route to=":slug" as={SlugRoute}>\s*<Route to="view"/);
     expect(out).not.toContain('"app/[slug]/": SlugRoute');
   });
@@ -200,7 +200,7 @@ describe("codegen", () => {
       "notes.md": "",
     });
 
-    expect(out).not.toMatch(/helper|card|test|notes/);
+    expect(out).not.toMatch(/helper|test|notes/);
   });
 });
 
@@ -250,6 +250,10 @@ describe("generation errors", () => {
       "(h)/[n]/(i).tsx": `${ROUTE} export default class I extends Route { n = ""; }`,
       "(j)/[list]/(k).tsx": `${ROUTE} export default class K extends Route { list: string[] = []; }`,
       "(l)/[...rest]/x.ts": "",
+      "(m)/[id]/index.tsx": PAGE,
+      "(m)/[id]/(o).tsx": `${ROUTE} export default class O extends Route { id = false; }`,
+      "(m)/[id]/(p).tsx": `${ROUTE} export default class P extends Route { id = null as string | null; }`,
+      "(m)/[id]/(q).tsx": `${ROUTE} export default class Q extends Route { id = undefined as string | undefined; }`,
     }).catch(error => error);
 
     expect(error.message.split("\n").sort()).toEqual([
@@ -257,8 +261,10 @@ describe("generation errors", () => {
       "app/(b)/[...rest].tsx: rest is the rest of the path - declare it rest: string[] = [].",
       "app/(c)/[id]/[id]/: [id] is a param above it already - rename one.",
       "app/(g)/[page].tsx and app/(g)/index.tsx both serve the folder's path - [page] has a default, so its bare path is the folder's; keep one.",
-      "app/(h)/[n]/(i).tsx: n is the [n] param above it - declare it n = 0.",
-      "app/(j)/[list]/(k).tsx: list is the [list] param above it - declare it list = \"\".",
+      "app/(h)/[n]/(i).tsx: n is the [n] param above it, typed by app/(h)/[n]/index.tsx - declare it n = 0, or change its type there.",
+      "app/(j)/[list]/(k).tsx: list is the [list] param above it, a string, as app/(j)/[list]/ has no index to type it - declare it list = \"\", or change its type there.",
+      "app/(m)/[id]/(o).tsx: id is the [id] param above it, typed by app/(m)/[id]/index.tsx - declare it id = \"\", or change its type there.",
+      "app/(m)/[id]/(p).tsx: id is the [id] param above it, typed by app/(m)/[id]/index.tsx - declare it id = \"\", or change its type there.",
     ]);
     expect((await generate({ "(d)/[x].tsx": PAGE, "(d)/[y]/(z).tsx": PAGE, "(e)/[...rest]/(f).tsx": PAGE }).catch(error => error)).message.split("\n").sort()).toEqual([
       "app/(d)/[x].tsx and app/(d)/[y]/ each take the segment after /d - a folder holds one param; keep one.",
@@ -284,8 +290,15 @@ describe("generation errors", () => {
     await fails({ "(shop)/index.ts": "export default () => null;", "(shop)/index.tsx": PAGE }).toThrow("app/(shop)/index.ts and app/(shop)/index.tsx serve the same path - keep one.");
   });
 
-  it("will keep a leaf beside a folder with no page of its own where it", async () => {
-    await expect(generate({ "(a).tsx": PAGE, "(a)/(b).tsx": PAGE })).resolves.toContain('<Route to="a" as={ARoute} />');
+  it("will fail a leaf beside a folder of its name that routes anything, and keep one beside a folder of code", async () => {
+    const moved = "app/(a).tsx sits beside the folder (a)/, which routes below /a - a folder's page is its index; move it to (a)/index.tsx.";
+
+    await fails({ "index.tsx": PAGE, "(a).tsx": PAGE, "(a)/(b).tsx": PAGE }).toThrow(moved);
+    await fails({ "index.tsx": PAGE, "(a).tsx": PAGE, "(a)/[id].tsx": PAGE }).toThrow(moved);
+
+    const { view } = await app({ "index.tsx": FRAME, "(a).tsx": "export default () => <p>a</p>;", "(a)/format.ts": "export const x = 1;" }, "/a");
+
+    await shows(() => view.textContent, "a");
   });
 
   it("will fail old names, plain files still exporting a route role, and (name) routes no route reaches", async () => {
@@ -401,6 +414,7 @@ describe("app", () => {
       "(order)/[id]/index.tsx": `export default props => <>order {props.id}</>;`,
       "(order)/[id]/(log).tsx": `export default props => <>log {props.id}</>;`,
       "(order)/(new).tsx": `export default () => <>new</>;`,
+      "(f)/[...rest].tsx": `export default props => <>{props.rest.join("|")}</>;`,
     }, "/shop");
 
     await shows(() => view.textContent, "shop");
@@ -414,6 +428,12 @@ describe("app", () => {
     await shows(() => view.textContent, "log 7");
     go("/order/new");
     await shows(() => view.textContent, "new");
+    go("/order/a%20b%2Fc");
+    await shows(() => view.textContent, "order a b/c");
+    go("/order/%ZZ");
+    await shows(() => view.textContent, "order %ZZ");
+    go("/f/a%2Fb/c%20d/%ZZ");
+    await shows(() => view.textContent, "a/b|c d|%ZZ");
   });
 
   it("will render a Component class default as a leaf page, and as its folder's page alone", async () => {
@@ -443,6 +463,39 @@ describe("app", () => {
     await shows(() => view.textContent, "no post");
     go("/blog/post");
     await shows(() => view.textContent, "page");
+  });
+
+  it("will build no route again on leaving a caught error that it no longer matches", async () => {
+    const built: unknown[] = [];
+
+    (globalThis as any).built = built;
+
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(o)/[id].tsx": `${ROUTE} export default class Order extends Route { id = 0; new() { globalThis.built.push(this.id); } render() { return <p>order {this.id}</p>; } }`,
+      "(g)/[id].tsx": `import { NotFound, Route } from "@expressive/dev"; export default class Gone extends Route { id = ""; new() { globalThis.built.push(this.id); if (this.id == "x") throw new NotFound(); } render() { return <p>g {this.id}</p>; } }`,
+    }, "/o/6");
+
+    const settled = () => new Promise(done => setTimeout(done, 50));
+
+    await shows(() => view.textContent, "order 6");
+    go("/o/abc");
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/");
+    await shows(() => view.textContent, "home");
+    await settled();
+    expect(built).toEqual([6]);
+    go("/g/x");
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    await settled();
+
+    const before = built.length;
+
+    go("/");
+    await shows(() => view.textContent, "home");
+    await settled();
+    expect(built.length).toBe(before);
+    delete (globalThis as any).built;
   });
 
   it("will 404 for a segment that isn't a number, and set params in place", async () => {
@@ -1527,6 +1580,8 @@ describe("app errors", () => {
     expect([...view.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(["/about", "/room/1/notes"]);
     go("/room/1/log");
     await vi.waitFor(() => expect((globalThis as any).log).toBeDefined());
+    (globalThis as any).log.goto({});
+    await shows(() => window.location.pathname, "/room/1/log");
     expect(() => (globalThis as any).log.goto({ id: "2" })).toThrow(`app/(room)/[id]/(log).tsx: goto() sets the route's own param - "id" isn't it; it has none.`);
     go("/room/1");
 
