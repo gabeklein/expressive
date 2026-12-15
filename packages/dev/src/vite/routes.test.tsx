@@ -461,6 +461,21 @@ describe("serverModules", () => {
     ]);
   });
 
+  it("will fail a static module's call that one beside a param serves too, for that value", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "(vault)/[id]/index.tsx": PAGE,
+      "(vault)/[id]/_index.ts": "export async function x() {} export async function y() {}",
+      "(vault)/_ledger.ts": "export async function x() {} export async function z() {}",
+      "(vault)/(open)/_index.ts": "export async function y() {}",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(vault)/(open)/_index.ts: y() would serve /vault/open/y, which app/(vault)/[id]/_index.ts's y() at /vault/:id/y serves for that value - rename one.",
+      "app/(vault)/_ledger.ts: x() would serve /vault/ledger/x, which app/(vault)/[id]/_index.ts's x() at /vault/:id/x serves for that value - rename one.",
+    ]);
+  });
+
   it("will fail a _ module in a rest folder, which leaves its calls no path", async () => {
     await expect(servers({ "index.tsx": PAGE, "(docs)/[...rest]/index.tsx": PAGE, "(docs)/[...rest]/_index.ts": CALL })).rejects.toThrow("app/(docs)/[...rest]/_index.ts: [...rest] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.");
   });

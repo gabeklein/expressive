@@ -163,14 +163,20 @@ ${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run
 
 /** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from. */
 export const CALLER = `\
-import { Route } from "@expressive/dev";
 import { call as send, define } from "@expressive/rpc";
 
 export { define };
 
-const at = Route[Symbol.for("@expressive/dev#call")];
+const fill = async (path, name) => {
+  if (!path.includes("/:")) return path;
+  if (typeof document == "undefined") throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - a worker has no page; call it from one.\`);
 
-export const call = (path, name, ...args) => send(at(path, name, location.pathname), name, ...args);
+  const { Route } = await import("@expressive/dev");
+
+  return Route[Symbol.for("@expressive/dev#call")](path, name, location.pathname);
+};
+
+export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
 `;
 
 export const PRERENDER_CALL = `\

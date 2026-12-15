@@ -623,7 +623,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         case callId:
           if (prerendering) return PRERENDER_CALL;
 
-          return project.appDir ? CALLER : `export { call, define } from "@expressive/rpc";\n`;
+          return CALLER;
         case mainId:
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
@@ -948,7 +948,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
         try {
           const decoded = decodeURIComponent(path);
-          const named = /^\/@(fs|id)\//.test(decoded) ? decoded.slice(4).replace(/^\/__x00__/, "") : undefined;
+          const named = /^\/@(fs|id)\//.test(decoded) ? decoded.slice(4).replace(/^\/__x00__/, "").replace(/^\/(?=[A-Za-z]:)/, "") : undefined;
           const files = [join(root, decoded), ...(named ? [named, join(root, named)] : [])];
 
           return files.some(file => {

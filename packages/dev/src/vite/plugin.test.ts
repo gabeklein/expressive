@@ -341,16 +341,37 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve a call module filling params from the page only to an app/ project", async () => {
-    const load = async (files: Record<string, string>) => {
-      const root = project(files);
-      const host = expressive();
-      await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
-      return (host.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(root), ".expressive/call.ts"));
-    };
+  it("will serve a call module that rejects a call with params outside a page, sending one without them as it is", async () => {
+    const root = project({ "app/index.tsx": PAGE });
+    const host = expressive();
+    await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
+    const code = await (host.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(root), ".expressive/call.ts"));
+    const file = join(import.meta.dirname, "../../build", `call-${process.pid}.mjs`);
 
-    expect(await load({ "app/index.tsx": PAGE })).toContain('Symbol.for("@expressive/dev#call")');
-    expect(await load({ "app.tsx": "export default () => <h1>hi</h1>" })).toBe('export { call, define } from "@expressive/rpc";\n');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, code);
+
+    const { call } = await import(/* @vite-ignore */ file);
+    const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    const page = { document: {}, location: { pathname: "/order", href: "http://localhost/order" } };
+
+    try {
+      await expect(call("/order/:id", "total")).rejects.toThrow("total() is served at /order/:id/total, its params filled from the page that calls it - a worker has no page; call it from one.");
+      Object.assign(globalThis, page);
+
+      const pending = call("/order/:id", "total");
+
+      expect(pending).toBeInstanceOf(Promise);
+      await expect(pending).rejects.toThrow("total() is served at /order/:id/total, and /order has no id to fill it from - call it from a page under /order/:id.");
+      page.location.pathname = "/order/7";
+      await call("/order/:id", "total");
+      await call("/admin", "save");
+      expect(sent.mock.calls.map(([url]) => url)).toEqual(["/order/7/total", "/admin/save"]);
+    } finally {
+      for (const key of Object.keys(page)) delete (globalThis as Record<string, unknown>)[key];
+      sent.mockRestore();
+      rmSync(file, { force: true });
+    }
   });
 
   it("will throw if config is read before the dev server runs", async () => {
@@ -2231,7 +2252,13 @@ describe("vite host", () => {
 
       for (const path of ["/app/(admin)/_report.ts", "/app/(admin)/_report.ts?import&t=1", `/@fs${root}/app/(admin)/_report.ts`]) {
         const reply = await at(path);
-        expect([path, reply.status, await reply.text()]).toEqual([path, 200, expect.stringContaining('"/admin/report"')]);
+        const text = await reply.text();
+        const map = /sourceMappingURL=data:application\/json;base64,(\S+)/.exec(text)?.[1];
+
+        expect([path, reply.status, text]).toEqual([path, 200, expect.stringContaining('"/admin/report"')]);
+        expect(text).not.toContain("order.push");
+        expect(map).toBeDefined();
+        expect(Buffer.from(map!, "base64").toString()).not.toContain("order.push");
       }
 
       expect((await at("/api/%E0%A4%A")).status).not.toBe(200);

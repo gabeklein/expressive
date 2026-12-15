@@ -178,8 +178,21 @@ export async function serverModules(appDir: string, modules: Modules, taken: Rec
   const listed = await listServer(await scanApp(appDir, modules), appDir);
 
   for (const module of listed) for (const [prefix, owner] of Object.entries(taken)) module.problems.push(...under(module, prefix, owner));
+  for (const module of listed) module.problems.push(...shadows(module, listed));
 
   return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
+}
+
+/** The calls a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger". */
+function shadows({ name, path, calls }: Listed, listed: Listed[]): string[] {
+  const param = (part: string) => part.startsWith(":");
+
+  return listed.flatMap(other => {
+    const covers = other.path.length === path.length && other.path.some((part, i) => param(part) && !param(path[i])) && other.path.every((part, i) => param(part) || part === path[i]);
+    const shared = covers ? calls.filter(call => other.calls.includes(call)) : [];
+
+    return shared.map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, which ${other.name}'s ${call}() at /${[...other.path, call].join("/")} serves for that value - rename one.`);
+  });
 }
 
 /** What would put a module's calls under `prefix`, compared on every segment - its folder or name, or a call completing it. */
