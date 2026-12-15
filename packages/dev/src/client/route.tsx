@@ -23,7 +23,9 @@ const PREFIX = new WeakMap<Route, Record<string, string>>();
 const REPORTED = new WeakMap<Route, Route["redirect"]>();
 const REDIRECTING = new WeakSet<object>();
 const BUILT = new WeakMap<Model, string | undefined>();
-const LOADS = new Set<{ route: Base; built: number }>();
+type Load = { route: Base; built: number };
+
+const LOADS = new Set<Load>();
 
 type Hooks = {
   Layout?: (props: { children?: Component.Node }) => Component.Node;
@@ -416,9 +418,10 @@ function caught(route: Route, error: Error): Promise<void> {
 
   return new Promise<void>((resolve, reject) => {
     const initial = route.fallback;
+    const among = new Set(LOADS);
     let done = false;
 
-    const end = (failed?: { error: unknown }) => {
+    const end = (failed?: { error: unknown }, moved = false) => {
       if (done) return;
       done = true;
       unwatch();
@@ -432,12 +435,12 @@ function caught(route: Route, error: Error): Promise<void> {
 
       if (failed) return reject(failed.error);
 
-      rebuild(route);
+      rebuild(route, among, !moved);
       resolve();
     };
 
     const retry = () => end();
-    const unwatch = route.router.set("path", retry);
+    const unwatch = route.router.set("path", () => end(undefined, true));
 
     if (own !== lost) window.addEventListener(HOT, retry);
     route.set(null, () => {
@@ -457,16 +460,31 @@ function caught(route: Route, error: Error): Promise<void> {
   });
 }
 
-/** Build the route classes at and below a route again that still match - a caught error's content renders afresh. */
-function rebuild(route: Route) {
+/**
+ * Build again what a caught error showed, of the loads mounted when it was caught that still match: the outermost below the route,
+ * or with `own` the route's own load, which remounts those below it - so nothing a navigation mounted since is built twice.
+ */
+function rebuild(route: Route, among: Set<Load>, own: boolean) {
   const host = HOSTS.get(route.is);
+  const catcher = (at: Base) => at.is === route.is || at.is === host;
+  const held = new Set([...among].map(load => load.route.is));
 
-  for (const load of LOADS)
-    for (let at: Base | undefined = load.route.matched ? load.route : undefined; at; at = at.parent)
-      if (at.is === route.is || at.is === host) {
-        load.built++;
+  for (const load of among) {
+    if (!LOADS.has(load) || !load.route.matched) continue;
+    if (catcher(load.route)) {
+      if (own) load.built++;
+      continue;
+    }
+
+    for (let at = load.route.parent; at; at = at.parent) {
+      if (catcher(at)) {
+        if (!own || !held.has(at.is)) load.built++;
         break;
       }
+
+      if (held.has(at.is)) break;
+    }
+  }
 }
 
 /** Whether the file routes serve `path` - a page, a rest param or a `Default` below its Route. */

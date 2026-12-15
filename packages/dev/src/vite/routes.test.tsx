@@ -263,8 +263,8 @@ describe("generation errors", () => {
       "app/(g)/[page].tsx and app/(g)/index.tsx both serve the folder's path - [page] has a default, so its bare path is the folder's; keep one.",
       "app/(h)/[n]/(i).tsx: n is the [n] param above it, typed by app/(h)/[n]/index.tsx - declare it n = 0, or change its type there.",
       "app/(j)/[list]/(k).tsx: list is the [list] param above it, a string, as app/(j)/[list]/ has no index to type it - declare it list = \"\", or change its type there.",
-      "app/(m)/[id]/(o).tsx: id is the [id] param above it, typed by app/(m)/[id]/index.tsx - declare it id = \"\", or change its type there.",
-      "app/(m)/[id]/(p).tsx: id is the [id] param above it, typed by app/(m)/[id]/index.tsx - declare it id = \"\", or change its type there.",
+      "app/(m)/[id]/(o).tsx: id is the [id] param above it, a string, as app/(m)/[id]/index.tsx is not a Route - declare it id = \"\", or change its type there.",
+      "app/(m)/[id]/(p).tsx: id is the [id] param above it, a string, as app/(m)/[id]/index.tsx is not a Route - declare it id = \"\", or change its type there.",
     ]);
     expect((await generate({ "(d)/[x].tsx": PAGE, "(d)/[y]/(z).tsx": PAGE, "(e)/[...rest]/(f).tsx": PAGE }).catch(error => error)).message.split("\n").sort()).toEqual([
       "app/(d)/[x].tsx and app/(d)/[y]/ each take the segment after /d - a folder holds one param; keep one.",
@@ -1565,6 +1565,69 @@ describe("app errors", () => {
     }, "/shop/cart");
 
     await shows(() => view.textContent, "inherited empty");
+  });
+
+  it("will refuse params set on a rest or defaulted route once it no longer matches, and a value a URL would drop", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(d)/[tab].tsx": `${ROUTE} export default class Tab extends Route { tab = "all"; new() { globalThis.tab = this; } render() { return <p>tab {this.tab}</p>; } }`,
+      "(f)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; new() { globalThis.files = this; } render() { return <p>files {this.rest.join("/")}</p>; } }`,
+    }, "/d");
+
+    await shows(() => view.textContent, "tab all");
+
+    const tab = (globalThis as any).tab;
+
+    expect(() => tab.goto({ tab: ".." })).toThrow(`app/(d)/[tab].tsx: goto() can't set tab to ".." - a URL drops an empty, "." or ".." segment.`);
+    expect(() => tab.goto({ tab: "" })).toThrow(`can't set tab to ""`);
+    go("/f/a");
+    await shows(() => view.textContent, "files a");
+
+    const files = (globalThis as any).files;
+
+    expect(() => files.goto({ rest: ["x", "."] })).toThrow(`app/(f)/[...rest].tsx: goto() can't set rest to ["x","."] - a URL drops an empty, "." or ".." segment.`);
+    go("/");
+    await shows(() => view.textContent, "home");
+    expect(() => tab.goto({ tab: "x" })).toThrow("app/(d)/[tab].tsx: params are set while its route matches - this one no longer does.");
+    expect(() => files.goto({ rest: ["z"] })).toThrow("app/(f)/[...rest].tsx: params are set while its route matches - this one no longer does.");
+    delete (globalThis as any).tab;
+    delete (globalThis as any).files;
+  });
+
+  it("will check a param's decoded segment against static names and numbers", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/(cart).tsx": "export default () => <p>cart</p>;",
+      "[slug]/(view).tsx": "export default props => <p>view {props.slug}</p>;",
+      "(n)/[n].tsx": `${ROUTE} export default class N extends Route { n = 0; render() { return <p>n {this.n + 1}</p>; } }`,
+    }, "/%73hop/view");
+
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/x%20y/view");
+    await shows(() => view.textContent, "view x y");
+    go("/n/%36");
+    await shows(() => view.textContent, "n 7");
+  });
+
+  it("will build what a path below a caught error holds once on leaving it", async () => {
+    const built: string[] = [];
+
+    (globalThis as any).built = built;
+
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(o)/[id]/index.tsx": `${ROUTE} export default class Order extends Route { id = 0; new() { globalThis.built.push("order " + this.id); } catch() { this.fallback = <p>bad</p>; } protected Layout({ children }) { return <>{children}</>; } }`,
+      "(o)/[id]/(bad).tsx": `export default () => { throw new Error("bad"); };`,
+      "(o)/[id]/(log).tsx": `${ROUTE} export default class Log extends Route { new() { globalThis.built.push("log"); } render() { return <p>log</p>; } }`,
+    }, "/o/1/bad");
+
+    await shows(() => view.textContent, "bad");
+    built.length = 0;
+    go("/o/1/log");
+    await shows(() => view.textContent, "log");
+    await new Promise(done => setTimeout(done, 50));
+    expect(built).toEqual(["log"]);
+    delete (globalThis as any).built;
   });
 
   it("will refuse params set on a route that no longer matches, and go to its own path with no arguments", async () => {

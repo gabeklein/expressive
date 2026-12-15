@@ -41,8 +41,9 @@ const decode = (segment: string) => {
 export function valid(route: Route, { level: { key }, taken }: Bound): boolean {
   const { match } = route;
   const raw = match && key && rawOf(match, key);
+  const value = raw === undefined ? undefined : decode(raw);
 
-  return raw === undefined || (!taken?.includes(raw.toLowerCase()) && (key!.kind !== "number" || NUMBER.test(raw)));
+  return value === undefined || (!taken?.includes(value.toLowerCase()) && (key!.kind !== "number" || NUMBER.test(value)));
 }
 
 /** A matching route's params, decoded and converted. */
@@ -52,7 +53,7 @@ export function values(route: Route, bound: Bound, match = route.match!): Record
   return Object.fromEntries(keys.map(key => {
     const raw = rawOf(match, key);
 
-    return [key.name, key.kind === "rest" ? (raw ? raw.split("/").map(decode) : []) : raw === undefined ? key.value : key.kind === "number" ? Number(raw) : decode(raw)];
+    return [key.name, key.kind === "rest" ? (raw ? raw.split("/").map(decode) : []) : raw === undefined ? key.value : key.kind === "number" ? Number(decode(raw)) : decode(raw)];
   }));
 }
 
@@ -75,7 +76,7 @@ export function filled(route: Route, resolved: string): string {
 
   if (!key || key.kind === "rest" || carries(at) || !resolved.startsWith(base + "/") || /^\/([?#]|$)/.test(below)) return resolved;
 
-  return `${base}/${key.value}/${below.slice(1)}`;
+  return `${base}/${encodeURIComponent(key.value!)}/${below.slice(1)}`;
 }
 
 /** The path a route serves with `next` merged over its param, its default filled - only while it matches. */
@@ -86,7 +87,7 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
   for (const key in next)
     if (key !== own?.name) throw new Error(`${tag}: goto() sets the route's own param - "${key}" isn't it${own ? `, ${own.name} is` : "; it has none"}.`);
 
-  if (anchor.includes("/:")) throw new Error(`${tag}: params are set while its route matches - this one no longer does.`);
+  if (!route.match) throw new Error(`${tag}: params are set while its route matches - this one no longer does.`);
 
   const parts = anchor.split("/");
   const kept = parts.slice(0, parts.length - Number(carries(route)));
@@ -95,6 +96,9 @@ export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>
 
   const value = { [own.name]: own.kind === "rest" ? [] : own.value, ...values(route, bound), ...next }[own.name];
   const tail = own.kind === "rest" ? (value as string[]) : [String(value)];
+  const lost = tail.find(part => part === "" || part === "." || part === "..");
+
+  if (lost !== undefined) throw new Error(`${tag}: goto() can't set ${own.name} to ${JSON.stringify(own.kind === "rest" ? value : lost)} - a URL drops an empty, "." or ".." segment.`);
 
   return [...kept, ...tail.map(encodeURIComponent)].join("/");
 }

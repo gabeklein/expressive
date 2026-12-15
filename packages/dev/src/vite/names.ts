@@ -11,7 +11,7 @@ const BRACKETED = /^\[(.*)\]$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /** Props a route's element already takes - a param can't be named for one. */
-export const OWNED = ["children", "key", "ref", "is", "fallback", "catch", "to", "as", "none", "label", "meta", "redirect", "router", "parent", "inner", "query", "base", "path", "anchor", "match", "matched", "matches", "active", "props", "render", "resolve", "goto", "reset", "get", "set", "new", "Layout", "Index", "Default", "Fallback", "Catch", "params", "constructor", "toString", "then"];
+export const OWNED = ["children", "key", "ref", "is", "fallback", "catch", "to", "as", "none", "label", "meta", "redirect", "router", "parent", "inner", "query", "base", "path", "anchor", "match", "matched", "matches", "active", "props", "render", "resolve", "goto", "reset", "get", "set", "new", "Layout", "Index", "Default", "Fallback", "Catch", "params", "constructor", "toString", "then", "valueOf", "hasOwnProperty", "__proto__"];
 
 /** Whether a file is a test, a spec or a declaration - never a route. */
 export const skipped = (entry: string, dir: boolean) => !dir && SKIP.test(entry);

@@ -378,7 +378,7 @@ function keyed(node: RouteNode, above: Key[], walk: Walk, owners = new Map<Key, 
     if (key.kind !== "rest") child.taken = node.children.filter(other => !other.param && claims(other)).map(other => other.segment.toLowerCase());
 
     child.key = key;
-    owners.set(key, child.file ? `typed by ${where(child)}` : `a string, as ${where(child)} has no index to type it`);
+    owners.set(key, child.kind === "class" ? `typed by ${where(child)}` : child.file ? `a string, as ${where(child)} is not a Route` : `a string, as ${where(child)} has no index to type it`);
     keyed(child, [...above, key], walk, owners);
   }
 }
