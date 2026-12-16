@@ -232,7 +232,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     return known.scan;
   };
 
-  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, resolving(context), ownsApi));
+  const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? sourcesOf(async (spec, importer) => (await vite!.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]) : resolving(context));
+  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
 
   const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
 
@@ -266,7 +267,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (privateOf(file)?.module) {
         const module = await serverModuleAt(context, file);
-        const scan = await serverScan(file, resolving(context));
+        const scan = await serverScan(file, sourcing(context));
         const wrong = importErrors(serverFile(module), names, scan, [], [], "a `_` module");
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${module.name} - ${wrong.join(" ")}`);
@@ -594,7 +595,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (place) {
         const module = await serverModuleAt(this, file);
-        const { problems, calls, signatures, errors } = await serverScan(file, resolving(this));
+        const { problems, calls, signatures, errors } = await serverScan(file, sourcing(this));
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
@@ -606,7 +607,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       }
 
       if (route) {
-        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), resolving(this), ownsApi);
+        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), sourcing(this), ownsApi);
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 

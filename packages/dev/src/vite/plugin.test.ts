@@ -2543,6 +2543,28 @@ describe("vite host", () => {
       await expect(buildBoth(files)).rejects.toThrow("public/api would serve /api");
     });
 
+    it("will resolve an error class's library base on the server, never as a client dependency, and build it", async () => {
+      const files = {
+        "app/index.tsx": "import { ping, Upgrade } from '../api/calls'; import { look, Moved } from './_index'; export default () => [ping, Upgrade, look, Moved];",
+        "app/_index.ts": "import { HttpError } from '@expressive/dev/server'; export class Moved extends HttpError {} export async function look() {}",
+        "api/calls.ts": "import { HttpError } from '@expressive/dev/server'; export class Upgrade extends HttpError {} export async function ping() {}",
+      };
+      const root = project(files);
+      const seen: string[] = [];
+      const spy: Plugin = { name: "spy", enforce: "pre", resolveId(id) { if (/dev\/(src\/)?server$/.test(id)) seen.push(this.environment.name); } };
+      const server = await serve(root, expressive(), SOURCES, [spy]);
+
+      expect((await server.transformRequest("/api/calls.ts"))?.code).toContain("Upgrade");
+      expect((await server.transformRequest("/app/_index.ts"))?.code).toContain("Moved");
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen).not.toContain("client");
+
+      const out: any = await build({ ...clientBuild(project(files), { write: false }), configFile: false, logLevel: "silent", resolve: SOURCES });
+      const code = (Array.isArray(out) ? out[0] : out).output.map((chunk: { code?: string }) => chunk.code ?? "").join("\n");
+
+      expect(code).toContain("http:HttpError");
+    });
+
     it("will scan the client's dependencies from its pages alone, never what only server code imports", async () => {
       const root = project({
         "app/index.tsx": "import 'root-dep'; export default () => 'home';",
