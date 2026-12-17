@@ -168,7 +168,7 @@ const Toolbar = () => <nav><Button _wide>Save</Button></nav>;
 style(Toolbar, { _wide: { width: '100%' } }); // a caller's rule beats the callee's
 ```
 
-- Bare keys style the component's roots; `_name` applies while the attribute is truthy; nested `_name` opens a descendant scope; JSX resolves in the scope that wrote it, so `children` keep their author's rules. `Css` packs, `$` variables and conditions work as in dom.
+- Bare keys style the component's roots; `_name` applies while the attribute is truthy; nested `_name` opens a descendant scope; JSX resolves in the scope that wrote it, so `children` keep their author's rules - a function passed as `children` included, whichever component calls it. `Css` packs, `$` variables and conditions work as in dom.
 - **SSR** - `renderToString`/`renderToReadableStream` emit React 19 `<style precedence>` groups; hydrate with plain `hydrateRoot`. Class names match on both sides.
 - **Vite** - add `@expressive/react/vite` beside `@vitejs/plugin-react` (5+): it keeps one engine copy and registers styled components with React Refresh.
 - **Libraries built on `@expressive/jsx`** are styled as your own components are, whatever `jsxImportSource` the app uses. Without styled JSX, the app's own elements - children passed into a library included - render as written, and a component is tracked once it has a `style()` map, a caller's rules, or writes library JSX - a styled function component only where library JSX places it. A component library JSX places receives a copy of its props when they hold `style`. A PascalCase field holding a function styles itself with `style(fn, …)`, as in dom - only a method is a subcomponent of its class.
