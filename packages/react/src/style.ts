@@ -29,6 +29,8 @@ const WRAPPED = new WeakMap<object, Function>();
 const WRAPPERS = new WeakSet<Function>();
 const WROTE = new WeakSet<object>();
 const ORIGINAL = new WeakMap<object, object>();
+const SCOPES = new WeakMap<Function, WeakMap<object, Function>>();
+const SCOPED = new WeakSet<Function>();
 const FLAG = /^_[A-Za-z]/;
 
 let author: Rendered | undefined;
@@ -41,8 +43,34 @@ function stamp<P>(props: P): P {
   if (author) (props as any)[AUTHOR] = author;
   else delete (props as any)[AUTHOR];
 
-  if (author) WROTE.add(author);
+  if (author) {
+    const { children } = props as any;
+
+    WROTE.add(author);
+
+    if (typeof children == 'function') (props as any).children = scope(children, author);
+  }
+
   return props;
+}
+
+function scope(render: Function, fiber: Rendered) {
+  if (SCOPED.has(render)) return render;
+
+  let known = SCOPES.get(render);
+  if (!known) SCOPES.set(render, (known = new WeakMap()));
+
+  let output = known.get(fiber);
+
+  if (!output) {
+    output = function (this: unknown, ...args: unknown[]) {
+      return authoring(fiber, () => render.apply(this, args));
+    };
+    known.set(fiber, output);
+    SCOPED.add(output);
+  }
+
+  return output;
 }
 
 function mark<P>(props: P): P {

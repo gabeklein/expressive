@@ -282,6 +282,41 @@ describe('authoring scope without macros', () => {
     expect(place(<Author />).querySelector('p')!.className).toBe('Author_note');
   });
 
+  it('will keep the author of elements a function child creates', async () => {
+    const item = (label: string) => <p _note>{label}</p>;
+
+    function Each({ children }: { children: (label: string) => Component.Node }) {
+      return <ul _list>{children('one')}</ul>;
+    }
+
+    style(Each, { _list: { margin: 0 }, _note: { color: 'red' } });
+
+    function Wrap(props: { children: (label: string) => Component.Node }) {
+      return <Each {...props} />;
+    }
+
+    class Author extends Component {
+      count = 0;
+
+      render() {
+        return <Wrap key={this.count}>{item}</Wrap>;
+      }
+    }
+
+    style(Author, { _note: { color: 'green' } });
+
+    const author = Author.new();
+    const root = place(author);
+
+    expect(root.querySelector('ul')!.className).toBe('Each_list');
+    expect(root.querySelector('p')!.className).toBe('Author_note');
+
+    author.count++;
+    await flushMicrotasks();
+
+    expect(root.querySelector('p')!.className).toBe('Author_note');
+  });
+
   it('will render children of a styled wrapper under an unstyled root', () => {
     function Box({ children }: { children?: Component.Node }) {
       return <section _box>{children}</section>;
