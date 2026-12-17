@@ -3,12 +3,12 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Component } from "@expressive/mvc";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { location, mount } from "../../test.setup";
 import { routed } from "../server/compose";
-import { generateRoutes, pagePatterns, staticPaths, type Modules } from "./routes";
+import { generateRoutes, pagePatterns, serverModules, staticPaths, type Modules } from "./routes";
 import { scanExports } from "./scan";
 
 const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
@@ -50,6 +50,15 @@ const generate = (files: Record<string, string>) => {
 
 const patterns = (files: Record<string, string>) => pagePatterns(join(write(files), "app"), modules);
 const listed = (files: Record<string, string>) => staticPaths(join(write(files), "app"), modules);
+const servers = async (files: Record<string, string>, taken?: Record<string, string>) => {
+  const root = write(files);
+  const list = await serverModules(join(root, "app"), modules, taken);
+  const problems = list.flatMap(({ problems }) => problems);
+
+  if (problems.length) throw new Error(problems.join("\n"));
+
+  return list.map(({ file, problems: _, ...module }) => ({ ...module, file: file.slice(root.length + 1) }));
+};
 
 async function app(files: Record<string, string>, path: string) {
   const root = write(files);
@@ -309,21 +318,53 @@ describe("generation errors", () => {
     await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
   });
 
-  it("will fail a name starting with one _ anywhere in app/, in parentheses too, which it reserves", async () => {
+  it("will fail a _ name that is no server module, any _ folder, and a route name starting with one _", async () => {
     const error: Error = await generate({
       "index.tsx": PAGE,
       "_.tsx": PAGE,
-      "_x.tsx": PAGE,
-      "_lib/a.ts": "",
+      "_/helper.ts": "",
       "(_y).tsx": PAGE,
       "(_z)/index.tsx": PAGE,
-      "(shop)/_cart.tsx": PAGE,
-      "util/deep/_notes.md": "",
+      "_notes.md": "",
+      "_old.cjs": "",
+      "_older.cts": "",
+      "util/deep/_x.ts": "",
+      "util/_y/a.ts": "",
+      "util/(_w).ts": "",
+      "_lib/a.ts": "",
+      "_r/index.ts": "",
+      "_s.ts": "",
+      "_s.tsx": "",
+      "_:id.ts": "",
+      "_100%.ts": "",
+      "_a#b.ts": "",
+      "_why?.ts": "",
+      "_index.ts": "",
+      "_index.mts": "",
       "(shop)/__snapshots__/a.snap": "",
       "__mocks__/a.ts": "",
     }).catch(error => error);
 
-    expect(error.message.split("\n").sort()).toEqual(["app/(_y).tsx", "app/(_z)/", "app/(shop)/_cart.tsx", "app/_.tsx", "app/_lib/", "app/_x.tsx", "app/util/deep/_notes.md"].map(name => `${name}: \`_\` is reserved in app/ - rename it.`));
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(_y).tsx: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/(_z)/: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/_.tsx: a folder's own server module is _index.tsx - rename it.",
+      "app/_/: `_` names are server modules, and a module is one file - the folder's own is _index.ts; put support code for it in api/.",
+      "app/_100%.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_:id.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_a#b.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_index.mts and app/_index.ts serve the same path - keep one.",
+      "app/_lib/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/_notes.md: a `_` file is a server module, which is a script - rename it without the `_`.",
+      "app/_old.cjs: a `_` file is a server module, which is an ES module - rename it _old.js.",
+      "app/_older.cts: a `_` file is a server module, which is an ES module - rename it _older.ts.",
+      "app/_r/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/_s.ts and app/_s.tsx serve the same path - keep one.",
+      "app/_why?.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/util/(_w).ts: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/util/_y/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/util/deep/_x.ts: a `_` module has no address here - its folder deep/ isn't a route. Move it into a route folder, or name the folder (deep)/.",
+    ]);
   });
 
   it("will leave a __name to tools", async () => {
@@ -339,6 +380,244 @@ describe("generation errors", () => {
       "util/readme.md": "Page",
       "util/a.test.tsx": "export const Page = 1;",
     })).resolves.toContain("AboutRoute");
+  });
+});
+
+describe("serverModules", () => {
+  const CALL = "export async function save() {}";
+  const GATE = "export default () => {};";
+
+  it("will list each _ module at its folder's path, a named one below it, with whether it gates", async () => {
+    expect(await servers({
+      "index.tsx": PAGE,
+      "_index.ts": GATE + CALL,
+      "(admin)/index.tsx": PAGE,
+      "(admin)/_index.ts": CALL + " export let later;",
+      "(admin)/_report.ts": GATE + CALL,
+      "(admin)/_named.mts": CALL,
+      "(admin)/_report.test.ts": "",
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(admin)/(users).tsx": PAGE,
+      "(admin)/_users.ts": CALL,
+      "(claim)/index.tsx": PAGE,
+      "(claim)/[id]/index.tsx": `${ROUTE} export default class Claim extends Route { id = ""; }`,
+      "(claim)/_index.ts": CALL,
+      "(plain)/_index.ts": GATE + CALL,
+    })).toEqual([
+      { file: "app/_index.ts", name: "app/_index.ts", path: [], gate: true },
+      { file: "app/(admin)/_index.ts", name: "app/(admin)/_index.ts", path: ["admin"], gate: false },
+      { file: "app/(admin)/_named.mts", name: "app/(admin)/_named.mts", path: ["admin", "named"], gate: false },
+      { file: "app/(admin)/_report.ts", name: "app/(admin)/_report.ts", path: ["admin", "report"], gate: true },
+      { file: "app/(admin)/_users.ts", name: "app/(admin)/_users.ts", path: ["admin", "users"], gate: false },
+      { file: "app/(claim)/_index.ts", name: "app/(claim)/_index.ts", path: ["claim"], gate: false },
+      { file: "app/(plain)/_index.ts", name: "app/(plain)/_index.ts", path: ["plain"], gate: true },
+    ]);
+  });
+
+  it("will keep a _ module beside a root rest param and a gate over calls below it, reading a re-exported default as a gate but not export *", async () => {
+    expect((await servers({
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
+      "_index.ts": GATE,
+      "(b)/_index.ts": GATE,
+      "(b)/(c)/_x.ts": CALL,
+      "(d)/_index.ts": "export { default } from '../../lib/gate';",
+      "(d)/_x.ts": CALL,
+      "(e)/_index.ts": "export { gate as default } from './_g'; " + CALL,
+      "(e)/_g.ts": "export const gate = () => {}; " + CALL,
+      "(f)/_index.ts": "export * from './_g'; " + CALL,
+      "(f)/_g.ts": GATE + CALL,
+    })).map(({ name, gate }) => [name, gate])).toEqual([
+      ["app/_index.ts", true],
+      ["app/(b)/_index.ts", true],
+      ["app/(b)/(c)/_x.ts", false],
+      ["app/(d)/_index.ts", true],
+      ["app/(d)/_x.ts", false],
+      ["app/(e)/_g.ts", false],
+      ["app/(e)/_index.ts", true],
+      ["app/(f)/_g.ts", true],
+      ["app/(f)/_index.ts", false],
+    ]);
+  });
+
+  it("will serve a _ module in a [name] folder at the param's path, beside the static names there", async () => {
+    expect((await servers({
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
+      "_index.ts": CALL,
+      "(order)/index.tsx": PAGE,
+      "(order)/_index.ts": CALL,
+      "(order)/[id]/index.tsx": `${ROUTE} export default class Order extends Route { id = ""; }`,
+      "(order)/[id]/_index.ts": GATE + CALL,
+      "(order)/[id]/_notes.ts": CALL,
+      "(order)/[id]/(line)/[n]/_index.ts": CALL,
+      "(order)/[id]/(line)/[n]/index.tsx": PAGE,
+    })).map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/_index.ts", ""],
+      ["app/(order)/_index.ts", "order"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+      ["app/(order)/[id]/_notes.ts", "order/:id/notes"],
+      ["app/(order)/[id]/(line)/[n]/_index.ts", "order/:id/line/:n"],
+    ]);
+  });
+
+  it("will fail a static module's call that one beside a param serves too, for that value", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "(vault)/[id]/index.tsx": PAGE,
+      "(vault)/[id]/_index.ts": "export async function x() {} export async function y() {}",
+      "(vault)/_ledger.ts": "export async function x() {} export async function z() {}",
+      "(vault)/(open)/_index.ts": "export async function y() {}",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(vault)/(open)/_index.ts: y() would serve /vault/open/y, which app/(vault)/[id]/_index.ts's y() at /vault/:id/y serves for that value - rename one.",
+      "app/(vault)/_ledger.ts: x() would serve /vault/ledger/x, which app/(vault)/[id]/_index.ts's x() at /vault/:id/x serves for that value - rename one.",
+    ]);
+  });
+
+  it("will pass a static module's call where its folder routes a page, which a param beside it never takes", async () => {
+    const listed = await servers({
+      "index.tsx": PAGE,
+      "(order)/[id]/index.tsx": PAGE,
+      "(order)/[id]/_index.ts": "export async function save() {}",
+      "(order)/(new)/index.tsx": PAGE,
+      "(order)/(new)/_index.ts": "export async function save() {}",
+    });
+
+    expect(listed.map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/(order)/(new)/_index.ts", "order/new"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+    ]);
+  });
+
+  it("will fail a _ module in a rest folder, which leaves its calls no path", async () => {
+    await expect(servers({ "index.tsx": PAGE, "(docs)/[...rest]/index.tsx": PAGE, "(docs)/[...rest]/_index.ts": CALL })).rejects.toThrow("app/(docs)/[...rest]/_index.ts: [...rest] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.");
+  });
+
+  it("will fail a _ module named for a route folder beside it, a class gate, and a gate over nothing", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_index.ts": "export async function api() {}",
+      "(api)/_index.ts": CALL,
+      "(room)/index.tsx": PAGE,
+      "(room)/(chat)/index.tsx": PAGE,
+      "(room)/(chat)/_index.ts": CALL,
+      "(room)/_chat.ts": CALL,
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(admin)/_claims.ts": CALL,
+      "(admin)/(Pair)/index.tsx": PAGE,
+      "(admin)/(Pair)/[id].tsx": PAGE,
+      "(admin)/_pair.ts": CALL,
+      "(a)/_index.ts": GATE,
+      "(a)/_n.ts": GATE,
+      "(e)/_class.ts": "export default class Gate {} " + CALL,
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(a)/_index.ts: `_` names are server modules, and its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
+      "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
+      "app/(admin)/_claims.ts: `(claims)` is a folder: its server module is `app/(admin)/(claims)/_index.ts`.",
+      "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
+      "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
+      "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
+      "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
+    ]);
+  });
+
+  it("will fail a _ module whose calls would sit under a prefix another server owns, compared on every segment, naming what to rename", async () => {
+    const files = {
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_index.ts": "export async function Static() {} export async function API() {}",
+      "(api)/_index.ts": CALL,
+      "(Static)/_index.ts": "export async function files() {} export async function other() {}",
+      "(Static)/_other.ts": CALL,
+      "(cdn)/(assets)/(deep)/_index.ts": CALL,
+      "(cdn)/[id]/_index.ts": "export async function assets() {}",
+      "(edge)/_files.ts": CALL,
+      "(blog)/_assets.ts": CALL,
+      "(blog)/(api)/_index.ts": CALL,
+    };
+    const taken = { api: "belongs to api/", "static/files": "the host serves for static/files/", "cdn/assets": "the host serves for cdn/assets/", "edge/files": "the host serves for edge/files/" };
+
+    expect((await servers(files, taken).catch(error => error)).message.split("\n").sort()).toEqual([
+      "app/(Static)/_index.ts: files() would serve /Static/files, under /static/files, which the host serves for static/files/ - rename it.",
+      "app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.",
+      "app/(cdn)/(assets)/(deep)/_index.ts would serve /cdn/assets/deep, under /cdn/assets, which the host serves for cdn/assets/ - rename `(assets)`.",
+      "app/(edge)/_files.ts would serve /edge/files, under /edge/files, which the host serves for edge/files/ - rename it.",
+      "app/_api.ts would serve /api, under /api, which belongs to api/ - rename it.",
+      "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
+      "app/_index.ts: API() would serve /API, under /api, which belongs to api/ - rename it.",
+    ]);
+    expect(await servers(files).catch(error => error.message)).toBe("app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.");
+    expect(await servers({ "index.tsx": PAGE })).toEqual([]);
+  });
+
+  it("will list a broken _ module with its problems beside the ones that serve, and still generate pages", async () => {
+    const root = write({ "index.tsx": PAGE, "(d)/index.tsx": PAGE, "(d)/_broken.ts": "export async function (", "(e)/_index.ts": GATE, "_ok.ts": CALL });
+    const list = await serverModules(join(root, "app"), modules);
+
+    expect(list.map(({ name, problems }) => [name, problems.length])).toEqual([["app/_ok.ts", 0], ["app/(d)/_broken.ts", 1], ["app/(e)/_index.ts", 1]]);
+    expect(await pagePatterns(join(root, "app"), modules)).toEqual(["/", "/d"]);
+  });
+
+  it("will fail a _ module that doesn't parse, in place of judging its gate", async () => {
+    const error: Error = await servers({ "index.tsx": PAGE, "(d)/_broken.ts": GATE + " export async function (" }).catch(error => error);
+
+    expect(error.message).toMatch(/^app\/\(d\)\/_broken\.ts: it doesn't parse - /);
+    expect(error.message).not.toContain("gates nothing");
+  });
+
+  it("will fail a link anywhere under app/, wherever it points", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_index.ts": "export async function f() {}", "plain/x.ts": "", "lib/x.ts": "" });
+
+    symlinkSync(join(root, "app/(a)"), join(root, "app/(a)/shared"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/_x.ts"));
+    symlinkSync(join(root, "lib"), join(root, "app/plain/lib"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/_h.ts"));
+
+    const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual(["app/(a)/_h.ts", "app/(a)/shared", "app/_x.ts", "app/plain/lib"].map(name => `${name}: it is a link - app/ can't contain links; move the files in.`));
+  });
+
+  it("will pass over _ style files - partials - in route and plain folders", async () => {
+    const root = write({ "index.tsx": PAGE, "_vars.scss": "", "(a)/index.tsx": PAGE, "(a)/_p.css": "", "(a)/_index.ts": "export async function f() {}", "lib/_x.less": "", "lib/x.ts": "" });
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_index.ts"]);
+  });
+
+  it("will pass over links the walk never reads - dotfiles, an editor's dangling lock, node_modules, tests - and skip dot and node_modules folders", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_index.ts": "export async function f() {}", ".cache/(x).tsx": PAGE, "node_modules/pkg/(y).tsx": PAGE, "lib/x.ts": "" });
+
+    symlinkSync("gabe@host.1234:1700000000", join(root, "app/(a)/.#index.tsx"));
+    symlinkSync(join(root, "lib"), join(root, "app/.hidden"), "dir");
+    symlinkSync(join(root, "lib"), join(root, "app/node_modules/linked"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/x.test.ts"));
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_index.ts"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("will fail a folder under app/ that can't be read, or whose entries can't be", async () => {
+    const root = write({ "index.tsx": PAGE, "(locked)/index.tsx": PAGE, "(blind)/index.tsx": PAGE });
+
+    chmodSync(join(root, "app/(locked)"), 0o000);
+    chmodSync(join(root, "app/(blind)"), 0o444);
+
+    try {
+      const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+      expect(error.message.split("\n").sort()).toEqual([expect.stringMatching(/^app\/\(blind\)\/index\.tsx: it can't be read - .*EACCES/), expect.stringMatching(/^app\/\(locked\)\/: it can't be read - .*EACCES/)]);
+    } finally {
+      chmodSync(join(root, "app/(locked)"), 0o755);
+      chmodSync(join(root, "app/(blind)"), 0o755);
+    }
+  });
+
+  it("will fail as generation does", async () => {
+    await expect(servers({ "[...path].tsx": PAGE })).rejects.toThrow("app/[...path].tsx: [...path] would set the route's own `path` prop - rename it.");
   });
 });
 

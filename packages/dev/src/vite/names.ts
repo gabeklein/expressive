@@ -2,6 +2,22 @@ import { basename, extname } from "node:path";
 
 const SKIP = /\.(test|spec)\.|\.d\.ts$/;
 
+/** A route or `api/` module's extension. */
+export const MODULE = new Set([".ts", ".tsx", ".js", ".jsx"]);
+
+/** A `_` module's extension - an ES module. */
+const SERVER = new Set([...MODULE, ".mjs", ".mts"]);
+
+/** A script's extension - any server script's, CommonJS too. */
+const SCRIPT = new Set([...SERVER, ".cjs", ".cts"]);
+
+export const isServer = (entry: string) => SERVER.has(extname(entry));
+
+export const isScript = (entry: string) => SCRIPT.has(extname(entry));
+
+/** A `_` name - a server module; `__name` is left to tools. */
+export const UNDERSCORE = /^_(?!_)/;
+
 const OLD = /^\(.*\)$/;
 
 const NAMED = /^\(([^()[\]]+)\)$/;
@@ -12,6 +28,12 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /** Props a route's element already takes - a param can't be named for one. */
 export const OWNED = ["children", "key", "ref", "is", "fallback", "catch", "to", "as", "none", "label", "meta", "redirect", "router", "parent", "inner", "query", "base", "path", "anchor", "match", "matched", "matches", "active", "props", "render", "resolve", "goto", "reset", "get", "set", "new", "Layout", "Index", "Default", "Fallback", "Catch", "params", "constructor", "toString", "then", "valueOf", "hasOwnProperty", "__proto__"];
+
+/** What a route or `_` module name can't hold - its path would break. */
+const BREAKS = /["*:#?%\\]/;
+
+/** Why a name can't be a path segment - `undefined` for one that can. */
+export const unsafe = (name: string, what: string) => (BREAKS.test(name) ? `${what} can't hold ", :, *, #, ?, % or \\ - they would break its path; rename it.` : undefined);
 
 /** Whether a file is a test, a spec or a declaration - never a route. */
 export const skipped = (entry: string, dir: boolean) => !dir && SKIP.test(entry);
@@ -41,11 +63,12 @@ export function renamed(entry: string, dir: boolean, api: boolean): string | und
   const raw = rawOf(entry, dir);
   const plain = NAMED.exec(raw)?.[1];
   const param = paramOf(entry, dir);
+  const broken = plain && unsafe(plain, "a route name");
   const named = `a name starting with : or * reads as a param - name it [name]${ext}.`;
 
   if (plain === "index") return api ? "index.ts gates its folder - serve the folder's own path from a route named for it, beside it: (<folder>).ts." : dir ? "a folder's own page is its index module, so no folder is named (index) - rename it." : `it is the folder's own module - rename it index${ext}`;
   if (plain && /^[:*]/.test(plain)) return named;
-  if (plain && /["*:]/.test(plain)) return `a route name can't hold ", : or * - they would break its path; rename it.`;
+  if (broken) return broken;
   if (plain && dir && api) return `a folder in api/ has a plain name - the route is (${plain}).ts beside it, and ${plain}/ holds its helpers and its gate.`;
   if (plain) return;
   if (param && !param.name) return param.rest ? `a rest param needs a name - [...rest]${ext}.` : `a param needs a name - [id]${ext}.`;

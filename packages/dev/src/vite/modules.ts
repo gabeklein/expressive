@@ -4,6 +4,7 @@ import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, 
 import type { ModuleRunner } from "vite/module-runner";
 
 import { viteConfigFile } from "./config";
+import { canonical, STYLE } from "./private";
 import type { Loaded, Modules } from "./routes";
 import { scanExports } from "./scan";
 
@@ -13,27 +14,27 @@ export const ROUTES_ENV = "expressive_routes";
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
-const STYLES = /\.(css|less|sass|scss|styl|stylus|pcss|postcss|sss)(\?|$)/;
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
 
 /**
- * What a route module imports that generation must not run: `api/` modules and the built server app load empty,
+ * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string) {
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
-  const api = (id: string) => dirs.some(dir => id.startsWith(dir));
+  const app = canonical(join(root, "app"));
+  const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);
 
   return {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
       if (id === COMPONENT) return "\0" + COMPONENT;
       if (BUILT.test(id)) return CALLS + id;
-      if (STYLES.test(id)) return SHEET;
+      if (STYLE.test(id.split("?")[0])) return SHEET;
 
       const resolved = await context.resolve(id, importer, { skipSelf: true });
 
-      if (resolved && api(resolved.id)) return CALLS + resolved.id;
+      if (resolved && api(resolved.id)) return CALLS + resolved.id + ".js";
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';

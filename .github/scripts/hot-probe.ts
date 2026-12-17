@@ -1477,6 +1477,95 @@ export const GET = () => label + suffix + ' old';
   return ok ? 0 : 1;
 }
 
+async function modules() {
+  const dir = join(ROOT, 'modules');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  let ok = false;
+
+  write(dir, {
+    'app/index.tsx': `export default () => <h1>home</h1>;
+`,
+    'app/(desk)/index.tsx': `import { greet } from './_index';
+import { total } from './_ledger';
+
+export default () => <h1>{String([greet, total])}</h1>;
+`,
+    'app/(desk)/_index.ts': `import { word } from '../../api/word';
+
+export default () => {};
+
+export async function greet(name: string) { return word + ' ' + name; }
+`,
+    'api/word.ts': `export const word = 'hi';
+`,
+    'app/(desk)/_ledger.ts': `export async function total() { return 1; }
+`
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-modules'),
+    plugins: [expressive()],
+    resolve: { alias: packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }]) },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const at = `http://127.0.0.1:${port}`;
+  const call = async (path: string, body = '[]') => {
+    const reply = await fetch(at + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    return `${reply.status} ${await reply.text()}`;
+  };
+  const page = async (path: string) => (await fetch(at + path, { headers: { accept: 'text/html' } })).status;
+  const loaded = async (from: string, path: string, expected: string, body?: string) => {
+    await vite.transformRequest(from).catch(() => {});
+    return (await call(path, body)) == expected;
+  };
+
+  try {
+    await until(() => loaded('/app/(desk)/index.tsx', '/desk/greet', '200 "hi ada"', '["ada"]'), 20000);
+
+    await Bun.write(join(dir, 'app/(desk)/_index.ts'), (await Bun.file(join(dir, 'app/(desk)/_index.ts')).text()).replace("word + ' '", "word + ', '"));
+    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
+
+    await Bun.write(join(dir, 'api/word.ts'), "export const word = 'hello';\n");
+    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
+
+    if ((await fetch(`${at}/app/(desk)/_index.ts?raw`)).status != 404) throw new Error("a module's source was served");
+
+    await Bun.write(join(dir, 'app/(desk)/_extra.ts'), "export async function more() { return 'more'; }\n");
+    await Bun.write(join(dir, 'app/(desk)/(more).tsx'), "import { more } from './_extra';\n\nexport default () => <h1>{String(more)}</h1>;\n");
+    await until(() => loaded('/app/(desk)/(more).tsx', '/desk/extra/more', '200 "more"'));
+
+    rmSync(join(dir, 'app/(desk)/(more).tsx'));
+    rmSync(join(dir, 'app/(desk)/_extra.ts'));
+    await until(async () => (await call('/desk/extra/more')).startsWith('404'));
+
+    await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total( {\n');
+    await until(async () => (await call('/desk/ledger/total')).startsWith('500') && (await call('/desk/ledger/total')).includes("doesn't parse"));
+
+    if ((await call('/desk/greet', '["ada"]')) != '200 "hello, ada"') throw new Error(`a broken module took down its sibling: ${await call('/desk/greet', '["ada"]')}`);
+    if ((await page('/desk')) != 200) throw new Error(`a broken module took down the page: ${await page('/desk')}`);
+
+    await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total() { return 2; }\n');
+    await until(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
+
+    ok = true;
+    console.log('PASS [server] `_` module call and its api/ import edited, a module added and removed, a broken module refusing only its calls, then fixed');
+  } catch (error) {
+    console.log(`FAIL [server] \`_\` module edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('modules', shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 const rpcSource = (): Plugin => ({
   name: 'rpc-source',
   enforce: 'pre',
@@ -1861,6 +1950,7 @@ try {
   failed += await guard('server', server);
   failed += await guard('settings', settings);
   failed += await guard('api', api);
+  failed += await guard('modules', modules);
 
   if (chrome) {
     failed += await guard('gates', gates);

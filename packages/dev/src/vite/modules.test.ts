@@ -131,3 +131,24 @@ it("will read route modules under the app's vite.config and mode, with the plugi
   expect((about as { module: object }).module).toMatchObject({ label: "from define staging", mode: "staging", words: "from plugin", built: "built", extra: "extra" });
   expect((globalThis as { ended?: string }).ended).toBeUndefined();
 });
+
+it("will import route modules with app/'s _ modules left empty", async () => {
+  const root = project({
+    "app/(admin)/_index.ts": "throw new Error('server code ran'); export async function save() {}",
+    "app/(admin)/_audit.ts": "throw new Error('named module ran');",
+    "app/(admin)/index.tsx": `import { save } from "./_index"; import * as audit from "./_audit"; export default () => <h1>{String(save)} {Object.keys(audit).length}</h1>;`,
+  });
+  const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
+
+  expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
+});
+
+it("will stub a _ file of any kind as an empty module, never parsing it as what its name says", async () => {
+  const root = project({
+    "app/_data.json": "{ not json",
+    "app/(admin)/index.tsx": `import data from "../_data.json"; export default () => <h1>{String(data)}</h1>;`,
+  });
+  const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
+
+  expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
+});

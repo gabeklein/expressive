@@ -17,6 +17,8 @@ app/                      file-based routes - frontend only; (name) routes, the 
   (order)/[id]/index.tsx  /order/:id      the detail, framing the routes below it
   (order)/[id]/(log).tsx  /order/:id/log
   (docs)/[...rest].tsx    /docs/*         a rest param
+  (admin)/_index.ts       POST /admin/<call>         the folder's server module - see _ modules
+  (admin)/_report.ts      POST /admin/report/<call>  a named server module
   format.ts               -               plain - code, never a route
   ui/                     -               plain - code, never routed
 app.tsx | src/app.tsx     single root component instead of app/ (default export)
@@ -35,8 +37,9 @@ vite.config.ts            optional, merged under the host's config
 
 In `app/`, `(name).tsx` is a route and `(name)/` a routed folder whose `index.tsx` is its own module;
 the segment is `name`. Plain files and folders are code - never routed. A `(name)`
-below a plain folder is unreachable and fails generation, as does any name starting with one `_`,
-in parentheses too - `app/` reserves it, leaving tools' `__snapshots__` and `__mocks__` alone. `*.test.*`, `*.spec.*` and `.d.ts` files
+below a plain folder is unreachable and fails generation. A name starting with one `_` is server
+code (see `_` modules) - never a route, never in the client bundle, and private to its folder; `(_name)`
+fails, and tools' `__snapshots__` and `__mocks__` are left alone. `*.test.*`, `*.spec.*` and `.d.ts` files
 are never routes. `(name).tsx` beside a `(name)/` folder that routes anything fails - the folder's
 page is its `index`. `[name]` and
 `[...name]` are params (see Params).
@@ -433,12 +436,12 @@ export default config({
   give - a rest param's below it. Paths are files: any other navigation - a code route in a `render()`, a path below a
   `Default` - gets the shell with 404 and the app renders it; another request there gets the bare
   404.
-- With a non-root Vite `base`, all of `api/` serves under `<base>api`; pages don't route under one
-  yet.
+- With a non-root Vite `base`, all of `api/` serves under `<base>api` and `_` module calls under
+  `<base>`; pages don't route under one yet.
 - In dev, Vite's own requests skip it: paths outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`,
   `/node_modules/*`, `/.expressive/*` other than calls, `/__inspect`, `/__open-in-editor`,
   `server.proxy`'s prefixes, the bare `?import`, `?url` and `?raw` flags, and source files under
-  the root outside `public/`. Calls and `/api` paths never skip it. A request it passes that is neither a file nor a navigation goes on to
+  the root outside `public/`. Calls - `api/`'s and `_` modules' - and `/api` paths never skip it. A request it passes that is neither a file nor a navigation goes on to
   Vite's middlewares, with the headers `handle` added and the request it forwarded.
 - A navigation never reaches a later middleware - dev answers it with the shell first. A Vite plugin
   in `vite.config.ts` that serves pages from its own `configureServer` middleware needs
@@ -604,7 +607,8 @@ import { rename, Taken } from "../api/account";
 - The server build takes a plain module only through what reaches it: a route's or gate's import,
   or the calls and error classes the client imports, by name, so the rest of it tree-shakes. A plain
   module nothing reaches - fixtures, dev tooling - is not in the server bundle.
-- Calls sit on static paths: importing a call below a `[name]` folder fails dev and the build.
+- A plain module's calls sit on static paths: importing a call below a `[name]` folder fails dev and
+  the build. A `_` module's calls may take params - see below.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
   name fails - and only types from a route or gate.
 
@@ -636,6 +640,138 @@ The dev server and the build fail on:
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. `api/`
 routes are never prerendered.
+
+### `_` modules
+
+Server code a route uses can sit in its folder. In a route folder or `app/` itself, `_index.ts` is
+the folder's server module and `_name.ts` a named one. A `_` module is one file - support code it
+needs goes in `api/`.
+
+```
+app/(admin)/
+  index.tsx
+  _index.ts           default: gate; other async exports: calls at POST /admin/<name>
+  _report.ts          named: calls at POST /admin/report/<name>
+  (claims)/ ...
+```
+
+```ts
+// app/(admin)/_index.ts
+export default () => void Session.new(); // gates every call in (admin)/ and below
+
+export class Taken extends Error { status = 409; }
+
+export async function rename(id: string, name: string) {
+  if (await db.user.exists(name)) throw new Taken(`${name} is taken.`);
+  return db.user.rename(id, name);
+}
+
+// app/(admin)/index.tsx
+import { rename, Taken } from "./_index";
+```
+
+- An async export the client imports is a call, exactly as from a plain `api/` module - same wire,
+  same stubs, only imported calls served, `Error` classes crossing by id, types free. `rename`
+  above is `POST /admin/rename`; `monthly` in `_report.ts` is `POST /admin/report/monthly`. The
+  client imports nothing else from a `_` module.
+- A named module's name is free - it needs no route of its name, and a folder may hold several. A
+  `_name.ts` beside a leaf `(name).tsx` is fine, but not beside a `(name)/` folder: that folder's
+  server module is `(name)/_index.ts`.
+- A `_` module's `default` is a gate, never a call - a re-exported one too (`export { default } from
+  "../../api/gate"`), though `export *` carries no default: `_index.ts`'s gates every call in its
+  folder and below, a named module's only its own. Gates run outermost first - `app/_index.ts`'s
+  first - before every call, each time, with `api/` gates' semantics: finish to pass, throw to refuse
+  (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
+  in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
+  `api/index.ts` does not gate `_` calls.
+- A `_` module may be imported directly only from its own folder and below - client and server code
+  alike, `api/` included, and any spelling of the path too. A build holds `index.html` to it as
+  well; dev can't, since Vite gives every module request `index.html` as its importer. So `(claim).tsx` may import a sibling
+  `./_report`; to keep a module to one route, give the route a folder and put it in
+  `(route)/_index.ts`. Shared server code goes in `api/`. The check is on direct imports: a plain
+  module in the folder can re-export a `_` module's calls further out. That opens nothing - the
+  client still gets only stubs, and the gates still run - so gates, not the import rule, are the
+  security boundary.
+- Pages answer GET, calls POST, so a call never shadows a page; any other method on a page path is
+  answered as before. Pages and calls are served by one server, in dev and from either build target.
+- `_` modules are stubbed at generation and in prerendering, and never bundled for the client - a
+  worker's imports from `_` modules and `api/` are stubs too, under the same rules.
+- Server scripts - `_` modules, and `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`
+  files under `api/` - never reach the client through Vite's module graph, emitted assets or asset
+  inlining: the client build and every worker build fail if one would. That covers a `_` file or an
+  `api/` file as a chunk module or an emitted asset (`new URL(..., import.meta.url)`, a CSS `url()`,
+  an `<img>` in `index.html` - "dist would carry api/x.svg - ..."), and a server script inlined as a
+  base64 `data:` URI (Vite's inlining) in JS, CSS or HTML output ("dist would carry app/_index.ts
+  inlined in assets/index-x.css - ...").
+- Outside the guarantee: style preprocessors that read files themselves (Less `@import (inline)` or
+  `data-uri()`, `@import` and `composes` in general), plugins that read files and emit their own
+  output, and `publicDir`. Other `api/` files are kept out of chunks and emitted assets, but keep
+  server-only data in scripts.
+- A `_` module is an ES module: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs` or `.mts`. A `_name.cjs` or
+  `_name.cts` fails generation - CommonJS can't be stubbed.
+- A style file named `_name.css` (or `.scss`, `.sass`, `.less`, `.styl`, ...) is a plain file, not a `_`
+  module, so Sass partials work anywhere in `app/`.
+- A `_` default that isn't a function at runtime refuses every call it would gate with a 500, in dev
+  and either build.
+- A `_` module in a `[name]/` folder is served at its real path, each param a segment -
+  `(order)/[id]/_index.ts`'s `total` is `POST /order/:id/total`, and `_notes.ts` beside it serves
+  `POST /order/:id/notes/<call>`. Its calls and its default gate read the matched params on `this`, as
+  strings; gates above run outermost first, each with its own level's params on `this`. The client
+  fills each param from the page's path as the call is made - a call after an `await` goes to the
+  page the user is on by then, and one made before a navigation to the page it was made on - and a
+  call made outside the folder's pages rejects, naming the param it lacks. Param paths are
+  page-only: called anywhere else, a worker included, one rejects, and other calls go out as they
+  are. Give a call a bare overload so the client calls it without `this`:
+
+  ```ts
+  // app/(order)/[id]/_index.ts
+  export default function (this: { id: string }) {
+    if (!mine(this.id)) throw new Forbidden("Not your order.");
+  }
+
+  export async function total(): Promise<number>;
+
+  export async function total(this: { id: string }) {
+    return sum(this.id);
+  }
+  ```
+
+  Params on `this` are client input: decoded, unvalidated, any string - `/` and `..` included. A
+  page's `id = 0` doesn't constrain the call's path, and `POST /order/new/total` reaches `[id]`'s
+  `total` with `id` `"new"` - check them as you would any argument.
+
+  A `_` module in a `[...name]/` folder fails generation - the rest of the path leaves its calls none. A
+  param never collides with `/api` or `build.assetsDir`: a static name wins over a param, as for pages.
+  So a module beside the param folder whose path and call a param path also serves fails the build -
+  `(vault)/_ledger.ts`'s `x` beside `(vault)/[id]/_index.ts`'s `x` would answer `/vault/ledger/x`,
+  which the `[id]` page "ledger" calls. A folder that routes a page is no such module: with an
+  index, `(order)/(new)/` is never `[id]`'s "new", so its `save` may share `[id]`'s name.
+- Generation fails on: `(_name)`; any `_` folder - a module is one file; `_.ts` (the folder's module
+  is `_index.ts`); a module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, which would break its path; a `_` file in a plain folder (it has no address); a `_` file that isn't an ES
+  module script; two `_` modules on one path (`_index.ts` and `_index.tsx`); a link anywhere under
+  `app/`, file or folder, wherever it points - move the files in; a folder under `app/` that can't be
+  read. Generation skips dotfiles, `node_modules` and tests, links among them too.
+- The build fails on a `_` module that breaks a rule of its own: `_name.ts` beside a `(name)/` folder;
+  a call under `/api` beside an `api/` folder, or under `build.assetsDir` - every segment compared,
+  the message naming the folder, module or call to rename; a class gate; a
+  gate with no call at or below it; a module that doesn't parse. A `_index.ts` call named like a
+  sibling module or route is fine - `POST /admin/report` is not `POST /admin/report/<name>`, and
+  pages answer GET. The build also fails on a problem in a `_` module nothing imports, as for `api/`.
+- Privacy follows a file's real path: a hard link is a path of its own, so one without a `_` name is
+  an ordinary client file - importing it, `?raw` included, ships it, though inlining it as a `data:`
+  URI fails the build when its bytes match a server script.
+
+In dev, an edit to a `_` module re-registers its calls, and one added or removed is picked up. A save
+under `app/` logs what is wrong with each `_` module, once. A module that breaks a rule serves
+nothing: a call at or below its path - below a broken gate, every call it would gate - answers a 500
+naming the problem, while pages, the other modules, `handle` and every POST that isn't a call keep
+working. A broken module's gate refuses inside dispatch, so a `handle` that rewrites the URL reaches it
+too. Its own calls have no route; they are told apart by the names it exports, as last scanned - read
+from its text when it doesn't parse - and while generation fails, the last listing's calls answer its
+error. A call is unknown, and passes on, when it was added since, or when generation broke before the
+session's first POST. A link added under
+`app/` fails generation on the next change. Every request for a `_` file - its path, `/@fs/`,
+`/@id/`, any query - answers 404, a module's stub aside.
 
 ### env and index.dev.ts
 
@@ -770,7 +906,7 @@ const db = connect(env.DATABASE_URL);
 | --- | --- |
 | `app/about.tsx` - a plain name routes | `app/(about).tsx`; plain files are code |
 | `app/blog/index.tsx` | `app/(blog)/index.tsx` |
-| `_Button.tsx` to keep a file private | `Button.tsx` - `_` is reserved in `app/`, and fails |
+| `_Button.tsx` to keep a file private | `Button.tsx` - `_` names in `app/` are server modules |
 | `Page`, `Layout`, `Loading`, `Catch` exports | `default` - a function, a `Component`, or a `Route` class with `Index`, `Layout`, `Fallback`, `Catch` and `Default` |
 | `export const Params = { id: "" }` in `app/` | an `[id]/` folder or `[id].tsx` file, and `id = ""` on the Route |
 | `import { Params } from "."` | `{ id }` as a prop, or `import Room from "."`, then `Room.get().id` |

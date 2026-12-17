@@ -17,8 +17,8 @@ describe("routeOf", () => {
 });
 
 describe("renamed", () => {
-  it("will refuse a route name holding a quote, a colon or a star", () => {
-    expect(["(a\"b).tsx", "(a:b).tsx", "(a*b)"].map((entry, i) => renamed(entry, i === 2, false))).toEqual(Array(3).fill(`a route name can't hold ", : or * - they would break its path; rename it.`));
+  it("will refuse a route name holding a quote, a colon, a star, a hash, a question mark, a percent or a backslash", () => {
+    expect(["(a\"b).tsx", "(a:b).tsx", "(a*b)", "(a#b).tsx", "(a?b)", "(100%).tsx", "(a\\b)"].map((entry, i) => renamed(entry, !entry.includes("."), false))).toEqual(Array(7).fill(`a route name can't hold ", :, *, #, ?, % or \\ - they would break its path; rename it.`));
     expect(renamed("(café-1).tsx", false, false)).toBeUndefined();
   });
 

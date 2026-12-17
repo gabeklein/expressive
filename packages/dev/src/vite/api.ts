@@ -1,14 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
 import { moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
-import { paramOf, renamed, routeOf, skipped } from "./names";
+import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
 import { scanExports } from "./scan";
-
-const EXT = new Set([".ts", ".tsx", ".js", ".jsx"]);
 
 export interface ApiFile extends Omit<ApiRoute, "load"> {
   file: string;
@@ -77,6 +75,13 @@ const FUNCTION = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFun
 
 const isFunction = (value: Value): value is ESTree.Function | ESTree.ArrowFunctionExpression => FUNCTION.has(value?.type ?? "");
 
+/** Which of `names`, exported from a module, it declares as async functions. */
+export function asyncExports(file: string, source: string, names: string[]): string[] {
+  const { exports } = moduleOf(file, source);
+
+  return names.filter(key => isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async);
+}
+
 /** A call module's calls and error classes, and what is wrong with a module's exports. */
 export interface RouteScan {
   calls: string[];
@@ -91,14 +96,22 @@ export interface RouteScan {
 /** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses cross to the client beside them. */
 export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name" | "file" | "kind" | "path">, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
   const { exports: names, classDefault } = await scanExports(source, file);
-  const { exports, body } = moduleOf(file, source);
-  const only = kind === "call" ? [...names].filter(key => !served(key) && isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async) : [];
-  const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set(only));
-
   const found = problems(name, names, kind, !path.length, !!classDefault);
 
-  if (kind !== "call") return { calls: [], signatures, errors, problems: [...found, ...wrong] };
+  if (kind !== "call") {
+    const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
+    return { calls: [], signatures, errors, problems: [...found, ...wrong] };
+  }
+
+  return callScan(file, source, sources, owned, names, key => !served(key), found);
+}
+
+/** A module's calls - its async functions `callable` takes, of `names` it exports - and error classes, with `found` and its problems, each call's under its name. */
+export async function callScan(file: string, source: string, sources: Sources, owned: (file: string) => boolean, names: string[], callable: (name: string) => boolean, found: string[]): Promise<RouteScan> {
+  const { body } = moduleOf(file, source);
+  const only = asyncExports(file, source, names.filter(callable));
+  const { calls, signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set(only));
   const owners = [...only].sort((a, b) => b.length - a.length);
   const ownerOf = (problem: string) => owners.find(key => problem.startsWith(`${key}(`) || problem.startsWith(`"${key}"`));
   const named: Record<string, string[]> = {};
@@ -154,16 +167,18 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     routes.push(route);
   };
 
-  (function walk(folder: string, path: string[], above: string[]) {
-    const entries = readdirSync(folder).sort();
+  (function walk(folder: string, path: string[], above: string[], folders: string[]) {
+    const chain = descend(folder, folders);
+
+    if (!chain) return;
+
+    const entries = entriesOf(folder);
     const params: { name: string; at: string; dir: boolean; rest: boolean }[] = [];
 
-    for (const entry of entries) {
-      const full = join(folder, entry);
-      const isDir = statSync(full).isDirectory();
+    for (const { entry, full, isDir } of entries) {
       const ext = extname(entry);
 
-      if ((!isDir && !EXT.has(ext)) || skipped(entry, isDir)) continue;
+      if ((!isDir && !MODULE.has(ext)) || skipped(entry, isDir)) continue;
 
       const wrong = renamed(entry, isDir, true);
       const raw = isDir ? entry : basename(entry, ext);
@@ -175,10 +190,10 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       else if (param) {
         params.push({ name: param.name, at: name(full) + (isDir ? "/" : ""), dir: isDir, rest: param.rest });
 
-        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name]);
+        if (isDir) walk(full, [...path, `:${param.name}`], [...above, param.name], chain);
         else if (param.rest) add(full, [...path, "*"], "route", param.name);
         else add(full, [...path, `:${param.name}`], "route");
-      } else if (isDir) walk(full, [...path, raw], above);
+      } else if (isDir) walk(full, [...path, raw], above, chain);
       else if (raw === "index") add(full, path, "gate");
       else if (segment) add(full, [...path, segment], "route");
       else add(full, [...path, raw], "call");
@@ -188,9 +203,37 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
     const pair = params.length == 2 && one.name == two.name && one.dir != two.dir && !one.rest && !two.rest;
 
     if (params.length > 1 && !pair) found.push(`${params.map(({ at }) => at).join(" and ")} each take the segment after /${["api", ...path].join("/")} - a folder holds one param; keep one.`);
-  })(dir, [], []);
+  })(dir, [], [], []);
 
   return { routes, problems: found };
+}
+
+/** A folder's files and folders, sorted, following links - past dangling ones and anything else. */
+export function entriesOf(folder: string) {
+  return readdirSync(folder)
+    .sort()
+    .flatMap(entry => {
+      const full = join(folder, entry);
+      const stat = statOf(full);
+
+      return stat?.isDirectory() || stat?.isFile() ? [{ entry, full, isDir: stat.isDirectory() }] : [];
+    });
+}
+
+/** The real folders down to `folder` - `undefined` when it links back into one `above` it. */
+export function descend(folder: string, above: string[]): string[] | undefined {
+  const real = realpathSync(folder);
+
+  return above.includes(real) ? undefined : [...above, real];
+}
+
+/** A path's stat, following links - `undefined` for a dangling one. */
+function statOf(path: string) {
+  try {
+    return statSync(path);
+  } catch {
+    return;
+  }
 }
 
 const STAR = "re-exports with `export *` - list the verbs by name: export { GET } from \"...\".";
@@ -229,11 +272,13 @@ export async function apiErrors(root: string, sources: Sources, scanned?: (route
 const crossing = (route: ApiFile, other: Pick<ApiFile, "name">, name: string) =>
   `${route.name}: \`${name}\` is also exported by ${other.name}, and both would cross as /api/${route.path.join("/")}#${name} - rename one.`;
 
+const PLAIN = "a plain module";
+
 /**
  * What is wrong with the client importing `names` from plain module `route` - `"*"` for the whole module.
  * `beside` are the gates and routes on its path, with the error classes each exports.
  */
-export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][]): string[] {
+export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][], from = PLAIN): string[] {
   const errors = scan.errors.map(({ name }) => name);
   const found = [...scan.problems];
   const named = scan.named ?? {};
@@ -243,9 +288,9 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
   for (const name of taken)
     if (named[name]) found.push(...named[name]);
     else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - a call is declared in the module the client imports it from.`);
-    else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from a plain module.`);
+    else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
 
-  if (calls.length && route.path.some(part => part.startsWith(":")))
+  if (calls.length && from === PLAIN && route.path.some(part => part.startsWith(":")))
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
 
   for (const call of calls) {

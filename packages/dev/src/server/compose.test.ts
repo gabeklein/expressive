@@ -56,6 +56,34 @@ describe("compose", () => {
     expect((await compose()(call("add", [1, 2]))).status).toBe(404);
   });
 
+  it("will answer a POST to a _ module's path as a call, after api/ and before pages, its gates outermost first", async () => {
+    const order: string[] = [];
+    const save = async (name: string) => [...order.splice(0), name];
+    const app = compose({}, { api, server: { prefix: "", routes: () => [
+      { name: "app/_index.ts", path: [], kind: "gate", load: () => ({ default: () => void order.push("root") }) },
+      { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "gate", load: () => ({ default: () => void order.push("report") }) },
+      { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "call", calls: { save: ["name"] }, load: () => ({ save }) },
+    ] } });
+    const post = (path: string, method = "POST") => app(new Request(`http://localhost${path}`, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : '{"name":"a"}' }), { assets });
+
+    expect(await (await post("/admin/report/save")).json()).toEqual(["root", "report", "a"]);
+    expect(await (await post("/admin/report/save", "GET")).text()).toBe("page /admin/report/save");
+    expect(await (await post("/admin/report/save", "PUT")).text()).toBe("page /admin/report/save");
+    expect(await (await post("/admin/report/nope")).text()).toBe("page /admin/report/nope");
+    expect(await (await app(call("add", [2, 3]))).json()).toEqual(5);
+  });
+
+  it("will answer a _ call handle refused as a call", async () => {
+    const handle = () => { throw new Taken("held"); };
+    const server = { prefix: "", routes: () => [{ name: "app/_index.ts", path: [], kind: "call" as const, calls: { add: ["a", "b"] }, load: () => calls }] };
+    const app = compose({ handle }, { api, server });
+    const called = await app(new Request("http://localhost/add", { method: "POST", headers: { "content-type": "application/json" }, body: "[1, 1]" }));
+    const page = await app(new Request("http://localhost/add"));
+
+    expect([called.status, called.headers.get("content-type")]).toEqual([409, "application/problem+json"]);
+    expect([page.status, await page.json()]).toEqual([409, { message: "held" }]);
+  });
+
   it("will bind env and ctx for the request's scope", async () => {
     const waitUntil = vi.fn();
     const app = compose({}, { api });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -39,6 +40,47 @@ const SOURCES: Sources = {
 };
 
 describe("scanApi", () => {
+  it("will keep dot-named entries, follow links, and pass over dangling ones", () => {
+    const root = project({ "api/.well-known/x.ts": CALL, "api/.hidden.ts": CALL, "lib/keys.ts": CALL, "lib/sub/y.ts": CALL });
+
+    symlinkSync(join(root, "lib/keys.ts"), join(root, "api/keys.ts"));
+    symlinkSync(join(root, "lib/sub"), join(root, "api/sub"), "dir");
+    symlinkSync(join(root, "gone.ts"), join(root, "api/.#keys.ts"));
+
+    expect(scanApi(root).routes.map(({ name, path }) => [name, path])).toEqual([
+      ["api/.hidden.ts", [".hidden"]],
+      ["api/.well-known/x.ts", [".well-known", "x"]],
+      ["api/keys.ts", ["keys"]],
+      ["api/sub/y.ts", ["sub", "y"]],
+    ]);
+  });
+
+  it("will list a folder under each name a link gives it", () => {
+    const root = project({ "api/shared/a.ts": CALL, "api/v1/b.ts": CALL, "lib/c.ts": CALL });
+
+    symlinkSync(join(root, "api/shared"), join(root, "api/a"), "dir");
+    symlinkSync(join(root, "api/v1"), join(root, "api/v2"), "dir");
+    for (const name of ["p", "q"]) symlinkSync(join(root, "lib"), join(root, `api/${name}`), "dir");
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a/a.ts", "api/p/c.ts", "api/q/c.ts", "api/shared/a.ts", "api/v1/b.ts", "api/v2/b.ts"]);
+  });
+
+  it("will end a loop of links at the folder it returns to", () => {
+    const root = project({ "api/a.ts": CALL });
+
+    for (const name of ["x", "y", "z"]) symlinkSync(join(root, "api"), join(root, `api/${name}`), "dir");
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a.ts"]);
+  });
+
+  it.skipIf(process.platform === "win32")("will read no pipe named like a module", () => {
+    const root = project({ "api/a.ts": CALL });
+
+    execFileSync("mkfifo", [join(root, "api/pipe.ts")]);
+
+    expect(scanApi(root).routes.map(({ name }) => name)).toEqual(["api/a.ts"]);
+  });
+
   it("will take an index as its folder's gate, a (name) as a route and any other module as plain, leaving tests and declarations out", () => {
     const root = project({
       "api/index.ts": GATE,
