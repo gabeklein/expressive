@@ -16,7 +16,7 @@ export const HOLD = Symbol.for('@expressive/router#hold-redirect');
  */
 export class Redirect extends Error {
   constructor(readonly to: string) {
-    if (!to) throw new TypeError(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the current route.`);
+    if (!to) throw new TypeError(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the catching Route.`);
 
     super(`Redirect to ${to}`);
     this.name = 'Redirect';

@@ -10,7 +10,7 @@ const router = browserRouter();
 
 describe('Redirect', () => {
   it.each(['', undefined, null])('will refuse to be made without a target, given %j', (to) => {
-    expect(() => new Redirect(to as string)).toThrow(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the current route.`);
+    expect(() => new Redirect(to as string)).toThrow(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the catching Route.`);
   });
 
   it('will navigate when thrown while rendering', async () => {
