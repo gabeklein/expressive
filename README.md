@@ -71,6 +71,7 @@ Continue with [Getting Started](https://expressive.dev/docs/getting-started/), e
 | [`@expressive/mvc`](https://www.npmjs.com/package/@expressive/mvc) | Framework-agnostic reactive core: `Model`, `Component`, instructions, context. A peer dependency of every adapter - install it alongside one. |
 | [`@expressive/react`](https://www.npmjs.com/package/@expressive/react) | React adapter. Registers the host - import it once from the entry. Also covers React Native and Expo. |
 | [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom) | MVC-native browser renderer with no React underneath - same core and router, native events, built-in styling. Early `0.x`; expect change. |
+| [`@expressive/app`](https://www.npmjs.com/package/@expressive/app) | The DOM renderer's native counterpart: renders to NativeScript views, with the same core and styling and webpack hot reload. Early `0.x`; expect change. |
 | [`@expressive/jsx`](https://www.npmjs.com/package/@expressive/jsx) | Base JSX host: the reconciler, style engine and JSX runtime that `@expressive/dom` builds on. For writing a host or a library that renders under any host - apps install a host instead. |
 | [`@expressive/router`](https://www.npmjs.com/package/@expressive/router) | Host-agnostic router built on Expressive components, for the React adapter and the DOM renderer alike. |
 | [`@expressive/inspect`](https://www.npmjs.com/package/@expressive/inspect) | Dev-only in-process inspector: registry, ownership tree, path queries, and a frame journal for tests, browser drivers, and agents. |
