@@ -1,6 +1,6 @@
 {
   "name": "@expressive/jsx",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Base JSX host for Expressive: renderer, style engine and JSX runtime.",
   "license": "MIT",
   "author": {

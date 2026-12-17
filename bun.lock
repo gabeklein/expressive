@@ -151,7 +151,7 @@
     },
     "packages/jsx": {
       "name": "@expressive/jsx",
-      "version": "0.2.2",
+      "version": "0.2.3",
       "devDependencies": {
         "@expressive/mvc": "workspace:^",
         "@types/node": "^25.2.0",
@@ -171,9 +171,9 @@
     },
     "packages/react": {
       "name": "@expressive/react",
-      "version": "0.96.1",
+      "version": "0.96.2",
       "dependencies": {
-        "@expressive/jsx": "^0.2.2",
+        "@expressive/jsx": "^0.2.3",
       },
       "devDependencies": {
         "@expressive/mvc": "^0.100.0",
