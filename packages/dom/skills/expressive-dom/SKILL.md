@@ -360,14 +360,14 @@ Put `css` in a `<style>` in the document head. Calls are independent and can run
 - Portals leave a `<!--portal-->` marker and event handlers render nothing. `value`, `checked` and `selected` become attributes - a `<select>`'s `value` marks its options; textarea `value` becomes its text.
 - Attribute and tag names that would break markup throw, and closing tags inside `<script>` and `<style>` text are escaped.
 - A declaration that would end its rule early is dropped; others are not normalized - rule text can differ from the browser's.
-- Class names end in a hash of their rule (`Card-1au4xe2`) - stable for a rule, never a client's name. A scope anchor (`Card-group`) keeps its plain name.
+- Class names end in a hash of their rule (`Card-1au4xe2`) - stable for a rule. A scope anchor (`Card-group`) keeps its plain name. Each rule is prefixed with a `/*depth,ordinal*/` comment `hydrate()` reads to order later rules.
 
 `hydrate(node, container)` mounts over that markup instead of replacing it: nodes are adopted in place, and the returned unmount works like `render()`'s.
 
 - Text the parser merged is split back; markup that differs is replaced where it differs, and leftover nodes and attributes are removed. Matching attributes are not rewritten and `autoFocus` does not refocus.
 - A subtree that suspends keeps its server markup - no fallback, no listeners - and is adopted once it renders. One the server did not render shows its fallback.
 - A head element replaces its identical server copy from `head` - a stylesheet link once the new one loads. Without `head` in the page, an identical shell element is replaced instead.
-- The page's rules come from `css` until the client emits its own - keep that `<style>`. Hydrated elements take the client's class names; a suspended subtree keeps the server's until it renders.
+- Keep `css` in its `<style>` in the head, comments intact: the document's first styled render or hydrate adopts it as its sheet - server class names kept, rules it holds not reinserted. One render's `css` per document; others are not adopted. Without it, the client opens its own sheet under plain names.
 
 ## Hot reload (Vite)
 

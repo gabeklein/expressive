@@ -280,7 +280,7 @@ function emit(block: Block, depth: number, styles: Styles): string {
   ).join('');
   const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
   const css = block.group ? `\0${groups++}` : styles.serialize(block.declarations);
-  const key = [...at, selector, css, block.ordinal].join('\0');
+  const key = [...at, selector, block.group ? css : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [
     depth ? `${block.name}-d${depth}` : block.name,
     ...when.map((condition) => typeof condition == 'string' ? condition : condition.on.name + condition.state),
@@ -302,10 +302,9 @@ function emit(block: Block, depth: number, styles: Styles): string {
       if (index < 0) index = positions.length;
 
       positions.splice(index, 0, [depth, block.ordinal]);
-      styles.insert(
-        at.reduceRight((rule, condition) => `${condition}{${rule}}`, `${selector.replace('%', name)}{${css}}`),
-        index
-      );
+      const rule = at.reduceRight((rule, condition) => `${condition}{${rule}}`, `${selector.replace('%', name)}{${css}}`);
+
+      styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
     }
   }
 
