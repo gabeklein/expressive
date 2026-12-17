@@ -38,7 +38,7 @@ const tally = {
 
 const refs: NonNullable<Parameters<typeof compose>[1]> = {
   prefix: "/api",
-  routes: [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], name: [] }, classes: { Taken: "Taken" }, module: tally }],
+  routes: [{ name: "api/tally.ts", path: ["tally"], kind: "call", calls: { add: ["a", "b"], name: [] }, classes: { Taken: "Taken" }, module: tally }],
 };
 
 const post = (name: string, args: unknown, at = "/api/tally") =>
@@ -70,10 +70,10 @@ describe("compose for a build", () => {
     const gate = { default: () => {} };
     const account = { async rename(name: string) { return `${name}!`; }, Taken };
     const app = compose({}, { prefix: "/api", routes: [
-      { name: "api/index.ts", path: [], index: true, module: gate },
-      { name: "api/[id].ts", path: [":id"], index: false, module: hello },
-      { name: "api/account/index.ts", path: ["account"], index: true, calls: { rename: ["name"] }, classes: { t1: "Taken" }, module: account },
-      { name: "api/where.ts", path: ["where"], index: false, calls: { where: [] }, module: { where: async () => "here" } },
+      { name: "api/index.ts", path: [], kind: "gate", module: gate },
+      { name: "api/(hello).ts", path: [":id"], kind: "route", module: hello },
+      { name: "api/account.ts", path: ["account"], kind: "call", calls: { rename: ["name"] }, classes: { t1: "Taken" }, module: account },
+      { name: "api/where.ts", path: ["where"], kind: "call", calls: { where: [] }, module: { where: async () => "here" } },
     ] });
 
     expect(await json(app(new Request("http://localhost/api/a")))).toEqual({ hello: "a" });

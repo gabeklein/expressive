@@ -26,7 +26,7 @@ const calls = {
 };
 
 const store = new AsyncLocalStorage<string>();
-const routes = [{ name: "api/(tally).ts", path: ["tally"], index: false, calls: { add: ["a", "b"], where: [], later: [] }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
+const routes = [{ name: "api/tally.ts", path: ["tally"], kind: "call" as const, calls: { add: ["a", "b"], where: [], later: [] }, classes: { Taken: "Taken" }, load: () => ({ ...calls, Taken }) }];
 const api = { prefix: "/api", routes: () => routes };
 
 const call = (name: string, args: unknown[], headers: Record<string, string> = {}) =>
@@ -181,11 +181,11 @@ describe("routed", () => {
     expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false]);
   });
 
-  it("will leave a rest what no fixed pattern fits, the deepest first, a Catch's claim a 404", () => {
-    const patterns = ["/*", "/convoy/:id", "/convoy/maker/:id", "/issue/:#n", "/shop", "!/shop/*", "/docs/*", "!/docs/*"];
-    const paths = ["/", "/x/y", "/convoy/7", "/convoy/maker", "/issue/x", "/shop", "/shop/old", "/docs", "/docs/a/b"];
+  it("will leave a rest what no fixed pattern fits, the deepest first", () => {
+    const patterns = ["/*", "/convoy/:id", "/convoy/maker/:id", "/issue/:#n", "/shop", "/docs/*", "/help/:#n/*"];
+    const paths = ["/", "/x/y", "/convoy/7", "/convoy/maker", "/issue/x", "/shop", "/docs", "/docs/a/b", "/help/x/y"];
 
-    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, false, true, true]);
+    expect(paths.map(path => routed(patterns, path))).toEqual([true, true, true, false, false, true, true, true, false]);
     expect(routed(patterns.slice(1), "/x/y")).toBe(false);
   });
 });

@@ -246,7 +246,7 @@ export class Route extends Component {
    *
    * An override handling its own errors returns `super.catch(error)` for the rest.
    */
-  catch(error: Error): Promise<void> {
+  catch(error: Error): Promise<void> | void {
     return follow(this, error) || Promise.reject(error);
   }
 
@@ -478,7 +478,7 @@ function hasNone(children: Component.Node): boolean {
 
 /** Is `path` inside `base`'s subtree? The root base ('') contains everything. */
 function within(base: string, path: string): boolean {
-  return !base || path === base || path.startsWith(base + '/');
+  return !base || matchPattern(base + '/*', path) !== null;
 }
 
 /**

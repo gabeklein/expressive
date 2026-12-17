@@ -217,6 +217,9 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Build the packages a dev app loads natively
+        run: bun run build
+
       - name: Hot reload in Chrome
         env:
           CHROME: /usr/bin/google-chrome

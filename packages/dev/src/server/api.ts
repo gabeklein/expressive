@@ -1,21 +1,19 @@
-import { BadRequest, Forbidden, NotFound } from "@expressive/rpc";
+import { Forbidden, NotFound } from "@expressive/rpc";
 import { dispatch, failure, layer, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
-
-import { NUMBER } from "../number";
 
 export type Exports = Record<string, unknown>;
 
-/** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and whether it is a folder's `index`. */
+/** One module under `api/`: its path from the folder (`photo`, `:id`, `*`), and what it is - a folder's `index` gate, a `(name)` route or a plain module of calls. */
 export interface ApiRoute {
   name: string;
   path: string[];
-  index: boolean;
+  kind: "gate" | "route" | "call";
   /** The calls the client may make, each export's parameter names - `...name` a rest one, `name=` one defaulted, `null` (`"="` defaulted) one destructured. */
   calls?: Endpoint["signatures"];
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
-  /** Params that match only a number. */
-  numeric?: string[];
+  /** The name a `[...name]` route takes the rest of the path as. */
+  rest?: string;
   load(): Exports | Promise<Exports>;
 }
 
@@ -28,6 +26,7 @@ export interface Api {
 }
 
 interface Node {
+  gate?: ApiRoute;
   route?: ApiRoute;
   fixed: Map<string, Node>;
   param?: { name: string; node: Node };
@@ -42,6 +41,13 @@ const SAFE = ["GET", "HEAD", "OPTIONS"];
 
 const trees = new WeakMap<ApiRoute[], Node>();
 
+/** The params a module's handler or gate sees as `this` - each `[name]` matched on its path, a rest as its segments, `tail`. */
+export function thisOf(params: Record<string, string>, rest?: string, tail: string[] = []): Record<string, string | string[]> {
+  const { "*": _, ...named } = params;
+
+  return rest ? { ...named, [rest]: tail } : named;
+}
+
 /** Whether `pathname` belongs to the folder: `prefix` itself or below it. */
 export const owns = ({ prefix }: Api, pathname: string) => pathname === prefix || pathname.startsWith(prefix + "/");
 
@@ -53,6 +59,8 @@ function treeOf(routes: ApiRoute[]): Node {
   trees.set(routes, (root = { fixed: new Map() }));
 
   for (const route of routes) {
+    if (route.kind === "call") continue;
+
     let node = root;
     const path = [...route.path];
     const splat = path.at(-1) === "*" && path.pop();
@@ -62,7 +70,7 @@ function treeOf(routes: ApiRoute[]): Node {
       else node = node.fixed.get(segment) ?? (node.fixed.set(segment, { fixed: new Map() }).get(segment)!);
 
     if (splat) node.splat = route;
-    else if (!node.route?.index) node.route = route;
+    else node[route.kind] = route;
   }
 
   return root;
@@ -74,6 +82,8 @@ interface Match {
   gates: Gate[];
   route?: ApiRoute;
   params?: Record<string, string>;
+  // A rest route's segments, decoded one by one.
+  tail?: string[];
   /** Modules above an unmatched path, deepest first, whose `default` may answer it. */
   below?: Below[];
 }
@@ -81,7 +91,7 @@ interface Match {
 function match(root: Node, segments: string[]): Match {
   const params: Record<string, string> = {};
   const gates: Gate[] = [];
-  const gate = ({ route }: Node) => route?.index && gates.push({ route, params: { ...params } });
+  const gate = ({ gate }: Node) => gate && gates.push({ route: gate, params: { ...params } });
   const above: (Below & { at: number })[] = [];
   let node = root;
 
@@ -95,7 +105,7 @@ function match(root: Node, segments: string[]): Match {
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
 
-    if (node.route && !node.route.index) above.push({ route: node.route, at: i, params: { ...params } });
+    if (node.route) above.push({ route: node.route, at: i, params: { ...params } });
     if (segment === "") return fall(i);
 
     const fixed = node.fixed.get(segment);
@@ -106,7 +116,7 @@ function match(root: Node, segments: string[]): Match {
       node = node.param.node;
     } else if (node.splat) {
       params["*"] = segments.slice(i).join("/");
-      return { gates, route: node.splat, params };
+      return { gates, route: node.splat, params, tail: segments.slice(i) };
     } else return fall(i + 1);
 
     gate(node);
@@ -127,29 +137,24 @@ async function catchAll(below: Below[]) {
 export async function serveApi(request: Request, api: Api, dev: boolean): Promise<Response> {
   const { pathname } = new URL(request.url);
   const { method } = request;
-  let segments: string[];
 
   if (!SAFE.includes(method) && request.headers.get("sec-fetch-site") === "cross-site") throw new Forbidden(`${method} ${pathname} is refused from another site.`);
 
-  try {
-    segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decodeURIComponent);
-  } catch {
-    throw new BadRequest(`${pathname} has a malformed escape.`);
-  }
+  const segments = (pathname === api.prefix ? [] : pathname.slice(api.prefix.length + 1).split("/")).map(decoded);
 
-  const { gates, route, params, below = [] } = match(treeOf(await api.routes()), segments);
-  const numeric = (at: { route: ApiRoute; params: Record<string, string> }) => at.route.numeric?.every(name => at.params[name] === undefined || NUMBER.test(at.params[name])) ?? true;
-
-  if (![...gates, ...(route ? [{ route, params: params! }] : [])].every(numeric)) throw new NotFound(`${pathname} - a segment there must be a number.`);
-  const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as (() => unknown) | undefined })));
+  const { gates, route, params, tail, below = [] } = match(treeOf(await api.routes()), segments);
+  const loaded = await Promise.all(gates.map(async gate => ({ ...gate, run: (await gate.route.load()).default as Function | undefined })));
   const active = loaded.filter(gate => gate.run);
   const exports = route && (await route.load());
   const verbs = exports ? VERBS.filter(verb => verb in exports) : [];
   const caught = await catchAll(below);
-  const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || (!route!.index && exports.default) : caught?.exports.default;
+  const handler = exports ? (VERBS.includes(method) && exports[method]) || (method === "HEAD" && exports.GET) || exports.default : caught?.exports.default;
 
   const last = async (): Promise<Response> => {
-    if (handler) return layer(handler as () => unknown, undefined, { params: caught?.params ?? params, dev });
+    if (handler) {
+      const at = caught ?? { route: route!, params: params! };
+      return layer(() => (handler as Function).call(thisOf(at.params, at.route.rest, tail)), undefined, { params: at.params, dev });
+    }
     if (!verbs.length) throw new NotFound(api.missing?.(segments, pathname) ?? `No route in api/ serves ${pathname} - paths under ${api.prefix} belong to api/.`);
 
     const allow = verbs.flatMap(verb => (verb === "GET" ? [verb, "HEAD"] : [verb])).join(", ");
@@ -160,7 +165,7 @@ export async function serveApi(request: Request, api: Api, dev: boolean): Promis
   };
 
   const chain = (at: number): Promise<Response> =>
-    at < active.length ? layer(active[at].run!, () => chain(at + 1), { params: active[at].params, dev }) : last();
+    at < active.length ? layer(() => active[at].run!.call(thisOf(active[at].params)), () => chain(at + 1), { params: active[at].params, dev }) : last();
 
   return within(request, [], () => chain(0));
 }
@@ -181,7 +186,6 @@ const decoded = (segment: string) => {
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path): Endpoint[] {
   return routes
     .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
-    .sort((a, b) => +a.index - +b.index)
     .map(({ path: at, calls = {}, classes = {}, load }) => ({
       pattern: same(at, path) ? raw : at,
       signatures: calls,
@@ -224,7 +228,7 @@ export async function callApi(request: Request, api: Api, dev: boolean): Promise
     endpoints = endpointsOf(routes, path, raw);
 
     const gates: Seats = async pattern => {
-      const gate = routes.find(route => route.index && same(route.path, pattern.map(decoded)));
+      const gate = routes.find(route => route.kind === "gate" && same(route.path, pattern.map(decoded)));
       if (gate) return (await gate.load()).default as () => unknown;
     };
 
