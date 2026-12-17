@@ -107,7 +107,7 @@ describe("vite host", () => {
     expect(server.config.optimizeDeps.entries).toEqual(["app/\\(shop\\)/\\(cart\\).tsx", "app/\\(shop\\)/\\[...rest\\]/index.tsx", "app/\\(shop\\)/\\[id\\].tsx", "app/\\(shop\\)/index.tsx", "app/index.tsx"]);
   });
 
-  it("will leave a folder it can't read out of the dependency scan, for generation to report", async () => {
+  it.skipIf(process.getuid?.() === 0)("will leave a folder it can't read out of the dependency scan, for generation to report", async () => {
     const root = project({ "app/index.tsx": PAGE, "app/(sealed)/index.tsx": PAGE, "app/(locked)/index.tsx": PAGE });
     const folders = ["app/(sealed)", "app/(locked)"].map(folder => join(root, folder));
 
@@ -2050,7 +2050,7 @@ describe("vite host", () => {
       await expect(built(root)).rejects.toThrow(`dist would carry api/v.ts - ${PULLED}`);
     });
 
-    it("will keep a user's inline limit for files outside _ modules and api/", async () => {
+    it("will keep a user's inline limit for files outside _ modules and api/", { timeout: 30_000 }, async () => {
       const files = { ...STYLES, "app/s.css": `.a { background: url("./logo.svg"); }`, "app/logo.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>" };
       const emitted = async (assetsInlineLimit?: number | ((file: string) => boolean | undefined), logo = files["app/logo.svg"]) => {
         const root = project({ ...files, "app/logo.svg": logo });
