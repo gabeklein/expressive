@@ -232,7 +232,7 @@ export function host(dotenv: boolean): Plugin<Host> {
     return known.scan;
   };
 
-  const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? sourcesOf(async (spec, importer) => (await vite!.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]) : resolving(context));
+  const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? serverSources(vite) : resolving(context));
   const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
 
   const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
@@ -757,7 +757,7 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       let table: Promise<ApiRoute[]> | undefined;
 
-      const sources = sourcesOf(async (spec, importer) => (await server.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]);
+      const sources = serverSources(server);
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
@@ -1203,6 +1203,8 @@ function typeOnly(importer: string, spec: string): boolean {
     node.type === "ExportNamedDeclaration" ? node.exportKind === "type" || node.specifiers.every(one => one.exportKind === "type") :
     node.exportKind === "type");
 }
+
+const serverSources = (server: ViteDevServer) => sourcesOf(async (spec, importer) => (await server.environments.ssr.pluginContainer.resolveId(spec, importer))?.id.split("?")[0]);
 
 const resolving = (context: Pick<Rollup.PluginContext, "resolve">) => sourcesOf(async (spec, importer) => (await context.resolve(spec, importer, { skipSelf: true }))?.id.split("?")[0]);
 

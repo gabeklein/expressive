@@ -120,19 +120,23 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
   ].join("\n");
 }
 
-/**
- * The route modules under `appDir` as glob patterns relative to `root` - where the client's dependency scan starts.
- * Nothing else under `app/` is a client entry: a plain file is crawled only if a page imports it, so what only server code reaches stays out.
- */
+/** The route modules under `appDir` as glob patterns relative to `root` - where the client's dependency scan starts. */
 export function clientEntries(root: string, appDir: string): string[] {
   const found: string[] = [];
+  const attempt = <T>(read: () => T) => {
+    try {
+      return read();
+    } catch {
+      return undefined;
+    }
+  };
 
   (function walk(dir: string) {
-    for (const entry of readdirSync(dir).sort()) {
+    for (const entry of attempt(() => readdirSync(dir).sort()) ?? []) {
       const full = join(dir, entry);
-      const isDir = lstatSync(full).isDirectory();
+      const isDir = attempt(() => lstatSync(full).isDirectory());
 
-      if (entry.startsWith(".") || UNDERSCORE.test(entry) || skipped(entry, isDir)) continue;
+      if (isDir === undefined || entry.startsWith(".") || UNDERSCORE.test(entry) || skipped(entry, isDir)) continue;
       if (isDir) {
         if (parenthesised(entry, true) || paramOf(entry, true)) walk(full);
       } else if (MODULE.has(extname(entry)) && (basename(entry, extname(entry)) === "index" || parenthesised(entry, false) || paramOf(entry, false)))

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -98,12 +98,30 @@ describe("vite host", () => {
       "app/(shop)/[id].tsx": PAGE,
       "app/(shop)/[...rest]/index.tsx": PAGE,
       "app/(shop)/(cart).test.tsx": PAGE,
+      "app/(shop)/(cart).tsx": PAGE,
       "app/(shop)/stock.ts": "export const stock = 1;",
       "app/(shop)/notes.md": "",
       "app/lib/index.ts": "export const lib = 1;",
     }));
 
-    expect(server.config.optimizeDeps.entries).toEqual(["app/\\(shop\\)/\\[...rest\\]/index.tsx", "app/\\(shop\\)/\\[id\\].tsx", "app/\\(shop\\)/index.tsx", "app/index.tsx"]);
+    expect(server.config.optimizeDeps.entries).toEqual(["app/\\(shop\\)/\\(cart\\).tsx", "app/\\(shop\\)/\\[...rest\\]/index.tsx", "app/\\(shop\\)/\\[id\\].tsx", "app/\\(shop\\)/index.tsx", "app/index.tsx"]);
+  });
+
+  it("will leave a folder it can't read out of the dependency scan, for generation to report", async () => {
+    const root = project({ "app/index.tsx": PAGE, "app/(sealed)/index.tsx": PAGE, "app/(locked)/index.tsx": PAGE });
+    const folders = ["app/(sealed)", "app/(locked)"].map(folder => join(root, folder));
+
+    chmodSync(folders[0], 0o000);
+    chmodSync(folders[1], 0o600);
+
+    try {
+      const server = await serve(root);
+
+      expect(server.config.optimizeDeps.entries).toEqual(["app/index.tsx"]);
+      await expect(server.transformRequest("/.expressive/routes.tsx")).rejects.toThrow("can't be read");
+    } finally {
+      for (const folder of folders) chmodSync(folder, 0o755);
+    }
   });
 
   it("single-file project: entry mounts app.tsx directly", async () => {
@@ -2554,8 +2572,8 @@ describe("vite host", () => {
       const spy: Plugin = { name: "spy", enforce: "pre", resolveId(id) { if (/dev\/(src\/)?server$/.test(id)) seen.push(this.environment.name); } };
       const server = await serve(root, expressive(), SOURCES, [spy]);
 
-      expect((await server.transformRequest("/api/calls.ts"))?.code).toContain("Upgrade");
-      expect((await server.transformRequest("/app/_index.ts"))?.code).toContain("Moved");
+      expect((await server.transformRequest("/api/calls.ts"))?.code).toMatch(/"Upgrade", "http:HttpError"/);
+      expect((await server.transformRequest("/app/_index.ts"))?.code).toMatch(/"Moved", "http:HttpError"/);
       expect(seen.length).toBeGreaterThan(0);
       expect(seen).not.toContain("client");
 
@@ -2570,11 +2588,14 @@ describe("vite host", () => {
         "app/index.tsx": "import 'root-dep'; export default () => 'home';",
         "app/(shop)/index.tsx": "import { look } from './_index'; import { ping } from '../../api/calls'; import { shown } from './shown'; export default () => [look, ping, shown];",
         "app/(shop)/[id].tsx": "import 'param-dep'; export default () => 'item';",
+        "app/(shop)/(cart).tsx": "import 'leaf-dep'; export default () => 'cart';",
         "app/(shop)/shown.ts": "import 'support-dep'; export const shown = 1;",
         "app/(shop)/_index.ts": "import { stock } from './stock'; export async function look() { return stock; }",
         "app/(shop)/stock.ts": "import 'server-dep'; export const stock = 1;",
         "app/lib/unused.ts": "import 'unused-dep'; export const unused = 1;",
         "api/calls.ts": "import { stock } from '../app/(shop)/stock'; export async function ping() { return stock; }",
+        "node_modules/leaf-dep/package.json": `{ "name": "leaf-dep", "type": "module", "main": "index.js" }`,
+        "node_modules/leaf-dep/index.js": "export default 1;",
         "node_modules/root-dep/package.json": `{ "name": "root-dep", "type": "module", "main": "index.js" }`,
         "node_modules/root-dep/index.js": "export default 1;",
         "node_modules/param-dep/package.json": `{ "name": "param-dep", "type": "module", "main": "index.js" }`,
@@ -2589,7 +2610,7 @@ describe("vite host", () => {
       const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES }, "serve");
       const optimized = Object.keys((await optimizeDeps(config, true)).optimized);
 
-      expect(optimized).toEqual(expect.arrayContaining(["root-dep", "param-dep", "support-dep"]));
+      expect(optimized).toEqual(expect.arrayContaining(["root-dep", "param-dep", "leaf-dep", "support-dep"]));
       expect(optimized).not.toEqual(expect.arrayContaining(["server-dep"]));
       expect(optimized).not.toEqual(expect.arrayContaining(["unused-dep"]));
     });
