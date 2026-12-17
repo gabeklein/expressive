@@ -312,7 +312,7 @@ class SideNav extends NavLinks {
 
 ### `Redirect`
 
-An error the nearest `Route` catches and navigates from - for a redirect decided while rendering or in a Component's `new()`, sync or async. `to` resolves against that Route. History is replaced on a cold load and pushed during in-app navigation, so Back still reaches the page the user came from.
+An error the nearest `Route` catches and navigates from - for a redirect decided while rendering or in a Component's `new()`, sync or async. `to` resolves against that Route; an empty `to` throws as the Redirect is made - write `'.'` for the Route itself. History is replaced on a cold load and pushed during in-app navigation, so Back still reaches the page the user came from.
 
 ```tsx
 class Account extends Component {

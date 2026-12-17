@@ -197,8 +197,9 @@ class Account extends Component {
 ```
 
 A redirect replaces the history entry on a cold load and pushes during in-app
-navigation, so Back still reaches the page the visitor came from. In an event
-handler or effect, call `Route.get().go(path)` instead.
+navigation, so Back still reaches the page the visitor came from. A Redirect needs
+a target: `new Redirect('')` throws - write `'.'` for the catching Route itself. In
+an event handler or effect, call `Route.get().go(path)` instead.
 
 The `Route.redirect` prop runs before a matched route enters:
 
