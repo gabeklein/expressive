@@ -143,7 +143,7 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
 
 function rejectSubcomponent(key: string) {
   if (SUBCOMPONENT.test(key))
-    throw new Error(`Subcomponent "${key}" must be at the top of a style() map.`);
+    throw new Error(`Subcomponent "${key}" must be at the top of a style() map, not inside a rule or condition.`);
 }
 
 function lift(frame: Frame, paths: string[][], body: StyleMap, own: string[], source: StyleMap, macros: StyleMap) {

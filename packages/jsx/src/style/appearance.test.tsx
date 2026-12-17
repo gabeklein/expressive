@@ -356,8 +356,8 @@ describe('appearance', () => {
     ['a rule is a token', { _also: 'token' }, 'Rule "_also" must be an object.'],
     ['a rule array holds a token', { _also: [{ color: 'red' }, 'token'] }, 'Rule "_also" must be an object.'],
     ['a map uses an unknown condition', { $hover: { color: 'red' } }, 'Unknown condition "$hover".'],
-    ['a subcomponent is nested', { _Title: { color: 'red' } }, 'Subcomponent "_Title" must be at the top of a style() map.'],
-    ['a subcomponent is in a condition', { ':hover': { '@media print': { _Title: {} } } }, 'Subcomponent "_Title" must be at the top of a style() map.']
+    ['a subcomponent is nested', { _Title: { color: 'red' } }, 'Subcomponent "_Title" must be at the top of a style() map, not inside a rule or condition.'],
+    ['a subcomponent is in a condition', { ':hover': { '@media print': { _Title: {} } } }, 'Subcomponent "_Title" must be at the top of a style() map, not inside a rule or condition.']
   ])('will throw if %s', (_, map, message) => {
     expect(() => createStyleScope(undefined, map as any)).toThrow(message);
   });
@@ -1592,6 +1592,46 @@ describe('conditions', () => {
 
     expect(() => place(<Bare />)).toThrow('Condition ":hover" must be an object.');
     expect(() => place(<Classy />)).toThrow('Classes are not supported inside ":hover".');
+  });
+
+  it('will throw for a subcomponent in a named condition at the top of a map', () => {
+    class Wide extends Style {
+      readonly $wide = '@media (min-width: 600px)';
+    }
+
+    class Card extends Component {
+      Title() {
+        return <h1>title</h1>;
+      }
+
+      render() {
+        return <div><this.Title /></div>;
+      }
+    }
+
+    Wide.use()(Card, { $wide: { _Title: {} } } as any);
+
+    expect(() => place(<Card />)).toThrow('Subcomponent "_Title" must be at the top of a style() map, not inside a rule or condition.');
+  });
+
+  it('will throw for a subcomponent in a condition inside a subcomponent body when it renders', () => {
+    class Card extends Component {
+      Title() {
+        return <h1>title</h1>;
+      }
+
+      Badge() {
+        return <b>badge</b>;
+      }
+
+      render() {
+        return <div><this.Title /></div>;
+      }
+    }
+
+    style(Card, { _Title: { ':hover': { _Badge: {} } } } as any);
+
+    expect(() => place(<Card />)).toThrow('Subcomponent "_Badge" must be at the top of a style() map, not inside a rule or condition.');
   });
 });
 
