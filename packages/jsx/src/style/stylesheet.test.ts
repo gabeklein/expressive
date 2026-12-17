@@ -121,6 +121,28 @@ describe('style map types', () => {
     expect([map, rule, condition, state, sub, array]).toHaveLength(6);
   });
 
+  it('will refuse a nested subcomponent at a call site', () => {
+    class Card extends Component {
+      Title() {
+        return null;
+      }
+    }
+
+    const calls = () => {
+      Sides.use()(Card, { _Title: { pill: 2, $wide: { color: 'red' } } });
+      // @ts-expect-error - a subcomponent nested in a state
+      style(Card, { ':hover': { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a media query
+      style(Card, { '@media print': { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a named condition
+      Sides.use()(Card, { $wide: { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a pack rule
+      Sides.use({ _row: { _Title: {} } });
+    };
+
+    expect(calls).toBeTypeOf('function');
+  });
+
   it('will keep property and macro names on a rule body for typo suggestions', () => {
     type Named<T> = T extends unknown ? 'paddingTop' | 'pill' extends keyof T ? true : false : never;
     const named: false extends Named<NonNullable<Map['_select']>> ? never : true = true;
