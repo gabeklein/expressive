@@ -1034,9 +1034,9 @@ async function run(mode: Mode) {
       const runs = await browser.eval('window.__away');
       await edit('away.tsx', 'away</p>', 'gone</p>');
       await until(async () => (await browser.eval('window.__away')) > runs);
-      await relay('call', 'Router.goto', '/away');
+      await relay('call', 'Router.go', '/away');
       await see('#away', 'gone');
-      await relay('call', 'Router.goto', '/');
+      await relay('call', 'Router.go', '/');
       await until(() => browser.text('#page'));
       check(await alive(), 'page reloaded');
     });

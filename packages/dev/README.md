@@ -139,7 +139,7 @@ renders it. A `Default` may throw `Redirect` - its `path` maps old addresses to 
   `fallback` field covers the Route's own data in place of `Fallback`. `catch()` may set
   `this.fallback` and return a promise to hold it until it settles.
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()` or a required field.
-  From an event handler or effect, navigate with `Route.get().goto(path)`. A `Redirect` to another
+  From an event handler or effect, navigate with `Route.get().go(path)`. A `Redirect` to another
   origin, or to a path no route serves, loads it in full.
 - `label` names the route for breadcrumbs (`Route.get().parent.label`).
 - `static paths()` lists, below a required or rest param, the paths a build prerenders.
@@ -245,7 +245,7 @@ rest: string[] = [];        // [...rest]: /docs → []; /docs/a/b → ["a", "b"]
   path: its folder holds `index` alone.
 - A static name wins over a param at its level, so a param can't take a static sibling's name.
 - A param change builds the Route again - a new id is a new page. A default serves the bare path
-  and the param path alike, as separate visits. `this.goto({ id })`, while the route matches, goes
+  and the param path alike, as separate visits. `this.go({ id })`, while the route matches, goes
   to the route's own path with it, defaults filled; an empty, `.` or `..` value throws, as a URL
   would drop it.
 - A number that doesn't convert, or a missing required segment, doesn't match - the nearest

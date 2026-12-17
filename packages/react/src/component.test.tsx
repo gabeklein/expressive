@@ -2131,7 +2131,7 @@ describe('router Redirect', () => {
       <Route to="/login" as={() => <h1>login</h1>} />
     </>);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
 
     return { gate, router, view };
   }
@@ -2160,7 +2160,7 @@ describe('router Redirect', () => {
     </>;
     const { router, view } = await mount('/', routes);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(async () => gate.resolve());
     await act(flushMicrotasks);
     expect(router.path).toBe('/login');
@@ -2191,7 +2191,7 @@ describe('router Redirect', () => {
       <Route to="/login" as={Login} />
     </>, true);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(flushMicrotasks);
     expect(router.path).toBe('/login');
     expect(view).toHaveText('home');
@@ -2211,13 +2211,13 @@ describe('router Redirect', () => {
     </>);
 
     for (let visit = 0; visit < 2; visit++) {
-      await act(async () => router.goto('/me'));
+      await act(async () => router.go('/me'));
       await act(flushMicrotasks);
       expect(router.path).toBe('/login');
       expect(view).toHaveText('login');
       expect(caught).toHaveBeenCalledTimes(visit + 1);
 
-      await act(async () => router.goto('/'));
+      await act(async () => router.go('/'));
       expect(view).toHaveText('home');
     }
   });
@@ -2242,7 +2242,7 @@ describe('router Redirect', () => {
     </>;
     const { router, view } = await mount('/', routes);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(flushMicrotasks);
     expect(view).toHaveText('home');
 
@@ -2275,7 +2275,7 @@ describe('router Redirect', () => {
 
     try {
       Object.assign(React, { startTransition: undefined });
-      await act(async () => router.goto('/me'));
+      await act(async () => router.go('/me'));
       await act(flushMicrotasks);
     } finally {
       Object.assign(React, { startTransition });
@@ -2306,8 +2306,8 @@ describe('router Redirect', () => {
       <Route to="/login" as={() => <h1>login</h1>} />
     </>);
 
-    await act(async () => router.goto('/me'));
-    await act(async () => router.goto('/about'));
+    await act(async () => router.go('/me'));
+    await act(async () => router.go('/about'));
     await act(async () => gate.resolve());
     await act(flushMicrotasks);
 
@@ -2362,7 +2362,7 @@ describe('router Redirect', () => {
     );
     await act(flushMicrotasks);
 
-    await act(async () => router.goto('/admin'));
+    await act(async () => router.go('/admin'));
     await act(async () => {
       gate.reject(failure);
       await gate.catch(() => {});

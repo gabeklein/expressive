@@ -17,7 +17,7 @@ async function settle(router: Router) {
 
 async function walk(router: Router, ...steps: (string | number)[]) {
   for (const step of steps) {
-    if (typeof step === 'string') router.goto(step);
+    if (typeof step === 'string') router.go(step);
     else router.go(step);
     await settle(router);
   }
@@ -62,7 +62,7 @@ describe('Router (headless)', () => {
     ['will canonicalize query encoding', '/x?q=a%20b', '/x', '/x?q=a+b'],
     ['will keep the last repeated query param', '/x?a=1&a=2', '/x', '/x?a=2'],
     ['will preserve an opaque fragment after canonical query', '/docs?q=a%20b#install', '/docs', '/docs?q=a+b#install']
-  ])('goto %s', async (_, to, path, url) => {
+  ])('go %s', async (_, to, path, url) => {
     const router = Router.new();
     await walk(router, to);
     expect(router.path).toBe(path);
@@ -70,8 +70,8 @@ describe('Router (headless)', () => {
     expect(router.entries).toEqual(['/', url]);
   });
 
-  it('will throw on relative goto', () => {
-    expect(() => Router.new().goto('./x')).toThrow(/absolute path/);
+  it('will throw on relative go', () => {
+    expect(() => Router.new().go('./x')).toThrow(/absolute path/);
   });
 
   it('will seed the history stack from the initial path', () => {
@@ -81,7 +81,7 @@ describe('Router (headless)', () => {
     expect(router.index).toBe(0);
   });
 
-  it('will push on goto and move the cursor with back and go', async () => {
+  it('will push on go and move the cursor with back and go', async () => {
     const router = Router.new();
     expect((router as any).forward).toBeUndefined();
     await walk(router, '/a', '/b');
@@ -134,13 +134,13 @@ describe('Router (headless)', () => {
   it('will overwrite the current entry on replace', async () => {
     const router = Router.new();
     await walk(router, '/a');
-    router.goto('/b', true);
+    router.go('/b', true);
     await settle(router);
     expect(router.entries).toEqual(['/', '/b']);
     expect(router.path).toBe('/b');
   });
 
-  it('will truncate forward history on goto after back', async () => {
+  it('will truncate forward history on go after back', async () => {
     const router = Router.new();
     await walk(router, '/a', '/b', -1, '/c');
     expect(router.entries).toEqual(['/', '/a', '/c']);
@@ -153,7 +153,7 @@ describe('Router (headless)', () => {
     expect(router.entries).toEqual(['/', '/same']);
   });
 
-  it('will clear query and fragment when goto omits them', async () => {
+  it('will clear query and fragment when go omits them', async () => {
     const router = Router.new();
     await walk(router, '/docs?page=2#install', '/docs');
     expect(router.hash).toBe('');
@@ -173,13 +173,13 @@ describe('Router (headless)', () => {
 
   it('will expose decoded query params', () => {
     const router = Router.new();
-    router.goto('/posts?q=a%20b');
+    router.go('/posts?q=a%20b');
     expect(router.query.get('q')).toBe('a b');
   });
 
   it('will omit query params set to undefined from url', () => {
     const router = Router.new();
-    router.goto('/posts?page=2');
+    router.go('/posts?page=2');
     router.query.set('page', undefined as any);
     expect(router.url).toBe('/posts');
   });
@@ -218,7 +218,7 @@ describe('Router (headless)', () => {
 
   it('will navigate on delete only for a present query param', async () => {
     const router = Router.new();
-    router.goto('/posts?page=2&sort=asc');
+    router.go('/posts?page=2&sort=asc');
     expect(router.query.delete('sort')).toBe(true);
     await router.set();
     expect(router.url).toBe('/posts?page=2');
@@ -242,7 +242,7 @@ describe('Router (headless)', () => {
 
   it('will stop tracking query once destroyed', async () => {
     const router = Router.new();
-    router.goto('/posts');
+    router.go('/posts');
     await router.set();
     router.set(null);
 
@@ -300,7 +300,7 @@ describe('Router (headless)', () => {
 
   it('will match ignoring query and fragment', () => {
     const router = Router.new();
-    router.goto('/posts/123?tab=info#comments');
+    router.go('/posts/123?tab=info#comments');
     expect(router.match('/posts', ':id')).not.toBeNull();
   });
 });
@@ -336,8 +336,8 @@ describe('Router navigation settlement', () => {
     const second = mockPromise<void>();
     const router = gated(first, second).new();
 
-    router.goto('/a');
-    router.goto('/b');
+    router.go('/a');
+    router.go('/b');
     expect(router.path).toBe('/');
     expect(router.entries).toEqual(['/']);
     expect(router.navigating).toBe(true);
@@ -371,7 +371,7 @@ describe('Router navigation settlement', () => {
     const gate = mockPromise<void>();
     const router = eager(gate).new();
 
-    router.goto('/next');
+    router.go('/next');
     expect(router.navigating).toBe(true);
 
     await release(gate);
@@ -382,7 +382,7 @@ describe('Router navigation settlement', () => {
     const gate = mockPromise<void>();
     const router = eager(gate).new();
 
-    router.goto('/next');
+    router.go('/next');
     router.set(null);
 
     await release(gate);

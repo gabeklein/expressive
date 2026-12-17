@@ -23,7 +23,7 @@ const Frame = (props: { children?: Component.Node }) => (
     <h1>Params</h1>
     <p>
       A <code>:page</code> segment captures whatever sits in that position, and the
-      page reads it back off its own route. Handing <code>goto</code> an object
+      page reads it back off its own route. Handing <code>go</code> an object
       swaps a param in place instead of composing a path.
     </p>
     <nav className="nav">
@@ -61,7 +61,7 @@ class Page extends Component {
 
         <div className="row">
           {PAGES.map((page) => (
-            <button key={page} onClick={() => route.goto({ page })}>
+            <button key={page} onClick={() => route.go({ page })}>
               {page}
             </button>
           ))}
