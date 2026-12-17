@@ -62,7 +62,7 @@
     },
     "packages/dev": {
       "name": "@expressive/dev",
-      "version": "0.7.2",
+      "version": "0.8.0",
       "bin": {
         "expressive": "dist/cli.js",
       },
@@ -71,8 +71,8 @@
         "@expressive/dom": "^0.14.2",
         "@expressive/env": "^0.2.3",
         "@expressive/inspect": "^0.6.10",
-        "@expressive/jsx": "^0.2.1",
-        "@expressive/router": "^0.12.1",
+        "@expressive/jsx": "^0.2.2",
+        "@expressive/router": "^0.13.0",
         "@expressive/rpc": "^0.6.1",
         "es-module-lexer": "^1.6.0",
         "vite": "^8.0.0",
@@ -151,7 +151,7 @@
     },
     "packages/jsx": {
       "name": "@expressive/jsx",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "devDependencies": {
         "@expressive/mvc": "workspace:^",
         "@types/node": "^25.2.0",
@@ -173,7 +173,7 @@
       "name": "@expressive/react",
       "version": "0.96.1",
       "dependencies": {
-        "@expressive/jsx": "^0.2.1",
+        "@expressive/jsx": "^0.2.2",
       },
       "devDependencies": {
         "@expressive/mvc": "^0.100.0",
@@ -205,9 +205,9 @@
     },
     "packages/router": {
       "name": "@expressive/router",
-      "version": "0.12.1",
+      "version": "0.13.0",
       "dependencies": {
-        "@expressive/jsx": "^0.2.1",
+        "@expressive/jsx": "^0.2.2",
       },
       "devDependencies": {
         "@expressive/dom": "workspace:^",

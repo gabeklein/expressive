@@ -1,6 +1,6 @@
 {
   "name": "@expressive/router",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Host-agnostic router built on Expressive MVC components.",
   "keywords": [
     "expressive",
@@ -52,7 +52,7 @@
     "tsdown": "^0.20.1"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.2.1"
+    "@expressive/jsx": "^0.2.2"
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.100.0"
