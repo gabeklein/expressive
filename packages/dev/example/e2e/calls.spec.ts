@@ -1,6 +1,6 @@
 import { expect, test } from "./fixture";
 
-test("calls an api/ route's functions on the server", async ({ page, open }, { project }) => {
+test("calls an api/ module's functions on the server", async ({ page, open }, { project }) => {
   await open("/tally");
   const output = page.locator("output");
 

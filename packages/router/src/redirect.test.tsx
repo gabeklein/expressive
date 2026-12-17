@@ -9,6 +9,10 @@ import { Router } from './router';
 const router = browserRouter();
 
 describe('Redirect', () => {
+  it.each(['', undefined, null])('will refuse to be made without a target, given %j', (to) => {
+    expect(() => new Redirect(to as string)).toThrow(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the catching Route.`);
+  });
+
   it('will navigate when thrown while rendering', async () => {
     location('/legacy');
     const Legacy = () => {
@@ -87,7 +91,7 @@ describe('Redirect', () => {
     );
     const before = window.history.length;
 
-    await act(() => router.current.goto('/me'));
+    await act(() => router.current.go('/me'));
     expect(view.container.textContent).toBe('home');
 
     await act(() => module.resolve({ default: () => { throw new Redirect('/login'); } }));
@@ -140,7 +144,7 @@ describe('Redirect', () => {
       </>
     );
 
-    await act(() => router.current.goto('/me'));
+    await act(() => router.current.go('/me'));
     await act(() => page.resolve());
     expect(router.current.path).toBe('/login');
     expect(view.container.textContent).toBe('home');
@@ -161,8 +165,8 @@ describe('Redirect', () => {
       </>
     );
 
-    await act(() => router.current.goto('/me'));
-    await act(() => router.current.goto('/about'));
+    await act(() => router.current.go('/me'));
+    await act(() => router.current.go('/about'));
     await act(() => module.resolve({ default: () => { throw new Redirect('/login'); } }));
 
     expect(view.container.textContent).toBe('about');
@@ -234,7 +238,7 @@ describe('Redirect', () => {
       </Component>
     );
 
-    await act(() => router.current.goto('/a'));
+    await act(() => router.current.go('/a'));
     expect(caught).toEqual([new Redirect('/a')]);
     expect(router.current.path).toBe('/b');
     expect(view.container.textContent).toBe('');
@@ -325,7 +329,7 @@ describe('Redirect', () => {
     );
     const before = window.history.length;
 
-    await act(() => router.current.goto('/dash', true));
+    await act(() => router.current.go('/dash', true));
     expect(window.location.pathname).toBe('/onboard');
     expect(window.history.length).toBe(before);
   });
@@ -367,7 +371,7 @@ describe('Redirect', () => {
       </>
     );
 
-    await act(() => router.current.goto('/about'));
+    await act(() => router.current.go('/about'));
     await act(async () => {
       check.reject(new Redirect('/login'));
       await check.catch(() => {});

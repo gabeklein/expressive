@@ -1,3 +1,5 @@
+import { mergeConfig } from 'vitest/config';
+
 import { suite } from '../../vitest.config';
 
-export default suite();
+export default mergeConfig(suite(), { test: { globalSetup: ['./test.global.ts'] } });

@@ -1,51 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
 import { scanExports } from "./scan";
 
-describe("route default placing children", () => {
-  const drops = async (source: string) => (await scanExports(source, "/app/index.tsx")).dropsChildren;
-  const COMPONENT = `import { Component, Model } from "@expressive/mvc";`;
+it("will list a module's exports and whether its default is a class", async () => {
+  const scan = (source: string) => scanExports(source, "/app/index.tsx");
 
-  it("will find a function default that never reads its children", async () => {
-    expect(await drops("export default function Frame() { return <main />; }")).toBe(true);
-    expect(await drops("export default ({ title }) => <h1>{title}</h1>;")).toBe(true);
-    expect(await drops("export default (props = {}) => <h1>{props.title}</h1>;")).toBe(true);
-    expect(await drops("const Frame = props => <main />; export default Frame;")).toBe(true);
-  });
-
-  it("will take any read of a function default's children, or its props whole, as placing", async () => {
-    for (const source of [
-      "export default ({ children }) => <main>{children}</main>;",
-      "export default ({ 'children': kids }) => <main>{kids}</main>;",
-      "export default ({ title, ...rest }) => <Frame {...rest} />;",
-      "export default props => <main>{props.children}</main>;",
-      "export default props => <main>{props['children']}</main>;",
-      "export default props => <Frame {...props} />;",
-      "export default props => props;",
-      "export default function Frame() { return arguments[0].children; }",
-      "export default ([props]) => <main />;",
-      "export default function Frame(props) { const { children } = props; return <main>{children}</main>; }",
-      "export default function Frame({ open }) { return open ? children : <button />; }",
-      "export default async function Frame({ children }) { await load(); return children; }",
-    ])
-      expect(await drops(source)).toBe(false);
-  });
-
-  it("will not check a Component default's render, which a folder never places", async () => {
-    expect(await drops(`${COMPONENT} export default class Frame extends Component { render() { return <main />; } }`)).toBe(false);
-  });
-
-  it("will leave a default it cannot read alone", async () => {
-    for (const source of [
-      `${COMPONENT} export default class Session extends Model { render() { return null; } }`,
-      `${COMPONENT} export default class Frame extends Component {}`,
-      `${COMPONENT} export default class Frame extends Component { render = Other; }`,
-      `${COMPONENT} export default class Frame extends Component { ["render"]() { return null; } }`,
-      `import Frame from "./frame"; export default Frame;`,
-      `export { default } from "./frame";`,
-      `export default memo(() => <main />);`,
-      `export const Page = () => <main />;`,
-    ])
-      expect(await drops(source)).toBe(false);
-  });
+  expect(await scan("export default class Room {}; export const x = 1;")).toEqual({ exports: ["default", "x"], classDefault: true });
+  expect(await scan("export default () => <main />;")).toEqual({ exports: ["default"], classDefault: false });
+  expect(await scan("export default function Frame() { return null; }")).toEqual({ exports: ["default"], classDefault: false });
+  expect(await scan("const Room = class {}; export default Room;")).toEqual({ exports: ["default"], classDefault: true });
+  expect(await scan("export const Page = () => null;")).toEqual({ exports: ["Page"], classDefault: false });
 });

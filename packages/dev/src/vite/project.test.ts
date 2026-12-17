@@ -107,14 +107,14 @@ describe("bootstrap", () => {
   });
 
   it("will hydrate once the files its render used have loaded", async () => {
-    page("/about", "", `<div id="root" data-prerender="/about" data-prerender-load='["app/about.tsx","app/a,b.mdx"]'><h1>About</h1></div>`);
+    page("/about", "", `<div id="root" data-prerender="/about" data-prerender-load='["app/(about).tsx","app/a,b.mdx"]'><h1>About</h1></div>`);
 
     let done!: () => void;
     const loaded = new Promise<void>(resolve => (done = resolve));
     const preload = vi.fn(() => loaded);
     const { hydrate } = boot({ preload });
 
-    expect(preload).toHaveBeenCalledWith(["app/about.tsx", "app/a,b.mdx"]);
+    expect(preload).toHaveBeenCalledWith(["app/(about).tsx", "app/a,b.mdx"]);
     expect(document.getElementById("root")!.hasAttribute("data-prerender-load")).toBe(false);
     expect(hydrate).not.toHaveBeenCalled();
 
@@ -153,14 +153,15 @@ describe("bootstrap", () => {
 });
 
 describe("prerenderEntry", () => {
-  it("will list each dynamic module's paths", () => {
-    const entry = prerenderEntry("./routes.tsx", ["../app/blog.tsx"], true);
+  it("will list the static paths, then each module's static paths()", () => {
+    const entry = prerenderEntry("./routes.tsx", ["/", "/about"], ["../app/(blog).tsx"], true);
 
-    expect(entry).toContain(`import { paths as p0 } from "../app/blog.tsx";`);
-    expect(entry).toContain("for (const list of [p0])");
+    expect(entry).toContain(`import p0 from "../app/(blog).tsx";`);
+    expect(entry).toContain(`const found = ["/","/about"];`);
+    expect(entry).toContain("for (const list of [() => p0.paths()])");
     expect(entry).toContain(`renderToString(jsx(routes.default, { path }), { signal: abort.signal })`);
     expect(entry).toContain("files: [...(routes.used ?? [])]");
-    expect(prerenderEntry("./app.tsx", [])).toContain(`renderToString(jsx(App, { path }), { signal: abort.signal })`);
     expect(entry).toContain("[await scope.run(mark, list)].flat()");
+    expect(prerenderEntry("./app.tsx", ["/"])).toContain(`renderToString(jsx(App, { path }), { signal: abort.signal })`);
   });
 });

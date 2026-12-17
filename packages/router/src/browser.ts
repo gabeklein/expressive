@@ -1,4 +1,4 @@
-import { bindLocation, deltaOf, navigate, Router } from './router';
+import { bindLocation, navigate, Router } from './router';
 
 const SELF_DRIVEN = new WeakSet<object>();
 const LISTENERS = new Set<() => void>();
@@ -28,8 +28,7 @@ export class BrowserRouter extends Router {
   }
 
   // The browser owns the history stack; popstate synchronizes its location.
-  go(delta: number) {
-    delta = deltaOf(delta);
+  protected step(delta: number) {
     if (delta) history.go(delta);
   }
 

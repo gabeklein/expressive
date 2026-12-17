@@ -2,1562 +2,1968 @@
 // @vitest-environment-options { "url": "http://localhost/" }
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { Component } from "@expressive/mvc";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import { Component, Model } from "@expressive/mvc";
-import { Link, Redirect } from "@expressive/router";
-
-import { browserRouter, location, mount, settle } from "../../test.setup";
-import { Route } from "../client";
-import { declared, paramsModule } from "./params";
-import { generateRoutes, pagePatterns, staticPaths } from "./routes";
+import { location, mount } from "../../test.setup";
+import { routed } from "../server/compose";
+import { generateRoutes, pagePatterns, serverModules, staticPaths, type Modules } from "./routes";
 import { scanExports } from "./scan";
 
-describe("app/ routing (codegen)", () => {
-  const dirs: string[] = [];
+const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
+const BUILD = join(import.meta.dirname, "../../build");
 
-  afterEach(() => {
-    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-  });
+const modules: Modules = {
+  exports: async (source, path) => (await scanExports(source, path)).exports,
+  load: files =>
+    Promise.all(files.map(file =>
+      import(/* @vite-ignore */ file).then(module => ({ module, component: module.default?.prototype instanceof Component }), error => ({ error })))),
+};
 
-  /** Build a temp `app/` tree, generate its router module, and drop the empty boundaries most tests don't assert. */
-  async function generate(files: Record<string, string>): Promise<string> {
-    return (await generateRaw(files)).replaceAll(" fallback={null}", "");
+const dirs: string[] = [];
+
+beforeAll(() => mkdirSync(BUILD, { recursive: true }));
+afterAll(() => rmSync(BUILD, { recursive: true, force: true }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+});
+
+function write(files: Record<string, string>) {
+  const root = mkdtempSync(join(BUILD, "routes-"));
+  dirs.push(root);
+
+  for (const [file, src] of Object.entries(files)) {
+    const full = join(root, /^(app|api|lib)\//.test(file) ? file : `app/${file}`);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, PRAGMA + src);
   }
 
-  function generateRaw(files: Record<string, string>): Promise<string> {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
+  return root;
+}
 
-    const appDir = join(root, "app");
-    for (const [path, src] of Object.entries(files)) {
-      const full = join(appDir, path);
-      mkdirSync(dirname(full), { recursive: true });
-      writeFileSync(full, src);
-    }
+const generate = (files: Record<string, string>) => {
+  const root = write(files);
+  return generateRoutes(join(root, "app"), join(root, "out"), modules);
+};
 
-    return generateRoutes(appDir, join(root, "out"), scanExports);
-  }
+const patterns = (files: Record<string, string>) => pagePatterns(join(write(files), "app"), modules);
+const listed = (files: Record<string, string>) => staticPaths(join(write(files), "app"), modules);
+const servers = async (files: Record<string, string>, taken?: Record<string, string>) => {
+  const root = write(files);
+  const list = await serverModules(join(root, "app"), modules, taken);
+  const problems = list.flatMap(({ problems }) => problems);
 
-  it("will list the static pages for a build to render ahead", async () => {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
+  if (problems.length) throw new Error(problems.join("\n"));
 
-    const appDir = join(root, "app");
-    const files = {
-      "index.tsx": PAGE,
-      "about.tsx": PAGE,
-      "helper.tsx": "export const x = 1;",
-      "docs/index.tsx": PAGE,
-      "docs/intro.tsx": PAGE,
-      "docs/guide/setup.tsx": PAGE,
-      "blog.tsx": PAGE + '; export const Params = { slug: "" }; export const paths = () => [];',
-      "paths.tsx": PAGE + "; export const paths = () => [];",
-      "tally/index.tsx": PAGE,
-      "tally/sub.tsx": PAGE,
-      "shop/index.tsx": PAGE,
-      "shop/cart/index.tsx": PAGE,
-      "_draft/index.tsx": PAGE,
-      "_notes.tsx": PAGE,
-      "about.test.tsx": PAGE,
-      "about.spec.tsx": PAGE,
-      "page.d.ts": "export declare const Page: () => null;",
-    };
+  return list.map(({ file, problems: _, ...module }) => ({ ...module, file: file.slice(root.length + 1) }));
+};
 
-    for (const [path, src] of Object.entries(files)) {
-      mkdirSync(dirname(join(appDir, path)), { recursive: true });
-      writeFileSync(join(appDir, path), src);
-    }
+async function app(files: Record<string, string>, path: string) {
+  const root = write(files);
+  const out = join(root, "out", "routes.tsx");
 
-    const { paths, sources } = await staticPaths(appDir, scanExports);
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), modules));
+  location(path);
 
-    expect(paths.sort()).toEqual(["/", "/about", "/docs", "/docs/guide/setup", "/docs/intro", "/paths", "/shop", "/shop/cart", "/tally", "/tally/sub"]);
-    expect(sources.map(file => relative(appDir, file))).toEqual(["blog.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual([
-      "/", "/about", "/blog/:slug", "/docs", "/docs/guide/setup", "/docs/intro", "/paths", "/shop", "/shop/cart", "/tally", "/tally/sub",
-    ]);
-  });
+  const module = await import(/* @vite-ignore */ out);
 
-  it("will count leaf defaults in page patterns and prerender paths", async () => {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
-    const appDir = join(root, "app");
-    const files = {
-      "index.tsx": PAGE,
-      "about.tsx": "export default () => null;",
-      "blog.tsx": 'export default () => null; export const Params = { slug: "" }; export const paths = () => [];',
-      "locked/secret.tsx": "export default () => null;",
-    };
-    for (const [path, source] of Object.entries(files)) {
-      mkdirSync(dirname(join(appDir, path)), { recursive: true });
-      writeFileSync(join(appDir, path), source);
-    }
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/about", "/blog/:slug", "/locked/secret"]);
-    const { paths, sources } = await staticPaths(appDir, scanExports);
-    expect(paths.sort()).toEqual(["/", "/about", "/locked/secret"]);
-    expect(sources.map(file => relative(appDir, file))).toEqual(["blog.tsx"]);
-  });
+  return { view: await mount(module.default), module, root };
+}
 
-  it("will count a childless index default as a page", async () => {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
-    const appDir = join(root, "app");
-    mkdirSync(join(appDir, "me"), { recursive: true });
-    writeFileSync(join(appDir, "index.tsx"), PAGE);
-    writeFileSync(join(appDir, "me/index.tsx"), 'import { Component } from "@expressive/mvc"; export default class Me extends Component { render() { return <p>me</p>; } }');
-    expect(await pagePatterns(appDir, scanExports)).toContain("/me");
-    expect((await staticPaths(appDir, scanExports)).paths).toContain("/me");
-    const out = await generateRoutes(appDir, join(root, "out"), scanExports);
-    expect(out).toContain('enter={watching(() => MeScope(), "app/me/index.tsx", true)}');
-  });
+function go(path: string) {
+  window.history.pushState(null, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
 
+const shows = (read: () => unknown, expected: unknown) => vi.waitFor(() => expect(read()).toBe(expected));
+const update = (detail?: string[]) => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail }));
 
-  const PAGE = "export function Page(){ return null }";
-  const LAYOUT = "export function Layout({ children }){ return children }";
-  const LOADING = "export function Loading(){ return null }";
-  const CATCH = "export function Catch(){ return null }";
-  const NOTFOUND = "export function NotFound(){ return null }";
-  const ENTER = "export default ({ children }) => children";
-  const SCOPE = "export default class Session extends Model {}";
+const ROUTE = `import { Route } from "@expressive/dev";`;
+const PAGE = "export default () => <h1>page</h1>;";
+const FRAME = `${ROUTE} export default class Home extends Route { protected Layout(props) { return <main>{props.children}</main>; } protected Index() { return <h1>home</h1>; } }`;
 
-  it("root is always a scope; lone index becomes the \"/\" page + implicit 404", async () => {
+describe("codegen", () => {
+  it("will render a lone root page as the root's index, with a 404 claim", async () => {
     const out = await generate({ "index.tsx": PAGE });
-    expect(out).toContain('import { NotFound, Route, Router } from "@expressive/dev";');
-    expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
-    expect(out).toMatch(/<Route Catch={DefaultCatch}>\s*<Route as={Root} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+
+    expect(out).toContain('import * as IndexRouteModule from "../app/index.tsx";');
+    expect(out).toContain('const IndexRoute = route(IndexRouteModule, "app/index.tsx", used);');
+    expect(out).toMatch(/<Root>\s*<Route as={IndexRoute} \/>\s*<Route none as={missing} \/>\s*<\/Root>/);
+    expect(out).toContain("export default App;");
+    expect(out).not.toContain("Through");
   });
 
-  it("will reject a route NotFound export with migration guidance", async () => {
-    await expect(generate({ "index.tsx": `${PAGE}\n${NOTFOUND}` })).rejects.toThrow('Import { NotFound } from "@expressive/dev" and export Catch');
-  });
-
-  it("will reject a default entry hook with a route parameter", async () => {
-    await expect(generate({ "index.tsx": `${PAGE}\nexport default function (route) { return route.path; }` }))
-      .rejects.toThrow('default takes "route" - entry hooks no longer redirect by return value');
-  });
-
-  it("will reserve generated names when aliasing routes", async () => {
+  it("will load a leaf on first entry, labelled by its class", async () => {
     const out = await generate({
       "index.tsx": PAGE,
-      "default/index.tsx": `${PAGE}\n${CATCH}`,
-      "not-found.tsx": PAGE,
+      "(about).tsx": `${ROUTE} export default class About extends Route { label = "About us"; }`,
     });
-    expect(out).toContain("Catch as DefaultCatch_");
-    expect(out).toContain('const NotFound_ = load(() => import("../app/not-found.tsx")');
-    expect(out).toContain("Catch={DefaultCatch_}");
+
+    expect(out).toContain('const AboutRoute = route(() => import("../app/(about).tsx"), "app/(about).tsx", used);');
+    expect(out).toContain('<Route to="about" label={"About us"} as={AboutRoute} />');
+    expect(out).toContain('const loads = { "app/(about).tsx": AboutRoute };');
   });
 
-  it("will not let a leaf Catch claim unmatched children", async () => {
-    const out = await generate({ "index.tsx": PAGE, "foo.tsx": `${PAGE}\n${CATCH}` });
-    expect(out).toContain('<Route to="foo" as={Foo} Catch={FooCatch} />');
-  });
-
-  it("Layout makes a scope; index page is a to-less child; missing route is last", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${LAYOUT}` });
-    expect(out).toContain("import { Page as Root, Layout as RootLayout }");
-    expect(out).toMatch(/<Route as={RootLayout} Catch={DefaultCatch}>\s*<Route as={Root} \/>\s*<Route none as={missing} \/>/);
-  });
-
-  it("Loading fills its scope's slot; Catch rides on the scope", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${LOADING}\n${CATCH}` });
-    expect(out).toContain("{ Page as Root, Loading as RootLoading, Catch as RootCatch }");
-    expect(out).toMatch(/<Route Catch={RootCatch}>\s*<Route as={Root} fallback={<RootLoading \/>} \/>\s*<Route none as={missing} \/>/);
-  });
-
-  it("every route owns a boundary - empty where no Loading applies", async () => {
-    const out = await generateRaw({ "index.tsx": PAGE, "about.tsx": PAGE });
-    expect(out).toContain("<Route fallback={null} Catch={DefaultCatch}>");
-    expect(out).toContain("<Route none as={missing} fallback={null} />");
-    expect(out).toContain("<Route as={Root} fallback={null} />");
-    expect(out).toContain('<Route to="about" as={About} fallback={null} />');
-  });
-
-  it("Loading covers each route in its Layout's slot, at any depth, but not the Layout", async () => {
-    const out = await generateRaw({
-      "index.tsx": PAGE,
-      "projects/index.tsx": `${PAGE}\n${LAYOUT}\n${LOADING}`,
-      "projects/item.tsx": `${PAGE}; export const Params = { id: "" };`,
-      "projects/archive/index.tsx": PAGE,
-      "projects/archive/year.tsx": PAGE,
+  it("will route a [name] leaf below its folder, one route per path a default leaves out, a rest last", async () => {
+    const out = await generate({
+      "(post)/[slug].tsx": PAGE,
+      "(list)/[page].tsx": `${ROUTE} export default class List extends Route { page = 1; }`,
+      "(docs)/[...rest].tsx": `${ROUTE} export default class Docs extends Route { rest: string[] = []; }`,
     });
-    expect(out).toContain('<Route to="projects" as={ProjectsLayout} fallback={null}>');
-    expect(out).toContain("<Route as={Projects} fallback={<ProjectsLoading />} />");
-    expect(out).toContain('<Route to="item/:id" as={ProjectsItem}');
-    expect(out).toContain('<Route to="archive" as={Through} fallback={<ProjectsLoading />}>');
+
+    expect(out).toMatch(/<Route to="post">\s*<Route to=":slug" as={PostSlugRoute} \/>/);
+    expect(out).toMatch(/<Route to="list">\s*<Route to="" as={ListPageRoute} \/>\s*<Route to=":page" as={ListPageRoute} \/>/);
+    expect(out).toContain('<Route to="*" as={DocsRestRoute} />');
+    expect(out).toContain('{ level: {"tag":"app/(post)/[slug].tsx","key":{"name":"slug","kind":"string"}} }');
+    expect(out).toContain('{"name":"page","kind":"number","value":1}');
+    expect(out).toContain(", true);");
+  });
+
+  it("will route a [name] folder's pages below the param, its index the detail beside the folder's own list", async () => {
+    const out = await generate({
+      "(order)/index.tsx": PAGE,
+      "(order)/(new).tsx": PAGE,
+      "(order)/[id]/index.tsx": `${ROUTE} export default class Detail extends Route { id = 0; }`,
+      "(order)/[id]/(log).tsx": PAGE,
+    });
+
+    expect(out).toMatch(/<Route to="order">\s*<Route as={OrderRoute} \/>\s*<Route to="new" as={OrderNewRoute} \/>\s*<Route to=":id" as={OrderIdRoute}>\s*<Route as={Bare} \/>\s*<Route to="log" as={OrderIdLogRoute} \/>/);
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"number"}}, taken: ["new"] }');
+    expect(out).toContain('{ level: {"tag":"app/(order)/[id]/(log).tsx"}, above: [{"name":"id","kind":"number"}] }');
+  });
+
+  it("will make a function index its folder's page alone, a param folder bound by a level of its own", async () => {
+    const out = await generate({
+      "(order)/[id]/index.tsx": PAGE,
+      "(order)/[id]/(log).tsx": PAGE,
+    });
+
+    expect(out).toContain('const OrderIdLevel = route(undefined, "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"string"}} });');
+    expect(out).toContain('const OrderIdRoute = route(() => import("../app/(order)/[id]/index.tsx"), "app/(order)/[id]/index.tsx", used, { level: {"tag":"app/(order)/[id]/index.tsx","key":{"name":"id","kind":"string"}} });');
+    expect(out).toMatch(/<Route to=":id" as={OrderIdLevel}>\s*<Route as={OrderIdRoute} \/>\s*<Route to="log" as={OrderIdLogRoute} \/>/);
+  });
+
+  it("will claim the rest for a rest leaf beside a folder's pages, and pass a folder without a default through", async () => {
+    const out = await generate({
+      "(docs)/index.tsx": PAGE,
+      "(docs)/(intro).tsx": PAGE,
+      "(docs)/[...rest]/index.tsx": PAGE,
+      "(shop)/(cart).tsx": PAGE,
+    });
+
+    expect(out).toMatch(/<Route to="docs">\s*<Route as={DocsRoute} \/>\s*<Route to="intro" as={DocsIntroRoute} \/>\s*<Route to="\*" as={DocsRestRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="shop">\s*<Route to="cart"/);
+  });
+
+  it("will pass a folder without a default through where a param contends, and guard a param folder without one", async () => {
+    const out = await generate({
+      "(shop)/(cart).tsx": PAGE,
+      "[slug]/(view).tsx": PAGE,
+    });
+
+    expect(out).toMatch(/<Route to="shop" as={Through}>\s*<Route to="cart"/);
     expect(out).toContain("const Through = props => props.children;");
-    expect(out).toContain('<Route to="year" as={ProjectsArchiveYear} fallback={<ProjectsLoading />} />');
+    expect(out).toContain('const SlugRoute = route(undefined, "app/[slug]/", used, { level: {"tag":"app/[slug]/","key":{"name":"slug","kind":"string"}}, taken: ["shop"] }, false, ["view"]);');
+    expect(out).toMatch(/<Route to=":slug" as={SlugRoute}>\s*<Route to="view"/);
+    expect(out).not.toContain('"app/[slug]/": SlugRoute');
   });
 
-  it("a nested Layout starts a fresh slot", async () => {
-    const out = await generateRaw({
-      "index.tsx": `${PAGE}\n${LOADING}`,
-      "settings/index.tsx": `${PAGE}\n${LAYOUT}`,
-      "settings/tab.tsx": PAGE,
-    });
-    expect(out).toContain('<Route to="settings" as={SettingsLayout} fallback={<RootLoading />}>');
-    expect(out).toContain('<Route to="tab" as={SettingsTab} fallback={null} />');
-  });
-
-  it("a page's own Loading covers it before its slot's", async () => {
-    const out = await generateRaw({ "index.tsx": `${PAGE}\n${LOADING}`, "about.tsx": `${PAGE}\n${LOADING}` });
-    expect(out).toContain('<Route to="about" as={About} fallback={<AboutLoading />} />');
-  });
-
-  it("a plain name is a static leaf → to=\"about\", loaded on demand", async () => {
-    const out = await generate({ "index.tsx": PAGE, "about.tsx": PAGE });
-    expect(out).toContain('const About = load(() => import("../app/about.tsx"), "app/about.tsx", "Page");');
-    expect(out).toContain('<Route to="about" as={About} />');
-    expect(out).toContain('import { Page as Root } from "../app/index.tsx";');
-  });
-
-  it("will throw for a remote module or remote/ folder under app/, pointing to api/", async () => {
-    await expect(generate({ "index.tsx": PAGE, "tally/index.tsx": PAGE, "tally/remote.ts": "" })).rejects.toThrow("app/tally/remote.ts: server calls live in /api now - move it to api/tally/name.ts");
-    await expect(generate({ "index.tsx": PAGE, "remote.mts": "" })).rejects.toThrow("app/remote.mts: server calls live in /api now - move it to api/name.ts");
-    await expect(generate({ "index.tsx": PAGE, "note/item/remote/index.ts": "" })).rejects.toThrow("app/note/item/remote/: server calls live in /api now - move it to api/note/item/name.ts");
-    await expect(generate({ "index.tsx": PAGE, "shop/Remote.ts": "export async function buy() {}" })).rejects.toThrow("app/shop/Remote.ts: server calls live in /api now - move it to api/shop/name.ts");
-    await expect(generate({ "index.tsx": PAGE, "docs/remote/feed/latest.ts": "export async function feed() {}", "docs/remote/feed/notes.md": "" })).rejects.toThrow("move it to api/docs/name.ts");
-  });
-
-  it("will route a remote/ folder or keep a remote module holding route exports", async () => {
-    const out = await generate({ "index.tsx": PAGE, "remote/index.tsx": "export default () => <h1>remote</h1>", "tally/index.tsx": PAGE, "tally/remote.ts": PAGE, "news/remote/today.ts": PAGE });
-
-    expect(out).toContain('to="remote"');
-    expect(out).toContain('to="today"');
-    expect(out).toContain('import("../app/tally/remote.ts")');
-  });
-
-  it("will route a file named remote with no extension as nothing", async () => {
-    const out = await generate({ "index.tsx": PAGE, "notes/index.tsx": PAGE, "notes/remote": "" });
-    expect(out).not.toContain("remote");
-  });
-
-  it("a module exporting Loading or Catch is imported statically", async () => {
-    const out = await generate({ "index.tsx": PAGE, "about.tsx": `${PAGE}\n${LOADING}`, "help.tsx": `${PAGE}\n${CATCH}` });
-    expect(out).toContain('import { Page as About, Loading as AboutLoading } from "../app/about.tsx";');
-    expect(out).toContain('import { Page as Help, Catch as HelpCatch } from "../app/help.tsx";');
-    expect(out).not.toContain("import(");
-  });
-
-  it("a nested Layout and Catch load with their page", async () => {
-    const out = await generate({ "index.tsx": PAGE, "blog/index.tsx": `${PAGE}\n${LAYOUT}\n${CATCH}`, "blog/post.tsx": PAGE });
-    expect(out).toContain('import { Page as Blog, Layout as BlogLayout, Catch as BlogCatch } from "../app/blog/index.tsx";');
-  });
-
-  it("will render a function default as a leaf wrapper", async () => {
-    const out = await generate({ "index.tsx": PAGE, "admin.tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('const AdminScope = load(() => import("../app/admin.tsx"), "app/admin.tsx", "default");');
-    expect(out).toContain('<Route to="admin" as={AdminScoped}>');
-    expect(out).not.toContain('AdminEnterHook');
-  });
-
-  it("will render a function default around a section", async () => {
-    const out = await generate({ "admin/index.tsx": `${PAGE}\n${LAYOUT}\n${ENTER}`, "admin/item.tsx": PAGE });
-    expect(out).toContain('const AdminScoped = props => <AdminScope>{<AdminLayout>{props.children}</AdminLayout>}</AdminScope>;');
-    expect(out).toMatch(/<Route to="admin" as={AdminScoped}>/);
-  });
-
-  it("will place a folder's missing route last", async () => {
+  it("will end each folder in a claim throwing NotFound, a Route overriding Default its own, on a leaf too", async () => {
     const out = await generate({
-      "index.tsx": PAGE,
-      "post.tsx": `${PAGE}; export const Params = { slug: "" };`,
-      "docs/index.tsx": `${PAGE}\n${CATCH}`,
+      "(blog)/index.tsx": `${ROUTE} export default class Blog extends Route { protected Default() { return null; } }`,
+      "(blog)/(post).tsx": PAGE,
+      "(help).tsx": `${ROUTE} export default class Help extends Route { protected Default() { return null; } }`,
+      "(shop)/index.tsx": `${ROUTE} export default class Shop extends Route { catch() {} }`,
+      "(shop)/(cart).tsx": PAGE,
     });
 
-    expect(out).toMatch(/<Route to="docs" as={Through} Catch={DocsCatch}>\s*<Route as={Docs} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="post" as={BlogPostRoute} \/>\s*<Route none as={lost} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="help" as={HelpRoute}>\s*<Route as={Bare} \/>\s*<Route none as={lost} \/>\s*<\/Route>/);
+    expect(out).toMatch(/<Route to="cart" as={ShopCartRoute} \/>\s*<Route none as={missing} \/>\s*<\/Route>/);
+    expect(out).toContain("const lost = () => { throw new NotFound(); };");
   });
 
-  it("a module with a default loads on first entry", async () => {
-    const out = await generate({ "index.tsx": PAGE, "account.tsx": `${PAGE}\n${SCOPE}` });
-    expect(out).toContain('const AccountScope = model(() => import("../app/account.tsx"), "app/account.tsx");');
-    expect(out).toContain('const Account = load(() => import("../app/account.tsx"), "app/account.tsx", "Page");');
-  });
+  it("will leave out a folder holding nothing to route", async () => {
+    const out = await generate({ "index.tsx": PAGE, "(empty)/helper.ts": "export const x = 1;" });
 
-  it("the root's default stays a static import", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${ENTER}` });
-    expect(out).toContain('import RootScope, { Page as Root } from "../app/index.tsx";');
-  });
-
-  it("a default class enters the route's content", async () => {
-    const out = await generate({ "index.tsx": PAGE, "account/index.tsx": `${PAGE}\n${SCOPE}`, "account/item.tsx": PAGE });
-    expect(out).toContain('<Route to="account" enter={watching(() => AccountScope(), "app/account/index.tsx", false)}>');
-    expect(out).toContain('<Route as={Account} />');
-  });
-
-  it("a default class wraps the Layout", async () => {
-    const out = await generate({ "index.tsx": PAGE, "account/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}` });
-    expect(out).toContain('<Route to="account" as={AccountLayout} enter={watching(() => AccountScope(), "app/account/index.tsx", false)}>');
-  });
-
-  it("will enter nested default classes without wrapper components", async () => {
-    const out = await generate({
-      "index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
-      "account/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
-      "account/settings/index.tsx": `${PAGE}\n${LAYOUT}\n${SCOPE}`,
-      "void/index.tsx": `${LAYOUT}\n${SCOPE}`,
-    });
-    expect(out).toContain('enter={watching(() => RootScope, "app/index.tsx", false)}');
-    expect(out).toContain('enter={watching(() => AccountScope(), "app/account/index.tsx", false)}');
-    expect(out).toContain('enter={watching(() => AccountSettingsScope(), "app/account/settings/index.tsx", false)}');
-    expect(out).not.toContain('AccountScoped');
-  });
-
-  it("a default class makes a lone page a scope", async () => {
-    const out = await generate({ "index.tsx": PAGE, "settings.tsx": `${PAGE}\nclass Panel extends Model {}\nexport { Panel as default }` });
-    expect(out).toContain('<Route to="settings" enter={watching(() => SettingsScope(), "app/settings.tsx", false)}>');
-    expect(out).toContain('<Route as={Settings} />');
-  });
-
-  it("will read a class exported as the default by name as a scope, not an entry hook", async () => {
-    const out = await generate({ "index.tsx": PAGE, "settings.tsx": `${PAGE}\nexport class Panel extends Model {}\nexport default Panel;` });
-    expect(out).toContain('<Route to="settings" enter={watching(() => SettingsScope(), "app/settings.tsx", false)}>');
-    expect(out).toContain('<Route as={Settings} />');
-    expect(out).not.toContain("SettingsEnter");
-  });
-
-  it("will read a function exported as the default by name as a wrapper", async () => {
-    const out = await generate({ "index.tsx": PAGE, "admin.tsx": `${PAGE}\nconst gate = () => "/login";\nexport default gate` });
-    expect(out).toContain('<Route to="admin" as={AdminScoped}>');
-  });
-
-  it.each([
-    ["(about).tsx", "app/(about).tsx: a plain name is a route now - rename it about.tsx"],
-    ["(shop)/index.tsx", "app/(shop): a plain name is a route now - rename it shop/"],
-    ["blog/[slug].tsx", 'app/blog/[slug].tsx: [slug] is gone - declare the param in a module named for the folder, beside it: export const Params = { slug: "" }. The folder\'s own routes win over it; for routes below the param, declare it on the folder\'s index instead.'],
-    ["room/[id]/index.tsx", 'app/room/[id]: [id] is gone - move its routes up a level and declare the param on the index there'],
-    ["docs/[...].tsx", "app/docs/[...].tsx: [...] is gone - declare a rest param on the folder's index, the root's too: export const Params = { path: [] as string[] }. Its Page gets every path no route below takes."],
-    ["docs/[...path].tsx", "app/docs/[...path].tsx: [...path] is gone - declare a rest param on the folder's index, the root's too: export const Params = { path: [] as string[] }. Its Page gets every path no route below takes."],
-    ["(index).tsx", "app/(index).tsx: it is the folder's own page - rename it index.tsx"],
-    ["(a)(b).tsx", "app/(a)(b).tsx: parens and brackets are gone - give it a plain name."],
-    ["().tsx", "app/().tsx: parens and brackets are gone - give it a plain name."],
-    [":id.tsx", "app/:id.tsx: a name starting with : or * reads as a param - declare a Params export instead."],
-  ])("will throw for %s, naming what it became", async (file, message) => {
-    await expect(generate({ "index.tsx": PAGE, [file]: PAGE })).rejects.toThrow(message);
-  });
-
-  it("will throw one block naming the old names in app/ and api/, and the plain files that route once they're gone", async () => {
-    const files = { "index.tsx": PAGE, "(about).tsx": PAGE, "blog/Card.tsx": "export default () => null;", "format.ts": "export const x = 1;", "_Logo.tsx": PAGE, "notes.md": "", "(notes).md": "", ":x.tsx": PAGE };
-    const error = await generate(files).catch(error => error.message);
-
-    expect(error).toBe([
-      "Plain file names route now, and these old names remain - rename each:",
-      "  app/(about).tsx: a plain name is a route now - rename it about.tsx",
-      "Once they're renamed, these plain files route too - prefix _ to keep one private:",
-      "  app/blog/Card.tsx → /blog/Card",
-      "app/:x.tsx: a name starting with : or * reads as a param - declare a Params export instead.",
-    ].join("\n"));
-
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
-
-    for (const [path, source] of Object.entries({ "app/index.tsx": PAGE, "app/blog/Card.tsx": PAGE, "api/photo/[id].ts": "" })) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), source);
-    }
-
-    await expect(generateRoutes(join(root, "app"), join(root, "out"), scanExports)).rejects.toThrow("  api/photo/[id].ts: [id] is gone");
-    delete (files as Record<string, string>)[":x.tsx"];
-
-    const { "(about).tsx": _, ...renamed } = files;
-    const out = await generate({ ...renamed, "about.tsx": PAGE });
-
-    expect(out).toContain('<Route to="Card" as={BlogCardScoped}>');
-    expect(out).toContain('<Route to="about" as={About} />');
-  });
-
-  it("will throw for a page beside a folder whose index serves the same path", async () => {
-    await expect(generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/index.tsx": PAGE })).rejects.toThrow(/app\/blog\.tsx and .*app\/blog\/index\.tsx both serve \/blog - keep one\./);
-    expect(await generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/post.tsx": PAGE })).toContain('<Route to="blog" as={Blog} />');
-    expect(await generate({ "index.tsx": PAGE, "blog.tsx": PAGE, "blog/index.tsx": "export const x = 1;" })).toContain('<Route to="blog" as={Blog} />');
-  });
-
-  it("will throw for Params without a route role, and warn for a module that may route through export *", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(generate({ "index.tsx": PAGE, "post.tsx": 'export const Params = { slug: "" };' })).rejects.toThrow("app/post.tsx: exports Params without a route role - export Page or a default, or name it _post.tsx.");
-    expect(await generate({ "index.tsx": PAGE, "post.tsx": "export * from './_post';", "_post.tsx": PAGE })).not.toContain("post");
-    expect(warn).toHaveBeenCalledWith("app/post.tsx: export * hides what it re-exports, so it isn't routed - list Page, Layout, Loading, Catch or default by name to route it.");
-    warn.mockRestore();
-  });
-
-  it("will route a leaf's Params below its name, one route per path a default leaves out", async () => {
-    const out = await generate({ "index.tsx": PAGE, "blog.tsx": `${PAGE}; export const Params = { slug: "" };`, "list.tsx": `${PAGE}; export const Params = { page: 1 };` });
-
-    expect(out).toContain('import { level as BlogParams } from "/.expressive/params/app/blog.tsx";');
-    expect(out).toContain('<Route to="blog/:slug" as={Blog} enter={watching(() => {}, "app/blog.tsx", false, { level: BlogParams, names: ["slug"] })} />');
-    expect(out).toContain('<Route to="list" as={List} enter={watching(() => {}, "app/list.tsx", false, { level: ListParams, names: ["page"] })} />');
-    expect(out).toContain('<Route to="list/:page" as={List}');
-    expect(out).toContain("const watching = (enter, source, leaf, params) => Object.assign(enter, { source, leaf, current: enter, params });");
-  });
-
-  it("will move a folder below its index's Params, serving only the index page at a bare path", async () => {
-    const out = await generate({
-      "room/index.tsx": `${PAGE}; export const Params = { id: "new" }; export default class Room extends Model {}`,
-      "room/notes.tsx": PAGE,
-      "org/index.tsx": `${PAGE}; export const Params = { id: "" }; export default (props) => props.children;`,
-      "org/team/index.tsx": `${PAGE}; export const Params = { id: "" }; export const Catch = () => null;`,
-      "hub/index.tsx": `export const Layout = props => props.children; export const Params = { tab: "home" };`,
-      "hub/feed.tsx": PAGE,
-      "lazy/index.tsx": `${PAGE}; export const Params = { id: "" }; export { Room as default } from "./room";`,
-    });
-
-    expect(out).toMatch(/<Route to="room" as={Through} enter={watching\(\(\) => RoomScope\(\), "app\/room\/index.tsx", false, { level: RoomParams, names: \["id"\] }\)}>\s*<Route as={Room} \/>\s*<\/Route>/);
-    expect(out).toMatch(/<Route to="room\/:id" [^\n]*>\s*<Route as={Room} \/>\s*<Route to="notes" as={RoomNotes} \/>\s*<\/Route>/);
-    expect(out).toContain('<Route to="org/:id" as={OrgScoped} enter={watching(() => {}, "app/org/index.tsx", false, { level: OrgParams, names: ["id"] })}>');
-    expect(out).toContain('{ level: OrgTeamParams, names: ["id~1"] }');
-    expect(out).toContain('<Route to="team/:id~1"');
-    expect(out).not.toContain('<Route to="hub" ');
-    expect(out).toContain('<Route to="hub/:tab" as={HubLayout}');
-    expect(out).toContain('const LazyEnterHook = watching(() => import("../app/lazy/index.tsx").then(m => hook(m.default, "app/lazy/index.tsx")), "app/lazy/index.tsx", false, { level: LazyParams, names: ["id"] });');
-  });
-
-  it("will nest a page with Params under the folder of its name, after the static routes beside it, which its param never takes", async () => {
-    const out = await generate({
-      "index.tsx": PAGE,
-      "convoy/index.tsx": `${PAGE}; export const Layout = props => props.children;`,
-      "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
-      "convoy/maker/index.tsx": `${PAGE}; export const Params = { id: "" };`,
-      "convoy/New.tsx": PAGE,
-      "convoy/assets/logo.ts": "export const logo = '';",
-      "convoy/vault/index.tsx": "export const Catch = () => null;",
-      "convoy/deep/inner.tsx": PAGE,
-      "feed.tsx": `${PAGE}; export const Params = { page: 1 };`,
-      "feed/archive.tsx": PAGE,
-      "files.tsx": `${PAGE}; export const Params = { path: [] as string[] };`,
-      "files/a.tsx": PAGE,
-    });
-
-    expect(out).toMatch(/<Route to="convoy" as={ConvoyLayout}>\s*<Route as={Convoy} \/>[^]*<Route to=":id" as={Convoy_} enter={watching\(\(\) => {}, "app\/convoy.tsx", false, { level: ConvoyParams, names: \["id"\], taken: \[[^\]]*\] }\)} \/>\s*<\/Route>/);
-    expect(JSON.parse(/names: \["id"\], taken: (\[[^\]]*\])/.exec(out)![1]).sort()).toEqual(["deep", "maker", "new", "vault"]);
-    expect(out).toMatch(/<Route to="feed">\s*<Route to="archive" as={FeedArchive} \/>\s*<Route as={Feed} enter={[^\n]*taken: \["archive"\] }\)} \/>\s*<Route to=":page" as={Feed} /);
-    expect(out).toMatch(/<Route to="files">\s*<Route to="a" as={FilesA} \/>\s*<Route to="\*" as={Files} enter={watching\(\(\) => {}, "app\/files.tsx", false, { level: FilesParams, names: \["path"\] }\)} \/>/);
-  });
-
-  it("will route a rest param on an index after the routes below it, with no 404 of its own", async () => {
-    const out = await generate({
-      "index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export default class App extends Model {}`,
-      "about.tsx": PAGE,
-      "docs/index.tsx": `${PAGE}; export const Params = { rest: [] as string[] }; export { Docs as default } from "../_docs";`,
-      "docs/intro.tsx": PAGE,
-    });
-
-    expect(out).toMatch(/<Route to="docs" as={DocsScoped} enter={DocsEnterHook}>\s*<Route to="intro" as={DocsIntro} \/>\s*<Route to="\*" as={Docs} enter={watching\(\(\) => {}, "app\/docs\/index.tsx", false, { level: DocsParams, names: \["rest"\] }\)} \/>\s*<\/Route>/);
-    expect(out).toContain('const DocsEnterHook = watching(() => import("../app/docs/index.tsx").then(m => hook(m.default, "app/docs/index.tsx")), "app/docs/index.tsx", false);');
-    expect(out).toMatch(/<Route to="\*" as={Root} enter={watching\(\(\) => {}, "app\/index.tsx", false, { level: RootParams, names: \["path"\] }\)} \/>\s*<\/Route>\s*<\/Router>/);
-    expect(out).not.toContain("<Route none");
-  });
-
-  it("will list a defaulted bare path as a static page, and list paths() below a param", async () => {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
-    const appDir = join(root, "app");
-    const files = {
-      "index.tsx": PAGE,
-      "room/index.tsx": `${PAGE}; export const Params = { id: "new" }; export const paths = () => [];`,
-      "room/notes.tsx": PAGE,
-      "issue.tsx": `${PAGE}; export const Params = { n: 0 }; export const paths = () => [];`,
-      "docs.tsx": `${PAGE}; export const Params = { path: [] as string[] };`,
-    };
-
-    for (const [path, source] of Object.entries(files)) {
-      mkdirSync(dirname(join(appDir, path)), { recursive: true });
-      writeFileSync(join(appDir, path), source);
-    }
-
-    const { paths, sources } = await staticPaths(appDir, scanExports);
-
-    expect(paths.sort()).toEqual(["/", "/room"]);
-    expect(sources.map(file => relative(appDir, file)).sort()).toEqual(["issue.tsx", "room/index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["/", "/docs", "/docs/*", "/issue/:#n", "/room", "/room/:id", "/room/:id/notes"]);
-  });
-
-  it("will list a rest index's pattern and paths(), a nested page's paths below its folder, and a folder Catch's claim", async () => {
-    const root = mkdtempSync(join(tmpdir(), "routes-"));
-    dirs.push(root);
-    const appDir = join(root, "app");
-    const files = {
-      "index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const paths = () => [];`,
-      "about.tsx": `${PAGE}; export const Catch = () => null;`,
-      "box/index.tsx": `${PAGE}; export const Params = { id: "" }; export const Catch = () => null;`,
-      "box/lid/index.tsx": `${PAGE}; export const Catch = () => null;`,
-      "convoy/index.tsx": `${PAGE}; export const Catch = () => null;`,
-      "convoy.tsx": `${PAGE}; export const Params = { id: "" };`,
-      "docs/index.tsx": `${PAGE}; export const Params = { path: [] as string[] }; export const Catch = () => null;`,
-      "feed.tsx": `${PAGE}; export const Params = { page: 1 };`,
-      "feed/archive.tsx": PAGE,
-    };
-
-    for (const [path, source] of Object.entries(files)) {
-      mkdirSync(dirname(join(appDir, path)), { recursive: true });
-      writeFileSync(join(appDir, path), source);
-    }
-
-    const { paths, sources } = await staticPaths(appDir, scanExports);
-
-    expect(paths.sort()).toEqual(["/", "/about", "/convoy", "/docs", "/feed", "/feed/archive"]);
-    expect(sources.map(file => relative(appDir, file))).toEqual(["index.tsx"]);
-    expect((await pagePatterns(appDir, scanExports)).sort()).toEqual(["!/convoy/*", "/", "/*", "/about", "/box/:id", "/box/:id/lid", "/convoy", "/convoy/:id", "/docs", "/docs/*", "/feed", "/feed/:#page", "/feed/archive"]);
-  });
-
-  it.each([
-    ["named at the root", { "index.tsx": `${PAGE}; export const Params = { id: "" };` }, "the root can't declare named Params - it has no segment of its own. Declare them on a folder's index or a page, or a rest param here: { path: [] as string[] }."],
-    ["as a rest beside other keys in an index", { "docs/index.tsx": `${PAGE}; export const Params = { id: "", path: [] as string[] };` }, "a rest param in an index stands alone - it takes what the routes below leave."],
-    ["as a rest in an index without Page", { "docs/index.tsx": `export const Layout = () => null; export const Params = { path: [] as string[] };` }, "app/docs/index.tsx: a rest param on an index is what its Page gets - export Page."],
-    ["on a page beside a folder whose index declares Params", { "blog.tsx": `${PAGE}; export const Params = { slug: "" };`, "blog/index.tsx": `${PAGE}; export const Params = { id: "" };` }, "which declares Params too - /blog/… would be either. Declare them in one place."],
-    ["on a page beside a folder of its name in another case", { "Convoy.tsx": `${PAGE}; export const Params = { id: "" };`, "convoy/index.tsx": PAGE }, "app/Convoy.tsx and the folder convoy/ differ only in case - URLs match in any case, so name them alike."],
-    ["defaulted on a page beside its folder's index page", { "blog.tsx": `${PAGE}; export const Params = { page: 1 };`, "blog/index.tsx": PAGE }, "both serve /blog - keep one."],
-    ["as a spread", { "blog.tsx": `${PAGE}; const base = {}; export const Params = { ...base };`}, "Params can't spread"],
-  ])("will throw for Params %s", async (_, files, message) => {
-    await expect(generate(files)).rejects.toThrow(message);
-  });
-
-  it("will route a plain name exporting a route role, leaving support modules, _ names, tests and declarations out", async () => {
-    const out = await generate({
-      "index.tsx": PAGE,
-      "Logo.tsx": PAGE,
-      "format.ts": "export const format = () => '';",
-      "blog/index.tsx": PAGE,
-      "blog/_Card.tsx": PAGE,
-      "_ui/Button.tsx": PAGE,
-      "blog/index.test.tsx": PAGE,
-      "blog/post.spec.tsx": PAGE,
-      "blog/post.d.ts": "export declare const Page: () => null;",
-    });
-    expect(out).toContain('<Route to="Logo" as={Logo} />');
-    expect(out).toContain('<Route to="blog" as={Blog} />');
-    expect(out).not.toMatch(/format|Card|Button|ui|test|spec|post/);
-  });
-
-  it("childless page folder collapses to a self-closing leaf", async () => {
-    const out = await generate({ "index.tsx": PAGE, "blog/index.tsx": PAGE });
-    expect(out).toContain('<Route to="blog" as={Blog} />');
-    expect(out).not.toContain('<Route to="blog">');
-  });
-
-  it("folder with index + child nests the index as a bare child", async () => {
-    const out = await generate({ "blog/index.tsx": PAGE, "blog/post.tsx": PAGE });
-    expect(out).toMatch(/<Route to="blog">\s*<Route as={Blog} \/>/);
-  });
-
-  it("emits Route directly - no per-node subclasses", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\n${LAYOUT}`, "blog/index.tsx": PAGE, "blog/post.tsx": PAGE });
-    expect(out).not.toContain("extends Route");
-    expect(out).not.toMatch(/class \w+Route/);
-  });
-
-  it("scans exports through TypeScript and JSX", async () => {
-    const out = await generate({
-      "index.tsx": `import { Route, Router } from "@expressive/dev";
-        type Props = { n: number };
-        export class Page extends Route { render() { return <h1>{this.match?.x satisfies string | undefined}</h1>; } }
-        export const Layout = (p: Props) => <div>{p.n}</div>;
-        export default async function (props: Props): Promise<void> {}`,
-    });
-    expect(out).toContain("import RootScope, { Page as Root, Layout as RootLayout }");
-  });
-
-  it("will ignore files that are not modules", async () => {
-    expect(await generate({ "index.tsx": PAGE, "notes.md": "# notes" })).not.toContain("notes");
+    expect(out).not.toContain("empty");
   });
 
   it("will suffix an alias another route already took", async () => {
-    const out = await generate({ "index.tsx": PAGE, "a/index.tsx": `${PAGE}\n${LAYOUT}`, "a/layout/index.tsx": PAGE });
-    expect(out).toContain('const ALayout = load(() => import("../app/a/index.tsx"), "app/a/index.tsx", "Layout");');
-    expect(out).toContain('const ALayout_ = load(() => import("../app/a/layout/index.tsx"), "app/a/layout/index.tsx", "Page");');
+    const out = await generate({ "(a-b).tsx": PAGE, "(a_b).tsx": PAGE });
+
+    expect(out).toMatch(/const ABRoute_? = route\(\(\) => import\("..\/app\/\(a-b\)\.tsx"\)/);
+    expect(out).toMatch(/const ABRoute_? = route\(\(\) => import\("..\/app\/\(a_b\)\.tsx"\)/);
+    expect(out).toContain("const ABRoute_ = ");
   });
 
-  it("will import a lone default and provide it around the children", async () => {
-    const out = await generate({ "index.tsx": SCOPE, "a/index.tsx": PAGE });
-    expect(out).toContain('import RootScope from "../app/index.tsx";');
-    expect(out).toContain('enter={watching(() => RootScope, "app/index.tsx", false)}');
-    expect(out).not.toContain("const hook =");
+  it("will route only (name) entries, leaving helpers, tests and declarations out", async () => {
+    const out = await generate({
+      "index.tsx": PAGE,
+      "helper.ts": "export const x = 1;",
+      "(about).test.tsx": PAGE,
+      "(about).d.ts": "",
+      "notes.md": "",
+    });
+
+    expect(out).not.toMatch(/helper|test|notes/);
+  });
+});
+
+describe("generation errors", () => {
+  const fails = (files: Record<string, string>) => expect(generate(files)).rejects;
+
+  it("will name each removed export and what replaced it", async () => {
+    await fails({ "index.tsx": "export const Page = () => null; export const Layout = () => null; export const Loading = null; export const Catch = null; export const Router = null;" })
+      .toThrow("app/index.tsx: only default counts in a route module - Page: protected Index() on the Route; Layout: protected Layout() on the Route; Loading: protected Fallback() on the Route; Catch: protected Catch() on the Route; Router: removed - the root renders Router from @expressive/dev.");
+    await fails({ "(blog).tsx": 'export const Params = { slug: "" }; export const label = "Blog"; export const paths = () => []; export default () => null;' })
+      .toThrow("app/(blog).tsx: only default counts in a route module - Params: a [name] folder or file on the route's path - [id]/ or [id].tsx; label: a label field; paths: static paths().");
   });
 
-  it("will leave a default it cannot see declared to tell itself apart at runtime", async () => {
-    const IMPORTED = `import { Auth } from "../lib/auth";\nexport default Auth;`;
-    const out = await generate({ "index.tsx": `${PAGE}\n${IMPORTED}`, "x.tsx": `${PAGE}\nexport { default } from "../lib/auth";` });
+  it("will fail a module that can't load in Node, or whose class can't be sampled", async () => {
+    const LOAD = "route modules load in Node at generation to read params and label.";
+    const GLOBALS = " - keep browser globals out of module scope and field initialisers";
 
-    expect(out).toContain('import { Model } from "@expressive/mvc";');
-    expect(out).toContain('const RootEnterHook = watching(() => hook(RootScope, "app/index.tsx"), "app/index.tsx", false);');
-    expect(out).toContain('const XEnterHook = watching(() => import("../app/x.tsx").then(m => hook(m.default, "app/x.tsx")), "app/x.tsx", false);');
-    expect(out).toMatch(/<Route as={RootScoped} enter={RootEnterHook} Catch={DefaultCatch}>/);
-    expect(out).toMatch(/<Route to="x" as={XScoped} enter={XEnterHook}>\s*<Route as={X} \/>/);
+    await fails({ "(a).tsx": "throw new Error('no ledger'); export default () => null;" }).toThrow(`app/(a).tsx: ${LOAD} Loading it threw: no ledger`);
+    await fails({ "(c).tsx": "throw new ReferenceError('document is not defined'); export default () => null;" }).toThrow(`app/(c).tsx: ${LOAD} Loading it threw: document is not defined${GLOBALS}`);
+    await fails({ "(b).tsx": `${ROUTE} const width = () => { throw new ReferenceError("window is not defined"); }; export default class B extends Route { width = width(); }` }).toThrow(`app/(b).tsx: ${LOAD} new B() threw: window is not defined${GLOBALS}`);
+    await expect(generateRoutes(join(write({ "index.tsx": PAGE }), "app"), "out", { ...modules, load: async () => [{ error: "gone" }] })).rejects.toThrow("Loading it threw: gone");
   });
 
-  it("will route a leaf default as its page", async () => {
-    expect(await generate({ "index.tsx": PAGE, "go/index.tsx": ENTER })).toContain('to="go"');
+  it("will fail a default that isn't a component or a route class", async () => {
+    await fails({ "(a).tsx": "export const x = 1;" }).toThrow("app/(a).tsx: a route module exports default - a function or Component page, or a class extending Route from @expressive/dev.");
+    await fails({ "(b).tsx": "export default 5;" }).toThrow("app/(b).tsx: default must be a function or Component page, or a class extending Route from @expressive/dev.");
+    await fails({ "(c).tsx": `import { Model } from "@expressive/mvc"; export default class C extends Model {}` })
+      .toThrow("app/(c).tsx: the default export C is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.");
+    await fails({ "(d).tsx": `${ROUTE} export default class D extends Route { label = 5; }` }).toThrow("app/(d).tsx: label must be a string.");
+    await fails({ "(e).tsx": `${ROUTE} export default class E extends Route { params = { id: "" }; }` })
+      .toThrow('app/(e).tsx: a params field is gone - a param is a [name] folder or file on the route\'s path, [id]/ or [id].tsx, and the route takes it as a field: id = "".');
   });
 
-  it("will skip a leaf helper and an empty Layout folder", async () => {
-    const out = await generate({ "index.tsx": PAGE, "helper.tsx": "export const x = 1;", "empty/index.tsx": LAYOUT });
-    expect(out).not.toContain('to="helper"');
-    expect(out).not.toContain('to="empty"');
+  it("will leave an index without a default as a plain folder", async () => {
+    await expect(generate({ "(shop)/index.tsx": "export const x = 1;", "(shop)/(cart).tsx": PAGE })).resolves.toMatch(/<Route to="shop">/);
   });
 
-  it("will warn when a leaf Model default has no Page", async () => {
+  it("will fail a param its module can't type, one named for an ancestor's, two in a folder, a rest with routes below, and a default its folder's page serves", async () => {
+    const error: Error = await generate({
+      "index.tsx": PAGE,
+      "(a)/[on].tsx": `${ROUTE} export default class A extends Route { on = true; }`,
+      "(b)/[...rest].tsx": `${ROUTE} export default class B extends Route { rest = ""; }`,
+      "(c)/[id]/[id]/(x).tsx": PAGE,
+      "(g)/index.tsx": PAGE,
+      "(g)/[page].tsx": `${ROUTE} export default class G extends Route { page = 1; }`,
+      "(h)/[n]/index.tsx": `${ROUTE} export default class H extends Route { n = 0; }`,
+      "(h)/[n]/(i).tsx": `${ROUTE} export default class I extends Route { n = ""; }`,
+      "(j)/[list]/(k).tsx": `${ROUTE} export default class K extends Route { list: string[] = []; }`,
+      "(l)/[...rest]/x.ts": "",
+      "(m)/[id]/index.tsx": PAGE,
+      "(m)/[id]/(o).tsx": `${ROUTE} export default class O extends Route { id = false; }`,
+      "(m)/[id]/(p).tsx": `${ROUTE} export default class P extends Route { id = null as string | null; }`,
+      "(m)/[id]/(q).tsx": `${ROUTE} export default class Q extends Route { id = undefined as string | undefined; }`,
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(a)/[on].tsx: on is a URL param - declare it on = \"\" or on = 0.",
+      "app/(b)/[...rest].tsx: rest is the rest of the path - declare it rest: string[] = [].",
+      "app/(c)/[id]/[id]/: [id] is a param above it already - rename one.",
+      "app/(g)/[page].tsx and app/(g)/index.tsx both serve the folder's path - [page] has a default, so its bare path is the folder's; keep one.",
+      "app/(h)/[n]/(i).tsx: n is the [n] param above it, typed by app/(h)/[n]/index.tsx - declare it n = 0, or change its type there.",
+      "app/(j)/[list]/(k).tsx: list is the [list] param above it, a string, as app/(j)/[list]/ has no index to type it - declare it list = \"\", or change its type there.",
+      "app/(m)/[id]/(o).tsx: id is the [id] param above it, a string, as app/(m)/[id]/index.tsx is not a Route - declare it id = \"\", or change its type there.",
+      "app/(m)/[id]/(p).tsx: id is the [id] param above it, a string, as app/(m)/[id]/index.tsx is not a Route - declare it id = \"\", or change its type there.",
+    ]);
+    expect((await generate({ "(d)/[x].tsx": PAGE, "(d)/[y]/(z).tsx": PAGE, "(e)/[...rest]/(f).tsx": PAGE }).catch(error => error)).message.split("\n").sort()).toEqual([
+      "app/(d)/[x].tsx and app/(d)/[y]/ each take the segment after /d - a folder holds one param; keep one.",
+      "app/(e)/[...rest]/: a rest param takes the rest of the path - nothing routes below it. Keep index alone in it.",
+    ]);
+  });
+
+  it("will fail a leaf beside a folder of its name that serves the same path, or differs in case", async () => {
+    await fails({ "(a).tsx": PAGE, "(a)/index.tsx": PAGE }).toThrow(/\(a\)\.tsx and .*\(a\)\/index\.tsx both serve \/a - keep one\./);
+    await fails({ "(b).tsx": PAGE, "(B)/(c).tsx": PAGE }).toThrow(/\(b\)\.tsx and the folder \(B\)\/ differ only in case/);
+    await fails({ "(c)/[id].tsx": PAGE, "(c)/[id]/index.tsx": PAGE }).toThrow("app/(c)/[id]/ and app/(c)/[id].tsx each take the segment after /c - a folder holds one param; keep one.");
+  });
+
+  it("will prefix an alias that would start with a digit", async () => {
+    const out = await generate({ "(404).tsx": PAGE });
+
+    expect(out).toContain("const _404Route = route(");
+    expect(out).toContain('<Route to="404" as={_404Route} />');
+  });
+
+  it("will fail two modules of one route, a leaf or a folder's index", async () => {
+    await fails({ "(about).ts": "export default () => null;", "(about).tsx": PAGE }).toThrow("app/(about).ts and app/(about).tsx serve the same path - keep one.");
+    await fails({ "(shop)/index.ts": "export default () => null;", "(shop)/index.tsx": PAGE }).toThrow("app/(shop)/index.ts and app/(shop)/index.tsx serve the same path - keep one.");
+  });
+
+  it("will fail a leaf beside a folder of its name that routes anything, and keep one beside a folder of code", async () => {
+    const moved = "app/(a).tsx sits beside the folder (a)/, which routes below /a - a folder's page is its index; move it to (a)/index.tsx.";
+
+    await fails({ "index.tsx": PAGE, "(a).tsx": PAGE, "(a)/(b).tsx": PAGE }).toThrow(moved);
+    await fails({ "index.tsx": PAGE, "(a).tsx": PAGE, "(a)/[id].tsx": PAGE }).toThrow(moved);
+
+    const { view } = await app({ "index.tsx": FRAME, "(a).tsx": "export default () => <p>a</p>;", "(a)/format.ts": "export const x = 1;" }, "/a");
+
+    await shows(() => view.textContent, "a");
+  });
+
+  it("will fail old names, plain files still exporting a route role, and (name) routes no route reaches", async () => {
+    await fails({ "[].tsx": PAGE }).toThrow("app/[].tsx: a param needs a name - [id].tsx.");
+    await fails({ "about.tsx": "export const Page = () => null;" }).toThrow("app/about.tsx: plain names are code now - rename it (about).tsx, or rename the export `Page` if it isn't a route.");
+    await fails({ "shop/index.tsx": "export const Layout = () => null;" }).toThrow("app/shop/index.tsx: plain names are code now - rename the folder (shop)/, or rename the export `Layout` if it isn't a route.");
+    await fails({ "shop/(cart).tsx": PAGE }).toThrow("app/shop/(cart).tsx: unreachable route - its folder shop/ isn't a route. Name the folder (shop)/ or move it.");
+    await fails({ "shop/(cart)/index.tsx": PAGE }).toThrow("app/shop/(cart)/: unreachable route");
+  });
+
+  it("will fail a _ name that is no server module, any _ folder, and a route name starting with one _", async () => {
+    const error: Error = await generate({
+      "index.tsx": PAGE,
+      "_.tsx": PAGE,
+      "_/helper.ts": "",
+      "(_y).tsx": PAGE,
+      "(_z)/index.tsx": PAGE,
+      "_notes.md": "",
+      "_old.cjs": "",
+      "_older.cts": "",
+      "util/deep/_x.ts": "",
+      "util/_y/a.ts": "",
+      "util/(_w).ts": "",
+      "_lib/a.ts": "",
+      "_r/index.ts": "",
+      "_s.ts": "",
+      "_s.tsx": "",
+      "_:id.ts": "",
+      "_100%.ts": "",
+      "_a#b.ts": "",
+      "_why?.ts": "",
+      "_index.ts": "",
+      "_index.mts": "",
+      "(shop)/__snapshots__/a.snap": "",
+      "__mocks__/a.ts": "",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(_y).tsx: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/(_z)/: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/_.tsx: a folder's own server module is _index.tsx - rename it.",
+      "app/_/: `_` names are server modules, and a module is one file - the folder's own is _index.ts; put support code for it in api/.",
+      "app/_100%.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_:id.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_a#b.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/_index.mts and app/_index.ts serve the same path - keep one.",
+      "app/_lib/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/_notes.md: a `_` file is a server module, which is a script - rename it without the `_`.",
+      "app/_old.cjs: a `_` file is a server module, which is an ES module - rename it _old.js.",
+      "app/_older.cts: a `_` file is a server module, which is an ES module - rename it _older.ts.",
+      "app/_r/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/_s.ts and app/_s.tsx serve the same path - keep one.",
+      "app/_why?.ts: a `_` module's name can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "app/util/(_w).ts: a route name can't start with `_` - `_` names are server modules; rename it.",
+      "app/util/_y/: `_` names are server modules, and a module is one file - put support code for it in api/.",
+      "app/util/deep/_x.ts: a `_` module has no address here - its folder deep/ isn't a route. Move it into a route folder, or name the folder (deep)/.",
+    ]);
+  });
+
+  it("will leave a __name to tools", async () => {
+    await expect(generate({ "index.tsx": PAGE, "__snapshots__/a.snap": "", "(shop)/__mocks__/a.ts": "", "(shop)/index.tsx": PAGE })).resolves.toBeDefined();
+  });
+
+  it("will keep a plain file exporting a role as code once a (name) route exists", async () => {
+    await expect(generate({
+      "(about).tsx": PAGE,
+      "about.tsx": "export const Page = () => null;",
+      "x.tsx": "export const Pages = 1; // Page",
+      "y.tsx": "export const Other = 1; // Page",
+      "util/readme.md": "Page",
+      "util/a.test.tsx": "export const Page = 1;",
+    })).resolves.toContain("AboutRoute");
+  });
+});
+
+describe("serverModules", () => {
+  const CALL = "export async function save() {}";
+  const GATE = "export default () => {};";
+
+  it("will list each _ module at its folder's path, a named one below it, with whether it gates", async () => {
+    expect(await servers({
+      "index.tsx": PAGE,
+      "_index.ts": GATE + CALL,
+      "(admin)/index.tsx": PAGE,
+      "(admin)/_index.ts": CALL + " export let later;",
+      "(admin)/_report.ts": GATE + CALL,
+      "(admin)/_named.mts": CALL,
+      "(admin)/_report.test.ts": "",
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(admin)/(users).tsx": PAGE,
+      "(admin)/_users.ts": CALL,
+      "(claim)/index.tsx": PAGE,
+      "(claim)/[id]/index.tsx": `${ROUTE} export default class Claim extends Route { id = ""; }`,
+      "(claim)/_index.ts": CALL,
+      "(plain)/_index.ts": GATE + CALL,
+    })).toEqual([
+      { file: "app/_index.ts", name: "app/_index.ts", path: [], gate: true },
+      { file: "app/(admin)/_index.ts", name: "app/(admin)/_index.ts", path: ["admin"], gate: false },
+      { file: "app/(admin)/_named.mts", name: "app/(admin)/_named.mts", path: ["admin", "named"], gate: false },
+      { file: "app/(admin)/_report.ts", name: "app/(admin)/_report.ts", path: ["admin", "report"], gate: true },
+      { file: "app/(admin)/_users.ts", name: "app/(admin)/_users.ts", path: ["admin", "users"], gate: false },
+      { file: "app/(claim)/_index.ts", name: "app/(claim)/_index.ts", path: ["claim"], gate: false },
+      { file: "app/(plain)/_index.ts", name: "app/(plain)/_index.ts", path: ["plain"], gate: true },
+    ]);
+  });
+
+  it("will keep a _ module beside a root rest param and a gate over calls below it, reading a re-exported default as a gate but not export *", async () => {
+    expect((await servers({
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
+      "_index.ts": GATE,
+      "(b)/_index.ts": GATE,
+      "(b)/(c)/_x.ts": CALL,
+      "(d)/_index.ts": "export { default } from '../../lib/gate';",
+      "(d)/_x.ts": CALL,
+      "(e)/_index.ts": "export { gate as default } from './_g'; " + CALL,
+      "(e)/_g.ts": "export const gate = () => {}; " + CALL,
+      "(f)/_index.ts": "export * from './_g'; " + CALL,
+      "(f)/_g.ts": GATE + CALL,
+    })).map(({ name, gate }) => [name, gate])).toEqual([
+      ["app/_index.ts", true],
+      ["app/(b)/_index.ts", true],
+      ["app/(b)/(c)/_x.ts", false],
+      ["app/(d)/_index.ts", true],
+      ["app/(d)/_x.ts", false],
+      ["app/(e)/_g.ts", false],
+      ["app/(e)/_index.ts", true],
+      ["app/(f)/_g.ts", true],
+      ["app/(f)/_index.ts", false],
+    ]);
+  });
+
+  it("will serve a _ module in a [name] folder at the param's path, beside the static names there", async () => {
+    expect((await servers({
+      "index.tsx": PAGE,
+      "[...rest].tsx": PAGE,
+      "_index.ts": CALL,
+      "(order)/index.tsx": PAGE,
+      "(order)/_index.ts": CALL,
+      "(order)/[id]/index.tsx": `${ROUTE} export default class Order extends Route { id = ""; }`,
+      "(order)/[id]/_index.ts": GATE + CALL,
+      "(order)/[id]/_notes.ts": CALL,
+      "(order)/[id]/(line)/[n]/_index.ts": CALL,
+      "(order)/[id]/(line)/[n]/index.tsx": PAGE,
+    })).map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/_index.ts", ""],
+      ["app/(order)/_index.ts", "order"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+      ["app/(order)/[id]/_notes.ts", "order/:id/notes"],
+      ["app/(order)/[id]/(line)/[n]/_index.ts", "order/:id/line/:n"],
+    ]);
+  });
+
+  it("will fail a static module's call that one beside a param serves too, for that value", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "(vault)/[id]/index.tsx": PAGE,
+      "(vault)/[id]/_index.ts": "export async function x() {} export async function y() {}",
+      "(vault)/_ledger.ts": "export async function x() {} export async function z() {}",
+      "(vault)/(open)/_index.ts": "export async function y() {}",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(vault)/(open)/_index.ts: y() would serve /vault/open/y, which app/(vault)/[id]/_index.ts's y() at /vault/:id/y serves for that value - rename one.",
+      "app/(vault)/_ledger.ts: x() would serve /vault/ledger/x, which app/(vault)/[id]/_index.ts's x() at /vault/:id/x serves for that value - rename one.",
+    ]);
+  });
+
+  it("will pass a static module's call where its folder routes a page, which a param beside it never takes", async () => {
+    const listed = await servers({
+      "index.tsx": PAGE,
+      "(order)/[id]/index.tsx": PAGE,
+      "(order)/[id]/_index.ts": "export async function save() {}",
+      "(order)/(new)/index.tsx": PAGE,
+      "(order)/(new)/_index.ts": "export async function save() {}",
+    });
+
+    expect(listed.map(({ name, path }) => [name, path.join("/")])).toEqual([
+      ["app/(order)/(new)/_index.ts", "order/new"],
+      ["app/(order)/[id]/_index.ts", "order/:id"],
+    ]);
+  });
+
+  it("will fail a _ module in a rest folder, which leaves its calls no path", async () => {
+    await expect(servers({ "index.tsx": PAGE, "(docs)/[...rest]/index.tsx": PAGE, "(docs)/[...rest]/_index.ts": CALL })).rejects.toThrow("app/(docs)/[...rest]/_index.ts: [...rest] takes the rest of the path, leaving its calls none - move it to the folder above and take the path as an argument.");
+  });
+
+  it("will fail a _ module named for a route folder beside it, a class gate, and a gate over nothing", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_index.ts": "export async function api() {}",
+      "(api)/_index.ts": CALL,
+      "(room)/index.tsx": PAGE,
+      "(room)/(chat)/index.tsx": PAGE,
+      "(room)/(chat)/_index.ts": CALL,
+      "(room)/_chat.ts": CALL,
+      "(admin)/(claims)/index.tsx": PAGE,
+      "(admin)/_claims.ts": CALL,
+      "(admin)/(Pair)/index.tsx": PAGE,
+      "(admin)/(Pair)/[id].tsx": PAGE,
+      "(admin)/_pair.ts": CALL,
+      "(a)/_index.ts": GATE,
+      "(a)/_n.ts": GATE,
+      "(e)/_class.ts": "export default class Gate {} " + CALL,
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(a)/_index.ts: `_` names are server modules, and its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
+      "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
+      "app/(admin)/_claims.ts: `(claims)` is a folder: its server module is `app/(admin)/(claims)/_index.ts`.",
+      "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
+      "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
+      "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
+      "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
+    ]);
+  });
+
+  it("will fail a _ module whose calls would sit under a prefix another server owns, compared on every segment, naming what to rename", async () => {
+    const files = {
+      "index.tsx": PAGE,
+      "_api.ts": CALL,
+      "_index.ts": "export async function Static() {} export async function API() {}",
+      "(api)/_index.ts": CALL,
+      "(Static)/_index.ts": "export async function files() {} export async function other() {}",
+      "(Static)/_other.ts": CALL,
+      "(cdn)/(assets)/(deep)/_index.ts": CALL,
+      "(cdn)/[id]/_index.ts": "export async function assets() {}",
+      "(edge)/_files.ts": CALL,
+      "(blog)/_assets.ts": CALL,
+      "(blog)/(api)/_index.ts": CALL,
+    };
+    const taken = { api: "belongs to api/", "static/files": "the host serves for static/files/", "cdn/assets": "the host serves for cdn/assets/", "edge/files": "the host serves for edge/files/" };
+
+    expect((await servers(files, taken).catch(error => error)).message.split("\n").sort()).toEqual([
+      "app/(Static)/_index.ts: files() would serve /Static/files, under /static/files, which the host serves for static/files/ - rename it.",
+      "app/(api)/_index.ts would serve /api, under /api, which belongs to api/ - rename `(api)`.",
+      "app/(cdn)/(assets)/(deep)/_index.ts would serve /cdn/assets/deep, under /cdn/assets, which the host serves for cdn/assets/ - rename `(assets)`.",
+      "app/(edge)/_files.ts would serve /edge/files, under /edge/files, which the host serves for edge/files/ - rename it.",
+      "app/_api.ts would serve /api, under /api, which belongs to api/ - rename it.",
+      "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
+      "app/_index.ts: API() would serve /API, under /api, which belongs to api/ - rename it.",
+    ]);
+    expect(await servers(files).catch(error => error.message)).toBe("app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.");
+    expect(await servers({ "index.tsx": PAGE })).toEqual([]);
+  });
+
+  it("will list a broken _ module with its problems beside the ones that serve, and still generate pages", async () => {
+    const root = write({ "index.tsx": PAGE, "(d)/index.tsx": PAGE, "(d)/_broken.ts": "export async function (", "(e)/_index.ts": GATE, "_ok.ts": CALL });
+    const list = await serverModules(join(root, "app"), modules);
+
+    expect(list.map(({ name, problems }) => [name, problems.length])).toEqual([["app/_ok.ts", 0], ["app/(d)/_broken.ts", 1], ["app/(e)/_index.ts", 1]]);
+    expect(await pagePatterns(join(root, "app"), modules)).toEqual(["/", "/d"]);
+  });
+
+  it("will fail a _ module that doesn't parse, in place of judging its gate", async () => {
+    const error: Error = await servers({ "index.tsx": PAGE, "(d)/_broken.ts": GATE + " export async function (" }).catch(error => error);
+
+    expect(error.message).toMatch(/^app\/\(d\)\/_broken\.ts: it doesn't parse - /);
+    expect(error.message).not.toContain("gates nothing");
+  });
+
+  it("will fail a link anywhere under app/, wherever it points", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_index.ts": "export async function f() {}", "plain/x.ts": "", "lib/x.ts": "" });
+
+    symlinkSync(join(root, "app/(a)"), join(root, "app/(a)/shared"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/_x.ts"));
+    symlinkSync(join(root, "lib"), join(root, "app/plain/lib"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/_h.ts"));
+
+    const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual(["app/(a)/_h.ts", "app/(a)/shared", "app/_x.ts", "app/plain/lib"].map(name => `${name}: it is a link - app/ can't contain links; move the files in.`));
+  });
+
+  it("will pass over _ style files - partials - in route and plain folders", async () => {
+    const root = write({ "index.tsx": PAGE, "_vars.scss": "", "(a)/index.tsx": PAGE, "(a)/_p.css": "", "(a)/_index.ts": "export async function f() {}", "lib/_x.less": "", "lib/x.ts": "" });
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_index.ts"]);
+  });
+
+  it("will pass over links the walk never reads - dotfiles, an editor's dangling lock, node_modules, tests - and skip dot and node_modules folders", async () => {
+    const root = write({ "index.tsx": PAGE, "(a)/index.tsx": PAGE, "(a)/_index.ts": "export async function f() {}", ".cache/(x).tsx": PAGE, "node_modules/pkg/(y).tsx": PAGE, "lib/x.ts": "" });
+
+    symlinkSync("gabe@host.1234:1700000000", join(root, "app/(a)/.#index.tsx"));
+    symlinkSync(join(root, "lib"), join(root, "app/.hidden"), "dir");
+    symlinkSync(join(root, "lib"), join(root, "app/node_modules/linked"), "dir");
+    symlinkSync(join(root, "lib/x.ts"), join(root, "app/(a)/x.test.ts"));
+
+    expect((await serverModules(join(root, "app"), modules)).map(({ name }) => name)).toEqual(["app/(a)/_index.ts"]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("will fail a folder under app/ that can't be read, or whose entries can't be", async () => {
+    const root = write({ "index.tsx": PAGE, "(locked)/index.tsx": PAGE, "(blind)/index.tsx": PAGE });
+
+    chmodSync(join(root, "app/(locked)"), 0o000);
+    chmodSync(join(root, "app/(blind)"), 0o444);
+
+    try {
+      const error: Error = await serverModules(join(root, "app"), modules).catch(error => error);
+
+      expect(error.message.split("\n").sort()).toEqual([expect.stringMatching(/^app\/\(blind\)\/index\.tsx: it can't be read - .*EACCES/), expect.stringMatching(/^app\/\(locked\)\/: it can't be read - .*EACCES/)]);
+    } finally {
+      chmodSync(join(root, "app/(locked)"), 0o755);
+      chmodSync(join(root, "app/(blind)"), 0o755);
+    }
+  });
+
+  it("will fail as generation does", async () => {
+    await expect(servers({ "[...path].tsx": PAGE })).rejects.toThrow("app/[...path].tsx: [...path] would set the route's own `path` prop - rename it.");
+  });
+});
+
+describe("pagePatterns", () => {
+  it("will list each page's pattern and a bare path beside a rest, leaving out what a Default shows", async () => {
+    expect((await patterns({
+      "index.tsx": PAGE,
+      "(about).tsx": PAGE,
+      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; }`,
+      "(docs)/[...rest].tsx": PAGE,
+      "(blog)/index.tsx": `${ROUTE} export default class Blog extends Route { catch() {} }`,
+      "(blog)/(post)/[slug].tsx": PAGE,
+      "(news)/index.tsx": `${ROUTE} export default class News extends Route { protected Default() { return null; } }`,
+      "(news)/(item).tsx": PAGE,
+      "(help).tsx": `${ROUTE} export default class Help extends Route { protected Default() { return null; } }`,
+      "(shop)/(cart).tsx": PAGE,
+      "(space)/[id]/index.tsx": `${ROUTE} export default class Space extends Route { id = "lobby"; }`,
+      "(space)/[id]/(notes).tsx": PAGE,
+      "(convoy)/index.tsx": PAGE,
+      "(convoy)/[id].tsx": PAGE,
+      "(convoy)/(fleet)/(list).tsx": PAGE,
+    })).sort()).toEqual([
+      "/", "/about", "/blog", "/blog/post/:slug", "/convoy", "/convoy/:id", "/convoy/fleet/list", "/docs", "/docs/*",
+      "/help", "/issue/:#number", "/news", "/news/item", "/shop/cart", "/space", "/space/:id", "/space/:id/notes",
+    ]);
+  });
+
+  it("will claim every path for a rest param on the root", async () => {
+    expect((await patterns({ "index.tsx": PAGE, "[...rest].tsx": PAGE })).sort()).toEqual(["/", "/*"]);
+  });
+});
+
+describe("staticPaths", () => {
+  it("will list fixed and defaulted paths, and the modules listing their own below a param", async () => {
+    const found = await listed({
+      "index.tsx": PAGE,
+      "(about).tsx": PAGE,
+      "(space)/[id]/index.tsx": `${ROUTE} export default class Space extends Route { id = "lobby"; }`,
+      "(space)/[id]/(notes).tsx": PAGE,
+      "(blog)/[slug].tsx": `${ROUTE} export default class Post extends Route { static paths() { return []; } }`,
+      "(docs)/index.tsx": PAGE,
+      "(docs)/[...rest].tsx": `${ROUTE} export default class Docs extends Route { static paths() { return []; } }`,
+      "(plain)/[id].tsx": PAGE,
+    });
+
+    expect(found.paths.sort()).toEqual(["/", "/about", "/docs", "/space"]);
+    expect(found.sources.map(file => file.split("/app/")[1]).sort()).toEqual(["(blog)/[slug].tsx", "(docs)/[...rest].tsx"]);
+  });
+});
+
+describe("app", () => {
+  it("will render a class route with params, its frame and children, and a code route at its bare path", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`,
+      "(room)/[id]/index.tsx": `${ROUTE} export default class Room extends Route { id = ""; seen = ""; new() { this.seen = this.id; } render() { return <section><h2>room {this.seen}</h2>{this.children}<Route as={() => <h1>overview</h1>} /></section>; } }`,
+      "(room)/[id]/(notes).tsx": `export default ({ id }) => <h1>notes {id}</h1>;`,
+    }, "/room/7");
+
+    await shows(() => view.textContent, "room 7overview");
+    go("/room/7/notes");
+    await shows(() => view.textContent, "room 7notes 7");
+    go("/room/8/notes");
+    await shows(() => view.textContent, "room 8notes 8");
+    go("/");
+    await shows(() => view.textContent, "home");
+  });
+
+  it("will render a function index as its folder's page alone, the routes below rendering without it", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `export default props => <section>shop{String(props.children ?? "")}</section>;`,
+      "(shop)/(cart).tsx": `export default () => <>cart</>;`,
+      "(order)/[id]/index.tsx": `export default props => <>order {props.id}</>;`,
+      "(order)/[id]/(log).tsx": `export default props => <>log {props.id}</>;`,
+      "(order)/(new).tsx": `export default () => <>new</>;`,
+      "(f)/[...rest].tsx": `export default props => <>{props.rest.join("|")}</>;`,
+    }, "/shop");
+
+    await shows(() => view.textContent, "shop");
+    go("/shop/cart");
+    await shows(() => view.textContent, "cart");
+    go("/shop/nope");
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/order/7");
+    await shows(() => view.textContent, "order 7");
+    go("/order/7/log");
+    await shows(() => view.textContent, "log 7");
+    go("/order/new");
+    await shows(() => view.textContent, "new");
+    go("/order/a%20b%2Fc");
+    await shows(() => view.textContent, "order a b/c");
+    go("/order/%ZZ");
+    await shows(() => view.textContent, "order %ZZ");
+    go("/f/a%2Fb/c%20d/%ZZ");
+    await shows(() => view.textContent, "a/b|c d|%ZZ");
+  });
+
+  it("will render a Component class default as a leaf page, and as its folder's page alone", async () => {
+    const COMPONENT = `import { Component } from "@expressive/mvc"; ${ROUTE}`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${COMPONENT} export default class Shop extends Component { title = "shop"; render() { return <section>{this.title}</section>; } }`,
+      "(shop)/(cart).tsx": `${COMPONENT} export default class Cart extends Component { items = 2; render() { return <button onClick={() => this.items++}>cart {this.items}</button>; } }`,
+    }, "/shop");
+
+    await shows(() => view.textContent, "shop");
+    go("/shop/cart");
+    await shows(() => view.textContent, "cart 2");
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "cart 3");
+  });
+
+  it("will show a 404 for an unmatched path, and a folder's catch() in place of its Default for one below it", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(blog)/index.tsx": `import { NotFound, Route } from "@expressive/dev"; export default class Blog extends Route { catch(error) { this.fallback = <p>{error instanceof NotFound ? "no post" : "broke"}</p>; } protected Default() { return <p>unseen</p>; } render() { return <>{this.children}</>; } }`,
+      "(blog)/(post).tsx": PAGE,
+    }, "/nope");
+
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/blog/nope");
+    await shows(() => view.textContent, "no post");
+    go("/blog/post");
+    await shows(() => view.textContent, "page");
+  });
+
+  it("will build no route again on leaving a caught error that it no longer matches", async () => {
+    const built: unknown[] = [];
+
+    (globalThis as any).built = built;
+
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(o)/[id].tsx": `${ROUTE} export default class Order extends Route { id = 0; new() { globalThis.built.push(this.id); } render() { return <p>order {this.id}</p>; } }`,
+      "(g)/[id].tsx": `import { NotFound, Route } from "@expressive/dev"; export default class Gone extends Route { id = ""; new() { globalThis.built.push(this.id); if (this.id == "x") throw new NotFound(); } render() { return <p>g {this.id}</p>; } }`,
+    }, "/o/6");
+
+    const settled = () => new Promise(done => setTimeout(done, 50));
+
+    await shows(() => view.textContent, "order 6");
+    go("/o/abc");
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/");
+    await shows(() => view.textContent, "home");
+    await settled();
+    expect(built).toEqual([6]);
+    go("/g/x");
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    await settled();
+
+    const before = built.length;
+
+    go("/");
+    await shows(() => view.textContent, "home");
+    await settled();
+    expect(built.length).toBe(before);
+    delete (globalThis as any).built;
+  });
+
+  it("will 404 for a segment that isn't a number, and set params in place", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(issue)/[number].tsx": `${ROUTE} export default class Issue extends Route { number = 0; render() { const { number } = this; return <button onClick={() => this.go({ number: number + 1 })}>{typeof number} {number}</button>; } }`,
+    }, "/issue/seven");
+
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/issue/7");
+    await shows(() => view.textContent, "number 7");
+    view.querySelector("button")!.click();
+    await shows(() => window.location.pathname, "/issue/8");
+    await shows(() => view.textContent, "number 8");
+  });
+
+  it("will fill a default into a relative link below its bare path, and refuse a key it doesn't declare", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(space)/[id]/index.tsx": `import { Link, Route } from "@expressive/dev";
+        export default class Space extends Route {
+          id = "lobby";
+          note = "";
+          render() {
+            const bad = () => { try { this.go({ nope: 1 }); } catch (error) { this.note = error.message; } };
+            return <>{this.children}<Route as={() => <><h1>{this.id}</h1><p>{this.note}</p><Link to="notes">Notes</Link><button onClick={bad}>bad</button></>} /></>;
+          }
+        }`,
+      "(space)/[id]/(notes).tsx": `import Space from "."; export default () => <h1>notes for {Space.get().id}</h1>;`,
+    }, "/space");
+
+    await shows(() => view.querySelector("h1")?.textContent, "lobby");
+    expect(view.querySelector("a")!.getAttribute("href")).toBe("/space/lobby/notes");
+    view.querySelector("button")!.click();
+    await shows(() => view.querySelector("p")?.textContent, 'app/(space)/[id]/index.tsx: go() sets the route\'s own param - "nope" isn\'t it, id is.');
+    view.querySelector("a")!.click();
+    await shows(() => view.querySelector("h1")?.textContent, "notes for lobby");
+  });
+
+  it("will hand a rest leaf the path below it", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <h1>{this.rest.join("|") || "none"}</h1>; } }`,
+    }, "/files/a/b");
+
+    await shows(() => view.textContent, "a|b");
+    go("/files");
+    await shows(() => view.textContent, "none");
+  });
+
+  it("will hand a rest leaf the path below it, beside the routes there, and a function page its params, through a param folder", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { protected Index() { return <h1>docs</h1>; } }`,
+      "(docs)/(intro).tsx": `export default () => <h1>intro</h1>;`,
+      "(docs)/[...rest].tsx": `export default ({ rest }) => <h1>docs {rest.join("/")}</h1>;`,
+      "[team]/(about).tsx": `export default ({ team }) => <h1>about {team}</h1>;`,
+    }, "/docs");
+
+    await shows(() => view.textContent, "docs");
+    go("/docs/intro");
+    await shows(() => view.textContent, "intro");
+    go("/docs/a/b");
+    await shows(() => view.textContent, "docs a/b");
+    go("/core/about");
+    await shows(() => view.textContent, "about core");
+  });
+
+  it("will show the root's error screen for a render error, logging it, and render again on retry", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(broke).tsx": `export default () => { if (!globalThis.fixed) throw new Error("broke"); return <h1>fixed</h1>; };`,
+    }, "/broke");
+
+    await shows(() => view.querySelector("h1")?.textContent, "Something went wrong");
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: "broke" }));
+    (globalThis as any).fixed = true;
+    view.querySelector("button")!.click();
+    await shows(() => view.querySelector("h1")?.textContent, "fixed");
+    delete (globalThis as any).fixed;
+  });
+
+  it("will record the lazy files a render used, and preload them", async () => {
+    const { view, module } = await app({ "index.tsx": FRAME, "(about).tsx": PAGE }, "/about");
+
+    await shows(() => view.textContent, "page");
+    expect([...module.used]).toEqual(["app/(about).tsx"]);
+    await expect(module.preload(["app/(about).tsx", "app/(gone).tsx"])).resolves.toHaveLength(2);
+  });
+
+  it("will render a preloaded file without suspending", async () => {
+    const root = write({ "index.tsx": `${ROUTE} export default props => <main>{props.children}</main>;`, "(about).tsx": PAGE });
+    const out = join(root, "out", "routes.tsx");
+
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), modules));
+    location("/about");
+
+    const module = await import(/* @vite-ignore */ out);
+
+    await Promise.all([module.preload(["app/(about).tsx"]), module.preload(["app/(about).tsx"])]);
+    await module.preload(["app/(about).tsx"]);
+
+    const { render } = await import("@expressive/dom");
+    const { jsx } = await import("@expressive/dom/jsx-runtime");
+    const container = document.createElement("div");
+
+    document.body.append(container);
+
+    const release = render(jsx(module.default, {}), container);
+
+    expect(container.textContent).toBe("page");
+    release();
+  });
+
+  it("will hand a file that resolves no component, or a class neither a Route nor a Component, to the catch() above", async () => {
+    const swap = (value: string) => `let value = () => null; export { value as default }; globalThis.swaps = [...(globalThis.swaps ?? []), () => (value = ${value})];`;
+    const root = write({
+      "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; } render() { return <main>{this.children}</main>; } }`,
+      "(none).tsx": swap("5"),
+      "(model).tsx": `import { Model } from "@expressive/mvc"; ${swap("class Thing extends Model {}")}`,
+    });
+    const out = join(root, "out", "routes.tsx");
+
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), modules));
+
+    for (const each of (globalThis as any).swaps) each();
+    delete (globalThis as any).swaps;
+    location("/none");
+
+    const view = await mount((await import(/* @vite-ignore */ out)).default);
+
+    await shows(() => view.textContent, "app/(none).tsx resolved no component.");
+    go("/model");
+    await shows(() => view.textContent, "app/(model).tsx: the default export Thing is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.");
+  });
+
+  it("will follow a Redirect a route class throws while built", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(login).tsx": `export default () => <h1>login</h1>;`,
+      "(admin).tsx": `import { Redirect, Route } from "@expressive/dev"; export default class Admin extends Route { new() { throw new Redirect("/login"); } render() { return <h1>admin</h1>; } }`,
+    }, "/admin");
+
+    await shows(() => window.location.pathname, "/login");
+    await shows(() => view.textContent, "login");
+  });
+
+  it("will give a route's catch() the errors of its data, holding its fallback until what it returns settles", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(tally).tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class Tally extends Route {
+          count = set(async () => { if (!globalThis.counts) throw new Error("closed"); return 3; }, true);
+          catch(error) { return new Promise(done => { globalThis.retry = done; this.fallback = <p>{error.message}</p>; }); }
+          render() { return <h1>{this.count}</h1>; }
+        }`,
+    }, "/tally");
+
+    await shows(() => view.textContent, "closed");
+    (globalThis as any).counts = true;
+    (globalThis as any).retry();
+    await shows(() => view.textContent, "3");
+    delete (globalThis as any).counts;
+    delete (globalThis as any).retry;
+  });
+
+  it("will frame Index or the matched route below in Layout, hooks bound to the route", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/[id]/index.tsx": `${ROUTE}
+        export default class Room extends Route {
+          id = "";
+          name = "room";
+          protected Layout({ children }) { return <section><button onClick={() => (this.name = "hall")}>{this.name} {this.id}</button>:{children}</section>; }
+          protected Index = () => <>overview {this.id}</>;
+        }`,
+      "(room)/[id]/(notes).tsx": `export default () => <>notes</>;`,
+      "(tally).tsx": `${ROUTE} export default class Tally extends Route { count = 3; protected Index() { return <h1>{this.count}</h1>; } }`,
+    }, "/room/7");
+
+    await shows(() => view.textContent, "room 7:overview 7");
+    go("/room/7/notes");
+    await shows(() => view.textContent, "room 7:notes");
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "hall 7:notes");
+    go("/tally");
+    await shows(() => view.textContent, "3");
+  });
+
+  it("will show Fallback inside Layout while what it frames suspends, and in place of the route while its own data does", async () => {
+    const later = () => new Promise(done => (globalThis as any).waits = [...((globalThis as any).waits ?? []), done]);
+    (globalThis as any).later = later;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(desk)/index.tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class Desk extends Route {
+          owner = set(() => globalThis.later().then(() => "ada"), true);
+          protected Layout({ children }) { return <section>{this.owner}:{children}</section>; }
+          protected Fallback() { return <p>waiting</p>; }
+        }`,
+      "(desk)/(list).tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class List extends Route { items = set(() => globalThis.later().then(() => "a,b"), true); protected Index() { return <>{this.items}</>; } }`,
+    }, "/desk/list");
+
+    const release = async () => {
+      await vi.waitFor(() => expect((globalThis as any).waits?.length).toBeTruthy());
+      (globalThis as any).waits.shift()();
+    };
+
+    await shows(() => view.textContent, "waiting");
+    await release();
+    await shows(() => view.textContent, "ada:waiting");
+    await release();
+    await shows(() => view.textContent, "ada:a,b");
+    delete (globalThis as any).later;
+    delete (globalThis as any).waits;
+  });
+
+  it("will show Catch for an error below in place of the route, until reset() builds it afresh", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${ROUTE}
+        export default class Shop extends Route {
+          protected new() { globalThis.opened = (globalThis.opened ?? 0) + 1; }
+          protected Layout({ children }) { return <section>shop{globalThis.opened}:{children}</section>; }
+          protected Catch({ error }) { return <button onClick={() => this.reset()}>{error.message}</button>; }
+        }`,
+      "(shop)/(cart).tsx": `export default () => { if (!globalThis.stocked) throw new Error("empty"); return <>cart</>; };`,
+    }, "/shop/cart");
+
+    await shows(() => view.textContent, "empty");
+    (globalThis as any).stocked = true;
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "shop2:cart");
+    delete (globalThis as any).stocked;
+    go("/shop/none");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+    delete (globalThis as any).opened;
+  });
+
+  it("will build a Route afresh where it stands on reset(), and leave one whose path no longer matches", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(counter).tsx": `${ROUTE}
+        export default class Counter extends Route {
+          count = 0;
+          protected new() { globalThis.counter = this; }
+          protected Index() { return <button onClick={() => this.count++}>{this.count}</button>; }
+        }`,
+      "(other).tsx": `export default () => <>other</>;`,
+    }, "/counter");
+
+    await shows(() => view.textContent, "0");
+    view.querySelector("button")!.click();
+    await shows(() => view.textContent, "1");
+
+    const first = (globalThis as any).counter;
+
+    first.reset();
+    await shows(() => view.textContent, "0");
+    expect((globalThis as any).counter).not.toBe(first);
+    go("/other");
+    await shows(() => view.textContent, "other");
+    (globalThis as any).counter.reset();
+    await shows(() => view.textContent, "other");
+    delete (globalThis as any).counter;
+  });
+
+  it("will follow a Redirect past Catch, and leave Catch and Fallback to a catch() and fallback the class declares", async () => {
+    const { view, root } = await app({
+      "index.tsx": FRAME,
+      "(old).tsx": `import { Redirect, Route } from "@expressive/dev";
+        export default class Old extends Route {
+          protected Index() { throw new Redirect("/desk"); }
+          protected Catch() { return <p>caught</p>; }
+        }`,
+      "(shop).tsx": `import { Route } from "@expressive/dev"; import { set } from "@expressive/mvc";
+        export default class Shop extends Route {
+          fallback = <p>own fallback</p>;
+          stock = set(() => new Promise(() => {}), true);
+          protected Layout() { return <>{this.stock}</>; }
+          protected Fallback() { return <p>hook fallback</p>; }
+        }`,
+      "(desk).tsx": `${ROUTE}
+        export default class Desk extends Route {
+          catch(error) { this.fallback = <p>own {error.message}</p>; return new Promise(() => {}); }
+          protected Catch() { return <p>hook</p>; }
+          protected Index() { throw new Error("broke"); }
+        }`,
+    }, "/old");
+
+    await shows(() => window.location.pathname, "/desk");
+    await shows(() => view.textContent, "own broke");
+    location("/shop");
+    const shop = await mount((await import(/* @vite-ignore */ join(root, "out", "routes.tsx"))).default);
+    await shows(() => shop.textContent, "own fallback");
+  });
+
+  it("will mount a placed file route where Layout places it, leaving it out of children, and label it", async () => {
+    const files = {
+      "index.tsx": FRAME,
+      "(room)/[id]/index.tsx": `${ROUTE}
+        export default class Room extends Route {
+          id = "";
+          protected Layout({ children }) { return <section><b>room</b>[{children}]<Route to="notes" label="Notes" /></section>; }
+          protected Index() { return <>overview</>; }
+          protected Default({ path }) { return <>no {path}</>; }
+        }`,
+      "(room)/[id]/(notes)/index.tsx": `${ROUTE} export default class Notes extends Route { protected Layout({ children }) { return <>notes {this.parent.parent.label}{children}</>; } protected Index() { return <>:all</>; } }`,
+      "(room)/[id]/(notes)/(draft).tsx": `export default () => <>:draft</>;`,
+      "(room)/[id]/(log).tsx": `export default () => <>log</>;`,
+    };
+    const { view } = await app(files, "/room/1");
+
+    await shows(() => view.textContent, "room[overview]");
+    go("/room/1/notes");
+    await shows(() => view.textContent, "room[]notes Notes:all");
+    go("/room/1/notes/draft");
+    await shows(() => view.textContent, "room[]notes Notes:draft");
+    go("/room/1/log");
+    await shows(() => view.textContent, "room[log]");
+    go("/room/1/nope");
+    await shows(() => view.textContent, "room[no nope]");
+
+    const { view: cold } = await app(files, "/room/2/notes/draft");
+
+    await shows(() => cold.textContent, "room[]notes Notes:draft");
+
+    const { view: hall } = await app({
+      "index.tsx": FRAME,
+      "(hall)/[id]/index.tsx": `${ROUTE}
+        export default class Hall extends Route {
+          id = "lobby";
+          protected Layout({ children }) { return <section>[{children}]<Route to="notes" /></section>; }
+          protected Index() { return <>hall {this.id}</>; }
+        }`,
+      "(hall)/[id]/(notes).tsx": `export default () => <>notes</>;`,
+    }, "/hall");
+
+    await shows(() => hall.textContent, "[hall lobby]");
+    go("/hall/lobby/notes");
+    await shows(() => hall.textContent, "[]notes");
+  });
+
+  it("will render a pathless group only where a placement inside it matches, and a plain wrapper always", async () => {
+    const room = `${ROUTE}
+      const Staff = ({ children }) => <>staff:{children};</>;
+      const Plain = ({ children }) => <>plain:{children};</>;
+      export default class Room extends Route {
+        protected Layout({ children }) {
+          return <section>[{children}]<Route as={Staff}><Route to="a" /></Route><Plain><Route to="b" /></Plain></section>;
+        }
+        protected Index() { return <>overview</>; }
+      }`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": room,
+      "(room)/(a).tsx": `export default () => <>a</>;`,
+      "(room)/(b).tsx": `export default () => <>b</>;`,
+      "(hall)/index.tsx": room,
+      "(hall)/[...rest].tsx": `export default () => <>overview</>;`,
+      "(hall)/(a).tsx": `export default () => <>a</>;`,
+      "(hall)/(b).tsx": `export default () => <>b</>;`,
+      "(hall)/(c).tsx": `export default () => <>c</>;`,
+    }, "/room");
+
+    await shows(() => view.textContent, "[overview]plain:;");
+    go("/room/a");
+    await shows(() => view.textContent, "[]staff:a;plain:;");
+    go("/room/b");
+    await shows(() => view.textContent, "[]plain:b;");
+    go("/hall/a");
+    await shows(() => view.textContent, "[]staff:a;plain:;");
+    go("/hall/c");
+    await shows(() => view.textContent, "[c]plain:;");
+    go("/hall/elsewhere");
+    await shows(() => view.textContent, "[overview]plain:;");
+  });
+
+  it("will render a placement outside a group holding the outlet, the group's routes, Index and Default beside it", async () => {
+    const admin = (own: string) => `${ROUTE}
+      const Staff = ({ children }) => <>staff:{children};</>;
+      export default class Admin extends Route {
+        protected Layout({ children }) {
+          return <>
+            <Route to="claimant" />
+            <Route as={Staff}>
+              <Route to="claims" label="Claims" />
+              {children}
+            </Route>
+          </>;
+        }
+        protected Index() { return <>home</>; }
+        ${own}
+      }`;
+    const claimant = `${ROUTE} export default class Claimant extends Route { id = ""; protected Index() { return <>claimant {this.id}</>; } }`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(admin)/index.tsx": admin("protected Default({ path }) { return <>lost {path}</>; }"),
+      "(admin)/(claimant)/[id].tsx": claimant,
+      "(admin)/(claims).tsx": `export default () => <>claims</>;`,
+      "(admin)/(audit).tsx": `export default () => <>audit</>;`,
+      "(desk)/index.tsx": admin(""),
+      "(desk)/(claimant)/[id].tsx": claimant,
+      "(desk)/(claims).tsx": `export default () => <>claims</>;`,
+    }, "/admin/claimant/260001");
+
+    await shows(() => view.textContent, "claimant 260001");
+    go("/admin");
+    await shows(() => view.textContent, "staff:home;");
+    go("/admin/claimant/9");
+    await shows(() => view.textContent, "claimant 9");
+    go("/admin/claims");
+    await shows(() => view.textContent, "staff:claims;");
+    go("/admin/audit");
+    await shows(() => view.textContent, "staff:audit;");
+    go("/admin/nope/deeper");
+    await shows(() => view.textContent, "staff:lost nope/deeper;");
+    go("/admin/claims");
+    await shows(() => view.textContent, "staff:claims;");
+    go("/admin/claimant/7");
+    await shows(() => view.textContent, "claimant 7");
+    go("/desk/claimant/8");
+    await shows(() => view.textContent, "claimant 8");
+    go("/desk/nope");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+  });
+
+  it("will fail a placement naming no file route", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": `${ROUTE} export default class Room extends Route { protected Layout() { return <Route to="nope" />; } }`,
+      "(room)/(notes).tsx": PAGE,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { render() { return <Route to="nope" />; } }`,
+    }, "/room/notes");
+
+    await shows(() => view.textContent, 'Something went wrongapp/(room)/index.tsx: <Route to="nope" /> places no file route - its file routes are notes.Try againHome');
+    go("/hall");
+    await shows(() => view.textContent, 'Something went wrongapp/(hall)/index.tsx: <Route to="nope" /> places no file route - it has none.Try againHome');
+  });
+
+  it("will show the nearest Default inside its Layout where nothing below matches, given the rest of the path", async () => {
+    const files = {
+      "index.tsx": FRAME,
+      "(docs)/index.tsx": `import { NotFound, Redirect, Route } from "@expressive/dev";
+        export default class Docs extends Route {
+          protected Layout({ children }) { return <section>docs:{children}</section>; }
+          protected Index() { return <>index</>; }
+          protected Default({ path }) {
+            if (path == "old") throw new Redirect("/docs/notes");
+            if (path == "older") throw new Redirect("/docs/gone");
+            return <>missing {path}</>;
+          }
+        }`,
+      "(docs)/(notes).tsx": `export default () => <>notes</>;`,
+      "(docs)/(guide)/index.tsx": `${ROUTE} export default class Guide extends Route { protected Layout({ children }) { return <>guide:{children}</>; } }`,
+      "(docs)/(guide)/(start).tsx": `import { NotFound } from "@expressive/dev"; export default () => { if (globalThis.gone) throw new NotFound(); return <>start</>; };`,
+      "(help).tsx": `${ROUTE} export default class Help extends Route { protected Index() { return <>help</>; } protected Default({ path }) { return <>no help on {path}</>; } }`,
+    };
+    const { view } = await app(files, "/docs");
+
+    await shows(() => view.textContent, "docs:index");
+    go("/docs/a/b");
+    await shows(() => view.textContent, "docs:missing a/b");
+    go("/docs/guide/start");
+    await shows(() => view.textContent, "docs:guide:start");
+    go("/docs/guide/end");
+    await shows(() => view.textContent, "docs:missing guide/end");
+    (globalThis as any).gone = true;
+    go("/docs/guide/start");
+    await shows(() => view.textContent, "docs:missing guide/start");
+    delete (globalThis as any).gone;
+    go("/docs/notes");
+    await shows(() => view.textContent, "docs:notes");
+    go("/help/x");
+    await shows(() => view.textContent, "no help on x");
+    go("/help");
+    await shows(() => view.textContent, "help");
+    go("/docs/old");
+    await shows(() => window.location.pathname, "/docs/notes");
+    await shows(() => view.textContent, "docs:notes");
+    go("/docs/older");
+    await shows(() => window.location.pathname, "/docs/gone");
+    await shows(() => view.textContent, "docs:missing gone");
+    go("/nowhere");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+
+    const { view: folder } = await app(files, "/docs/guide/end");
+
+    await shows(() => folder.textContent, "docs:missing guide/end");
+
+    const { view: leaf } = await app(files, "/help/me/out");
+
+    await shows(() => leaf.textContent, "no help on me/out");
+  });
+
+  it("will answer paths no file serves with a 404, booting the app there for a code route or a Default", async () => {
+    const files = {
+      "index.tsx": FRAME,
+      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { protected Default({ path }) { return <>missing {path}</>; } }`,
+      "(docs)/(notes).tsx": PAGE,
+      "(desk)/index.tsx": `${ROUTE} export default class Desk extends Route { render() { return <>{this.children}<Route to="a"><>a</></Route></>; } }`,
+    };
+    const listed = await patterns(files);
+
+    expect(["/docs/notes", "/docs/a/b", "/desk", "/desk/a", "/nowhere"].map(path => routed(listed, path))).toEqual([true, false, true, false, false]);
+
+    const { view: code } = await app(files, "/desk/a");
+
+    await shows(() => code.textContent, "a");
+
+    const { view: lost } = await app(files, "/docs/a/b");
+
+    await shows(() => lost.textContent, "missing a/b");
+  });
+
+  it("will warn of code routes in Layout, Index or Default, never in an overridden render()", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const out = await generate({ "index.tsx": PAGE, "empty.tsx": `export default class Empty extends Model {}` });
-    expect(out).toContain('to="empty"');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("empty.tsx: a Model default without Page renders nothing."));
+    const said = () => warn.mock.calls.filter(([message]) => typeof message == "string");
+    const files = {
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout({ children }) { return <section>[{children}]<Route to="staff" as={() => <>staff</>} /></section>; } }`,
+      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+      "(desk)/index.tsx": `${ROUTE} export default class Desk extends Route { render() { return <>{this.children}<Route to="a"><>a</></Route></>; } }`,
+      "(till)/index.tsx": `${ROUTE} export default class Till extends Route { render() { return <>{this.children}<Route to="a" as={() => <>a</>} /></>; } protected Default() { return <>none</>; } }`,
+    };
+    const { view } = await app(files, "/hall/notes");
+
+    await shows(() => view.textContent, "[notes]");
+    expect(warn).toHaveBeenCalledWith('Hall: <Route to="staff"> in Layout is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="staff" />.');
+    go("/hall");
+    await shows(() => view.textContent, "[]");
+    go("/hall/staff");
+    await shows(() => view.textContent, "[]staff");
+    go("/desk/a");
+    await shows(() => view.textContent, "a");
+    go("/desk/b");
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+    go("/till/a");
+    await shows(() => view.textContent, "a");
+    go("/till/b");
+    await shows(() => view.textContent, "none");
+    expect(said()).toHaveLength(1);
     warn.mockRestore();
   });
 
-  it("will warn when an index default never places what it would hide", async () => {
+  it("will warn of a placement in Index or Default, which places nothing, leaving the file route routed", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const DROPS = "export default function Frame() { return <main />; }";
-    const DROPPING = `import { Component } from "@expressive/mvc"; export default class Frame extends Component { render() { return <main />; } }`;
-    await generate({
-      "index.tsx": `${DROPS}\n${PAGE}`,
-      "a/index.tsx": `${DROPPING}\n${LAYOUT}`,
-      "b/index.tsx": DROPS,
-      "b/c.tsx": PAGE,
-      "d/index.tsx": DROPS,
-      "e/index.tsx": `${ENTER}\n${PAGE}`,
-      "f/index.tsx": `${SCOPE}\n${PAGE}`,
-      "g/index.tsx": `import Frame from "../frame";\nexport default Frame;\n${PAGE}`,
-      "h.tsx": DROPS,
-      "i/index.tsx": DROPS,
-      "i/helper/index.tsx": "export const x = 1;",
-      "j/index.tsx": `import { Component } from "@expressive/mvc"; export default class Frame extends Component { render() { return <main>{this.props.children}</main>; } }\n${PAGE}`,
-    });
-    const warned = warn.mock.calls.map(([message]) => String(message).replace(/^.*\/app\//, "app/"));
-    expect(warned.sort()).toEqual([
-      "app/b/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
-      "app/index.tsx: the default never places its children - its Layout, Page and the routes below never show.",
+    const files = {
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Index() { return <>home<Route to="notes" /></>; } protected Default() { return <>lost<Route to="notes" /></>; } }`,
+      "(hall)/(notes).tsx": `export default () => <>notes</>;`,
+    };
+    const { view } = await app(files, "/hall");
+
+    await shows(() => view.textContent, "home");
+    go("/hall/notes");
+    await shows(() => view.textContent, "notes");
+    go("/hall/nope");
+    await shows(() => view.textContent, "lost");
+    go("/hall");
+    await shows(() => view.textContent, "home");
+    expect(warn.mock.calls).toEqual([
+      [`Hall: <Route to="notes" /> in Index places nothing - Index shows only on its Route's own path. Place it in Layout or render().`],
+      ['Hall: <Route to="notes" /> in Default places nothing - Default shows only where no route below matches. Place it in Layout or render().'],
     ]);
     warn.mockRestore();
   });
 
-  it("will mount the root's Router export in place of dev's", async () => {
-    const out = await generate({ "index.tsx": `${PAGE}\nexport class Router {}`, "a.tsx": PAGE, "_/index.tsx": `${PAGE}\nexport class Router {}` });
-    expect(out).toContain('import { NotFound, Route } from "@expressive/dev";');
-    expect(out).toContain('import { Page as Root, Router } from "../app/index.tsx";');
-    expect(out).not.toContain("app/_/");
-    expect(out).toContain("<Router {...props}>");
+  it("will warn once per Layout that renders without its children where a file route below matched, never of a function index", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(admin)/index.tsx": "export default function Admin() { return <nav>admin</nav>; }",
+      "(admin)/(claims).tsx": PAGE,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout() { return <section>hall</section>; } }`,
+      "(hall)/(deep)/(x).tsx": PAGE,
+      "(hall)/(notes).tsx": PAGE,
+    }, "/admin");
+
+    await shows(() => view.textContent, "admin");
+    go("/admin/claims");
+    await shows(() => view.textContent, "page");
+    go("/hall/notes");
+    await shows(() => view.textContent, "hall");
+    await shows(() => warn.mock.calls.length, 1);
+    expect(warn.mock.calls).toEqual([
+      [`Hall: Layout rendered without its children - /hall/notes matched below and isn't shown. Render children, or place the route with <Route to="notes" />.`],
+    ]);
   });
 
-  it("will label a route by its module's label", async () => {
-    const out = await generate({
-      "index.tsx": `${PAGE}\nexport const label = "Home";`,
-      "me/index.tsx": `${PAGE}\nexport const label = 'Me';`,
-      "me/edit.tsx": PAGE,
-      "new.tsx": `${PAGE}\nexport const label = "New \\"one\\"";`,
-      "you/index.tsx": `${PAGE}\nconst named = "You"; export { named as label };`,
-    });
-    expect(out).toContain('<Route label={"Home"} Catch={DefaultCatch}>');
-    expect(out).toContain('<Route to="me" label={"Me"}>');
-    expect(out).toContain('<Route to="new" label={"New \\"one\\""} as={New} />');
-    expect(out).toContain('<Route to="edit" as={MeEdit} />');
-    expect(out).toContain('<Route to="you" label={"You"} as={You} />');
-  });
+  it("will not warn of a frame at its own path or a 404 below it, a leaf, a placement, an overridden render(), or a child suspended or redirecting", async () => {
+    const later = () => new Promise(done => (globalThis as any).waits = [...((globalThis as any).waits ?? []), done]);
+    const warn = vi.spyOn(console, "warn");
+    const MVC = `import { Redirect, Route } from "@expressive/dev"; import { set } from "@expressive/mvc";`;
 
-  it("will throw if a label is not a string literal", async () => {
-    for (const label of [
-      "export const label = name;",
-      "export const { label } = names;",
-      "let label = 'A'; label = 'B'; export { label };",
-      "// export const label = 'Old';\nexport const label = name;",
-    ])
-      await expect(generate({ "index.tsx": `${PAGE}\n${label}` }))
-        .rejects.toThrow(/not a string literal/);
-  });
+    (globalThis as any).later = later;
 
-  it("module always exports a default App component, host-neutral", async () => {
-    const out = await generate({ "index.tsx": PAGE });
-    expect(out).toContain("const App = (props) => (");
-    expect(out).toContain("export default App;");
-    expect(out).not.toContain("@expressive/router");
-    expect(out).not.toContain("@expressive/react");
-    expect(out).not.toContain("@expressive/dom");
-  });
-});
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(hall)/index.tsx": `${ROUTE} export default class Hall extends Route { protected Layout() { return <section>hall</section>; } protected Index() { return <p>index</p>; } protected Default() { return <p>lost</p>; } }`,
+      "(hall)/(notes).tsx": PAGE,
+      "(desk)/index.tsx": `${ROUTE} export default class Desk extends Route { protected Layout() { return <section>desk:<Route to="notes" /></section>; } }`,
+      "(desk)/(notes).tsx": "export default () => <>notes</>;",
+      "(till)/index.tsx": `${ROUTE} export default class Till extends Route { protected Layout() { return <section>till</section>; } render() { return <>by hand</>; } }`,
+      "(till)/(cash).tsx": PAGE,
+      "(room).tsx": `${ROUTE} export default class Room extends Route { protected Layout() { return <section>room</section>; } }`,
+      "(shop)/index.tsx": `${ROUTE} export default class Shop extends Route { protected Layout({ children }) { return <section>shop:{children}</section>; } protected Fallback() { return <p>waiting</p>; } }`,
+      "(shop)/(cart).tsx": `${MVC} export default class Cart extends Route { items = set(() => globalThis.later().then(() => "two"), true); render() { return <>{this.items}</>; } }`,
+      "(shop)/(away).tsx": `${MVC} export default class Away extends Route { new() { throw new Redirect("/room"); } }`,
+      "(mall)/index.tsx": "export default () => <main>mall</main>;",
+      "(mall)/(cart).tsx": `${MVC} export default class Cart extends Route { items = set(() => globalThis.later().then(() => "three"), true); render() { return <>{this.items}</>; } }`,
+      "(gate)/index.tsx": `${MVC} export default class Gate extends Route { owner = set(() => globalThis.later().then(() => "ada"), true); protected Layout({ children }) { return <section>{this.owner}:{children}</section>; } }`,
+      "(gate)/(a).tsx": "export default () => <>a</>;",
+    }, "/hall");
 
-// Mirrors the generator's emit: every node is a `Route` element directly, mounted on @expressive/dom.
-describe("app/ routing (runtime)", () => {
-  browserRouter();
-
-  const RootLayout = (props: { children?: any }) => <div data-root>{props.children}</div>;
-  const Home = () => <h1>home</h1>;
-  const BlogIndex = () => <p>blog-index</p>;
-  const BlogPost = () => {
-    const { match } = Route.get();
-    return <article>post:{match!.slug}</article>;
-  };
-  const NotFound = () => <p>not-found</p>;
-
-  const Tree = () => (
-    <Route as={RootLayout}>
-      <Route as={Home} />
-      <Route to="blog">
-        <Route as={BlogIndex} />
-        <Route to=":slug" as={BlogPost} />
-      </Route>
-      <Route none as={NotFound} />
-    </Route>
-  );
-
-  const rootText = async () => (await mount(Tree)).querySelector("[data-root]")?.textContent;
-
-  it("/ → RootLayout > Home", async () => {
-    location("/");
-    expect(await rootText()).toBe("home");
-  });
-
-  it("/blog → RootLayout > BlogIndex", async () => {
-    location("/blog");
-    expect(await rootText()).toBe("blog-index");
-  });
-
-  it("/blog/:slug → nested scope resolves", async () => {
-    location("/blog/hello");
-    expect(await rootText()).toBe("post:hello");
-  });
-
-  it("/nope → NotFound", async () => {
-    location("/nope");
-    expect(await rootText()).toBe("not-found");
-  });
-
-  describe("a folder's NotFound", () => {
-    const Through = (props: { children?: any }) => props.children;
-    const Missing = () => <p>docs-missing</p>;
-    const DocsLayout = (props: { children?: any }) => <section>docs:{props.children}</section>;
-    const Slug = () => <p>slug:{Route.get().match!.slug}</p>;
-    const Rest = () => <p>rest:{Route.get().match!["*"]}</p>;
-    const text = async (Tree: () => any) => (await mount(Tree)).querySelector("[data-root]")?.textContent;
-
-    it("will show under a pass-through folder beside a param page", async () => {
-      const Tree = () => (
-        <Route as={RootLayout}>
-          <Route to="docs" as={Through}>
-            <Route as={BlogIndex} />
-            <Route none as={Missing} fallback={null} />
-          </Route>
-          <Route to=":slug" as={Slug} />
-          <Route none as={NotFound} fallback={null} />
-        </Route>
-      );
-
-      location("/docs/missing");
-      expect(await text(Tree)).toBe("docs-missing");
-      document.body.replaceChildren();
-      location("/hello");
-      expect(await text(Tree)).toBe("slug:hello");
-    });
-
-    it("will show under a Layout beside a sibling page", async () => {
-      const Tree = () => (
-        <Route as={RootLayout}>
-          <Route to="about" as={Home} />
-          <Route to="docs" as={DocsLayout}>
-            <Route as={BlogIndex} />
-            <Route none as={Missing} fallback={null} />
-          </Route>
-          <Route none as={NotFound} fallback={null} />
-        </Route>
-      );
-
-      location("/docs/missing");
-      expect(await text(Tree)).toBe("docs:docs-missing");
-    });
-
-    it("will leave a folder's paths to its [...] page, and the rest to a [...] beside it", async () => {
-      const Tree = () => (
-        <Route as={RootLayout}>
-          <Route to="docs" as={Through}>
-            <Route as={BlogIndex} />
-            <Route to="*" as={Rest} />
-          </Route>
-          <Route to="help" as={Through}>
-            <Route as={BlogIndex} />
-            <Route none as={Missing} fallback={null} />
-          </Route>
-          <Route to="*" as={Rest} />
-        </Route>
-      );
-
-      location("/docs/a/b");
-      expect(await text(Tree)).toBe("rest:a/b");
-      document.body.replaceChildren();
-      location("/help/x");
-      expect(await text(Tree)).toBe("docs-missing");
-      document.body.replaceChildren();
-      location("/else");
-      expect(await text(Tree)).toBe("rest:else");
-    });
-  });
-
-  it("will render the index alone at /, a [...] page beside it below, and a static page over both", async () => {
-    const Rest = () => <p>rest:{Route.get().match!["*"]}</p>;
-    const Tree = () => (
-      <Route as={RootLayout}>
-        <Route as={Home} />
-        <Route to="about" as={BlogIndex} />
-        <Route to="*" as={Rest} />
-      </Route>
-    );
-
-    for (const [path, text] of [["/", "home"], ["/x", "rest:x"], ["/about", "blog-index"]]) {
-      document.body.replaceChildren();
-      location(path);
-      expect((await mount(Tree)).querySelector("[data-root]")?.textContent).toBe(text);
-    }
-  });
-
-  it("will leave a [...] page without rendering it against the next page's path", async () => {
-    const Claim = () => (
-      <Route>
-        <Route to="claim" as={() => <Link to="/report">report</Link>} />
-        <Route none as={() => { throw new Redirect("/claim"); }} />
-      </Route>
-    );
-    const Report = () => Promise.resolve(() => <h1>report</h1>);
-    const Tree = () => (
-      <Route fallback={null}>
-        <Route to="report" as={Report} fallback={null} />
-        <Route to="*" as={Claim} fallback={null} />
-      </Route>
-    );
-
-    location("/claim");
-    const root = await mount(Tree);
-
-    root.querySelector("a")!.click();
-    await settle();
-    await settle();
-
-    expect(window.location.pathname).toBe("/report");
-    expect(root.textContent).toBe("report");
-  });
-
-  it("will hold a folder's page under a Layout reading the path while the next page loads", async () => {
-    let load!: (page: () => any) => void;
-    const Post = () => new Promise<() => any>(resolve => (load = resolve));
-    const Shell = (props: { children?: any }) => <section data-path={Route.get().router.path}>{props.children}<Link to="/blog/x">x</Link></section>;
-    const Tree = () => (
-      <Route fallback={null}>
-        <Route to="blog" as={Shell} fallback={null}>
-          <Route as={BlogIndex} fallback={null} />
-          <Route to=":slug" as={Post} fallback={null} />
-        </Route>
-      </Route>
-    );
-
-    location("/blog");
-    const root = await mount(Tree);
-
-    root.querySelector("a")!.click();
-    await settle();
-    await settle();
-
-    expect(root.textContent).toBe("blog-indexx");
-
-    load(() => <p>post</p>);
-    await vi.waitFor(() => expect(root.textContent).toBe("postx"));
-  });
-
-  it("will let a static page shadow a param folder beside it, as the tree passes it through", async () => {
-    const Through = (props: { children?: any }) => props.children;
-    const Room = () => <p>room:{Route.get().match!.id}</p>;
-    const Rooms = () => (
-      <Route as={RootLayout}>
-        <Route to="room">
-          <Route to="new" as={() => <p>new</p>} />
-          <Route to=":id" as={Through}>
-            <Route as={Room} />
-            <Route to="notes" as={() => <p>notes</p>} />
-          </Route>
-        </Route>
-      </Route>
-    );
-
-    location("/room/new");
-    expect((await mount(Rooms)).querySelector("[data-root]")?.textContent).toBe("new");
-  });
-});
-
-describe("app/ routing (scope)", () => {
-  browserRouter();
-
-  it("provides a default Model to the layout and pages while the route is matched", async () => {
-    const lives: string[] = [];
-
-    class Session extends Model {
-      user = "ada";
-      protected new() {
-        lives.push("new");
-        return () => lives.push("gone");
-      }
-    }
-
-    const Shell = (props: { children?: any }) => <div data-shell>{Session.get().user}:{props.children}</div>;
-    const Scoped = (props: { children?: any }) => <Component for={Session}><Shell {...props} /></Component>;
-    const Account = () => <span>{Session.get().user}</span>;
-    const Home = () => <span>home</span>;
-
-    const Tree = () => (
-      <Route>
-        <Route as={Home} />
-        <Route to="account" as={Scoped}>
-          <Route as={Account} />
-        </Route>
-      </Route>
-    );
-
-    location("/account");
-    const root = await mount(Tree);
-
-    expect(root.querySelector("[data-shell]")?.textContent).toBe("ada:ada");
-    expect(lives).toEqual(["new"]);
-
-    window.history.pushState(null, "", "/");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    await settle();
-
-    expect(root.textContent).toBe("home");
-    expect(lives).toEqual(["new", "gone"]);
-  });
-
-  it("provides a default class loaded on demand", async () => {
-    class Session extends Model {
-      user = "ada";
-    }
-
-    const Scope = () => Promise.resolve({ default: Session }).then(m => (props: { children?: any }) => <Component for={m.default}>{props.children}</Component>);
-    const Account = () => <span>{Session.get().user}</span>;
-
-    const Tree = () => (
-      <Route>
-        <Route to="account" as={Scope} fallback={null}>
-          <Route as={Account} fallback={null} />
-        </Route>
-      </Route>
-    );
-
-    location("/account");
-    const root = await mount(Tree);
-    await settle();
-    expect(root.textContent).toBe("ada");
-  });
-
-  it("renders a Component default as the layout", async () => {
-    class Frame extends Component {
-      render(props: { children?: any }) {
-        return <section data-frame>{props.children}</section>;
-      }
-    }
-
-    const Tree = () => (
-      <Route>
-        <Route to="x" as={Frame}>
-          <Route as={() => <span>inside</span>} />
-        </Route>
-      </Route>
-    );
-
-    location("/x");
-    const root = await mount(Tree);
-    expect(root.querySelector("[data-frame]")?.textContent).toBe("inside");
-  });
-});
-
-describe("app/ routing (generated)", () => {
-  browserRouter();
-
-  const dirs: string[] = [];
-  const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
-  const BUILD = join(import.meta.dirname, "../../build");
-
-  beforeAll(() => mkdirSync(BUILD, { recursive: true }));
-  afterAll(() => rmSync(BUILD, { recursive: true, force: true }));
-
-  afterEach(() => {
-    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-  });
-
-  async function app(files: Record<string, string>, path: string, before?: (module: any) => unknown) {
-    const root = mkdtempSync(join(BUILD, "routes-"));
-    const appDir = join(root, "app");
-    const out = join(root, "out", "routes.tsx");
-
-    dirs.push(root);
-
-    for (const [file, src] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), PRAGMA + src);
-    }
-
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, PRAGMA + await generateRoutes(appDir, dirname(out), scanExports));
-
-    location(path);
-
-    const module = await import(/* @vite-ignore */ out);
-
-    await before?.(module);
-
-    return mount(module.default);
-  }
-
-  const shows = (read: () => unknown, expected: string) => vi.waitFor(() => expect(read()).toBe(expected));
-
-  describe("preload", () => {
-    const FILES = {
-      "app/index.tsx": `export const Loading = () => <p>loading</p>;`,
-      "app/about.tsx": `export const Page = () => <h1>about</h1>;`,
+    const release = async () => {
+      await vi.waitFor(() => expect((globalThis as any).waits?.length).toBeTruthy());
+      (globalThis as any).waits.shift()();
     };
 
-    async function watch(before?: (module: any) => unknown) {
-      const seen: string[] = [];
-      const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
-      let module: any;
-
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-
-      const view = await app(FILES, "/about", loaded => before?.(module = loaded));
-
-      await shows(() => view.querySelector("h1")?.textContent, "about");
-      observer.disconnect();
-
-      return { module, loading: seen.some(text => text.includes("loading")) };
-    }
-
-    it("will record the lazy files a render used", async () => {
-      const { module, loading } = await watch(() => {});
-
-      expect([...module.used]).toEqual(["app/about.tsx"]);
-      expect(loading).toBe(true);
-    });
-
-    it("will record a class page it enters", async () => {
-      let module: any;
-      const view = await app({
-        "app/index.tsx": `export const Catch = ({ error }) => <p>{error.message}</p>;`,
-        "app/docs.tsx": `import { Component } from "@expressive/mvc"; export default class Docs extends Component { render() { return <h1>docs</h1>; } }`,
-      }, "/docs", loaded => (module = loaded));
-
-      await shows(() => view.querySelector("h1")?.textContent, "docs");
-      expect(module.used.has("app/docs.tsx")).toBe(true);
-    });
-
-    it("will hand a load that fails or resolves no component to Catch", async () => {
-      const view = await app({
-        "app/index.tsx": `export const Catch = ({ error }) => <p>{error.message}</p>;`,
-        "app/broken.tsx": `throw new Error("boom"); export const Page = () => <h1>never</h1>;`,
-        "app/empty.tsx": `export let Page;`,
-      }, "/broken");
-
-      await shows(() => view.querySelector("p")?.textContent, "boom");
-
-      location("/empty");
-      await shows(() => view.querySelector("p")?.textContent, "app/empty.tsx resolved no component.");
-    });
-
-    it("will render a preloaded file without suspending", async () => {
-      const { loading } = await watch(module => module.preload(["app/about.tsx", "app/missing.tsx"]));
-
-      expect(loading).toBe(false);
-    });
-  });
-
-  const FRAME = `import { Component } from "@expressive/mvc";
-    export class Frame extends Component {
-      title = "frame";
-      render(props) { return <section>{this.title}:{props.children}</section>; }
-    }`;
-  const SESSION = `import { Model } from "@expressive/mvc";
-    export class Session extends Model { user = "ada"; }`;
-  const GUARD = `export const guard = () => "/";`;
-  const PAGE = `export const Page = () => <h1>page</h1>;`;
-  const USER = `import { Session } from "../lib/session"; export const Page = () => <h1>{Session.get().user}</h1>;`;
-
-  const FRAMED = `export const Page = () => <h1>{Frame.get().title}</h1>;`;
-
-  it.each([
-    ["at the root", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${FRAMED}` }, "/"],
-    ["beside a Layout", { "app/index.tsx": `import { Frame } from "../lib/frame"; export default Frame; ${FRAMED} export const Layout = props => <main>{props.children}</main>;` }, "/"],
-    ["on a lazy folder", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${FRAMED}` }, "/x"],
-    ["on a lazy folder beside a Layout", { "app/index.tsx": PAGE, "app/x/index.tsx": `import { Frame } from "../../lib/frame"; export default Frame; ${FRAMED} export const Layout = props => <main>{props.children}</main>;` }, "/x"],
-  ])("will provide a default Component imported from elsewhere to the page, not render it, %s", async (_, files, path) => {
-    const root = await app({ ...files, "lib/frame.tsx": FRAME }, path);
-    await shows(() => root.querySelector("h1")?.textContent, "frame");
-    expect(root.querySelector("section")).toBeNull();
-  });
-
-  it("will provide a default Component declared in the module to the page, not render it", async () => {
-    const root = await app({ "app/index.tsx": PAGE, "app/x.tsx": `${FRAME.replace("export class", "export default class")} ${FRAMED}` }, "/x");
-    await shows(() => root.querySelector("h1")?.textContent, "frame");
-    expect(root.querySelector("section")).toBeNull();
-  });
-
-  it("will provide a default Model imported from elsewhere", async () => {
-    const root = await app({ "app/index.tsx": `export { Session as default } from "../lib/session"; ${USER}`, "lib/session.ts": SESSION }, "/");
-    await shows(() => root.textContent, "ada");
-  });
-
-  it("will render a function default around Layout and Page", async () => {
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/x/index.tsx": `export default function Frame({ children }) { return <section>outer:{children}</section>; } export const Layout = ({ children }) => <main>middle:{children}</main>; ${PAGE}`,
-    }, "/x");
-    await shows(() => root.textContent, "outer:middle:page");
-  });
-
-  it("will render a function default as a leaf page", async () => {
-    const root = await app({ "app/index.tsx": PAGE, "app/leaf.tsx": `export default () => <p>leaf</p>;` }, "/leaf");
-    await shows(() => root.textContent, "leaf");
-  });
-
-  it("will render a Component default as a leaf page", async () => {
-    const root = await app({ "app/index.tsx": PAGE, "app/leaf.tsx": `import { Component } from "@expressive/mvc"; export default class Leaf extends Component { render() { return <p>leaf</p>; } }` }, "/leaf");
-    await shows(() => root.textContent, "leaf");
-  });
-
-  it("will warn once for an imported Model leaf without Page", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/empty.tsx": `export { State as default } from "../lib/state";`,
-      "lib/state.ts": `import { Model } from "@expressive/mvc"; export class State extends Model {}`,
-    }, "/empty");
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("app/empty.tsx: a Model default without Page renders nothing."));
-    expect(root.textContent).toBe("");
-    window.history.pushState(null, "", "/");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    await shows(() => root.textContent, "page");
-    window.history.pushState(null, "", "/empty");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    await shows(() => root.textContent, "");
-    expect(warn).toHaveBeenCalledTimes(1);
-    warn.mockRestore();
-  });
-
-  it("will warn for a subclassed Model default with no Page", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/empty.tsx": 'import { Base } from "../lib/base"; export default class L extends Base {}',
-      "lib/base.ts": 'import { Model } from "@expressive/mvc"; export class Base extends Model {}',
-    }, "/empty");
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("app/empty.tsx: a Model default without Page renders nothing."));
-    expect(root.textContent).toBe("");
-    warn.mockRestore();
-  });
-
-  it("will render an imported Component leaf without a Model warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/view.tsx": `export { View as default } from "../lib/view";`,
-      "lib/view.tsx": `import { Component } from "@expressive/mvc"; export class View extends Component { render() { return <p>view</p>; } }`,
-    }, "/view");
-    await shows(() => root.textContent, "view");
+    await shows(() => view.textContent, "hall");
+    go("/hall/nope");
+    await shows(() => view.querySelector("section")?.textContent, "hall");
+    go("/desk/notes");
+    await shows(() => view.textContent, "desk:notes");
+    go("/till/cash");
+    await shows(() => view.textContent, "by hand");
+    go("/room");
+    await shows(() => view.textContent, "room");
+    go("/shop/cart");
+    await shows(() => view.textContent, "shop:waiting");
+    await release();
+    await shows(() => view.textContent, "shop:two");
+    go("/shop/away");
+    await shows(() => view.textContent, "room");
+    go("/mall/cart");
+    await shows(() => (globalThis as any).waits?.length, 1);
+    await release();
+    await shows(() => view.textContent, "three");
+    go("/gate");
+    await shows(() => (globalThis as any).waits?.length, 1);
+    go("/gate/a");
+    await release();
+    await shows(() => view.textContent, "ada:a");
     expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
+    delete (globalThis as any).later;
+    delete (globalThis as any).waits;
   });
 
-  it("will reject a string returned by a default function, naming its module", async () => {
-    const root = await app({
-      "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`,
-      "app/x.tsx": `import { guard } from "../lib/guard"; export default guard; export const Page = () => <h1>x</h1>;`,
-      "lib/guard.ts": GUARD,
-    }, "/x");
+  it("will not warn of a Layout that reads its children but shows them only sometimes", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const MVC = `import { Route } from "@expressive/dev";`;
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(menu)/index.tsx": `${MVC} export default class Menu extends Route { open = false; new() { globalThis.open = () => (this.open = true); } protected Layout({ children }) { return <section>menu:{this.open && children}</section>; } }`,
+      "(menu)/(x).tsx": "export default () => <>items</>;",
+    }, "/menu/x");
 
-    await shows(() => root.textContent, "app/x.tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
-    expect(window.location.pathname).toBe("/x");
+    await shows(() => view.textContent, "menu:");
+    (globalThis as any).open();
+    await shows(() => view.textContent, "menu:items");
+    expect(warn).not.toHaveBeenCalled();
+    delete (globalThis as any).open;
   });
 
-  it("will reject a string returned by an inline default function", async () => {
-    const root = await app({ "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`, "app/x.tsx": `${PAGE} export default () => "/";` }, "/x");
-    await shows(() => root.textContent, "app/x.tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
-    expect(window.location.pathname).toBe("/x");
+  it("will style Layout and Index by their keys in their Route's map", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room).tsx": `import { Route, style } from "@expressive/dev";
+        export default class Room extends Route {
+          protected Layout({ children }) { return <section _frame>{children}</section>; }
+          protected Index() { return <p _line>room</p>; }
+        }
+
+        style(Room, { _Layout: { _frame: { color: "red" } }, _Index: { _line: { color: "blue" } } });`,
+    }, "/room");
+
+    await shows(() => view.textContent, "room");
+    expect(getComputedStyle(view.querySelector("section")!).color).toBe("red");
+    expect(getComputedStyle(view.querySelector("p")!).color).toBe("blue");
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it("will reject a string resolved by an async default function", async () => {
-    const root = await app({
-      "app/index.tsx": `${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`,
-      "app/x.tsx": `${PAGE} export default async () => "/";`,
-    }, "/x");
-    await shows(() => root.textContent, "app/x.tsx: a function default is a component and must not return a string. Wrap text in a fragment.");
+  it("will hand a nested param folder's rest to a page below it, and unmatched paths to the root's Default", async () => {
+    const files = {
+      "index.tsx": `import { Route } from "@expressive/dev";
+        export default class App extends Route {
+          protected Layout({ children }) { return <main>{children}</main>; }
+          protected Index() { return <>home</>; }
+          protected Default() { return <p>lost</p>; }
+        }`,
+      "(admin)/index.tsx": `${ROUTE} export default class Admin extends Route { protected Layout({ children }) { return <section>admin:{children}</section>; } }`,
+      "(admin)/(claim)/[id]/index.tsx": `${ROUTE}
+        export default class Claim extends Route {
+          id = "";
+          protected Layout({ children }) { return <>claim {this.id}:{children}</>; }
+          protected Index() { return <>summary</>; }
+        }`,
+      "(admin)/(claim)/[id]/[...tab].tsx": `export default ({ tab }) => <>{tab.join("/")}</>;`,
+      "(admin)/(claim)/[id]/(notes).tsx": `export default () => <>notes</>;`,
+    };
+    const { view } = await app(files, "/admin/claim/7");
+
+    await shows(() => view.textContent, "admin:claim 7:summary");
+    go("/admin/claim/7/documents");
+    await shows(() => view.textContent, "admin:claim 7:documents");
+    go("/admin/claim/7/notes");
+    await shows(() => view.textContent, "admin:claim 7:notes");
+    go("/admin/nowhere");
+    await shows(() => view.textContent, "lost");
+    go("/nowhere");
+    await shows(() => view.textContent, "lost");
+    go("/");
+    await shows(() => view.textContent, "home");
+
+    const { view: cold } = await app(files, "/admin/claim/8/documents/2");
+
+    await shows(() => cold.textContent, "admin:claim 8:documents/2");
+
+    const { view: lost } = await app(files, "/admin/nowhere");
+
+    await shows(() => lost.textContent, "lost");
   });
 
-  it("will send unmatched children of a leaf Catch to the root's Catch", async () => {
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/foo.tsx": `${PAGE} export const Catch = () => <p>leaf catch</p>;`,
-    }, "/foo/bar");
-    await shows(() => root.querySelector("h1")?.textContent, "404 - Not found");
+  it("will end Catch when the path changes, without a retry", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${ROUTE}
+        export default class Shop extends Route {
+          protected Layout({ children }) { return <section>shop:{children}</section>; }
+          protected Catch({ error }) { return <button onClick={() => this.go("/shop")}>{error.message}</button>; }
+        }`,
+      "(shop)/(cart).tsx": `export default () => { throw new Error("empty"); };`,
+      "(shop)/(till).tsx": `export default () => <>till</>;`,
+    }, "/shop/cart");
+
+    await shows(() => view.textContent, "empty");
+    view.querySelector("button")!.click();
+    await shows(() => window.location.pathname, "/shop");
+    await shows(() => view.textContent, "shop:");
+    go("/shop/cart");
+    await shows(() => view.textContent, "empty");
+    go("/shop/till");
+    await shows(() => view.textContent, "shop:till");
   });
 
-  it("will replace a cold entry for a thrown Redirect in a generated page", async () => {
-    const before = window.history.length;
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/old.tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/new"); };`,
-      "app/new.tsx": `export const Page = () => <p>new</p>;`,
-    }, "/old");
-    await shows(() => root.textContent, "new");
-    expect(window.location.pathname).toBe("/new");
-    expect(window.history.length).toBe(before);
+  it("will end a caught error when the path changes", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; return new Promise(() => {}); } render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`,
+      "(broke).tsx": `export default () => { throw new Error("broke"); };`,
+    }, "/broke");
+
+    await shows(() => view.textContent, "broke");
+    go("/");
+    await shows(() => view.textContent, "home");
   });
 
-  it("will push a thrown Redirect after generated in-app navigation", async () => {
-    const root = await app({
-      "app/index.tsx": `import { Link } from "@expressive/dev"; export const Page = () => <Link to="/old">Go</Link>;`,
-      "app/old.tsx": `import { Redirect } from "@expressive/dev"; export const Page = () => { throw new Redirect("/new"); };`,
-      "app/new.tsx": `export const Page = () => <p>new</p>;`,
-    }, "/");
-    const before = window.history.length;
-    (root.querySelector("a") as HTMLElement).click();
-    await shows(() => root.textContent, "new");
-    expect(window.location.pathname).toBe("/new");
-    expect(window.history.length).toBe(before + 1);
+  it("will end a caught error on a hot update", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; return new Promise(() => {}); } render() { return <main>{this.children}</main>; } }`,
+      "(broke).tsx": `export default () => { if (!globalThis.fixed) throw new Error("broke"); return <h1>fixed</h1>; };`,
+    }, "/broke");
+
+    await shows(() => view.textContent, "broke");
+    (globalThis as any).fixed = true;
+    update([]);
+    await shows(() => view.textContent, "fixed");
+    delete (globalThis as any).fixed;
   });
 
-  it("will throw naming the route for a default imported from elsewhere that is a class but not a Model", async () => {
-    const root = await app({ "app/index.tsx": `import { Plain } from "../lib/plain"; export default Plain; ${PAGE} export const Catch = ({ error }) => <p>{error.message}</p>;`, "lib/plain.ts": "export class Plain {}" }, "/");
-    await shows(() => root.textContent, "app/index.tsx: the default export Plain is a class but not a Model or Component.");
+  it("will hand an error its catch() throws or rejects with to the catch() above", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>outer {error.message}</p>; } render() { return <main>{this.children}</main>; } }`,
+      "(a)/index.tsx": `${ROUTE} export default class A extends Route { catch(error) { throw new Error("thrown " + error.message); } render() { return <>{this.children}</>; } }`,
+      "(a)/(x).tsx": `export default () => { throw new Error("x"); };`,
+      "(b)/index.tsx": `${ROUTE} export default class B extends Route { catch(error) { return Promise.reject(new Error("rejected " + error.message)); } render() { return <>{this.children}</>; } }`,
+      "(b)/(y).tsx": `export default () => { throw new Error("y"); };`,
+    }, "/a/x");
+
+    await shows(() => view.textContent, "outer thrown x");
+    go("/b/y");
+    await shows(() => view.textContent, "outer rejected y");
   });
 
-  it("will throw NotFound into the folder Catch for an unmatched child", async () => {
-    const root = await app({
-      "app/index.tsx": PAGE,
-      "app/docs/index.tsx": `export const Page = () => <h1>docs</h1>; export const Catch = ({ error }) => <p>{error.constructor.name}</p>;`,
-    }, "/docs/absent");
-    await shows(() => root.textContent, "NotFound");
+  it("will rebuild a route class when its new() changes in a hot update, and keep it for other edits", async () => {
+    const { view, root } = await app({
+      "index.tsx": FRAME,
+      "(count).tsx": `${ROUTE} export default class Count extends Route { built = 0; new() { this.built = globalThis.builds = (globalThis.builds ?? 0) + 1; } render() { return <h1>{this.built}</h1>; } }`,
+      "(plain).tsx": `export default () => <h1>plain</h1>;`,
+    }, "/count");
+
+    await shows(() => view.textContent, "1");
+
+    const { default: Count } = await import(/* @vite-ignore */ join(root, "app/(count).tsx"));
+
+    update(["/app/(count).tsx"]);
+    update(["/app/(other).tsx"]);
+    update();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(view.textContent).toBe("1");
+
+    Object.defineProperty(Count.prototype, "new", {
+      configurable: true,
+      value(this: { built: number }) {
+        this.built = ++(globalThis as any).builds;
+      },
+    });
+    update(["/app/(count).tsx"]);
+    await shows(() => view.textContent, "2");
+
+    go("/plain");
+    await shows(() => view.textContent, "plain");
+    update(["/app/(plain).tsx"]);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(view.textContent).toBe("plain");
+    delete (globalThis as any).builds;
   });
 
-  it("will show the default Catch for an unmatched root URL", async () => {
-    const root = await app({ "app/index.tsx": PAGE }, "/absent");
-    await shows(() => root.querySelector("h1")?.textContent, "404 - Not found");
-    expect(root.querySelector('a[href="/"]')?.textContent).toBe("Home");
-  });
+  it("will set an index's params from a page below it, through the route that built it, going to its path", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/[id]/index.tsx": `${ROUTE} export default class Room extends Route { id = ""; render() { return <>{this.children}</>; } }`,
+      "(room)/[id]/(notes).tsx": `import Room from "."; export default () => { const room = Room.get(); return <button onClick={() => room.go({ id: "9" })}>notes {room.id}</button>; };`,
+    }, "/room/1/notes");
 
-  it("will show the default Catch for an unmatched URL below a folder without Catch", async () => {
-    const root = await app({ "app/index.tsx": PAGE, "app/docs/index.tsx": PAGE }, "/docs/absent");
-    await shows(() => root.querySelector("h1")?.textContent, "404 - Not found");
-    expect(root.textContent).toContain("No route matched.");
-  });
-
-  it("will show the default Catch for an ordinary render error", async () => {
-    const logged = vi.spyOn(console, "error");
-    const root = await app({ "app/index.tsx": `export const Page = () => { throw new Error("broken"); };` }, "/");
-    await shows(() => root.querySelector("h1")?.textContent, "Something went wrong");
-    expect(root.querySelector("button")?.textContent).toBe("Try again");
-    expect(root.querySelector('a[href="/"]')?.textContent).toBe("Home");
-    expect(root.textContent).toContain("broken");
-    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ message: "broken" }));
-    logged.mockRestore();
+    await shows(() => view.textContent, "notes 1");
+    view.querySelector("button")!.click();
+    await shows(() => window.location.pathname, "/room/9");
   });
 });
 
-describe("app/ routing (Params)", () => {
-  browserRouter();
+describe("app errors", () => {
+  const GUARD = (body: string) => `import { NotFound, Redirect, Route } from "@expressive/dev"; import { Model, set } from "@expressive/mvc"; ${body}`;
+  const CAUGHT = `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>caught {error.message}</p>; } render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`;
 
-  const dirs: string[] = [];
-  const PRAGMA = "/** @jsxImportSource @expressive/dev */\n";
-  const BUILD = join(import.meta.dirname, "../../build");
-
-  beforeAll(() => mkdirSync(BUILD, { recursive: true }));
-  afterAll(() => rmSync(BUILD, { recursive: true, force: true }));
-
-  afterEach(() => {
-    while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
-  });
-
-  /** Generate the tree, then bind each `Params` to its generated module as dev's plugin does. */
-  async function app(files: Record<string, string>, path: string) {
-    const root = mkdtempSync(join(BUILD, "params-"));
-    const out = join(root, "out", "routes.tsx");
-    const moduleOf = (tag: string) => join(root, "out", tag.replaceAll("/", "_"));
-
-    dirs.push(root);
-    mkdirSync(dirname(out), { recursive: true });
-
-    for (const [file, src] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), PRAGMA + src);
-    }
-
-    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), scanExports, tag => "./" + relative(dirname(out), moduleOf(tag))));
-
-    for (const file of Object.keys(files)) {
-      const full = join(root, file);
-      const source = readFileSync(full, "utf8");
-      const found = declared(file, full, source);
-
-      if (!found) continue;
-
-      writeFileSync(moduleOf(file), paramsModule(file, found.keys));
-      writeFileSync(full, source.slice(0, found.start) + `import { Params } from ${JSON.stringify(relative(dirname(full), moduleOf(file)))}; export { Params };` + source.slice(found.end));
-    }
-
-    location(path);
-
-    const { default: App } = await import(/* @vite-ignore */ out);
-
-    return { view: await mount(App) };
-  }
-
-  const shows = (read: () => unknown, expected: string) => vi.waitFor(() => expect(read()).toBe(expected));
-  const ROOT = `export const Page = () => <h1>home</h1>; export const Catch = ({ error }) => <p>{error.constructor.name}: {error.message}</p>;`;
-
-  it("will read three levels, one interleaved, with the same key at two", async () => {
+  it("will follow a Redirect an async new() throws, and give the catch() above a NotFound or another error", async () => {
     const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/org/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>org</h1>;`,
-      "app/org/staff/team/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>team</h1>;`,
-      "app/org/staff/team/member.tsx": `
-        import { Params as Org } from "../..";
-        import { Params as Team } from ".";
-        export const Params = { name: "" };
-        export const Page = () => <h1>{Params.name}/{Team.id}/{Org.id}</h1>;`,
-    }, "/org/acme/staff/team/core/member/bob");
+      "index.tsx": CAUGHT,
+      "(login).tsx": `export default () => <h1>login</h1>;`,
+      "(admin).tsx": GUARD(`export default class Admin extends Route { async new() { throw new Redirect("/login"); } render() { return <h1>admin</h1>; } }`),
+      "(gone).tsx": GUARD(`export default class Gone extends Route { async new() { throw new NotFound("gone"); } render() { return <h1>gone?</h1>; } }`),
+      "(broke).tsx": GUARD(`export default class Broke extends Route { async new() { throw new Error("broke"); } render() { return <h1>broke?</h1>; } }`),
+      "(owned).tsx": GUARD(`class Child extends Model { async new() { throw new NotFound("owned"); } } export default class Owned extends Route { child = new Child(); render() { return <h1>owned?</h1>; } }`),
+    }, "/admin");
 
-    await shows(() => view.querySelector("h1")?.textContent, "bob/core/acme");
+    await shows(() => window.location.pathname, "/login");
+    await shows(() => view.textContent, "login");
+    go("/gone");
+    await shows(() => view.textContent, "caught gone");
+    go("/broke");
+    await shows(() => view.textContent, "caught broke");
+    go("/owned");
+    await shows(() => view.textContent, "caught owned");
   });
 
-  it("will serve a default's bare path, filling the default for a relative link", async () => {
+  it("will give a route its own NotFound when it declares catch(), and settle one reported twice once", async () => {
     const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/space/index.tsx": `
-        import { Link } from "@expressive/dev";
-        import { Model } from "@expressive/mvc";
-        export const Params = { id: "lobby" };
-        export default class Space extends Model { name = Params.id; }
-        export const Page = () => <><h1>space {Space.get().name}</h1><Link to="notes">notes</Link><Link to=".">here</Link><Link to="?q=1">query</Link><Link to="../about">about</Link></>;`,
-      "app/space/notes.tsx": `import { Params } from "."; export const Page = () => <h1>notes {Params.id}</h1>;`,
-      "app/about.tsx": `import { Link } from "@expressive/dev"; export const Page = () => <><h1>about</h1><Link to="space">space</Link></>;`,
-    }, "/space");
-    const hrefs = () => [...view.querySelectorAll("a")].map(a => a.getAttribute("href"));
+      "index.tsx": FRAME,
+      "(gone).tsx": GUARD(`class Twice extends Model { async new() { throw new NotFound("twice"); } } export default class Gone extends Route { a = new Twice(); b = new Twice(); catch(error) { this.fallback = <p>own {error.message}</p>; } render() { return <h1>gone?</h1>; } }`),
+    }, "/gone");
 
-    await shows(() => view.querySelector("h1")?.textContent, "space lobby");
-    expect(hrefs()).toEqual(["/space/lobby/notes", "/space/", "/space/?q=1", "/about"]);
-
-    view.querySelector("a")!.click();
-    await shows(() => view.querySelector("h1")?.textContent, "notes lobby");
-    expect(window.location.pathname).toBe("/space/lobby/notes");
-
-    window.history.pushState(null, "", "/space/deck");
-    await shows(() => view.querySelector("h1")?.textContent, "space deck");
-    expect(hrefs()).toEqual(["/space/deck/notes", "/space/deck/", "/space/deck/?q=1", "/space/about"]);
-
-    window.history.pushState(null, "", "/about");
-    await shows(() => view.querySelector("h1")?.textContent, "about");
-    expect(hrefs()).toEqual(["/about/space"]);
+    await shows(() => view.textContent, "own twice");
+    go("/");
+    await shows(() => view.textContent, "home");
   });
 
-  it("will read a rest param as the path's remaining segments", async () => {
-    const files = { "app/index.tsx": ROOT, "app/docs.tsx": `import { Route } from "@expressive/dev"; export const Params = { path: [] as string[] }; export const Page = () => { const route = Route.get(); return <><h1>{Params.path.length}:{Params.path.join("+")}</h1><button onClick={() => route.goto({ path: ["x", "y"] })}>go</button></>; };` };
-
-    for (const [path, text] of [["/docs", "0:"], ["/docs/a/b", "2:a+b"]]) {
-      document.body.replaceChildren();
-      const { view } = await app(files, path);
-      await shows(() => view.querySelector("h1")?.textContent, text);
-    }
-
-    document.querySelector("button")!.click();
-    await shows(() => document.querySelector("h1")?.textContent, "2:x+y");
-    expect(window.location.pathname).toBe("/docs/x/y");
-  });
-
-  it("will set a route's Params in place, filling defaults", async () => {
+  it("will drop what a left route's async new() throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/list.tsx": `
-        import { Route } from "@expressive/dev";
-        export const Params = { tab: "all", page: 1 };
-        export const Page = () => { const route = Route.get(); const { tab, page } = Params; return <><h1>{tab} {page + 1}</h1><button onClick={() => route.goto({ page: 2 })}>next</button><i onClick={() => route.goto({ nope: 1 })}>bad</i></>; };`,
-    }, "/list");
+      "index.tsx": CAUGHT,
+      "(slow).tsx": GUARD(`
+        const late = () => new Promise(done => (globalThis.fails = [...(globalThis.fails ?? []), done]));
+        class Child extends Model { async new() { await late(); throw new NotFound("child"); } }
+        export default class Slow extends Route { child = new Child(); async new() { await late(); throw new Error("late"); } render() { return <h1>slow</h1>; } }`),
+    }, "/slow");
 
-    await shows(() => view.querySelector("h1")?.textContent, "all 2");
+    await shows(() => view.textContent, "slow");
+    go("/");
+    await shows(() => view.textContent, "home");
+    for (const fail of (globalThis as any).fails) fail();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(view.textContent).toBe("home");
+    expect(error).not.toHaveBeenCalled();
+    delete (globalThis as any).fails;
+  });
+
+  it("will pass a NotFound up past router Routes to the root's 404, and from a Route's own Default", async () => {
+    const files = {
+      "index.tsx": `import { Route as Plain } from "@expressive/router"; import { Component, Model } from "@expressive/mvc"; import { NotFound } from "@expressive/dev";
+        class Empty extends Model { async new() { throw new NotFound("empty"); } }
+        class Odd extends Component { empty = new Empty(); render() { return <h1>odd</h1>; } }
+        export default props => <main>{props.children}<Plain to="odd" as={Odd} /></main>;`,
+      "(shop).tsx": `${ROUTE} export default class Shop extends Route { render() { return <this.Default path="" />; } }`,
+    };
+    const { view } = await app(files, "/odd");
+
+    await shows(() => view.textContent, "404 - Not foundNo route matched.Home");
+
+    const { view: shop } = await app(files, "/shop");
+
+    await shows(() => shop.textContent, "404 - Not foundNo route matched.Home");
+  });
+
+  it("will show the Default of a Route class rendered in code for a NotFound below it", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(code).tsx": GUARD(`
+        const Missing = () => { throw new NotFound(); };
+        class Code extends Route { Default({ path }) { return <p>lost {path}</p>; } render() { return <Missing />; } }
+        export default () => <Code to="*" />;`),
+    }, "/code");
+
+    await shows(() => view.textContent, "lost ");
+  });
+
+  it("will pass on other errors - an effect's, and one outside any route", async () => {
+    const { Model } = await import("@expressive/mvc");
+    const { NotFound } = await import("@expressive/rpc");
+    const seen: string[] = [];
+    const stop = Model.on({
+      catch(error) {
+        seen.push((error as Error).message);
+      },
+    });
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(tick).tsx": GUARD(`
+        export default class Tick extends Route {
+          n = 0;
+          late = set(async () => { throw new Error("field"); });
+          new() { this.get(state => { if (state.n) throw new Error("effect"); }); }
+          render() { return <button onClick={() => this.n++}>tick</button>; }
+        }`),
+    }, "/tick");
+
+    await shows(() => view.textContent, "tick");
     view.querySelector("button")!.click();
-    await shows(() => view.querySelector("h1")?.textContent, "all 3");
-    expect(window.location.pathname).toBe("/list/all/2");
-    expect(() => (view.querySelector("i") as HTMLElement).click()).toThrow('app/list.tsx: Params has no "nope" - it declares tab, page.');
-  });
+    await vi.waitFor(() => expect(seen).toEqual(["effect"]));
 
-  it("will 404 in the parent's Catch for a segment that isn't a number", async () => {
-    const files = {
-      "app/index.tsx": ROOT,
-      "app/issue.tsx": `export const Params = { n: 0 }; export const Page = () => <h1>issue {Params.n + 1}</h1>;`,
-      "app/box/index.tsx": `export const Params = { n: 0 }; export const Page = () => <h1>box</h1>; export const Catch = ({ error }) => <p>box catch {Params.n}: {error.message}</p>;`,
-      "app/box/lid.tsx": `export const Page = () => { throw new Error("lid"); };`,
-    };
-
-    for (const [path, text] of [["/issue/7", "issue 8"], ["/issue/seven", "NotFound: "], ["/box/x", "NotFound: "], ["/box/x/lid", "NotFound: "], ["/box/3/lid", "box catch 3: lid"]]) {
-      document.body.replaceChildren();
-      const { view } = await app(files, path);
-      await shows(() => path + " " + view.textContent, path + " " + text);
+    class Stray extends Model {
+      async new() {
+        throw new NotFound("stray");
+      }
     }
-  });
 
-  it("will leave the 404 for a valid segment after an invalid one", async () => {
-    const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/box/index.tsx": `export const Params = { n: 0 }; export const Page = () => <h1>box {Params.n}</h1>;`,
-      "app/box/lid.tsx": `import { Params } from "."; export const Page = () => <h1>lid {Params.n}</h1>;`,
-    }, "/box/x");
-
-    await shows(() => view.textContent, "NotFound: ");
-
-    for (const [path, text] of [["/box/3/lid", "lid 3"], ["/box/y/lid", "NotFound: "], ["/box/4/lid", "lid 4"], ["/box/z", "NotFound: "], ["/box/5", "box 5"]]) {
-      window.history.pushState(null, "", path);
-      await shows(() => path + " " + view.textContent, path + " " + text);
+    class Broke extends Model {
+      async new() {
+        throw new Error("broke");
+      }
     }
+
+    Stray.new();
+    Broke.new();
+    await vi.waitFor(() => expect(seen).toEqual(["effect", "stray", "broke"]));
+    stop();
   });
 
-  it("will read the last matched values on a screen held through the next navigation", async () => {
+  it("will leave a NotFound from another app's route to that app", async () => {
+    const root = write({
+      "index.tsx": CAUGHT,
+      "(gone).tsx": GUARD(`export default class Gone extends Route { async new() { throw new NotFound("gone"); } render() { return <h1>gone?</h1>; } }`),
+    });
+    const out = join(root, "out", "routes.tsx");
+
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), modules));
+    location("/gone");
+
+    const App = (await import(/* @vite-ignore */ out)).default;
+    const { render } = await import("@expressive/dom");
+    const { jsx } = await import("@expressive/dom/jsx-runtime");
+    const view = await mount(App);
+    const other = document.createElement("div");
+
+    document.body.append(other);
+
+    const release = render(jsx(App, {}), other);
+
+    await shows(() => view.textContent, "caught gone");
+    await shows(() => other.textContent, "caught gone");
+    release();
+  });
+
+  it("will hand a redirect immediately followed by another to catch()", async () => {
     const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/room/index.tsx": `import { Link } from "@expressive/dev"; export const Params = { id: "" }; export const Page = () => <><h1>room {Params.id}</h1><Link to="/slow">slow</Link></>;`,
-      "app/slow.tsx": `
-        import { Model } from "@expressive/mvc";
-        import { gate } from "../lib/gate";
-        export default class Slow extends Model { async new() { await gate.held; } }
-        export const Page = () => <h1>slow</h1>;`,
-      "lib/gate.ts": "export const gate = (globalThis as any).paramsGate = {} as { held: Promise<void>, open(): void }; gate.held = new Promise(open => gate.open = open);",
+      "index.tsx": CAUGHT,
+      "(a).tsx": GUARD(`export default class A extends Route { new() { throw new Redirect("/b"); } }`),
+      "(b).tsx": GUARD(`export default class B extends Route { new() { throw new Redirect("/c"); } }`),
+      "(c).tsx": PAGE,
+    }, "/a");
+
+    await shows(() => view.textContent, "caught /c");
+    expect(window.location.pathname).toBe("/b");
+  });
+
+  it("will show Catch for a redirect it can't follow", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { protected Catch({ error }) { return <p>Catch {error.location}</p>; } }`,
+      "(mail).tsx": GUARD(`export default class Mail extends Route { new() { throw new Redirect("mailto:a@b.test"); } }`),
+    }, "/mail");
+
+    await shows(() => view.textContent, "Catch mailto:a@b.test");
+  });
+
+  it("will hand a redirect it can't follow to catch(), and follow the router's own", async () => {
+    const { view } = await app({
+      "index.tsx": CAUGHT,
+      "(c).tsx": PAGE,
+      "(bad).tsx": GUARD(`export default class Bad extends Route { new() { throw new Redirect("http://[bad"); } }`),
+      "(mail).tsx": GUARD(`export default class Mail extends Route { new() { throw new Redirect("mailto:a@b.test"); } }`),
+      "(router).tsx": `import { Redirect } from "@expressive/router"; ${ROUTE} export default class Routed extends Route { new() { throw new Redirect("/c"); } }`,
+    }, "/bad");
+
+    await shows(() => view.textContent, "caught http://[bad");
+    go("/mail");
+    await shows(() => view.textContent, "caught mailto:a@b.test");
+    go("/router");
+    await shows(() => window.location.pathname, "/c");
+    await shows(() => view.textContent, "page");
+  });
+
+  it("will load a Redirect's target in full when it is another origin or a path no file route serves", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(away).tsx": GUARD(`export default class Away extends Route { new() { throw new Redirect("https://elsewhere.test/x"); } }`),
+      "(lost).tsx": GUARD(`export default class Lost extends Route { new() { throw new Redirect("/nowhere"); } }`),
+      "(docs)/[...rest].tsx": `export default ({ rest }) => <h1>docs {rest.join("/")}</h1>;`,
+      "(deep).tsx": GUARD(`export default class Deep extends Route { new() { throw new Redirect("/docs/a/b"); } }`),
+    }, "/away");
+
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("https://elsewhere.test/x"));
+    go("/lost");
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("http://localhost/nowhere"));
+    go("/deep");
+    await shows(() => view.textContent, "docs a/b");
+    expect(new Set(assign.mock.calls.flat())).toEqual(new Set(["https://elsewhere.test/x", "http://localhost/nowhere"]));
+  });
+
+  it("will settle a caught error once, however it ends", async () => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE} export default class Home extends Route { catch(error) { this.fallback = <p>{error.message}</p>; return new Promise(done => (globalThis.settle = done)); } render() { return <main>{this.children}<Route as={() => <h1>home</h1>} /></main>; } }`,
+      "(broke).tsx": `export default () => { throw new Error("broke"); };`,
+    }, "/broke");
+
+    await shows(() => view.textContent, "broke");
+    go("/");
+    await shows(() => view.textContent, "home");
+    (globalThis as any).settle();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(view.textContent).toBe("home");
+    delete (globalThis as any).settle;
+  });
+
+  it("will find a catch() a route class inherits, past a router Route between", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/index.tsx": `${ROUTE}
+        class Caught extends Route { catch(error) { this.fallback = <p>inherited {error.message}</p>; } }
+        export default class Shop extends Caught { render() { return <section>{this.children}</section>; } }`,
+      "(shop)/(cart).tsx": GUARD(`class Empty extends Model { async new() { throw new NotFound("empty"); } } export default class Cart extends Route { empty = new Empty(); render() { return <h1>cart</h1>; } }`),
+    }, "/shop/cart");
+
+    await shows(() => view.textContent, "inherited empty");
+  });
+
+  it("will refuse params set on a rest or defaulted route once it no longer matches, and a value a URL would drop", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(d)/[tab].tsx": `${ROUTE} export default class Tab extends Route { tab = "all"; new() { globalThis.tab = this; } render() { return <p>tab {this.tab}</p>; } }`,
+      "(f)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; new() { globalThis.files = this; } render() { return <p>files {this.rest.join("/")}</p>; } }`,
+    }, "/d");
+
+    await shows(() => view.textContent, "tab all");
+
+    const tab = (globalThis as any).tab;
+
+    expect(() => tab.go({ tab: ".." })).toThrow(`app/(d)/[tab].tsx: go() can't set tab to ".." - a URL drops an empty, "." or ".." segment.`);
+    expect(() => tab.go({ tab: "" })).toThrow(`can't set tab to ""`);
+    go("/f/a");
+    await shows(() => view.textContent, "files a");
+
+    const files = (globalThis as any).files;
+
+    expect(() => files.go({ rest: ["x", "."] })).toThrow(`app/(f)/[...rest].tsx: go() can't set rest to ["x","."] - a URL drops an empty, "." or ".." segment.`);
+    go("/");
+    await shows(() => view.textContent, "home");
+    expect(() => tab.go({ tab: "x" })).toThrow("app/(d)/[tab].tsx: params are set while its route matches - this one no longer does.");
+    expect(() => files.go({ rest: ["z"] })).toThrow("app/(f)/[...rest].tsx: params are set while its route matches - this one no longer does.");
+    delete (globalThis as any).tab;
+    delete (globalThis as any).files;
+  });
+
+  it("will check a param's decoded segment against static names and numbers", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(shop)/(cart).tsx": "export default () => <p>cart</p>;",
+      "[slug]/(view).tsx": "export default props => <p>view {props.slug}</p>;",
+      "(n)/[n].tsx": `${ROUTE} export default class N extends Route { n = 0; render() { return <p>n {this.n + 1}</p>; } }`,
+    }, "/%73hop/view");
+
+    await shows(() => view.querySelector("h1")?.textContent, "404 - Not found");
+    go("/x%20y/view");
+    await shows(() => view.textContent, "view x y");
+    go("/n/%36");
+    await shows(() => view.textContent, "n 7");
+  });
+
+  it("will build what a path below a caught error holds once on leaving it", async () => {
+    const built: string[] = [];
+
+    (globalThis as any).built = built;
+
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(o)/[id]/index.tsx": `${ROUTE} export default class Order extends Route { id = 0; new() { globalThis.built.push("order " + this.id); } catch() { this.fallback = <p>bad</p>; } protected Layout({ children }) { return <>{children}</>; } }`,
+      "(o)/[id]/(bad).tsx": `export default () => { throw new Error("bad"); };`,
+      "(o)/[id]/(log).tsx": `${ROUTE} export default class Log extends Route { new() { globalThis.built.push("log"); } render() { return <p>log</p>; } }`,
+    }, "/o/1/bad");
+
+    await shows(() => view.textContent, "bad");
+    built.length = 0;
+    go("/o/1/log");
+    await shows(() => view.textContent, "log");
+    await new Promise(done => setTimeout(done, 50));
+    expect(built).toEqual(["log"]);
+    delete (globalThis as any).built;
+  });
+
+  it("will refuse params set on a route that no longer matches, go to its own path with \".\", do nothing for a falsy target and move history for a number", async () => {
+    const { view } = await app({
+      "index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Home extends Route { protected Layout(props) { return <main><Link to="about">about</Link>{props.children}</main>; } protected Index() { return <h1>home</h1>; } }`,
+      "(about).tsx": PAGE,
+      "(room)/[id]/(log).tsx": `${ROUTE} export default class Log extends Route { new() { globalThis.log = this; } }`,
+      "(room)/[id]/index.tsx": `import { Link, Route } from "@expressive/dev"; export default class Room extends Route { id = ""; new() { globalThis.room = this; } render() { return <><Link to="notes">notes</Link>{this.children}<Route as={() => <h1>room</h1>} /></>; } }`,
+      "(files)/[...rest].tsx": `${ROUTE} export default class Files extends Route { rest: string[] = []; render() { return <button onClick={() => this.go({ rest: ["x", "y"] })}>{this.rest.join("/")}</button>; } }`,
     }, "/room/1");
 
-    await shows(() => view.querySelector("h1")?.textContent, "room 1");
-    view.querySelector("a")!.click();
-    await vi.waitFor(() => expect((globalThis as any).paramsGate).toBeDefined());
-    await settle();
-    expect(window.location.pathname).toBe("/room/1");
-    expect(view.querySelector("h1")?.textContent).toBe("room 1");
+    await shows(() => view.querySelector("h1")?.textContent, "room");
+    expect([...view.querySelectorAll("a")].map(a => a.getAttribute("href"))).toEqual(["/about", "/room/1/notes"]);
+    go("/room/1/log");
+    await vi.waitFor(() => expect((globalThis as any).log).toBeDefined());
+    (globalThis as any).log.go({});
+    await shows(() => window.location.pathname, "/room/1/log");
+    expect(() => (globalThis as any).log.go({ id: "2" })).toThrow(`app/(room)/[id]/(log).tsx: go() sets the route's own param - "id" isn't it; it has none.`);
+    go("/room/1");
 
-    (globalThis as any).paramsGate.open();
-    await shows(() => view.querySelector("h1")?.textContent, "slow");
+    const room = (globalThis as any).room;
+
+    room.go(".");
+    room.go(null);
+    room.go("");
+    await shows(() => window.location.pathname, "/room/1");
+
+    const back = vi.spyOn(window.history, "go").mockImplementation(() => {});
+
+    room.go(-1);
+    expect(back).toHaveBeenCalledWith(-1);
+    back.mockRestore();
+    go("/files/a");
+    await shows(() => view.textContent, "abouta");
+    expect(() => room.go({ id: "2" })).toThrow("app/(room)/[id]/index.tsx: params are set while its route matches - this one no longer does.");
+    view.querySelector("button")!.click();
+    await shows(() => window.location.pathname, "/files/x/y");
+    delete (globalThis as any).room;
+    delete (globalThis as any).log;
   });
 
-  it("will read a held screen's params on its first read after the route stops matching", async () => {
-    const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/room/index.tsx": `
-        import { Link } from "@expressive/dev";
-        import { Model } from "@expressive/mvc";
-        export const Params = { id: "" };
-        export default class Room extends Model { on = false; new() { (globalThis as any).paramsRoom = this; } }
-        export const Page = () => <><h1>room {Room.get().on ? Params.id : "?"}</h1><Link to="/later">later</Link></>;`,
-      "app/later.tsx": `
-        import { Model } from "@expressive/mvc";
-        export default class Later extends Model { async new() { await new Promise(open => (globalThis as any).paramsLater = open); } }
-        export const Page = () => <h1>later</h1>;`,
-    }, "/room/1");
+  it("will show the root's error screen for a root module that resolves no component", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await shows(() => view.querySelector("h1")?.textContent, "room ?");
-    view.querySelector("a")!.click();
-    await vi.waitFor(() => expect((globalThis as any).paramsLater).toBeDefined());
-    (globalThis as any).paramsRoom.on = true;
-    await shows(() => view.querySelector("h1")?.textContent, "room 1");
+    const root = write({ "index.tsx": `let value = () => null; export { value as default }; globalThis.swap = () => (value = 5);` });
+    const out = join(root, "out", "routes.tsx");
 
-    (globalThis as any).paramsLater();
-    await shows(() => view.querySelector("h1")?.textContent, "later");
-  });
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, PRAGMA + await generateRoutes(join(root, "app"), dirname(out), modules));
+    (globalThis as any).swap();
+    delete (globalThis as any).swap;
+    location("/");
 
-  it("will read the previous params until the next param's default is built", async () => {
-    const { view } = await app({
-      "app/index.tsx": ROOT,
-      "app/room/index.tsx": `
-        import { Link } from "@expressive/dev";
-        import { Model } from "@expressive/mvc";
-        export const Params = { id: "" };
-        export default class Room extends Model { id = Params.id; async new() { await new Promise(open => (globalThis as any).paramsTear = open); } }
-        export const Page = () => { const shown = Params.id + "/" + Room.get().id; ((globalThis as any).paramsSeen ||= []).push(shown); return <><h1>{shown}</h1><Link to="/room/2">next</Link></>; };`,
-    }, "/room/1");
+    const view = await mount((await import(/* @vite-ignore */ out)).default);
 
-    await vi.waitFor(() => expect((globalThis as any).paramsTear).toBeDefined());
-    (globalThis as any).paramsTear();
-    await shows(() => view.querySelector("h1")?.textContent, "1/1");
-
-    (globalThis as any).paramsTear = undefined;
-    view.querySelector("a")!.click();
-    await vi.waitFor(() => expect((globalThis as any).paramsTear).toBeDefined());
-    await settle();
-    (globalThis as any).paramsTear();
-    await shows(() => view.querySelector("h1")?.textContent, "2/2");
-
-    expect((globalThis as any).paramsSeen).not.toContain("2/1");
-  });
-
-  it("will serve a list and its detail pages at one level, a static name winning over the param", async () => {
-    const files = {
-      "app/index.tsx": ROOT,
-      "app/convoy/index.tsx": `export const Page = () => <h1>list</h1>; export const Layout = props => <section>convoy {props.children}</section>; export const Catch = ({ error }) => <p>convoy {error.constructor.name}</p>;`,
-      "app/convoy.tsx": `export const Params = { id: "" }; export const Page = () => <h1>detail {Params.id}</h1>;`,
-      "app/convoy/maker/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>maker {Params.id}</h1>;`,
-      "app/convoy/new.tsx": `export const Page = () => <h1>new</h1>;`,
-      "app/feed.tsx": `export const Params = { page: 1 }; export const Page = () => <h1>feed {Params.page}</h1>;`,
-      "app/feed/archive.tsx": `export const Page = () => <h1>archive</h1>;`,
-    };
-
-    for (const [path, text] of [["/convoy", "convoy list"], ["/convoy/7", "convoy detail 7"], ["/convoy/new", "convoy new"], ["/convoy/maker/3", "convoy maker 3"], ["/convoy/Maker", "convoy NotFound"], ["/feed", "feed 1"], ["/feed/2", "feed 2"], ["/feed/archive", "archive"]]) {
-      document.body.replaceChildren();
-      const { view } = await app(files, path);
-      await shows(() => path + " " + view.textContent, path + " " + text);
-    }
-  });
-
-  it("will set a nested page's Params in place, and resolve its relative links below it", async () => {
-    const page = (text: string, to: Record<string, string | number>) => `
-      import { Link, Route } from "@expressive/dev";
-      export const Page = () => { const route = Route.get(); return <><h1>${text}</h1><Link to="log">log</Link><button onClick={() => route.goto(${JSON.stringify(to)})}>go</button></>; };`;
-    const files = {
-      "app/index.tsx": ROOT,
-      "app/convoy/index.tsx": `export const Page = () => <h1>list</h1>;`,
-      "app/convoy.tsx": `export const Params = { id: "" }; ${page("convoy {Params.id}", { id: "8" })}`,
-      "app/feed.tsx": `export const Params = { page: 1 }; ${page("feed {Params.page}", { page: 3 })}`,
-      "app/feed/archive.tsx": `export const Page = () => <h1>archive</h1>;`,
-    };
-
-    for (const [path, text, href, next] of [["/convoy/7", "convoy 7", "/convoy/7/log", "/convoy/8"], ["/feed/2", "feed 2", "/feed/2/log", "/feed/3"], ["/feed", "feed 1", "/feed/1/log", "/feed/3"]]) {
-      document.body.replaceChildren();
-      const { view } = await app(files, path);
-
-      await shows(() => view.querySelector("h1")?.textContent, text);
-      expect(view.querySelector("a")!.getAttribute("href")).toBe(href);
-      view.querySelector("button")!.click();
-      await vi.waitFor(() => expect(window.location.pathname).toBe(next));
-    }
-  });
-
-  it("will give a rest index's Page every path the routes below it leave, root included", async () => {
-    const files = {
-      "app/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>{Params.path.length ? "legacy " + Params.path.join("+") : "home"}</h1>;`,
-      "app/about.tsx": `export const Page = () => <h1>about</h1>;`,
-      "app/blog/index.tsx": `export const Page = () => <h1>blog</h1>;`,
-      "app/shop/index.tsx": `export const Page = () => <h1>shop</h1>; export const Catch = ({ error }) => <p>shop {error.constructor.name}</p>;`,
-      "app/docs/index.tsx": `export const Params = { path: [] as string[] }; export const Page = () => <h1>docs {Params.path.join("+")}</h1>;`,
-      "app/docs/intro.tsx": `export const Page = () => <h1>intro</h1>;`,
-      "app/box/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>box</h1>;`,
-      "app/box/lid/index.tsx": `export const Page = () => <h1>lid</h1>; export const Catch = ({ error }) => <p>lid {error.constructor.name}</p>;`,
-    };
-
-    for (const [path, text] of [["/box/1/lid", "lid"], ["/box/1/lid/old", "legacy box+1+lid+old"], ["/", "home"], ["/about", "about"], ["/x/y", "legacy x+y"], ["/blog", "blog"], ["/blog/old", "legacy blog+old"], ["/shop/old", "shop NotFound"], ["/docs", "docs "], ["/docs/intro", "intro"], ["/docs/a/b", "docs a+b"]]) {
-      document.body.replaceChildren();
-      const { view } = await app(files, path);
-      await shows(() => path + " " + view.textContent, path + " " + text);
-    }
-  });
-
-  it("will throw for a read after an await, or from a route that isn't an ancestor", async () => {
-    const files = {
-      "app/index.tsx": ROOT,
-      "app/space/index.tsx": `export const Params = { id: "" }; export const Page = () => <h1>space</h1>;`,
-      "app/space/late.tsx": `
-        import { Model } from "@expressive/mvc";
-        import { Params } from ".";
-        export default class Late extends Model { id = ""; async new() { await null; this.id = Params.id; } }
-        export const Page = () => <h1>late</h1>;`,
-      "app/about.tsx": `import { Params } from "./space"; export const Page = () => <h1>{Params.id}</h1>;`,
-    };
-
-    const late = await app(files, "/space/a/late");
-    await shows(() => late.view.textContent, "Error: app/space/index.tsx: `Params` is read during a render or while the route's default is built - copy it then: `const { id } = Params`");
-
-    document.body.replaceChildren();
-    const about = await app(files, "/about");
-    await shows(() => about.view.textContent, "Error: app/space/index.tsx: `Params` read outside its route - read it in that route or one below it.");
+    await shows(() => view.querySelector("p")?.textContent, "app/index.tsx resolved no component.");
+    view.querySelector("button")!.click();
+    await shows(() => view.querySelector("p")?.textContent, "app/index.tsx resolved no component.");
   });
 });
