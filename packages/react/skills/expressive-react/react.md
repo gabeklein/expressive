@@ -81,7 +81,7 @@ The effect is tracked: a read of `$` subscribes, and each change re-runs it afte
 
 Setup accompanying the instance itself is the `new()` body; anything touching `window`, timers or subscriptions is an effect declared there.
 
-React can discard a render before committing it - a suspended first mount, a dropped transition. Instances an owning path created there are already activated, so `new()` ran; the adapter destroys them once React releases the attempt, at garbage collection rather than promptly. Effects run only for the attempt that commits.
+React can discard a render before committing it - a suspended first mount, a dropped transition. Instances an owning path created there are already activated, so `new()` ran; the adapter destroys them once React releases the attempt, at garbage collection rather than promptly. A subscription `get()` or a subcomponent made there is dropped then too. Effects run only for the attempt that commits.
 
 ## Server render (SSR / RSC)
 

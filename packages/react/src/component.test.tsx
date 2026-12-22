@@ -4,6 +4,7 @@ import React, { Suspense } from 'react';
 
 import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, reactOnly, suspender } from '../test.setup';
 import * as hot from '@expressive/mvc/hot';
+import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
@@ -2029,6 +2030,44 @@ reactOnly.describe('abandoned render', () => {
     await act(collect);
 
     expect(live.size).toBe(0);
+  });
+
+  it('will not stay subscribed from an abandoned subcomponent render', async () => {
+    async function subscribed(ready: boolean) {
+      const wait = mockPromise();
+      let test!: Model;
+
+      class Reader extends Component {
+        value = 1;
+
+        Value() {
+          const { value } = this;
+
+          if (!ready) throw wait;
+
+          return <>{value}</>;
+        }
+
+        render() {
+          test = this.is;
+          return <this.Value />;
+        }
+      }
+
+      const element = render(<Reader />);
+
+      await act(async () => {
+        ready = true;
+        wait.resolve();
+      });
+      await act(collect);
+
+      expect(element.container.textContent).toBe('1');
+
+      return observer(test)!.listeners.size;
+    }
+
+    expect(await subscribed(false)).toBe(await subscribed(true));
   });
 });
 
