@@ -16,6 +16,7 @@ import {
 } from 'vitest';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { collect, mockPromise, flushMicrotasks, revisions, reactOnly } from '../test.setup';
+import { observer } from '@expressive/mvc/observable';
 import { Runtime } from './runtime';
 
 function renderWith<T>(target: Model.Type | Model, hook: () => T, inner?: Model.Type) {
@@ -1250,6 +1251,45 @@ reactOnly.describe('abandoned render', () => {
     await act(collect);
 
     expect(live.size).toBe(0);
+  });
+
+  it('will not stay subscribed from an abandoned render', async () => {
+    class Test extends Model {
+      value = 1;
+    }
+
+    async function subscribed(ready: boolean) {
+      const test = Test.new();
+      const wait = mockPromise();
+
+      const Reader = () => {
+        const { value } = Test.get();
+
+        if (!ready) throw wait;
+
+        return <>{value}</>;
+      };
+
+      const element = render(
+        <Component for={test}>
+          <Suspense fallback={null}>
+            <Reader />
+          </Suspense>
+        </Component>
+      );
+
+      await act(async () => {
+        ready = true;
+        wait.resolve();
+      });
+      await act(collect);
+
+      expect(element.container.textContent).toBe('1');
+
+      return observer(test)!.listeners.size;
+    }
+
+    expect(await subscribed(false)).toBe(await subscribed(true));
   });
 });
 

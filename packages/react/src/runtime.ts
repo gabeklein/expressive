@@ -241,22 +241,27 @@ export function useWatch<T extends object>(
   mount?: () => (() => void) | void,
   teardown?: () => void
 ) {
+  const held = useFactory<(() => void)[]>(() => []);
+
   return useHook<T>((refresh, reset) => {
-    const release = watch(from, (current) => {
+    held.push(watch(from, (current) => {
       refresh(current);
 
       return (update) => {
         if (update === true) reset();
       };
-    }, undefined, Runtime.startTransition);
+    }, undefined, Runtime.startTransition));
 
     return () => {
       const cleanup = mount?.();
 
       return () => {
-        release();
+        held[0]();
         if (typeof cleanup == 'function') cleanup();
       };
     };
-  }, teardown) ?? from;
+  }, () => {
+    held[0]();
+    teardown?.();
+  }) ?? from;
 }
