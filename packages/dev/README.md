@@ -52,6 +52,19 @@ route owns (`[children]`, `[path]`, `[Index]`…), and `:x` or `*x` names fail g
 route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its
 rename to `(name)`.
 
+Other file types route through a Vite plugin that declares them in its `api`:
+
+```ts
+api: { expressive: { routes: { extensions: [".mdx"], describe: module => ({ label, meta }) } } }
+```
+
+Naming is as for `.tsx` - `(guide).mdx` is a route, `guide.mdx` plain code - and the `default` export is the
+page. `describe` gives the route its `label` and `meta` from the loaded module; siblings sort by a numeric
+`meta.order`, those without one last. Such an `index` is its folder's page, shown inside the Route of an
+`index.tsx` beside it. Two files serving one path - that Route's own `Index` included - fail generation. A project with no Vite config
+gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
+`@expressive/mdx/vite` to it.
+
 JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set
 `"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
 augmentation (`Model.get()` and friends), so nothing else is needed.

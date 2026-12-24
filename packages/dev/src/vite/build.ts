@@ -5,7 +5,7 @@ import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
 import { build, type InlineConfig } from "vite";
 
-import { nodeMode, viteConfigFile } from "./config";
+import { nodeMode, pickup, viteConfigFile } from "./config";
 import { host as app } from "./plugin";
 import { PRERENDER_ENTRY } from "./project";
 
@@ -20,7 +20,7 @@ export interface BuildOptions {
   env?: boolean;
 }
 
-const host = ({ env: dotenv = true }: BuildOptions) => [app(dotenv), env()];
+const host = (root: string, { env: dotenv = true }: BuildOptions) => [app(dotenv), env(), pickup(root)];
 
 export function clientBuild(root: string, options: BuildOptions = {}): InlineConfig {
   const { pretty = false, write = true } = options;
@@ -29,7 +29,7 @@ export function clientBuild(root: string, options: BuildOptions = {}): InlineCon
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: host(root, options),
     build: {
       write,
       outDir: "dist/client",
@@ -49,7 +49,7 @@ export function serverBuild(root: string, options: BuildOptions = {}): InlineCon
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: host(root, options),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
@@ -67,7 +67,7 @@ export function prerenderBuild(root: string, outDir: string, options: BuildOptio
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: host(root, options),
     logLevel: "warn",
     build: {
       outDir,

@@ -3,9 +3,9 @@ import { join, resolve as resolvePath } from "node:path";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
-import { viteConfigFile } from "./config";
+import { pickup, viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
-import type { Loaded, Modules } from "./routes";
+import type { Loaded, Modules, RouteTypes } from "./routes";
 import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
@@ -44,13 +44,14 @@ export function stubbed(root: string) {
   };
 }
 
-const modules = (load: Modules["load"]): Modules => ({
+const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
+  types,
   exports: async (source, path) => (await scanExports(source, path)).exports,
   load,
 });
 
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
-export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">): Modules {
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
     const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
@@ -62,14 +63,14 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
     }
 
     return loaded;
-  });
+  }, types);
 }
 
 /**
  * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
  * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}): Modules {
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes): Modules {
   const stubs = stubbed(root);
 
   return modules(async files => {
@@ -105,7 +106,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
     } satisfies InlineConfig);
 
     return (await runnerImport<{ default: Loaded[] }>(ENTRY, config)).module.default;
-  });
+  }, types);
 }
 
 /** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
@@ -114,7 +115,7 @@ async function appConfig(root: string, mode = "production"): Promise<UserConfig>
   const env = { command: "build", mode, isSsrBuild: false, isPreview: false } as const;
   const loaded = file && (await loadConfigFromFile(env, file, root, "silent"));
 
-  if (!loaded) return {};
+  if (!loaded) return { plugins: await pickup(root) };
 
   const { config } = loaded;
   const applies = ({ name, apply }: Plugin) => name !== "expressive" && (typeof apply == "function" ? apply(config, env) : apply !== "serve");
