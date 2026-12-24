@@ -1,11 +1,10 @@
-import { compile, type CompileOptions } from "@mdx-js/mdx";
+import type { CompileOptions } from "@mdx-js/mdx";
 import rollup, { type Options as MdxOptions } from "@mdx-js/rollup";
 import rehypeShiki, { type RehypeShikiOptions } from "@shikijs/rehype";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkMdxFrontmatter from "remark-mdx-frontmatter";
 import type { Plugin } from "vite";
-import { parse } from "yaml";
 
 import { remarkToc, type Options as TocOptions } from "./toc";
 
@@ -17,8 +16,6 @@ export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerI
 
 const SHIKI = { lazy: true, fallbackLanguage: "text" };
 const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false } as const;
-
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
 
 const CONTENT = "export default function MDXContent(";
 
@@ -32,9 +29,8 @@ function publish(code: string) {
   ].join("\n");
 }
 
-function about(source: string) {
-  const data = parse(FRONTMATTER.exec(source)?.[1] ?? "");
-  const { title, ...meta } = data && typeof data == "object" && !Array.isArray(data) ? data : {};
+function describe({ frontmatter }: Record<string, unknown>) {
+  const { title, ...meta } = (Array.isArray(frontmatter) ? {} : frontmatter ?? {}) as Record<string, unknown>;
 
   return { label: typeof title == "string" ? title : undefined, meta: Object.keys(meta).length ? meta : undefined };
 }
@@ -43,7 +39,7 @@ function about(source: string) {
  * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
- * Under `app/`, an `.mdx` file is a route whose content is the page.
+ * Under `app/`, `(name).mdx` is a route whose content is the page, its frontmatter the route's `label` (from `title`) and `meta`.
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
   const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkToc, toc], ...(remarkPlugins ?? [])];
@@ -72,10 +68,7 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
     enforce: "pre",
     api: {
       expressive: {
-        routes: {
-          extensions: [".mdx"],
-          compile: async (source: string, path: string) => ({ code: String(await compile({ value: source, path }, { remarkPlugins: remark })), ...about(source) }),
-        },
+        routes: { extensions: [".mdx"], describe },
       },
     },
   };

@@ -2,6 +2,14 @@
 
 ## pr.yml (pull requests)
 
+Nothing runs on a draft PR or the Version Packages PR
+(`changeset-release/main` in this repo) - every job skips, and a skipped
+required check counts as passed. Marking a draft ready reruns everything on the
+head. The Version Packages PR only bumps versions over a `main` that already
+passed. Label either `verify` to run anyway: `verify-label.yml` calls this
+workflow when the label is added, and every later push runs it. Label-triggered
+runs show as `ci / <job>` and don't satisfy required checks.
+
 `changes` runs first - `affected.ts` diffs the PR against its base
 (`--no-renames`, so a move marks both sides) and names what the change can reach:
 packages touched under `packages/<x>/` plus their dependents through
@@ -11,10 +19,12 @@ file outside `packages/` and `examples/` - `bun.lock`, `vitest.config.ts`,
 tsconfig, `.github/**` - reaches every package. `e2e` and `hot` read their
 consumers (`examples/package.json` and `vite.config.ts`, `hot-probe.ts`) for
 `@expressive/*` names, so a new import is picked up without editing the script.
-Jobs gate on its outputs with `!= 'false'` under `!cancelled()`: if `changes`
-fails, everything runs - required checks never pass by skipping.
+It also outputs `release` (base is `main`, or the PR is in a stack) and `top`
+(base is `main`, or the PR tops its stack). Jobs gate on its outputs with
+`!= 'false'` under `!cancelled()`: if `changes` fails, everything runs and
+`verify` fails.
 
-Blocking: typecheck and coverage on the affected packages (skipped when none
+`test` - typecheck and coverage on the affected packages (skipped when none
 are), `bun run build` and `dist-check.ts` (static invariants on the emitted dist - relative specifiers
 resolve, side-effect imports are declared). Tests still run after a failed
 typecheck, so a type error doesn't hide test results. Steps backed by a script
@@ -26,8 +36,7 @@ a workspace version that falls outside a sibling's range cannot reach main.
 Non-blocking signal: `changeset status` (a preview of which packages would
 bump).
 
-Beside `verify`, one run per push also holds, each only when `changes` says
-the diff reaches it:
+Beside `test`, each only when `changes` says the diff reaches it:
 
 - `dist-smoke` - any package affected. `dist-smoke.ts` (see below) on Node 24, so a dist a consumer
   cannot load fails the PR that caused it rather than the release.
@@ -39,31 +48,29 @@ the diff reaches it:
   per-shape difference goes in the step summary, and `--gate` fails when a
   shape grows more than 5% in one change. Not a required check - intended
   growth is explained in the PR and merged. No budgets to re-set.
-- `dev` - `packages/dev` affected. Its example specs against its dev server and its built
-  server. Runs for a PR into any branch, since dev's PRs target its trunk. Not
-  a required check.
-- `rpc` - `packages/rpc` affected. Its example specs on vite dev, Node and
-  wrangler dev. Not a required check.
+- `examples (dev|rpc)` - that package affected. Its `example:e2e` - dev's
+  dev and built servers, rpc's vite dev, Node and wrangler dev. Runs for a PR
+  into any branch, since dev's PRs target its trunk. Not a required check.
 
 Playwright jobs launch the runner image's Google Chrome through `CHROME`
 rather than a cached Playwright Chromium - no `install-deps` apt step. Every
 job has `timeout-minutes`, so a stall fails instead of running to the 6h default.
 
-`verify` and `e2e` are required checks, matched by job name - renaming either
-job needs the branch protection updated with it.
+`verify` fails if `test` or `e2e` failed or was cancelled - the blocking set.
+It is this workflow's required check, matched by job name. To make another job
+blocking, add it to `verify`'s `needs`, not to branch protection.
 
-`verify` runs for a PR into any branch, so a PR into a trunk (a long-lived
-feature branch, see AGENTS.md) is checked without naming the trunk here. Its
-release-facing signal - the changeset reminder - `size`, and the other jobs run
-only for PRs into `main` and stacks.
+`test` runs for a PR into any branch, so a PR into a trunk (a long-lived
+feature branch, see AGENTS.md) is checked without naming the trunk here. The
+changeset reminder and `size` run only when `release`; `dist-smoke`, `e2e`,
+`hot` and `native` only when `top`.
 
-A PR in a GitHub stack runs as if it targets the stack's base. `verify` runs on
-each layer; the others run only on the top one (`stack.position ==
-stack.size`), whose head is what lands when the stack merges - a skipped
-required check counts as passed. A PR merely based on another PR's branch,
-outside a stack, runs only `verify`: create stacks with `gh stack`.
+A PR in a GitHub stack runs as if it targets the stack's base. `test` runs on
+each layer; the `top` jobs only on the top one, whose head is what lands when
+the stack merges. A PR merely based on another PR's branch, outside a stack,
+runs only `test`: create stacks with `gh stack`.
 
-`verify` typechecks from scratch. Restored incremental build info re-checks
+`test` typechecks from scratch. Restored incremental build info re-checks
 only changed files, in an order that can surface type cycles a clean run does not.
 
 ## preview.yml (manual)
@@ -95,9 +102,9 @@ PR builds the packages, runs `dist-smoke.ts` and `native-check.ts`, then
 The PR is opened and pushed with a GitHub App installation token
 (`vars.RELEASE_APP_ID`, `secrets.RELEASE_APP_PRIVATE_KEY`; the app needs
 Contents and Pull requests read/write on this repo). Events from `GITHUB_TOKEN`
-start no workflow runs - GitHub instead holds them for approval, and `pr.yml`
-would never check the bumped versions. `GITHUB_TOKEN` stays in the step's env for
-`@changesets/changelog-github`'s PR lookups.
+start no workflow runs - GitHub instead holds them for approval, and its
+required checks would never report. `GITHUB_TOKEN` stays in the step's env for `@changesets/changelog-github`'s PR
+lookups.
 
 `dist-smoke.ts` packs each publishable package, installs the tarballs into a
 throwaway project outside the repo and executes the probes and consumer app in

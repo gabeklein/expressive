@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import type { BuildOptions } from "./build";
 import { LOADED, PRERENDERED } from "./project";
+import type { BuildOptions } from "./build";
 import { launch, type Page } from "./render";
 
 export const FALLBACK = "200.html";

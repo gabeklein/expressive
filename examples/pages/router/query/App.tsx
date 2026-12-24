@@ -23,7 +23,7 @@ const Frame = (props: { children?: Component.Node }) => (
     <p>
       <code>query</code> is not a string - it is a reactive map of the search
       params. Reading a key subscribes to that key alone; writing or deleting one
-      navigates, pushing a history entry exactly as <code>goto</code> would.
+      navigates, pushing a history entry exactly as <code>go</code> would.
     </p>
     {props.children}
     <small>

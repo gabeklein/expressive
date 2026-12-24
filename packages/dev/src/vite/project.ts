@@ -91,9 +91,9 @@ ${routed ? "if (adopt && routes.preload) routes.preload(files).then(start);\nels
 `;
 }
 
-export function prerenderEntry(appImport: string, sources: string[], routed = false, listed = ["/"]): string {
-  const imports = sources.map((source, index) => `import { paths as p${index} } from ${JSON.stringify(source)};\n`).join("");
-  const lists = sources.map((_, index) => `p${index}`).join(", ");
+export function prerenderEntry(appImport: string, listed: string[], sources: string[] = [], routed = false): string {
+  const imports = sources.map((source, index) => `import p${index} from ${JSON.stringify(source)};\n`).join("");
+  const lists = sources.map((_, index) => `() => p${index}.paths()`).join(", ");
 
   return `\
 import { renderToString } from "@expressive/dom/server";
@@ -161,6 +161,42 @@ ${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run
 `;
 }
 
+/** The call module with no app/, rpc's own. */
+export const PLAIN_CALL = `export { call, define } from "@expressive/rpc";\n`;
+
+const NO_PAGE = `throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - only a page has them; call it from one.\`);`;
+
+/** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from, as it is when called. */
+export const CALLER = `\
+import { call as send, define } from "@expressive/rpc";
+
+export { define };
+
+const fill = (path, name) => {
+  if (!path.includes("/:")) return path;
+  if (typeof document == "undefined") ${NO_PAGE}
+
+  const at = location.pathname;
+
+  return import("@expressive/dev").then(({ Route }) => Route[Symbol.for("@expressive/dev#call")](path, name, at));
+};
+
+export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
+`;
+
+/** A worker's call module: rpc's \`call\`, refusing a call with params - a worker has no page to fill them from. */
+export const WORKER_CALL = `\
+import { call as send, define } from "@expressive/rpc";
+
+export { define };
+
+export const call = async (path, name, ...args) => {
+  if (path.includes("/:")) ${NO_PAGE}
+
+  return send(path, name, ...args);
+};
+`;
+
 export const PRERENDER_CALL = `\
 import { define } from "@expressive/rpc";
 
@@ -176,7 +212,7 @@ function halt() {
 
   if (mark) {
     mark.called = true;
-    mark.abort?.abort(error);
+    if (mark.abort) queueMicrotask(() => mark.abort.abort(error));
   }
 
   return error;
@@ -215,28 +251,52 @@ export interface ApiEntry {
   routes?: ApiFile[];
 }
 
-const apiImports = (from: string, { routes = [] }: ApiEntry) => routes.map(({ file }, i) => `import * as a${i} from ${JSON.stringify(importRel(from, file))};`);
+/** A plain module's names the client imports - its calls and error classes - and nothing of it beyond them. */
+const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes })])];
 
-const apiRef = ({ name, path, index, calls, classes, numeric }: ApiFile) => {
-  const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
+const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
 
-  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, index: ${index}${ids}${numeric ? `, numeric: ${JSON.stringify(numeric)}` : ""} }`;
+/** What the entry takes of a module: a call module's exposed names, a `_` gate's default, an `api/` gate's or route's all. */
+const taken = (route: ApiFile, server: boolean) => (route.kind === "call" ? exposed(route) : server ? ["default"] : undefined);
+
+const apiImports = (from: string, api: ApiEntry, letter: string, server: boolean) =>
+  (served(api) ?? []).map((route, i) => {
+    const names = taken(route, server);
+    const spec = JSON.stringify(importRel(from, route.file));
+
+    return names ? `import { ${names.map((name, j) => `${name} as ${letter}${i}_${j}`).join(", ")} } from ${spec};` : `import * as ${letter}${i} from ${spec};`;
+  });
+
+const apiModule = (route: ApiFile, i: number, letter: string, server: boolean) => {
+  const names = taken(route, server);
+
+  return names ? `{ ${names.map((name, j) => `${JSON.stringify(name)}: ${letter}${i}_${j}`).join(", ")} }` : `${letter}${i}`;
 };
 
-const apiArg = ({ prefix, routes }: ApiEntry) =>
-  routes ? `{ prefix: ${JSON.stringify(prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: a${i} }`).join(", ")}] }` : "null";
+const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
+  const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
+
+  return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
+};
+
+const apiArg = (api: ApiEntry, letter: string, server: boolean) => {
+  const routes = served(api);
+
+  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter, server)} }`).join(", ")}] }` : "null";
+};
 
 const settingsImport = (project: Project, from: string) =>
   project.configPath ? `import settings from ${JSON.stringify(importRel(from, project.configPath))};` : `const settings = {};`;
 
-/** The app below a host - settings, `api/` modules and pages - that `/fetch` and `/node` serve. */
-export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages): string {
+/** The app below a host - settings, `api/` modules, pages and `app/`'s `_` modules - that `/fetch` and `/node` serve. */
+export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages, modules?: ApiEntry): string {
   return [
     `import { compose } from "@expressive/dev/server";`,
     settingsImport(project, from),
-    ...apiImports(from, api),
+    ...apiImports(from, api, "a", false),
+    ...(modules ? apiImports(from, modules, "m", true) : []),
     "",
-    `export default compose(settings, ${apiArg(api)}, ${JSON.stringify(pages)});`,
+    `export default compose(settings, { api: ${apiArg(api, "a", false)}, pages: ${JSON.stringify(pages)}${modules ? `, modules: ${apiArg(modules, "m", true)}` : ""} });`,
     "",
   ].join("\n");
 }

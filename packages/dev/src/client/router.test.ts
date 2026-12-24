@@ -9,7 +9,7 @@ afterEach(() => {
 it("will move without history where there is no window", async () => {
   const router = Router.new();
 
-  router.goto("/next?q=1");
+  router.go("/next?q=1");
   await Promise.resolve();
 
   expect(router.path).toBe("/next");
@@ -24,12 +24,12 @@ it("will push history in a browser", async () => {
 
   const router = Router.new();
 
-  router.goto("/next");
+  router.go("/next");
   await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(pushState).toHaveBeenCalledWith(null, "", "/next");
   expect(router.path).toBe("/next");
-  router.goto("/blog/new");
+  router.go("/blog/new");
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(router.path).toBe("/blog/new");
   router.set(null);

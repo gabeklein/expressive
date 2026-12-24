@@ -36,33 +36,18 @@ it("will leave code unhighlighted, and take extra plugins", async () => {
   expect(seen).toEqual(["remark", "rehype"]);
 });
 
-it("will declare .mdx files under app/ as routes", async () => {
-  const { routes } = mdx().api.expressive;
-  const { code, label, meta } = await routes.compile(SOURCE, "/app/page.mdx");
+it("will declare .mdx files as routes, described by their frontmatter", () => {
+  const { extensions, describe } = mdx().api.expressive.routes;
 
-  expect(routes.extensions).toEqual([".mdx"]);
-  expect(label).toBe("Hello");
-  expect(meta).toBeUndefined();
-  expect(code).toContain("export const paths");
-  expect(code).toContain("export default function MDXContent");
-});
-
-it("will give a route its frontmatter, the title as its label", async () => {
-  const { routes } = mdx().api.expressive;
-
-  expect(await routes.compile("---\ntitle: Hi\norder: 2\n---\n# Hi", "/a.mdx")).toMatchObject({ label: "Hi", meta: { order: 2 } });
-  expect(await routes.compile("---\ntitle: 3\n---\n# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
-  expect(await routes.compile("# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
+  expect(extensions).toEqual([".mdx"]);
+  expect(describe({ frontmatter: { title: "Hi", order: 2 } })).toEqual({ label: "Hi", meta: { order: 2 } });
+  expect(describe({ frontmatter: { title: 3 } })).toEqual({ label: undefined, meta: undefined });
+  expect(describe({ frontmatter: ["a", "b"] })).toEqual({ label: undefined, meta: undefined });
+  expect(describe({})).toEqual({ label: undefined, meta: undefined });
 });
 
 it("will take a single highlight theme in place of the light and dark pair", async () => {
   const code = await transform(mdx({ highlight: { theme: "nord" } }));
 
   expect(code).toContain("shiki nord");
-});
-
-it("will ignore frontmatter that is not a mapping", async () => {
-  const { routes } = mdx().api.expressive;
-
-  expect(await routes.compile("---\n- a\n- b\n---\n# Hi", "/a.mdx")).toMatchObject({ label: undefined, meta: undefined });
 });

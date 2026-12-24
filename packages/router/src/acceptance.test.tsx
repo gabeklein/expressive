@@ -59,7 +59,7 @@ describe('acceptance: nested file-routing tree', () => {
     expect(mountCount).toBe(1);
     expect(view.container.textContent).toBe('a');
 
-    await act(async () => router.current.goto('/blog/b'));
+    await act(async () => router.current.go('/blog/b'));
 
     expect(mountCount).toBe(1);
     expect(view.container.textContent).toBe('b');
@@ -109,11 +109,11 @@ describe('acceptance: nested Router', () => {
 
     expect(view.container.textContent).toBe('/one');
 
-    await act(async () => inner.goto('/two'));
+    await act(async () => inner.go('/two'));
     expect(view.container.textContent).toBe('/two');
     expect(outer.path).toBe('/shell');
 
-    await act(async () => outer.goto('/elsewhere'));
+    await act(async () => outer.go('/elsewhere'));
     expect(view.container.textContent).toBe('/two');
     expect(inner.path).toBe('/two');
 
@@ -133,7 +133,7 @@ describe('acceptance: nested Router', () => {
       </Router>
     );
 
-    await act(async () => outer.goto('/second'));
+    await act(async () => outer.go('/second'));
     inner.back();
 
     expect(inner.path).toBe('/one');

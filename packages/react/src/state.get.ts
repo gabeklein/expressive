@@ -113,9 +113,8 @@ function use(local: Context, compute: (context: Context) => unknown) {
         return () => {
           mounted = true;
           if (pending) update();
-          return release;
         };
-      });
+      }, release);
 
       if (!fresh) follow((latest = next)(local));
 
