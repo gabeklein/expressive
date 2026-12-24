@@ -1,4 +1,5 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import type { Key } from "./params";
@@ -446,7 +447,7 @@ async function removed(file: string, walk: Walk) {
     walk.found.push(`${nameOf(walk.appDir, file)}: only default counts in a route module - ${names.map(name => `${name}: ${REMOVED[name]}`).join("; ")}.`);
 }
 
-/** Read each route module's `default` - its kind, and a route class's params, label, `catch()` and `paths()` from a sample instance. */
+/** Read each route module's `default` - its kind, and a route class's params, label, meta, `catch()` and `paths()` from a sample instance. */
 async function describe(root: RouteNode, walk: Walk) {
   const nodes: RouteNode[] = [];
 
@@ -476,7 +477,7 @@ async function describe(root: RouteNode, walk: Walk) {
       if (node.kind === "function" || node.index) walk.found.push(`${nameOf(walk.appDir, page.file!)} and ${nameOf(walk.appDir, node.file!)} both serve the folder's page - keep one, or frame the first with a Route that has no Index.`);
 
       node.label ??= page.label;
-      node.meta = page.meta;
+      node.meta ??= page.meta;
     }
 
     node.children.forEach(hoist);
@@ -512,7 +513,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
 
-  let sample: { label?: unknown; set(value: null): void };
+  let sample: { label?: unknown; meta?: Record<string, unknown>; set(value: null): void };
 
   try {
     sample = new (value as unknown as new () => typeof sample)();
@@ -521,7 +522,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   }
 
   try {
-    const { label } = sample;
+    const { label, meta } = sample;
 
     if (Object.prototype.hasOwnProperty.call(sample, "params"))
       throw new Error(`${name}: a params field is gone - a param is a [name] folder or file on the route's path, [id]/ or [id].tsx, and the route takes it as a field: id = "".`);
@@ -530,6 +531,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
     return {
       kind: "class",
       label,
+      meta,
       index: overrides(value, "Index"),
       lost: overrides(value, "Default"),
       paths: typeof (value as { paths?: unknown }).paths == "function",
@@ -784,7 +786,7 @@ const page = (node: RouteNode) => !node.isLeaf && node.kind === "function";
 function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = false): string[] {
   const pad = "  ".repeat(depth);
   const label = node.label === undefined ? undefined : JSON.stringify(node.label);
-  const meta = node.meta && JSON.stringify(node.meta);
+  const meta = literal(node.meta);
   const as = node.alias;
 
   if (node.content) return route(pad, { label, meta, as }, []);
@@ -808,6 +810,18 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
       full ? [...bare, ...inner, ...claim] : bare,
       isRoot ? "Root" : "Route",
     ));
+}
+
+/** `meta` as source, unless JSON can't carry it - then its Route supplies it once mounted. */
+function literal(meta: RouteNode["meta"]): string | undefined {
+  if (!meta) return;
+
+  try {
+    const text = JSON.stringify(meta);
+    return isDeepStrictEqual(JSON.parse(text), meta) ? text : undefined;
+  } catch {
+    return;
+  }
 }
 
 const order = ({ meta }: RouteNode) => (typeof meta?.order == "number" ? meta.order : Number.MAX_VALUE);

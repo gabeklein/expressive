@@ -68,7 +68,7 @@ A Route's render is built from protected subcomponents, each bound to the Route 
 | `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does (as `fallback`, unless that is set). |
 | `Catch({ error })` | Any other error from the Route or below, in place of the Route, until the path changes or `this.reset()`. `Redirect`s are followed before it sees them. |
 
-Other file types route through a Vite plugin declaring `api.expressive.routes` - `{ extensions, describe?(module) }`. Named as `.tsx` is - `(guide).mdx` a route, `guide.mdx` plain code; `default` is the page. `describe` returns the route's `label` and `meta`; a numeric `meta.order` sorts siblings, those without one last. Its `index` shows inside the Route of an `index.tsx` beside it, which then has no `Index`. A path served twice fails generation. With no Vite config, an installed `@expressive/mdx` is added for `.mdx`; with one, add `mdx()` from `@expressive/mdx/vite`.
+Other file types route through a Vite plugin declaring `api.expressive.routes` - `{ extensions, describe?(module) }`. Named as `.tsx` is - `(guide).mdx` a route, `guide.mdx` plain code; `default` is the page. `describe` returns the route's `label` and `meta`; a numeric `meta.order` sorts siblings, those without one last - a Route class's `meta` field counts. Its `index` shows inside the Route of an `index.tsx` beside it, which then has no `Index`. A path served twice fails generation. With no Vite config, an installed `@expressive/mdx` is added for `.mdx`; with one, add `mdx()` from `@expressive/mdx/vite`.
 
 ```tsx
 // app/(blog)/index.tsx - /blog, and the frame of every route in (blog)/

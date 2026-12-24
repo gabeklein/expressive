@@ -59,8 +59,8 @@ api: { expressive: { routes: { extensions: [".mdx"], describe: module => ({ labe
 ```
 
 Naming is as for `.tsx` - `(guide).mdx` is a route, `guide.mdx` plain code - and the `default` export is the
-page. `describe` gives the route its `label` and `meta` from the loaded module; siblings sort by a numeric
-`meta.order`, those without one last. Such an `index` is its folder's page, shown inside the Route of an
+page. `describe` gives the route its `label` and `meta` from the loaded module. Any siblings, `.tsx` included, sort by
+a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last. Such an `index` is its folder's page, shown inside the Route of an
 `index.tsx` beside it. Two files serving one path - that Route's own `Index` included - fail generation. A project with no Vite config
 gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
 `@expressive/mdx/vite` to it.

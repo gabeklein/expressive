@@ -2033,6 +2033,25 @@ describe("plugin route types", () => {
     expect(view.querySelectorAll("p")).toHaveLength(1);
   });
 
+  it("will sort and emit by a Route class's own meta, over its content index's", async () => {
+    const section = (meta: string) => `${ROUTE} export default class Section extends Route { meta = ${meta}; }`;
+    const out = await build({
+      "index.tsx": PAGE,
+      "(a)/index.tsx": section('{ order: 3, icon: "a" }'),
+      "(b)/index.tsx": section("{ order: 2, badge: () => 1 }"),
+      "(c)/index.tsx": section("{ order: 1, count: 1n }"),
+      "(c)/index.mts": content("c", { meta: { order: 9 } }),
+    });
+    const at = (name: string) => out.indexOf(`<Route to="${name}"`);
+
+    expect(at("c")).toBeGreaterThan(-1);
+    expect(at("c")).toBeLessThan(at("b"));
+    expect(at("b")).toBeLessThan(at("a"));
+    expect(out).toContain('<Route to="a" meta={{"order":3,"icon":"a"}} as={ARoute}>');
+    expect(out).toContain('<Route to="b" as={BRoute}>');
+    expect(out).toContain('<Route to="c" as={CRoute}>');
+  });
+
   it("will keep the label of a Route over its content index's", async () => {
     const out = await build({
       "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { label = "Own"; }`,
