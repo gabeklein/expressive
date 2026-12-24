@@ -29,6 +29,18 @@ function publish(code: string) {
   ].join("\n");
 }
 
+const EXPORT = /^export (?:const|let|var|class|function\*?|async function\*?) (?!frontmatter\b|toc\b)|^export [{*]/m;
+
+/** Refresh the page where it is mounted; changed frontmatter, or a module with exports of its own, updates its importers. */
+const refresh = (id: string) => `
+import { hot as _hot } from "@expressive/dev/jsx-dev-runtime";
+if (import.meta.hot) {
+  _hot(${JSON.stringify(id)}, { MDXPage, MDXContent });
+  import.meta.hot.accept(next => {
+    if (next && JSON.stringify(next.frontmatter) !== JSON.stringify(frontmatter)) import.meta.hot.invalidate("frontmatter changed");
+  });
+}`;
+
 function describe({ frontmatter }: Record<string, unknown>) {
   const { title, ...meta } = (Array.isArray(frontmatter) ? {} : frontmatter ?? {}) as Record<string, unknown>;
 
@@ -56,13 +68,22 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
     rehypePlugins: rehype,
   }) as Plugin & { transform(this: unknown, code: string, id: string): Promise<{ code: string } | undefined> };
 
+  let hot = false;
+
   return {
     ...base,
-    async transform(code: string, id: string) {
+    configResolved(config: { command: string }) {
+      hot = config.command == "serve";
+    },
+    async transform(this: { environment?: { config: { consumer: string } } }, code: string, id: string) {
       if (id.includes("?")) return;
 
       const out = await base.transform.call(this, code, id);
-      return out && { ...out, code: publish(out.code) };
+      if (!out) return;
+
+      const page = publish(out.code);
+
+      return { ...out, code: hot && this.environment?.config.consumer == "client" && !EXPORT.test(out.code.replace(CONTENT, "")) ? page + refresh(id) : page };
     },
     name: "expressive:mdx",
     enforce: "pre",

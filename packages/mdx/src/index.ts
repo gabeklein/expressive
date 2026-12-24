@@ -51,13 +51,25 @@ export class Mdx extends Model {
   th: Mdx.Element = "th";
   td: Mdx.Element = "td";
 
-  /** Headings of the page rendered below, for a table of contents. */
+  /**
+   * Headings of the page rendered below, for a table of contents.
+   *
+   * Empty until that page renders - read it after the content in the tree, or hydration rebuilds the page.
+   */
   toc: Entry[] = [];
 
-  /** Frontmatter of the page rendered below. */
+  /**
+   * Frontmatter of the page rendered below.
+   *
+   * Undefined until that page renders. For a title above the content, use `wrapper`.
+   */
   frontmatter?: Record<string, unknown> = undefined;
 
-  /** Wraps the whole document, given the content's props and `children`. */
+  /**
+   * Wraps the whole document, given the content's props and `children`.
+   *
+   * `Content.get()` in it has the page's `frontmatter` and `toc` from the first render, hydration included.
+   */
   wrapper?: Mdx.Element = undefined;
 }
 

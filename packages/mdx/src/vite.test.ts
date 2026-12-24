@@ -51,3 +51,20 @@ it("will take a single highlight theme in place of the light and dark pair", asy
 
   expect(code).toContain("shiki nord");
 });
+
+it("will refresh pages in place in a dev server's client, unless they export more", async () => {
+  const run = async (command: string, consumer: string, source: string) => {
+    const plugin = mdx({ highlight: false });
+    const hook = plugin.transform as unknown as (code: string, id: string) => Promise<{ code: string }>;
+
+    (plugin.configResolved as unknown as (config: object) => void)({ command });
+    return (await hook.call({ environment: { config: { consumer } } }, source, "/app/page.mdx")).code;
+  };
+
+  const plain = "---\ntitle: Hello\n---\n\n# Hi\n";
+
+  expect(await run("serve", "client", plain)).toContain(`_hot("/app/page.mdx", { MDXPage, MDXContent });`);
+  expect(await run("serve", "server", plain)).not.toContain("_hot");
+  expect(await run("build", "client", plain)).not.toContain("_hot");
+  expect(await run("serve", "client", SOURCE)).not.toContain("_hot");
+});
