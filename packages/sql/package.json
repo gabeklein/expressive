@@ -1,0 +1,84 @@
+{
+  "name": "@expressive/sql",
+  "version": "0.21.0",
+  "description": "Expressive ORM on SQL: entities, Query and an embedded SQLite store from one import.",
+  "keywords": [
+    "orm",
+    "sql",
+    "sqlite",
+    "entity",
+    "reactive",
+    "query-builder",
+    "expressive",
+    "mvc"
+  ],
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
+    "directory": "packages/sql"
+  },
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/sql#readme",
+  "bugs": {
+    "url": "https://github.com/gabeklein/expressive/issues"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./dist/bin.js"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "react-native": {
+    "./dist/sqlite/load.js": "./dist/sqlite/load.native.js"
+  },
+  "bin": {
+    "expressive": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "dependencies": {
+    "@expressive/cli": "^0.3.0",
+    "@expressive/orm": "^0.29.0",
+    "sql-formatter": "^10.7.2"
+  },
+  "devDependencies": {
+    "@expressive/mvc": "workspace:*",
+    "tsdown": "^0.20.1"
+  },
+  "peerDependencies": {
+    "@expressive/mvc": "^0.100.0",
+    "better-sqlite3": ">=11.0.0",
+    "sqlite3": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "better-sqlite3": {
+      "optional": true
+    },
+    "sqlite3": {
+      "optional": true
+    }
+  }
+}

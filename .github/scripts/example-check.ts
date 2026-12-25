@@ -11,7 +11,7 @@ import ts from 'typescript';
  * as the instance.
  * Free names (`stripe`, `Cart`) are placeholders, so "cannot find name" is not reported.
  */
-const HOSTS: Record<string, string> = { mvc: 'Model', steps: 'Steps', cli: 'Model' };
+const HOSTS: Record<string, string> = { mvc: 'Model', steps: 'Steps', cli: 'Model', orm: 'Type', sql: 'Type', postgres: 'Type' };
 
 const PLACEHOLDER = new Set([2304, 2552, 2582, 2662, 2663, 18004]);
 const MODIFIERS = String.raw`^(?:(?:async|protected|public|private|static|readonly|override|declare|get|set)\s+)*`;
