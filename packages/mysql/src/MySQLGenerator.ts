@@ -3,7 +3,7 @@ import { Builder, DataTable, Parameter } from '@expressive/orm/driver';
 import { Generator } from '@expressive/sql';
 
 export function now(field?: Field){
-  switch (field?.type) {
+  switch (field?.datatype) {
     case "date":
       return "UTC_DATE()";
     case "time":
@@ -38,9 +38,9 @@ export class MySQLGenerator extends Generator {
   protected jsonTable(table: DataTable){
     const param = this.param(table);
     const columns = Array.from(table.used, (field, i) => {
-      const type = /char|text/i.test(field.datatype) && !/collate/i.test(field.datatype)
-        ? `${field.datatype} CHARACTER SET utf8mb4`
-        : field.datatype;
+      const type = /char|text/i.test(field.storage) && !/collate/i.test(field.storage)
+        ? `${field.storage} CHARACTER SET utf8mb4`
+        : field.storage;
 
       return `${this.escape(field.column)} ${type} PATH '$[${i}]'`;
     });

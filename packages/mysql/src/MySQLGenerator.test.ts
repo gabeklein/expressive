@@ -33,8 +33,8 @@ function render(fn: (this: Builder) => void){
 
 describe("now", () => {
   it("will match each date storage", () => {
-    expect(current(column(() => date({ type: "date" })))).toBe("UTC_DATE()");
-    expect(current(column(() => date({ type: "time" })))).toBe("UTC_TIME()");
+    expect(current(column(() => date({ datatype: "date" })))).toBe("UTC_DATE()");
+    expect(current(column(() => date({ datatype: "time" })))).toBe("UTC_TIME()");
     expect(current(column(() => date()))).toBe("UTC_TIMESTAMP(3)");
     expect(current()).toBe("UTC_TIMESTAMP(3)");
   })
@@ -246,7 +246,7 @@ describe("select", () => {
 
   it("will keep a declared collation in JSON_TABLE", () => {
     class Tag extends Table {
-      label = str({ type: "varchar", length: 20, collate: "utf8mb4_bin" });
+      label = str({ datatype: "varchar", length: 20, collate: "utf8mb4_bin" });
     }
 
     const query = Query(where => {

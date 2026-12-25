@@ -25,13 +25,13 @@ describe("schema", () => {
     class Post extends Type {
       author = one(Author);
       title = str(index);
-      slug = str({ type: "varchar", length: 40 });
-      score = num({ type: "numeric", precision: 5, scale: 2 });
+      slug = str({ datatype: "varchar", length: 40 });
+      score = num({ datatype: "numeric", precision: 5, scale: 2 });
       live = bool({ fallback: false });
       tags = json<string[]>();
       at = date.created();
-      day = date({ type: "date" });
-      ref = str({ type: "uuid" });
+      day = date({ datatype: "date" });
+      ref = str({ datatype: "uuid" });
     }
 
     class Pick extends Type {
@@ -174,16 +174,16 @@ describe("plan", () => {
 describe("datatype", () => {
   it("will map time precision", () => {
     class Clock extends Type {
-      at = date({ type: "time", precision: 2 });
-      on = date({ type: "timestamp", precision: 0 });
+      at = date({ datatype: "time", precision: 2 });
+      on = date({ datatype: "timestamp", precision: 0 });
     }
 
     const db = MySQLConnection.new([Clock], fake().pool);
     const at = Clock.fields.get("at")!;
     const on = Clock.fields.get("on")!;
 
-    expect(db._datatype(at)).toBe("time(2)");
-    expect(db._datatype(on)).toBe("datetime(0)");
+    expect(db._storage(at)).toBe("time(2)");
+    expect(db._storage(on)).toBe("datetime(0)");
     expect(db._encode(on, new Date("2024-01-02T03:04:05.678Z"))).toBe("2024-01-02 03:04:05.678");
 
     return db.close();
@@ -493,12 +493,12 @@ describe.skipIf(!url)("live", () => {
     class Post extends Type {
       author = one(Author);
       title = str();
-      score = num({ type: "numeric", precision: 6, scale: 2, nullable: true });
+      score = num({ datatype: "numeric", precision: 6, scale: 2, nullable: true });
       live = bool();
       tags = json<string[]>(orNull);
       at = date.created();
-      day = date({ type: "date", nullable: true });
-      time = date({ type: "time", nullable: true });
+      day = date({ datatype: "date", nullable: true });
+      time = date({ datatype: "time", nullable: true });
     }
 
     it("will round trip values", async () => {
@@ -758,7 +758,7 @@ describe.skipIf(!url)("live", () => {
         name = str();
         email = str(index);
         active = bool();
-        score = num({ type: "double" });
+        score = num({ datatype: "double" });
         born = date({ nullable: true });
       }
 
@@ -784,7 +784,7 @@ describe.skipIf(!url)("live", () => {
 
     it("will add columns and indexes", async () => {
       class User extends Type {
-        name = str({ type: "varchar", length: 255 });
+        name = str({ datatype: "varchar", length: 255 });
       }
 
       await TestConnection.new([User]);

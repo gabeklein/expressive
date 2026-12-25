@@ -16,36 +16,36 @@ function keyed(field: Field){
 
 const text: Connection.Codec<Sized> = {
   ...base.text,
-  datatype(field){
-    const { type, length, collate } = field;
+  storage(field){
+    const { datatype, length, collate } = field;
 
-    if (type === "uuid")
+    if (datatype === "uuid")
       return "char(36)";
 
-    let datatype: string = type === "text" && keyed(field) ? "varchar(255)" : type;
+    let storage: string = datatype === "text" && keyed(field) ? "varchar(255)" : datatype;
 
-    if (type.endsWith("char") && length)
-      datatype += `(${length})`;
+    if (datatype.endsWith("char") && length)
+      storage += `(${length})`;
 
     if (collate)
-      datatype += ` COLLATE ${collate}`;
+      storage += ` COLLATE ${collate}`;
 
-    return datatype;
+    return storage;
   }
 };
 
 const time: Connection.Codec<Sized> = {
   ...base.time,
-  datatype({ type, precision }){
-    if (type === "timestamp")
+  storage({ datatype, precision }){
+    if (datatype === "timestamp")
       return `datetime(${precision ?? 3})`;
 
-    return precision === undefined || type === "date" ? type : `${type}(${precision})`;
+    return precision === undefined || datatype === "date" ? datatype : `${datatype}(${precision})`;
   },
   encode(field, value){
     const out = base.time.encode(field, value);
 
-    return field.type === "timestamp" ? (out as string).slice(0, 23).replace("T", " ") : out;
+    return field.datatype === "timestamp" ? (out as string).slice(0, 23).replace("T", " ") : out;
   }
 };
 
