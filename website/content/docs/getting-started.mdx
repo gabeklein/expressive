@@ -22,7 +22,7 @@ import { Model, Component, get, set, ref } from '@expressive/mvc';
 import '@expressive/react';
 ```
 
-It exports nothing for app code - everything comes from `@expressive/mvc` by name. Routing is a separate package, `@expressive/router`.
+It exports nothing for app code - everything comes from `@expressive/mvc` by name. Routing is a separate package, `@expressive/nav`.
 
 ### Agent skills
 
@@ -52,7 +52,7 @@ The same package covers React Native and Expo — Metro resolves the adapter wit
 There is nothing renderer-specific to port — beside `react` and `react/jsx-runtime` the adapter imports only `@expressive/jsx/jsx-runtime` — and it has been exercised on an iOS simulator and an Android emulator in both Debug and Release builds: render and re-render on write through the native renderer, context, suspense, and error recovery. Every release additionally gates on a check that installs the published tarballs into a throwaway Expo app (SDK 57, React Native 0.86) and asserts Metro resolves them for iOS and Android, that the build compiles to Hermes bytecode, and that class fields keep their semantics under either of Metro's transform paths. Three things to know:
 
 - Testing with `jest-expo` needs `@expressive` added to `transformIgnorePatterns`, because the build is ESM-only and Jest skips `node_modules` by default.
-- `BrowserRouter` from `@expressive/router` reads `window.location`, which React Native does not define. Use `Router` instead — it keeps path and history in memory.
+- `BrowserRouter` from `@expressive/nav` reads `window.location`, which React Native does not define. Use `Router` instead — it keeps path and history in memory.
 - `Link` and `NavLinks` render `<a>` and `<ul>`, which have no native host yet. Drive navigation from `Router` and render your own `Pressable`.
 
 ### Hot reload (Vite)

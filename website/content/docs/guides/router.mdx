@@ -3,13 +3,13 @@ title: Router
 description: Nested class-based routing, navigation state, guards, and Suspense
 ---
 
-`@expressive/router` is a small client router built on Expressive MVC. `Router`
+`@expressive/nav` is a small client router built on Expressive MVC. `Router`
 owns reactive location and history state, `Route` matches a lexical JSX tree,
 and `Link` is an extendable Component. It supports React through
 `@expressive/react`, but the router core imports only `@expressive/mvc`.
 
 ```bash
-npm install @expressive/router @expressive/mvc @expressive/react react
+npm install @expressive/nav @expressive/mvc @expressive/react react
 ```
 
 The package is pre-1.0. Its public route and navigation contract is tested at
@@ -19,7 +19,7 @@ The package is pre-1.0. Its public route and navigation contract is tested at
 
 ```tsx
 import '@expressive/react';
-import { BrowserRouter, Route } from '@expressive/router';
+import { BrowserRouter, Route } from '@expressive/nav';
 
 export const App = () => (
   <BrowserRouter>
@@ -74,7 +74,7 @@ layout or section fallback.
 A page reads its nearest `Route` like any contextual instance:
 
 ```tsx
-import { Route } from '@expressive/router';
+import { Route } from '@expressive/nav';
 
 function Mission() {
   const { match, query, go } = Route.get();
@@ -149,7 +149,7 @@ clicks, non-`_self` targets, downloads, and external targets remain browser
 behavior; a consumer `onClick` runs first and can call `preventDefault()`.
 
 ```tsx
-import { Link } from '@expressive/router';
+import { Link } from '@expressive/nav';
 
 <Link to="missions">Missions</Link>
 <Link to="/login" replace>Sign in</Link>

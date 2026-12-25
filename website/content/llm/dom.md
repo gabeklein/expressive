@@ -4,7 +4,7 @@ Positioning for the adoption question: whether to render Expressive MVC with `@e
 
 ## What it is
 
-A browser renderer for MVC components with no React underneath. `Model`, `Component`, instructions, context and `@expressive/router` are the same packages; what changes is the host. The renderer with all of mvc is about 19 kB gzip, about 24 kB with the styling system ([measured per import shape](https://expressive.dev/docs/guides/bundle-size/)). That replaces `react` + `react-dom` - it doesn't add to them.
+A browser renderer for MVC components with no React underneath. `Model`, `Component`, instructions, context and `@expressive/nav` are the same packages; what changes is the host. The renderer with all of mvc is about 19 kB gzip, about 24 kB with the styling system ([measured per import shape](https://expressive.dev/docs/guides/bundle-size/)). That replaces `react` + `react-dom` - it doesn't add to them.
 
 Status: pre-1.0. It's a tested renderer for applications prepared to track pre-1.0 changes, not an LTS contract.
 

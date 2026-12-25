@@ -69,7 +69,7 @@ A root that isn't a Component - a function component, say - wraps in a bare `<Co
 
 ## The Router on the server
 
-`@expressive/router` targets client-routed apps. Each render's `Router` is its own, so paths never bleed between requests. To render a specific request's path, provide a `Router` per request:
+`@expressive/nav` targets client-routed apps. Each render's `Router` is its own, so paths never bleed between requests. To render a specific request's path, provide a `Router` per request:
 
 ```tsx
 <Component for={Router} path={request.path}>

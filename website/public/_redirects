@@ -7,8 +7,9 @@
 /llm/react/component.md /llm/expressive-mvc/component.md 301
 /llm/react/style.md /llm/expressive-mvc/style.md 301
 /llm/react/* /llm/expressive-react/:splat 301
-/llm/router/router.md /llm/expressive-router/SKILL.md 301
-/llm/router/production.md /llm/expressive-router/production.md 301
+/llm/router/router.md /llm/expressive-nav/SKILL.md 301
+/llm/router/production.md /llm/expressive-nav/production.md 301
+/llm/expressive-router/* /llm/expressive-nav/:splat 301
 /llm/dom/dom.md /llm/expressive-dom/SKILL.md 301
 /llm/inspect.md /llm/expressive-inspect/SKILL.md 301
 /llm/rpc.md /llm/expressive-rpc/SKILL.md 301
