@@ -2101,6 +2101,25 @@ describe("plugin route types", () => {
     expect(await build({ "[id].mts": bare })).toContain('to=":id"');
   });
 
+  it("will show an index at the bare path of a param with a default", async () => {
+    const out = await build({
+      "[lang]/index.tsx": `${ROUTE} export default class Lang extends Route { lang = "en"; }`,
+      "[lang]/index.mts": content("intro"),
+    });
+
+    expect(out.match(/<Route as={\w*ContentRoute} \/>/g)).toHaveLength(2);
+    expect(out).not.toContain("as={Bare}");
+  });
+
+  it("will throw for a label or meta the routes can't hold, and where describing fails", async () => {
+    const about = (source: string) => ({ "a.mts": `${bare} export const about = ${source};` });
+
+    expect(await build(about('{ meta: { icon: "a", date: undefined } }'))).toContain('meta={{"icon":"a"}}');
+    await expect(build(about("{ label: 2024 }"))).rejects.toThrow("app/a.mts: label must be a string.");
+    await expect(build(about("{ meta: { icon: 'a', date: new Date(0) } }"))).rejects.toThrow("app/a.mts: meta must be plain JSON - date can't");
+    await expect(build(about("{ get label() { throw new Error('broke'); } }"))).rejects.toThrow("app/a.mts: describing it threw: broke");
+  });
+
   it("will leave a route unlabelled by a type that describes nothing", async () => {
     const root = write({ "a.mts": bare });
     const plain = { ...modules, types: routeTypes([{ api: { expressive: { routes: { extensions: [".mts"] } } } }]) };
