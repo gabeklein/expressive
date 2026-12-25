@@ -37,7 +37,11 @@ export interface Modules {
   load(files: string[]): Promise<Loaded[]>;
 }
 
-/** Route file types a Vite plugin adds under `app/`, declared as `api.expressive.routes` - each file in a route folder a page, by its plain name, unless it starts with `_`. */
+/**
+ * Page file types a Vite plugin adds under `app/`, declared as `api.expressive.routes`.
+ *
+ * In a route folder, each such file is a page by its plain name. One starting with `_` is a partial.
+ */
 export interface RouteType {
   extensions: string[];
   /** The `label` and `meta` a loaded module gives its route. */
@@ -215,6 +219,9 @@ function newNode(fields: Partial<RouteNode>): RouteNode {
   return { segment: "", name: "", children: [], isLeaf: false, ...fields };
 }
 
+/** Page types a package adds - in a route folder without it, such a file fails rather than going missing. */
+const PACKAGES: Record<string, string> = { ".mdx": "@expressive/mdx" };
+
 interface Walk {
   appDir: string;
   modules: Modules;
@@ -381,7 +388,12 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
       serverEntry(node, full, isDir, walk);
       continue;
     }
-    if (!isDir && !MODULE.has(ext) && !plugged) continue;
+    if (!isDir && !MODULE.has(ext) && !plugged) {
+      const missing = PACKAGES[ext];
+
+      if (missing) walk.found.push(`${nameOf(appDir, full)}: no plugin makes ${ext} files pages - install ${missing}, and where there is a Vite config, add its plugin from ${missing}/vite. For content a page imports, move it to a plain folder.`);
+      continue;
+    }
 
     const wrong = plugged ? misnamed(entry) : renamed(entry, isDir, false);
 
