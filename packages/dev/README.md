@@ -52,18 +52,25 @@ route owns (`[children]`, `[path]`, `[Index]`…), and `:x` or `*x` names fail g
 route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its
 rename to `(name)`.
 
-Other file types route through a Vite plugin that declares them in its `api`:
+A Vite plugin can make a file type it compiles into pages, declaring it in its `api`:
 
 ```ts
-api: { expressive: { routes: { extensions: [".mdx"], describe: module => ({ label, meta }) } } }
+api: { expressiveRoutes: { extensions: [".mdx"], describe: module => ({ label, meta }) } }
 ```
 
-`RouteType` from `@expressive/dev/vite` types the `routes` object. Every such file in a route folder is a page by its plain name - `(docs)/guide.mdx` serves `/docs/guide`, and `(guide).mdx`
-fails - with the `default` export as the page. A name starting with `_` is a partial, `_note.mdx`: importable, never a
-page. `[id].mdx` is a param. Folders still take parentheses: a page in a plain folder fails generation. `describe` gives the route its `label` and `meta`, plain JSON, from the loaded module. Any siblings, `.tsx` included, sort by
-a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last. Such an `index` is its folder's page, shown inside the Route of an
-`index.tsx` beside it. Two files serving one path - that Route's own `Index` included - fail generation. A project with no Vite config
-gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
+`RouteType` from `@expressive/dev/vite` types the object. Files of a declared type follow these rules:
+
+- In a route folder each is a page by its plain name, its `default` export the page: `(docs)/guide.mdx` serves
+  `/docs/guide`. Parentheses fail generation; `[name]` is a param.
+- Folders still take parentheses: a page in a plain folder fails generation.
+- A name starting with `_` is a partial: importable, never a page.
+- An `index` is its folder's page, shown inside the Route of an `index.tsx` beside it. Two files serving one path,
+  that Route's own `Index` included, fail generation.
+- `describe` gives the route its `label` and `meta`, plain JSON, from the loaded module.
+
+Sibling routes of any type sort by a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last.
+
+A project with no Vite config gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
 `@expressive/mdx/vite` to it.
 
 JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set

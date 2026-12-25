@@ -99,9 +99,7 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
     name: "expressive:mdx",
     enforce: "pre",
     api: {
-      expressive: {
-        routes: { extensions: [".mdx"], describe } satisfies RouteType,
-      },
+      expressiveRoutes: { extensions: [".mdx"], describe } satisfies RouteType,
     },
   };
 }

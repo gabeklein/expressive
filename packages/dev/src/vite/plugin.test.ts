@@ -1585,7 +1585,7 @@ describe("vite host", () => {
       }));
       const page: Plugin = {
         name: "page",
-        api: { expressive: { routes: { extensions: [".page"] } } },
+        api: { expressiveRoutes: { extensions: [".page"] } },
         transform: (code, id) => (id.endsWith(".page") ? `${code.match(/^import .*$/gm)?.join("\n") ?? ""}\nexport default () => [save, ping];` : undefined),
       };
       const server = await serve(root, expressive(), SOURCES, [page]);
@@ -1890,7 +1890,7 @@ describe("vite host", () => {
 
     it("will bundle a plugin's _ page file where a page imports it", async () => {
       const root = project({
-        "vite.config.mjs": `export default { plugins: [{ name: "page", api: { expressive: { routes: { extensions: [".page"] } } } }] };`,
+        "vite.config.mjs": `export default { plugins: [{ name: "page", api: { expressiveRoutes: { extensions: [".page"] } } }] };`,
         "app/guide.page": `import note from "./_note.page"; export default () => note;`,
         "app/_note.page": `export default "NOTE_MARK";`,
       });

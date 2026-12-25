@@ -2,4 +2,4 @@
 "@expressive/dev": minor
 ---
 
-A Vite plugin can add route file types under `app/` by declaring `api.expressive.routes` (`extensions`, `describe` - `RouteType` from `@expressive/dev/vite`). Every such file in a route folder is a page by its plain name - `guide.mdx`, `index.mdx`, but not a `_partial.mdx` - with its `default` export as the page, and `describe` can give each route a `label` and `meta` from its loaded module (`meta.order` sorts siblings, a Route class's own `meta` included). An `index` of such a type shows inside the Route of an `index.tsx` beside it.
+A Vite plugin can make a file type it compiles into pages, by declaring `api.expressiveRoutes` (`extensions`, `describe` - `RouteType` from `@expressive/dev/vite`). In a route folder each such file is a page by its plain name, with its `default` export as the page; a `_name` is a partial to import. `describe` can give each route a `label` and `meta` from its loaded module. An `index` of such a type shows inside the Route of an `index.tsx` beside it. Sibling routes sort by `meta.order`, a Route class's own `meta` included.

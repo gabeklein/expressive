@@ -37,7 +37,7 @@ it("will leave code unhighlighted, and take extra plugins", async () => {
 });
 
 it("will declare .mdx files as routes, described by their frontmatter", () => {
-  const { extensions, describe } = mdx().api.expressive.routes;
+  const { extensions, describe } = mdx().api.expressiveRoutes;
 
   expect(extensions).toEqual([".mdx"]);
   expect(describe({ frontmatter: { title: "Hi", order: 2 } })).toEqual({ label: "Hi", meta: { order: 2 } });

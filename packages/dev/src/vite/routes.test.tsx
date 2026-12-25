@@ -1970,7 +1970,7 @@ describe("app errors", () => {
 
 describe("plugin route types", () => {
   const describe = ({ about }: Record<string, any>) => ({ ...about });
-  const types = routeTypes([{}, { api: {} }, { api: { expressive: { routes: { extensions: [".mts", ".mdx", ".tsx"], describe } } } }]);
+  const types = routeTypes([{}, { api: {} }, { api: { expressiveRoutes: { extensions: [".mts", ".mdx", ".tsx"], describe } } }]);
   const typed = { ...modules, types };
   const content = (text: string, about = {}) => `import { jsx } from "@expressive/dev/jsx-runtime"; export default () => jsx("p", { children: "${text}" }); export const about = ${JSON.stringify(about)};`;
   const bare = "export default () => null;";
@@ -2122,7 +2122,7 @@ describe("plugin route types", () => {
 
   it("will leave a route unlabelled by a type that describes nothing", async () => {
     const root = write({ "a.mts": bare });
-    const plain = { ...modules, types: routeTypes([{ api: { expressive: { routes: { extensions: [".mts"] } } } }]) };
+    const plain = { ...modules, types: routeTypes([{ api: { expressiveRoutes: { extensions: [".mts"] } } }]) };
 
     expect(await generateRoutes(join(root, "app"), join(root, "out"), plain)).toContain('<Route to="a" as={ARoute} />');
   });

@@ -38,13 +38,13 @@ export interface Modules {
 }
 
 /**
- * Page file types a Vite plugin adds under `app/`, declared as `api.expressive.routes`.
+ * Page file types a Vite plugin adds under `app/`, declared as `api.expressiveRoutes`.
  *
  * In a route folder, each such file is a page by its plain name, its `default` export the page.
  * One starting with `_` is a partial: any page can import it, so the client can read it.
  */
 export interface RouteType {
-  /** With the dot, `.mdx`. `.ts`, `.tsx`, `.js` and `.jsx` are ignored. */
+  /** With the dot, as in `.mdx`. `.ts`, `.tsx`, `.js` and `.jsx` are ignored. */
   extensions: string[];
   /**
    * The `label` and `meta` a loaded module gives its route.
@@ -61,7 +61,7 @@ export function routeTypes(plugins: readonly { api?: any }[]): RouteTypes {
   const types: RouteTypes = new Map();
 
   for (const { api } of plugins) {
-    const type: RouteType | undefined = api?.expressive?.routes;
+    const type: RouteType | undefined = api?.expressiveRoutes;
     for (const ext of type?.extensions ?? []) if (!MODULE.has(ext)) types.set(ext, type!);
   }
 
