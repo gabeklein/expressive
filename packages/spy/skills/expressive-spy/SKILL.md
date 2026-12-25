@@ -1,6 +1,6 @@
 ---
 name: expressive-spy
-description: In-process inspector for Expressive MVC (@expressive/spy) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use to inspect, debug or test Expressive state from an agent, browser tool, test or driver, or wiring the Vite or server relay.
+description: In-process inspector for Expressive MVC (@expressive/spy) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use to inspect, debug or test Expressive state from an agent, browser tool, test or driver, or to wire the Vite or server relay.
 ---
 
 # Inspect

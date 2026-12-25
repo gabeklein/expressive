@@ -1,4 +1,4 @@
-# @expressive/inspect
+# @expressive/spy
 
 ## 0.6.10
 
