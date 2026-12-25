@@ -43,7 +43,7 @@ vite.config.ts            optional, merged under the host's
 ```
 
 - `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
-- `app/`: `(name).tsx` is a route, `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. A name starting with one `_` is server code private to its folder - see `_` modules; `(_x)` fails generation; `__name` (`__snapshots__`, `__mocks__`) is left to tools. A `(name)` below a plain folder fails generation (unreachable).
+- `app/`: `(name).tsx` is a route (a plugin's `name.mdx` too - see Route modules), `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. A script's name starting with one `_` is server code private to its folder - see `_` modules; `(_x)` fails generation; `__name` (`__snapshots__`, `__mocks__`) is left to tools. A `(name)` below a plain folder fails generation (unreachable).
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
 - `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside a `(name)/` folder that routes anything fails generation - the folder's page is its `index`. `[name]` and `[...name]` are params (see Params).
 - `app/`: a param without a name (`[]`, `[...]`), one that isn't an identifier, one named for a prop the route owns (`[children]`, `[path]`, `[Index]`…), and `:x` or `*x` names fail generation. Until a `(name)` route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its rename to `(name)`.
@@ -67,6 +67,8 @@ A Route's render is built from protected subcomponents, each bound to the Route 
 | `Default({ path })` | Inside `Layout`, where nothing below the Route matches - an unmatched path, or a `NotFound` thrown below. `path` is the unmatched rest. Not overridden: the `NotFound` goes up to the next Route's, ending at the root's plain 404. |
 | `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does (as `fallback`, unless that is set). |
 | `Catch({ error })` | Any other error from the Route or below, in place of the Route, until the path changes or `this.reset()`. `Redirect`s are followed before it sees them. |
+
+Other file types route through a Vite plugin declaring `api.expressive.routes` - `{ extensions, describe?(module) }`, `RouteType` from `@expressive/dev/vite`. Every such file in a route folder is a page by its plain name - `(docs)/guide.mdx` is `/docs/guide`; `(guide).mdx` and a page in a plain folder fail generation. `_note.mdx` is a partial - importable, never a page. `default` is the page. `describe` returns the route's `label` and `meta`; a numeric `meta.order` sorts siblings, those without one last - a Route class's `meta` field counts. Its `index` shows inside the Route of an `index.tsx` beside it, which then has no `Index`. A path served twice fails generation.
 
 ```tsx
 // app/(blog)/index.tsx - /blog, and the frame of every route in (blog)/

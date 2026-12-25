@@ -16,7 +16,7 @@ import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
-import { CALL, clientEntries, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
+import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
@@ -128,7 +128,8 @@ export function host(dotenv: boolean): Plugin<Host> {
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
   let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
-  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph) : routeModules(root, { resolve: aliases, mode }));
+  let types: RouteTypes;
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types) : routeModules(root, { resolve: aliases, mode }, types));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
@@ -444,7 +445,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     configResolved(config) {
       root = config.root;
       mode = config.mode;
-      stubs = stubbed(root);
+      types = routeTypes(config.plugins);
+      stubs = stubbed(root, types);
       generatedDir = join(root, GENERATED);
       mainId = join(generatedDir, MAIN);
       routesId = join(generatedDir, ROUTES);
@@ -461,7 +463,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       apiDir = join(root, "api");
       base = config.base.startsWith(".") ? "/" : config.base;
       apiPrefix = `${base}api`;
-      privacy = project.appDir ? canonical(project.appDir) : undefined;
+      privacy = project.appDir ? canonical(project.appDir, types) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
 
       if (config.command === "build")
