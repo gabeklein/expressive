@@ -1970,7 +1970,7 @@ describe("app errors", () => {
 
 describe("plugin route types", () => {
   const describe = ({ about }: Record<string, any>) => ({ ...about });
-  const types = routeTypes([{}, { api: {} }, { api: { expressive: { routes: { extensions: [".mts", ".tsx"], describe } } } }]);
+  const types = routeTypes([{}, { api: {} }, { api: { expressive: { routes: { extensions: [".mts", ".mdx", ".tsx"], describe } } } }]);
   const typed = { ...modules, types };
   const content = (text: string, about = {}) => `import { jsx } from "@expressive/dev/jsx-runtime"; export default () => jsx("p", { children: "${text}" }); export const about = ${JSON.stringify(about)};`;
   const bare = "export default () => null;";
@@ -1982,7 +1982,7 @@ describe("plugin route types", () => {
   };
 
   it("will take no module extension from a plugin", () => {
-    expect([...types.keys()]).toEqual([".mts"]);
+    expect([...types.keys()]).toEqual([".mts", ".mdx"]);
   });
 
   it("will route their files by name with a label and meta, sorted by meta.order", async () => {
@@ -1993,6 +1993,8 @@ describe("plugin route types", () => {
       "(guide)/install.mts": content("install", { meta: { order: 1 } }),
       "(guide)/api.mts": content("api"),
       "(guide)/__draft.mts": "export const Page = <not a module",
+      "(guide)/_partial.mdx": content("partial"),
+      "ui/_note.mdx": content("partial"),
       "ui/__fixtures__/sample.mts": content("sample"),
       "about.mts": content("about", { meta: { order: 1 } }),
     };
@@ -2002,7 +2004,7 @@ describe("plugin route types", () => {
     expect(out).toMatch(/<Route to="guide" label={"Guide"} meta={{"order":2}}>\s*<Route label={"Guide"} meta={{"order":2}} as={GuideRoute} \/>/);
     expect(out).toContain('<Route to="usage" label={"Usage"} meta={{"order":2}} as={GuideUsageRoute} />');
     expect([at("about"), at("guide"), at("install"), at("usage"), at("api")]).toEqual([at("about"), at("guide"), at("install"), at("usage"), at("api")].sort((a, b) => a - b));
-    expect(out).not.toMatch(/draft|sample/i);
+    expect(out).not.toMatch(/draft|partial|note|sample/i);
 
     const root = write(files);
 
@@ -2072,14 +2074,14 @@ describe("plugin route types", () => {
   it("will throw for one unreachable below a plain folder, without a default, or that fails to load", async () => {
     const stray = await build({ "index.tsx": PAGE, "ui/a.mts": bare, "ui/b.mts": bare }).catch(error => error.message);
 
-    expect(stray).toBe("app/ui/a.mts: unreachable page - its folder ui/ isn't a route. Name the folder (ui)/, or move a partial out of app/.");
+    expect(stray).toBe("app/ui/a.mts: unreachable page - its folder ui/ isn't a route. Name the folder (ui)/, or start a partial's name with `_`.");
     await expect(build({ "index.mts": "export const a = 1;" })).rejects.toThrow("app/index.mts: a route module exports default");
     await expect(build({ "a.mts": "throw new Error('broke');" })).rejects.toThrow("Loading it threw: broke");
   });
 
   it("will throw for a name that is not a plain one", async () => {
     await expect(build({ "(a).mts": bare })).rejects.toThrow("app/(a).mts: .mts files are pages by their plain names - rename it a.mts.");
-    await expect(build({ "_a.mts": bare })).rejects.toThrow("move a partial out of app/");
+    await expect(build({ "_a.mjs": bare, "ui/_a.mts": bare })).rejects.toThrow("app/ui/_a.mts: a `_` module has no address here");
     await expect(build({ "a(b).mts": bare })).rejects.toThrow("can't hold parentheses or brackets");
     await expect(build({ "a#b.mts": bare })).rejects.toThrow("a page's name can't hold");
     await expect(build({ "[].mts": bare })).rejects.toThrow("a param needs a name");

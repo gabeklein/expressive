@@ -445,8 +445,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     configResolved(config) {
       root = config.root;
       mode = config.mode;
-      stubs = stubbed(root);
       types = routeTypes(config.plugins);
+      stubs = stubbed(root, types);
       generatedDir = join(root, GENERATED);
       mainId = join(generatedDir, MAIN);
       routesId = join(generatedDir, ROUTES);
@@ -463,7 +463,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       apiDir = join(root, "api");
       base = config.base.startsWith(".") ? "/" : config.base;
       apiPrefix = `${base}api`;
-      privacy = project.appDir ? canonical(project.appDir) : undefined;
+      privacy = project.appDir ? canonical(project.appDir, types) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
 
       if (config.command === "build")

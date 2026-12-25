@@ -5,7 +5,7 @@ import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { Key } from "./params";
 import { contentOf, isScript, isServer, misnamed, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
 import { importRel, UNMATCHED } from "./project";
-import { STYLE } from "./private";
+import { partial } from "./private";
 import { scanExports } from "./scan";
 import { asyncExports } from "./api";
 import { notGate } from "../server/api";
@@ -37,7 +37,7 @@ export interface Modules {
   load(files: string[]): Promise<Loaded[]>;
 }
 
-/** Route file types a Vite plugin adds under `app/`, declared as `api.expressive.routes` - each file in a route folder a page, by its plain name. */
+/** Route file types a Vite plugin adds under `app/`, declared as `api.expressive.routes` - each file in a route folder a page, by its plain name, unless it starts with `_`. */
 export interface RouteType {
   extensions: string[];
   /** The `label` and `meta` a loaded module gives its route. */
@@ -377,7 +377,7 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     const plugged = !isDir && !!types?.has(ext);
 
     if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
-    if (UNDERSCORE.test(entry) && !partial(entry, isDir)) {
+    if (UNDERSCORE.test(entry) && (isDir || !partial(entry, types))) {
       serverEntry(node, full, isDir, walk);
       continue;
     }
@@ -627,9 +627,6 @@ function reserved(entry: string, full: string, dir: boolean, walk: Walk) {
   return taken;
 }
 
-/** A `_name` style file - a partial, plain code wherever it sits. */
-const partial = (entry: string, dir: boolean) => !dir && STYLE.test(entry);
-
 /** A `_` folder's problem: a server module is one file. */
 const ONE_FILE = (raw: string) => `\`_\` names are server modules, and a module is one file - ${raw === "_" ? "the folder's own is _index.ts; " : ""}put support code for it in api/.`;
 
@@ -641,7 +638,6 @@ function serverEntry(node: RouteNode, full: string, dir: boolean, walk: Walk) {
 
   if (dir) return fail(ONE_FILE(raw));
   if (isScript(full) && !isServer(full)) return fail(`a \`_\` file is a server module, which is an ES module - rename it ${raw}${ext.replace("c", "")}.`);
-  if (walk.modules.types?.has(ext)) return fail(`every ${ext} file here is a page, and a page's name can't start with \`_\` - rename it, or move a partial out of app/.`);
   if (!isScript(full)) return fail("a `_` file is a server module, which is a script - rename it without the `_`.");
   if (raw === "_") return fail(`a folder's own server module is _index${ext} - rename it.`);
 
@@ -695,13 +691,14 @@ async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
 
     for (const { entry, full, isDir } of entries(path, walk)) {
       if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
-      if (!isDir && walk.modules.types?.has(extname(entry))) {
-        if (!stray) walk.found.push(`${nameOf(walk.appDir, full)}: unreachable page - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/, or move a partial out of app/.`);
+      if (!isDir && !UNDERSCORE.test(entry) && walk.modules.types?.has(extname(entry))) {
+        if (stray || entry.startsWith("__")) continue;
+        walk.found.push(`${nameOf(walk.appDir, full)}: unreachable page - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/, or start a partial's name with \`_\`.`);
         stray = true;
         continue;
       }
       if (UNDERSCORE.test(entry) && isDir) walk.found.push(`${nameOf(walk.appDir, full)}/: ${ONE_FILE(entry)}`);
-      else if (UNDERSCORE.test(entry) && !partial(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
+      else if (UNDERSCORE.test(entry) && !partial(entry, walk.modules.types)) walk.found.push(`${nameOf(walk.appDir, full)}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
       else if (!isDir && !MODULE.has(extname(entry))) continue;
       else if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
       else await plain(full, isDir, walk);

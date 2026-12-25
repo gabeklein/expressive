@@ -46,8 +46,8 @@ export const parenthesised = (entry: string, dir: boolean) => OLD.test(rawOf(ent
 /** The segment an `app/` entry named `(name)` routes at - `undefined` for a plain name. */
 export const routeOf = (entry: string, dir: boolean) => NAMED.exec(rawOf(entry, dir))?.[1];
 
-/** The segment a plugin's route file serves - its name as it is, unless a param's or left to tools. */
-export const contentOf = (entry: string) => (paramOf(entry, false) || entry.startsWith("__") ? undefined : rawOf(entry, false));
+/** The segment a plugin's route file serves - its name as it is, unless a param's or private, starting with `_`. */
+export const contentOf = (entry: string) => (paramOf(entry, false) || entry.startsWith("_") ? undefined : rawOf(entry, false));
 
 /** What is wrong with a plugin route file's name. */
 export function misnamed(entry: string): string | undefined {

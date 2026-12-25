@@ -1862,6 +1862,20 @@ describe("vite host", () => {
       expect(styled(root)).not.toContain("API_MARK");
     });
 
+    it("will bundle a plugin's _ page file where a page imports it", async () => {
+      const root = project({
+        "vite.config.mjs": `export default { plugins: [{ name: "page", api: { expressive: { routes: { extensions: [".page"] } } } }] };`,
+        "app/guide.page": `import note from "./_note.page"; export default () => note;`,
+        "app/_note.page": `export default "NOTE_MARK";`,
+      });
+
+      await build({ ...clientBuild(root), logLevel: "silent", resolve: SOURCES });
+
+      const assets = join(root, "dist/client/assets");
+
+      expect(readdirSync(assets).filter(file => file.endsWith(".js")).map(file => readFileSync(join(assets, file), "utf8")).join("")).toContain("NOTE_MARK");
+    });
+
     it("will fail a build that would carry a _ module or a file from api/ as an asset", async () => {
       const at = (url: string) => ({ "app/index.tsx": `const u = () => new URL(${JSON.stringify(url)}, import.meta.url); export default () => <h1>{String(u)}</h1>;` });
       const cases: [Record<string, string>, string][] = [

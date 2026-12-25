@@ -51,7 +51,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
  * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
- * In a route folder of `app/`, `name.mdx` is a page, its frontmatter the route's `label` (from `title`) and `meta`.
+ * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
   const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkToc, toc], ...(remarkPlugins ?? [])];

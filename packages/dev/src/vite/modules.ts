@@ -21,9 +21,9 @@ const COMPONENT = "expressive:component";
  * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function stubbed(root: string) {
+export function stubbed(root: string, types?: RouteTypes) {
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
-  const app = canonical(join(root, "app"));
+  const app = canonical(join(root, "app"), types);
   const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);
 
   return {
@@ -71,7 +71,7 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
  * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
  */
 export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes): Modules {
-  const stubs = stubbed(root);
+  const stubs = stubbed(root, types);
 
   return modules(async files => {
     const plugin: Plugin = {
