@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { get, Model } from '@expressive/mvc';
-import { Steps } from '@expressive/steps';
+import { Job } from '@expressive/job';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { command, main, type Family } from './command';
@@ -149,8 +149,8 @@ it('will fail for a class without run', async () => {
   expect(lines).toEqual(['! Test has no run() method.']);
 });
 
-it('will run a Steps class', async () => {
-  class Deploy extends Steps {
+it('will run a Job', async () => {
+  class Deploy extends Job {
     version = arg({ required: true });
     hosts: string[] = [];
 

@@ -1138,9 +1138,9 @@ export class Store extends Model {
   }
 }
 `,
-    'job.ts': `import { Steps } from '@expressive/steps';
+    'task.ts': `import { Job } from '@expressive/job';
 
-export class Job extends Steps {
+export class Task extends Job {
   log: string[] = [];
 
   async run() {
@@ -1168,7 +1168,7 @@ export class Session extends Base {
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-server'),
     plugins: [reactHot()],
-    resolve: { alias: { '@expressive/mvc': src('mvc'), '@expressive/steps': src('steps') } },
+    resolve: { alias: { '@expressive/mvc': src('mvc'), '@expressive/job': src('job') } },
     server: { middlewareMode: true }
   });
 
@@ -1239,17 +1239,17 @@ export class Session extends Base {
       check(!replaced.length, `reported replaced: ${replaced}`);
     });
 
-    await scenario('step edit patches a live Steps instance, its steps re-wired', async () => {
-      const job = (await runner.import('/job.ts')).Job.new();
+    await scenario('step edit patches a live Job instance, its steps re-wired', async () => {
+      const task = (await runner.import('/task.ts')).Task.new();
 
-      await job.run();
-      await edit('job.ts', "'old'", "'new'");
-      await until(async () => (await job.run(), job.log.at(-1) == 'new'));
-      check((await runner.import('/job.ts')).Job === job.constructor, 'class was replaced');
+      await task.run();
+      await edit('task.ts', "'old'", "'new'");
+      await until(async () => (await task.run(), task.log.at(-1) == 'new'));
+      check((await runner.import('/task.ts')).Task === task.constructor, 'class was replaced');
 
-      await edit('job.ts', 'this.a();\n  }', "this.a();\n    this.b();\n  }\n\n  protected async b() {\n    this.log = [...this.log, 'b'];\n  }");
-      await until(async () => (await job.run(), job.log.at(-1) == 'b'));
-      check(job.then.status == 'idle', `status: ${job.then.status}`);
+      await edit('task.ts', 'this.a();\n  }', "this.a();\n    this.b();\n  }\n\n  protected async b() {\n    this.log = [...this.log, 'b'];\n  }");
+      await until(async () => (await task.run(), task.log.at(-1) == 'b'));
+      check(task.then.status == 'idle', `status: ${task.then.status}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
     });
 

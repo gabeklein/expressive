@@ -46,8 +46,8 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "devDependencies": {
+    "@expressive/job": "workspace:*",
     "@expressive/mvc": "workspace:*",
-    "@expressive/steps": "workspace:*",
     "tsdown": "^0.20.1"
   },
   "peerDependencies": {

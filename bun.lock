@@ -27,10 +27,10 @@
         "@codemirror/state": "^6",
         "@codemirror/view": "^6",
         "@expressive/inspect": "workspace:*",
+        "@expressive/job": "workspace:*",
         "@expressive/mvc": "workspace:*",
         "@expressive/react": "workspace:*",
         "@expressive/router": "workspace:*",
-        "@expressive/steps": "workspace:*",
         "@lezer/highlight": "^1",
         "lucide-react": "^0.570.0",
         "react": "^19.2.4",
@@ -49,8 +49,8 @@
       "name": "@expressive/cli",
       "version": "0.3.3",
       "devDependencies": {
+        "@expressive/job": "workspace:*",
         "@expressive/mvc": "workspace:*",
-        "@expressive/steps": "workspace:*",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
@@ -149,6 +149,17 @@
         "vite",
       ],
     },
+    "packages/job": {
+      "name": "@expressive/job",
+      "version": "0.1.9",
+      "devDependencies": {
+        "@expressive/mvc": "workspace:*",
+        "tsdown": "^0.20.1",
+      },
+      "peerDependencies": {
+        "@expressive/mvc": "^0.100.0",
+      },
+    },
     "packages/jsx": {
       "name": "@expressive/jsx",
       "version": "0.2.3",
@@ -246,17 +257,6 @@
         "@playwright/test": "^1.63.0",
         "vite": "^8.0.0",
         "wrangler": "^4.157.0",
-      },
-    },
-    "packages/steps": {
-      "name": "@expressive/steps",
-      "version": "0.1.9",
-      "devDependencies": {
-        "@expressive/mvc": "workspace:*",
-        "tsdown": "^0.20.1",
-      },
-      "peerDependencies": {
-        "@expressive/mvc": "^0.100.0",
       },
     },
     "website": {
@@ -517,6 +517,8 @@
 
     "@expressive/inspect": ["@expressive/inspect@workspace:packages/inspect"],
 
+    "@expressive/job": ["@expressive/job@workspace:packages/job"],
+
     "@expressive/jsx": ["@expressive/jsx@workspace:packages/jsx"],
 
     "@expressive/mvc": ["@expressive/mvc@workspace:packages/mvc"],
@@ -528,8 +530,6 @@
     "@expressive/rpc": ["@expressive/rpc@workspace:packages/rpc"],
 
     "@expressive/rpc-example": ["@expressive/rpc-example@workspace:packages/rpc/example"],
-
-    "@expressive/steps": ["@expressive/steps@workspace:packages/steps"],
 
     "@floating-ui/core": ["@floating-ui/core@1.7.5", "", { "dependencies": { "@floating-ui/utils": "^0.2.11" } }, "sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ=="],
 

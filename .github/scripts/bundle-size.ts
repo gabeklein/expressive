@@ -81,8 +81,8 @@ const CASES = [
     code: `import '@expressive/inspect/install';`
   },
   {
-    name: 'steps: everything',
-    code: `import { Steps } from '@expressive/steps'; console.log(Steps);`
+    name: 'job: everything',
+    code: `import { Job } from '@expressive/job'; console.log(Job);`
   },
   {
     name: 'react + router',

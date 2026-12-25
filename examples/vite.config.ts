@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
         '@common': fileURLToPath(new URL('./common', import.meta.url)),
         '@expressive/inspect': src('inspect'),
         '@expressive/router': src('router'),
-        '@expressive/steps': src('steps'),
+        '@expressive/job': src('job'),
         '@expressive/react': src(dom ? 'dom' : 'react'),
         '@expressive/dom': src('dom'),
         '@expressive/jsx': src('jsx'),
