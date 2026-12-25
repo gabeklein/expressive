@@ -14,8 +14,16 @@ export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerI
   highlight?: false | RehypeShikiOptions;
 }
 
-const SHIKI = { lazy: true, fallbackLanguage: "text" };
+const SHIKI = { langs: [], lazy: true, fallbackLanguage: "text" };
 const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false } as const;
+
+function highlighting(options: Options["highlight"]): NonNullable<CompileOptions["rehypePlugins"]> {
+  if (options === false) return [];
+
+  const singleTheme = options && "theme" in options;
+
+  return [[rehypeShiki, { ...SHIKI, ...(!singleTheme && THEMES), ...options }]];
+}
 
 const CONTENT = "export default function MDXContent(";
 
@@ -55,9 +63,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
   const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkToc, toc], ...(remarkPlugins ?? [])];
-  const rehype: CompileOptions["rehypePlugins"] = highlight === false ? [] : [[rehypeShiki, { ...SHIKI, ...(highlight && "theme" in highlight ? {} : THEMES), ...highlight }]];
-
-  rehype.push(...(rehypePlugins ?? []));
+  const rehype = [...highlighting(highlight), ...(rehypePlugins ?? [])];
 
   const base = rollup({
     mdExtensions: [],
@@ -83,7 +89,11 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
 
       const page = publish(out.code);
 
-      return { ...out, code: hot && this.environment?.config.consumer == "client" && !EXPORT.test(out.code.replace(CONTENT, "")) ? page + refresh(id) : page };
+      const inClient = this.environment?.config.consumer == "client";
+      const ownExports = EXPORT.test(out.code.replace(CONTENT, ""));
+      const refreshes = hot && inClient && !ownExports;
+
+      return { ...out, code: refreshes ? page + refresh(id) : page };
     },
     name: "expressive:mdx",
     enforce: "pre",

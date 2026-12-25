@@ -46,6 +46,13 @@ it("will declare .mdx files as routes, described by their frontmatter", () => {
   expect(describe({})).toEqual({ label: undefined, meta: undefined });
 });
 
+it("will highlight a language as a page uses it, an unknown one as text", async () => {
+  const code = await transform(mdx(), "```python\nimport os\n```\n\n```nonsense\nplain\n```\n");
+
+  expect(code).toMatch(/--shiki-light.*import/s);
+  expect(code).toContain("plain");
+});
+
 it("will take a single highlight theme in place of the light and dark pair", async () => {
   const code = await transform(mdx({ highlight: { theme: "nord" } }));
 
