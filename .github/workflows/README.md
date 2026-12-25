@@ -26,7 +26,7 @@ It also outputs `release` (base is `main`, or the PR is in a stack) and `top`
 
 `test` - typecheck and coverage on the affected packages (skipped when none
 are), `bun run build` and `dist-check.ts` (static invariants on the emitted dist - relative specifiers
-resolve, side-effect imports are declared). Tests still run after a failed
+resolve, side-effect imports are declared). `dts-check.ts` checks that JSDoc in the orm, sql and postgres `.d.ts` stays attached to a declaration. Tests still run after a failed
 typecheck, so a type error doesn't hide test results. Steps backed by a script
 under `.github/scripts` invoke it directly; only workspace-wide commands are
 `package.json` entries. The frozen-lockfile

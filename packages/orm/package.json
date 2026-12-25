@@ -1,0 +1,65 @@
+{
+  "name": "@expressive/orm",
+  "version": "0.29.0",
+  "description": "Entities on @expressive/mvc Model: driver contract, Query builder and an in-memory driver.",
+  "keywords": [
+    "orm",
+    "entity",
+    "state",
+    "reactive",
+    "query-builder",
+    "expressive",
+    "mvc"
+  ],
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
+    "directory": "packages/orm"
+  },
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/orm#readme",
+  "bugs": {
+    "url": "https://github.com/gabeklein/expressive/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./driver": {
+      "types": "./dist/driver.d.ts",
+      "default": "./dist/driver.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "devDependencies": {
+    "@expressive/mvc": "workspace:*",
+    "fake-indexeddb": "^6.2.7",
+    "tsdown": "^0.20.1"
+  },
+  "peerDependencies": {
+    "@expressive/mvc": "^0.100.0"
+  }
+}
