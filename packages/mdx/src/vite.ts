@@ -29,6 +29,8 @@ function highlighting(options: Options["highlight"]): NonNullable<CompileOptions
 const CONTENT = "export default function MDXContent(";
 
 function publish(code: string) {
+  if (!code.includes(CONTENT)) throw new Error("@expressive/mdx can't find the page in @mdx-js/mdx's output - this version isn't supported.");
+
   return code.replace(CONTENT, "function MDXContent(") + [
     `import { Content as _Content } from "@expressive/mdx";`,
     `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,

@@ -9,6 +9,7 @@ const TAGS = [
   "code", "pre", "blockquote",
   "ul", "ol", "li",
   "table", "thead", "tbody", "tr", "th", "td",
+  "input", "sup", "section", "span",
 ] as const;
 
 export namespace Mdx {
@@ -24,6 +25,8 @@ export namespace Mdx {
  * `Card() {}` is `<Card />`. What a section leaves out comes from the nearest `Mdx` above it that has it, bound to
  * that one, so a nested section extends `Mdx` and states only what differs. `Layout` and Route's other hooks are not
  * components, and each stays its own section's.
+ *
+ * Fields are props, so a URL param the section takes can't be named for an element - `[code]` fails.
  */
 export class Mdx extends Route {
   h1?: Mdx.Element = undefined;
@@ -52,6 +55,10 @@ export class Mdx extends Route {
   tr?: Mdx.Element = undefined;
   th?: Mdx.Element = undefined;
   td?: Mdx.Element = undefined;
+  input?: Mdx.Element = undefined;
+  sup?: Mdx.Element = undefined;
+  section?: Mdx.Element = undefined;
+  span?: Mdx.Element = undefined;
 
   /**
    * Headings of the page rendered below, in a nested section too, for a table of contents.
@@ -66,6 +73,10 @@ export class Mdx extends Route {
    * `Content.get()` in it has the page's `frontmatter` and `toc` from the first render, hydration included.
    */
   wrapper?: Mdx.Element = undefined;
+
+  private get outer(): Mdx | undefined {
+    return this.get(Mdx, false);
+  }
 }
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
@@ -74,12 +85,11 @@ const HOOKS = new Set(["Layout", "Index", "Default", "Fallback", "Catch"]);
 
 const OWNER = new WeakMap<Mdx, Content>();
 
-/** Each `Mdx` above, nearest first. */
-function above(from: Component): Mdx[] {
-  const next = from.get(Mdx, false)?.is;
+/** An `Mdx`, then each one above it. */
+const outward = (mdx?: Mdx): Mdx[] => (mdx ? [mdx, ...outward(mdx["outer"])] : []);
 
-  return next ? [next, ...above(next)] : [];
-}
+/** Whether a URL param of this name reaches a route. */
+const isParam = (route: Route["parent"], name: string): boolean => !!route && (name in { ...route.match } || isParam(route.parent, name));
 
 /** The components an `Mdx` has itself. */
 function own(mdx: Mdx): Mdx.Components {
@@ -90,7 +100,12 @@ function own(mdx: Mdx): Mdx.Components {
   for (const key in mdx) named(key);
   for (let proto = Object.getPrototypeOf(mdx.is); proto !== Mdx.prototype; proto = Object.getPrototypeOf(proto)) Object.getOwnPropertyNames(proto).forEach(named);
 
-  return Object.fromEntries([...names].map(key => [key, values[key]]).filter(([, value]) => typeof value == "string" || typeof value == "function"));
+  const found = [...names].map(key => [key, values[key]] as const).filter(([, value]) => typeof value == "string" || typeof value == "function");
+  const param = found.find(([key, value]) => typeof value == "string" && isParam(mdx.is, key));
+
+  if (param) throw new Error(`${mdx.constructor.name}: the URL param [${param[0]}] sets the component for \`${param[0]}\` - rename the param.`);
+
+  return Object.fromEntries(found) as Mdx.Components;
 }
 
 /**
@@ -109,7 +124,7 @@ export class Content extends Component {
     if (this.get(Content, false)) return;
 
     const self = this.is;
-    const sections = above(self);
+    const sections = outward(this.get(Mdx, false)).map(mdx => mdx.is);
 
     const publish = ({ toc }: Content) =>
       sections.forEach(mdx => {
@@ -140,5 +155,5 @@ export function useMDXComponents(): Mdx.Components {
 
   if (!mdx) return PLAIN;
 
-  return Object.assign({}, PLAIN, ...above(mdx.is).reverse().map(own), own(mdx));
+  return Object.assign({}, PLAIN, ...outward(mdx).reverse().map(own));
 }

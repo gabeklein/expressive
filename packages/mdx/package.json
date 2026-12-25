@@ -2,7 +2,7 @@
   "name": "@expressive/mdx",
   "version": "0.0.0",
   "private": true,
-  "description": "MDX for Expressive apps: pages and content compiled to @expressive/dom, components from an Mdx Model, a table of contents and code highlighting.",
+  "description": "MDX for Expressive apps: pages and content compiled for @expressive/dev, components from an Mdx Route, a table of contents and code highlighting.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -57,6 +57,7 @@
     "@expressive/dev": "workspace:*",
     "@expressive/dom": "workspace:*",
     "@expressive/mvc": "workspace:*",
+    "@expressive/router": "workspace:*",
     "@types/mdast": "^4.0.4",
     "@types/node": "^25.2.0",
     "tsdown": "^0.20.1",

@@ -181,6 +181,7 @@
         "@expressive/dev": "workspace:*",
         "@expressive/dom": "workspace:*",
         "@expressive/mvc": "workspace:*",
+        "@expressive/router": "workspace:*",
         "@types/mdast": "^4.0.4",
         "@types/node": "^25.2.0",
         "tsdown": "^0.20.1",

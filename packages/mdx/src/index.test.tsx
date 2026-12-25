@@ -4,6 +4,7 @@ import { evaluate } from "@mdx-js/mdx";
 import { Component, Model } from "@expressive/mvc";
 import { render } from "@expressive/dom";
 import { renderToString } from "@expressive/dom/server";
+import { Route, Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -64,6 +65,20 @@ it("will fill in a nested section from the ones above, each piece bound to its o
   expect(html).toContain("<b>guides</b>");
   expect(html.match(/<main>/g)).toHaveLength(1);
   expect(found).not.toHaveProperty("Layout");
+});
+
+it("will refuse a URL param named for an element", async () => {
+  class Docs extends Mdx {}
+
+  const at = (param: string) => renderToString(
+    <Router url="/us">
+      <Route to={`:${param}`}><Docs {...{ [param]: "us" }}><Read /></Docs></Route>
+    </Router>
+  );
+  const Read = () => (useMDXComponents(), <p>read</p>);
+
+  expect((await at("lang")).html).toContain("<p>read</p>");
+  await expect(at("code")).rejects.toThrow("Docs: the URL param [code] sets the component for `code` - rename the param.");
 });
 
 it("will export a table of contents to the given depth", async () => {
@@ -166,6 +181,21 @@ describe("in the browser", () => {
 
     return { docs, shown, unmount };
   }
+
+  it("will render a nested page again when a section above changes a component", async () => {
+    class Guides extends Mdx {}
+
+    const docs = Docs.new();
+    const root = document.createElement("div");
+    const Read = () => <p>{String(useMDXComponents().h1)}</p>;
+    const unmount = render(<Component for={docs}><Guides><Read /></Guides></Component>, root);
+
+    docs.h1 = "h2";
+    await settle();
+
+    expect(root.textContent).toBe("h2");
+    unmount();
+  });
 
   it("will keep a remounted page's contents published", async () => {
     const { docs, shown, unmount } = await mount();

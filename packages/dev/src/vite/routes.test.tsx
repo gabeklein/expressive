@@ -2086,6 +2086,7 @@ describe("plugin route types", () => {
     };
 
     await expect(generate({ "(docs)/guide.mdx": "# Hi" })).rejects.toThrow("app/(docs)/guide.mdx: no plugin makes .mdx files pages - install @expressive/mdx");
+    await expect(generate({ "(docs)/_note.mdx": "# Hi" })).rejects.toThrow("app/(docs)/_note.mdx: no plugin makes .mdx files pages");
     expect(await generate({ "content/guide.mdx": "# Hi", "notes.txt": "Hi" })).not.toContain("guide");
   });
 

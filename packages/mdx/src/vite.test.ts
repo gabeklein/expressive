@@ -21,6 +21,12 @@ it("will compile to the app's JSX runtime and Mdx components", async () => {
   expect(code).not.toContain("export default function MDXContent");
 });
 
+it("will throw where the compiler's output has no page to wrap", async () => {
+  const strip = () => (tree: any) => void (tree.body = []);
+
+  await expect(transform(mdx({ recmaPlugins: [strip] }))).rejects.toThrow("can't find the page");
+});
+
 it("will skip files it does not compile", async () => {
   const hook = mdx().transform as unknown as (code: string, id: string) => Promise<unknown>;
 
