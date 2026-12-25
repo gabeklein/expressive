@@ -4,7 +4,7 @@ import ts from 'typescript';
 const problems: string[] = [];
 let files = 0;
 
-for await (const path of new Glob('packages/{orm,sql,postgres}/dist/**/*.d.ts').scan('.')) {
+for await (const path of new Glob('packages/{orm,sql,postgres,mysql}/dist/**/*.d.ts').scan('.')) {
   const text = await Bun.file(path).text();
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const attached = new Set<number>();
@@ -31,7 +31,7 @@ for await (const path of new Glob('packages/{orm,sql,postgres}/dist/**/*.d.ts').
 }
 
 if (!files)
-  problems.push('no built .d.ts found under packages/{orm,sql,postgres}/dist - run the build first');
+  problems.push('no built .d.ts found under packages/{orm,sql,postgres,mysql}/dist - run the build first');
 
 if (problems.length) {
   console.error(problems.join('\n'));

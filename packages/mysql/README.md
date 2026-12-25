@@ -1,6 +1,6 @@
 # @expressive/mysql
 
-MySQL and MariaDB connection for Expressive ORM, on `mysql2`. Re-exports [`@expressive/sql`](https://github.com/gabeklein/expressive-orm/tree/main/packages/sql), so entities, field helpers and `Query` come from this one import. Full guide: [README](https://github.com/gabeklein/expressive-orm#readme).
+MySQL and MariaDB connection for Expressive ORM, on `mysql2`. Re-exports [`@expressive/sql`](https://github.com/gabeklein/expressive/tree/main/packages/sql), so entities, field helpers and `Query` come from this one import. Full guide: [GUIDE.md](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md).
 
 ```sh
 npm install @expressive/mysql @expressive/mvc mysql2
