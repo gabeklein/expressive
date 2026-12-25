@@ -1,17 +1,17 @@
 ---
-name: expressive-inspect
-description: In-process inspector for Expressive MVC (@expressive/inspect) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use when debugging or testing Expressive state from an agent, browser tool, test or driver, or wiring the Vite or server relay.
+name: expressive-spy
+description: In-process inspector for Expressive MVC (@expressive/spy) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use to inspect, debug or test Expressive state from an agent, browser tool, test or driver, or wiring the Vite or server relay.
 ---
 
 # Inspect
 
-`@expressive/inspect` - in-process inspector over live instances: registry, ownership, path reads, a frame journal with causality. No UI; network only through the dev-server relay ([Vite](#vite)) or a handler your server mounts ([Server](#server)). Base layer for agents (via a browser tool or a driver's `evaluate`), devtools, and test helpers.
+`@expressive/spy` - in-process inspector over live instances: registry, ownership, path reads, a frame journal with causality. No UI; network only through the dev-server relay ([Vite](#vite)) or a handler your server mounts ([Server](#server)). Base layer for agents (via a browser tool or a driver's `evaluate`), devtools, and test helpers.
 
 ## Install
 
 ```ts
 // first import of the app entry, before any Model is constructed
-import '@expressive/inspect/install';
+import '@expressive/spy/install';
 ```
 
 Attaches to `Model` from the same `@expressive/mvc` instance and publishes `globalThis.__EXPRESSIVE_INSPECT__` (typed on `globalThis`). Instances constructed before the import are invisible. Install ships in the app bundle - a Playwright `addInitScript` or userscript imports a different `Model` and sees nothing. Gate it yourself: side-effect import for a harness, `attach()` behind a dev flag for a shipped build, `/http` for a server ([Server](#server)). A value already on `globalThis.__EXPRESSIVE_INSPECT__` of the form `{ record }` is read first, so a driver can arm recording before the page boots ([below](#failure-journal)).
@@ -27,7 +27,7 @@ In process you get **instances**; across a serializing boundary (`evaluate`, `po
 ## Instances (in process)
 
 ```ts
-import { find, roots, instances } from '@expressive/inspect';
+import { find, roots, instances } from '@expressive/spy';
 
 const app = roots()[0];              // instances with no owner
 const composer = find('Composer');   // by label, or find('Composer-x1s4') by id
@@ -135,7 +135,7 @@ Bulk analysis belongs outside the page: `export` to a sidecar and query there.
 `act` is the default assertion for Model specs - run a mutation, get back what changed:
 
 ```ts
-import { attach, find } from '@expressive/inspect';
+import { attach, find } from '@expressive/spy';
 
 attach();
 const composer = Composer.new();
@@ -147,10 +147,10 @@ Host-agnostic packages depending only on `@expressive/mvc` get the same seat.
 
 ## Bridge
 
-`@expressive/inspect/bridge` drives the page's global from outside, through anything with `evaluate(fn, arg)` - Playwright `Page`, `Frame`, `Locator`, puppeteer `Page`/`Frame`, or `devtools()` ([below](#node-process-or-a-browser-with-a-debug-port)). No driver dependency. Each method is one round trip.
+`@expressive/spy/bridge` drives the page's global from outside, through anything with `evaluate(fn, arg)` - Playwright `Page`, `Frame`, `Locator`, puppeteer `Page`/`Frame`, or `devtools()` ([below](#node-process-or-a-browser-with-a-debug-port)). No driver dependency. Each method is one round trip.
 
 ```ts
-import { inspect } from '@expressive/inspect/bridge';
+import { inspect } from '@expressive/spy/bridge';
 
 const api = inspect(page);                                  // or a frame - see below
 expect(await api.get('Composer.draft')).toBe('');
@@ -172,7 +172,7 @@ Record from the first instance in any browser a driver controls - the app turns 
 
 ```ts
 // debug.ts - first import of the app entry; CI builds with `vite build --mode e2e`
-import { inspect, journal } from '@expressive/inspect';
+import { inspect, journal } from '@expressive/spy';
 
 if (import.meta.env.MODE !== 'production') {
   inspect.attach();
@@ -185,7 +185,7 @@ Attach it to failing tests. **Playwright** - a fixture covering every page in th
 
 ```ts
 import { test as base } from '@playwright/test';
-import { inspect } from '@expressive/inspect/bridge';
+import { inspect } from '@expressive/spy/bridge';
 
 export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
@@ -208,7 +208,7 @@ export const test = base.extend({
 In process, **any runner** (vitest, jest, bun, `node:test`, mocha) - wrap the test body:
 
 ```ts
-import { attach, journal } from '@expressive/inspect';
+import { attach, journal } from '@expressive/spy';
 
 export const recorded = (test: () => unknown) => async () => {
   attach();
@@ -248,11 +248,11 @@ The journal keeps the last 500 frames, so a failure carries what led up to it. `
 
 ## Vite
 
-`@expressive/inspect/vite` reaches the page a developer has open - any browser, no debug port - through the dev server.
+`@expressive/spy/vite` reaches the page a developer has open - any browser, no debug port - through the dev server.
 
 ```ts
 // vite.config.ts
-import inspect from '@expressive/inspect/vite';
+import inspect from '@expressive/spy/vite';
 
 export default defineConfig({ plugins: [inspect()] });
 ```
@@ -271,7 +271,7 @@ curl localhost:5173/__inspect -d '["journal.frames", { "since": 3 }]'   # the on
 - 404 unknown page or method, 500 the page threw (`{ error }`), 504 no answer within 10s.
 - Local callers only: 403 for a request carrying `Origin`/`Sec-Fetch-Site` (a web page) or a proxy header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`). Behind a tunnel, pages still connect; only `curl` on the dev machine reaches the relay. A proxy that strips these headers bypasses the guard - securing an exposed dev server is on its owner.
 - Dev server in a container or VM: the host's request arrives from a gateway address and gets 403. Run the request inside it (`docker exec <container> curl localhost:5173/__inspect`), or forward the port over SSH (`ssh -L`) or a devcontainer - those arrive as loopback.
-- No HTML (`appType: 'custom'`): `import 'virtual:expressive-inspect'` first in the entry.
+- No HTML (`appType: 'custom'`): `import 'virtual:expressive-spy'` first in the entry.
 
 The journal records `keys` from page load - a connected page carries history before anyone asks. A level the app sets wins. The Vite client adds the `hot` markers ([Journal](#journal)); a reload's reason survives the reload through `sessionStorage`.
 
@@ -294,11 +294,11 @@ The relay reaches only the inspector's own members - no `eval`, no property walk
 
 ## Server
 
-`@expressive/inspect/http` installs the inspector and exports `handle`, which serves it over HTTP from a backend's own server. `handle` takes each host's native handler arguments and reads the caller's address from them, so it mounts as a route - path-agnostic, nested routers included. Import it dynamically behind the dev flag so the package stays a devDependency - a static import crashes boot when dev dependencies are omitted.
+`@expressive/spy/http` installs the inspector and exports `handle`, which serves it over HTTP from a backend's own server. `handle` takes each host's native handler arguments and reads the caller's address from them, so it mounts as a route - path-agnostic, nested routers included. Import it dynamically behind the dev flag so the package stays a devDependency - a static import crashes boot when dev dependencies are omitted.
 
 ```ts
 // top of the server entry - installs, so it precedes any Model
-const inspect = dev && (await import('@expressive/inspect/http')).handle;
+const inspect = dev && (await import('@expressive/spy/http')).handle;
 
 // Bun - (req, server)
 Bun.serve({ routes: inspect ? { '/__inspect': inspect } : undefined, fetch: app });
@@ -314,7 +314,7 @@ if (inspect && pathname == '/__inspect') return inspect(req, info);
 if (inspect) return inspect(req, { ip });
 ```
 
-- The entry's static imports evaluate before its body, so instances they construct at module scope go unseen. Install first from the dev script instead - `bun --preload @expressive/inspect/install server.ts`, `node --import @expressive/inspect/install server.js` - and keep the `/http` import for `handle`.
+- The entry's static imports evaluate before its body, so instances they construct at module scope go unseen. Install first from the dev script instead - `bun --preload @expressive/spy/install server.ts`, `node --import @expressive/spy/install server.js` - and keep the `/http` import for `handle`.
 - Hono: `inspect(c.req.raw, { ip: getConnInfo(c).remote.address })` - `getConnInfo` from `hono/bun`, `hono/deno` or `@hono/node-server/conninfo`.
 - Fastify: `inspect(request.raw, reply.raw)`, with the route's JSON parser disabled.
 - Node: a JSON array an earlier body parser read (`express.json()`) is used as is; mount before any other parser.
@@ -331,14 +331,14 @@ curl localhost:8787/__inspect -d '["tree"]'
 
 ## Node process, or a browser with a debug port
 
-Install the same way (`import '@expressive/inspect/install'` first), then reach it through the debugger - no server in the app. `devtools()` connects to a Chrome DevTools Protocol endpoint as an `evaluate` target for the bridge:
+Install the same way (`import '@expressive/spy/install'` first), then reach it through the debugger - no server in the app. `devtools()` connects to a Chrome DevTools Protocol endpoint as an `evaluate` target for the bridge:
 
 ```bash
 node --inspect app.js     # or, already running: kill -USR1 <pid>
 ```
 
 ```ts
-import { devtools, inspect } from '@expressive/inspect/bridge';
+import { devtools, inspect } from '@expressive/spy/bridge';
 
 const target = await devtools();                     // http://127.0.0.1:9229
 const api = inspect(target);

@@ -15,7 +15,7 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 | `@expressive/react`  | Published | React adapter. Supplies the host; `/compat` for preact/compat.     |
 | `@expressive/dom`    | Preview   | MVC-native client DOM renderer without a framework dependency.     |
 | `@expressive/router` | Published | Host-agnostic, class-based router built on MVC.                   |
-| `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
+| `@expressive/spy` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
 | `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
 | `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
 | `@expressive/steps`  | Preview   | Multi-step processes as Models: steps, resets, waits, retries, concurrency gates. In-process. |
@@ -344,7 +344,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 
 ### Inspect
 
-- `expressive-inspect` - `@expressive/inspect`: install entry, instances in process vs addresses across a boundary, ownership, stored-value reads with `absent`, labels under minification, frame journal with `cause`, `act`, orphans and `health()`, bridge and Vite relay
+- `expressive-spy` - `@expressive/spy`: install entry, instances in process vs addresses across a boundary, ownership, stored-value reads with `absent`, labels under minification, frame journal with `cause`, `act`, orphans and `health()`, bridge and Vite relay
 
 ### Server
 

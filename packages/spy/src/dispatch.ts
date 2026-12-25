@@ -7,7 +7,7 @@ export function dispatch(first: unknown, second?: unknown) {
 
   if (!api)
     throw new Error(
-      "@expressive/inspect is not attached in this page - make '@expressive/inspect/install' the first import of the app entry."
+      "@expressive/spy is not attached in this page - make '@expressive/spy/install' the first import of the app entry."
     );
 
   const missing = () =>

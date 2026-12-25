@@ -4,7 +4,7 @@ import { createServer as listen } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 
-import inspect from '../../packages/inspect/src/vite';
+import inspect from '../../packages/spy/src/vite';
 import domHot from '../../packages/dom/src/vite';
 import reactHot from '../../packages/react/src/vite';
 import { expressive } from '../../packages/dev/src/vite';
@@ -591,7 +591,7 @@ async function serve(mode: Mode, dir: string) {
     resolve: {
       alias: {
         host: src(host(mode)),
-        '@expressive/inspect': src('inspect'),
+        '@expressive/spy': src('spy'),
         '@expressive/router': src('router'),
         '@expressive/react': src('react'),
         '@expressive/dom': src('dom'),
@@ -1282,7 +1282,7 @@ export class Session extends Base {
 
 async function settings() {
   const dir = join(ROOT, 'settings');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'spy', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1369,7 +1369,7 @@ export default settings;
 
 async function api() {
   const dir = join(ROOT, 'api');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'spy', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1479,7 +1479,7 @@ export const GET = () => label + suffix + ' old';
 
 async function modules() {
   const dir = join(ROOT, 'modules');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'spy', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1579,7 +1579,7 @@ const rpcSource = (): Plugin => ({
 
 async function gates() {
   const dir = join(ROOT, 'gates');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'spy', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1656,7 +1656,7 @@ export default class Vault extends Route {
 
 async function params() {
   const dir = join(ROOT, 'params');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'spy', 'dev'];
   const room = (id: string) => `import { Route } from '@expressive/dev';
 
 export default class Room extends Route {
@@ -1722,7 +1722,7 @@ export default class Room extends Route {
 
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'spy', 'dev'];
   const file = join(dir, 'app/(counter).tsx');
   const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/dev';
 
@@ -1798,7 +1798,7 @@ export default class Counter extends Route {
 
 async function componentPage() {
   const dir = join(ROOT, 'component-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'spy', 'dev'];
   const file = join(dir, 'app/(login).tsx');
   const page = (label: string) => `import { Component } from '@expressive/mvc';
 
@@ -1858,7 +1858,7 @@ export default class Login extends Component {
 
 async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'spy', 'dev'];
   const file = join(dir, 'app/(counter)/index.tsx');
   const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
 

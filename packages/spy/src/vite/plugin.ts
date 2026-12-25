@@ -4,12 +4,12 @@ import type { Plugin, WebSocketClient, WebSocketServer } from 'vite';
 import type { Call } from '../dispatch';
 import { body, CALL_TIMEOUT, headers, local, parse, reply, type Answer } from '../protocol';
 
-const VIRTUAL = 'virtual:expressive-inspect';
+const VIRTUAL = 'virtual:expressive-spy';
 const RESOLVED = '\0' + VIRTUAL;
-const DEPS = ['@expressive/inspect/install', '@expressive/inspect/vite/client'];
+const DEPS = ['@expressive/spy/install', '@expressive/spy/vite/client'];
 
-const SOURCE = `import '@expressive/inspect/install';
-import { connect } from '@expressive/inspect/vite/client';
+const SOURCE = `import '@expressive/spy/install';
+import { connect } from '@expressive/spy/vite/client';
 if (import.meta.hot) connect(import.meta.hot);
 `;
 
@@ -21,7 +21,7 @@ export function plugin(url: string): Plugin {
   let base = '/';
 
   return {
-    name: 'expressive-inspect',
+    name: 'expressive-spy',
     apply: 'serve',
     config() {
       if (url.includes('/node_modules/')) return { optimizeDeps: { include: DEPS } };
@@ -55,11 +55,11 @@ export function relay(ws: Pick<WebSocketServer, 'on' | 'clients'>) {
   const pending = new Map<number, (answer: Answer) => void>();
   let next = 0;
 
-  ws.on('expressive-inspect:hello', ({ id }: { id: string }, client: WebSocketClient) => {
+  ws.on('expressive-spy:hello', ({ id }: { id: string }, client: WebSocketClient) => {
     pages.set(id, client);
   });
 
-  ws.on('expressive-inspect:answer', ({ rid, ...answer }: Answer & { rid: number }) => {
+  ws.on('expressive-spy:answer', ({ rid, ...answer }: Answer & { rid: number }) => {
     pending.get(rid)?.(answer);
   });
 
@@ -75,7 +75,7 @@ export function relay(ws: Pick<WebSocketServer, 'on' | 'clients'>) {
       }
 
       pending.set(rid, settle);
-      client.send('expressive-inspect:ask', { rid, call });
+      client.send('expressive-spy:ask', { rid, call });
     });
   }
 

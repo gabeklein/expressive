@@ -1,7 +1,7 @@
 # @expressive/dev
 
 `expressive dev` and `expressive dev build` for an Expressive app: Vite underneath, `@expressive/dom`
-as the renderer, `@expressive/router` for the tree that `app/` generates, and `@expressive/inspect`
+as the renderer, `@expressive/router` for the tree that `app/` generates, and `@expressive/spy`
 on the dev server.
 
 ## Project layout
@@ -942,7 +942,7 @@ are virtual, addressed under `/.expressive/`. The router module regenerates when
 vanish under `app/`, or an edit changes what it generates.
 
 `@expressive/dev/vite` exports the `expressive()` plugin for a hand-written Vite config; add
-`@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
+`@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/spy/vite`.
 It also exports `runBuild`, which the CLI's build calls.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/dev/server`;
 the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build generates them over

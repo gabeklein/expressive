@@ -5,7 +5,7 @@ const createServer = vi.hoisted(() => vi.fn(async (_config: { mode?: string; plu
 
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), createServer }));
 vi.mock("@expressive/dom/vite", () => ({ default: () => ({ name: "hot" }) }));
-vi.mock("@expressive/inspect/vite", () => ({ default: () => ({ name: "inspect" }) }));
+vi.mock("@expressive/spy/vite", () => ({ default: () => ({ name: "inspect" }) }));
 vi.mock("@expressive/env/vite", () => ({ env: () => ({ name: "env" }) }));
 
 const registered = vi.hoisted(() => vi.fn());

@@ -24,7 +24,7 @@ function channel() {
   const emit = (event: string, data?: unknown) => listeners.get(event)!(data);
 
   async function ask(rid: number, call?: unknown) {
-    await listeners.get('expressive-inspect:ask')!({ rid, call });
+    await listeners.get('expressive-spy:ask')!({ rid, call });
     return sent.at(-1)![1];
   }
 
@@ -55,7 +55,7 @@ afterEach(() => {
 describe('connect', () => {
   it('will announce itself with an id', () => {
     const { sent } = connected();
-    expect(sent).toEqual([['expressive-inspect:hello', { id: expect.any(String) }]]);
+    expect(sent).toEqual([['expressive-spy:hello', { id: expect.any(String) }]]);
   });
 
   it('will describe the page when asked without a call', async () => {

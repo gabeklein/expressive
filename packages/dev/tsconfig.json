@@ -20,7 +20,7 @@
       "@expressive/dom/*": ["../dom/src/*"],
       "@expressive/jsx/*": ["../jsx/src/*"],
       "@expressive/router/*": ["../router/src/*"],
-      "@expressive/inspect/*": ["../inspect/src/*"],
+      "@expressive/spy/*": ["../spy/src/*"],
       "@expressive/rpc/*": ["../rpc/src/*"],
       "@expressive/env/*": ["../env/src/*"],
       "@expressive/*": ["../*/src"]

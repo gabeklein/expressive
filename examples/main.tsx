@@ -1,4 +1,4 @@
-import '@expressive/inspect/install';
+import '@expressive/spy/install';
 import '@expressive/react';
 
 import { lazy, Suspense } from 'react';

@@ -72,7 +72,7 @@ const DEPS = [
   ].map(dep => `@expressive/dev > ${dep}`),
 ];
 
-const HOSTED = ["@expressive/inspect/vite/client", "@expressive/inspect/install", "@expressive/inspect"];
+const HOSTED = ["@expressive/spy/vite/client", "@expressive/spy/install", "@expressive/spy"];
 
 const builds = new Map<string, Exposure>();
 
@@ -83,13 +83,13 @@ const boot = (app: string, dotenv: boolean) =>
     .filter(Boolean)
     .join("\n") + "\n";
 
-const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/router", "@expressive/inspect", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
+const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/router", "@expressive/spy", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
 
 /**
  * The app host as a Vite plugin, for a hand-written Vite config.
  *
  * Serves the virtual shell, entry and route tree under `/.expressive/`, and the `api/` folder beside them.
- * Add `inspect()` from `@expressive/inspect/vite` beside it for the dev relay.
+ * Add `inspect()` from `@expressive/spy/vite` beside it for the dev relay.
  * The built server's `index.js` copies `.env` files into `process.env` before the app loads.
  */
 export function expressive(): Plugin<Host> {

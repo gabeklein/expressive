@@ -77,8 +77,8 @@ const CASES = [
     code: `import * as all from '@expressive/router'; console.log(all);`
   },
   {
-    name: 'inspect: install',
-    code: `import '@expressive/inspect/install';`
+    name: 'spy: install',
+    code: `import '@expressive/spy/install';`
   },
   {
     name: 'steps: everything',

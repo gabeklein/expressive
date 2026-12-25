@@ -1,4 +1,4 @@
-import '@expressive/inspect/install';
+import '@expressive/spy/install';
 
 import { render } from '@expressive/dom';
 import { jsx } from '@expressive/dom/jsx-runtime';

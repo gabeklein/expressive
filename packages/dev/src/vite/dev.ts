@@ -1,7 +1,7 @@
 import { register } from "@expressive/env";
 import hot from "@expressive/dom/vite";
 import { env } from "@expressive/env/vite";
-import inspect from "@expressive/inspect/vite";
+import inspect from "@expressive/spy/vite";
 import { createServer } from "vite";
 
 import { nodeMode, viteConfigFile } from "./config";

@@ -70,10 +70,10 @@ const post = (path: string, body: unknown) =>
 
 it('will inject the virtual module ahead of the app entry', async () => {
   const html = await fetch(origin + '/').then((res) => res.text());
-  expect(html.indexOf('/@id/virtual:expressive-inspect')).toBeGreaterThan(-1);
-  expect(html.indexOf('/@id/virtual:expressive-inspect')).toBeLessThan(html.indexOf('/main.js'));
+  expect(html.indexOf('/@id/virtual:expressive-spy')).toBeGreaterThan(-1);
+  expect(html.indexOf('/@id/virtual:expressive-spy')).toBeLessThan(html.indexOf('/main.js'));
 
-  const res = await fetch(origin + '/@id/virtual:expressive-inspect');
+  const res = await fetch(origin + '/@id/virtual:expressive-spy');
   expect(res.status).toBe(200);
   expect(await res.text()).toMatch(/connect\(import\.meta\.hot\)/);
 });

@@ -11,7 +11,7 @@ export interface Ask {
   call?: Call;
 }
 
-const RELOAD = '@expressive/inspect.reload';
+const RELOAD = '@expressive/spy.reload';
 
 /** Keep a reload's reason past the reload, for the next page's journal. */
 function remember(reason: unknown) {
@@ -50,13 +50,13 @@ export function connect(hot: Hot) {
 
   globalThis.addEventListener?.('expressive:reload', (event) => remember((event as CustomEvent).detail));
 
-  hot.on('expressive-inspect:ask', async ({ rid, call }: Ask) => {
+  hot.on('expressive-spy:ask', async ({ rid, call }: Ask) => {
     const reply = call
       ? await answer(call)
       : { value: { id, url: location.href, title: document.title, top: window.self === window.top } };
 
-    hot.send('expressive-inspect:answer', { rid, ...reply });
+    hot.send('expressive-spy:answer', { rid, ...reply });
   });
 
-  hot.send('expressive-inspect:hello', { id });
+  hot.send('expressive-spy:hello', { id });
 }

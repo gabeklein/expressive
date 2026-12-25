@@ -1,11 +1,11 @@
-<h1 align="center">@expressive/inspect</h1>
+<h1 align="center">@expressive/spy</h1>
 
 <p align="center">
   In-process inspector for Expressive MVC state.
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@expressive/inspect"><img alt="NPM" src="https://badge.fury.io/js/%40expressive%2Finspect.svg"></a>
+  <a href="https://www.npmjs.com/package/@expressive/spy"><img alt="NPM" src="https://badge.fury.io/js/%40expressive%2Fspy.svg"></a>
 </p>
 
 ---
@@ -13,14 +13,14 @@
 Query the live instance graph of an [Expressive MVC](https://github.com/gabeklein/expressive) app from a test, a browser driver (Playwright, puppeteer, CDP), or the browser console. No UI, and no network beyond an opt-in dev-server relay or server handler - a base layer for agents, devtools, and test helpers.
 
 ```bash
-npm install --save-dev @expressive/inspect
+npm install --save-dev @expressive/spy
 ```
 
 ## Install into the app
 
 ```ts
 // first import of the app entry, before any Model is constructed
-import '@expressive/inspect/install';
+import '@expressive/spy/install';
 ```
 
 Attaches to every `Model` and publishes `globalThis.__EXPRESSIVE_INSPECT__`. For a shipped build, call `attach()` behind your own dev flag instead of the side-effect import.
@@ -28,7 +28,7 @@ Attaches to every `Model` and publishes `globalThis.__EXPRESSIVE_INSPECT__`. For
 ## In process
 
 ```ts
-import { find, roots } from '@expressive/inspect';
+import { find, roots } from '@expressive/spy';
 
 const composer = find('Composer');           // by label, or by id
 composer.state                               // the raw instance
@@ -40,7 +40,7 @@ const frames = await composer.act((s) => s.submit('hi'));   // run, settle, see 
 ## Across a boundary
 
 ```ts
-import { inspect } from '@expressive/inspect/bridge';
+import { inspect } from '@expressive/spy/bridge';
 
 const api = inspect(page);                   // anything with evaluate(fn, arg)
 await api.get('Composer.draft');
@@ -53,7 +53,7 @@ A Node process under `--inspect`, or a browser with a debug port: `inspect(await
 
 ```ts
 // vite.config.ts - installs the inspector and relays to open pages
-import inspect from '@expressive/inspect/vite';
+import inspect from '@expressive/spy/vite';
 
 export default defineConfig({ plugins: [inspect()] });
 ```
@@ -70,11 +70,11 @@ Console: `__EXPRESSIVE_INSPECT__.get('Composer.draft')`, `__EXPRESSIVE_INSPECT__
 
 ## From your own server
 
-`@expressive/inspect/http` installs the inspector and exports `handle`, which serves it from a backend's own server - same body and answers as the relay; `GET` describes the process. `handle` takes each host's native handler arguments, so it mounts as a route anywhere, nested routers included. Import it dynamically behind your dev flag, so the package can stay a devDependency:
+`@expressive/spy/http` installs the inspector and exports `handle`, which serves it from a backend's own server - same body and answers as the relay; `GET` describes the process. `handle` takes each host's native handler arguments, so it mounts as a route anywhere, nested routers included. Import it dynamically behind your dev flag, so the package can stay a devDependency:
 
 ```ts
 // top of the server entry - installs, so it precedes any Model
-const inspect = dev && (await import('@expressive/inspect/http')).handle;
+const inspect = dev && (await import('@expressive/spy/http')).handle;
 
 // Bun
 Bun.serve({ routes: inspect ? { '/__inspect': inspect } : undefined, fetch: app });
@@ -94,7 +94,7 @@ if (inspect) return inspect(req, { ip });
 
 Missing or non-loopback callers get 403, as do browser and proxied requests. A JSON array `express.json()` already read is used as is; mount before any other body parser. Next route handlers and Workers expose no socket address and are unsupported.
 
-Instances the entry's static imports construct at module scope exist before its body runs. To see those, install from the dev script - `bun --preload @expressive/inspect/install` or `node --import @expressive/inspect/install` - and keep the `/http` import for `handle`.
+Instances the entry's static imports construct at module scope exist before its body runs. To see those, install from the dev script - `bun --preload @expressive/spy/install` or `node --import @expressive/spy/install` - and keep the `/http` import for `handle`.
 
 A static import works only with the package as a runtime dependency. A bundled server resolves dynamic imports at build time, so the package must be installed when building.
 
@@ -110,4 +110,4 @@ Instances a host never committed - a render thrown away, a StrictMode twin - sta
 
 Property names survive minification; class names do not. Each class gets a stable `typeId` and a construction `site`. Name them with `label(Type, 'Composer')`, `static displayName`, or `resolve({ T3: 'Composer' })`, or keep names at build time (`keepNames`, `keep_classnames`).
 
-Full reference: [skills/expressive-inspect](https://github.com/gabeklein/expressive/blob/main/packages/inspect/skills/expressive-inspect/SKILL.md), shipped in the package.
+Full reference: [skills/expressive-spy](https://github.com/gabeklein/expressive/blob/main/packages/spy/skills/expressive-spy/SKILL.md), shipped in the package.

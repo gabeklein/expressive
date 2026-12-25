@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import inspect from '../packages/inspect/src/vite';
+import inspect from '../packages/spy/src/vite';
 import domHot from '../packages/dom/src/vite';
 import reactHot from '../packages/react/src/vite';
 
@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         '@common': fileURLToPath(new URL('./common', import.meta.url)),
-        '@expressive/inspect': src('inspect'),
+        '@expressive/spy': src('spy'),
         '@expressive/router': src('router'),
         '@expressive/steps': src('steps'),
         '@expressive/react': src(dom ? 'dom' : 'react'),

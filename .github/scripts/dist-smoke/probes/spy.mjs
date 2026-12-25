@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import '@expressive/inspect/install';
+import '@expressive/spy/install';
 import Model from '@expressive/mvc';
-import { find, journal } from '@expressive/inspect';
-import { inspect } from '@expressive/inspect/bridge';
-import vite from '@expressive/inspect/vite';
-import { handle } from '@expressive/inspect/http';
+import { find, journal } from '@expressive/spy';
+import { inspect } from '@expressive/spy/bridge';
+import vite from '@expressive/spy/vite';
+import { handle } from '@expressive/spy/http';
 
 class Composer extends Model {
   draft = '';
@@ -23,7 +23,7 @@ const frames = await find('Composer').act((s) => s.submit('hi'));
 assert.equal(frames[0].events[0].key, 'draft');
 assert.equal(composer.draft, 'hi');
 assert.equal(journal.record().level, 'off');
-assert.equal(vite().name, 'expressive-inspect');
+assert.equal(vite().name, 'expressive-spy');
 
 const served = await handle(new Request('http://localhost/__inspect', { method: 'POST', body: '["get", "Composer.draft"]' }), { ip: '127.0.0.1' });
 

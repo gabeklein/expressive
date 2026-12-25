@@ -6,18 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CALL_TIMEOUT } from '../protocol';
 import { LIST_TIMEOUT, plugin, relay } from './plugin';
 
-function hooks(url = 'file:///app/packages/inspect/dist/vite.js') {
+function hooks(url = 'file:///app/packages/spy/dist/vite.js') {
   return plugin(url) as Record<string, any>;
 }
 
 describe('plugin', () => {
   it('will apply only to the dev server', () => {
-    expect(hooks()).toMatchObject({ name: 'expressive-inspect', apply: 'serve' });
+    expect(hooks()).toMatchObject({ name: 'expressive-spy', apply: 'serve' });
   });
 
   it('will pre-bundle install and client when installed from node_modules', () => {
-    expect(hooks('file:///app/node_modules/@expressive/inspect/dist/vite.js').config()).toEqual({
-      optimizeDeps: { include: ['@expressive/inspect/install', '@expressive/inspect/vite/client'] }
+    expect(hooks('file:///app/node_modules/@expressive/spy/dist/vite.js').config()).toEqual({
+      optimizeDeps: { include: ['@expressive/spy/install', '@expressive/spy/vite/client'] }
     });
   });
 
@@ -27,9 +27,9 @@ describe('plugin', () => {
 
   it('will serve the virtual module', () => {
     const { resolveId, load } = hooks();
-    expect(resolveId('virtual:expressive-inspect')).toBe('\0virtual:expressive-inspect');
+    expect(resolveId('virtual:expressive-spy')).toBe('\0virtual:expressive-spy');
     expect(resolveId('other')).toBeUndefined();
-    expect(load('\0virtual:expressive-inspect')).toContain("import '@expressive/inspect/install'");
+    expect(load('\0virtual:expressive-spy')).toContain("import '@expressive/spy/install'");
     expect(load('other')).toBeUndefined();
   });
 
@@ -37,11 +37,11 @@ describe('plugin', () => {
     const { configResolved, transformIndexHtml } = hooks();
     expect(transformIndexHtml()[0]).toMatchObject({
       tag: 'script',
-      attrs: { type: 'module', src: '/@id/virtual:expressive-inspect' },
+      attrs: { type: 'module', src: '/@id/virtual:expressive-spy' },
       injectTo: 'head-prepend'
     });
     configResolved({ base: '/app/' } as ResolvedConfig);
-    expect(transformIndexHtml()[0].attrs.src).toBe('/app/@id/virtual:expressive-inspect');
+    expect(transformIndexHtml()[0].attrs.src).toBe('/app/@id/virtual:expressive-spy');
   });
 
   it('will mount the relay', () => {
@@ -61,17 +61,17 @@ function setup() {
     const client = {
       send(_event: string, { rid, call }: { rid: number; call?: unknown }) {
         const answer = respond(call ?? 'info');
-        if (answer !== undefined) queueMicrotask(() => listeners.get('expressive-inspect:answer')!({ rid, ...answer }));
+        if (answer !== undefined) queueMicrotask(() => listeners.get('expressive-spy:answer')!({ rid, ...answer }));
       }
     } as unknown as WebSocketClient;
 
     clients.add(client);
-    listeners.get('expressive-inspect:hello')!({ id }, client);
+    listeners.get('expressive-spy:hello')!({ id }, client);
     return client;
   }
 
   function answer(data: unknown) {
-    listeners.get('expressive-inspect:answer')!(data);
+    listeners.get('expressive-spy:answer')!(data);
   }
 
   async function request(method: string, url = '/', body = '', headers = {}, remoteAddress: string | null = '127.0.0.1') {
