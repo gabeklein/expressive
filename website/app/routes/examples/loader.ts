@@ -74,7 +74,8 @@ export const MOVED: Record<string, string> = {
   'apps/stopwatch': 'featured/stopwatch',
   'apps/tictactoe': 'featured/tictactoe',
   'component/dial': 'component/custom',
-  'component/instances': 'component/injection'
+  'component/instances': 'component/injection',
+  'steps/checkout': 'job/checkout'
 };
 
 // Default redirect target: the landing example the dev shell also opens with,
