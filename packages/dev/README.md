@@ -58,8 +58,9 @@ Other file types route through a Vite plugin that declares them in its `api`:
 api: { expressive: { routes: { extensions: [".mdx"], describe: module => ({ label, meta }) } } }
 ```
 
-Naming is as for `.tsx` - `(guide).mdx` is a route, `guide.mdx` plain code - and the `default` export is the
-page. `describe` gives the route its `label` and `meta` from the loaded module. Any siblings, `.tsx` included, sort by
+Every such file in a route folder is a page by its plain name - `(docs)/guide.mdx` serves `/docs/guide`, and `(guide).mdx`
+fails - with the `default` export as the page. Folders still take parentheses: one in a plain folder fails generation, so
+keep partials outside `app/`. `describe` gives the route its `label` and `meta` from the loaded module. Any siblings, `.tsx` included, sort by
 a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last. Such an `index` is its folder's page, shown inside the Route of an
 `index.tsx` beside it. Two files serving one path - that Route's own `Index` included - fail generation. A project with no Vite config
 gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from

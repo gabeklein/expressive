@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
 import type { Key } from "./params";
-import { isScript, isServer, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
+import { contentOf, isScript, isServer, misnamed, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
 import { importRel, UNMATCHED } from "./project";
 import { STYLE } from "./private";
 import { scanExports } from "./scan";
@@ -37,7 +37,7 @@ export interface Modules {
   load(files: string[]): Promise<Loaded[]>;
 }
 
-/** Route file types a Vite plugin adds under `app/`, declared as `api.expressive.routes`. */
+/** Route file types a Vite plugin adds under `app/`, declared as `api.expressive.routes` - each file in a route folder a page, by its plain name. */
 export interface RouteType {
   extensions: string[];
   /** The `label` and `meta` a loaded module gives its route. */
@@ -374,15 +374,16 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
 
   for (const { entry, full, isDir } of entries(dir, walk)) {
     const ext = extname(entry);
+    const plugged = !isDir && !!types?.has(ext);
 
     if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
     if (UNDERSCORE.test(entry) && !partial(entry, isDir)) {
       serverEntry(node, full, isDir, walk);
       continue;
     }
-    if (!isDir && !MODULE.has(ext) && !types?.has(ext)) continue;
+    if (!isDir && !MODULE.has(ext) && !plugged) continue;
 
-    const wrong = renamed(entry, isDir, false);
+    const wrong = plugged ? misnamed(entry) : renamed(entry, isDir, false);
 
     if (wrong) {
       walk.found.push(`${nameOf(appDir, full)}: ${wrong}`);
@@ -390,15 +391,15 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
     }
 
     const index = !isDir && basename(entry, ext) === "index";
-    const raw = routeOf(entry, isDir);
+    const raw = index ? undefined : plugged ? contentOf(entry) : routeOf(entry, isDir);
     const param = paramOf(entry, isDir);
 
     if (!index && !raw && !param) {
-      await plain(full, isDir, walk);
+      if (!plugged) await plain(full, isDir, walk);
       continue;
     }
 
-    if (raw || param) walk.named = true;
+    if (param || (raw && !plugged)) walk.named = true;
 
     const below = name + pascal(raw ?? param?.name ?? "");
 
@@ -413,7 +414,6 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
       continue;
     }
 
-    const plugged = !!types?.has(ext);
     const key = index ? (plugged ? "index" : "") : raw ?? `[${param!.name}]`;
     const other = taken.get(key);
 
@@ -641,6 +641,7 @@ function serverEntry(node: RouteNode, full: string, dir: boolean, walk: Walk) {
 
   if (dir) return fail(ONE_FILE(raw));
   if (isScript(full) && !isServer(full)) return fail(`a \`_\` file is a server module, which is an ES module - rename it ${raw}${ext.replace("c", "")}.`);
+  if (walk.modules.types?.has(ext)) return fail(`every ${ext} file here is a page, and a page's name can't start with \`_\` - rename it, or move a partial out of app/.`);
   if (!isScript(full)) return fail("a `_` file is a server module, which is a script - rename it without the `_`.");
   if (raw === "_") return fail(`a folder's own server module is _index${ext} - rename it.`);
 
@@ -687,22 +688,27 @@ function entries(dir: string, walk: Walk): Entry[] {
   });
 }
 
-/** A plain entry - code, never a route: fails on a `(name)` below it, or a file still exporting a route role. */
+/** A plain entry - code, never a route: fails on a `(name)` or a plugin's page below it, or a file still exporting a route role. */
 async function plain(path: string, dir: boolean, walk: Walk): Promise<void> {
   if (dir) {
+    let stray = /(^|\/)__/.test(nameOf(walk.appDir, path));
+
     for (const { entry, full, isDir } of entries(path, walk)) {
       if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
+      if (!isDir && walk.modules.types?.has(extname(entry))) {
+        if (!stray) walk.found.push(`${nameOf(walk.appDir, full)}: unreachable page - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/, or move a partial out of app/.`);
+        stray = true;
+        continue;
+      }
       if (UNDERSCORE.test(entry) && isDir) walk.found.push(`${nameOf(walk.appDir, full)}/: ${ONE_FILE(entry)}`);
       else if (UNDERSCORE.test(entry) && !partial(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}: a \`_\` module has no address here - its folder ${basename(path)}/ isn't a route. Move it into a route folder, or name the folder (${basename(path)})/.`);
-      else if (!isDir && !MODULE.has(extname(entry)) && !walk.modules.types?.has(extname(entry))) continue;
+      else if (!isDir && !MODULE.has(extname(entry))) continue;
       else if (parenthesised(entry, isDir)) walk.found.push(`${nameOf(walk.appDir, full)}${isDir ? "/" : ""}: unreachable route - its folder ${basename(path)}/ isn't a route. Name the folder (${basename(path)})/ or move it.`);
       else await plain(full, isDir, walk);
     }
 
     return;
   }
-
-  if (!MODULE.has(extname(path))) return;
 
   const source = readFileSync(path, "utf8");
 
