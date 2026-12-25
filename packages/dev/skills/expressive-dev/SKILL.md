@@ -1,6 +1,6 @@
 ---
 name: expressive-dev
-description: Expressive app host (@expressive/dev) - expressive dev and dev build over Vite with @expressive/dom, a generated route tree, inspect and rpc. Use when working in an @expressive/dev app - layout, route modules, api/ routes, calls and gates, commands.
+description: Expressive app host (@expressive/dev) - expressive dev and dev build over Vite with @expressive/dom, a generated route tree, spy and rpc. Use when working in an @expressive/dev app - layout, route modules, api/ routes, calls and gates, commands.
 ---
 
 # @expressive/dev
@@ -171,8 +171,8 @@ export default ({ id }: { id: string }) => <h1>Notes for {id}</h1>;
 ## Commands
 
 ```
-expressive dev                  Vite dev server with HMR and inspect's /__inspect relay
-expressive dev --no-inspect     without the relay
+expressive dev                  Vite dev server with HMR and spy's /__spy relay
+expressive dev --no-spy         without the relay
 expressive dev --port <n>       listen on <n> - over index.ts's port and Vite's
 expressive dev --no-env         without copying .env into process.env
 expressive dev build            dist/client and dist/server/index.js
@@ -208,7 +208,7 @@ export default config({
 - Below it: an `api/` call or route under `/api`, else the file or `<path>/index.html` - Node: from `dist/client`; `fetch` target: from `assets`, default `env.ASSETS`; dev: from `public/`. Else the shell (`200.html`, else `index.html`) for GET or HEAD outside `build.assetsDir` - 200 where a page route matches, 404 for an unmatched navigation (`accept` has `text/html`), so the app shows its 404. Else a bare 404 - a stale chunk never gets HTML. Built, other methods get 404. Single-file (`app.tsx`): every navigation gets the shell with 200.
 - With a non-root Vite `base`, `api/` serves under `<base>api` and `_` calls under `<base>`; pages don't route under one yet.
 - Page routes are `app/` route modules with a `default`, at the patterns their `[name]` folders and files give - a rest param's below it. Any other navigation gets the shell with 404 and the app renders it - a code route, or the nearest `Default`; other requests there get the bare 404.
-- Dev skips it for Vite's requests: outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`, `/node_modules/*`, `/.expressive/*` but calls, `/__inspect`, `/__open-in-editor`, `server.proxy` prefixes, bare `?import`/`?url`/`?raw`, source files outside `public/`. Calls (`api/` and `_`) and `/api` paths never skip. A passed request that is neither file nor navigation continues to Vite's middlewares with `handle`'s headers and forwarded request. Navigations get the shell first - a `vite.config.ts` plugin serving pages from its `configureServer` middleware needs `enforce: "pre"`.
+- Dev skips it for Vite's requests: outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`, `/node_modules/*`, `/.expressive/*` but calls, `/__spy`, `/__open-in-editor`, `server.proxy` prefixes, bare `?import`/`?url`/`?raw`, source files outside `public/`. Calls (`api/` and `_`) and `/api` paths never skip. A passed request that is neither file nor navigation continues to Vite's middlewares with `handle`'s headers and forwarded request. Navigations get the shell first - a `vite.config.ts` plugin serving pages from its `configureServer` middleware needs `enforce: "pre"`.
 
 `env` - the request's bindings, below.
 

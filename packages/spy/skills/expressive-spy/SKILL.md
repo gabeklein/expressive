@@ -3,7 +3,7 @@ name: expressive-spy
 description: In-process inspector for Expressive MVC (@expressive/spy) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use to inspect, debug or test Expressive state from an agent, browser tool, test or driver, or to wire the Vite or server relay.
 ---
 
-# Inspect
+# Spy
 
 `@expressive/spy` - in-process inspector over live instances: registry, ownership, path reads, a frame journal with causality. No UI; network only through the dev-server relay ([Vite](#vite)) or a handler your server mounts ([Server](#server)). Base layer for agents (via a browser tool or a driver's `evaluate`), devtools, and test helpers.
 
@@ -14,7 +14,7 @@ description: In-process inspector for Expressive MVC (@expressive/spy) - registr
 import '@expressive/spy/install';
 ```
 
-Attaches to `Model` from the same `@expressive/mvc` instance and publishes `globalThis.__EXPRESSIVE_INSPECT__` (typed on `globalThis`). Instances constructed before the import are invisible. Install ships in the app bundle - a Playwright `addInitScript` or userscript imports a different `Model` and sees nothing. Gate it yourself: side-effect import for a harness, `attach()` behind a dev flag for a shipped build, `/http` for a server ([Server](#server)). A value already on `globalThis.__EXPRESSIVE_INSPECT__` of the form `{ record }` is read first, so a driver can arm recording before the page boots ([below](#failure-journal)).
+Attaches to `Model` from the same `@expressive/mvc` instance and publishes `globalThis.__EXPRESSIVE_SPY__` (typed on `globalThis`). Instances constructed before the import are invisible. Install ships in the app bundle - a Playwright `addInitScript` or userscript imports a different `Model` and sees nothing. Gate it yourself: side-effect import for a harness, `attach()` behind a dev flag for a shipped build, `/http` for a server ([Server](#server)). A value already on `globalThis.__EXPRESSIVE_SPY__` of the form `{ record }` is read first, so a driver can arm recording before the page boots ([below](#failure-journal)).
 
 Programmatic: `attach(Model)` returns detach; `attach(Sub)` scopes to a subclass.
 
@@ -66,14 +66,14 @@ Unclaimed instances are held weakly - the inspector never pins an abandoned rend
 
 ## Health
 
-Check before trusting what inspect shows:
+Check before trusting what spy shows:
 
 ```ts
 inspect.health() // { orphans, collected, copies, caught: { dead, unused, getter, setup, effect } } - also on the bridge and relay
 ```
 
-- `copies > 1` - more than one `@expressive/mvc` is loaded; inspect sees only instances from the copy it imports, and warns once. Usual cause: a bundler resolving mvc twice - dedupe or alias it. Counted only where inspect is loaded; a bundle that never imports it goes unseen.
-- `caught` - reports by `kind`, handled or not (`Model.on()` - `expressive-mvc/state/state.md#modelon`). Inspect's `catch` joins each class as its first instance activates, ahead of app handlers registered before then, and passes each report on - behavior is unchanged. A handler registered on that class afterward runs first; one that handles or replaces a report hides the original. `journal.clear()` zeroes the counts - clear per test to assert on one test's reports.
+- `copies > 1` - more than one `@expressive/mvc` is loaded; spy sees only instances from the copy it imports, and warns once. Usual cause: a bundler resolving mvc twice - dedupe or alias it. Counted only where inspect is loaded; a bundle that never imports it goes unseen.
+- `caught` - reports by `kind`, handled or not (`Model.on()` - `expressive-mvc/state/state.md#modelon`). Spy's `catch` joins each class as its first instance activates, ahead of app handlers registered before then, and passes each report on - behavior is unchanged. A handler registered on that class afterward runs first; one that handles or replaces a report hides the original. `journal.clear()` zeroes the counts - clear per test to assert on one test's reports.
 
 ## Addresses (across a boundary)
 
@@ -176,7 +176,7 @@ import { inspect, journal } from '@expressive/spy';
 
 if (import.meta.env.MODE !== 'production') {
   inspect.attach();
-  globalThis.__EXPRESSIVE_INSPECT__ = inspect; // what the bridge reaches
+  globalThis.__EXPRESSIVE_SPY__ = inspect; // what the bridge reaches
   if (navigator.webdriver) journal.record({ level: 'values' });
 }
 ```
@@ -239,7 +239,7 @@ beforeEach(({ onTestFailed }) => {
 Across a page reload, `act` can't bracket the step - the journal lives in the page, and the reload starts a new one. Arm recording before boot instead, then read the whole boot back. **Playwright** (puppeteer: `evaluateOnNewDocument`):
 
 ```ts
-await page.addInitScript((record) => ((window as any).__EXPRESSIVE_INSPECT__ = { record }), { level: 'values' });
+await page.addInitScript((record) => ((window as any).__EXPRESSIVE_SPY__ = { record }), { level: 'values' });
 await page.reload();
 const boot = await inspect(page).journal.frames({ since: 0 });
 ```
@@ -260,9 +260,9 @@ export default defineConfig({ plugins: [inspect()] });
 Dev server only. Injects `install` ahead of the app entry (a manual import becomes redundant, harmless) and relays over Vite's HMR socket. Pre-bundles `install` when inspect comes from `node_modules`, so a cold dep cache cannot split mvc into two copies.
 
 ```bash
-curl localhost:5173/__inspect                                     # [{ id, url, title, top }] per document, iframes included
-curl localhost:5173/__inspect/4rrsel -d '["get", "Counter.current"]'
-curl localhost:5173/__inspect -d '["journal.frames", { "since": 3 }]'   # the only connected page
+curl localhost:5173/__spy                                     # [{ id, url, title, top }] per document, iframes included
+curl localhost:5173/__spy/4rrsel -d '["get", "Counter.current"]'
+curl localhost:5173/__spy -d '["journal.frames", { "since": 3 }]'   # the only connected page
 ```
 
 - Body `[method, ...args]`, method dotted from the console API (`get`, `set`, `call`, `models`, `tree`, `journal.record`, ...). Response is the JSON result.
@@ -270,7 +270,7 @@ curl localhost:5173/__inspect -d '["journal.frames", { "since": 3 }]'   # the on
 - Ids are per page load; a reload issues new ones, closed pages drop out.
 - 404 unknown page or method, 500 the page threw (`{ error }`), 504 no answer within 10s.
 - Local callers only: 403 for a request carrying `Origin`/`Sec-Fetch-Site` (a web page) or a proxy header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`). Behind a tunnel, pages still connect; only `curl` on the dev machine reaches the relay. A proxy that strips these headers bypasses the guard - securing an exposed dev server is on its owner.
-- Dev server in a container or VM: the host's request arrives from a gateway address and gets 403. Run the request inside it (`docker exec <container> curl localhost:5173/__inspect`), or forward the port over SSH (`ssh -L`) or a devcontainer - those arrive as loopback.
+- Dev server in a container or VM: the host's request arrives from a gateway address and gets 403. Run the request inside it (`docker exec <container> curl localhost:5173/__spy`), or forward the port over SSH (`ssh -L`) or a devcontainer - those arrive as loopback.
 - No HTML (`appType: 'custom'`): `import 'virtual:expressive-spy'` first in the entry.
 
 The journal records `keys` from page load - a connected page carries history before anyone asks. A level the app sets wins. The Vite client adds the `hot` markers ([Journal](#journal)); a reload's reason survives the reload through `sessionStorage`.
@@ -301,14 +301,14 @@ The relay reaches only the inspector's own members - no `eval`, no property walk
 const inspect = dev && (await import('@expressive/spy/http')).handle;
 
 // Bun - (req, server)
-Bun.serve({ routes: inspect ? { '/__inspect': inspect } : undefined, fetch: app });
+Bun.serve({ routes: inspect ? { '/__spy': inspect } : undefined, fetch: app });
 
 // Node http, Express, Connect - (req, res)
-if (inspect) app.use('/__inspect', inspect);
-if (inspect && req.url?.split('?')[0] == '/__inspect') return inspect(req, res);
+if (inspect) app.use('/__spy', inspect);
+if (inspect && req.url?.split('?')[0] == '/__spy') return inspect(req, res);
 
 // Deno, TCP listeners - (req, info)
-if (inspect && pathname == '/__inspect') return inspect(req, info);
+if (inspect && pathname == '/__spy') return inspect(req, info);
 
 // anything else with a Request and the socket address
 if (inspect) return inspect(req, { ip });
@@ -326,7 +326,7 @@ if (inspect) return inspect(req, { ip });
 - Concurrent `act` calls share one journal window - run them one at a time.
 
 ```bash
-curl localhost:8787/__inspect -d '["tree"]'
+curl localhost:8787/__spy -d '["tree"]'
 ```
 
 ## Node process, or a browser with a debug port

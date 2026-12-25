@@ -53,7 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 describe('devtools', () => {
@@ -133,7 +133,7 @@ describe('devtools', () => {
   });
 
   it('will drive the bridge', async () => {
-    globalThis.__EXPRESSIVE_INSPECT__ = local;
+    globalThis.__EXPRESSIVE_SPY__ = local;
     attach();
     Composer.new();
     const api = inspect(await devtools('ws://x'));

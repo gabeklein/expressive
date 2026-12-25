@@ -515,7 +515,7 @@ describe('health', () => {
       expect(health().copies).toBe(3);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
-        '2 copies of @expressive/mvc are loaded - inspect sees only the one it imports.'
+        '2 copies of @expressive/mvc are loaded - spy sees only the one it imports.'
       );
     } finally {
       list().splice(start);

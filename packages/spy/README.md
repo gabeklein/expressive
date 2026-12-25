@@ -23,7 +23,7 @@ npm install --save-dev @expressive/spy
 import '@expressive/spy/install';
 ```
 
-Attaches to every `Model` and publishes `globalThis.__EXPRESSIVE_INSPECT__`. For a shipped build, call `attach()` behind your own dev flag instead of the side-effect import.
+Attaches to every `Model` and publishes `globalThis.__EXPRESSIVE_SPY__`. For a shipped build, call `attach()` behind your own dev flag instead of the side-effect import.
 
 ## In process
 
@@ -59,14 +59,14 @@ export default defineConfig({ plugins: [inspect()] });
 ```
 
 ```bash
-curl localhost:5173/__inspect                                   # connected pages, iframes included
-curl localhost:5173/__inspect/<id> -d '["get", "Composer.draft"]'
-curl localhost:5173/__inspect/<id> -d '["act", ["call", "Composer.submit", "hi"]]'   # { value, frames, settled, pending, missing }
+curl localhost:5173/__spy                                   # connected pages, iframes included
+curl localhost:5173/__spy/<id> -d '["get", "Composer.draft"]'
+curl localhost:5173/__spy/<id> -d '["act", ["call", "Composer.submit", "hi"]]'   # { value, frames, settled, pending, missing }
 ```
 
 Local callers only; browser and proxied (tunnel) requests are refused.
 
-Console: `__EXPRESSIVE_INSPECT__.get('Composer.draft')`, `__EXPRESSIVE_INSPECT__.journal.record({ level: 'keys', paths: ['Composer.draft'] })`.
+Console: `__EXPRESSIVE_SPY__.get('Composer.draft')`, `__EXPRESSIVE_SPY__.journal.record({ level: 'keys', paths: ['Composer.draft'] })`.
 
 ## From your own server
 
@@ -77,16 +77,16 @@ Console: `__EXPRESSIVE_INSPECT__.get('Composer.draft')`, `__EXPRESSIVE_INSPECT__
 const inspect = dev && (await import('@expressive/spy/http')).handle;
 
 // Bun
-Bun.serve({ routes: inspect ? { '/__inspect': inspect } : undefined, fetch: app });
+Bun.serve({ routes: inspect ? { '/__spy': inspect } : undefined, fetch: app });
 
 // Express, Connect, node:http
-if (inspect) app.use('/__inspect', inspect);
+if (inspect) app.use('/__spy', inspect);
 
 // Deno, TCP listeners
-if (inspect && pathname == '/__inspect') return inspect(req, info);
+if (inspect && pathname == '/__spy') return inspect(req, info);
 
 // Hono
-if (inspect) app.all('/__inspect', (c) => inspect(c.req.raw, { ip: getConnInfo(c).remote.address }));
+if (inspect) app.all('/__spy', (c) => inspect(c.req.raw, { ip: getConnInfo(c).remote.address }));
 
 // any Request plus the socket address
 if (inspect) return inspect(req, { ip });

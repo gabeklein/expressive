@@ -46,7 +46,7 @@ async function respond(
   headers: { has(name: string): boolean },
   text: () => Promise<string>
 ): Promise<Result> {
-  if (!globalThis.__EXPRESSIVE_INSPECT__) return [404, { error: 'Inspector not installed.' }];
+  if (!globalThis.__EXPRESSIVE_SPY__) return [404, { error: 'Inspector not installed.' }];
   if (!local(ip, headers)) return [403, { error: 'Local callers only; browser and proxied requests are refused.' }];
   if (method === 'GET') return [200, identity()];
   if (method !== 'POST') return [405, { error: USAGE }];

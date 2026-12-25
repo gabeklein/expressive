@@ -15,7 +15,7 @@ if (import.meta.hot) connect(import.meta.hot);
 
 export const LIST_TIMEOUT = 1000;
 
-const USAGE = 'GET /__inspect lists pages; POST /__inspect/:id with [method, ...args] calls one.';
+const USAGE = 'GET /__spy lists pages; POST /__spy/:id with [method, ...args] calls one.';
 
 export function plugin(url: string): Plugin {
   let base = '/';
@@ -45,7 +45,7 @@ export function plugin(url: string): Plugin {
       ];
     },
     configureServer(server) {
-      server.middlewares.use('/__inspect', relay(server.ws));
+      server.middlewares.use('/__spy', relay(server.ws));
     }
   };
 }
@@ -109,7 +109,7 @@ export function relay(ws: Pick<WebSocketServer, 'on' | 'clients'>) {
     const client = id ? open.get(id) : open.size === 1 ? [...open.values()][0] : undefined;
 
     if (!client) {
-      const error = id ? `No page ${id}.` : open.size ? 'Several pages connected - POST /__inspect/:id.' : 'No pages connected.';
+      const error = id ? `No page ${id}.` : open.size ? 'Several pages connected - POST /__spy/:id.' : 'No pages connected.';
       return reply(res, !id && open.size ? 409 : 404, { error, pages: await list() });
     }
 

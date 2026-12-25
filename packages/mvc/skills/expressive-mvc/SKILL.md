@@ -342,7 +342,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 - `expressive-router` - route declarations, lexical matching, guards, Suspense, navigation state, and UI
 - `expressive-router/production.md` - choose `Router` vs `BrowserRouter`, page-data ownership, navigation settlement, testing, host boundaries, and unsupported browser behavior
 
-### Inspect
+### Spy
 
 - `expressive-spy` - `@expressive/spy`: install entry, instances in process vs addresses across a boundary, ownership, stored-value reads with `absent`, labels under minification, frame journal with `cause`, `act`, orphans and `health()`, bridge and Vite relay
 

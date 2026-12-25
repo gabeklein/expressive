@@ -439,7 +439,7 @@ export default config({
 - With a non-root Vite `base`, all of `api/` serves under `<base>api` and `_` module calls under
   `<base>`; pages don't route under one yet.
 - In dev, Vite's own requests skip it: paths outside `base`, `/@vite/*`, `/@id/*`, `/@fs/*`,
-  `/node_modules/*`, `/.expressive/*` other than calls, `/__inspect`, `/__open-in-editor`,
+  `/node_modules/*`, `/.expressive/*` other than calls, `/__spy`, `/__open-in-editor`,
   `server.proxy`'s prefixes, the bare `?import`, `?url` and `?raw` flags, and source files under
   the root outside `public/`. Calls - `api/`'s and `_` modules' - and `/api` paths never skip it. A request it passes that is neither a file nor a navigation goes on to
   Vite's middlewares, with the headers `handle` added and the request it forwarded.
@@ -924,8 +924,8 @@ const db = connect(env.DATABASE_URL);
 ## Commands
 
 ```
-expressive dev                  Vite dev server with HMR and inspect's /__inspect relay
-expressive dev --no-inspect     without the relay
+expressive dev                  Vite dev server with HMR and spy's /__spy relay
+expressive dev --no-spy         without the relay
 expressive dev --port <n>       listen on <n> - over index.ts's port and Vite's
 expressive dev --no-env         without copying .env into process.env
 expressive dev build            dist/client (static app) and dist/server/index.js (node service, or fetch handler)

@@ -82,7 +82,7 @@ it('will relay calls to a connected page and drop it on close', async () => {
   vi.stubGlobal('window', { self: 1, top: 1 });
   vi.stubGlobal('location', { href: 'http://127.0.0.1/app' });
   vi.stubGlobal('document', { title: 'App' });
-  globalThis.__EXPRESSIVE_INSPECT__ = local;
+  globalThis.__EXPRESSIVE_SPY__ = local;
   attach();
 
   const composer = Composer.new();
@@ -91,17 +91,17 @@ it('will relay calls to a connected page and drop it on close', async () => {
   connect(hot);
 
   await vi.waitFor(async () => {
-    expect(await fetch(origin + '/__inspect').then((res) => res.json())).toHaveLength(1);
+    expect(await fetch(origin + '/__spy').then((res) => res.json())).toHaveLength(1);
   });
 
-  const [page] = await fetch(origin + '/__inspect').then((res) => res.json());
+  const [page] = await fetch(origin + '/__spy').then((res) => res.json());
   expect(page).toEqual({ id: expect.any(String), url: 'http://127.0.0.1/app', title: 'App', top: true });
 
-  expect(await post(`/__inspect/${page.id}`, ['get', 'Composer.draft'])).toBe('');
-  await post('/__inspect', ['set', 'Composer.draft', 'typed']);
+  expect(await post(`/__spy/${page.id}`, ['get', 'Composer.draft'])).toBe('');
+  await post('/__spy', ['set', 'Composer.draft', 'typed']);
   expect(composer.draft).toBe('typed');
 
-  const { value, frames, pending } = await post('/__inspect', ['act', ['set', 'Composer.draft', 'acted'], { until: { 'Composer.draft': 'acted' } }]);
+  const { value, frames, pending } = await post('/__spy', ['act', ['set', 'Composer.draft', 'acted'], { until: { 'Composer.draft': 'acted' } }]);
   expect(value).toBeNull();
   expect(pending).toEqual([]);
   expect(frames.at(-1).events).toContainEqual(expect.objectContaining({ key: 'draft', value: 'acted' }));
@@ -113,11 +113,11 @@ it('will relay calls to a connected page and drop it on close', async () => {
 
   await vi.waitFor(
     async () => {
-      expect(await fetch(origin + '/__inspect').then((res) => res.json())).toEqual([]);
+      expect(await fetch(origin + '/__spy').then((res) => res.json())).toEqual([]);
     },
     { timeout: 5000 }
   );
 
   vi.unstubAllGlobals();
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });

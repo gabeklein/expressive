@@ -38,13 +38,13 @@ it("will serve the working directory by default", async () => {
   expect(createServer).toHaveBeenLastCalledWith(expect.objectContaining({ root: process.cwd() }));
 });
 
-it("will always add hot reload and env, and the inspect relay unless turned off", async () => {
+it("will always add hot reload and env, and the spy relay unless turned off", async () => {
   const names = () => createServer.mock.lastCall![0].plugins.map((plugin) => plugin && plugin.name);
 
   await runDev("/app");
   expect(names()).toEqual(["expressive", "hot", "env", "inspect"]);
 
-  await runDev("/app", { inspect: false, env: false });
+  await runDev("/app", { spy: false, env: false });
   expect(names()).toEqual(["expressive", "hot", "env", false]);
 });
 

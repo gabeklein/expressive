@@ -27,14 +27,14 @@ let composer: Composer;
 let api: ReturnType<typeof inspect>;
 
 beforeEach(() => {
-  globalThis.__EXPRESSIVE_INSPECT__ = local;
+  globalThis.__EXPRESSIVE_SPY__ = local;
   attach();
   composer = Composer.new();
   api = inspect(page);
 });
 
 afterEach(() => {
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 describe('inspect(page)', () => {
@@ -145,7 +145,7 @@ describe('inspect(page)', () => {
   });
 
   it('will throw a short error when the page has no inspector', async () => {
-    globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+    globalThis.__EXPRESSIVE_SPY__ = undefined;
     await expect(api.get('Composer')).rejects.toThrow(/first import of the app entry/);
   });
 });

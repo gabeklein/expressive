@@ -3,7 +3,7 @@ export type Call = [path: string[], args: unknown[]];
 /** Serialized by `evaluate` into the page - must stay self-contained. Walks own members of the inspector only. */
 export function dispatch(first: unknown, second?: unknown) {
   const call = (second ?? first) as Call;
-  const api = (globalThis as { __EXPRESSIVE_INSPECT__?: Record<string, unknown> }).__EXPRESSIVE_INSPECT__;
+  const api = (globalThis as { __EXPRESSIVE_SPY__?: Record<string, unknown> }).__EXPRESSIVE_SPY__;
 
   if (!api)
     throw new Error(
@@ -11,7 +11,7 @@ export function dispatch(first: unknown, second?: unknown) {
     );
 
   const missing = () =>
-    Object.assign(new Error(`No inspector method ${call[0].join('.')}.`), { [Symbol.for('expressive-inspect.missing')]: true });
+    Object.assign(new Error(`No inspector method ${call[0].join('.')}.`), { [Symbol.for('expressive-spy.missing')]: true });
 
   let target: unknown = api;
   let owner: unknown;

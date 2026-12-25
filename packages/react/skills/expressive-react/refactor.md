@@ -82,7 +82,7 @@ export default function App() {
 }
 ```
 
-A `class App extends Component` whose only members are `fallback` and a `render()` returning that tree is a pass-through. Inspect reads the live tree, so it adds no introspection surface. App-wide state is Models owned by a render-less `Global` Component the app entry mounts at the top - it provides them to everything below. A Component entry is not wrong - the FC is convention, not rule.
+A `class App extends Component` whose only members are `fallback` and a `render()` returning that tree is a pass-through. Spy reads the live tree, so it adds no introspection surface. App-wide state is Models owned by a render-less `Global` Component the app entry mounts at the top - it provides them to everything below. A Component entry is not wrong - the FC is convention, not rule.
 
 The forms, by role:
 

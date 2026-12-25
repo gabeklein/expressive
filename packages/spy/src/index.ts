@@ -41,7 +41,7 @@ export const inspect = {
 };
 
 declare global {
-  var __EXPRESSIVE_INSPECT__: typeof inspect | undefined;
+  var __EXPRESSIVE_SPY__: typeof inspect | undefined;
 }
 
 export default inspect;

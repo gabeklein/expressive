@@ -23,7 +23,7 @@ export interface NodeResponse {
 
 const FOREIGN = ['origin', 'sec-fetch-site', 'forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'];
 const LOOPBACK = /^((::ffff:)?127(\.\d{1,3}){3}|::1)$/;
-const MISSING = Symbol.for('expressive-inspect.missing');
+const MISSING = Symbol.for('expressive-spy.missing');
 const FAILED = 'Call failed.';
 
 export function local(ip: string | null | undefined, headers: { has(name: string): boolean }) {

@@ -96,7 +96,7 @@ function watchCopies() {
     const was = copies;
     copies = new Set([Model, ...list]).size;
     if (copies > 1 && was === 1)
-      console.warn(`${copies} copies of @expressive/mvc are loaded - inspect sees only the one it imports.`);
+      console.warn(`${copies} copies of @expressive/mvc are loaded - spy sees only the one it imports.`);
   };
 
   list.push = (...items) => {
@@ -411,13 +411,13 @@ export interface Health {
   orphans: number;
   /** Unclaimed instances the collector already reaped. */
   collected: number;
-  /** Loaded copies of `@expressive/mvc` - more than 1 means inspect cannot see every Model. */
+  /** Loaded copies of `@expressive/mvc` - more than 1 means spy cannot see every Model. */
   copies: number;
   /** Reports by kind, including ones an app handler went on to handle; zeroed by `journal.clear()`. */
   caught: Record<string, number>;
 }
 
-/** Counts worth a look before trusting what inspect shows. */
+/** Counts worth a look before trusting what spy shows. */
 export function health(): Health {
   return { orphans: orphans().length, collected: lost, copies, caught: { ...tally } };
 }

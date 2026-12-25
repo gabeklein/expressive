@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 beforeEach(() => {
   vi.resetModules();
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 async function load() {
@@ -20,13 +20,13 @@ it('will attach and publish a global', async () => {
   }
 
   Thing.new();
-  expect(globalThis.__EXPRESSIVE_INSPECT__).toBe(inspect);
+  expect(globalThis.__EXPRESSIVE_SPY__).toBe(inspect);
   expect(inspect.get('Thing.value')).toBe(1);
   expect(journal.record().level).toBe('off');
 });
 
 it('will record from boot as a preset global asks', async () => {
-  globalThis.__EXPRESSIVE_INSPECT__ = { record: { level: 'values' } } as never;
+  globalThis.__EXPRESSIVE_SPY__ = { record: { level: 'values' } } as never;
   const { Model, inspect, journal } = await load();
 
   class Booting extends Model {
@@ -36,7 +36,7 @@ it('will record from boot as a preset global asks', async () => {
   Booting.new().value = 2;
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  expect(globalThis.__EXPRESSIVE_INSPECT__).toBe(inspect);
+  expect(globalThis.__EXPRESSIVE_SPY__).toBe(inspect);
   expect(journal.frames({ since: 0 }).flatMap((frame) => frame.events.map((event) => event.value))).toContain(2);
   inspect.detach();
 });

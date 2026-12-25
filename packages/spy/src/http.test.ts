@@ -18,38 +18,38 @@ class Composer extends Model {
 }
 
 async function request(method: string, body?: string, headers: Record<string, string> = {}) {
-  const res = await handle(new Request('http://localhost/__inspect', { method, body, headers }), { ip: '127.0.0.1' });
+  const res = await handle(new Request('http://localhost/__spy', { method, body, headers }), { ip: '127.0.0.1' });
   return { status: res.status, body: await res.json() };
 }
 
 beforeEach(() => {
-  globalThis.__EXPRESSIVE_INSPECT__ = inspect;
+  globalThis.__EXPRESSIVE_SPY__ = inspect;
   attach();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 describe('import', () => {
   beforeEach(() => {
     vi.resetModules();
-    globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+    globalThis.__EXPRESSIVE_SPY__ = undefined;
   });
 
   it('will install the inspector', async () => {
     await import('./http');
     const { inspect } = await import('./index');
 
-    expect(globalThis.__EXPRESSIVE_INSPECT__).toBe(inspect);
+    expect(globalThis.__EXPRESSIVE_SPY__).toBe(inspect);
   });
 });
 
 describe('handle', () => {
   it('will 404 when install never ran', async () => {
-    globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+    globalThis.__EXPRESSIVE_SPY__ = undefined;
     expect(await request('GET')).toEqual({ status: 404, body: { error: 'Inspector not installed.' } });
     expect((await request('POST', '["get"]')).status).toBe(404);
   });
@@ -110,7 +110,7 @@ describe('handle', () => {
   });
 
   it('will 500 when the call throws without a message', async () => {
-    globalThis.__EXPRESSIVE_INSPECT__ = {
+    globalThis.__EXPRESSIVE_SPY__ = {
       fail() {
         throw new Error();
       }
@@ -120,7 +120,7 @@ describe('handle', () => {
 
   it('will 504 when the call does not answer', async () => {
     vi.useFakeTimers();
-    globalThis.__EXPRESSIVE_INSPECT__ = { hang: () => new Promise(() => {}) } as never;
+    globalThis.__EXPRESSIVE_SPY__ = { hang: () => new Promise(() => {}) } as never;
     const res = request('POST', '["hang"]');
     await vi.advanceTimersByTimeAsync(CALL_TIMEOUT);
     expect(await res).toEqual({ status: 504, body: { error: 'Call did not answer.' } });
@@ -170,7 +170,7 @@ describe('handle on node:http', () => {
     const server = createServer(listener);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
-    return { url: `http://127.0.0.1:${port}/__inspect`, close: () => server.close() };
+    return { url: `http://127.0.0.1:${port}/__spy`, close: () => server.close() };
   }
 
   it('will serve as a listener', async () => {

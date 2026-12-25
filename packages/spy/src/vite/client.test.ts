@@ -43,13 +43,13 @@ beforeEach(() => {
   vi.stubGlobal('window', window);
   vi.stubGlobal('location', { href: 'http://localhost/page' });
   vi.stubGlobal('document', { title: 'Page' });
-  globalThis.__EXPRESSIVE_INSPECT__ = inspect;
+  globalThis.__EXPRESSIVE_SPY__ = inspect;
   attach();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 describe('connect', () => {
@@ -155,13 +155,13 @@ describe('connect', () => {
 
   it('will answer an error when the result does not serialize', async () => {
     const { ask } = connected();
-    globalThis.__EXPRESSIVE_INSPECT__ = { big: () => 1n } as never;
+    globalThis.__EXPRESSIVE_SPY__ = { big: () => 1n } as never;
     expect((await ask(1, [['big'], []])).error).toMatch(/BigInt/);
   });
 
   it('will answer an error for a non-Error throw', async () => {
     const { ask } = connected();
-    globalThis.__EXPRESSIVE_INSPECT__ = {
+    globalThis.__EXPRESSIVE_SPY__ = {
       fail() {
         throw 'plain';
       }

@@ -1270,7 +1270,7 @@ const textOf = (bytes: Uint8Array) => {
 
 const FELL = "x-expressive-fell";
 const KEPT = new Set([FELL, "content-type", "content-length", "set-cookie"]);
-const VITE = ["/@vite/", "/@id/", "/@fs/", "/node_modules/", "/.expressive/", "/__inspect", "/__open-in-editor"];
+const VITE = ["/@vite/", "/@id/", "/@fs/", "/node_modules/", "/.expressive/", "/__spy", "/__open-in-editor"];
 const FLAGS = ["import", "url", "raw"];
 
 function unmarked(reply: Response): Response {

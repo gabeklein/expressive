@@ -44,12 +44,12 @@ describe('parse', () => {
 
 describe('answer', () => {
   beforeEach(() => {
-    globalThis.__EXPRESSIVE_INSPECT__ = inspect;
+    globalThis.__EXPRESSIVE_SPY__ = inspect;
     attach();
   });
 
   afterEach(() => {
-    globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+    globalThis.__EXPRESSIVE_SPY__ = undefined;
   });
 
   it('will answer 404 for an unknown method', async () => {
@@ -57,7 +57,7 @@ describe('answer', () => {
   });
 
   it('will not take a status from the error a call throws', async () => {
-    globalThis.__EXPRESSIVE_INSPECT__ = {
+    globalThis.__EXPRESSIVE_SPY__ = {
       fail() {
         throw Object.assign(new Error('Unauthorized'), { status: 401 });
       }
@@ -70,7 +70,7 @@ describe('answer', () => {
     ['an Error without a message', new Error()],
     ['an empty string', '']
   ])('will answer an error for %s', async (_, thrown) => {
-    globalThis.__EXPRESSIVE_INSPECT__ = {
+    globalThis.__EXPRESSIVE_SPY__ = {
       fail() {
         throw thrown;
       }

@@ -13,7 +13,7 @@ import { Browser, CHROME, until, within } from './chrome';
 /**
  * Class and component HMR, end to end: a fixture app per host, on the examples
  * app's toolchain, runs under a Vite dev server with the host's hot plugin and
- * inspect's relay; headless Chrome loads it, and each scenario edits a module
+ * spy's relay; headless Chrome loads it, and each scenario edits a module
  * and asserts - through the relay where state is the question - that the edit
  * applied, state survived and the app still works. A server section drives
  * Vite's module runner the way a session host would. The browser modes skip
@@ -651,7 +651,7 @@ async function run(mode: Mode) {
   const results: [string, boolean, string?][] = [];
 
   const relay = async (...call: unknown[]) => {
-    const response = await fetch(`${base}/__inspect`, { method: 'POST', body: JSON.stringify(call) });
+    const response = await fetch(`${base}/__spy`, { method: 'POST', body: JSON.stringify(call) });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error);
     return body;
@@ -700,7 +700,7 @@ async function run(mode: Mode) {
 
   try {
     await browser.open(base + '/', join(ROOT, `.chrome-${mode}`));
-    await until(async () => (await (await fetch(`${base}/__inspect`)).json()).length > 0, 15000);
+    await until(async () => (await (await fetch(`${base}/__spy`)).json()).length > 0, 15000);
     await until(async () => {
       await until(() => browser.text('#timer'));
       await browser.eval(`window.__probe = 'alive'`);
@@ -1048,7 +1048,7 @@ async function run(mode: Mode) {
     });
 
     const rearm = async () => {
-      await until(async () => (await (await fetch(`${base}/__inspect`)).json()).length > 0);
+      await until(async () => (await (await fetch(`${base}/__spy`)).json()).length > 0);
       await browser.eval(`window.__probe = 'alive'`);
     };
 
@@ -1080,7 +1080,7 @@ async function run(mode: Mode) {
       await edit('row.ts', 'class Row', 'class Line');
       await edit('list.tsx', "import { Row } from './row';", "import { Line } from './row';", 'has(Row)', 'has(Line)');
       await until(async () => !(await alive()) && (await browser.text('#rows')) == 'item 1item 2item 3', 10000);
-      await until(async () => (await (await fetch(`${base}/__inspect`)).json()).length > 0);
+      await until(async () => (await (await fetch(`${base}/__spy`)).json()).length > 0);
       await relay('set', 'Clock.seconds', 12);
       await see('#clock', '[12s]');
       check(!(await overlay()), 'error overlay up');

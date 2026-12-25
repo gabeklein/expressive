@@ -47,7 +47,7 @@ describe('plugin', () => {
   it('will mount the relay', () => {
     const use = vi.fn();
     hooks().configureServer({ middlewares: { use }, ws: { on() {}, clients: new Set() } } as unknown as ViteDevServer);
-    expect(use).toHaveBeenCalledWith('/__inspect', expect.any(Function));
+    expect(use).toHaveBeenCalledWith('/__spy', expect.any(Function));
   });
 });
 

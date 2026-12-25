@@ -9,12 +9,12 @@ class Composer extends Model {
 }
 
 beforeEach(() => {
-  globalThis.__EXPRESSIVE_INSPECT__ = inspect;
+  globalThis.__EXPRESSIVE_SPY__ = inspect;
   attach();
 });
 
 afterEach(() => {
-  globalThis.__EXPRESSIVE_INSPECT__ = undefined;
+  globalThis.__EXPRESSIVE_SPY__ = undefined;
 });
 
 describe('dispatch', () => {
@@ -47,6 +47,6 @@ describe('dispatch', () => {
   });
 
   it('will mark a missing method', () => {
-    expect(() => dispatch([['nope'], []])).toThrow(expect.objectContaining({ [Symbol.for('expressive-inspect.missing')]: true }));
+    expect(() => dispatch([['nope'], []])).toThrow(expect.objectContaining({ [Symbol.for('expressive-spy.missing')]: true }));
   });
 });
