@@ -1092,15 +1092,16 @@ describe("rules", () => {
 
   it("will fail a rule that is not a filter", async () => {
     const { serve, Note } = notes();
+    const returned = () => {};
 
-    Note.on({ read: () => new Date() as never, write: (() => () => {}) as never });
+    Note.on({ read: () => new Date() as never, write: (() => returned) as never });
 
     for (const request of [{ op: "select", where: [] }, { op: "remove", id: 1 }])
       await expect(serve({ v: 1, type: "Note", ...request })).rejects.toMatchObject({ code: "failed" });
 
     const error = await serve({ v: 1, op: "remove", type: "Note", id: 1 }).catch(e => e) as Error & { cause: Error };
 
-    expect(error.cause.message).toBe("A rule for Note returned () => {} - return true, false or a filter.");
+    expect(error.cause.message).toBe(`A rule for Note returned ${returned} - return true, false or a filter.`);
   })
 
   it("will return an upsert's row only where it can be read", async () => {
