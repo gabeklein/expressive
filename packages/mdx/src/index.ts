@@ -59,13 +59,6 @@ export class Mdx extends Model {
   toc: Entry[] = [];
 
   /**
-   * Frontmatter of the page rendered below.
-   *
-   * Undefined until that page renders. For a title above the content, use `wrapper`.
-   */
-  frontmatter?: Record<string, unknown> = undefined;
-
-  /**
    * Wraps the whole document, given the content's props and `children`.
    *
    * `Content.get()` in it has the page's `frontmatter` and `toc` from the first render, hydration included.
@@ -78,7 +71,7 @@ const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
 const OWNER = new WeakMap<Mdx, Content>();
 
 /**
- * Renders a compiled page, publishing its `toc` and `frontmatter` to the nearest `Mdx` while it shows.
+ * Renders a compiled page, publishing its `toc` to the nearest `Mdx` while it shows.
  *
  * Content inside other content - an imported `.mdx` partial - publishes nothing, whichever `Mdx` is nearer.
  */
@@ -86,7 +79,7 @@ export class Content extends Component {
   /** Headings of this page. */
   toc: Entry[] = [];
 
-  /** Frontmatter of this page. */
+  /** Frontmatter of this page - read it in `Mdx.wrapper`, for a title say. */
   frontmatter?: Record<string, unknown> = undefined;
 
   protected new() {
@@ -95,10 +88,9 @@ export class Content extends Component {
 
     if (!mdx || this.get(Content, false)) return;
 
-    const publish = ({ toc, frontmatter }: Content) => {
+    const publish = ({ toc }: Content) => {
       OWNER.set(mdx, self);
       mdx.toc = toc;
-      mdx.frontmatter = frontmatter;
     };
 
     publish(this);
@@ -109,7 +101,6 @@ export class Content extends Component {
 
       OWNER.delete(mdx);
       mdx.toc = [];
-      mdx.frontmatter = undefined;
     };
   }
 }

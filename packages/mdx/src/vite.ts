@@ -4,6 +4,7 @@ import rehypeShiki, { type RehypeShikiOptions } from "@shikijs/rehype";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkMdxFrontmatter from "remark-mdx-frontmatter";
+import type { RouteType } from "@expressive/dev/vite";
 import type { Plugin } from "vite";
 
 import { remarkToc, type Options as TocOptions } from "./toc";
@@ -99,7 +100,7 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
     enforce: "pre",
     api: {
       expressive: {
-        routes: { extensions: [".mdx"], describe },
+        routes: { extensions: [".mdx"], describe } satisfies RouteType,
       },
     },
   };

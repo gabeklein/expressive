@@ -57,13 +57,13 @@ it("will publish the outermost document's contents while it shows", async () => 
   const partial = [{ depth: 2, id: "b", title: "B" }];
 
   const Contents = () => {
-    const { toc, frontmatter } = Docs.get();
-    return <aside>{frontmatter?.title as string}{toc.map(entry => entry.title)}</aside>;
+    const { toc } = Docs.get();
+    return <aside>{toc.map(entry => entry.title)}</aside>;
   };
 
   const { html } = await renderToString(
     <Component for={docs}>
-      <Content toc={page} frontmatter={{ title: "T" }}>
+      <Content toc={page}>
         <Content toc={partial}><p>partial</p></Content>
       </Content>
       <Contents />
@@ -71,10 +71,29 @@ it("will publish the outermost document's contents while it shows", async () => 
   );
 
   expect(html).toContain("<p>partial</p>");
-  expect(html).toContain("<aside>TA</aside>");
+  expect(html).toContain("<aside>A</aside>");
   expect(docs.toc).toEqual([]);
-  expect(docs.frontmatter).toBeUndefined();
   expect((await renderToString(<Content toc={page}><p>alone</p></Content>)).html).toContain("<p>alone</p>");
+});
+
+it("will give a wrapper the page's frontmatter ahead of the content", async () => {
+  const Page = (props: { children?: any }) => {
+    const { frontmatter } = Content.get();
+    return <article><h1>{String(frontmatter?.title)}</h1>{props.children}</article>;
+  };
+
+  class Docs extends Mdx {
+    wrapper = Page;
+  }
+
+  const { default: Body } = await content("Some text.");
+  const { html } = await renderToString(
+    <Component for={Docs}>
+      <Content frontmatter={{ title: "Hello" }}><Body /></Content>
+    </Component>
+  );
+
+  expect(html).toMatch(/<article><h1>Hello<\/h1>.*<p>Some text\.<\/p>.*<\/article>/);
 });
 
 it("will leave the Mdx to the document that published last", async () => {
