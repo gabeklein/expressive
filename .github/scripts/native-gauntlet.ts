@@ -12,7 +12,7 @@ const PINS = {
   typescript: '~6.0.3'
 };
 
-const PACKAGES = ['mvc', 'react', 'router'];
+const PACKAGES = ['mvc', 'react', 'nav'];
 const MARKER = '[gauntlet]';
 const PLATFORM = process.argv[2] === 'android' ? 'android' : 'ios';
 const RELEASE = process.argv.includes('release');

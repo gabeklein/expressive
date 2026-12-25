@@ -9,7 +9,7 @@ import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
 import { Component, pending, set } from '@expressive/mvc';
-import { Redirect, Route, Router } from '@expressive/router';
+import { Redirect, Route, Router } from '@expressive/nav';
 
 it('will create and provide instance', () => {
   class Control extends Component {

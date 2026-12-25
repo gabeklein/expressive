@@ -1,4 +1,4 @@
-# @expressive/router
+# @expressive/nav
 
 ## 0.13.0
 

@@ -1,7 +1,7 @@
 # @expressive/dev
 
 `expressive dev` and `expressive dev build` for an Expressive app: Vite underneath, `@expressive/dom`
-as the renderer, `@expressive/router` for the tree that `app/` generates, and `@expressive/inspect`
+as the renderer, `@expressive/nav` for the tree that `app/` generates, and `@expressive/inspect`
 on the dev server.
 
 ## Project layout

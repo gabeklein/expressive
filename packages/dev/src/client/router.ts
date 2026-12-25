@@ -1,5 +1,5 @@
 import { Model } from "@expressive/mvc";
-import { BrowserRouter, Route } from "@expressive/router";
+import { BrowserRouter, Route } from "@expressive/nav";
 import { NotFound, Redirect } from "@expressive/rpc";
 
 import { catches, hostOf, report } from "./route";

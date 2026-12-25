@@ -11,7 +11,7 @@ mutations, caching, retry, and request cancellation.
 | Browser address + History API                 | `<BrowserRouter>`                                                                                      |
 | Unit/integration test without browser history | `Router.new({ path })` + `<Component for>`                                                             |
 | React Native or another non-browser host      | `Router`; render host navigation UI                                                                    |
-| Existing framework router                     | Keep it and bridge route values into MVC; do not add `@expressive/router` during an unrelated refactor |
+| Existing framework router                     | Keep it and bridge route values into MVC; do not add `@expressive/nav` during an unrelated refactor |
 | Framework SSR/data routing                    | The framework router                                                                                   |
 
 A parent-less `Route` creates a private headless Router - fine for small tests.

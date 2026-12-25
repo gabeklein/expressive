@@ -256,7 +256,7 @@ Children of a region `.get()` the region, never the page above it and back down.
 
 ## Bridging an Existing Router
 
-Bridge, don't replace: a conversion keeps the app's router; adopting `@expressive/router` needs explicit go-ahead. An outer FC reads router hooks and passes props - fields take them - or a Component calls them at the top of `render()`, which runs as a function component:
+Bridge, don't replace: a conversion keeps the app's router; adopting `@expressive/nav` needs explicit go-ahead. An outer FC reads router hooks and passes props - fields take them - or a Component calls them at the top of `render()`, which runs as a function component:
 
 ```tsx
 function InboxRoute() {

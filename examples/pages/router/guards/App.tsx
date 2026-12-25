@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Model, Component } from '@expressive/mvc';
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/nav';
 
 const DOCS = ['charter', 'ledger'];
 

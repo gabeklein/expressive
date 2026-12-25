@@ -1,6 +1,6 @@
 import { Component, has } from '@expressive/mvc';
 import { Css, render } from '@expressive/dom';
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/nav';
 
 class Item extends Component {
   name = '';

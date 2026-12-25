@@ -17,7 +17,7 @@
     "@expressive/inspect": "workspace:*",
     "@expressive/mvc": "workspace:*",
     "@expressive/react": "workspace:*",
-    "@expressive/router": "workspace:*",
+    "@expressive/nav": "workspace:*",
     "@expressive/steps": "workspace:*",
     "@lezer/highlight": "^1",
     "lucide-react": "^0.570.0",

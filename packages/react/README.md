@@ -100,7 +100,7 @@ class DarkModeSwitch extends Toggle {
 }
 ```
 
-The base owns behavior and structure; subclasses author only the rendering. Override a subcomponent as a **method** when it takes no props, or as an **arrow field** when you want its props type inferred from the base - which is how `@expressive/router`'s [`NavLinks`](https://github.com/gabeklein/expressive/blob/main/packages/router/README.md#generated-navigation) exposes its overridable `Item` / `List` / `Group` members.
+The base owns behavior and structure; subclasses author only the rendering. Override a subcomponent as a **method** when it takes no props, or as an **arrow field** when you want its props type inferred from the base - which is how `@expressive/nav`'s [`NavLinks`](https://github.com/gabeklein/expressive/blob/main/packages/nav/README.md#generated-navigation) exposes its overridable `Item` / `List` / `Group` members.
 
 A subclass `render()` replaces the base's like any method - `super.render(props)` wraps it.
 

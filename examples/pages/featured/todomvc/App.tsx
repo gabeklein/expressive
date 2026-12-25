@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Component, get, has, Model } from '@expressive/mvc';
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/nav';
 
 import { Todo } from './Todo';
 

@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Component, get } from '@expressive/mvc';
-import { Route, Router } from '@expressive/router';
+import { Route, Router } from '@expressive/nav';
 
 const BOOKS = [
   { title: 'Analysis I', year: 2016, tag: 'math' },

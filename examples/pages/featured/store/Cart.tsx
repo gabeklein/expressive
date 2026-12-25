@@ -1,4 +1,4 @@
-import { Link } from '@expressive/router';
+import { Link } from '@expressive/nav';
 
 import { usd } from './catalog';
 import { Cart } from './Store';

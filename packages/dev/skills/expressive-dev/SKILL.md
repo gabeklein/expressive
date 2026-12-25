@@ -5,7 +5,7 @@ description: Expressive app host (@expressive/dev) - expressive dev and dev buil
 
 # @expressive/dev
 
-App host: `expressive dev` and `expressive dev build` over Vite, rendering with `@expressive/dom`, routing with `@expressive/router` from a generated tree, `@expressive/inspect` on the dev server, server calls through `@expressive/rpc`.
+App host: `expressive dev` and `expressive dev build` over Vite, rendering with `@expressive/dom`, routing with `@expressive/nav` from a generated tree, `@expressive/inspect` on the dev server, server calls through `@expressive/rpc`.
 
 ```bash
 npm install @expressive/dev @expressive/mvc

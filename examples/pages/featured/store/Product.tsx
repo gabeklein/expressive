@@ -1,5 +1,5 @@
 import { Component, get } from '@expressive/mvc';
-import { Link, Route } from '@expressive/router';
+import { Link, Route } from '@expressive/nav';
 
 import { categoryLabel, getProduct, usd } from './catalog';
 import { Cart } from './Store';

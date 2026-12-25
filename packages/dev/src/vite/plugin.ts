@@ -67,7 +67,7 @@ const DEPS = [
     "@expressive/dom",
     "@expressive/dom/jsx-runtime",
     "@expressive/dom/jsx-dev-runtime",
-    "@expressive/router",
+    "@expressive/nav",
     "@expressive/rpc",
   ].map(dep => `@expressive/dev > ${dep}`),
 ];
@@ -83,7 +83,7 @@ const boot = (app: string, dotenv: boolean) =>
     .filter(Boolean)
     .join("\n") + "\n";
 
-const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/router", "@expressive/inspect", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
+const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/nav", "@expressive/inspect", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
 
 /**
  * The app host as a Vite plugin, for a hand-written Vite config.

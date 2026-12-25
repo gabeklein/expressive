@@ -1,7 +1,7 @@
 import './App.css';
 import type { Component } from '@expressive/mvc';
 
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/nav';
 
 class Museum extends Router {
   deferred = true;

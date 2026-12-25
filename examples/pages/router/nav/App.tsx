@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Component, get } from '@expressive/mvc';
-import { Link, NavLinks, Route, Router } from '@expressive/router';
+import { Link, NavLinks, Route, Router } from '@expressive/nav';
 
 export default () => (
   <Router>

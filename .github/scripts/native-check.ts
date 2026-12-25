@@ -19,7 +19,7 @@ const PINS = {
   'react-native': '0.86.2'
 };
 
-const PACKAGES = ['mvc', 'jsx', 'react', 'router', 'inspect'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'nav', 'inspect'];
 
 const SUBPATHS = [
   '@expressive/mvc',
@@ -29,7 +29,7 @@ const SUBPATHS = [
   '@expressive/jsx/jsx-runtime',
   '@expressive/react',
   '@expressive/react/adapter',
-  '@expressive/router',
+  '@expressive/nav',
   '@expressive/inspect',
   '@expressive/inspect/install',
   '@expressive/inspect/bridge'

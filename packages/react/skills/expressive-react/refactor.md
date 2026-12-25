@@ -19,7 +19,7 @@ A one-shot conversion cannot ask. Proceed on these defaults, declare deviations 
 | File layout | Colocate feature folder once a route has `Model` classes; existing convention wins |
 | Verification gate | Currently-green checks only - a check broken at base is not yours to fix; report what was exercised |
 | Bug or dead branch found at base | Preserve behavior and note it; drop only provably dead code, and say so |
-| Routing | Bridge the existing router (step 7); adopting `@expressive/router` needs explicit go-ahead, never part of a conversion |
+| Routing | Bridge the existing router (step 7); adopting `@expressive/nav` needs explicit go-ahead, never part of a conversion |
 | Deliverable | Ownership map, assumptions taken, behavior deltas, filled checklist - in the PR or ledger |
 
 ## 1. Identify owners before touching hooks

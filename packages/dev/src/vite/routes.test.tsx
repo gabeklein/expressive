@@ -1668,7 +1668,7 @@ describe("app errors", () => {
 
   it("will pass a NotFound up past router Routes to the root's 404, and from a Route's own Default", async () => {
     const files = {
-      "index.tsx": `import { Route as Plain } from "@expressive/router"; import { Component, Model } from "@expressive/mvc"; import { NotFound } from "@expressive/dev";
+      "index.tsx": `import { Route as Plain } from "@expressive/nav"; import { Component, Model } from "@expressive/mvc"; import { NotFound } from "@expressive/dev";
         class Empty extends Model { async new() { throw new NotFound("empty"); } }
         class Odd extends Component { empty = new Empty(); render() { return <h1>odd</h1>; } }
         export default props => <main>{props.children}<Plain to="odd" as={Odd} /></main>;`,
@@ -1790,7 +1790,7 @@ describe("app errors", () => {
       "(c).tsx": PAGE,
       "(bad).tsx": GUARD(`export default class Bad extends Route { new() { throw new Redirect("http://[bad"); } }`),
       "(mail).tsx": GUARD(`export default class Mail extends Route { new() { throw new Redirect("mailto:a@b.test"); } }`),
-      "(router).tsx": `import { Redirect } from "@expressive/router"; ${ROUTE} export default class Routed extends Route { new() { throw new Redirect("/c"); } }`,
+      "(router).tsx": `import { Redirect } from "@expressive/nav"; ${ROUTE} export default class Routed extends Route { new() { throw new Redirect("/c"); } }`,
     }, "/bad");
 
     await shows(() => view.textContent, "caught http://[bad");

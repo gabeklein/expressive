@@ -75,7 +75,7 @@
     "@expressive/env": "^0.2.3",
     "@expressive/jsx": "^0.2.2",
     "@expressive/inspect": "^0.6.10",
-    "@expressive/router": "^0.13.0",
+    "@expressive/nav": "^0.13.0",
     "@expressive/rpc": "^0.6.1",
     "es-module-lexer": "^1.6.0",
     "vite": "^8.0.0"

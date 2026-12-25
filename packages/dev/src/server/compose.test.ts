@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { matchPattern } from "@expressive/router";
+import { matchPattern } from "@expressive/nav";
 import { Current, HttpError, NotFound, Redirect } from "@expressive/rpc";
 
 import { compose, refuse, routed } from "./compose";

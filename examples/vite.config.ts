@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@common': fileURLToPath(new URL('./common', import.meta.url)),
         '@expressive/inspect': src('inspect'),
-        '@expressive/router': src('router'),
+        '@expressive/nav': src('nav'),
         '@expressive/steps': src('steps'),
         '@expressive/react': src(dom ? 'dom' : 'react'),
         '@expressive/dom': src('dom'),

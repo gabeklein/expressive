@@ -1,7 +1,7 @@
 /** @jsxImportSource @expressive/dev */
 
 import { renderToString } from "@expressive/dom/server";
-import { Route as Base, Redirect as RouterRedirect } from "@expressive/router";
+import { Route as Base, Redirect as RouterRedirect } from "@expressive/nav";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { NotFound, Redirect } from "@expressive/rpc";

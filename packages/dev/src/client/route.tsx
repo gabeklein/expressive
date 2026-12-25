@@ -1,7 +1,7 @@
 /** @jsxImportSource @expressive/jsx */
 
 import { Component, Model, get, unbind } from "@expressive/mvc";
-import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
+import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/nav";
 import { NotFound, Redirect } from "@expressive/rpc";
 import { afterPass } from "@expressive/jsx";
 import { Fragment, childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";

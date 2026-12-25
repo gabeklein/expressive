@@ -1,11 +1,13 @@
 {
-  "name": "@expressive/router",
+  "name": "@expressive/nav",
   "version": "0.13.0",
   "description": "Host-agnostic router built on Expressive MVC components.",
   "keywords": [
     "expressive",
     "mvc",
+    "nav",
     "router",
+    "routing",
     "react",
     "state",
     "state-management"

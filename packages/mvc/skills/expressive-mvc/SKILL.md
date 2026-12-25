@@ -14,7 +14,7 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 | `@expressive/mvc`    | Published | Framework-agnostic core. Primary import for Model, Component, instructions. |
 | `@expressive/react`  | Published | React adapter. Supplies the host; `/compat` for preact/compat.     |
 | `@expressive/dom`    | Preview   | MVC-native client DOM renderer without a framework dependency.     |
-| `@expressive/router` | Published | Host-agnostic, class-based router built on MVC.                   |
+| `@expressive/nav` | Published | Host-agnostic, class-based router built on MVC.                   |
 | `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
 | `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
 | `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
@@ -23,7 +23,7 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 ### Installing
 
 ```bash
-npm install @expressive/mvc @expressive/react    # + @expressive/router for routing
+npm install @expressive/mvc @expressive/react    # + @expressive/nav for routing
 ```
 
 `@expressive/mvc` is a peer dependency - add it to `package.json` and import `Model`, `Component` and every instruction from it, whatever the host. `@expressive/react` supplies the host: import it once from your entry module so it registers. It exports nothing for app code - import `{ Model }` by name from the core; adapter-augmented `Model.*` types are invisible through the core's deprecated default export.
@@ -339,8 +339,8 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 
 ### Router
 
-- `expressive-router` - route declarations, lexical matching, guards, Suspense, navigation state, and UI
-- `expressive-router/production.md` - choose `Router` vs `BrowserRouter`, page-data ownership, navigation settlement, testing, host boundaries, and unsupported browser behavior
+- `expressive-nav` - route declarations, lexical matching, guards, Suspense, navigation state, and UI
+- `expressive-nav/production.md` - choose `Router` vs `BrowserRouter`, page-data ownership, navigation settlement, testing, host boundaries, and unsupported browser behavior
 
 ### Inspect
 

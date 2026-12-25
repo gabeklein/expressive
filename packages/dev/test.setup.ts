@@ -1,7 +1,7 @@
 import { render } from "@expressive/dom";
 import { jsx } from "@expressive/dom/jsx-runtime";
 import { Context } from "@expressive/mvc";
-import { BrowserRouter } from "@expressive/router";
+import { BrowserRouter } from "@expressive/nav";
 import { afterEach, beforeEach } from "vitest";
 
 // Imported up front, not inside mount(): a cold load of the dom and router sources under

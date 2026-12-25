@@ -240,7 +240,7 @@ const CHECKS: [string, (report: Report) => Promise<void>][] = [
   }],
 
   ['BrowserRouter', async report => {
-    const { BrowserRouter } = await import('@expressive/router') as any;
+    const { BrowserRouter } = await import('@expressive/nav') as any;
     let message = 'did not throw';
 
     try {
@@ -255,7 +255,7 @@ const CHECKS: [string, (report: Report) => Promise<void>][] = [
   }],
 
   ['headless Router', async report => {
-    const { Router } = await import('@expressive/router') as any;
+    const { Router } = await import('@expressive/nav') as any;
     const router = Router.new();
     const path = router.path;
 
