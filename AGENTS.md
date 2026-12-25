@@ -14,7 +14,7 @@ Monorepo: bun workspaces + changesets. Install, scripts, and builds run under bu
 packages/mvc    - Core primitives (@expressive/mvc)
 packages/jsx    - Base JSX host for other hosts: renderer, style engine, runtime (@expressive/jsx)
 packages/react  - React adapter (@expressive/react; /compat for preact)
-packages/nav - Router built on Component (@expressive/nav)
+packages/nav    - Router built on Component (@expressive/nav)
 packages/inspect - In-page inspector for agents and devtools (@expressive/inspect)
 packages/steps  - Runnable Models: every method a step (@expressive/steps)
 packages/dom    - Browser renderer without React (@expressive/dom)

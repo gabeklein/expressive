@@ -14,7 +14,7 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 | `@expressive/mvc`    | Published | Framework-agnostic core. Primary import for Model, Component, instructions. |
 | `@expressive/react`  | Published | React adapter. Supplies the host; `/compat` for preact/compat.     |
 | `@expressive/dom`    | Preview   | MVC-native client DOM renderer without a framework dependency.     |
-| `@expressive/nav` | Published | Host-agnostic, class-based router built on MVC.                   |
+| `@expressive/nav`    | Published | Host-agnostic, class-based router built on MVC.                   |
 | `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
 | `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
 | `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |

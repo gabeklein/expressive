@@ -1,6 +1,6 @@
 ---
 name: expressive-nav
-description: Class-based client router on Expressive MVC (@expressive/nav) - nested Route declarations, lexical matching, entry guards, code-split pages, navigation state, query map, Link/NavLinks. Use when adding or changing routing in an Expressive app, choosing Router vs BrowserRouter, or integrating page data with navigation.
+description: Class-based client router on Expressive MVC (@expressive/nav, formerly @expressive/router) - nested Route declarations, lexical matching, entry guards, code-split pages, navigation state, query map, Link/NavLinks. Use when adding or changing routing in an Expressive app, choosing Router vs BrowserRouter, or integrating page data with navigation.
 ---
 
 # Router
