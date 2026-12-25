@@ -85,11 +85,10 @@ export class PostgresGenerator extends Generator {
             .join(' AND ')
         }));
 
-      if (using.length)
-        output.push(
-          'FROM', using.map(({ table }) => this.table(table)).join(', '),
-          'WHERE', using.map(x => x.conditions).join(' AND ')
-        );
+      output.push(
+        'FROM', using.map(({ table }) => this.table(table)).join(', '),
+        'WHERE', using.map(x => x.conditions).join(' AND ')
+      );
     }
 
     return output;

@@ -499,6 +499,25 @@ describe("persistence", () => {
     await expect(PGLiteConnection.new([ define() ], pg).sync(false)).resolves.toBeDefined();
   });
 
+  it('will reopen relations and composite keys', async () => {
+    const define = () => {
+      class Author extends Type {}
+
+      class Pick extends Type {
+        id = key(() => [this.author, this.kind]);
+        author = one(Author);
+        kind = str();
+      }
+
+      return [Author, Pick];
+    }
+
+    const pg = new PGlite();
+
+    await PGLiteConnection.new(define(), pg);
+    await expect(PGLiteConnection.new(define(), pg).verify()).resolves.toMatchObject({ columns: [] });
+  });
+
   it('will ignore missing column if marked as optional', async () => {
     class Item extends Type {
       name = str();
@@ -712,13 +731,14 @@ describe("plan", () => {
       title = str();
       rank = num(null);
       note = str(null);
+      size = num();
     }
 
     const pg = new PGlite();
 
     await pg.exec(`
-      CREATE TABLE "post" ("id" INTEGER NOT NULL PRIMARY KEY, "title" TEXT, "rank" TEXT NOT NULL, "note" TEXT NOT NULL);
-      INSERT INTO "post" VALUES (1, 'a', '42', 'n');
+      CREATE TABLE "post" ("id" INTEGER NOT NULL PRIMARY KEY, "title" TEXT, "rank" TEXT NOT NULL, "note" TEXT NOT NULL, "size" TEXT NOT NULL);
+      INSERT INTO "post" VALUES (1, 'a', '42', 'n', '7');
     `);
 
     const conn = PGLiteConnection.new([Post], pg);
@@ -727,7 +747,8 @@ describe("plan", () => {
       'Column "title" in table post allows NULL, but Post.title is required',
       'Column "rank" in table post is NOT NULL, but Post.rank is nullable',
       'Column "rank" in table post has type "text", expected "integer"',
-      'Column "note" in table post is NOT NULL, but Post.note is nullable'
+      'Column "note" in table post is NOT NULL, but Post.note is nullable',
+      'Column "size" in table post has type "text", expected "integer"'
     ]);
 
     await conn.sync(true, true);
@@ -740,6 +761,7 @@ describe("plan", () => {
       { column_name: "id", data_type: "integer", is_nullable: "NO" },
       { column_name: "note", data_type: "text", is_nullable: "YES" },
       { column_name: "rank", data_type: "integer", is_nullable: "YES" },
+      { column_name: "size", data_type: "integer", is_nullable: "NO" },
       { column_name: "title", data_type: "text", is_nullable: "NO" }
     ]);
     expect((await pg.query('SELECT "rank" FROM "post"')).rows).toEqual([{ rank: 42 }]);
@@ -883,6 +905,23 @@ describe("schema", () => {
     `);
   });
   
+  it("will render fallbacks and foreign key actions", () => {
+    class Author extends Type {
+      name = str({ fallback: "it's" });
+      note = str({ nullable: true, fallback: null });
+    }
+
+    class Post extends Type {
+      author = one(Author, { onUpdate: "CASCADE" });
+    }
+
+    const schema = new TestConnection([Author, Post]).schema.replace(/\s+/g, " ");
+
+    expect(schema).toContain(`"name" TEXT NOT NULL DEFAULT 'it''s'`);
+    expect(schema).toContain(`"note" TEXT DEFAULT NULL`);
+    expect(schema).toContain(`REFERENCES "author" ("id") ON UPDATE CASCADE;`);
+  });
+
   it("will create FK constraints", async () => {
     class Foo extends Type {
       bar = one(Bar);
@@ -2164,6 +2203,19 @@ describe("close", () => {
 
     expect(pg.closed).toBe(false);
     await pg.close();
+  })
+
+  it("will report a PGlite that fails to load", async () => {
+    class Item extends Type {}
+
+    vi.doMock('@electric-sql/pglite', () => ({ get PGlite(){ throw new Error("no wasm"); } }));
+
+    try {
+      await expect(new PGLiteConnection([Item]).query("SELECT 1")).rejects.toThrow("Failed to load PGlite: no wasm");
+    }
+    finally {
+      vi.doUnmock('@electric-sql/pglite');
+    }
   })
 
   it("will close a PGlite it created", async () => {

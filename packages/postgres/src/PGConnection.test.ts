@@ -22,6 +22,17 @@ describe('PGConnection', () => {
     await expect(prepared.all()).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 
+  it('will report pg that fails to load', async () => {
+    vi.doMock('pg', () => ({ default: { get Pool(){ throw new Error("not installed"); } } }));
+
+    try {
+      await expect(PGConnection.new([TestType], {}).query('SELECT 1')).rejects.toThrow("Attempted to load pg but failed: not installed");
+    }
+    finally {
+      vi.doUnmock('pg');
+    }
+  });
+
   it('will create missing tables when awaited', async () => {
     const pool = new pg.Pool();
     const query = vi.spyOn(pool, 'query').mockResolvedValue({ rows: [], rowCount: 0 } as never);
@@ -123,6 +134,29 @@ describe('PGConnection', () => {
 
     await conn.close();
     Reflect.deleteProperty(Item, "connection");
+  });
+
+  it('will throw the original error if ROLLBACK fails', async () => {
+    const pool = new pg.Pool();
+    const failure = new Error("connection lost");
+    const client = {
+      query: vi.fn(async (sql: string) => {
+        if (sql == "ROLLBACK")
+          throw failure;
+
+        return { rows: [], rowCount: 0 };
+      }),
+      release: vi.fn()
+    };
+
+    vi.spyOn(pool, 'connect').mockResolvedValue(client as never);
+
+    const conn = PGConnection.new([TestType], pool);
+
+    await expect(conn.transaction(() => { throw new Error("nope"); })).rejects.toThrow("nope");
+    expect(client.release).toHaveBeenCalledWith(failure);
+
+    await conn.close();
   });
 
   it('will run transactions side by side on separate clients', async () => {
@@ -474,11 +508,12 @@ describe('PGConnection', () => {
 
   it('will end a pool it created', async () => {
     const end = vi.spyOn(pg.Pool.prototype, 'end').mockResolvedValue();
-    const conn = PGConnection.new([TestType], 'postgresql://localhost');
 
-    await conn.close();
+    await PGConnection.new([TestType], 'postgresql://localhost').close();
+    Reflect.deleteProperty(TestType, "connection");
+    await PGConnection.new([TestType], { host: 'localhost' }).close();
 
-    expect(end).toHaveBeenCalled();
+    expect(end).toHaveBeenCalledTimes(2);
     end.mockRestore();
   });
 });

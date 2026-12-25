@@ -30,10 +30,9 @@ const time: Connection.Codec<Time> = {
       return new Date(`1970-01-01T${value.replace(/([+-]\d\d)$/, "$1:00")}`);
 
     if (datatype === "timestamp" && !timezone)
-      if (value instanceof Date)
-        return new Date(value.getTime() - value.getTimezoneOffset() * 60000);
-      else if (typeof value == "string")
-        return base.decode(field, value.replace(" ", "T") + "Z");
+      return value instanceof Date
+        ? new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+        : base.decode(field, (value as string).replace(" ", "T") + "Z");
 
     return base.decode(field, value);
   }

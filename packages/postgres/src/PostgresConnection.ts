@@ -33,7 +33,7 @@ const TYPE_SYNONYMS: Record<string, string> = {
 function base(type: string){
   const name = type.toLowerCase().replace(/\(.*?\)| collate .*/g, "").replace(/\s+/g, " ").trim();
 
-  return name.startsWith("interval") ? "interval" : TYPE_SYNONYMS[name] || name;
+  return TYPE_SYNONYMS[name] || name;
 }
 
 const CHANNEL = "expressive_orm";
@@ -375,9 +375,6 @@ export abstract class PostgresConnection extends Connection {
 
     if (this._journal())
       throw new Error(`${this.constructor.name} can't sync inside a transaction - sync before one, or from a deploy step.`);
-
-    if(!this.engine)
-      throw new Error("Connection engine is not initialized.");
 
     if (this.ready)
       throw new Error("Connection is already active.");
