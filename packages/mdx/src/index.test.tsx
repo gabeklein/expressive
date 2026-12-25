@@ -38,6 +38,34 @@ it("will render through the nearest Mdx's components", async () => {
   expect(html).toContain("<aside>card</aside>");
 });
 
+it("will fill in a nested section from the ones above, each piece bound to its own", async () => {
+  class Docs extends Mdx {
+    tone = "calm";
+    h1 = "h2" as const;
+    em = "i" as const;
+    protected Card() { return <aside>{this.tone}</aside>; }
+    protected Badge() { return <b>docs</b>; }
+    protected Layout(props: { children?: any }) { return <main>{props.children}</main>; }
+  }
+
+  class Guides extends Mdx {
+    em = "u" as const;
+    protected Badge() { return <b>guides</b>; }
+  }
+
+  let found: Mdx.Components = {};
+  const Read = () => ((found = useMDXComponents()), null);
+  const { default: Body } = await content("# Title\n\nSome *text*.\n\n<Card />\n\n<Badge />");
+  const { html } = await renderToString(<Docs><Guides><Body /><Read /></Guides></Docs>);
+
+  expect(html).toContain(`<h2 id="title">Title</h2>`);
+  expect(html).toContain("<u>text</u>");
+  expect(html).toContain("<aside>calm</aside>");
+  expect(html).toContain("<b>guides</b>");
+  expect(html.match(/<main>/g)).toHaveLength(1);
+  expect(found).not.toHaveProperty("Layout");
+});
+
 it("will export a table of contents to the given depth", async () => {
   expect((await content()).toc).toEqual([
     { depth: 2, id: "part-one", title: "Part one" },
@@ -146,6 +174,25 @@ describe("in the browser", () => {
     await settle();
 
     expect(docs.toc.map(entry => entry.title)).toEqual(["A"]);
+    unmount();
+  });
+
+  it("will publish to each section above, leaving the outer one to a page shown after", async () => {
+    const docs = Docs.new();
+    const guides = Mdx.new();
+    const shown = Shown.new();
+    const entry = (title: string) => [{ depth: 2, id: title, title }];
+    const Page = () => Shown.get().key == 1
+      ? <Component key="nested" for={guides}><Content toc={entry("nested")} /></Component>
+      : <Content key="outer" toc={entry("outer")} />;
+    const unmount = render(<Component for={docs}><Component for={shown}><Page /></Component></Component>, document.createElement("div"));
+
+    await settle();
+    expect([docs.toc, guides.toc]).toEqual([entry("nested"), entry("nested")]);
+
+    shown.key = 2;
+    await settle();
+    expect([docs.toc, guides.toc]).toEqual([entry("outer"), []]);
     unmount();
   });
 

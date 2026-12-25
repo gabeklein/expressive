@@ -1,5 +1,5 @@
-import { Component, Model } from "@expressive/mvc";
-import type { JSX } from "@expressive/dev";
+import { Component } from "@expressive/mvc";
+import { Route, type JSX } from "@expressive/dev";
 
 import type { Entry } from "./toc";
 
@@ -18,41 +18,43 @@ export namespace Mdx {
 }
 
 /**
- * Components MDX content renders through - one field per markdown element, plus `wrapper`.
+ * A `Route` for a section of MDX pages, and the components they render through.
  *
- * Subclass to override (`h1 = Heading`) and provide it above the content; the nearest one wins.
- * A field that is not a markdown tag is a component named in MDX (`Card = Card`).
+ * A field overrides a markdown element (`h1 = Heading`). A PascalCase method, or field, is a component named in MDX:
+ * `Card() {}` is `<Card />`. What a section leaves out comes from the nearest `Mdx` above it that has it, bound to
+ * that one, so a nested section extends `Mdx` and states only what differs. `Layout` and Route's other hooks are not
+ * components, and each stays its own section's.
  */
-export class Mdx extends Model {
-  h1: Mdx.Element = "h1";
-  h2: Mdx.Element = "h2";
-  h3: Mdx.Element = "h3";
-  h4: Mdx.Element = "h4";
-  h5: Mdx.Element = "h5";
-  h6: Mdx.Element = "h6";
-  p: Mdx.Element = "p";
-  a: Mdx.Element = "a";
-  strong: Mdx.Element = "strong";
-  em: Mdx.Element = "em";
-  del: Mdx.Element = "del";
-  hr: Mdx.Element = "hr";
-  br: Mdx.Element = "br";
-  img: Mdx.Element = "img";
-  code: Mdx.Element = "code";
-  pre: Mdx.Element = "pre";
-  blockquote: Mdx.Element = "blockquote";
-  ul: Mdx.Element = "ul";
-  ol: Mdx.Element = "ol";
-  li: Mdx.Element = "li";
-  table: Mdx.Element = "table";
-  thead: Mdx.Element = "thead";
-  tbody: Mdx.Element = "tbody";
-  tr: Mdx.Element = "tr";
-  th: Mdx.Element = "th";
-  td: Mdx.Element = "td";
+export class Mdx extends Route {
+  h1?: Mdx.Element = undefined;
+  h2?: Mdx.Element = undefined;
+  h3?: Mdx.Element = undefined;
+  h4?: Mdx.Element = undefined;
+  h5?: Mdx.Element = undefined;
+  h6?: Mdx.Element = undefined;
+  p?: Mdx.Element = undefined;
+  a?: Mdx.Element = undefined;
+  strong?: Mdx.Element = undefined;
+  em?: Mdx.Element = undefined;
+  del?: Mdx.Element = undefined;
+  hr?: Mdx.Element = undefined;
+  br?: Mdx.Element = undefined;
+  img?: Mdx.Element = undefined;
+  code?: Mdx.Element = undefined;
+  pre?: Mdx.Element = undefined;
+  blockquote?: Mdx.Element = undefined;
+  ul?: Mdx.Element = undefined;
+  ol?: Mdx.Element = undefined;
+  li?: Mdx.Element = undefined;
+  table?: Mdx.Element = undefined;
+  thead?: Mdx.Element = undefined;
+  tbody?: Mdx.Element = undefined;
+  tr?: Mdx.Element = undefined;
+  th?: Mdx.Element = undefined;
+  td?: Mdx.Element = undefined;
 
   /**
-   * Headings of the page rendered below, for a table of contents.
+   * Headings of the page rendered below, in a nested section too, for a table of contents.
    *
    * Empty until that page renders - read it after the content in the tree, or hydration rebuilds the page.
    */
@@ -68,10 +70,31 @@ export class Mdx extends Model {
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
 
+const HOOKS = new Set(["Layout", "Index", "Default", "Fallback", "Catch"]);
+
 const OWNER = new WeakMap<Mdx, Content>();
 
+/** Each `Mdx` above, nearest first. */
+function above(from: Component): Mdx[] {
+  const next = from.get(Mdx, false)?.is;
+
+  return next ? [next, ...above(next)] : [];
+}
+
+/** The components an `Mdx` has itself. */
+function own(mdx: Mdx): Mdx.Components {
+  const values = mdx as unknown as Record<string, unknown>;
+  const names = new Set<string>([...TAGS, "wrapper"]);
+  const named = (key: string) => /^[A-Z]/.test(key) && !HOOKS.has(key) && names.add(key);
+
+  for (const key in mdx) named(key);
+  for (let proto = Object.getPrototypeOf(mdx.is); proto !== Mdx.prototype; proto = Object.getPrototypeOf(proto)) Object.getOwnPropertyNames(proto).forEach(named);
+
+  return Object.fromEntries([...names].map(key => [key, values[key]]).filter(([, value]) => typeof value == "string" || typeof value == "function"));
+}
+
 /**
- * Renders a compiled page, publishing its `toc` to the nearest `Mdx` while it shows.
+ * Renders a compiled page, publishing its `toc` to each `Mdx` above while it shows.
  *
  * Content inside other content - an imported `.mdx` partial - publishes nothing, whichever `Mdx` is nearer.
  */
@@ -83,45 +106,39 @@ export class Content extends Component {
   frontmatter?: Record<string, unknown> = undefined;
 
   protected new() {
-    const mdx = this.get(Mdx, false);
+    if (this.get(Content, false)) return;
+
     const self = this.is;
+    const sections = above(self);
 
-    if (!mdx || this.get(Content, false)) return;
-
-    const publish = ({ toc }: Content) => {
-      OWNER.set(mdx, self);
-      mdx.toc = toc;
-    };
+    const publish = ({ toc }: Content) =>
+      sections.forEach(mdx => {
+        OWNER.set(mdx, self);
+        mdx.toc = toc;
+      });
 
     publish(this);
     this.get(publish);
 
-    return () => {
-      if (OWNER.get(mdx) !== self) return;
+    return () =>
+      sections.forEach(mdx => {
+        if (OWNER.get(mdx) !== self) return;
 
-      OWNER.delete(mdx);
-      mdx.toc = [];
-    };
+        OWNER.delete(mdx);
+        mdx.toc = [];
+      });
   }
 }
 
 /**
- * Called by compiled MDX during render: the nearest `Mdx`'s components as a plain object.
+ * Called by compiled MDX during render: the components of the nearest `Mdx`, filled in from those above it.
  *
- * With no `Mdx` above, plain intrinsics.
+ * An element none of them overrides is a plain intrinsic.
  */
 export function useMDXComponents(): Mdx.Components {
   const mdx = Mdx.get(false);
 
   if (!mdx) return PLAIN;
 
-  const components: Mdx.Components = {};
-
-  for (const key in mdx) {
-    const value = (mdx as unknown as Record<string, unknown>)[key];
-
-    if (typeof value == "string" || typeof value == "function") components[key] = value as Mdx.Element;
-  }
-
-  return components;
+  return Object.assign({}, PLAIN, ...above(mdx.is).reverse().map(own), own(mdx));
 }
