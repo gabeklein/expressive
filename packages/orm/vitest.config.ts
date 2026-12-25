@@ -1,3 +1,3 @@
-import { suite } from '../../vitest.config.ts';
+import { suite } from '../../vitest.config';
 
 export default suite();

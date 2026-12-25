@@ -1,8 +1,8 @@
 # @expressive/orm
 
-The core of Expressive ORM: entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive-mvc) Model, the driver contract, `Query` and an in-memory driver. No SQL.
+The core of Expressive ORM: entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive) Model, the driver contract, `Query` and an in-memory driver. No SQL.
 
-Install [`@expressive/sql`](https://github.com/gabeklein/expressive-orm/tree/main/packages/sql) instead - it depends on and re-exports this package and adds SQLite. Install this one directly when writing a driver or running without SQL. Full guide: [README](https://github.com/gabeklein/expressive-orm#readme). Agent skill: [skills/expressive-orm](skills/expressive-orm/SKILL.md), shipped in the package.
+Install [`@expressive/sql`](https://github.com/gabeklein/expressive/tree/main/packages/sql) instead - it depends on and re-exports this package and adds SQLite. Install this one directly when writing a driver or running without SQL. Full guide: [README](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-orm](skills/expressive-orm/SKILL.md), shipped in the package.
 
 ```sh
 npm install @expressive/orm @expressive/mvc
@@ -10,7 +10,7 @@ npm install @expressive/orm @expressive/mvc
 
 ## Memory
 
-A connection keeping rows in arrays. It runs the floor and `Query` - joins, filters, order, paging, projections, math, inserts, updates and deletes - but not raw SQL templates, and reports every write for live rows. For tests and prototypes - `clear()` resets it between tests - or, with a file or IndexedDB name as `Memory.new(types, source)`, for apps whose data fits in memory - see [Persisted memory](https://github.com/gabeklein/expressive-orm#persisted-memory).
+A connection keeping rows in arrays. It runs the floor and `Query` - joins, filters, order, paging, projections, math, inserts, updates and deletes - but not raw SQL templates, and reports every write for live rows. For tests and prototypes - `clear()` resets it between tests - or, with a file or IndexedDB name as `Memory.new(types, source)`, for apps whose data fits in memory - see [Persisted memory](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#persisted-memory).
 
 ```ts
 import { Memory, Query, Type, one, str } from '@expressive/orm';

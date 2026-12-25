@@ -17,7 +17,8 @@ import { dirname, join, relative, resolve } from 'node:path';
  * 3. Every emitted declaration is reachable from an exported `types` entry.
  *    rolldown-plugin-dts strips side-effect imports between declaration chunks,
  *    so a `declare module` augmentation split into its own chunk ships orphaned
- *    and consumers never see it.
+ *    and consumers never see it. A package emitting one file per module leaves
+ *    internal declarations unreachable by design, so there only an augmentation counts.
  *
  * 4. `@expressive/dev`'s node runtime, `dist/server/local.js`, is bundled by path
  *    into an app's server, where a bare import resolves from the app's own
@@ -25,7 +26,8 @@ import { dirname, join, relative, resolve } from 'node:path';
  *    reaches import only `node:` builtins, and carry no `AsyncLocalStorage`:
  *    rpc's request scope must stay the installed one, never a second copy.
  */
-const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
+const UNBUNDLED = new Set(['orm', 'sql', 'postgres']);
 
 const IMPORTS = /(?:^|;)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]/gm;
 const SIDE_EFFECT = /(?:^|;)\s*import\s*['"]([^'"]+)['"]/gm;
@@ -129,7 +131,7 @@ for (const name of PACKAGES) {
   const referenced = reachable(typesEntries(manifest, root));
 
   for (const file of declarations)
-    if (!referenced.has(file))
+    if (!referenced.has(file) && (!UNBUNDLED.has(name) || /^declare (module|global)\b/m.test(readFileSync(file, 'utf8'))))
       problems.push(
         `@expressive/${name}: dist/${relative(dist, file)} is not reachable from any exported` +
         ` \`types\` entry - its declarations will never load.`

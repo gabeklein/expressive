@@ -81,6 +81,9 @@ jobs:
       - name: Docs agree with code
         run: bun .github/scripts/docs-check.ts
 
+      - name: JSDoc reaches declarations
+        run: bun .github/scripts/dts-check.ts
+
       - name: JSDoc examples typecheck
         run: bun .github/scripts/example-check.ts
 

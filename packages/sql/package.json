@@ -15,12 +15,12 @@
   "license": "ISC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gabeklein/expressive-orm.git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
     "directory": "packages/sql"
   },
-  "homepage": "https://github.com/gabeklein/expressive-orm/tree/main/packages/sql#readme",
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/sql#readme",
   "bugs": {
-    "url": "https://github.com/gabeklein/expressive-orm/issues"
+    "url": "https://github.com/gabeklein/expressive/issues"
   },
   "type": "module",
   "sideEffects": [
@@ -65,7 +65,7 @@
     "sql-formatter": "^10.7.2"
   },
   "devDependencies": {
-    "@expressive/mvc": "^0.100.0",
+    "@expressive/mvc": "workspace:*",
     "tsdown": "^0.20.1"
   },
   "peerDependencies": {

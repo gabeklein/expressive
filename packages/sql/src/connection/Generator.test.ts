@@ -42,7 +42,9 @@ describe("select", () => {
   }
 
   it("will count query by default", () => {
-    class Foo extends Table {}
+    class Foo extends Table {
+      static table = "foo";
+    }
 
     const query = Query(where => void where(Foo));
 
@@ -375,6 +377,8 @@ describe("where", () => {
 
   describe("complex grouping", () => {
     class Item extends Table {
+      static table = "item";
+
       name = str();
       price = num();
       color = str();
@@ -669,6 +673,7 @@ describe("join", () => {
   it("will join a table with alias", async () => {
     class Baz extends Table {
       static schema = "other";
+      static table = "baz";
 
       color = str();
       rating = num();
@@ -696,12 +701,16 @@ describe("join", () => {
 
   it("will select left join", async () => {
     class Bar extends Table {
+      static table = "bar";
+
       name = str();
       color = str();
       rating = num();
     }
 
     class Baz extends Table {
+      static table = "baz";
+
       rating = num();
       name = str();
     }

@@ -1,6 +1,6 @@
 # @expressive/sql
 
-Entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive-mvc) Model, stored in SQLite with nothing else installed. Re-exports [`@expressive/orm`](https://github.com/gabeklein/expressive-orm/tree/main/packages/orm): entities, field helpers, `Query` and a connection come from this one import. Full guide: [README](https://github.com/gabeklein/expressive-orm#readme). Agent skill: [skills/expressive-sql](skills/expressive-sql/SKILL.md), shipped in the package with `expressive-orm`'s declared.
+Entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive) Model, stored in SQLite with nothing else installed. Re-exports [`@expressive/orm`](https://github.com/gabeklein/expressive/tree/main/packages/orm): entities, field helpers, `Query` and a connection come from this one import. Full guide: [README](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-sql](skills/expressive-sql/SKILL.md), shipped in the package with `expressive-orm`'s declared.
 
 ```sh
 npm install @expressive/sql @expressive/mvc
@@ -42,13 +42,13 @@ await gabe.set({ name: "Gabriel" });
 await db.close();
 ```
 
-`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns and checks existing ones. SQLite cannot add a `unique` column or one defaulting to `"NOW"`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive-orm#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive-orm#sqlite-hosts).
+`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns and checks existing ones. SQLite cannot add a `unique` column or one defaulting to `"NOW"`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sqlite-hosts).
 
 ## Also here
 
 - `Connection` - the SQL connection base: orm's floor implemented over `Query`, so a dialect supplies `prepare` (with a `Generator` subclass) and `sync`.
 - `Generator` - renders a `Query` builder as SQL.
 - Driver seams - `Builder`, `DataTable`, `DataField`, `Parameter`, `Computed`, `QueryTemplate`, `Where` - import from `@expressive/orm/driver`. A dialect package lists `@expressive/orm` as a direct dependency, at the range this package depends on.
-- `codecs` - how SQL stores each field helper's plain values, by helper; a dialect extends the map. `sql` - shorthand for orm's portable datatypes. See [Datatypes](https://github.com/gabeklein/expressive-orm#datatypes).
+- `codecs` - how SQL stores each field helper's plain values, by helper; a dialect extends the map. `sql` - shorthand for orm's portable datatypes. See [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes).
 
-SQLite has no live rows - neither `node:sqlite` nor `bun:sqlite` exposes an update hook. For those, use [`@expressive/postgres`](https://github.com/gabeklein/expressive-orm/tree/main/packages/postgres).
+SQLite has no live rows - neither `node:sqlite` nor `bun:sqlite` exposes an update hook. For those, use [`@expressive/postgres`](https://github.com/gabeklein/expressive/tree/main/packages/postgres).

@@ -14,12 +14,12 @@
   "license": "ISC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gabeklein/expressive-orm.git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
     "directory": "packages/orm"
   },
-  "homepage": "https://github.com/gabeklein/expressive-orm/tree/main/packages/orm#readme",
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/orm#readme",
   "bugs": {
-    "url": "https://github.com/gabeklein/expressive-orm/issues"
+    "url": "https://github.com/gabeklein/expressive/issues"
   },
   "type": "module",
   "sideEffects": false,
@@ -55,7 +55,7 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "devDependencies": {
-    "@expressive/mvc": "^0.100.0",
+    "@expressive/mvc": "workspace:*",
     "fake-indexeddb": "^6.2.7",
     "tsdown": "^0.20.1"
   },

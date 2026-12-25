@@ -15,12 +15,12 @@
   "license": "ISC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gabeklein/expressive-orm.git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
     "directory": "packages/postgres"
   },
-  "homepage": "https://github.com/gabeklein/expressive-orm/tree/main/packages/postgres#readme",
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/postgres#readme",
   "bugs": {
-    "url": "https://github.com/gabeklein/expressive-orm/issues"
+    "url": "https://github.com/gabeklein/expressive/issues"
   },
   "type": "module",
   "sideEffects": false,
@@ -58,7 +58,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.16",
-    "@expressive/mvc": "^0.100.0",
+    "@expressive/mvc": "workspace:*",
     "@types/pg": "^8.11.11",
     "pg": "^8.14.0",
     "tsdown": "^0.20.1"

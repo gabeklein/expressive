@@ -466,7 +466,7 @@ describe("lazy", () => {
 
     await caught(() => post.user);
 
-    expect(() => post.user).toThrow("Failed to load relation User for user: offline");
+    expect(() => post.user).toThrow(`Failed to load relation ${User.name} for user: offline`);
 
     await post.set({ user: 9 });
 
@@ -477,7 +477,7 @@ describe("lazy", () => {
     await caught(() => post.user);
     await new Promise(res => setTimeout(res));
 
-    expect(() => post.user).toThrow("Failed to load relation User for user: offline");
+    expect(() => post.user).toThrow(`Failed to load relation ${User.name} for user: offline`);
 
     const user = await User.new({ name: "Bob" });
 

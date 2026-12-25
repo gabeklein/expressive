@@ -1,3 +1,10 @@
-import { suite } from '../../vitest.config.ts';
+import { mergeConfig } from 'vitest/config';
+import { suite } from '../../vitest.config';
 
-export default suite({ statements: 98, branches: 95, functions: 94, lines: 98 });
+export default mergeConfig(suite(), {
+  test: {
+    coverage: {
+      thresholds: { statements: 98, branches: 95, functions: 94, lines: 98 }
+    }
+  }
+});
