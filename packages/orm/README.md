@@ -2,7 +2,7 @@
 
 The core of Expressive ORM: entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive) Model, the driver contract, `Query` and an in-memory driver. No SQL.
 
-Install [`@expressive/sql`](https://github.com/gabeklein/expressive/tree/main/packages/sql) instead - it depends on and re-exports this package and adds SQLite. Install this one directly when writing a driver or running without SQL. Full guide: [README](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-orm](skills/expressive-orm/SKILL.md), shipped in the package.
+Install [`@expressive/sql`](https://github.com/gabeklein/expressive/tree/main/packages/sql) instead - it depends on and re-exports this package and adds SQLite. Install this one directly when writing a driver or running without SQL. Full guide: [GUIDE.md](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-orm](skills/expressive-orm/SKILL.md), shipped in the package.
 
 ```sh
 npm install @expressive/orm @expressive/mvc

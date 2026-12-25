@@ -62,6 +62,19 @@ for (const pattern of ['packages/*/skills/*/SKILL.md', 'skills/*/SKILL.md']) for
   skills.set(name, dirname(path));
 }
 
+for await (const path of new Glob('packages/*/package.json').scan('.')) {
+  const pkg = await Bun.file(path).json();
+  const name = pkg.name.replace('@expressive/', 'expressive-');
+
+  if (pkg.private) continue;
+
+  if (skills.get(name) !== join(dirname(path), 'skills', name))
+    problems.push(`${path}  publishes without a skill - add skills/${name}/SKILL.md`);
+
+  if (!pkg.files?.includes('skills'))
+    problems.push(`${path}  "files" omits "skills", so the skill is not packed`);
+}
+
 /** Path within the installed skills layout to its source file. */
 const fromSkills = (path: string) => {
   const [name, ...rest] = path.split('/');

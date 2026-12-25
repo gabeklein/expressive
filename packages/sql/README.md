@@ -1,6 +1,6 @@
 # @expressive/sql
 
-Entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive) Model, stored in SQLite with nothing else installed. Re-exports [`@expressive/orm`](https://github.com/gabeklein/expressive/tree/main/packages/orm): entities, field helpers, `Query` and a connection come from this one import. Full guide: [README](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-sql](skills/expressive-sql/SKILL.md), shipped in the package with `expressive-orm`'s declared.
+Entities on [`@expressive/mvc`](https://github.com/gabeklein/expressive) Model, stored in SQLite with nothing else installed. Re-exports [`@expressive/orm`](https://github.com/gabeklein/expressive/tree/main/packages/orm): entities, field helpers, `Query` and a connection come from this one import. Full guide: [GUIDE.md](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md). Agent skill: [skills/expressive-sql](skills/expressive-sql/SKILL.md), shipped in the package with `expressive-orm`'s declared.
 
 ```sh
 npm install @expressive/sql @expressive/mvc
