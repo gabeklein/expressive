@@ -60,7 +60,7 @@ api: { expressive: { routes: { extensions: [".mdx"], describe: module => ({ labe
 
 `RouteType` from `@expressive/dev/vite` types the `routes` object. Every such file in a route folder is a page by its plain name - `(docs)/guide.mdx` serves `/docs/guide`, and `(guide).mdx`
 fails - with the `default` export as the page. A name starting with `_` is a partial, `_note.mdx`: importable, never a
-page. Folders still take parentheses: a page in a plain folder fails generation. `describe` gives the route its `label` and `meta` from the loaded module. Any siblings, `.tsx` included, sort by
+page. `[id].mdx` is a param. Folders still take parentheses: a page in a plain folder fails generation. `describe` gives the route its `label` and `meta`, plain JSON, from the loaded module. Any siblings, `.tsx` included, sort by
 a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last. Such an `index` is its folder's page, shown inside the Route of an
 `index.tsx` beside it. Two files serving one path - that Route's own `Index` included - fail generation.
 

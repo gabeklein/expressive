@@ -40,11 +40,17 @@ export interface Modules {
 /**
  * Page file types a Vite plugin adds under `app/`, declared as `api.expressive.routes`.
  *
- * In a route folder, each such file is a page by its plain name. One starting with `_` is a partial.
+ * In a route folder, each such file is a page by its plain name, its `default` export the page.
+ * One starting with `_` is a partial: any page can import it, so the client can read it.
  */
 export interface RouteType {
+  /** With the dot, `.mdx`. `.ts`, `.tsx`, `.js` and `.jsx` are ignored. */
   extensions: string[];
-  /** The `label` and `meta` a loaded module gives its route. */
+  /**
+   * The `label` and `meta` a loaded module gives its route.
+   *
+   * Runs in Node at generation. `meta` must be plain JSON.
+   */
   describe?(module: Record<string, unknown>): { label?: string; meta?: Record<string, unknown> };
 }
 
@@ -467,8 +473,10 @@ async function describe(root: RouteNode, walk: Walk) {
       const type = walk.modules.types?.get(extname(node.file!));
       const each = loaded[i];
 
-      Object.assign(node, read(nameOf(walk.appDir, node.file!), each, node.isLeaf || !!type));
-      if (type?.describe && "module" in each) Object.assign(node, type.describe(each.module));
+      const name = nameOf(walk.appDir, node.file!);
+
+      Object.assign(node, read(name, each, node.isLeaf || !!type));
+      if (type?.describe && "module" in each) Object.assign(node, described(name, type.describe, each.module));
     } catch (error) {
       walk.found.push((error as Error).message);
     }
@@ -486,6 +494,26 @@ async function describe(root: RouteNode, walk: Walk) {
 
     node.children.forEach(hoist);
   })(root);
+}
+
+/** The label and meta a plugin's type gives a page - only what generation can write out. */
+function described(name: string, describe: NonNullable<RouteType["describe"]>, module: Record<string, unknown>): Partial<RouteNode> {
+  let found: ReturnType<typeof describe>;
+
+  try {
+    found = describe(module);
+  } catch (error) {
+    throw new Error(`${name}: describing it threw: ${message(error)}`);
+  }
+
+  const { label } = found;
+  const meta = found.meta && Object.fromEntries(Object.entries(found.meta).filter(([, value]) => value !== undefined));
+  const lost = Object.keys(meta ?? {}).filter(key => !literal({ [key]: meta![key] }));
+
+  if (label !== undefined && typeof label != "string") throw new Error(`${name}: label must be a string.`);
+  if (lost.length) throw new Error(`${name}: meta must be plain JSON - ${lost.join(", ")} can't be written into the routes.`);
+
+  return { label, meta };
 }
 
 const LOAD = "route modules load in Node at generation to read params and label";
@@ -803,9 +831,10 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
   if (node.isLeaf) return variantsOf(node).flatMap(({ to, full }) => route(pad, { to, label, meta, as }, full && node.lost ? [`${pad}  <Route as={Bare} />`, ...claim] : []));
 
   const rivals = node.children.some(child => child.param);
-  const inner = [...node.children].sort((a, b) => Number(!!a.param) - Number(!!b.param) || Number(!!b.content) - Number(!!a.content) || Math.sign(order(a) - order(b))).flatMap(child => emitNode(child, false, depth + 1, rivals));
+  const content = node.children.find(child => child.content);
+  const inner = node.children.filter(child => child !== content).sort((a, b) => Number(!!a.param) - Number(!!b.param) || Math.sign(order(a) - order(b))).flatMap(child => emitNode(child, false, depth + 1, rivals));
   const own = page(node);
-  const bare = node.kind && !node.children.some(child => child.content) ? route(`${pad}  `, own ? { label, meta, as } : { as: "Bare" }, []) : [];
+  const bare = content ? emitNode(content, false, depth + 1) : node.kind ? route(`${pad}  `, own ? { label, meta, as } : { as: "Bare" }, []) : [];
   const frame = own ? node.frame : as;
   if (!isRoot && !bare.length && !inner.length) return [];
 
@@ -819,7 +848,7 @@ function emitNode(node: RouteNode, isRoot: boolean, depth: number, contend = fal
     ));
 }
 
-/** `meta` as source, unless JSON can't carry it - then its Route supplies it once mounted. */
+/** `meta` as source, unless JSON can't carry it - then its Route class supplies it once mounted. */
 function literal(meta: RouteNode["meta"]): string | undefined {
   if (!meta) return;
 
@@ -831,7 +860,7 @@ function literal(meta: RouteNode["meta"]): string | undefined {
   }
 }
 
-const order = ({ meta }: RouteNode) => (typeof meta?.order == "number" ? meta.order : Number.MAX_VALUE);
+const order = ({ meta }: RouteNode) => (Number.isFinite(meta?.order) ? (meta!.order as number) : Number.MAX_VALUE);
 
 interface RouteProps {
   to?: string;
