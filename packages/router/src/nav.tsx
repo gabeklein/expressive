@@ -52,7 +52,7 @@ class NavLinks extends Component {
   render(): Component.Node {
     const { route } = this;
 
-    return this.branch(listings(route, effective(route), scopeBase(route)));
+    return this.branch(once(listings(route, effective(route), scopeBase(route))));
   }
 
   private branch(listings: Listing[]): Component.Node {
@@ -88,7 +88,29 @@ function rendersOwn(type: typeof Route): boolean {
   return false;
 }
 
+/** The Route an `as` renders around its own children, if it does - the same place in the tree, mounted twice. */
+function framed(route: Route): Route | undefined {
+  return route.as && route.inner.find((child) => !child.to && effective(child) === effective(route));
+}
+
+/** Without index pages for a path already listed - by the section they are in, or an earlier index - unless labelled apart. */
+function once(listings: Listing[], section?: Entry): Listing[] {
+  let listed = section;
+
+  return listings.filter(({ entry, inner, page, to }) => {
+    if (to || !page || inner.length) return true;
+    if (listed && (!entry.label || entry.label === listed.label)) return false;
+
+    listed = entry;
+    return true;
+  });
+}
+
 function listings(route: Route | undefined, children: Component.Node, base: string): Listing[] {
+  const frame = route && framed(route);
+
+  if (frame) return listings(frame, children, base);
+
   if (route?.inner.length)
     return route.inner.map((child) => {
       const type = child.constructor as typeof Route;
@@ -105,15 +127,18 @@ function listings(route: Route | undefined, children: Component.Node, base: stri
 function listing(base: string, to: string, route: Route | undefined, children: Component.Node, props: Declared, own: boolean): Listing {
   const path = base + patternSegment(to);
   const routes = allRoutes(children);
+  const frame = route && framed(route);
+  const entry = { path, label: props.label ?? frame?.label, meta: props.meta ?? frame?.meta };
+  const page = !!props.as || own || (!routes && !!children);
 
   return {
-    entry: { path, label: props.label, meta: props.meta },
+    entry,
     to,
     base,
-    page: !!props.as || own || (!routes && !!children),
+    page,
     skip: !!props.none || typeof props.redirect == 'string' || to.includes(':') || (!routes && to.includes('*')),
     scope: routes ? children : undefined,
-    inner: listings(route, children, path)
+    inner: once(listings(route, children, path), page ? entry : undefined)
   };
 }
 

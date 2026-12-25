@@ -497,3 +497,75 @@ it('will list a Route subclass declared with props in a single pass', async () =
 
   expect(links({ container: server })).toEqual(['/', '/guide', '/guide/install']);
 });
+
+it('will list a section once when its page is a Route subclass', async () => {
+  class Section extends Route {
+    render() {
+      return (
+        <>
+          <Route as={() => <p>index</p>} />
+          {this.children}
+        </>
+      );
+    }
+  }
+
+  class Docs extends Section {
+    label = 'Docs';
+    meta = { icon: 'book' };
+  }
+
+  class Nav extends NavLinks {
+    Item({ path, label, meta }: { path: string; label?: string; meta?: Record<string, any> }) {
+      return <a href={path}>{`${label} ${meta?.icon};`}</a>;
+    }
+  }
+
+  const tree = (
+    <Route as={page(Nav)}>
+      <Route to="docs" as={Docs}>
+        <Route as={() => null} />
+        <Route to="guides" label="Guides" as={Section}>
+          <Route to="intro" label="Intro" as={Section} />
+        </Route>
+      </Route>
+    </Route>
+  );
+
+  const server = document.createElement('div');
+  server.innerHTML = (await renderToString(tree)).html;
+
+  await act(() => router.current.go('/docs/guides/intro'));
+  const view = await renderAct(tree);
+
+  expect(links({ container: server })).toEqual(['/docs', '/docs/guides', '/docs/guides/intro']);
+  expect(links(view)).toEqual(['/docs', '/docs/guides', '/docs/guides/intro']);
+  expect(view.container.querySelectorAll('ul ul ul')).toHaveLength(1);
+  expect(view.container.querySelector('ul')!.textContent).toBe('Docs book;Guides undefined;Intro undefined;');
+});
+
+it('will list an index page its section already links only by a label of its own', async () => {
+  const index = () => null;
+  const view = await renderAct(
+    <Route as={Page}>
+      <Route as={index} label="Home" />
+      <Route as={index} />
+      <Route to="a" label="A" as={Page}>
+        <Route as={index} label="A" />
+        <Route to="b" />
+      </Route>
+      <Route to="c" label="C" as={index}>
+        <Route as={index} label="Overview" />
+        <Route label="Group">
+          <Route to="d" />
+        </Route>
+      </Route>
+      <Route to="e">
+        <Route as={index} />
+        <Route to="f" />
+      </Route>
+    </Route>
+  );
+
+  expect(Array.from(view.container.querySelectorAll('a')).map((a: any) => a.textContent)).toEqual(['Home', 'A', '/a/b', 'C', 'Overview', '/c/d', '/e', '/e/f']);
+});
