@@ -19,6 +19,9 @@ export interface Renderer {
   close(): void;
 }
 
+/** Where `@expressive/jsx` lists its loaded copies. Reading routes loaded one, which renders nothing. */
+const COPIES = Symbol.for("@expressive/jsx");
+
 /** Bundle the app for Node with client transforms - remote modules stay call stubs - and render pages from it. */
 export async function launch(root: string, options: BuildOptions = {}): Promise<Renderer> {
   const outDir = join(root, "dist", ".prerender");
@@ -29,6 +32,8 @@ export async function launch(root: string, options: BuildOptions = {}): Promise<
 
     const url = pathToFileURL(join(outDir, "prerender.js"));
     url.search = String(Date.now());
+
+    delete (globalThis as { [COPIES]?: string[] })[COPIES];
 
     const { default: render, paths } = await import(url.href);
 

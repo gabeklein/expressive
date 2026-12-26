@@ -84,14 +84,37 @@ it('will highlight a language as a page uses it, an unknown one as text', async 
     '```python\nimport os\n```\n\n```nonsense\nplain\n```\n'
   );
 
-  expect(code).toMatch(/--shiki-light.*import/s);
+  expect(code).toMatch(/light-dark\(.*import/s);
   expect(code).toContain('plain');
+  expect(code).toContain(
+    'light-dark(var(--mdx-raised, #fff), var(--mdx-raised, #24292e))'
+  );
 });
 
 it('will take a single highlight theme in place of the light and dark pair', async () => {
   const code = await transform(mdx({ highlight: { theme: 'nord' } }));
 
   expect(code).toContain('shiki nord');
+  expect(code).toContain('#2e3440ff');
+});
+
+it('will take themes of other names, and replacements beside its own', async () => {
+  const named = await transform(
+    mdx({ highlight: { themes: { day: 'github-light', night: 'nord' } } })
+  );
+  const replaced = await transform(
+    mdx({
+      highlight: {
+        themes: { light: 'github-light', dark: 'github-dark' },
+        colorReplacements: { 'github-light': { '#d73a49': 'red' } }
+      }
+    })
+  );
+
+  expect(named).toContain('--shiki-night');
+  expect(named).not.toContain('light-dark(');
+  expect(replaced).toContain('light-dark(red');
+  expect(replaced).toContain('light-dark(var(--mdx-raised, #fff)');
 });
 
 it("will refresh pages in place in a dev server's client, unless they export more", async () => {
