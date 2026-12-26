@@ -156,13 +156,14 @@ The base carries one static per entry:
 - Remote entry: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
 - Normal entry: `static serve(body)` answers it, called on the app's own class.
 
-rpc carries `body` and the answer and reads neither. A remote entry not exporting the base fails the build; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
+rpc carries `body` and the answer and reads neither. A remote entry that is missing, not an ES module or not exporting the base fails the build, as does a `remote` target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
 
 - Only the stub resolves `remote`. The app's own imports of the package, client code included, get its normal entry - a `Table` the page imports and the one behind `Note` are two classes.
 - The remote entry runs in a browser: ESM, nothing server-only.
+- A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
 - `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions. Subpath patterns (`./*`) and a `remote` nested under another condition are not read.
 - A base from a package without the entry is as before - taken for an Error class, [checked when the server loads](#limits).
-- A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves. A base an alias resolves inside the app's own package (`@/lib/errors`, `#lib/errors`) is followed as a relative import.
+- A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
 
