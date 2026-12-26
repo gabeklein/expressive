@@ -37,6 +37,8 @@ interface Observer {
   ready?: true;
   /** Resolvers parked until the subject settles. */
   wait?: Set<() => void>;
+  /** Signals held back, the initial event included, until `release`. */
+  held?: Set<Observer.Signal>;
   listeners: Map<Observer.Notify, Set<Observer.Signal> | undefined>;
   /** Recursion guard for an in-progress emit pass. */
   pending: Set<Observer.Signal>;
@@ -215,8 +217,11 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 
   if (!o.events.size && !silent)
     enqueue(() => {
-      emit(o, false, state);
-      o.events = new Set();
+      try {
+        emit(o, false, state);
+      } finally {
+        o.events = new Set();
+      }
     }, undefined, state);
 
   o.events.add(key);
@@ -225,9 +230,15 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 }
 
 function emit(o: Observer, key: Observer.Signal, subject: object): void {
-  const { listeners, pending, ready } = o;
+  const { pending, ready, held } = o;
 
   if (key === ready) return;
+
+  if (held) {
+    if (key !== null) return void held.add(key);
+
+    o.held = undefined;
+  }
 
   if (pending.size) {
     pending.add(key);
@@ -237,19 +248,53 @@ function emit(o: Observer, key: Observer.Signal, subject: object): void {
   if (!ready && key !== null) pending.add(true);
 
   pending.add(key);
+  flush(o, key, subject);
+}
+
+function flush(o: Observer, key: Observer.Signal, subject: object) {
+  const { listeners, pending } = o;
+  let failed = false;
+  let error: unknown;
 
   for (const k of pending)
     for (const [callback, filter] of listeners)
-      if (!filter || filter.has(k)) {
-        const after = callback(k);
-        if (after === null) listeners.delete(callback);
-        else if (typeof after == 'function') enqueue(after, undefined, subject);
-      }
+      if (!filter || filter.has(k))
+        try {
+          const after = callback(k);
+          if (after === null) listeners.delete(callback);
+          else if (typeof after == 'function') enqueue(after, undefined, subject);
+        } catch (e) {
+          if (failed) REPORT.as('effect', subject, e);
+          else {
+            failed = true;
+            error = e;
+          }
+        }
 
-  if (key === null) listeners.clear();
+  if (pending.has(null)) listeners.clear();
   else if (key === true) o.ready = true;
 
   pending.clear();
+
+  if (failed) throw error;
+}
+
+/** Hold every signal but `null` for `subject` until `release`. */
+function withhold(subject: object) {
+  observer(subject, true).held = new Set();
+}
+
+/** Send the initial event, then the signals held since `withhold`, in one pass. */
+function release(subject: object) {
+  const o = observer(subject);
+  const held = o && o.held;
+
+  if (!held) return;
+
+  o.held = undefined;
+  o.pending.add(true);
+  held.forEach((key) => o.pending.add(key));
+  flush(o, true, subject);
 }
 
 /**
@@ -502,5 +547,7 @@ export {
   queued,
   observer,
   watch,
-  capture
+  capture,
+  withhold,
+  release
 };

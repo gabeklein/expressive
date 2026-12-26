@@ -8,10 +8,12 @@ import {
   observer,
   queued,
   REFRESH,
+  release,
   touch,
-  watch
+  watch,
+  withhold
 } from './observable';
-import { access, apply, compute, entries, HELD, manage, store, values, type Config } from './store';
+import { compute, entries, HELD, manage, store, values, type Config } from './store';
 
 const define = Object.defineProperty;
 
@@ -57,7 +59,11 @@ const CHILDREN = new WeakMap<Model, Set<(child: Model) => void>>();
 const OWNS = new WeakMap<Model, Set<Model>>();
 
 /** Instances mid-activation. */
-const ACTIVE = new WeakMap<Model, { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[] }>();
+type Active = { waits: Promise<unknown>[]; held: boolean; children: (() => void)[]; queue: unknown[]; adopted?: Model[] };
+
+const ACTIVE = new WeakMap<Model, Active>();
+const PARKED = new WeakMap<Model, Active>();
+const PRIME = new WeakMap<Model, () => void>();
 const OWNED = new WeakMap<Model, Set<(child: Model) => void>>();
 
 type Got<C extends { get(...args: any[]): any }> = ReturnType<C['get']> extends infer R
@@ -194,9 +200,6 @@ declare namespace Model {
   /** Descriptor for a managed property - `value`, `get`, `set`, `enumerable`. */
   type Apply<T = any> = Config<T, Model>;
 
-  /** Descriptor for `set(key, config)` - typed by the field when `key` is one. */
-  type Define<T, K> = K extends Field<T> ? Apply<T[K] | Export<T[K]>> : Apply;
-
   /**
    * Listener for `set(callback)` and `set(key, callback)` - given the key and the instance.
    *
@@ -277,7 +280,7 @@ abstract class Model {
   }
 
   /**
-   * Lifecycle hook - runs once at activation, after fields, child Models and constructor args.
+   * Lifecycle hook - runs once at activation, after fields, constructor args and child Models.
    *
    * `this` is the instance. Return a cleanup to run on destroy. Async: `ready` handlers and effects wait
    * for it; a rejection reports to `catch` as `setup` and destroys the instance. Runs wherever the
@@ -324,30 +327,8 @@ abstract class Model {
    */
   get<R>(effect: Model.Effect<this, Promise<R>>): Model.Release<R>;
 
-  /**
-   * Value of a field - suspends until it has one; `ref`-like values unwrap through their `get()`.
-   *
-   * No value yet: throws a suspense promise resolving with it - `required: false` returns `undefined`.
-   * A stored `undefined` throws only with `required: true`. Destroyed, returns `undefined`. A method's
-   * name returns the original, unbound method. Does not subscribe, even on a tracking proxy.
-   *
-   * @example
-   * const token = this.get('token', false);
-   */
-  get<T extends Model.Event<this>>(
-    key: T,
-    required?: boolean
-  ): Model.Value<this, T>;
-
   /** Whether the instance is destroyed. */
   get(status: null): boolean;
-
-  /**
-   * Run a callback when the instance is destroyed.
-   *
-   * Throws if it already is. Returns a function to remove the callback.
-   */
-  get(status: null, callback: () => void): () => void;
 
   /**
    * Nearest instance of a class in this instance's context - throws if none.
@@ -363,19 +344,6 @@ abstract class Model {
 
   /** Nearest instance of a class in this instance's context, or `undefined`. */
   get<T extends Model>(type: Model.Type<T>, required: boolean): T | undefined;
-
-  /**
-   * Run a callback for each instance of a class in context - present now, then as each arrives.
-   *
-   * Searches above and below by default; `downstream: true` only below, `false` only above. The callback
-   * gets the instance and whether it was found below. For an instance arriving later, a returned function
-   * runs when it leaves. Returns a function to stop watching.
-   */
-  get<T extends Model>(
-    type: Model.Type<T>,
-    callback: Context.Expect<T>,
-    downstream?: boolean
-  ): () => void;
 
   // Owner overloads take `Model` itself only - a subclass would otherwise match
   // them in TypeScript's subtype pass, before the `Model.Type<T>` overloads.
@@ -428,8 +396,8 @@ abstract class Model {
 
   get(
     ...[arg1, arg2, ...args]: [
-      arg1?: Model.Effect<this> | Model.Type | typeof Model | string | null,
-      arg2?: boolean | Context.Expect | (() => void),
+      arg1?: Model.Effect<this> | Model.Type | typeof Model | null,
+      arg2?: boolean | ((child: Model) => void),
       ...args: any[]
     ]
   ) {
@@ -441,9 +409,7 @@ abstract class Model {
         ? owned(self, arg2 as (child: Model) => void)
         : observed(this, arg1, owner(self, arg2 as boolean));
     if (Model.is(arg1))
-      return typeof arg2 == 'function'
-        ? Context.get(self).get(arg1, arg2, args[0], self)
-        : within(this, () => (arg1.get as Function)(arg2, ...args));
+      return within(this, () => (arg1.get as Function)(arg2, ...args));
     if (typeof arg1 == 'function')
       return watch(self, function (current, update) {
         const { wait } = observer(self, true);
@@ -452,12 +418,9 @@ abstract class Model {
 
         return unbind(arg1).call(this, current, update);
       });
-    if (typeof arg2 == 'function') return callback(self, arg2, arg1);
     if (arg1 === null) return observer(self) === null;
-    if (arg2 !== false && !(arg1 in store(self)) && METHODS.get(self.constructor)!.has(arg1))
-      return unbind((self as any)[arg1]);
 
-    return access(self, arg1, arg2);
+    throw new Error(`get() does not accept ${String(arg1)}.`);
   }
 
   /**
@@ -529,21 +492,6 @@ abstract class Model {
     callback: Model.OnEvent<this>
   ): () => boolean;
 
-  /**
-   * Define a managed property from a descriptor, or update a managed one's value.
-   *
-   * A new key becomes reactive and trackable. On a managed key, only `value` is accepted - it writes
-   * past any setter; other fields throw `Property {key} on {instance} is already defined.` A child
-   * Model given as `value` is adopted.
-   *
-   * @example
-   * state.set('label', { value: 'draft', set: false });
-   */
-  set<K extends Model.Event<this>>(
-    key: K,
-    config: Model.Define<this, K>
-  ): Model.Updated<this>;
-
   set(
     arg1?: Model.OnEvent<this> | Model.Assign<this> | Model.Event<this> | null,
     arg2?: unknown
@@ -566,8 +514,9 @@ abstract class Model {
     if (arg1 === undefined && observer(self) === null)
       return settled(Promise.reject(cause(self))) as Model.Updated<this>;
 
+    if (arg2 && typeof arg2 == 'object') throw new Error(`set() does not accept an object after ${String(arg1)}.`);
+
     if (arg1 && typeof arg1 == 'object') assign(self, arg1, arg2 === true);
-    else if (arg2) apply(self, arg1 as string, arg2);
     else event(self, arg1);
 
     const wait = arg1 === undefined && observer(self)!.wait;
@@ -718,7 +667,7 @@ function callback<T extends Model>(
  * Apply state arguments, run callbacks and observe properties.
  * Accumulate and handle cleanup events.
  **/
-function init(state: Model, ...args: Model.Args) {
+function init(state: Model, args: Model.Args, create?: Model.Init) {
   const T = state.constructor as Model.Extends;
 
   if (T === Model) throw new Error('Cannot create base Model.');
@@ -732,22 +681,19 @@ function init(state: Model, ...args: Model.Args) {
 
   ID.set(state, `${T}-${uid()}`);
 
-  listener(state, (key) => {
-    const rest = trailing(state);
+  let resume: (() => void) | void;
 
-    PENDING.delete(state);
-
-    if (key === null) return null;
-
+  function guard<R>(step: () => R, rest: Model[]): R {
     const o = observer(state, true);
     const mark = () => void PENDING.delete(mark);
+    const owned = rest.length ? held(state, rest) : rest;
 
     PENDING.add(mark);
 
     try {
-      activate(state, args, before, after);
+      return step();
     } catch (error) {
-      const built = rest.filter((item) => PENDING.has(item)).concat(trailing(mark));
+      const built = owned.filter((item) => PENDING.has(item)).concat(trailing(mark));
 
       ACTIVE.delete(state);
       CAUSE.set(state, error);
@@ -763,12 +709,35 @@ function init(state: Model, ...args: Model.Args) {
     } finally {
       mark();
     }
+  }
 
+  function begin(pause?: boolean) {
+    const rest = trailing(state);
+
+    PRIME.delete(state);
+    PENDING.delete(state);
+
+    const next = guard(() => activate(state, args, create, before, after, pause), rest);
     let end = rest.length;
 
     while (end-- > 0 && PENDING.has(rest[end]));
 
     for (let i = 0; i < end; i++) PENDING.delete(rest[i]);
+
+    return next;
+  }
+
+  PRIME.set(state, () => (resume = begin(true)));
+
+  listener(state, (key) => {
+    if (key === null) {
+      const rest = trailing(state);
+
+      PRIME.delete(state);
+      PENDING.delete(state);
+      held(state, rest).forEach((item) => event(item, null));
+    } else if (resume) guard(resume, []);
+    else begin();
 
     return null;
   });
@@ -788,6 +757,37 @@ function init(state: Model, ...args: Model.Args) {
   }
 
   PENDING.add(state);
+}
+
+/**
+ * Activate `state` with its effects and `ready` handlers parked - resolves once setup settles.
+ *
+ * For an instance built with bare `new`. Rejects with the error that destroys it before setup
+ * settles. Effects and `ready` handlers start when the resolved function is called - never if it
+ * is not, or if the instance is destroyed first. Until then `await state.set()` stays pending. An
+ * instance already active - by a first `hold` or otherwise - resolves at once with a no-op.
+ */
+function hold(state: Model): Promise<() => void> {
+  const up: Active = { waits: [], children: [], held: true, queue: [] };
+
+  PARKED.set(state, up);
+
+  try {
+    event(state);
+  } catch (error) {
+    return Promise.reject(error);
+  } finally {
+    PARKED.delete(state);
+  }
+
+  return new Promise((resolve, reject) => {
+    const destroyed = listener(state, () => reject(cause(state)), null);
+
+    Promise.all(up.waits).then(() => {
+      destroyed();
+      resolve(() => up.children.splice(0).forEach((start) => start()));
+    });
+  });
 }
 
 const cause = (state: Model) =>
@@ -812,9 +812,13 @@ function ready(state: Model, wait: Set<() => void>) {
   );
 }
 
-/** Run `fn` while `state` activates, after its arguments - a returned promise holds `ready`. */
+/** Run `fn` while `state` activates, after its arguments - a returned promise holds `ready`. False if not activating. */
 function defer(state: Model, fn: () => Promise<unknown> | void) {
-  ACTIVE.get(state)!.queue.push(fn);
+  const active = ACTIVE.get(state);
+
+  if (active) active.queue.push(fn);
+
+  return !!active;
 }
 
 /**
@@ -825,13 +829,16 @@ function defer(state: Model, fn: () => Promise<unknown> | void) {
 function activate(
   state: Model,
   args: Model.Args,
+  create: Model.Init | undefined,
   before: Set<Model.Init>,
-  after: Set<NonNullable<Model.On['ready']>>
-) {
+  after: Set<NonNullable<Model.On['ready']>>,
+  pause?: boolean
+): (() => void) | void {
   const waits: Promise<unknown>[] = [];
   const children: (() => void)[] = [];
-  const queue: unknown[] = [...before, observe, ...args];
-  const active = { waits, children, held: false, queue };
+  const adopted: Model[] = [];
+  const queue: unknown[] = [...before, observe, ...args, start, create];
+  const active: Active = { waits, children, held: false, queue, adopted };
 
   function observe() {
     if (waits.length) active.held = true;
@@ -839,15 +846,22 @@ function activate(
     manage(state);
   }
 
+  function start() {
+    if (waits.length) active.held = true;
+
+    active.adopted = undefined;
+    adopted.forEach((child) => release(child));
+  }
+
   function settle() {
     const o = observer(state, true);
     const { wait } = o;
 
     o.wait = undefined;
-    children.forEach((release) => release());
+    children.forEach((done) => done());
 
-    capture((release) => {
-      listener(state, () => release(null), null);
+    capture((done) => {
+      listener(state, () => done(null), null);
 
       for (const handler of after) {
         const out = handler.call(state, state);
@@ -859,6 +873,62 @@ function activate(
     wait?.forEach((resolve) => resolve());
   }
 
+  function run(from: number) {
+    let paused: number | undefined;
+
+    capture((done) => {
+      listener(state, () => done(null), null);
+
+      for (let i = from; i < queue.length; i++) {
+        const arg = queue[i];
+
+        if (arg === start && pause) return void (paused = i);
+
+        const called = typeof arg == 'function';
+        const out = called ? arg.call(state, state) : arg;
+
+        if (out instanceof Context) continue;
+
+        if (out instanceof Promise) {
+          waits.push(out);
+          out.catch((err) => report('setup', state, err));
+        } else if (Array.isArray(out)) queue.splice(i + 1, 0, ...out);
+        else if (typeof out == 'function') listener(state, out, null);
+        else if (called ? plain(out) : typeof out == 'object') assign(state, out as Model.Assign<Model>, true);
+      }
+    });
+
+    return paused;
+  }
+
+  function finish() {
+    const settled = waits.length ? Promise.all(waits) : undefined;
+    const hold = active.held || !!settled;
+    const failed = (error: unknown) => {
+      CAUSE.set(state, error);
+      event(state, null);
+    };
+    const ready = () => {
+      if (observer(state) !== null) settle();
+    };
+
+    ACTIVE.delete(state);
+
+    if (hold) observer(state, true).wait = new Set();
+
+    if (up && hold) {
+      if (settled) up.waits.push(settled.then(undefined, failed));
+      up.children.push(ready);
+    }
+    else if (settled) settled.then(ready, failed);
+    else settle();
+
+    if (owns) {
+      owns.add(state);
+      OWNED.get(above)?.forEach((cb) => cb(state));
+    }
+  }
+
   args.forEach(function find(arg) {
     if (Array.isArray(arg)) arg.forEach(find);
     else if (arg instanceof Context) home(state, arg);
@@ -868,57 +938,23 @@ function activate(
 
   const above = PARENT.get(state);
   const owns = above && (OWNS.get(above) || OWNS.set(above, new Set()).get(above)!);
-  const up = above ? ACTIVE.get(above) : undefined;
+  const up = (above && ACTIVE.get(above)) || PARKED.get(state);
 
   if (owns) listener(state, () => void owns.delete(state), null);
 
   active.held = !!up?.held;
   ACTIVE.set(state, active);
 
-  capture((release) => {
-    listener(state, () => release(null), null);
+  const paused = run(0);
 
-    for (let i = 0; i < queue.length; i++) {
-      const arg = queue[i];
-      const called = typeof arg == 'function';
-      const out = called ? arg.call(state, state) : arg;
+  if (paused === undefined) return finish();
 
-      if (out instanceof Context) continue;
-
-      if (out instanceof Promise) {
-        waits.push(out);
-        out.catch((err) => report('setup', state, err));
-      } else if (Array.isArray(out)) queue.splice(i + 1, 0, ...out);
-      else if (typeof out == 'function') listener(state, out, null);
-      else if (called ? plain(out) : typeof out == 'object') assign(state, out as Model.Assign<Model>, true);
-    }
-  });
-
-  const settled = waits.length ? Promise.all(waits) : undefined;
-  const hold = active.held || !!settled;
-  const failed = (error: unknown) => {
-    CAUSE.set(state, error);
-    event(state, null);
+  return () => {
+    pause = false;
+    active.held ||= !!up?.held;
+    run(paused);
+    finish();
   };
-  const release = () => {
-    if (observer(state) !== null) settle();
-  };
-
-  ACTIVE.delete(state);
-
-  if (hold) observer(state, true).wait = new Set();
-
-  if (up && hold) {
-    if (settled) up.waits.push(settled.then(undefined, failed));
-    up.children.push(release);
-  }
-  else if (settled) settled.then(release, failed);
-  else settle();
-
-  if (owns) {
-    owns.add(state);
-    OWNED.get(above)?.forEach((cb) => cb(state));
-  }
 }
 
 /**
@@ -1066,6 +1102,16 @@ function provides(ctx: Context, value: Model) {
     const entries = ctx.provide.get(value.constructor as Model.Extends);
     if (entries) for (const [state] of entries) if (state === value) return true;
   }
+}
+
+/** Pending Models in `rest` that `state`'s own fields hold - what it built, not what came after it. */
+function held(state: Model, rest: Model[]) {
+  const out: Model[] = [];
+
+  for (const { value } of Object.values(Object.getOwnPropertyDescriptors(state)))
+    if (rest.includes(value) && PENDING.has(value)) out.push(value);
+
+  return out;
 }
 
 /**
@@ -1241,7 +1287,14 @@ function adopt(state: Model, key: unknown, value: unknown) {
       cleanup = join(state, value);
     }
 
-    event(value);
+    const adopted = ACTIVE.get(state)?.adopted;
+    const prime = adopted && PRIME.get(value);
+
+    if (prime) {
+      withhold(value);
+      prime();
+      adopted.push(value);
+    } else event(value);
 
     CHILDREN.get(state)?.forEach((cb) => cb(value));
   };
@@ -1299,4 +1352,4 @@ function parent(child: object, value?: Model | null) {
 }
 
 export type { Got, Handler, Keyed };
-export { adopt, defer, event, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };
+export { adopt, defer, event, hold, plain, unbind, methodOf, Model, observed, parent, children, owned, trailing, PENDING, uid, getter, classify, METHODS, GETTERS, SETUP, UNBIND, LATEST };

@@ -4,6 +4,7 @@ import React, { Suspense } from 'react';
 
 import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, reactOnly, suspender } from '../test.setup';
 import * as hot from '@expressive/mvc/hot';
+import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
@@ -1775,6 +1776,40 @@ describe('for', () => {
   });
 });
 
+it('will render children as members of a given context, leaving it open', async () => {
+  class Session extends Model {
+    name = 'Ada';
+  }
+
+  const context = new Context({ Session });
+  const Leaf = () => Session.get().name;
+  const { unmount } = render(<Component for={context}><Leaf /></Component>);
+
+  expect(screen).toHaveText('Ada');
+
+  await act(async () => {
+    context.get(Session).name = 'Grace';
+  });
+  expect(screen).toHaveText('Grace');
+
+  unmount();
+  expect(context.get(Session).get(null)).toBe(false);
+  context.pop();
+});
+
+it('will throw when for changes to, from or between contexts', () => {
+  class Session extends Model {}
+
+  const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+
+  for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+    const { rerender, unmount } = render(<Component for={contexts[from] as Context}>child</Component>);
+
+    expect(() => rerender(<Component for={contexts[to] as Context}>child</Component>)).toThrow('cannot change to, from or between contexts');
+    unmount();
+  }
+});
+
 describe('owner', () => {
   it('will be owned by enclosing Component', () => {
     let outer!: Outer;
@@ -1996,6 +2031,44 @@ reactOnly.describe('abandoned render', () => {
 
     expect(live.size).toBe(0);
   });
+
+  it('will not stay subscribed from an abandoned subcomponent render', async () => {
+    async function subscribed(ready: boolean) {
+      const wait = mockPromise();
+      let test!: Model;
+
+      class Reader extends Component {
+        value = 1;
+
+        Value() {
+          const { value } = this;
+
+          if (!ready) throw wait;
+
+          return <>{value}</>;
+        }
+
+        render() {
+          test = this.is;
+          return <this.Value />;
+        }
+      }
+
+      const element = render(<Reader />);
+
+      await act(async () => {
+        ready = true;
+        wait.resolve();
+      });
+      await act(collect);
+
+      expect(element.container.textContent).toBe('1');
+
+      return observer(test)!.listeners.size;
+    }
+
+    expect(await subscribed(false)).toBe(await subscribed(true));
+  });
 });
 
 describe('router Redirect', () => {
@@ -2097,7 +2170,7 @@ describe('router Redirect', () => {
       <Route to="/login" as={() => <h1>login</h1>} />
     </>);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
 
     return { gate, router, view };
   }
@@ -2126,7 +2199,7 @@ describe('router Redirect', () => {
     </>;
     const { router, view } = await mount('/', routes);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(async () => gate.resolve());
     await act(flushMicrotasks);
     expect(router.path).toBe('/login');
@@ -2157,7 +2230,7 @@ describe('router Redirect', () => {
       <Route to="/login" as={Login} />
     </>, true);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(flushMicrotasks);
     expect(router.path).toBe('/login');
     expect(view).toHaveText('home');
@@ -2177,13 +2250,13 @@ describe('router Redirect', () => {
     </>);
 
     for (let visit = 0; visit < 2; visit++) {
-      await act(async () => router.goto('/me'));
+      await act(async () => router.go('/me'));
       await act(flushMicrotasks);
       expect(router.path).toBe('/login');
       expect(view).toHaveText('login');
       expect(caught).toHaveBeenCalledTimes(visit + 1);
 
-      await act(async () => router.goto('/'));
+      await act(async () => router.go('/'));
       expect(view).toHaveText('home');
     }
   });
@@ -2208,7 +2281,7 @@ describe('router Redirect', () => {
     </>;
     const { router, view } = await mount('/', routes);
 
-    await act(async () => router.goto('/me'));
+    await act(async () => router.go('/me'));
     await act(flushMicrotasks);
     expect(view).toHaveText('home');
 
@@ -2241,7 +2314,7 @@ describe('router Redirect', () => {
 
     try {
       Object.assign(React, { startTransition: undefined });
-      await act(async () => router.goto('/me'));
+      await act(async () => router.go('/me'));
       await act(flushMicrotasks);
     } finally {
       Object.assign(React, { startTransition });
@@ -2272,8 +2345,8 @@ describe('router Redirect', () => {
       <Route to="/login" as={() => <h1>login</h1>} />
     </>);
 
-    await act(async () => router.goto('/me'));
-    await act(async () => router.goto('/about'));
+    await act(async () => router.go('/me'));
+    await act(async () => router.go('/about'));
     await act(async () => gate.resolve());
     await act(flushMicrotasks);
 
@@ -2298,6 +2371,46 @@ describe('router Redirect', () => {
 
     expect(caught).toEqual([failure]);
     expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    error.mockClear();
+  });
+
+  it('will not render a guarded scope\'s page when its async redirect rejects in-app', async () => {
+    const gate = mockPromise<string | void>();
+    const failure = new Error('refused');
+    const page = vi.fn(() => <h1>secret</h1>);
+    const caught: Error[] = [];
+    const router = Router.new();
+
+    class App extends Route {
+      catch(error: Error) {
+        caught.push(error);
+        this.fallback = <span>refused</span>;
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const view = render(
+      <Component for={router}>
+        <App>
+          <Route to="" as={() => <h1>home</h1>} />
+          <Route to="admin" redirect={() => gate}>
+            <Route as={page} />
+          </Route>
+        </App>
+      </Component>
+    );
+    await act(flushMicrotasks);
+
+    await act(async () => router.go('/admin'));
+    await act(async () => {
+      gate.reject(failure);
+      await gate.catch(() => {});
+    });
+    await act(flushMicrotasks);
+
+    expect(caught).toEqual([failure]);
+    expect(view).toHaveText('refused');
+    expect(page).not.toHaveBeenCalled();
     error.mockClear();
   });
 

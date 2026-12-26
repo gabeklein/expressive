@@ -91,8 +91,7 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
     const key = defines ? written : alias(macros, written);
     const entry = flatten((value as StyleMap)[written], key);
 
-    if (SUBCOMPONENT.test(key))
-      throw new Error(`Subcomponent "${key}" must be at the top of a style() map.`);
+    rejectSubcomponent(key);
 
     if (defines && key[0] == '$') macros[key] = entry;
     else if (key[0] == '_') {
@@ -142,12 +141,19 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
   return scope;
 }
 
+function rejectSubcomponent(key: string) {
+  if (SUBCOMPONENT.test(key))
+    throw new Error(`Subcomponent "${key}" must be at the top of a style() map, not inside a rule or condition.`);
+}
+
 function lift(frame: Frame, paths: string[][], body: StyleMap, own: string[], source: StyleMap, macros: StyleMap) {
   const rest: StyleMap = {};
 
   for (const written of Object.keys(body)) {
     const key = alias(macros, written);
     const entry = flatten(body[written], key);
+
+    rejectSubcomponent(key);
 
     if (key[0] == '_') {
       const name = key.slice(1);
@@ -312,6 +318,15 @@ function style<T extends object>(type: T, rules: StyleMap, pack?: Pack): T {
 
   styles.own.push(rest);
   return type;
+}
+
+/**
+ * Whether `style()` has registered maps on a component, or on a class it extends.
+ *
+ * For hosts deciding which components to track before they render.
+ */
+function styled(type: unknown): boolean {
+  return (typeof type == 'function' || !!type && typeof type == 'object') && STYLES in (type as object);
 }
 
 function createAppearanceRoute(
@@ -650,5 +665,5 @@ function isObject(value: unknown): value is Declaration {
   return !!value && typeof value == 'object' && !Array.isArray(value);
 }
 
-export { createAppearanceRoute, createStyleScope, resolveAppearance, style };
+export { createAppearanceRoute, createStyleScope, resolveAppearance, style, styled };
 export type { AppearanceRoute, Pack, StyleMap, StyleScope };

@@ -89,6 +89,22 @@ describe('Link', () => {
     expect(router.current.path).toBe('/about');
   });
 
+  it('will go where its href says with an empty to, inside a param route', async () => {
+    location('/room/7/notes?tab=1');
+
+    const a = render(
+      <Route to="/room/:id">
+        <Route to="notes">
+          <Link to="">room</Link>
+        </Route>
+      </Route>
+    ).container.querySelector('a')!;
+
+    expect(a.getAttribute('href')).toBe('/room/7/notes/');
+    expect(await click(a)).toBe(false);
+    expect(window.location.pathname + window.location.search).toBe('/room/7/notes');
+  });
+
   it.each([
     ['will ignore meta-click', {}, { metaKey: true }],
     ['will ignore ctrl-click', {}, { ctrlKey: true }],
@@ -238,11 +254,11 @@ describe('Link.match / Link.active', () => {
     expect(a.getAttribute('class')).toBe(null);
     expect(renders).toBe(1);
 
-    await act(async () => router.current.goto('/about'));
+    await act(async () => router.current.go('/about'));
     expect(a.getAttribute('class')).toBe('active');
     expect(renders).toBe(2);
 
-    await act(async () => router.current.goto('/'));
+    await act(async () => router.current.go('/'));
     expect(a.getAttribute('class')).toBe(null);
   });
 
@@ -261,7 +277,7 @@ describe('Link.match / Link.active', () => {
     );
     expect(renders).toBe(1);
 
-    await act(async () => router.current.goto('/about'));
+    await act(async () => router.current.go('/about'));
     expect(renders).toBe(1);
   });
 });

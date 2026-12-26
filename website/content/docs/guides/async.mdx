@@ -183,7 +183,7 @@ abstract class Query<T> extends Model {
   data = set(() => this.load());
 
   async refresh() {
-    this.set('data', { value: await this.load() });
+    this.data = await this.load();
   }
 }
 

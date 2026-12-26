@@ -31,8 +31,7 @@ export const links: Route.LinksFunction = () => [
 ];
 
 function canonical(pathname: string) {
-  const docs = pathname.match(/^\/llms\.mdx(\/.*?)(?:\/index\.mdx)?\/?$/);
-  const path = (docs ? docs[1] : pathname).replace(/\/+$/, '');
+  const path = pathname.replace(/\/+$/, '');
   return `https://expressive.dev${path || '/'}`;
 }
 

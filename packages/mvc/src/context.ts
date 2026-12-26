@@ -192,13 +192,13 @@ class Context {
     downstream?: boolean,
   ): () => void;
 
-  /** Lookup excluding a specific instance (used by Model.prototype.get for upstream-of-self semantics). */
+  /** Lookup excluding a specific instance - static `get` uses it to look upstream of the caller. */
   public get<T extends Model>(
     Type: Model.Extends<T>,
-    arg: boolean | Expect<T> | undefined,
+    arg: boolean | undefined,
     downstream: boolean | undefined,
     skip?: Model,
-  ): T | undefined | (() => void);
+  ): T | undefined;
 
   public get<T extends Model>(
     Type: Model.Extends<T>,
@@ -248,7 +248,7 @@ class Context {
       if (downstream !== false) {
         this.traverse((ctx) => {
           const has = ctx.provide.get(Type);
-          if (has) for (const x of has) if (x[0] !== skip) call(x, true);
+          if (has) for (const x of has) call(x, true);
           return has !== undefined;
         });
       }

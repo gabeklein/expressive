@@ -17,7 +17,7 @@ type Async<T> = T | Promise<T>;
 
 declare namespace Route {
   /**
-   * Param-swap argument for `goto` - the route's path params (`:name` segments
+   * Param-swap argument for `go` - the route's path params (`:name` segments
    * of its pattern), as overrides merged over the current match. These are the
    * `match` namespace, distinct from `query` (the `?search` map): path params
    * are positional and identify the matched resource, query params refine it.
@@ -211,13 +211,18 @@ export class Route extends Component {
   }
 
   /**
-   * Navigate relative to this Route.
+   * Navigate relative to this Route, or move through history by a number of entries.
    *
-   * A string resolves against its anchor - default `'.'`, the route itself.
+   * A string resolves against its anchor - `'.'` is the route itself.
    * An object sets this route's own params in place; a param it does not declare throws.
+   * A falsy `to` does nothing, so a target that may be missing passes straight in.
    * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry.
    */
-  goto(to: string | Route.Params = '.', replace = false) {
+  go(to?: string | number | Route.Params | false | null | void, replace = false) {
+    if (!to) return;
+
+    if (typeof to === 'number') return this.router.go(to);
+
     let path: string;
 
     if (typeof to === 'string')
@@ -236,7 +241,7 @@ export class Route extends Component {
 
     if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
 
-    this.router.goto(path, replace);
+    this.router.go(path, replace);
   }
 
   /**
@@ -246,7 +251,7 @@ export class Route extends Component {
    *
    * An override handling its own errors returns `super.catch(error)` for the rest.
    */
-  catch(error: Error): Promise<void> {
+  catch(error: Error): Promise<void> | void {
     return follow(this, error) || Promise.reject(error);
   }
 
@@ -310,7 +315,7 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
 
   return (async () => {
     try {
-      route.goto(error.to, !uncommitted(router));
+      route.go(error.to, !uncommitted(router));
 
       if (router.navigating)
         await new Promise<void>((done) => {
@@ -431,7 +436,7 @@ function send(route: Route, to: string) {
 
   if (!verdict.sent) {
     verdict.sent = true;
-    route.goto(to, !uncommitted(route.router));
+    route.go(to, !uncommitted(route.router));
   }
 
   return null;
@@ -451,8 +456,8 @@ function exempt(node: { redirect?: unknown; none?: boolean }): boolean {
  * base) and non-Route nodes skipped, each paired with its `to` segment. The
  * shared lexical-walk primitive behind the see-through gate and `as`-arbitration.
  */
-function lexicalRoutes(children: Component.Node) {
-  const out: { props: RouteProps; to: string }[] = [];
+export function lexicalRoutes(children: Component.Node) {
+  const out: { props: RouteProps; to: string; type: typeof Route }[] = [];
 
   for (const node of childrenOf(children)) {
     if (!isElement(node)) continue;
@@ -465,7 +470,7 @@ function lexicalRoutes(children: Component.Node) {
     if (!Route.is(type)) continue;
 
     const props = propsOf(node) as RouteProps;
-    out.push({ props, to: typeof props.to === 'string' ? props.to : '' });
+    out.push({ props, to: typeof props.to === 'string' ? props.to : '', type });
   }
 
   return out;
@@ -478,7 +483,7 @@ function hasNone(children: Component.Node): boolean {
 
 /** Is `path` inside `base`'s subtree? The root base ('') contains everything. */
 function within(base: string, path: string): boolean {
-  return !base || path === base || path.startsWith(base + '/');
+  return !base || matchPattern(base + '/*', path) !== null;
 }
 
 /**
@@ -496,12 +501,14 @@ function space(route: Route): string {
 }
 
 /** The base a scope's children compose against (own base + segment). */
-function scopeBase(route: Route): string {
+export function scopeBase(route: Route): string {
   return route.base + route.router.segment(route.to);
 }
 
 type RouteProps = {
   to?: string;
+  label?: string;
+  meta?: Record<string, any>;
   as?: unknown;
   redirect?: string | (() => Async<string | null | void>);
   none?: boolean;
@@ -532,6 +539,8 @@ export function scopeResolves(children: Component.Node, base: string, path: stri
 type Contender = {
   /** Absolute path this Route claims. */
   path: string;
+  /** Its own pattern - an index and a catch-all beside it claim one path. */
+  to: string;
   /** Whether it claims (matches) a given path. */
   matches: (path: string) => boolean;
 };
@@ -545,12 +554,13 @@ function cedes(parent: Route, child: Route, path: () => string): boolean {
   if (exempt(child)) return false;
 
   const rivals = possible(parent.props.children, scopeBase(parent));
-  if (rivals.length < 2 || !rivals.some((r) => r.path === child.path)) return false;
+  const own = (rival: Contender) => rival.path === child.path && rival.to === child.to;
+  if (rivals.length < 2 || !rivals.some(own)) return false;
 
   const at = path();
   for (const rival of rivals)
     if (rival.matches(at))
-      return rival.path !== child.path;
+      return !own(rival);
 
   return true;
 }
@@ -565,13 +575,14 @@ function possible(children: Component.Node, base: string): Contender[] {
     .filter(({ props }) => props.as && !exempt(props))
     .map(({ props, to }) => ({
       path: base + patternSegment(to),
+      to,
       matches: allRoutes(props.children)
         ? (path: string) => scopeResolves(props.children, base + patternSegment(to), path)
         : (path: string) => matchPattern(fullPattern(base, to), path) !== null,
     }));
 }
 
-function allRoutes(children: Component.Node): boolean {
+export function allRoutes(children: Component.Node): boolean {
   const nodes = childrenOf(children);
 
   return nodes.length > 0 && nodes.every((node) => {

@@ -87,6 +87,15 @@ describe("decode", () => {
     expect(decode("x")).toBe("x");
   });
 
+  it("will keep a __proto__ key as an own property, never the prototype", () => {
+    const read = parse('{"__proto__": {"admin": true}}') as Record<string, unknown>;
+    const sent = JSON.parse(stringify(JSON.parse('{"__proto__": {"admin": true}}')));
+
+    expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
+    expect([Object.keys(read), (read as { admin?: boolean }).admin]).toEqual([["__proto__"], undefined]);
+    expect(Object.keys(sent)).toEqual(["__proto__"]);
+  });
+
   it("will keep an escaped object's tags as data, values decoded", () => {
     expect(decode({ $escape: { $date: { $date: "1970-01-01T00:00:00.000Z" } } })).toEqual({ $date: new Date(0) });
   });

@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 export type Host = 'react' | 'dom';
 
@@ -24,5 +24,10 @@ export const test = base.extend<{ host: Host; open: (path: string) => Promise<vo
     expect(errors, 'page errors and console.error').toEqual([]);
   }
 });
+
+export async function pause(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 60_000);
+}
 
 export { expect };

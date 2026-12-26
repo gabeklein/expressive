@@ -273,8 +273,6 @@ const raw = unbind(state.someMethod);
 
 Model auto-binds methods on first access, so you can destructure and pass them around freely. `unbind` reverses that - handy when you need identity comparison against the prototype, or want to re-wrap the raw function.
 
-- `state.get('someMethod')` already returns the unbound original, so often you don't need `unbind` at all.
-
 <br />
 
 ## `Context`

@@ -11,6 +11,8 @@ import type { JSX as Runtime } from '../jsx-runtime';
 const PORTAL = Symbol('@expressive/jsx.portal');
 const ELEMENT = Symbol.for('@expressive/mvc.element');
 const authors = new WeakMap<object, object>();
+const scopes = new WeakMap<Function, WeakMap<object, Function>>();
+const scoped = new WeakSet<Function>();
 let author: object | undefined;
 let hooked = false;
 
@@ -51,7 +53,15 @@ function authoring<T>(fiber: object, run: () => T) {
 
   if (!hooked) {
     const next = onElement((node) => {
-      if (author) authors.set(node, author);
+      if (author) {
+        const { children } = node.props;
+
+        authors.set(node, author);
+
+        if (typeof children == 'function')
+          (node as { props: object }).props = { ...node.props, children: scope(children, author) };
+      }
+
       if (next) next(node);
     });
 
@@ -65,6 +75,25 @@ function authoring<T>(fiber: object, run: () => T) {
   } finally {
     author = previous;
   }
+}
+
+function scope(render: Function, fiber: object) {
+  if (scoped.has(render)) return render;
+
+  let known = scopes.get(render);
+  if (!known) scopes.set(render, (known = new WeakMap()));
+
+  let output = known.get(fiber);
+
+  if (!output) {
+    output = function (this: unknown, ...args: unknown[]) {
+      return authoring(fiber, () => render.apply(this, args));
+    };
+    known.set(fiber, output);
+    scoped.add(output);
+  }
+
+  return output;
 }
 
 function authorOf(value: unknown) {

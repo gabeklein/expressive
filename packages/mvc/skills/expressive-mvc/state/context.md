@@ -201,6 +201,8 @@ A host installs `resolver((Type, compute) => ...)` from `@expressive/mvc/host`, 
 
 A host rendering a capitalized method as a component (`<this.Header />`) finds the instance it was read from with `methodOf(fn)` from `@expressive/mvc/host`, and tracks that instance for the render.
 
+A host building an instance ahead of render - a route guard - activates a bare `new` instance with `hold(state)` from `@expressive/mvc/host`: it resolves once setup settles, effects and `ready` parked until the resolved function is called, so server render can skip them. Rendering in that instance's own context is `<Component for={context}>`.
+
 ## API Surface
 
 Per-member contract - constructor, `get`, `add`, `push`, `pop`, `Context.get`, `Context.root`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/context.d.ts`. Placement through `Type.new(context, ...args)`: [Context Arguments](#context-arguments).

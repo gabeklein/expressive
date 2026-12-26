@@ -3,7 +3,7 @@ import * as React from 'react';
 
 import { seamElements } from './element';
 import { hostComponent } from './style';
-import { styled } from './styling';
+import { hostWith } from './styling';
 
 import { Runtime } from './adapter';
 import { weak } from './runtime';
@@ -27,7 +27,7 @@ Object.defineProperty(Component.prototype, '_reactInternals', {
 });
 
 seamElements();
-styled(hostComponent);
+hostWith(hostComponent);
 
 Object.assign(Runtime, {
   idle: idle(React),

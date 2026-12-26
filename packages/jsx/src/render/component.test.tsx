@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Component, Context, has, Model } from '@expressive/mvc';
+import { Component, Context, has, Model, pending } from '@expressive/mvc';
 
-import { flushMicrotasks, mockPromise, mount, place, render } from '../../test.setup';
+import { Portal } from '../node/vnode';
+import { flushMicrotasks, mockError, mockPromise, mount, place, render, until } from '../../test.setup';
+
+const error = mockError();
 
 describe('component', () => {
   it('will run an effect from new() once inserted', async () => {
@@ -158,6 +161,83 @@ describe('component', () => {
   });
 });
 
+describe('transition', () => {
+  class Nav extends Model {
+    page = 'a';
+  }
+
+  const stale = vi.fn();
+
+  function Stale() {
+    return stale();
+  }
+
+  function Inner() {
+    return Nav.get().page == 'b' ? <Stale /> : null;
+  }
+
+  function Next() {
+    return Nav.get().page == 'b' ? <p>B</p> : null;
+  }
+
+  beforeEach(() => stale.mockClear());
+
+  async function leave(Outer: (() => Component.Node) | (new () => Component)) {
+    class App extends Component {
+      nav = new Nav();
+
+      render() {
+        return <><Outer /><Next /></>;
+      }
+    }
+
+    const [app, root, release] = mount(App);
+
+    try {
+      pending(() => (app.nav.page = 'b'));
+      await until(() => expect(root.textContent).toBe('B'));
+      expect(stale).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+  }
+
+  it('will update an empty scope after one around it leaves, with no DOM globals', async () => {
+    vi.stubGlobal('Node', undefined);
+
+    try {
+      await leave(() => Nav.get().page == 'a' ? <div><Inner /></div> : null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('will update an empty scope in a fallback after its suspended owner leaves', async () => {
+    const waiting = mockPromise<void>();
+
+    function Wait(): Component.Node {
+      throw waiting;
+    }
+
+    class Outer extends Component {
+      fallback = <Inner />;
+
+      render() {
+        return Nav.get().page == 'a' ? <Wait /> : null;
+      }
+    }
+
+    await leave(Outer);
+  });
+
+  it('will update an empty scope in a portal after one around it leaves', async () => {
+    const into = document.createElement('aside');
+
+    await leave(() => Nav.get().page == 'a' ? <Portal into={into}><Inner /></Portal> : null);
+  });
+});
+
 describe('class element', () => {
   it('will pass children through a Component without render', () => {
     class Bare extends Component {}
@@ -290,6 +370,60 @@ describe('class element', () => {
     expect(session.get(null)).toBe(true);
   });
 
+
+  it('will render children as members of a given context, leaving it open', async () => {
+    class Session extends Model {
+      name = 'Ada';
+    }
+
+    const context = new Context({ Session });
+
+    function Leaf() {
+      return <b>{Session.get().name}</b>;
+    }
+
+    const root = document.createElement('main');
+    const release = render(<Component for={context}><Leaf /></Component>, root);
+
+    expect(root.textContent).toBe('Ada');
+
+    context.get(Session).name = 'Grace';
+    await flushMicrotasks();
+    expect(root.textContent).toBe('Grace');
+
+    release();
+    expect(context.get(Session).get(null)).toBe(false);
+    context.pop();
+
+    // @ts-expect-error
+    void (() => <Component for={context} />);
+  });
+
+  it('will throw when for changes to, from or between contexts', async () => {
+    class Session extends Model {}
+
+    const caught = vi.fn();
+    const contexts = [new Context({ Session }), new Context({ Session }), Session.new()];
+
+    class Host extends Component {
+      at = 0;
+      catch(error: Error) {
+        caught(error.message);
+      }
+      render() {
+        return <Component for={contexts[this.at] as Context}><b>child</b></Component>;
+      }
+    }
+
+    for (const [from, to] of [[0, 1], [0, 2], [2, 0]]) {
+      let host!: Host;
+      caught.mockClear();
+      place(<Host at={from} is={(h: Host) => void (host = h)} />);
+      host.at = to;
+      await flushMicrotasks();
+      expect(caught).toHaveBeenCalledWith(expect.stringContaining('cannot change to, from or between contexts'));
+    }
+  });
 
   it('will render a Component instance inline', async () => {
     class Panel extends Component {

@@ -45,9 +45,11 @@ export abstract class Canvas2D extends Component {
 
     loop();
 
-    const stop = () => active = false;
+    const stop = () => {
+      active = false;
+    };
 
-    this.get(null, stop);
+    this.set(null, stop);
 
     return stop;
   }

@@ -68,12 +68,12 @@ Read `matched` (boolean) in render so same-pattern navigations (`/blog/a` → `/
 surfaces. Query and fragment state round-trip through navigation and history.
 
 ```tsx
-router.goto('/posts?page=2#comments'); // push
-router.goto('/posts', true); // replace
+router.go('/posts?page=2#comments'); // push
+router.go('/posts', true); // replace
 router.url = '/posts?page=2#comments'; // assigning url navigates
 
 router.query.get('page'); // read - subscribes to just this param
-router.query.set('page', '2'); // write - pushes a new entry, like goto
+router.query.set('page', '2'); // write - pushes a new entry, like go
 router.query.delete('sort'); // delete - also navigates
 
 router.hash; // '' or a leading-# string
@@ -168,10 +168,12 @@ class Account extends Component {
 }
 ```
 
-An async `new()` redirects after the page has shown - throw before the first
-`await` to decide before render. In an event handler or effect, navigate with
-`Route.get().goto()` instead. On React, filter `Redirect` out of `createRoot`'s
-`onCaughtError`, which logs every error a boundary catches.
+A Redirect needs a target: `new Redirect('')` throws - write `'.'` for the
+catching Route itself. An async `new()` redirects after the page has shown -
+throw before the first `await` to decide before render. In an event handler or
+effect, navigate with `Route.get().go(path)` instead. On React, filter
+`Redirect` out of `createRoot`'s `onCaughtError`, which logs every error a
+boundary catches.
 
 `Route.redirect` also accepts a synchronous or async entry guard. A non-empty
 string redirects by the same history rule, a falsy value allows the route, and `null`
@@ -207,12 +209,14 @@ class SideNav extends NavLinks {
   List = (props) => <ul className="side">{props.children}</ul>;
   Group = (props) => (
     <section>
-      <h3>{props.route.label}</h3>
+      <h3>{props.label}</h3>
       {props.children}
     </section>
   );
 }
 ```
+
+`Item` and `Group` receive the route's `path`, `label` and `meta` as props, plus `active`. A `Group` is `active` when a route below it matches, as `Route.matched`. A route's shape comes from its JSX props and a `render()` override - like matching, NavLinks doesn't read class fields - so a `NavLinks` placed before its routes (a sidebar ahead of the page) lists them on its first render, server rendering included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise its routes form a `Group`. Routes with `none` or a string `redirect` are left out, as are `:param` routes and catch-alls with their children - their URLs need data, so render those links yourself; a function guard is listed. Class fields and values assigned at runtime - in `new()`, instruction fields, getters - don't change whether a route is a page or skipped; a computed `to`, `label` or `meta` shows once the route mounts. Routes rendered inside other components, routes a nested scope adds through `get children()`, and siblings after a `NavLinks` placed between routes appear once they mount.
 
 These members are overridable reactive subcomponents bound to the live instance - the same mechanism `Component` provides, via [subcomponents](https://github.com/gabeklein/expressive/blob/main/packages/react/README.md#subcomponents).
 

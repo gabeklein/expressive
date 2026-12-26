@@ -86,7 +86,7 @@ describe('instruction', () => {
 
       expect(mockAccess).not.toBeCalled();
       expect(instance.property).toBe('foobar');
-      expect(mockAccess).toBeCalledWith(instance);
+      expect(mockAccess).toBeCalledWith(instance, expect.any(Function));
     });
 
     it('will pass subscriber if within one', () => {
@@ -102,7 +102,7 @@ describe('instruction', () => {
         void own.property;
       });
 
-      expect(didGetValue).toBeCalledWith(expect.any(Test));
+      expect(didGetValue).toBeCalledWith(expect.any(Test), expect.any(Function));
     });
 
     it('will not throw suspense if get (required) is false', async () => {
@@ -136,6 +136,86 @@ describe('instruction', () => {
 
       config.get = true;
       expect(() => test.value).toThrow(expect.any(Promise));
+    });
+
+    describe('read', () => {
+      it('will return the value once set', () => {
+        const effect = vi.fn();
+
+        class Test extends Model {
+          value = def<string>(() => ({
+            value: 'foo',
+            get: (_, read) => {
+              effect();
+              return read();
+            }
+          }));
+        }
+
+        const test = Test.new();
+
+        expect(test.value).toBe('foo');
+        expect(effect).toBeCalledTimes(1);
+      });
+
+      it('will suspend until assigned', async () => {
+        const effect = vi.fn();
+
+        class Test extends Model {
+          value = def<string>(() => ({
+            get: (_, read) => {
+              effect();
+              return read();
+            }
+          }));
+        }
+
+        const test = Test.new();
+        let pending: unknown;
+
+        try {
+          void test.value;
+        } catch (err) {
+          pending = err;
+        }
+
+        expect(pending).toBeInstanceOf(Promise);
+        expect(effect).toBeCalledTimes(1);
+
+        test.value = 'foo';
+
+        await expect(pending).resolves.toBe('foo');
+        expect(test.value).toBe('foo');
+      });
+
+      it('will reject with the destroy cause', async () => {
+        const error = new Error('failed');
+        const gate = mockPromise<void>();
+        let pending: unknown;
+
+        class Test extends Model {
+          value = def<string>(() => ({ get: (_, read) => read() }));
+
+          protected async new() {
+            try {
+              void this.value;
+            } catch (err) {
+              pending = err;
+            }
+
+            await gate;
+            throw error;
+          }
+        }
+
+        const stop = Model.on({ catch: () => {} });
+
+        Test.new();
+        gate.resolve();
+
+        await expect(pending).rejects.toBe(error);
+        stop();
+      });
     });
   });
 

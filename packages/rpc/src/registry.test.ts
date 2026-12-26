@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { registry } from "./registry";
 
 describe("registry", () => {
-  it("will define a named Error class for an id, and rebuild a fault as it", () => {
+  it("will define a named Error class for an id, and rebuild a problem as it", () => {
     const { define, rebuild } = registry();
     const Limit = define("/tally#Limit", "Limit");
-    const error = rebuild({ error: "/tally#Limit", message: "Over 3", stack: "hidden", limit: 3 });
+    const error = rebuild({ type: "/tally#Limit", detail: "Over 3", stack: "hidden", limit: 3 });
 
     expect(Limit.name).toBe("Limit");
     expect(error).toBeInstanceOf(Limit);
@@ -14,13 +14,21 @@ describe("registry", () => {
     expect(error).not.toHaveProperty("stack", "hidden");
   });
 
+  it("will keep a __proto__ field as an own property, never the prototype", () => {
+    const fields = JSON.parse('{"detail": "a", "__proto__": {"admin": true}}');
+    const error = registry().rebuild(fields) as Error & { admin?: boolean };
+
+    expect(Object.getPrototypeOf(error)).toBe(Error.prototype);
+    expect([error.admin, Object.hasOwn(error, "__proto__")]).toEqual([undefined, true]);
+  });
+
   it("will rebuild a known id as its class, and anything else as Error", () => {
     class Known extends Error {}
     const { rebuild } = registry({ "fixed:Known": Known });
 
-    expect(rebuild({ error: "fixed:Known", message: "a" })).toBeInstanceOf(Known);
-    expect(rebuild({ error: "/other#Nope", message: "b" }).constructor).toBe(Error);
-    expect(rebuild({ message: "c" }).constructor).toBe(Error);
+    expect(rebuild({ type: "fixed:Known", detail: "a" })).toBeInstanceOf(Known);
+    expect(rebuild({ type: "/other#Nope", detail: "b" }).constructor).toBe(Error);
+    expect(rebuild({ detail: "c" }).constructor).toBe(Error);
   });
 
   it("will define a class under the parent its id names", () => {
@@ -28,7 +36,7 @@ describe("registry", () => {
     const { define, rebuild } = registry({ "fixed:Known": Known });
     const Limit = define("/tally#Limit", "Limit", "fixed:Known");
     const Over = define("/tally#Over", "Over", "/tally#Limit");
-    const error = rebuild({ error: "/tally#Over", message: "Over 3" });
+    const error = rebuild({ type: "/tally#Over", detail: "Over 3" });
 
     expect(Limit.prototype).toBeInstanceOf(Known);
     expect(error).toBeInstanceOf(Over);
@@ -52,6 +60,6 @@ describe("registry", () => {
 
     expect(define("Known", "Known")).toBe(Known);
     expect(define("Later", "Later")).toBe(Later);
-    expect(rebuild({ error: "Later", message: "a" })).toBeInstanceOf(Later);
+    expect(rebuild({ type: "Later", detail: "a" })).toBeInstanceOf(Later);
   });
 });

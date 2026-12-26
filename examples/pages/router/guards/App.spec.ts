@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, pause, test } from '../../../e2e';
 
 test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await page.clock.install();
@@ -29,15 +29,19 @@ test('will redirect, admit, hold, and cede to none', async ({ page, open }) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(view).toHaveText('Signed in as Ada - Sign out');
 
+  await pause(page);
   await follow('Charter', '/vault/charter');
   await hold('Signed in as Ada - Sign out');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(view).toHaveText('Reading charter');
   await expect(view.locator('p')).toHaveClass('doc');
 
+  await pause(page);
   await follow('Secrets', '/vault/secrets');
   await hold('Reading charter');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(view).toHaveText('No such document in the vault.');
 
   await follow('Outside vault', '/missing');

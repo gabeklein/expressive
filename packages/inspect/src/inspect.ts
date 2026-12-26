@@ -271,7 +271,7 @@ export class Instance {
     const updates = this.state.set((key) => {
       if (typeof key === 'string' && (!keys || keys.includes(key))) fn(key);
     });
-    const destroy = this.state.get(null, () => fn(null));
+    const destroy = this.state.set(null, () => fn(null));
     return () => {
       updates();
       destroy();

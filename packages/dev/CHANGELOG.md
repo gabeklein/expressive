@@ -1,5 +1,141 @@
 # @expressive/dev
 
+## 0.8.0
+
+### Minor Changes
+
+- [#923](https://github.com/gabeklein/expressive/pull/923) [`aad9620`](https://github.com/gabeklein/expressive/commit/aad96203815f7da522b84bddd2ac6ea754526318) Routes are explicit. This is a breaking change; the build names each rename as it fails.
+
+  - `app/`: `(name).tsx` and `(name)/` route, and plain files and folders are code. A name starting with one `_`, in parentheses too, is reserved and fails; rename it. `__snapshots__` and other `__` names are left alone. A route module's `default` is its route - a function, a `Component`, or a `Route` class with `label`, `static paths()` and the `Index`, `Layout`, `Default`, `Fallback` and `Catch` hooks. The named `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` and `Router` exports are gone.
+  - `app/` URL params are `[name]` folders and files: `(order)/[id]/index.tsx` serves `/order/:id`, `(order)/[id].tsx` likewise, and `[...rest]` takes the rest of the path. Static names beside a param win, so `(order)/(new).tsx` and `(order)/[id]/(log).tsx` sit beside it. A route takes the params on its path as props - a `Route` class as fields whose initial value gives the type and default (`id = 0` a number, `page = 1` optional), a function page as the `[name]` module types them, else strings. Values arrive decoded, in `app/` and `api/` alike, each rest segment on its own; a segment that doesn't decode arrives as written, where `api/` answered 400. A route below a param declaring that field with another type or value fails generation, naming the module that sets it. The `params` field and the leaf-beside-folder detail are gone - `(x).tsx` beside an `(x)/` folder that routes anything fails; a `params` field fails generation, naming the `[name]` replacement. Move `params = { id: "" }` on `(x).tsx` to `(x)/[id].tsx` with `id = ""`, and on `(x)/index.tsx` to `(x)/[id]/index.tsx`. In development, a `Layout` that ignores its `children` while a file route below matches warns once.
+  - Only a `Route` class frames. A folder `index` whose default is a function or a `Component` is that folder's page at its own path alone, like a leaf: the routes below render without it, inside the nearest Route above, so a list at `(order)/index.tsx` leaves `(order)/[id]/` alone. A function `index` that framed the routes below becomes a `Route` with `Layout({ children })`.
+  - Beside an `api/` folder, `app/(api).tsx` and `app/(api)/` fail in any case - they would serve `/api`; a plain `app/api.tsx` or `app/api/` is code.
+  - `<Route to="name" />` places a file route inside a Route's `Layout` or `render()`. Code routes belong in an overridden `render()`.
+  - Paths are files. Any other navigation gets the app with a 404 status, and the nearest `Default` renders it.
+  - Generation now runs the app's Vite plugins: in dev under the whole config, in a build those a build applies, less the host's own.
+  - `api/`: `(name).ts` is an HTTP route, `index.ts` only gates its folder, and any other module is plain code - `_` means nothing. A gate or route may export helpers and classes beside what it serves; none of them is served, and the client imports only their types - an `Error` class a gate or route throws still crosses by id. An export that differs from a served name only by case, or `HEAD`, fails. Only the async functions the client imports from a plain module are served as calls, in dev too, and importing any other runtime name but an `Error` class fails. A client import of a `_` api module used to fail; now it opens a call like any other. Move verbs from `x.ts` to `(x).ts`, and from `x/index.ts` to `(x).ts` beside the folder.
+  - `api/` params are `[name]` files and folders too, and `[...name].ts` a rest: `api/photo/[id].ts` serves `/api/photo/:id`. Handlers and gates read the params on their path from `this`, typed by the author - `export function GET(this: { id: string })` - always strings, a rest `string[]`; there are no numeric params or defaults. `export const Params` is gone and fails, naming the replacement. One param per folder, but for `[id].ts` beside `[id]/`. `Current.get().params` keeps the raw match.
+
+- [#924](https://github.com/gabeklein/expressive/pull/924) [`057d7b8`](https://github.com/gabeklein/expressive/commit/057d7b89d9d0d18f36362dda5a60c4f6a3f1cf43) `_` modules in `app/` hold a route's server code beside it. In a route folder or `app/`, `_index.ts` is the folder's server module and `_name.ts` a named one - one file each, the name free; support code goes in `api/`. The async functions the client imports from a `_` module are calls, as from a plain `api/` module, at `POST <route path>/<function>` - a named module adds its name as a segment. In a `[name]/` folder the path takes the param as a segment, `POST /order/:id/total`: the calls and the module's gate read the matched params on `this`, gates above their own level's, and the client fills them from the page it calls from - a call from outside that folder's pages throws, naming the param. A `_` module in a `[...name]/` folder fails generation, and a module beside a param folder whose call a param path serves too fails the build, unless its folder routes a page, which the param never takes. Params on `this` are decoded, unvalidated client input. A param-path call is page-only, filled as it is made, and rejects anywhere else, a worker included. Calls to `api/` plain modules and `api/` folder gates now run with `this` set to their params, `{}` where there are none - it was `undefined`. A `_` module's `default` is a gate: `_index.ts`'s runs before every call in its folder and below, a named module's before its own, outermost first. `_` modules never reach the client bundle or a worker and are importable only from their own folder and below. A `_` module is an ES module (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.mts`). Any `_` folder, `_.ts`, a `_` name that is no module, a `_` module or route name holding `"`, `:`, `*`, `#`, `?`, `%` or `\`, `(_name)`, and any link under `app/` - file or folder, wherever it points - fail generation; `_name.ts` beside a `(name)/` folder, a call under `/api` beside an `api/` folder or under `build.assetsDir`, a class gate and a gate with no call to gate fail the build, and in dev refuse that module's calls with a 500 while pages, `handle` and every other POST keep serving. `_` calls serve under a non-root `base`; pages don't yet. Breaking for entry plumbing: `compose()` from `@expressive/dev/server` takes its parts as one object, `compose(settings, { api, pages, modules })`, where it took `compose(settings, api, pages)` - `modules` being `app/`'s `_` modules. The build writes it; `compose(settings)` for tests is unchanged.
+
+  Workers now import `api/` and `_` calls as stubs under the client's rules, where a worker build used to bundle their source - a worker that relied on running `api/` code itself must move that code out of `api/`. Server scripts - `_` modules and scripts under `api/` - never reach the client through Vite's module graph, emitted assets or asset inlining: the client and worker builds fail when one would be a chunk module, an emitted asset, or a `data:` URI in JS, CSS or HTML. Style preprocessors that read files themselves, plugins that emit their own output, and `publicDir` are outside that; other `api/` files stay out of chunks and emitted assets. Style files named `_name.scss` and the like are plain files, so Sass partials work in `app/`. In an `app/` project the dev server's dependency scan starts from route modules alone, so a dependency reached only through server code is no longer discovered for the browser. A module no route imports, such as a worker loaded by `new URL(..., import.meta.url)`, isn't in that startup scan; list it in `optimizeDeps.entries` to avoid a one-time reload. In dev, the library an error class extends (`HttpError` from `@expressive/dev/server`) resolves through the server environment, so a module's Error classes never add a client dependency.
+
+- [#928](https://github.com/gabeklein/expressive/pull/928) [`95a3a96`](https://github.com/gabeklein/expressive/commit/95a3a966a3dce49b7896a39d45b5aa878de9e7da) Rename `goto` to `go` on `Route` and `Router`. `Router.go` now takes an absolute path or a history delta, so `router.go('/posts')` and `router.go(-1)` share one method. `Route.go` hands a number to the router, does nothing given a falsy target, and no longer defaults to the route itself: write `route.go('.')` for that. `@expressive/dev`'s `Route.go` follows, an object still setting the route's own `[name]` param. The history move is now the protected `step(delta)`, so a `Router` subclass that overrode `go(delta)` overrides `step` instead. The router's `Redirect` now throws as it is made when its target is empty, where it was silently ignored - write `new Redirect('.')` for the catching Route.
+
+### Patch Changes
+
+- Updated dependencies [[`f54a49f`](https://github.com/gabeklein/expressive/commit/f54a49f4019645d38b8598c084db2d58506144d5), [`95a3a96`](https://github.com/gabeklein/expressive/commit/95a3a966a3dce49b7896a39d45b5aa878de9e7da), [`aad9620`](https://github.com/gabeklein/expressive/commit/aad96203815f7da522b84bddd2ac6ea754526318), [`1ae12b4`](https://github.com/gabeklein/expressive/commit/1ae12b4c622f19ddd9a51b6482268bf306858b3a)]:
+  - @expressive/jsx@0.2.2
+  - @expressive/router@0.13.0
+
+## 0.7.2
+
+### Patch Changes
+
+- [#921](https://github.com/gabeklein/expressive/pull/921) [`cedfe23`](https://github.com/gabeklein/expressive/commit/cedfe23dd3b84d9c9cc91c4161a45b512215d8e0) `expressive dev build` resolves `index.ts`'s imports with the app's `resolve` options, so aliases and `tsconfigPaths` work there as they do in dev.
+
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`aff3af2`](https://github.com/gabeklein/expressive/commit/aff3af22007558c73e99519f0eb315bfaf695ece), [`510fe30`](https://github.com/gabeklein/expressive/commit/510fe305f29415cc0ede8ab78852f8660f11ba2d), [`7e49351`](https://github.com/gabeklein/expressive/commit/7e4935121984028da2d4c537d21a9d99687c57e2)]:
+  - @expressive/dom@0.14.2
+  - @expressive/mvc@0.100.0
+  - @expressive/rpc@0.6.1
+  - @expressive/cli@0.3.3
+  - @expressive/env@0.2.3
+  - @expressive/inspect@0.6.10
+  - @expressive/jsx@0.2.1
+  - @expressive/router@0.12.1
+
+## 0.7.0
+
+### Minor Changes
+
+- [#826](https://github.com/gabeklein/expressive/pull/826) [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b) Server code moves out of `app/` into a root `api/` folder, `index.ts` takes one `handle` middleware, and routes use plain file names with a `Params` export. Old shapes fail the dev server and the build by name - the README's "From 0.6" section maps each one.
+
+  **App shape**
+
+  - `app/` is frontend only. `remote.ts` sidecars and `remote/` folders are gone; one left under `app/` fails, naming the `api/` module to move it to. A `remote/` folder holding pages is an ordinary route.
+  - Plain names route in `app/` and `api/`: `about.tsx` serves `/about`, `api/hello.ts` serves `/api/hello`. A `_` name is private, with everything below it. `*.test.*`, `*.spec.*` and `.d.ts` files never route.
+  - In `app/`, a file is a route when it exports `default`, `Page`, `Layout`, `Loading` or `Catch`; any other module is support code. A file beside a folder whose `index` serves the same path fails.
+  - `(name)`, `[id]` and `[...]` names fail generation in one message naming what each became, then the plain files that route once renamed. Before upgrading, prefix every `api/` helper with `_` - a plain `api/` file is a route.
+
+  **`api/` and calls**
+
+  - `api/` serves HTTP routes under `/api`. A verb module exports `GET`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS` (HEAD runs `GET`; another method is a 405 with `Allow`), or a `default` answering every method on its path and below - a returned function is a fetch handler called with `(request, env, ctx)`.
+  - A folder `index.ts`'s `default` is its gate, run before everything below it, unmatched paths included. Its Models are in context until the request ends; throw to refuse, return a `Response` or fetch handler to answer, `Current.get().next()` to wrap.
+  - Matching is exact, never backtracks; an unmatched path is a JSON 404, never the shell.
+  - A call module exports async functions. The client imports them as typed stubs; a call is `POST /api/<module>/<name>` with a JSON body keyed by parameter name. A call file beside a folder of its name (`api/account.ts` beside `api/account/`) runs that folder's gates.
+  - An `Error` subclass a call module exports rejects on the client as the same class.
+  - In a build, only calls the client imports are callable; in dev, every call.
+  - Routes read the request through `Current`: `params`, `json()`, `text()`, `send()`, `ctx`, `next`.
+  - Failing the dev server and the build: a module mixing verbs and calls, calls in an `index.ts`, a call below a folder with `Params`, any other runtime export, a class gate, `app/api/` or `public/api/` beside `api/`, and a client import from a verb module or a `_` helper. A call named like a route in its folder fails the build and logs on a dev save.
+  - In dev, an edit to a route or its helpers lands on the next request.
+
+  **Pages, routes and defaults**
+
+  - A route `default` class is route state: built before anything below renders, while the current screen holds. Its `new()` may await a call and throw `Redirect` or `NotFound`. `Layout`, the pages below and the folder's `Catch` render in its context. Its `render()` is unused - except a leaf Component `default`, which is the page.
+  - A rebuilt default swaps in without remounting; the replaced one is destroyed once the navigation lands. Hot updates to render, `Page` or methods keep it.
+  - Effects start only in the browser, never during server render or prerender.
+  - A function `default` taking `route` (the 0.6 entry hook) fails generation. A class `default` that is neither a Model nor a Component throws, naming its route.
+  - Thrown `Redirect` and `NotFound` reach the route's `Catch`; a folder `Catch` handles unmatched paths below it. Only a `Redirect` instance navigates - another error with a 3xx `status` reaches `Catch`. A `Redirect` to another origin or an unserved path loads that page in full.
+  - Warnings: a leaf Model `default` without `Page`, and a function index `default` that never places its children while the module or folder has content below.
+  - A static name wins over a param folder beside it.
+  - Prerendering leaves pages that throw `Redirect` or `NotFound` to the browser and counts them in the summary; a page whose Model's async `new()` rejects is skipped with a warning; a `paths()` entry matching no route warns. A page whose `default` awaits a call is not prerendered.
+
+  **Params and naming**
+
+  - `export const Params = { … }` declares a route's URL params: keys are segments in order, values set type and default. `""` or `0` is required, another string or number is the bare path's default, `[] as string[]` takes the rest.
+  - On a leaf, params follow its name; on a folder `index`, the whole folder moves below them. A leaf with a required param beside a folder of its name serves inside that folder.
+  - A number that doesn't convert or a missing required segment doesn't match - the parent's `Catch` shows a 404, and the server answers 404.
+  - Read with `import { Params } from "."` during render (subscribing) or while the level's `default` is built; a read elsewhere throws. `api/` verb modules declare and read `Params` the same way, across `await`.
+  - A defaulted bare path prerenders like a static page. Edited `Params` hot-update.
+
+  **`index.ts`, `handle`, `server.ts`, `index.dev.ts`**
+
+  - `index.ts` default-exports `config({ target, port, handle })`, with `config` from `@expressive/dev`. Any other key fails by name.
+  - `handle({ request, env, ctx, next })` wraps every request the host forwards - calls, routes, pages, static files. Return a `Response` to answer, nothing to pass, or wrap `next()`. It replaces `fetch` and `around`.
+  - The built app - `handle`, `api/`, pages and the shell - comes in two shapes: `@expressive/dev/fetch`, `{ fetch(request, env?, ctx?) }`, and `@expressive/dev/node`, a Node request listener (node target). A root `server.ts` importing one becomes the server bundle's entry, its exports kept - `{ ...app, scheduled }` for Workers, `export default app` for Bun, `createServer(handler)` on Node. On Node they serve `dist/client`; on the fetch target, `env.ASSETS`. Only the server build has them - a client import fails the build, any import fails `expressive dev`, and a `server.ts` importing neither warns. On the fetch target, `index.ts` named exports beside a `server.ts` fail the build. Without `server.ts`, the default entries are unchanged.
+  - `index.dev.ts`, when present, is read by `expressive dev` instead of `index.ts`: it imports the settings and sets `env()`, the bindings a host would pass. The build never reads it. `env` in `index.ts` or a `bindings` export fails.
+  - On Node and in dev, `handle`'s `env` and `Current.get().env` are a read-only view over `env()`, `process.env` and `.env` (was `{}`); live objects from `env()` always come through. The fetch target passes the host's `env` as is.
+  - `Env` from `@expressive/dev` carries the keys `expressive env` declares; augment it with `declare module "@expressive/dev" { interface Env { … } }`.
+  - `compose(settings)` from `/server` builds the app for tests of `handle`.
+
+  **Removed and moved exports**
+
+  - Root: `hydrate` (import it from `@expressive/dom`) and the `NotFound` component. `Redirect` and `NotFound` are now rpc's error classes, beside the other `HttpError` classes; `config`, `Settings`, `HandleArgs` and `Env` join the root.
+  - `/server`: `config` (now root), `AppConfig` (now `Settings`), `serve` (a `server.ts` with `createServer(handler)` over `/node`).
+  - `/vite`: `runDev` and `DevOptions` - run `expressive dev`, or add `expressive()` with `@expressive/dom/vite` to a hand-written config.
+  - The route exports `NotFound` and `Route.NotFound` - test `error instanceof NotFound` in `Catch`.
+  - `index.ts`'s `fetch`, `around`, `scheduled` (now in `server.ts`), `remote` and `bindings`.
+
+  **Behavior changes**
+
+  - Calls are plain REST: no `x-expressive-call` header or `{ value }` envelope; call URLs no longer depend on the build.
+  - Pages on every host: a GET or HEAD outside `build.assetsDir` gets its file or `<path>/index.html`, else the shell - 200 on a page route's path, 404 for a navigation no route matches, a bare 404 otherwise. A built app answers other methods with 404. Node served files and the shell for any method and path.
+  - On the fetch target, pages come from `env.ASSETS` by default.
+  - Node `^20.19.0 || >=22.12.0`, as Vite 8 requires.
+  - `expressive dev` loads dom hot reload. In dev, Vite's own requests skip `handle`, and a request it passes that is neither a file nor a navigation goes on to Vite's middlewares.
+  - In dev, errors from `api/` routes and gates show their message, and a 5xx after a `handle` that returned nothing warns to `return next()` inside the wrapper.
+  - A custom `index.html`'s relative links resolve from the root in dev on a nested path, as in the build.
+  - The generated entries resolve `@expressive/dom` and `@expressive/rpc` through dev, and the built node server imports neither, so pnpm and other isolated installs build and run with only `@expressive/dev` and `@expressive/mvc`.
+
+### Patch Changes
+
+- [#904](https://github.com/gabeklein/expressive/pull/904) [`ed84def`](https://github.com/gabeklein/expressive/commit/ed84def022923312395581018f8fd1ff36c7deb1) In dev, a server call made right after a save runs the saved module - it could run the previous version.
+
+- [#907](https://github.com/gabeklein/expressive/pull/907) [`be5ddff`](https://github.com/gabeklein/expressive/commit/be5ddffee7d6d163935582957141ae924c02b7a6) A prerendered page now loads the route code its render used before hydrating, so a lazy page or layout renders without suspending mid-hydration. A layout part that reads state its page sets during render - a table of contents or heading beside the page - adopts the server markup instead of emptying and refilling it on load.
+- Updated dependencies [[`e947b02`](https://github.com/gabeklein/expressive/commit/e947b022bb5f2155967263ccc1a96118bb76bbb5), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ba113f9`](https://github.com/gabeklein/expressive/commit/ba113f951931008f238def9b2e453da09858e5b1), [`bf26bec`](https://github.com/gabeklein/expressive/commit/bf26bec88c7461567296551a498bb15247a4545d), [`7f5357b`](https://github.com/gabeklein/expressive/commit/7f5357be5e398e14c31df40604e1b1fdd4ff2e36), [`10138a9`](https://github.com/gabeklein/expressive/commit/10138a9081376ff1ffe09d1b80b74323cc92c0ea), [`bc06d57`](https://github.com/gabeklein/expressive/commit/bc06d5716887df2f2a2f0a5a101d16e8aaa51fa3), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`ee29a80`](https://github.com/gabeklein/expressive/commit/ee29a8044c2bfe03b17e55ce5d53aab491cf1900), [`e3ec763`](https://github.com/gabeklein/expressive/commit/e3ec7633195b84715596d54a659ff5bfc70dd31f), [`dcbc5fe`](https://github.com/gabeklein/expressive/commit/dcbc5fe5fea1461540ac2d948731780584bde88c), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`05ccee0`](https://github.com/gabeklein/expressive/commit/05ccee0cf21c619febd5a77f2031d60f32c8891e), [`3ab41ec`](https://github.com/gabeklein/expressive/commit/3ab41ec2a9e837ee46e986581c593bebe5e002a1), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b), [`acedc87`](https://github.com/gabeklein/expressive/commit/acedc87b985dca9c4571e9de75840eef2051d62b)]:
+  - @expressive/mvc@0.99.0
+  - @expressive/jsx@0.2.0
+  - @expressive/cli@0.3.2
+  - @expressive/router@0.12.0
+  - @expressive/rpc@0.6.0
+  - @expressive/dom@0.14.1
+  - @expressive/env@0.2.2
+  - @expressive/inspect@0.6.9
+
 ## 0.6.0
 
 ### Minor Changes

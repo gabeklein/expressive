@@ -1,78 +1,628 @@
 /** @jsxImportSource @expressive/jsx */
 
-import { set, type Component } from "@expressive/mvc";
-import { Route as Base, Redirect } from "@expressive/router";
+import { Component, Model, get, unbind } from "@expressive/mvc";
+import { Route as Base, Redirect as RouterRedirect, fullPattern, matchPattern } from "@expressive/router";
+import { NotFound, Redirect } from "@expressive/rpc";
+import { afterPass } from "@expressive/jsx";
+import { Fragment, childrenOf, isElement, jsx, propsOf, typeOf } from "@expressive/jsx/jsx-runtime";
 
-type CatchUI = (props: { error: Error; retry: () => void }) => Component.Node;
+import { calledAt } from "./call";
+import { bind, boundOf, filled, pathOf, valid, values, type Bound } from "./params";
 
-type Verdict = string | void | null;
+type Module = { default?: unknown };
 
-type EntryHook = (route: Route) => Verdict | Promise<Verdict>;
+type Source = Module | (() => Promise<Module>);
+
+const ROUTE = Symbol.for("@expressive/dev#route");
+const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
+const HOT = "expressive:route-update";
+const EXTERNAL = /^([a-z][a-z\d+.-]*:|\/\/)/i;
+
+const HOSTS = new WeakMap<Route, Base>();
+const FILES = new WeakMap<Route, { file: string; names: string[] }>();
+const PREFIX = new WeakMap<Route, Record<string, string>>();
+const REPORTED = new WeakMap<Route, Route["redirect"]>();
+const REDIRECTING = new WeakSet<object>();
+const BUILT = new WeakMap<Model, string | undefined>();
+type Load = { route: Base; built: number };
+
+const LOADS = new Set<Load>();
+
+type Hooks = {
+  Layout?: (props: { children?: Component.Node }) => Component.Node;
+  Index?: () => Component.Node;
+  Default: (props: { path: string }) => Component.Node;
+  Fallback?: () => Component.Node;
+  Catch?: (props: { error: Error }) => Component.Node;
+};
+
+const CURRENT = new WeakMap<object, Route>();
+const WARNED = new WeakMap<Function, Set<string>>();
+const OWN = new WeakSet<object>();
+const RESET = new WeakSet<Route>();
+const LOADERS = new WeakSet<Function>();
+const MOUNTED = new Set<Route>();
+const UNFRAMED = new WeakSet<Function>();
+const FRAMES = new WeakMap<Base, { type: Function; name: string; read: () => boolean }>();
+
+const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof window != "undefined";
+
 
 /**
- * Router's `Route` with a route module's exports - the generated tree builds one per module.
+ * Router's `Route` for an app's route modules - a class `default` extends it.
  *
- * Extend it for a class `Page`; the tree sets `enter`, `Catch`, `NotFound` and `fallback`.
+ * Its default `render()` places the optional hooks: `Layout` around `Index` at its own path or the matched file route
+ * below, `Fallback` while that suspends, `Catch` for an error, `Default` where nothing below matches.
+ * Override `render()` to route by hand - `this.children` is the matched file route below, empty at its own path.
+ * A `[name]` folder or file on its path is a URL param it takes as a field of that name: `""` or `0` required,
+ * another string or number the bare path's default, `[] as string[]` the rest of the path. The URL fills them
+ * before `new()`; a change rebuilds the route.
+ * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
  */
 export class Route extends Base {
-  /** Shown while this route or a page below suspends on a cold load - the folder's `Loading`. Default none. */
+  /** Shown while this route's data or guard, or a route below, suspends - its own code load is the parent's. Default none. */
   fallback: Component.Node = false;
 
+  /** The level's frame - `children` is what the route resolved to: its `Index`, the matched file route below, or its `Default`. */
+  protected Layout?(props: { children?: Component.Node }): Component.Node;
+
+  /** Content at the route's own path - a leaf's whole page. */
+  protected Index?(): Component.Node;
+
   /**
-   * Entry hook - a function `default` export, run with the Route before render.
-   *
-   * A returned string redirects and `null` falls through to the 404. It may be async.
-   * A thrown error with a 3xx `status` and a `location` redirects there; any other reaches `Catch`.
+   * What the route shows where nothing below it matches, inside its `Layout` - `path` is the unmatched rest.
+   * Overriding it claims every path below the route; this one throws `NotFound` to the route above.
    */
-  enter = set<EntryHook | undefined>(undefined, hook => {
-    this.redirect = hook && (() => {
-      try {
-        const verdict = hook(this);
+  protected Default(_props: { path: string }): Component.Node {
+    throw new NotFound();
+  }
 
-        return verdict instanceof Promise ? verdict.catch(redirected) : verdict;
-      } catch (error) {
-        return redirected(error);
-      }
-    });
-  });
+  /** Shown while what `Layout` frames suspends, inside it - and in place of the route while its own data does, unless `fallback` is set. */
+  protected Fallback?(): Component.Node;
 
-  /** Error UI for this route - `retry` re-renders the content. */
-  Catch?: CatchUI = undefined;
+  /** Shown for an error below in place of the route, until the path changes or `reset()`. Unused where the class declares `catch()`. */
+  protected Catch?(props: { error: Error }): Component.Node;
 
-  /** Rendered for a path under this route that no child matches. */
-  NotFound?: (props: { children?: Component.Node }) => Component.Node = undefined;
+  /** Captured params - a folder's on the pages below it too. */
+  get match(): Record<string, string> | undefined {
+    const own = super.match;
 
-  protected get children(): Component.Node {
-    const children = super.children;
-    if (!this.NotFound) return children;
+    if (own || !childrenOf(this.props.children).some(node => Base.is(typeOf(node)))) return own;
 
-    return (
-      <>
-        {children}
-        <Route none as={this.NotFound} fallback={null} />
-      </>
-    );
+    const found = this.router.match(this.path, "*")?.params;
+
+    if (!found) return;
+
+    const { "*": _, ...params } = found;
+    const prev = PREFIX.get(this.is);
+
+    if (prev && Object.keys(prev).length === Object.keys(params).length && Object.keys(params).every(key => prev[key] === params[key])) return prev;
+
+    PREFIX.set(this.is, params);
+    return params;
+  }
+
+  /** Build the route again where it stands, as if navigated to afresh. Override to refresh in place, or to work first and call `super.reset()`. */
+  reset() {
+    RESET.add(this.is);
+    this.set(null);
+  }
+
+  render(): Component.Node {
+    const { Layout, Index, Fallback } = this;
+
+    if (!Layout && !Index && !Fallback) return super.render();
+
+    const { children } = this;
+    let content: Component.Node = Index && <Index />;
+
+    if (children && Index) content = <>{children}<Route as={Index} /></>;
+    else if (children) content = children;
+
+    if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
+
+    return Layout ? <Layout>{content}</Layout> : content;
+  }
+
+  resolve(url: string): string {
+    const resolved = super.resolve(url);
+
+    return /^([a-z][a-z\d+.-]*:|[/#?])/i.test(url) ? resolved : filled(this, resolved);
+  }
+
+  /**
+   * Navigate relative to this Route, or move through history by a number of entries.
+   *
+   * A string resolves against its anchor - below a path that left out a default, the default fills in.
+   * An object sets this route's own param in place - on a `[name]` route, that name, its default filled.
+   * A falsy `to` does nothing.
+   */
+  go(to?: string | number | Record<string, string | number | string[]> | false | null | void, replace = false) {
+    if (!to || typeof to != "object") return super.go(to as string, replace);
+
+    const host = HOSTS.get(this.is);
+
+    if (host) return host.go(to as Record<string, string>, replace);
+
+    const bound = boundOf(this);
+
+    if (!bound) return super.go(to as Record<string, string>, replace);
+
+    this.router.go(pathOf(this, bound, to), replace);
   }
 }
 
-function redirected(error: unknown): string {
-  const { status, location } = Object(error) as { status?: unknown; location?: unknown };
+Object.defineProperty(Route, ROUTE, { value: load });
+Object.defineProperty(Route, Symbol.for("@expressive/dev#call"), { value: calledAt });
 
-  if (typeof status == "number" && status >= 300 && status < 400 && typeof location == "string" && location) return location;
+const hooks = (route: Route) => route as unknown as Hooks;
 
-  throw error;
+/** A method as the route's class declares it below `Route` now - a hot update's edit included. */
+function declared(route: Route, key: string): Function | undefined {
+  for (let proto = Object.getPrototypeOf(route.is); proto !== Route.prototype; proto = Object.getPrototypeOf(proto))
+    if (Object.prototype.hasOwnProperty.call(proto, key)) return method(proto, key);
 }
 
-const { catch: redirect } = Base.prototype;
+Route.on({
+  setup(self) {
+    const { Fallback } = hooks(self);
 
-Object.defineProperty(Route.prototype, "catch", {
-  get(this: Route) {
-    const Boundary = this.Catch;
+    const frame = self.render;
 
-    if (!Boundary) return redirect;
+    for (const key of ["Layout", "Index", "Default"] as const)
+      if (declared(self, key))
+        (hooks(self) as Record<string, Function>)[key] = function (this: Route, props: { children?: Component.Node }) {
+          const frames = DEV && key == "Layout" && !declared(self, "render");
+          let read = false;
+          const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
+          const content = place(self, declared(self, key)!.call(this, given), key);
 
-    return (error: Error) => error instanceof Redirect ? redirect.call(this, error) : new Promise<void>(retry => {
-      this.fallback = <Boundary error={error} retry={retry} />;
-    });
-  }
+          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Layout`, () => read));
+
+          return content;
+        };
+
+    if (Fallback && self.fallback === false) self.fallback = <Fallback />;
+    Object.defineProperty(self, "render", { configurable: true, writable: true, value: function (this: Route) { return place(this, frame.call(this), "render"); } });
+    Object.defineProperty(self, "catch", { configurable: true, writable: true, value: guarded });
+
+    if (!DEV) return;
+
+    MOUNTED.add(self);
+
+    return () => MOUNTED.delete(self);
+  },
 });
+
+/** What handles an error on a route: the `catch()` its class declares, else its `Default` for a `NotFound` it overrides, else its `Catch` for any other. */
+function handler(route: Base, error?: unknown): Function | undefined {
+  if (!(route instanceof Route)) return;
+
+  const own = declared(route, "catch");
+
+  if (own) return own;
+  if (error instanceof NotFound) return declared(route, "Default") && lost;
+  if (hooks(route).Catch) return shown;
+}
+
+/** Show a route's `Catch` for an error until the path changes or it resets. */
+function shown(this: Route, error: Error) {
+  const Catch = hooks(this).Catch!;
+
+  return new Promise<void>(() => void (this.fallback = <Catch error={error} />));
+}
+
+/** Show a route's `Default` inside its `Layout` until the path changes - given the path below it that nothing matched. */
+function lost(this: Route) {
+  const { Layout, Default } = hooks(this);
+  const content = <Default path={this.router.match((HOSTS.get(this.is) ?? this).path, "*")!.params["*"]} />;
+  const outlet = <Route to="*" as={() => content} />;
+
+  OWN.add(outlet as object);
+
+  return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{outlet}</Layout> : content));
+}
+
+/** Say once per class and place what a `<Route to>` there does wrong - a code route outside `render()`, or a placement in `Index` or `Default`. */
+function warn(route: Route, where: string, to: string, placed?: boolean) {
+  const type = route.constructor;
+  const seen = WARNED.get(type) ?? new Set<string>();
+  const key = `${where}${placed ? " placed" : ""}`;
+
+  if (seen.has(key) || !(import.meta as { env?: { DEV?: boolean } }).env?.DEV) return;
+
+  seen.add(key);
+  WARNED.set(type, seen);
+  console.warn(
+    placed
+      ? `${type.name}: <Route to="${to}" /> in ${where} places nothing - ${where == "Index" ? "Index shows only on its Route's own path" : "Default shows only where no route below matches"}. Place it in Layout or render().`
+      : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`,
+  );
+}
+
+/** The generated file route below `children` that `path` reaches - none at the level's own path, or where nothing below serves it. */
+function reached(children: unknown, base: string, path: string): unknown {
+  for (const node of childrenOf(children)) {
+    const { as, to, children: inner } = propsOf(node);
+    const found = LOADERS.has(as as Function) ? serves([node], base, path) && node : inner && reached(inner, fullPattern(base, to as string), path);
+
+    if (found) return found;
+  }
+}
+
+/** After a frame returns and on each navigation from then on, check that it read or mounted the file route the path reaches below `at`. */
+function framing(at: Base, type: Function, name: string, read: () => boolean) {
+  if (!FRAMES.has(at.is)) {
+    const unwatch = at.router.set("path", () => unframed(at));
+
+    at.set(null, () => void unwatch());
+  }
+
+  FRAMES.set(at.is, { type, name, read });
+  unframed(at);
+}
+
+/** Say once per frame that it ignored its `children` while a file route the path reaches below `at` went unmounted. */
+function unframed(at: Base) {
+  const { type, name, read } = FRAMES.get(at.is)!;
+
+  if (UNFRAMED.has(type) || read()) return;
+
+  const path = at.router.path;
+  const node = reached(at.props.children, at.path, path);
+
+  if (!node || [...MOUNTED].some(route => route.as === propsOf(node).as)) return;
+
+  UNFRAMED.add(type);
+  console.warn(`${name} rendered without its children - ${path} matched below and isn't shown. Render children, or place the route with <Route to="${nameOf(node)}" />.`);
+}
+
+const nameOf = (node: unknown) => String(propsOf(node).to ?? "").split("/")[0];
+
+/** A `<Route to>` routing code - with `as` or content. */
+const coded = (node: unknown) => {
+  const props = propsOf(node);
+
+  return Base.is(typeOf(node)) && typeof props.to == "string" && (!!props.as || props.children !== undefined);
+};
+
+/** A `<Route to="name" />` placing a file route - no `as`, no content. */
+const placement = (node: unknown) => {
+  const props = propsOf(node);
+
+  return Base.is(typeOf(node)) && typeof props.to == "string" && !props.as && !props.none && !props.redirect && props.children === undefined;
+};
+
+/**
+ * A route class's content with its placements filled: each `<Route to="name" />` becomes a pathless route holding
+ * the file route `name`, which leaves the file routes placed elsewhere. Placements are read from the JSX the route returns -
+ * through elements and pathless routes, not into a component's own render or a route with a path.
+ * In development, code routes there warn - but in `render()`, which routes by hand.
+ */
+function place(route: Route, tree: Component.Node, where: string): Component.Node {
+  const { file, names } = FILES.get(route.is) ?? {};
+
+  if (!file) return tree;
+
+  const files = childrenOf(route.props.children);
+  const named = new Map<string, Component.Node[]>();
+  const placed = new Set<string>();
+
+  for (const node of files) {
+    const name = nameOf(node);
+
+    if (name && name != "*") named.set(name, [...(named.get(name) ?? []), node]);
+  }
+
+  const find = (nodes: unknown) =>
+    childrenOf(nodes).forEach(node => {
+      if (!isElement(node)) return;
+
+      const props = propsOf(node);
+
+      if (placement(node)) {
+        const name = props.to as string;
+
+        if (!names!.includes(name))
+          throw new Error(`${file}: <Route to="${name}" /> places no file route - ${names!.length ? `its file routes are ${names!.join(", ")}` : "it has none"}.`);
+
+        if (where == "Index" || where == "Default") warn(route, where, name, true);
+        else placed.add(name);
+      } else if (coded(node) && !files.includes(node) && !OWN.has(node as object)) {
+        if (where != "render") warn(route, where, props.to as string);
+      } else if (!Base.is(typeOf(node)) || !props.to) find(props.children);
+    });
+
+  find(tree);
+
+  if (!placed.size) return tree;
+
+  const claims: Component.Node[] = [];
+
+  const fill = (node: Component.Node): Component.Node => {
+    if (files.includes(node) && propsOf(node).none) return void claims.push(node), null;
+    if (files.includes(node)) return placed.has(nameOf(node)) ? null : node;
+    if (!isElement(node)) return node;
+
+    const props = propsOf(node);
+
+    const key = (node as { key?: unknown }).key;
+
+    if (placement(node)) return named.has(props.to as string) ? jsx(Route, { label: props.label, meta: props.meta, children: named.get(props.to as string) }, key) : null;
+    if ((Base.is(typeOf(node)) && props.to) || props.children === undefined) return node;
+
+    const before = childrenOf(props.children);
+    const after = before.map(fill);
+
+    if (after.every((child, i) => child === before[i])) return node;
+
+    const filled = jsx(typeOf(node), { ...props, children: after }, key);
+
+    return Base.is(typeOf(node)) && props.as ? jsx(Route, { children: filled }, key) : filled;
+  };
+
+  const content = fill(tree);
+
+  return claims.length ? jsx(Fragment, { children: [content, ...claims] }) : content;
+}
+
+/** The generated route that built a route class - none for other models. */
+export const hostOf = (model: Model) => HOSTS.get(model as Route);
+
+/** Whether a route handles an error itself - by its `catch()`, `Default` or `Catch`. */
+export const catches = (route: Base, error?: unknown) => !!handler(route, error);
+
+/** Hand a `NotFound` reported outside render to a route's `catch()` - its next render throws it. */
+export function report(route: Route, error: Error) {
+  if (!REPORTED.has(route)) REPORTED.set(route, route.redirect);
+  route.redirect = () => {
+    throw error;
+  };
+}
+
+const follow = Base.prototype.catch as (this: Base, error: Error) => Promise<void>;
+
+function guarded(this: Route, error: Error): Promise<void> {
+  if (!(error instanceof RouterRedirect || (error instanceof Redirect && error.location))) return caught(this, error);
+
+  const router = this.router.is;
+
+  if (REDIRECTING.has(router)) return caught(this, error);
+
+  const to = error instanceof RouterRedirect ? error.to : error.location;
+
+  if (typeof window === "undefined")
+    return EXTERNAL.test(to) ? Promise.reject(error) : follow.call(this, error instanceof RouterRedirect ? error : new RouterRedirect(to));
+
+  let url: URL;
+
+  try {
+    url = new URL(this.resolve(to), window.location.href);
+  } catch {
+    return caught(this, error);
+  }
+
+  if (!/^https?:$/.test(url.protocol)) return caught(this, error);
+
+  if (url.origin !== window.location.origin || !routed(this, url.pathname)) {
+    window.location.assign(url.href);
+    return new Promise<void>(() => {});
+  }
+
+  REDIRECTING.add(router);
+
+  return follow.call(this, error instanceof RouterRedirect ? error : new RouterRedirect(to)).finally(() => setTimeout(() => REDIRECTING.delete(router)));
+}
+
+/** Run a route's own `catch()` - its `fallback` shows until what it returns settles, the path changes or, but for `Default`, a hot update lands. */
+function caught(route: Route, error: Error): Promise<void> {
+  const own = handler(route, error);
+
+  if (!route.matched) return Promise.resolve();
+  if (!own || typeof window === "undefined") return Promise.reject(error);
+
+  return new Promise<void>((resolve, reject) => {
+    const initial = route.fallback;
+    const among = new Set(LOADS);
+    let done = false;
+
+    const end = (failed?: { error: unknown }, moved = false) => {
+      if (done) return;
+      done = true;
+      unwatch();
+      window.removeEventListener(HOT, retry);
+      route.fallback = initial;
+
+      if (REPORTED.has(route)) {
+        route.redirect = REPORTED.get(route);
+        REPORTED.delete(route);
+      }
+
+      if (failed) return reject(failed.error);
+
+      rebuild(route, among, !moved);
+      resolve();
+    };
+
+    const retry = () => end();
+    const unwatch = route.router.set("path", () => end(undefined, true));
+
+    if (own !== lost) window.addEventListener(HOT, retry);
+    route.set(null, () => {
+      unwatch();
+      window.removeEventListener(HOT, retry);
+    });
+
+    let result: unknown;
+
+    try {
+      result = own.call(route, error, route);
+    } catch (thrown) {
+      return end({ error: thrown });
+    }
+
+    if (result instanceof Promise) result.then(retry, thrown => end({ error: thrown }));
+  });
+}
+
+/**
+ * Build again what a caught error showed, of the loads mounted when it was caught that still match: the outermost below the route,
+ * or with `own` the route's own load, which remounts those below it - so nothing a navigation mounted since is built twice.
+ */
+function rebuild(route: Route, among: Set<Load>, own: boolean) {
+  const host = HOSTS.get(route.is);
+  const catcher = (at: Base) => at.is === route.is || at.is === host;
+  const held = new Set([...among].map(load => load.route.is));
+
+  for (const load of among) {
+    if (!LOADS.has(load) || !load.route.matched) continue;
+    if (catcher(load.route)) {
+      if (own) load.built++;
+      continue;
+    }
+
+    for (let at = load.route.parent; at; at = at.parent) {
+      if (catcher(at)) {
+        if (!own || !held.has(at.is)) load.built++;
+        break;
+      }
+
+      if (held.has(at.is)) break;
+    }
+  }
+}
+
+/** Whether the file routes serve `path` - a page, a rest param or a `Default` below its Route. */
+function routed(route: Base, path: string): boolean {
+  let root: Base = route;
+  while (root.parent) root = root.parent;
+  return serves(root.props.children, "", path);
+}
+
+/** Whether generated routes in `children`, below `base`, serve `path`. */
+function serves(children: unknown, base: string, path: string): boolean {
+  return childrenOf(children).some(node => {
+    const props = propsOf(node);
+    if ((props.as as Record<symbol, unknown> | undefined)?.[UNMATCHED]) return false;
+    const pattern = fullPattern(base, String(props.to ?? ""));
+    return (!props.children && !!matchPattern(props.none ? `${pattern}/*` : pattern, path)) || serves(props.children, pattern, path);
+  });
+}
+
+/** A method as declared on a prototype, through the binding mvc wraps it in. */
+const method = (proto: object, key: string): Function | undefined => {
+  const { get, value } = Object.getOwnPropertyDescriptor(proto, key) ?? {};
+  return unbind(get ?? value);
+};
+
+const methodSource = (type: Function, key: string) => method(type.prototype, key)?.toString();
+
+/** A route module's `default` as it renders - a route class, a Component class or a function component. */
+function checked(value: unknown, file: string): Function {
+  if (typeof value != "function") throw new Error(`${file} resolved no component.`);
+  if (/^class\b/.test(Function.prototype.toString.call(value)) && !(value.prototype instanceof Component))
+    throw new Error(`${file}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
+
+  return value;
+}
+
+/**
+ * A route module as the generated tree renders it, loaded on first render unless given:
+ * a route class built with the params its route matched, or a function given the content below.
+ */
+function load(source: Source | undefined, file: string, used?: Set<string>, bound?: Bound, rest = false, names: string[] = []) {
+  let loaded: Function | undefined;
+  let failed: { error: unknown } | undefined;
+  let pending: Promise<void> | undefined;
+
+  const accept = (module: Module) => void (loaded = checked(module.default, file));
+  const lazy = typeof source == "function";
+  const fetch = () =>
+    (pending ??= (source as () => Promise<Module>)()
+      .then(accept)
+      .catch(error => void (failed = { error }))
+      .finally(() => (pending = undefined)));
+
+  if (!lazy && source)
+    try {
+      accept(source);
+    } catch (error) {
+      failed = { error };
+    }
+
+  const Load = class Load extends Component {
+    fallback = false;
+    route = get(Base);
+    built = 0;
+
+    static preload() {
+      if (lazy && !loaded) return fetch();
+    }
+
+    protected new() {
+      if (typeof window == "undefined") return;
+
+      const self = this.is;
+      const update = (event: Event) => {
+        const Type = loaded;
+
+        if (!Type?.prototype || !(Type.prototype instanceof Route) || !(event as CustomEvent<string[]>).detail?.includes("/" + file)) return;
+        if (methodSource(Type, "new") !== BUILT.get(self)) self.built++;
+      };
+
+      LOADS.add(self);
+      window.addEventListener(HOT, update);
+      return () => {
+        LOADS.delete(self);
+        window.removeEventListener(HOT, update);
+      };
+    }
+
+    render(): Component.Node {
+      const { route, built } = this;
+      const { children } = this.props as { children?: Component.Node };
+
+      if (lazy) used?.add(file);
+      if (bound) bind(route, bound);
+
+      if (!route.matched) return null;
+      if (bound && !valid(route, bound)) throw Object.assign(new NotFound(), { [UNMATCHED]: true });
+      if (!source) return children;
+
+      if (failed) {
+        const { error } = failed;
+        if (lazy) failed = undefined;
+        throw error;
+      }
+
+      if (!loaded) throw fetch();
+
+      const Type = loaded as Model.Type<Route>;
+      const params = bound && values(route, bound, rest ? route.router.match(route.path, "*")?.params : route.match);
+
+      if (!(Type.prototype instanceof Route)) return jsx(Type, { ...params });
+
+      const self = this.is;
+      const props: Record<string, unknown> = {
+        is: (made: Route) => {
+          HOSTS.set(made, route.is);
+          FILES.set(made, { file, names });
+          CURRENT.set(self, made);
+          made.set(null, () => queueMicrotask(() => {
+            if (RESET.has(made) && CURRENT.get(self) === made && LOADS.has(self) && route.matched) self.built++;
+          }));
+        },
+      };
+
+      BUILT.set(this.is, methodSource(Type, "new"));
+
+      if (rest) props.to = "*";
+
+      return <Type key={`${JSON.stringify(params ?? null)}#${built}`} {...params} {...props}>{children}</Type>;
+    }
+  };
+
+  if (DEV) LOADERS.add(Load);
+
+  return Load;
+}

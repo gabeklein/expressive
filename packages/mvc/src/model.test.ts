@@ -4,7 +4,7 @@ import { Context, resolver, within } from './context';
 import { get } from './field/get';
 import { ref } from './field/ref';
 import { set } from './field/set';
-import { Model, methodOf } from './model';
+import { Model, hold, methodOf } from './model';
 import { update } from './store';
 import { event, listener, watch } from './observable';
 
@@ -111,8 +111,8 @@ it('will destroy children before self', () => {
   const test = Test.new();
   const order: string[] = [];
 
-  test.get(null, () => order.push('parent'));
-  test.nested.get(null, () => order.push('child'));
+  test.set(null, () => void order.push('parent'));
+  test.nested.set(null, () => void order.push('child'));
 
   expect(test.nested.get(null)).toBe(false);
 
@@ -782,49 +782,12 @@ describe('get method', () => {
   });
 
   describe('fetch', () => {
-    it('will get value', () => {
-      const test = Basic.new();
-
-      expect(test.get('foo')).toBe('foo');
-    });
-
-    it('will get ref value', () => {
+    it('will throw for a key', () => {
       class Test extends Model {
-        foo = ref<string>();
+        foo = 'foo';
       }
 
-      const test = Test.new();
-
-      expect(test.get('foo')).toBe(null);
-
-      test.foo.current = 'foobar';
-
-      expect<string | null>(test.get('foo')).toBe('foobar');
-    });
-
-    it.each<[string, () => string | undefined, true | undefined]>([
-      ['will throw suspense if not yet available', () => set<string>(), undefined],
-      ['will suspend if undefined in strict mode', () => undefined, true]
-    ])('%s', async (_, initial, strict) => {
-      class Test extends Model {
-        foo?: string = initial();
-      }
-
-      const test = Test.new();
-      const suspense = (() => {
-        try {
-          void test.get('foo', strict!);
-        } catch (error) {
-          return error;
-        }
-      })();
-
-      expect(suspense).toBeInstanceOf(Promise);
-      expect(String(suspense)).toMatch(/[\w-]+\.foo is not yet available\./);
-
-      test.foo = 'foobar';
-
-      await expect(suspense).resolves.toBe('foobar');
+      expect(() => (Test.new() as any).get('foo')).toThrow('get() does not accept foo.');
     });
 
     it('will read undefined for pending value after destroyed', () => {
@@ -837,23 +800,6 @@ describe('get method', () => {
       test.set(null);
 
       expect(test.foo).toBeUndefined();
-    });
-
-    it('will get unbound method', () => {
-      class Test extends Model {
-        value = 'foo';
-
-        method() {
-          return this.value;
-        }
-      }
-
-      const { method, is: test } = Test.new();
-
-      const test2 = Test.new({ value: 'bar' });
-
-      expect(method.call(test2)).toBe('foo');
-      expect(test.get('method').call(test2)).toBe('bar');
     });
   });
 
@@ -926,19 +872,6 @@ describe('get method', () => {
 
       expect(foo.get(Foo, false)).toBeUndefined();
       expect(() => foo.get(Foo)).toThrow('Could not find Foo in context.');
-    });
-
-    it('will skip self in callback subscription for own type', () => {
-      const outer = new Foo();
-      const inner = new Foo();
-
-      new Context(outer).push(inner);
-
-      const callback = vi.fn();
-      inner.get(Foo, callback);
-
-      expect(callback).toHaveBeenCalledTimes(1);
-      expect(callback).toHaveBeenCalledWith(outer, false);
     });
 
     it('will subscribe with callback', () => {
@@ -1464,21 +1397,16 @@ describe('get method', () => {
     });
   });
 
-  it('will return and callback whether state is destroyed', () => {
+  it('will return whether state is destroyed', () => {
     class Test extends Model {}
 
     const test = Test.new();
-    const cb = vi.fn();
-
-    test.get(null, cb);
 
     expect(test.get(null)).toBe(false);
-    expect(cb).not.toBeCalled();
 
     test.set(null);
 
     expect(test.get(null)).toBe(true);
-    expect(cb).toBeCalled();
   });
 
   describe('effect', () => {
@@ -2118,202 +2046,12 @@ describe('set method', () => {
       await expect(test).toHaveUpdated(key);
       expect(test.foo).toBe('foo');
     });
-  });
 
-  describe('config', () => {
-    it('will assign a value', async () => {
-      const test = Basic.new();
-
-      test.set('foo', { value: 'bar' });
-
-      await expect(test).toHaveUpdated('foo');
-
-      expect(test.foo).toBe('bar');
-    });
-
-    it('will assign a value to ref', async () => {
-      class Test extends Model {
-        foo = ref<string>();
-      }
-
+    it('will throw for an object after a key', () => {
       const test = Test.new();
 
-      test.set('foo', { value: 'bar' });
-
-      await expect(test).toHaveUpdated('foo');
-
-      expect(test.foo.current).toBe('bar');
-    });
-
-    it('will bypass setter when updating value', async () => {
-      class Test extends Model {
-        foo = set(1, () => {
-          throw Error('setter should not run');
-        });
-      }
-
-      const test = Test.new();
-
-      test.set('foo', { value: 2 });
-
-      await expect(test).toHaveUpdated('foo');
-      expect(test.foo).toBe(2);
-    });
-
-    it('will throw if redefining managed property', () => {
-      const test = Basic.new();
-
-      expect(() => {
-        test.set('foo', { value: 'bar', set: false });
-      }).toThrow('already defined');
-    });
-
-    it.each<[string, object, (test: { bar: string }) => void]>([
-      ['will define a read-only property', { set: false }, (test) => {
-        expect(() => {
-          test.bar = 'nope';
-        }).toThrow('read-only');
-      }],
-      ['will define a non-enumerable property', { enumerable: false }, (test) => {
-        expect(Object.keys(test)).not.toContain('bar');
-      }]
-    ])('%s', (_, config, check) => {
-      class Test extends Model {
-        foo = 'foo';
-      }
-
-      interface Test {
-        bar: string;
-      }
-
-      const test = Test.new();
-
-      test.set('bar', { value: 'hello', ...config });
-
-      expect(test.bar).toBe('hello');
-      check(test);
-    });
-
-    it('will register child state via descriptor', async () => {
-      class Child extends Model {
-        value = 'hello';
-      }
-
-      class Parent extends Model {
-        foo = 'foo';
-      }
-
-      interface Parent {
-        child: Child;
-      }
-
-      const parent = Parent.new();
-      const child = new Child();
-
-      parent.set('child', { value: child });
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(child);
-      expect(child.get(null)).toBe(false);
-
-      parent.set(null);
-
-      expect(child.get(null)).toBe(true);
-    });
-
-    it('will replace child state via descriptor', async () => {
-      class Child extends Model {
-        value = 'hello';
-      }
-
-      class Parent extends Model {
-        foo = 'foo';
-      }
-
-      interface Parent {
-        child: Child;
-      }
-
-      const parent = Parent.new();
-      const first = new Child();
-      const second = new Child();
-
-      parent.set('child', { value: first });
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(first);
-
-      parent.child = second as any;
-
-      await expect(parent).toHaveUpdated('child');
-      expect(parent.child).toBe(second);
-    });
-
-    it('will add property to tracking', async () => {
-      class Test extends Model {
-        foo = 'foo';
-      }
-
-      interface Test {
-        bar: string;
-      }
-
-      const test = Test.new();
-      const cb = vi.fn();
-
-      test.get(({ foo, bar }) => {
-        cb(foo, bar);
-      });
-
-      test.foo = 'bar';
-
-      await expect(test).toHaveUpdated('foo');
-      expect(cb).toBeCalledWith('bar', undefined);
-
-      test.bar = 'bob';
-
-      expect(test.bar).toBe('bob');
-
-      // bar assignment is ignored because it's not formally defined
-      await expect(test).not.toHaveUpdated('bar');
-      expect(cb).not.toBeCalledWith('bar', 'bob');
-
-      // assign bar formally adding to state
-      test.set('bar', { value: 'baz' });
-
-      // bar is redefined
-      expect(test.bar).toBe('baz');
-      await expect(test).toHaveUpdated('bar');
-
-      // The effect isn't observing bar yet
-      expect(cb).not.toBeCalledWith('bar', 'baz');
-
-      // force refresh using foo instead
-      test.set('foo');
-      await expect(test).toHaveUpdated('foo');
-      expect(cb).toBeCalledWith('bar', 'baz');
-
-      test.bar = 'qux';
-
-      // updates no longer ignored
-      await expect(test).toHaveUpdated('bar');
-      expect(test.bar).toBe('qux');
-      expect(cb).toBeCalledWith('bar', 'qux');
-    });
-
-    it('will no-op when applying empty config to already-defined property', async () => {
-      class Subject extends Model {
-        foo = 'bar';
-      }
-
-      const state = Subject.new();
-
-      state.set('foo', { value: 'baz' });
-      await expect(state).toHaveUpdated();
-
-      state.set('foo', {});
-
-      expect(state.foo).toBe('baz');
+      expect(() => (test as any).set('foo', { value: 'bar' })).toThrow('set() does not accept an object after foo.');
+      expect(test.foo).toBe('foo');
     });
   });
 
@@ -2682,10 +2420,7 @@ describe('set method', () => {
         expect(handler.mock.contexts[0]).toBe(test);
       });
 
-      it.each<[string, (test: Model & { foo: number }) => void]>([
-        ['will report set with config', (test) => test.set('foo', { value: 1 })],
-        ['will store and report assign', (test) => test.set({ foo: 1 })]
-      ])('%s', (_, write) => {
+      it('will store and report assign', () => {
         class Test extends Model {
           foo = 0;
         }
@@ -2695,7 +2430,7 @@ describe('set method', () => {
 
         Test.on({ catch: handler });
         test.set(null);
-        write(test);
+        test.set({ foo: 1 });
 
         expect(test.foo).toBe(1);
         expect(handler).toBeCalledWith(expect.any(Error), 'dead', 'foo');
@@ -3467,6 +3202,306 @@ describe('new method', () => {
 
     expect(didDestroy).toBeCalledTimes(1);
   });
+
+  it('will start field children after args, before new()', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      parent = get(Parent);
+
+      protected new() {
+        log.push(`child sees ${this.parent.value}`);
+      }
+    }
+
+    class Parent extends Model {
+      value = 'default';
+      child = new Child();
+
+      protected new() {
+        log.push('parent new');
+      }
+    }
+
+    Parent.new({ value: 'arg' });
+
+    expect(log).toEqual(['child sees arg', 'parent new']);
+  });
+
+  it('will start a child an arg assigns after later args', () => {
+    const seen = vi.fn();
+
+    class Child extends Model {
+      parent = get(Parent);
+
+      protected new() {
+        seen(this.parent.value);
+      }
+    }
+
+    class Parent extends Model {
+      value = 'default';
+      child?: Child = undefined;
+    }
+
+    Parent.new({ child: new Child() }, { value: 'later' });
+
+    expect(seen).toBeCalledWith('later');
+  });
+
+  it('will not start a field child destroyed by an arg', () => {
+    const didCreate = vi.fn();
+
+    class Child extends Model {
+      protected new() {
+        didCreate();
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const parent = Parent.new((self) => void self.child.set(null));
+
+    expect(didCreate).not.toBeCalled();
+    expect(parent.child.get(null)).toBe(true);
+  });
+
+  it('will run a field child set() callback for an arg write', () => {
+    const didSet = vi.fn();
+
+    class Child extends Model {
+      label = set('a', didSet);
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.label = 'b';
+    });
+
+    parent.child.label = 'c';
+
+    expect(didSet.mock.calls.map(([value]) => value)).toEqual(['b', 'c']);
+  });
+
+  it('will give an arg the values of a field child', () => {
+    const seen = vi.fn();
+
+    class Child extends Model {
+      label = 'a';
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => void seen(self.child.get()));
+
+    expect(seen).toBeCalledWith({ label: 'a' });
+  });
+
+  it('will not start a field child an arg activates', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.set();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new']);
+  });
+
+  it('will start effects of a field child after its new()', async () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      label = 'a';
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+
+      protected new() {
+        log.push('parent new');
+      }
+    }
+
+    const parent = Parent.new((self) => {
+      self.child.get((child) => void log.push(`effect ${child.label}`));
+      self.child.label = 'b';
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new']);
+
+    parent.child.label = 'c';
+    await expect(parent.child).toHaveUpdated();
+    expect(log).toEqual(['arg', 'child new', 'effect b', 'parent new', 'effect c']);
+  });
+
+  it('will rerun effects for writes before start, as for own args', async () => {
+    const runs: string[] = [];
+
+    class Child extends Model {
+      label = 'a';
+
+      protected new() {
+        this.get((self) => void runs.push(self.label));
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Child.new((self) => void (self.label = 'b'));
+    await flushMicrotasks();
+    expect(runs).toEqual(['b', 'b']);
+
+    runs.length = 0;
+    Parent.new((self) => void (self.child.label = 'b'));
+    await flushMicrotasks();
+    expect(runs).toEqual(['b', 'b']);
+  });
+
+  it('will start a child adopted by a held child before its new()', () => {
+    const log: string[] = [];
+
+    class Grand extends Model {
+      protected new() {
+        log.push('grand new');
+      }
+    }
+
+    class Child extends Model {
+      grand?: Grand = undefined;
+
+      protected new() {
+        log.push('child new');
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Parent.new((self) => {
+      self.child.grand = new Grand();
+      log.push('arg');
+    });
+
+    expect(log).toEqual(['arg', 'grand new', 'child new']);
+  });
+
+  it('will hold ready of a field child for an async arg', async () => {
+    const promise = mockPromise();
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+    Parent.new(() => promise);
+
+    await flushMicrotasks();
+    expect(ready).not.toBeCalled();
+
+    promise.resolve();
+    await flushMicrotasks();
+    expect(ready).toBeCalledTimes(1);
+  });
+
+  it('will destroy a field child an arg replaces without starting it', () => {
+    const log: string[] = [];
+
+    class Child extends Model {
+      constructor(public name: string) {
+        super();
+      }
+
+      protected new() {
+        log.push(`${this.name} new`);
+        return () => log.push(`${this.name} destroyed`);
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child('first');
+    }
+
+    const parent = Parent.new((self) => {
+      const first = self.child;
+
+      self.child = new Child('second');
+      log.push(`first ${first.get(null) ? 'gone' : 'alive'}`);
+    });
+
+    expect(log).toEqual(['first gone', 'second new']);
+    expect(parent.child.name).toBe('second');
+  });
+
+  it('will destroy a field child whose first effect throws in its start', () => {
+    const destroyed = vi.fn();
+
+    class Child extends Model {
+      protected new() {
+        return destroyed;
+      }
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const create = () =>
+      Parent.new((self) => {
+        self.child.get(() => {
+          throw new Error('boom');
+        });
+      });
+
+    expect(create).toThrow('boom');
+    expect(destroyed).toBeCalledTimes(1);
+  });
+
+  it('will destroy the parent if new() of a field child throws', () => {
+    class Child extends Model {
+      protected new() {
+        throw new Error('child failed');
+      }
+    }
+
+    let self!: Parent;
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    expect(() => Parent.new((x) => void (self = x))).toThrow('child failed');
+    expect(self.get(null)).toBe(true);
+    expect(self.child.get(null)).toBe(true);
+  });
 });
 
 describe('new method (static)', () => {
@@ -3830,6 +3865,143 @@ describe('context argument', () => {
   });
 });
 
+describe('hold', () => {
+  it('will finish setup with effects and ready parked until started', async () => {
+    const order: string[] = [];
+    const promise = mockPromise();
+
+    class Child extends Model {
+      protected new() {
+        this.get(() => void order.push('child effect'));
+      }
+    }
+
+    class Test extends Model {
+      child = new Child();
+
+      protected async new() {
+        this.get(() => void order.push('effect'));
+        await promise;
+        order.push('new');
+      }
+    }
+
+    Test.on({ ready: () => void order.push('ready') });
+
+    const test = new Test();
+    const held = hold(test);
+
+    promise.resolve();
+    const start = await held;
+    await flushMicrotasks();
+    expect(order).toEqual(['new']);
+
+    start();
+    start();
+    await flushMicrotasks();
+    expect(order).toEqual(['new', 'ready', 'child effect', 'effect']);
+  });
+
+  it('will park ready of a field child until started', async () => {
+    const ready = vi.fn();
+
+    class Child extends Model {}
+
+    class Test extends Model {
+      child = new Child();
+    }
+
+    Child.on({ ready });
+
+    const start = await hold(new Test());
+    expect(ready).not.toBeCalled();
+
+    start();
+    expect(ready).toBeCalledTimes(1);
+  });
+
+  it('will reject with an error thrown or rejected in setup', async () => {
+    const error = new Error('refused');
+
+    class Sync extends Model {
+      protected new() {
+        throw error;
+      }
+    }
+
+    class Async extends Model {
+      protected async new() {
+        throw error;
+      }
+    }
+
+    const stop = Model.on({ catch: () => {} });
+
+    await expect(hold(new Sync())).rejects.toBe(error);
+    await expect(hold(new Async())).rejects.toBe(error);
+    stop();
+  });
+
+  it('will reject once destroyed while setup is still pending', async () => {
+    class Test extends Model {
+      protected new() {
+        return new Promise<void>(() => {});
+      }
+    }
+
+    const test = new Test();
+    const held = hold(test);
+
+    test.set(null);
+    await expect(held).rejects.toThrow(`${test} is destroyed.`);
+  });
+
+  it('will resolve a no-op for an active instance or a second hold', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const active = Test.new();
+    await flushMicrotasks();
+    (await hold(active))();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    const test = new Test();
+    const first = hold(test);
+    const second = await hold(test);
+
+    second();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(1);
+
+    (await first)();
+    await flushMicrotasks();
+    expect(effect).toHaveBeenCalledTimes(2);
+  });
+
+  it('will not start effects of an instance destroyed before release', async () => {
+    const effect = vi.fn();
+
+    class Test extends Model {
+      protected new() {
+        this.get(effect);
+      }
+    }
+
+    const test = new Test();
+    const start = await hold(test);
+
+    test.set(null);
+    start();
+    await flushMicrotasks();
+    expect(effect).not.toHaveBeenCalled();
+  });
+});
+
 describe('activation', () => {
   // e.g. React element internals like `_owner`, installed before activation
   it('will ignore non-configurable own value properties', () => {
@@ -3931,6 +4103,57 @@ describe('activation', () => {
     expect(didInit).not.toBeCalled();
   });
 
+  it('will keep a shared state held by one released before activation', () => {
+    class Shared extends Model {}
+
+    const shared = Shared.new();
+
+    class Holder extends Model {
+      shared = shared;
+    }
+
+    new Holder().set(null);
+
+    expect(shared.get(null)).toBe(false);
+  });
+
+  it('will keep a state built beforehand and held by one released before activation', () => {
+    class Shared extends Model {}
+
+    const shared = new Shared();
+
+    class Holder extends Model {
+      shared = shared;
+    }
+
+    new Holder().set(null);
+    event(shared);
+
+    expect(shared.get(null)).toBe(false);
+  });
+
+  it('will keep a state built after one whose activation fails', () => {
+    class Child extends Model {}
+    class Other extends Model {}
+
+    class Parent extends Model {
+      _child = new Child();
+
+      new() {
+        throw new Error('boom');
+      }
+    }
+
+    const parent = new Parent();
+    const other = new Other();
+
+    expect(() => event(parent)).toThrow('boom');
+    expect(parent._child.get(null)).toBe(true);
+    expect(other.get(null)).toBe(false);
+
+    other.set(null);
+  });
+
   describe('warning', () => {
     const warn = mockWarn();
 
@@ -3975,6 +4198,14 @@ describe('activation', () => {
       ['will not warn if activated', () => Child.new()],
       ['will not warn if placed in a context', () => new Context(new Child())],
       ['will not warn if released', () => new Child().set(null)],
+      ['will not warn for children of a state released before activation', () => {
+        class Parent extends Model {
+          child = new Child();
+          self = this;
+        }
+
+        new Parent().set(null);
+      }],
       ['will not warn if adopted by an owner', () => {
         class Parent extends Model {
           child = new Child();
@@ -4503,7 +4734,7 @@ describe('on setup / ready stages (static)', () => {
     await expect(Promise.resolve(settled)).rejects.toThrow('failed');
   });
 
-  it('will destroy what was built if an init callback throws', async () => {
+  it('will not start field children if an init callback throws', async () => {
     const log: string[] = [];
     const handler = vi.fn();
     let self!: Level;
@@ -4533,7 +4764,7 @@ describe('on setup / ready stages (static)', () => {
       );
 
     expect(create).toThrow('abort');
-    expect(log).toEqual(['logger new', 'logger destroyed', 'level destroyed']);
+    expect(log).toEqual(['level destroyed']);
     expect(self.get(null)).toBe(true);
     expect(self.logger.get(null)).toBe(true);
 
@@ -4566,12 +4797,12 @@ describe('on setup / ready stages (static)', () => {
   });
 
   it('will rethrow if an init callback destroys the instance then throws', () => {
-    const destroyed = vi.fn();
+    const didCreate = vi.fn();
     let self!: Test;
 
     class Child extends Model {
       protected new() {
-        return destroyed;
+        didCreate();
       }
     }
 
@@ -4587,8 +4818,9 @@ describe('on setup / ready stages (static)', () => {
       });
 
     expect(create).toThrow('abort');
-    expect(destroyed).toBeCalledTimes(1);
     expect(self.get(null)).toBe(true);
+    expect(self.child.get(null)).toBe(true);
+    expect(didCreate).not.toBeCalled();
   });
 
   it('will destroy the instance if a setup handler throws', async () => {
@@ -4792,8 +5024,8 @@ describe('on setup / ready stages (static)', () => {
       );
 
     expect(create).toThrow('abort');
-    expect(log).toEqual(['leaf', 'root']);
-    expect(built.map((x) => x.get(null))).toEqual([true, true, true]);
+    expect(log).toEqual(['root']);
+    expect(built.map((x) => x.get(null))).toEqual([true, true]);
 
     await flushMicrotasks();
     expect(warn).not.toBeCalled();
@@ -4814,7 +5046,7 @@ describe('on setup / ready stages (static)', () => {
     let pending: unknown;
 
     try {
-      test.get('value', true);
+      void test.value;
     } catch (thrown) {
       pending = thrown;
     }

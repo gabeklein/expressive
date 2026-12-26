@@ -77,7 +77,7 @@ export class Link extends Component {
     if (download !== undefined && download !== false) return;
 
     e.preventDefault();
-    this.route.goto(this.to, this.replace);
+    this.route.go(this.href, this.replace);
   };
 
   render({ children, to, replace, ...rest } = {} as Link.Props): Component.Node {

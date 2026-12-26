@@ -535,6 +535,13 @@ describe('suspense', () => {
       /[\w-]+\.value is not yet available\./
     );
     expect(() => instance.value).toThrow(expect.any(Promise));
+
+    try {
+      void instance.value;
+    } catch (thrown) {
+      expect(String(thrown)).toMatch(/[\w-]+\.value is not yet available\./);
+    }
+
     promise.resolve();
   });
 

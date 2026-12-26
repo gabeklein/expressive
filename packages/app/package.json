@@ -51,11 +51,11 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.1.0",
+    "@expressive/jsx": "^0.2.1",
     "acorn": "^8.15.0"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.98.0",
+    "@expressive/mvc": "^0.100.0",
     "@nativescript/core": ">=9"
   },
   "devDependencies": {

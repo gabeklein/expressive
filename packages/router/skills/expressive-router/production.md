@@ -92,7 +92,7 @@ general loader:
 
 ## Presentation settlement
 
-Every navigation (`goto`, `Link`, query mutation, memory `back`/`go`,
+Every navigation (`go`, `Link`, query mutation, memory `back`/`go(delta)`,
 popstate, or external History API call) runs through protected
 `Router.navigate(work)`, which React's adapter applies non-urgently by default.
 
@@ -113,8 +113,8 @@ function Status() {
 }
 ```
 
-For `goto`, `Link`, and query mutations, BrowserRouter writes the address after
-the screen settles. Back/Forward (including `back`/`go`, which delegate to
+For `go`, `Link`, and query mutations, BrowserRouter writes the address after
+the screen settles. Back/Forward (including `back`/`go(delta)`, which delegate to
 `history.go`) and external History calls change the address before the router
 receives them.
 
@@ -149,7 +149,7 @@ For suspended navigation, assert all three stages:
 When work can overlap, add a reverse-settlement case: start A, start B, resolve
 B, then A - A must not change state, history, or status.
 
-`goto()` returns `void` - observe rendered output and `navigating`; do not
+`go()` returns `void` - observe rendered output and `navigating`; do not
 await it as a completion signal.
 
 ## Host and URL boundary
@@ -176,7 +176,7 @@ Do not simulate these by relying on current normalization accidents - use the
 host/framework router until the feature lands.
 
 On React Native use Router directly. BrowserRouter binds to nothing without `window`;
-Link and NavLinks render DOM elements, so native buttons call `goto` instead.
+Link and NavLinks render DOM elements, so native buttons call `go` instead.
 
 ## Accessibility ownership
 

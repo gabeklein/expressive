@@ -6,17 +6,20 @@ export class Control extends Model {
   remaining = 30;
   dead?: boolean = undefined;
 
-  // new() runs once when ready. The returned function runs on
-  // teardown - handy for clearing timers or subscriptions.
+  // new() runs once on activation. A component places this instance, so
+  // the timer starts in an effect - it waits for mount, and the function
+  // it returns runs on teardown.
   protected new() {
-    const timer = setInterval(() => {
-      if (--this.remaining > 0) return;
+    this.get(() => {
+      const timer = setInterval(() => {
+        if (--this.remaining > 0) return;
 
-      this.dead = Math.random() > 0.5;
-      clearInterval(timer);
-    }, 1000);
+        this.dead = Math.random() > 0.5;
+        clearInterval(timer);
+      }, 1000);
 
-    return () => clearInterval(timer);
+      return () => clearInterval(timer);
+    });
   }
 
   // Async methods assign to `this` - no thunks needed.

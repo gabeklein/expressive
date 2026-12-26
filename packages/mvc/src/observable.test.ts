@@ -1494,7 +1494,7 @@ describe('observable', () => {
 });
 
 describe('emit', () => {
-  it.fails('will dispatch later events after a listener throws', () => {
+  it('will dispatch later events after a listener throws', () => {
     const test = {};
     const destroyed = vi.fn();
 
@@ -1508,5 +1508,117 @@ describe('emit', () => {
 
     event(test, null);
     expect(destroyed).toBeCalled();
+  });
+
+  it('will flush later batches after a batch listener throws', async () => {
+    const caught = mockUncaught();
+    const test = {};
+    const flushed = vi.fn().mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+
+    event(test);
+    listener(test, flushed, false);
+
+    event(test, 'a');
+    await flushMicrotasks();
+    event(test, 'b');
+    await flushMicrotasks();
+
+    expect(flushed).toBeCalledTimes(2);
+    expect(caught).toHaveLength(1);
+  });
+
+  it('will destroy when a later listener in the same pass throws', () => {
+    const test = {};
+    const later = vi.fn();
+    const destroyed = vi.fn();
+
+    event(test);
+    listener(test, () => void event(test, null), 'a');
+    listener(test, () => {
+      throw new Error('boom');
+    }, 'a');
+    listener(test, later, 'a');
+    listener(test, destroyed, null);
+
+    expect(() => event(test, 'a')).toThrow('boom');
+    expect(later).toBeCalled();
+    expect(destroyed).toBeCalled();
+  });
+
+  it('will drop listeners for a destroy queued mid-pass', () => {
+    const test = {};
+
+    event(test);
+    listener(test, () => void event(test, null), 'a');
+    listener(test, () => {}, null);
+
+    const o = observer(test)!;
+
+    event(test, 'a');
+    expect(o.listeners.size).toBe(0);
+  });
+
+  it('will run every cleanup when one throws, rethrow the first and report the rest', async () => {
+    const caught = mockUncaught();
+    const test = {};
+    const after = vi.fn();
+
+    event(test);
+    listener(test, () => {
+      throw new Error('first');
+    }, null);
+    listener(test, () => {
+      throw new Error('second');
+    }, null);
+    listener(test, after, null);
+
+    expect(() => event(test, null)).toThrow('first');
+    expect(after).toBeCalled();
+
+    await flushMicrotasks();
+    expect(caught).toEqual([new Error('second')]);
+  });
+
+  it('will start later listeners when one throws on the initial event', () => {
+    const test = {};
+    const later = vi.fn();
+
+    listener(test, () => {
+      throw new Error('boom');
+    }, true);
+    listener(test, later, true);
+
+    expect(() => event(test)).toThrow('boom');
+    expect(later).toBeCalled();
+  });
+
+  it('will deliver an event queued before a listener throws', () => {
+    const test = {};
+    const queued = vi.fn();
+
+    event(test);
+    listener(test, () => void event(test, 'b'), 'a');
+    listener(test, () => {
+      throw new Error('boom');
+    }, 'a');
+    listener(test, queued, 'b');
+
+    expect(() => event(test, 'a')).toThrow('boom');
+    expect(queued).toBeCalled();
+  });
+
+  it('will not resend the initial event after a listener throws on it', () => {
+    const test = {};
+    const ready = vi.fn(() => {
+      throw new Error('boom');
+    });
+
+    listener(test, ready, true);
+
+    expect(() => event(test)).toThrow('boom');
+    event(test, 'value');
+    expect(ready).toBeCalledTimes(1);
   });
 });

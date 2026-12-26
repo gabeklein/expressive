@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e';
+import { expect, pause, test } from '../../../e2e';
 
 test('will hold the screen when deferred and flash the fallback when urgent', async ({ page, open }) => {
   await page.clock.install();
@@ -25,9 +25,11 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   await expect(bar).not.toHaveAttribute('data-busy');
   await expect(box).toBeChecked();
 
+  await pause(page);
   await page.getByRole('link', { name: 'Paintings' }).click();
   await hold('Foyer', '/');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(address).toHaveText('museum.example/paintings');
   await expect(view).toHaveText('PaintingsThe paintings wing, fully loaded.');
   await expect(view.locator('section')).toHaveClass('room rose');
@@ -36,12 +38,14 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   await box.uncheck();
   await expect(box).not.toBeChecked();
 
+  await pause(page);
   await page.getByRole('link', { name: 'Sculpture' }).click();
   await page.clock.runFor(100);
   await expect(address).toHaveText('museum.example/sculpture');
   await expect(view).toHaveText('unlocking…');
   await expect(view.locator('p')).toHaveClass('gate');
   await page.clock.runFor(700);
+  await page.clock.resume();
   await expect(view).toHaveText('SculptureThe sculpture wing, fully loaded.');
   await expect(view.locator('section')).toHaveClass('room gold');
   await expect(bar).not.toHaveAttribute('data-busy');
@@ -49,9 +53,11 @@ test('will hold the screen when deferred and flash the fallback when urgent', as
   await box.check();
   await expect(box).toBeChecked();
 
+  await pause(page);
   await page.getByRole('link', { name: 'Archives' }).click();
   await hold('Sculpture', '/sculpture');
   await page.clock.runFor(200);
+  await page.clock.resume();
   await expect(address).toHaveText('museum.example/archives');
   await expect(view).toHaveText('ArchivesThe archives wing, fully loaded.');
   await expect(view.locator('section')).toHaveClass('room teal');

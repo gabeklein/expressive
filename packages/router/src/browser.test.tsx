@@ -37,11 +37,11 @@ describe('BrowserRouter', () => {
   });
 
   it.each([
-    ['will push history on goto', false, 1],
-    ['will replace history on goto with replace', true, 0]
+    ['will push history on go', false, 1],
+    ['will replace history on go with replace', true, 0]
   ])('%s', async (_, replace, added) => {
     const before = window.history.length;
-    await act(async () => router.current.goto('/bar', replace));
+    await act(async () => router.current.go('/bar', replace));
     expect(router.current.path).toBe('/bar');
     expect(window.location.pathname).toBe('/bar');
     expect(window.history.length).toBe(before + added);
@@ -64,8 +64,8 @@ describe('BrowserRouter', () => {
     expect(router.current.hash).toBe('#section');
   });
 
-  it('will write query and fragment to location on goto', async () => {
-    await act(async () => router.current.goto('/results?q=hello#answer'));
+  it('will write query and fragment to location on go', async () => {
+    await act(async () => router.current.go('/results?q=hello#answer'));
     expect(window.location.pathname).toBe('/results');
     expect(window.location.search).toBe('?q=hello');
     expect(window.location.hash).toBe('#answer');
@@ -86,7 +86,7 @@ describe('BrowserRouter', () => {
   });
 
   it('will push to window.history when writing a query param', async () => {
-    await act(() => router.current.goto('/page?x=1#results'));
+    await act(() => router.current.go('/page?x=1#results'));
     router.current.query.set('x', '9');
     await router.current.set();
 
@@ -96,7 +96,7 @@ describe('BrowserRouter', () => {
   });
 
   it('will push to window.history when writing hash', async () => {
-    await act(() => router.current.goto('/page?x=1#intro'));
+    await act(() => router.current.go('/page?x=1#intro'));
     await router.current.set();
     const before = window.history.length;
 
@@ -221,8 +221,8 @@ describe('BrowserRouter navigation settlement', () => {
       </BrowserRouter>
     );
 
-    await step(() => router.goto('/a'));
-    await step(() => router.goto('/b'));
+    await step(() => router.go('/a'));
+    await step(() => router.go('/b'));
     expect(view.container.textContent).toBe('home');
     expect(window.location.pathname).toBe('/');
 
@@ -285,7 +285,7 @@ describe('BrowserRouter navigation settlement', () => {
       </Component>
     );
 
-    await step(() => router.goto('/slow'));
+    await step(() => router.go('/slow'));
     expect(view.container.textContent).toBe('busyhome');
 
     await release(pending);
@@ -293,12 +293,12 @@ describe('BrowserRouter navigation settlement', () => {
     router.set(null);
   });
 
-  it('will not let an older goto undo browser-driven navigation', async () => {
+  it('will not let an older go undo browser-driven navigation', async () => {
     location('/');
 
-    const goto = mockPromise<void>();
+    const go = mockPromise<void>();
     const external = mockPromise<void>();
-    const gates = [goto, external];
+    const gates = [go, external];
 
     class Test extends BrowserRouter {
       protected navigate(work: () => void) {
@@ -309,7 +309,7 @@ describe('BrowserRouter navigation settlement', () => {
     }
 
     const router = Test.new();
-    router.goto('/slow');
+    router.go('/slow');
     window.history.pushState(null, '', '/external');
 
     expect(router.path).toBe('/');
@@ -321,8 +321,8 @@ describe('BrowserRouter navigation settlement', () => {
 
     expect(router.path).toBe('/external');
 
-    goto.resolve();
-    await goto;
+    go.resolve();
+    await go;
     await Promise.resolve();
 
     expect(router.path).toBe('/external');

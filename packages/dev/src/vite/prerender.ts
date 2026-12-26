@@ -1,11 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { PRERENDERED, resolveProject } from "./project";
+import { LOADED, PRERENDERED } from "./project";
 import type { BuildOptions } from "./build";
 import { launch, type Page } from "./render";
-import { staticPaths } from "./routes";
-import { scanExports } from "./scan";
 
 export const FALLBACK = "200.html";
 
@@ -15,27 +13,20 @@ const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
 export async function prerender(root: string, options: BuildOptions = {}): Promise<string[]> {
-  const project = resolveProject(root);
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
   const written: string[] = [];
   let served = 0;
+  let decided = 0;
 
   if (!ROOT.test(shell) || !shell.includes("</head>")) throw new Error(`Prerendering needs a <head> and an empty <div id="root"> in the shell.`);
 
   writeFileSync(join(dir, FALLBACK), shell);
 
-  const { paths: listed, sources } = project.appDir ? await staticPaths(project.appDir, scanExports) : { paths: ["/"], sources: [] };
-
-  if (!listed.length && !sources.length) {
-    console.log("Prerendered 0 pages.");
-    return written;
-  }
-
   const { paths, render, close } = await launch(root, options);
 
   try {
-    const queue = new Set<unknown>([...listed, ...(await paths())]);
+    const queue = new Set<unknown>(await paths());
 
     for (const entry of queue) {
       const path = canonical(entry);
@@ -53,8 +44,13 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
           continue;
         }
 
-        if (page.path !== path) {
-          console.warn(`${path} redirected to ${page.path} at build - left to the client.`);
+        if (page == "unmatched") {
+          console.warn(`${path} matches no route - not prerendered.`);
+          continue;
+        }
+
+        if (page == "decided" || page.path !== path) {
+          decided++;
           continue;
         }
 
@@ -77,8 +73,9 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
   }
 
   const left = served ? ` - ${served} need${served == 1 ? "s" : ""} the server and render${served == 1 ? "s" : ""} in the browser` : "";
+  const decisions = decided ? ` - ${decided} redirect or not-found page${decided == 1 ? "" : "s"} render${decided == 1 ? "s" : ""} in the browser` : "";
 
-  console.log(`Prerendered ${written.length} page${written.length == 1 ? "" : "s"}${left}.`);
+  console.log(`Prerendered ${written.length} page${written.length == 1 ? "" : "s"}${left}${decisions}.`);
 
   return written;
 }
@@ -94,8 +91,10 @@ function canonical(path: unknown): string | undefined {
 }
 
 /** Put a rendered page into the shell: markup in `#root`, hoisted elements ahead of the head's `<title>`, rules last in the head. */
-export function fill(shell: string, { html, css, head, path }: Page): string {
-  const mark = path.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+export function fill(shell: string, { html, css, head, path, files = [] }: Page): string {
+  const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const mark = attribute(path);
+  const load = files.length ? ` ${LOADED}="${attribute(JSON.stringify(files))}"` : "";
   const marked = head.replace(HEAD, `<$1 ${PRERENDERED}`);
   const style = css ? `<style ${PRERENDERED}>${css.replace(/<\/(style)/gi, "<\\/$1")}</style>\n` : "";
   const end = shell.indexOf("</head>");
@@ -103,5 +102,5 @@ export function fill(shell: string, { html, css, head, path }: Page): string {
   const spot = title >= 0 ? title : end;
   const out = shell.slice(0, spot) + marked + shell.slice(spot, end) + style + shell.slice(end);
 
-  return out.replace(ROOT, (_, open) => `${open} ${PRERENDERED}="${mark}">${html}</div>`);
+  return out.replace(ROOT, (_, open) => `${open} ${PRERENDERED}="${mark}"${load}>${html}</div>`);
 }

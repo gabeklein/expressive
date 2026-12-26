@@ -4,6 +4,7 @@ import { Component } from './component';
 import { Context } from './context';
 import { Model, event } from './model';
 import { map } from './field/map';
+import { set } from './field/set';
 
 it('will default fallback to null and accept it as prop', () => {
   expect(Component.new().fallback).toBe(null);
@@ -14,6 +15,17 @@ it('will default fallback to null and accept it as prop', () => {
 it('will render children by default', () => {
   expect(Component.new({ children: 'hello' }).render()).toBe('hello');
   expect(Component.new({}).render()).toBe(null);
+});
+
+it('will render children and provide nothing for a given context', () => {
+  class Session extends Model {}
+
+  const context = new Context({ Session });
+  const provider = Component.new({ for: context, children: 'members' }, new Context());
+
+  expect(provider.render()).toBe('members');
+  expect(Context.get(provider).get(Session, false)).toBeUndefined();
+  context.pop();
 });
 
 it('will derive key from instance identity', () => {
@@ -87,6 +99,22 @@ it('will not assign an instance is returns', () => {
   expect(held).toBe(foo);
 });
 
+it('will run a field child set() callback for a write from is', () => {
+  const didSet = vi.fn();
+
+  class Child extends Model {
+    label = set('a', didSet);
+  }
+
+  class Foo extends Component {
+    child = new Child();
+  }
+
+  Foo.new({ is: (x: Foo) => void (x.child.label = 'b') } as any);
+
+  expect(didSet).toBeCalledWith('b', 'a');
+});
+
 it('will merge state and reset omitted props when reassigned', async () => {
   class Foo extends Component {
     value?: number = 10;
@@ -142,7 +170,7 @@ describe('twin construction', () => {
       const [kept, other] = keep == 'first' ? [a, b] : [b, a];
       const released = vi.fn();
 
-      other.get(null, released);
+      other.set(null, released);
       event(kept);
 
       await flushMicrotasks();
@@ -376,6 +404,20 @@ describe('for', () => {
     expect(session.name).toBe('Ada');
     expect(is).toBeCalledWith(session);
     expect(is).not.toBeCalledWith(provider);
+  });
+
+  it('will pass a provided class to is before its new()', () => {
+    const log: string[] = [];
+
+    class Target extends Model {
+      protected new() {
+        log.push('new');
+      }
+    }
+
+    Component.new({ for: Target, is: () => void log.push('is') } as any);
+
+    expect(log).toEqual(['is', 'new']);
   });
 
   it('will assign an object is returns to a provided class', () => {

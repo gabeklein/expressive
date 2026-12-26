@@ -39,7 +39,7 @@ function leafAt(path: string, ui: string | ((is: Capture) => Component.Node)) {
   return leaf;
 }
 
-const visit = (path: string) => act(async () => router.current.goto(path));
+const visit = (path: string) => act(async () => router.current.go(path));
 
 const settled = <T,>(module: ReturnType<typeof mockPromise<T>>, value: T) =>
   act(async () => {
@@ -123,14 +123,14 @@ describe('Route', () => {
     expect(leafAt('/', '/').anchor).toBe('/');
   });
 
-  describe('Route.goto', () => {
+  describe('Route.go', () => {
     it.each([
       ['will resolve relative paths via anchor', '/posts/foo', '/posts/:id', './edit', '/posts/foo/edit'],
       ['will preserve query in relative paths', '/posts/foo', '/posts/:id', './edit?tab=history', '/posts/foo/edit?tab=history'],
       ['will resolve a fragment against the Route, keeping query', '/posts/foo?view=full#intro', '/posts/:id', '#details', '/posts/foo?view=full#details'],
-      ['will navigate to the Route itself with no argument', '/posts/foo', '/posts/:id', undefined, '/posts/foo'],
+      ['will navigate to the Route itself with .', '/posts/foo', '/posts/:id', '.', '/posts/foo'],
       ['will pass absolute paths through to Router', '/posts/foo', '/posts/:id', '/about', '/about'],
-      ['will pop to a param ancestor from below', '/posts/foo/edit', (is: Capture) => <Route to="/posts/:id" is={is}><Route to="edit" as={text('edit')} /></Route>, undefined, '/posts/foo'],
+      ['will pop to a param ancestor from below', '/posts/foo/edit', (is: Capture) => <Route to="/posts/:id" is={is}><Route to="edit" as={text('edit')} /></Route>, '.', '/posts/foo'],
       ['will resolve relative paths from a nested Route against its full base', '/posts/foo/edit', (is: Capture) => <Route to="/posts/:id"><Route to="edit" is={is} as={text('edit')} /></Route>, '../tags', '/posts/foo/tags'],
       ['will swap a single param', '/document/123', '/document/:id', { id: '456' }, '/document/456'],
       ['will swap a later param, keeping the rest', '/a/1/2', '/a/:b/:c', { c: '9' }, '/a/1/9'],
@@ -140,26 +140,55 @@ describe('Route', () => {
       ['will let a flat leaf own every param in its pattern', '/org/1/user/2', '/org/:orgId/user/:userId', { orgId: '9' }, '/org/9/user/2']
     ])('%s', async (_, path, ui, to, url) => {
       const leaf = leafAt(path, ui);
-      await act(async () => leaf.goto(to as any));
+      await act(async () => leaf.go(to as any));
       expect(router.current.url).toBe(url);
       expect(window.location.pathname + window.location.search + window.location.hash).toBe(url);
     });
 
     it.each([
-      ['will throw resolving from an unmatched Route', '/elsewhere', '/posts/:id', undefined, /unresolved parameters/],
+      ['will throw resolving from an unmatched Route', '/elsewhere', '/posts/:id', '.', /unresolved parameters/],
       ['will throw when a swap leaves a param unresolved', '/elsewhere', '/document/:id', {}, /unresolved parameters/],
       ['will throw swapping on a Route with no params', '/about', '/about', { id: '1' }, /owns only \[none\]/],
       ['will throw on a param the Route does not declare', '/document/123', '/document/:id', { nope: 'x' }, /cannot set param "nope"/],
       ['will throw swapping a param inherited by a nested leaf', '/org/1/user/2', (is: Capture) => <Route to="org/:orgId"><Route to="user/:userId" is={is} as={() => null} /></Route>, { orgId: '9' }, /cannot set param "orgId"/]
     ])('%s', (_, path, ui, to, error) => {
       const leaf = leafAt(path, ui);
-      expect(() => leaf.goto(to as any)).toThrow(error);
+      expect(() => leaf.go(to as any)).toThrow(error);
+    });
+
+    it.each([undefined, null, false as const, ''])('will do nothing given %j', async (to) => {
+      const leaf = leafAt('/posts/foo', '/posts/:id');
+      const before = window.history.length;
+      await act(async () => leaf.go(to));
+      expect(router.current.url).toBe('/posts/foo');
+      expect(window.history.length).toBe(before);
+    });
+
+    it('will take what a call that may return nothing resolves to', async () => {
+      const leaf = leafAt('/posts/foo', '/posts/:id');
+      const save = async (moved: boolean): Promise<string | void> => {
+        if (moved) return '/posts/bar';
+      };
+      const go = (to: string | void) => leaf.go(to);
+
+      await act(() => save(false).then(go));
+      expect(router.current.url).toBe('/posts/foo');
+      await act(() => save(true).then(go));
+      expect(router.current.url).toBe('/posts/bar');
+    });
+
+    it('will move through history given a number', async () => {
+      const leaf = leafAt('/posts/foo', '/posts/:id');
+      const go = vi.spyOn(window.history, 'go').mockImplementation(() => {});
+      leaf.go(-1);
+      expect(go).toHaveBeenCalledWith(-1);
+      go.mockRestore();
     });
 
     it('will replace history on a param swap with replace', async () => {
       const leaf = leafAt('/document/123', '/document/:id');
       const before = window.history.length;
-      await act(async () => leaf.goto({ id: '456' }, true));
+      await act(async () => leaf.go({ id: '456' }, true));
       expect(window.location.pathname).toBe('/document/456');
       expect(window.history.length).toBe(before);
     });
@@ -177,7 +206,7 @@ describe('Route', () => {
       </Route>
     );
     expect(view.container.textContent).toBe('A');
-    await act(async () => router.current.goto('/b'));
+    await act(async () => router.current.go('/b'));
     expect(view.container.textContent).toBe('Other');
   });
 
@@ -190,7 +219,10 @@ describe('Route', () => {
       ['will let a first-declared literal win', '/posts/new', <Route>{literal}{dynamic}</Route>, 'literal'],
       ['will let a first-declared :param shadow a later catch-all', '/posts/foo', <Route>{dynamic}<Route to="*" as={text('catch-all')} /></Route>, 'dynamic'],
       ['will let a last catch-all catch what earlier siblings miss', '/anything/at/all', <Route><Route to="/" as={text('home')} /><Route to="*" as={text('not-found')} /></Route>, 'not-found'],
-      ['will let the first of equal matches win', '/posts/foo', <Route><Route to="/posts/:a" as={text('a')} /><Route to="/posts/:b" as={text('b')} /></Route>, 'a']
+      ['will let the first of equal matches win', '/posts/foo', <Route><Route to="/posts/:a" as={text('a')} /><Route to="/posts/:b" as={text('b')} /></Route>, 'a'],
+      ['will let an index shadow a later catch-all at its path', '/', <Route><Route as={text('index')} /><Route to="*" as={text('rest')} /></Route>, 'index'],
+      ['will let a catch-all take what an index beside it misses', '/x', <Route><Route as={text('index')} /><Route to="*" as={text('rest')} /></Route>, 'rest'],
+      ['will let a catch-all take its own path without an index', '/', <Route><Route to="about" as={text('about')} /><Route to="*" as={text('rest')} /></Route>, 'rest']
     ])('%s', async (_, path, ui, expected) => {
       expect(await at(path, ui)).toBe(expected);
     });
@@ -344,7 +376,7 @@ describe('Route', () => {
       );
       expect(view.container.textContent).toBe('chrome/1');
 
-      await act(async () => leaf.goto({ id: '2' }));
+      await act(async () => leaf.go({ id: '2' }));
       expect(view.container.textContent).toBe('chrome/2');
     });
   });
@@ -436,7 +468,7 @@ describe('Route', () => {
       );
       const before = window.history.length;
 
-      await act(() => router.current.goto('/old'));
+      await act(() => router.current.go('/old'));
       expect(window.location.pathname).toBe('/new');
       expect(window.history.length).toBe(before + 1);
     });
@@ -783,13 +815,13 @@ describe('Route', () => {
             </Route>
           );
 
-          await act(async () => router.goto('/document/1'));
+          await act(async () => router.go('/document/1'));
           await act(async () => gate.resolve('/login'));
           expect(getByText('login')).toBeDefined();
 
-          await act(async () => router.goto('/'));
+          await act(async () => router.go('/'));
           gate = mockPromise();
-          await act(async () => router.goto('/document/2'));
+          await act(async () => router.go('/document/2'));
           await act(async () => gate.resolve(null));
           expect(getByText('not found')).toBeDefined();
         });
@@ -808,7 +840,7 @@ describe('Route', () => {
           expect(router.rejected).toBe('/document/123');
           expect(getByText('not found')).toBeDefined();
 
-          await act(async () => router.goto('/document/999'));
+          await act(async () => router.go('/document/999'));
           expect(router.rejected === router.path).toBe(false);
           expect(getByText('doc')).toBeDefined();
         });
@@ -971,7 +1003,7 @@ describe('extends', () => {
     }
 
     it('will tolerate the layer render invoked bare', async () => {
-      router.current.goto('/a');
+      router.current.go('/a');
       const { root } = await mount(<Route to="a" as={Home} />);
       const { get, value } = Object.getOwnPropertyDescriptor(Route.prototype, 'render')!;
       const layer = unbind(get || value) as () => Component.Node;
@@ -1075,14 +1107,14 @@ describe('active and matches', () => {
     ['will exclude redirect routes', '/a', <><Route to="a" redirect="/a" /><Route to="a" /></>, 'a', ['/a']],
     ['will exclude none routes', '/missing', <><Route to="a" /><Route none as={text('404')} /></>, undefined, []]
   ])('%s', async (_, path, tree, active, matches) => {
-    router.current.goto(path);
+    router.current.go(path);
     const { root } = await mount(tree);
     expect(root.active?.to ?? root.active).toBe(active);
     expect(root.matches).toEqual(matches);
   });
 
   it('will update active and matches on navigation', async () => {
-    router.current.goto('/a');
+    router.current.go('/a');
     const { root } = await mount(ab);
     expect(root.active?.to).toBe('a');
     expect(root.matches).toEqual(['/a']);
@@ -1093,7 +1125,7 @@ describe('active and matches', () => {
   });
 
   it('will see through a scope to the matched child', async () => {
-    router.current.goto('/posts/recent');
+    router.current.go('/posts/recent');
     let recent!: Route;
     const { root } = await mount(
       <Route to="posts/*">
@@ -1106,7 +1138,7 @@ describe('active and matches', () => {
 
 describe('none', () => {
   it('will match when no sibling matches, yielding on navigation', async () => {
-    router.current.goto('/x');
+    router.current.go('/x');
     const { view } = await mount(
       <>
         <Route to="a" as={text('a')} />
@@ -1132,7 +1164,7 @@ describe('none', () => {
   });
 
   it('will take its base as path', async () => {
-    router.current.goto('/docs');
+    router.current.go('/docs');
     let fallback!: Route;
     await mount(
       <Route to="docs/*">
@@ -1143,7 +1175,7 @@ describe('none', () => {
   });
 
   it('will be scoped to its parent (section 404 does not leak)', async () => {
-    router.current.goto('/posts/recent');
+    router.current.go('/posts/recent');
     const { view } = await mount(
       <>
         <Route to="posts/*">
@@ -1166,7 +1198,7 @@ describe('none', () => {
     ['will reach a section 404 entering from outside the section', '/posts/a/b', 'posts404'],
     ['will reach a section route entering from outside the section', '/posts/a', 'post']
   ])('%s', async (_, path, expected) => {
-    router.current.goto('/');
+    router.current.go('/');
     const { view } = await mount(
       <>
         <Route as={text('home')} />
@@ -1184,7 +1216,7 @@ describe('none', () => {
   });
 
   it('will see through an anonymous group - nested match suppresses sibling none Route', async () => {
-    router.current.goto('/a');
+    router.current.go('/a');
     const { view } = await mount(
       <>
         <Route>
@@ -1509,6 +1541,43 @@ describe('a lazy page as `as`', () => {
 
     expect(caught).toEqual([failure]);
     expect(view.container.textContent).toBe('refused');
+  });
+
+  it('will not render a guarded scope\'s page when its async redirect rejects in-app', async () => {
+    location('/');
+    const gate = mockPromise<string | void>();
+    const failure = new Error('refused');
+    const page = vi.fn(text('secret'));
+    const caught: Error[] = [];
+
+    class App extends Route {
+      async catch(error: Error) {
+        caught.push(error);
+        this.fallback = <span>refused</span>;
+        await new Promise(() => {});
+      }
+    }
+
+    const view = await renderAct(
+      <App>
+        <Route to="" as={Home} />
+        <Route to="admin" redirect={() => gate}>
+          <Route as={page} />
+        </Route>
+      </App>
+    );
+
+    await visit('/admin');
+    expect(view.container.textContent).toBe('Home');
+
+    await act(async () => {
+      gate.reject(failure);
+      await gate.catch(() => {});
+    });
+
+    expect(caught).toEqual([failure]);
+    expect(view.container.textContent).toBe('refused');
+    expect(page).not.toHaveBeenCalled();
   });
 
   it('will reach the Route catch when the module rejects', async () => {

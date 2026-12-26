@@ -204,6 +204,19 @@ describe("node handler", () => {
     expect(res.end).toHaveBeenCalled();
   });
 
+  it("will reply 400 to a request it cannot read, without calling the handler", async () => {
+    const handler = vi.fn(async () => new Response("a"));
+    const res = outgoing();
+    const next = vi.fn();
+
+    toNode(handler)(incoming("GET", "/", { host: "a:b" }), res, next);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.end).toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("will pass on an error sending the reply", async () => {
     const error = new Error("Closed");
     const res = Object.assign(outgoing(), { setHeader: () => { throw error; } });

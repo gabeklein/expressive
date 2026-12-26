@@ -580,7 +580,7 @@ describe('cmd', () => {
       expect(lines).toEqual(['child destroyed', 'parent destroyed']);
     });
 
-    it('will tear down field children when the build aborts', async () => {
+    it('will start field children only for a build that completes', async () => {
       let loads = 0;
 
       class Logger extends Model {
@@ -603,16 +603,31 @@ describe('cmd', () => {
       expect(await call(Test, 'late')).toBe(0);
       expect(loads).toBe(1);
       expect(lines).toEqual([
-        'logger new',
-        'logger destroyed',
         '! Unknown option --nope.\nUsage: test [options] <command>',
-        'logger new',
-        'logger destroyed',
         'logger new',
         'logger new',
         'logger destroyed',
         'logger destroyed'
       ]);
+    });
+
+    it('will start field children after argv fills the path', async () => {
+      class Logger extends Model {
+        parent = get(Test);
+
+        new() {
+          lines.push(`verbose=${this.parent.verbose}`);
+        }
+      }
+
+      class Test extends Model {
+        verbose = flag();
+        logger = new Logger();
+        child = cmd({ from: Leaf });
+      }
+
+      expect(await call(Test, '--verbose', 'child')).toBe(0);
+      expect(lines).toEqual(['verbose=true']);
     });
 
     it('will wait for async new() on the path before run', async () => {

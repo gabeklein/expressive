@@ -1,6 +1,6 @@
 {
   "name": "@expressive/dev",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "description": "App host for Expressive: expressive dev and dev build over Vite, file-based routes on @expressive/dom, server calls and server Models.",
   "license": "MIT",
   "author": {
@@ -36,6 +36,10 @@
       "types": "./dist/fetch.d.ts",
       "default": "./dist/fetch.js"
     },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
     "./jsx-runtime": {
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"
@@ -50,7 +54,7 @@
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public"
@@ -66,18 +70,18 @@
     "example:e2e": "cd example && playwright test"
   },
   "dependencies": {
-    "@expressive/cli": "^0.3.1",
-    "@expressive/dom": "^0.14.0",
-    "@expressive/env": "^0.2.1",
-    "@expressive/jsx": "^0.1.0",
-    "@expressive/inspect": "^0.6.8",
-    "@expressive/router": "^0.11.0",
-    "@expressive/rpc": "^0.5.2",
+    "@expressive/cli": "^0.3.3",
+    "@expressive/dom": "^0.14.2",
+    "@expressive/env": "^0.2.3",
+    "@expressive/jsx": "^0.2.2",
+    "@expressive/inspect": "^0.6.10",
+    "@expressive/router": "^0.13.0",
+    "@expressive/rpc": "^0.6.1",
     "es-module-lexer": "^1.6.0",
     "vite": "^8.0.0"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.98.0"
+    "@expressive/mvc": "^0.100.0"
   },
   "devDependencies": {
     "@expressive/mvc": "workspace:^",

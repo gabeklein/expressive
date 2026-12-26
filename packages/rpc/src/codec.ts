@@ -43,7 +43,7 @@ function into(value: unknown, seen: Set<object>): unknown {
 
     const out: Record<string, unknown> = {};
 
-    for (const [key, item] of Object.entries(value)) if (item !== undefined && !unlisted(item)) out[key] = into(item, seen);
+    for (const [key, item] of Object.entries(value)) if (item !== undefined && !unlisted(item)) own(out, key, into(item, seen));
 
     const keys = Object.keys(out);
 
@@ -55,6 +55,10 @@ function into(value: unknown, seen: Set<object>): unknown {
 
 /** What JSON leaves out of an object and nulls in an array. */
 const unlisted = (value: unknown) => typeof value == "function" || typeof value == "symbol";
+
+/** Set `key` as an own property - `__proto__` too, never the prototype. */
+const own = (out: Record<string, unknown>, key: string, value: unknown) =>
+  Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
 
 export function decode(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(decode);
@@ -93,7 +97,7 @@ export function decode(value: unknown): unknown {
 function entries(record: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
 
-  for (const key of Object.keys(record)) out[key] = decode(record[key]);
+  for (const key of Object.keys(record)) own(out, key, decode(record[key]));
 
   return out;
 }
