@@ -1,69 +1,48 @@
 // Shared stylesheet lives at the examples root - pull it in directly.
 import styles from '@examples/global.css?raw';
-import { home, tree, type Directory } from '@examples/pages';
+import { home, leaves, tree } from '@examples/tree';
 
-const leaves = (dirs: Directory[]): Directory[] =>
-  dirs.flatMap((d) => (d.children ? leaves(d.children) : d));
+declare const __PACKAGES__: Record<string, string>;
 
 export const GROUPS = tree;
 export const EXAMPLE_LABELS = Object.fromEntries(
   leaves(GROUPS).map(({ path, label }) => [path, label])
 );
 
-// `*/**/*` requires at least one folder under examples/ - skips top-level
-// SPA scaffolding (package.json, vite.config.ts, main.tsx, etc.).
-const FILES = import.meta.glob(['@examples/*/**/*', '!@examples/**/*.spec.ts'], {
-  query: '?raw',
-  import: 'default',
-  eager: true
-}) as Record<string, string>;
+const FILES = import.meta.glob(
+  ['@examples/{pages,common}/**/*.{ts,tsx,css}', '!@examples/**/*.spec.ts'],
+  { query: '?raw', import: 'default', eager: true }
+) as Record<string, string>;
 
-const ENTRY = `\
-import './global.css';
-import '@expressive/react';
-import { createRoot } from 'react-dom/client';
-import App from './App';
+const HIGHLIGHTED = import.meta.glob(
+  ['@examples/pages/**/*.{ts,tsx,css}', '!@examples/**/*.spec.ts'],
+  { query: '?raw&highlight', import: 'default' }
+) as Record<string, () => Promise<string>>;
 
-// Matches the dev harness: centers/constrains example content via global.css.
-document.body.classList.add('example');
-
-createRoot(document.getElementById('root')!).render(<App />);
-`;
-
-
+/** Source of each example by slug, then file name. */
 export const examples: Record<string, Record<string, string>> = {};
-export const layout: Record<string, string> = {};
-export const common: Record<string, string> = {};
 
-layout['/global.css'] = styles;
+const common: Record<string, string> = {};
+const highlighted: Record<string, () => Promise<string>> = {};
+
+// Vite keys a glob by the literal alias or by the resolved path.
+const relative = (path: string) => path.split(/[/@]examples\//).pop()!;
+
+for (const [path, load] of Object.entries(HIGHLIGHTED))
+  highlighted[relative(path)] = load;
 
 for (const [path, code] of Object.entries(FILES)) {
-  if (path.includes('/dist/')) continue;
-
-  // Vite resolves the @examples alias; key may be '@examples/...' (literal)
-  // or '/.../examples/...' (resolved). Split on either boundary.
-  const segments = path.split(/[/@]examples\//).pop()!.split('/');
+  const [root, ...segments] = relative(path).split('/');
   const file = segments.pop()!;
 
-  // Group manifests order the nav; they aren't sandbox files.
-  if (file === 'index.ts') continue;
-
-  // Shared chrome library. Examples import via the `@common` dev alias; only
-  // files an example actually reaches ship with its sandbox (see getFiles).
-  if (segments[0] === 'common') {
-    common[['', ...segments, file].join('/')] = code;
-    continue;
-  }
-
-  // Routable example content lives under pages/<group>/<example>/. Anything
-  // else (the app/ dev-shell) is harness, not a sandbox.
-  if (segments[0] !== 'pages') continue;
-
-  const slug = segments.slice(1).join('/');
-  const target = examples[slug] ??= {};
-  // Sandboxes have no alias resolution - point at the adjacent folder instead.
-  target[`/${file}`] = code.replace(/(['"])@common(?=[/'"])/g, '$1./common');
+  if (root === 'common') common[['common', ...segments, file].join('/')] = code;
+  // Group manifests order the nav; they aren't example files.
+  else if (file !== 'index.ts') (examples[segments.join('/')] ??= {})[file] = code;
 }
+
+/** Highlighted markup for one file, rendered at build time. */
+export const highlight = (name: string, file: string) =>
+  highlighted[`pages/${name}/${file}`]();
 
 // Paths that have moved. The old URLs are cited by docs, llms.txt and the
 // published skill, so they redirect to the page rather than the landing example.
@@ -88,73 +67,79 @@ export const REDIRECT =
 export const exampleSlug = (path = '') =>
   path.replace(/^\/examples\//, '').replace(/\/+$/, '');
 
-for (const folder of Object.values(examples)) {
-  const cssImports = Object.keys(folder)
-    .filter((p) => p.endsWith('.css'))
-    .map((p) => `import '.${p}';\n`)
-    .join('');
+const ENTRY = `\
+import './global.css';
+import '@expressive/react';
+import { createRoot } from 'react-dom/client';
+import App from './App';
 
-  folder['/index.tsx'] = cssImports + ENTRY;
-}
+createRoot(document.getElementById('root')!).render(<App />);
+`;
 
-// Matches `import ... '...'` and re-exports (`export ... from '...'`).
-const IMPORT = /(?:import|export)\s+(?:[^'"]*?from\s+)?['"]([^'"]+)['"]/g;
+const HTML = `\
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Expressive MVC example</title>
+  </head>
+  <body class="example">
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+  </body>
+</html>
+`;
 
-/** Resolve a relative specifier against the flat `common` registry. */
-function resolve(spec: string, from: string) {
-  if (!spec.startsWith('.')) return;
+/** A complete Vite project for an example, on the published packages. */
+export function projectFor(name: string) {
+  const files: Record<string, string> = {
+    'index.html': HTML,
+    'index.tsx': ENTRY,
+    'global.css': styles,
+    ...common,
+  };
 
-  const path = from.split('/').slice(0, -1);
+  // A project has no alias resolution - point at the adjacent folder instead.
+  for (const [file, code] of Object.entries(examples[name]))
+    files[file] = code.replace(/(['"])@common(?=[/'"])/g, '$1./common');
 
-  for (const part of spec.split('/'))
-    if (part === '..') path.pop();
-    else if (part !== '.') path.push(part);
+  const dependencies: Record<string, string> = {
+    react: '^19',
+    'react-dom': '^19',
+  };
 
-  const joined = path.join('/');
+  for (const code of Object.values(files))
+    for (const [pkg] of code.matchAll(/@expressive\/[a-z-]+/g))
+      dependencies[pkg] = __PACKAGES__[pkg];
 
-  for (const suffix of ['', '.ts', '.tsx', '/index.ts', '/index.tsx'])
-    if (joined + suffix in common) return joined + suffix;
-}
-
-/** Collect the transitive closure of common files reachable from `code`. */
-function collect(code: string, from: string, into: Set<string>) {
-  for (const [, spec] of code.matchAll(IMPORT)) {
-    const hit = resolve(spec, from);
-
-    if (hit && !into.has(hit)) {
-      into.add(hit);
-      collect(common[hit], hit, into);
-    }
-  }
-}
-
-export function getFiles(name: string) {
-  const source = examples[name];
-  const files: Record<string, any> = {};
-
-  for (const [path, code] of Object.entries(layout))
-    files[path] = { hidden: true, code };
-
-  // Insertion order drives Sandpack's tab order; push CSS to the end.
-  const sorted = Object.entries(source).sort(
-    ([a], [b]) => Number(a.endsWith('.css')) - Number(b.endsWith('.css'))
+  files['package.json'] = JSON.stringify(
+    {
+      name: `expressive-${name.replace('/', '-')}`,
+      private: true,
+      type: 'module',
+      scripts: { dev: 'vite' },
+      dependencies,
+      devDependencies: { typescript: '^5', vite: '^7' },
+    },
+    null,
+    2
   );
-
-  for (const [path, code] of sorted) {
-    if (path === '/index.css') continue;
-    // /index.tsx is generated boilerplate from the sandbox plugin.
-    files[path] = path === '/index.tsx' ? { hidden: true, code } : code;
-  }
-
-  // Shared chrome ships hidden: no editor tab, but present on eject so the
-  // sandbox remains a complete, working project.
-  const used = new Set<string>();
-
-  for (const [path, code] of Object.entries(source))
-    collect(code, path, used);
-
-  for (const path of used)
-    files[path] = { hidden: true, code: common[path] };
+  files['tsconfig.json'] = JSON.stringify(
+    {
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        jsx: 'react-jsx',
+        strict: true,
+        noEmit: true,
+        types: ['vite/client'],
+      },
+    },
+    null,
+    2
+  );
 
   return files;
 }

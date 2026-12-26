@@ -1,3 +1,6 @@
 {
-  "rewrites": [{ "source": "/**", "destination": "/__spa-fallback.html" }]
+  "rewrites": [
+    { "source": "/frame/", "destination": "/frame/index.html" },
+    { "source": "/**", "destination": "/__spa-fallback.html" }
+  ]
 }

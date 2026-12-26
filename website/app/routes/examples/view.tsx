@@ -8,12 +8,11 @@ import {
   exampleSlug,
   examples,
   EXAMPLE_LABELS,
-  getFiles,
   MOVED,
   REDIRECT,
 } from './loader';
 
-const Sandbox = lazy(() => import('@/components/Sandbox'));
+const Example = lazy(() => import('@/components/example/Example'));
 
 export function meta({ params }: { params: { '*'?: string } }) {
   const slug = exampleSlug(params['*']);
@@ -25,7 +24,7 @@ export function meta({ params }: { params: { '*'?: string } }) {
       {
         name: 'description',
         content:
-          'Interactive examples of class-based reactive state with Expressive MVC - editable and runnable in the browser.',
+          'Interactive examples of class-based reactive state with Expressive MVC - full source beside the running program.',
       },
     ];
 
@@ -33,7 +32,7 @@ export function meta({ params }: { params: { '*'?: string } }) {
     { title: `${label} Example - Expressive MVC` },
     {
       name: 'description',
-      content: `${label} built with Expressive MVC - class-based reactive state for React, editable and runnable in the browser.`,
+      content: `${label} built with Expressive MVC - class-based reactive state for React, full source beside the running program.`,
     },
   ];
 }
@@ -41,9 +40,8 @@ export function meta({ params }: { params: { '*'?: string } }) {
 function SourceListing({ name }: { name: string }) {
   const label = EXAMPLE_LABELS[name].replace(/`/g, '');
   const files = Object.entries(examples[name])
-    .filter(([path]) => path !== '/index.tsx')
     .sort(([a], [b]) =>
-      a === '/App.tsx' ? -1 : b === '/App.tsx' ? 1 : a.localeCompare(b)
+      a === 'App.tsx' ? -1 : b === 'App.tsx' ? 1 : a.localeCompare(b)
     );
 
   return (
@@ -52,12 +50,12 @@ function SourceListing({ name }: { name: string }) {
         <CodeLabel label={EXAMPLE_LABELS[name]} />
       </h1>
       <p className="mt-2 text-fd-muted-foreground">
-        {label} demo built with Expressive MVC - the complete source below
-        runs as an editable sandbox when JavaScript is enabled.
+        {label} demo built with Expressive MVC - the complete source is below,
+        and runs beside it when JavaScript is enabled.
       </p>
       {files.map(([path, code]) => (
         <section key={path} className="mt-6">
-          <h2 className="font-mono text-sm font-medium">{path.slice(1)}</h2>
+          <h2 className="font-mono text-sm font-medium">{path}</h2>
           <pre className="mt-2 overflow-x-auto rounded-lg border border-fd-border p-4 text-sm">
             <code>{code}</code>
           </pre>
@@ -88,10 +86,9 @@ export default function CodeSample() {
       <div className="absolute inset-0 flex flex-col">
         {ready ? (
           <Suspense fallback={listing}>
-            <Sandbox
+            <Example
+              key={name}
               name={name}
-              label={EXAMPLE_LABELS[name]}
-              files={getFiles(name)}
               navigationOpen={navigationOpen}
               onOpenNavigation={openNavigation}
             />

@@ -1,10 +1,6 @@
 import { Link } from 'react-router';
-import {
-  examples,
-  EXAMPLE_LABELS,
-  getFiles,
-} from '@/routes/examples/loader';
-import Sandbox from '@/components/Sandbox';
+import { examples } from '@/routes/examples/loader';
+import Example from '@/components/example/Example';
 
 interface PlaygroundProps {
   of: string;
@@ -17,12 +13,8 @@ export default function Playground({ of, height = 480 }: PlaygroundProps) {
 
   return (
     <div className="not-prose my-6">
-      <div
-        style={{ height }}
-        className="relative overflow-hidden rounded-xl border border-fd-border">
-        <div className="absolute inset-0 flex flex-col">
-          <Sandbox name={of} label={EXAMPLE_LABELS[of]} files={getFiles(of)} />
-        </div>
+      <div style={{ height }}>
+        <Example name={of} />
       </div>
       <div className="mt-2 text-right">
         <Link

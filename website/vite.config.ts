@@ -1,13 +1,14 @@
 import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig, runnerImport, type Plugin } from 'vite';
+import { defineConfig, runnerImport, type Plugin, type PluginOption } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import mdx from 'fumadocs-mdx/vite';
 import * as MdxConfig from './source.config';
-import { resolve, join, dirname } from 'path';
+import { resolve, join, dirname, extname } from 'path';
 import { cp, glob, mkdir, readFile, writeFile } from 'fs/promises';
 import { readdirSync, readFileSync } from 'fs';
 import { createGetUrl, getSlugs } from 'fumadocs-core/source';
+import { codeToHtml } from 'shiki';
 
 export default defineConfig({
   define: {
@@ -16,14 +17,10 @@ export default defineConfig({
     ),
     __LIB_TESTS__: countTests(resolve(__dirname, '../packages')),
     __LIB_SIZES__: readSizes(resolve(__dirname, '../size-report.json')),
-    __SANDBOX_DEPS__: JSON.stringify(sandboxDeps()),
+    __PACKAGES__: JSON.stringify(publishedVersions()),
   },
   optimizeDeps: {
     include: [
-      '@codemirror/autocomplete',
-      '@codemirror/state',
-      '@codemirror/view',
-      '@codesandbox/sandpack-react',
       'lucide-react',
       'next-themes',
       'react',
@@ -42,14 +39,18 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {
-      '@examples': resolve(__dirname, '../examples')
+      '@examples': resolve(__dirname, '../examples'),
+      '@common': resolve(__dirname, '../examples/common')
     }
   },
   plugins: [
+    exampleFrame(),
+    highlightSource(),
     mdx(MdxConfig),
-    tailwindcss(),
-    reactRouter(),
-    tsconfigPaths(),
+    tailwindcss() as PluginOption,
+    reactRouter() as PluginOption,
+    // Examples have their own, mapping packages to source: a second copy of each.
+    tsconfigPaths({ projects: ['./tsconfig.json'] }),
     serveSkills()
   ]
 });
@@ -66,49 +67,108 @@ function countTests(dir: string): number {
   return total;
 }
 
-/**
- * Sandpack installs each example's `@expressive/*` deps from npm, where
- * `latest` made the live site disagree with local review - that resolves the
- * workspace, which is never behind. Pin to workspace versions instead, and
- * report where the workspace is ahead of what has been published.
- */
-function sandboxDeps() {
+function publishedVersions() {
   const dir = resolve(__dirname, '../packages');
-  const deps: Record<string, string> = {};
+  const versions: Record<string, string> = {};
 
   for (const entry of readdirSync(dir)) {
     const pkg = JSON.parse(readFileSync(join(dir, entry, 'package.json'), 'utf8'));
 
-    if (!pkg.private) deps[pkg.name] = pkg.version;
+    if (!pkg.private) versions[pkg.name] = pkg.version;
   }
 
-  warnPending(deps);
-
-  return deps;
+  return versions;
 }
 
-function warnPending(deps: Record<string, string>) {
-  const dir = resolve(__dirname, '../.changeset');
-  const pending = new Map<string, string[]>();
+const frameHtml = (head: string, entry: string) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Example</title>
+${head}
+</head>
+<body class="example">
+<div id="root"></div>
+<script type="module" src="${entry}"></script>
+</body>
+</html>
+`;
 
-  for (const entry of readdirSync(dir)) {
-    if (!entry.endsWith('.md') || entry === 'README.md') continue;
+/**
+ * Serves `/frame/`, the document an example runs in. A route would render
+ * through `root.tsx` and its stylesheet, where an example must see only its own.
+ * `pre` puts it ahead of React Router's middleware, which answers everything.
+ */
+function exampleFrame(): Plugin {
+  const entry = resolve(__dirname, 'app/frame.tsx');
+  let ref: string | undefined;
 
-    const text = readFileSync(join(dir, entry), 'utf8');
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  return {
+    name: 'example-frame',
+    enforce: 'pre',
+    configureServer(server) {
+      server.middlewares.use('/frame', async (req, res, next) => {
+        try {
+          const refresh =
+            '<script type="module" src="/@id/__x00__virtual:react-router/inject-hmr-runtime"></script>';
+          const html = await server.transformIndexHtml(
+            '/frame/',
+            frameHtml(refresh, '/app/frame.tsx')
+          );
 
-    if (!front) continue;
+          res.setHeader('Content-Type', 'text/html');
+          res.end(html);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+    buildStart() {
+      if (this.environment.mode === 'build' && this.environment.name === 'client')
+        ref = this.emitFile({ type: 'chunk', id: entry, name: 'frame' });
+    },
+    generateBundle(_options, bundle) {
+      if (!ref || this.environment.name !== 'client') return;
 
-    for (const [, name] of front[1].matchAll(/^\s*["']?(@expressive\/[a-z-]+)["']?\s*:/gm))
-      if (name in deps) pending.set(name, [...(pending.get(name) ?? []), entry]);
-  }
+      const file = this.getFileName(ref);
+      const chunk = bundle[file];
+      const css = chunk.type === 'chunk' ? [...chunk.viteMetadata!.importedCss] : [];
 
-  for (const [name, files] of pending)
-    console.warn(
-      `Sandbox: ${name} pins ${deps[name]}, the last published version, but ` +
-        `${files.join(', ')} describes changes not in it. Examples relying on ` +
-        'unreleased behavior will not work on the live site until the next release.'
-    );
+      this.emitFile({
+        type: 'asset',
+        fileName: 'frame/index.html',
+        source: frameHtml(
+          css.map((href) => `<link rel="stylesheet" href="/${href}" />`).join('\n'),
+          `/${file}`
+        )
+      });
+    }
+  };
+}
+
+/** Loads `?raw&highlight` as the file's highlighted lines, so no highlighter ships. */
+function highlightSource(): Plugin {
+  return {
+    name: 'highlight-source',
+    enforce: 'pre',
+    async load(id) {
+      const [file, query] = id.split('?');
+
+      if (query !== 'raw&highlight') return;
+
+      const code = (await readFile(file, 'utf8')).trimEnd();
+      const html = await codeToHtml(code, {
+        lang: extname(file).slice(1),
+        themes: { light: 'github-light', dark: 'github-dark' },
+        defaultColor: false
+      });
+      const lines = html.slice(html.indexOf('<code>') + 6, html.lastIndexOf('</code>'));
+
+      return `export default ${JSON.stringify(lines)}`;
+    }
+  };
 }
 
 function readSizes(report: string): string {
@@ -126,7 +186,7 @@ interface ExampleDirectory {
   children?: ExampleDirectory[];
 }
 
-const EXAMPLES = resolve(__dirname, '../examples/pages.ts');
+const EXAMPLES = resolve(__dirname, '../examples/tree.ts');
 const EXAMPLES_INDEX = 'examples/index.md';
 
 function examplesIndex(tree: ExampleDirectory[]) {
