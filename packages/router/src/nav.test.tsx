@@ -138,6 +138,28 @@ it('will render an anonymous group transparently', async () => {
   expect(links(view)).toEqual(['/a', '/b']);
 });
 
+it('will group, not link, a scope whose class is marked as only hosting its routes', async () => {
+  class Host extends Route {
+    render() {
+      return super.render();
+    }
+  }
+
+  Object.defineProperty(Host, Symbol.for('@expressive/router#hosts'), { value: true });
+
+  class Folder extends Host {}
+
+  const view = await renderAct(
+    <Route as={Page}>
+      <Folder to="docs" label="Docs">
+        <Route to="a" />
+      </Folder>
+    </Route>
+  );
+
+  expect(links(view)).toEqual(['/docs/a']);
+});
+
 it('will wrap a group via an overridden Group slot', async () => {
   class Sectioned extends NavLinks {
     Group({ label, active, children }: { label?: string; active: boolean; children?: Component.Node }) {
