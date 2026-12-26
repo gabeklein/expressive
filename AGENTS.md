@@ -28,7 +28,7 @@ packages/sql    - SQL generator, datatypes, SQLite; re-exports orm (@expressive/
 packages/postgres - Postgres and PGlite; re-exports sql (@expressive/postgres)
 examples/       - Playground of crawlable example pages (see examples/AGENTS.md)
 website/        - Site: home and playground, on React Router
-docs/           - Docs site, an @expressive/dev app of .mdx pages on `Docs` from @expressive/mdx: kit/ holds pieces any docs could use, app/ is ours
+docs/           - Docs site, an @expressive/dev app of .mdx pages on `Docs` from @expressive/mdx
 ```
 
 ## Commands

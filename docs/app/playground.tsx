@@ -1,7 +1,7 @@
 import { Component, ref } from "@expressive/mvc";
 
-import { Tabs } from "../kit/blocks";
-import { style } from "../kit/style";
+import { Tabs } from "@expressive/mdx";
+import { style } from "./style";
 
 /** An example running in a frame, over its source - which `playground.ts` fills in at build. */
 export class Playground extends Component {
@@ -16,7 +16,7 @@ export class Playground extends Component {
     this.get(() => {
       const observer = new MutationObserver(this.paint);
 
-      observer.observe(document.documentElement, { attributeFilter: ["class"] });
+      observer.observe(document.documentElement, { attributeFilter: ["style"] });
       this.paint();
       return () => observer.disconnect();
     });
@@ -25,7 +25,9 @@ export class Playground extends Component {
   paint() {
     const page = this.frame.current?.contentDocument?.documentElement;
 
-    if (page) page.dataset.theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    const { colorScheme } = document.documentElement.style;
+
+    if (page) colorScheme ? (page.dataset.theme = colorScheme) : delete page.dataset.theme;
   }
 
   show(page: boolean) {
@@ -58,7 +60,7 @@ style(Playground, $ => ({
     $gap: "0px",
     $line: "transparent",
     $radius: "0px",
-    "--tabs-padding": "10px 10px 2px",
+    "--mdx-tabs": "10px 10px 2px",
     minWidth: 0,
     overflow: "auto",
     background: $.raised,

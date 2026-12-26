@@ -1,7 +1,7 @@
 import { Component } from "@expressive/mvc";
 import { childrenOf } from "@expressive/dev/jsx-runtime";
 
-import { style } from "../kit/style";
+import { style } from "./style";
 
 /** The first block beside the rest, one of which shows. On a narrow screen, one block in all. */
 export class Compare extends Component {
@@ -52,5 +52,5 @@ style(Compare, $ => ({
   _off: { $narrow: { display: "none" } },
   _switch: { display: "none", $narrow: { display: "flex", justifySelf: "start", maxWidth: "100%", boxSizing: "border-box", overflowX: "auto", padding: 4, background: $.fill, borderRadius: 99 } },
   _side: { bare: true, padding: [9, 15], borderRadius: 99, fontWeight: 500, fontSize: "0.9rem", lineHeight: 1.5, color: $.soft, whiteSpace: "nowrap" },
-  _on: { color: $.ink, background: $.paper, boxShadow: $.shadow },
+  _on: { color: $.ink, background: $.paper, boxShadow: "0 1px 3px rgb(0 0 0 / 0.1)" },
 }));

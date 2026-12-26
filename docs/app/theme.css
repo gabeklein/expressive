@@ -1,10 +1,6 @@
 :root {
   --mdx-accent: light-dark(#6a54e8, #a99cff);
-  color-scheme: light;
-}
-
-:root.dark {
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 
 body {

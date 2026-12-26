@@ -1,22 +1,17 @@
-import { Docs } from "@expressive/mdx";
+import { Docs, Search, ThemeToggle } from "@expressive/mdx";
 
-import { Card, Cards, Tabs } from "../../kit/blocks";
-import { Search } from "../../kit/search";
-import { style } from "../../kit/style";
-import { ThemeToggle } from "../../kit/theme";
 import { Community } from "../community";
 import { Compare } from "../compare";
 import { Logo } from "../logo";
 import { Playground } from "../playground";
+import { style } from "../style";
 
 export default class ExpressiveDocs extends Docs {
   site = "Expressive MVC";
+  edit = "https://github.com/gabeklein/expressive/edit/main/docs";
 
   pages = ["getting-started", "why-classes", "migrating-from-hooks", "comparisons", "guides", "api"];
 
-  Cards = Cards;
-  Card = Card;
-  Tabs = Tabs;
   Compare = Compare;
   Playground = Playground;
 
