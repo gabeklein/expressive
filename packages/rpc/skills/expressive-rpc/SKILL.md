@@ -43,7 +43,7 @@ A server module under `dir` may export:
 
 - `async` functions - the calls.
 - `Error` subclasses - rebuilt on the client when thrown, so `instanceof` holds; message and own fields cross.
-- Classes extending the export of a package with a [`remote` entry](#classes-from-a-package) - the client gets the class that entry makes.
+- Classes extending an export of a package's [`rpc-runtime`](#classes-from-a-package) - the client gets the class it makes.
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
@@ -129,13 +129,13 @@ An exported Error class crosses by the name it is exported under - `"type": "Dup
 
 ## Classes from a package
 
-A package opts in with a `remote` condition in its `exports`:
+A package opts in with an `rpc-runtime` path in its `exports` - as with `jsx-runtime`, only generated code imports it:
 
 ```json
-{ "exports": { ".": { "remote": "./remote.js", "default": "./server.js" } } }
+{ "exports": { ".": "./server.js", "./rpc-runtime": "./rpc-runtime.js" } }
 ```
 
-A server module may then export a class whose `extends` chain ends at an export of that remote entry. Its stub imports the same name from the entry and asks it for the client's class - the server's class body, fields and methods never ship. The entry's exports are the remote bases; the package's other exports are as before.
+A server module may then export a class whose `extends` chain ends at an export of that module. Its stub imports the same name from `<pkg>/rpc-runtime` and asks it for the client's class - the server's class body, fields and methods never ship. The rpc-runtime's exports are the remote bases; the package's other exports are as before.
 
 ```ts
 // api/notes.ts
@@ -151,20 +151,20 @@ import { Note } from "../api/notes";
 await Note.add({ text: "Hello" });   // whatever the package's client class offers
 ```
 
-The base carries one static per entry:
+The base carries one static per side:
 
-- Remote entry: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
-- Normal entry: `static serve(body)` answers it, called on the app's own class.
+- In `rpc-runtime`: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
+- In the entry the server imports: `static serve(body)` answers it, called on the app's own class.
 
-rpc carries `body` and the answer and reads neither. A remote entry that is missing or not an ES module fails the build, as does a `remote` target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
+rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is missing or not an ES module fails the build, as does a target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
 
-- Only the stub resolves `remote`. The app's own imports of the package, client code included, get its normal entry - a `Table` the page imports and the one behind `Note` are two classes.
-- The remote entry runs in a browser: ESM, nothing server-only.
+- Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
+- `rpc-runtime` runs in a browser: ESM, nothing server-only.
 - A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
-- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions - of the specifier the base is imported by, so each subpath re-exporting a remote base needs its own `remote` key. Subpath patterns (`./*`), a `remote` nested under another condition, npm aliases, Vite's `dedupe` and PnP are not read.
-- In dev an installed package's two entries load apart - a module both share exists twice, so no `instanceof` or shared state across them. A linked package's `package.json` and remote entry are watched; an installed one's are not - restart after changing them.
+- Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target may be a file or `browser`/`import`/`default` conditions. Subpath patterns (`./*`), npm aliases, Vite's `dedupe` and PnP are not read.
+- In dev an installed package's `rpc-runtime` is pre-bundled when first met - one page reload on a cold cache, none with `optimizeDeps: { include: ["some-store/rpc-runtime"] }`. A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
 - `send` carries values, not the package's own error classes - an error `serve` throws arrives as a plain failure unless the app exports its class.
-- A base the entry does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
+- A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
