@@ -88,7 +88,10 @@ export class Search extends Component {
 
   /** Enter opens the first result. */
   protected enter(event: KeyboardEvent) {
-    if (event.key == "Enter") this.dialog.current!.querySelector<HTMLElement>("li a")?.click();
+    if (event.key != "Enter") return;
+
+    event.preventDefault();
+    this.dialog.current!.querySelector<HTMLElement>("li a")?.click();
   }
 
   render() {

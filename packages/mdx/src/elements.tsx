@@ -91,10 +91,10 @@ export function Quote({ "data-callout": type, ...props }: Props<"blockquote"> & 
 
   if (type && Callout) return <Callout type={type}>{props.children}</Callout>;
 
-  return <blockquote {...props} />;
+  return <blockquote data-callout={type} {...props} _quote />;
 }
 
-style(Quote, $ => ({ margin: [$.gap, 0], paddingInlineStart: 16, borderInlineStart: ["4px", "solid", $.line], color: $.ink, fontStyle: "italic", fontWeight: 500 }));
+style(Quote, $ => ({ _quote: { margin: [$.gap, 0], paddingInlineStart: 16, borderInlineStart: ["4px", "solid", $.line], color: $.ink, fontStyle: "italic", fontWeight: 500 } }));
 
 export function Divider(props: Props<"hr">) {
   return <hr {...props} />;

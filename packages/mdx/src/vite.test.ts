@@ -143,7 +143,9 @@ it("will serve what the app's pages say", () => {
   writeFileSync(file, "Hello");
   plugin.configResolved({ command: "build", root });
 
-  expect(plugin.config({}, { mode: "production" })).toEqual({ optimizeDeps: { exclude: ["@expressive/mdx"] } });
+  expect(plugin.config({}, { mode: "production" })).toMatchObject({ optimizeDeps: { exclude: ["@expressive/mdx"] }, build: { cssTarget: expect.arrayContaining(["safari17.5"]) } });
+  expect(plugin.config({ build: { target: "es2022" } }, {}).build).toEqual({ cssTarget: "es2022" });
+  expect(plugin.config({ build: { cssTarget: "chrome111" } }, {}).build).toEqual({ cssTarget: "chrome111" });
   expect(plugin.resolveId("other")).toBeUndefined();
   expect(plugin.load("other")).toBeUndefined();
   expect(plugin.load.call({ addWatchFile }, plugin.resolveId(id))).toContain(`export default [{"path":"/docs","passages":[{"id":"","heading":"","text":"Hello"}]}];`);

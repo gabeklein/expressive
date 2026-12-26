@@ -73,6 +73,9 @@ function highlighting(options: Options["highlight"]): NonNullable<CompileOptions
   return [[rehypeShiki, { ...SHIKI, defaultColor: paired && "light-dark()", ...rest, themes, colorReplacements, transformers }]];
 }
 
+/** Browsers with `light-dark()`, which Vite would otherwise rewrite to follow the system alone. */
+const CSS_TARGET = ["chrome123", "edge123", "firefox120", "safari17.5"];
+
 const DOCUMENTS = "virtual:expressive-mdx/documents";
 const CONTENT = "export default function MDXContent(";
 
@@ -111,6 +114,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
  *
  * A code block's language takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
+ * CSS keeps `light-dark()`, unless the config sets a `build.target`.
  * `Search` finds what the pages below `app/` say.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
@@ -132,10 +136,12 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
 
   return {
     ...base,
-    config(...args) {
-      base.config.apply(this, args);
+    config(user, env) {
+      base.config(user, env);
 
-      return { optimizeDeps: { exclude: ["@expressive/mdx"] } };
+      const { cssTarget = user.build?.target ?? CSS_TARGET } = user.build ?? {};
+
+      return { optimizeDeps: { exclude: ["@expressive/mdx"] }, build: { cssTarget } };
     },
     configResolved(config) {
       hot = config.command == "serve";
