@@ -1,6 +1,6 @@
 {
   "name": "@expressive/dom",
-  "version": "0.14.2",
+  "version": "0.14.3",
   "description": "MVC-native DOM renderer.",
   "license": "MIT",
   "author": {
@@ -55,7 +55,7 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.2.1"
+    "@expressive/jsx": "^0.2.4"
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.100.0",

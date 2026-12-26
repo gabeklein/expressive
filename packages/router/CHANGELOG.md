@@ -1,5 +1,15 @@
 # @expressive/router
 
+## 0.13.1
+
+### Patch Changes
+
+- [#952](https://github.com/gabeklein/expressive/pull/952) [`113606a`](https://github.com/gabeklein/expressive/commit/113606a12b16d731f0043e17ecb9bfbc992ab176) `NavLinks` follows the declared order of routes when it changes, or one is added between others. A Route overriding `children` to leave a route out no longer blanks where a later one matches. In an `@expressive/dev` app, it renders a labelled folder without a page of its own through `Group`, not as a link.
+
+- [#936](https://github.com/gabeklein/expressive/pull/936) [`9983d4b`](https://github.com/gabeklein/expressive/commit/9983d4b56ed6bf07127ab866dcc80e44fb001c0c) `NavLinks` lists each page once: a Route subclass rendered through `as` no longer adds a second level for its section once mounted, and an index page is left out where its section already links the same path, unless it has a label of its own.
+- Updated dependencies [[`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d)]:
+  - @expressive/jsx@0.2.4
+
 ## 0.13.0
 
 ### Minor Changes
