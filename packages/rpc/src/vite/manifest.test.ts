@@ -279,9 +279,9 @@ describe("remote classes", () => {
 
     expect(entry).toContain(`import { install, serve, verify } from "@expressive/rpc/protocol";`);
     expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note, "/api/admin/notes/Gone": m0.Gone });\nconst errors = { ...held.errors };`);
-    expect(entry).toContain(`"Note": held.calls["/api/admin/notes/Note"],`);
+    expect(entry).toContain(`      ...(held.calls["/api/admin/notes/Note"] && { "Note": held.calls["/api/admin/notes/Note"] }),\n      ...(held.calls["/api/admin/notes/Gone"] && { "Gone": held.calls["/api/admin/notes/Gone"] }),\n`);
     expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
-    expect((tree as any).admin.notes.Gone).toBeUndefined();
+    expect(Object.keys((tree as any).admin.notes)).toEqual(["Note"]);
     expect(errors).toEqual({ Gone });
   });
 

@@ -304,7 +304,11 @@ export class Calls extends Manifest {
     const render = (layer: Layer<Located>, indent: string): string => {
       const inner = indent + "  ";
       const entries = [
-        ...[...layer.calls].map(([id, { exposed, name, remote }]) => `${inner}${json(id)}: ${remote ? `held.calls[${json(remote)}]` : `${alias(exposed.file)}.${name}`},`),
+        ...[...layer.calls].map(([id, { exposed, name, remote }]) => {
+          const held = `held.calls[${json(remote)}]`;
+
+          return inner + (remote ? `...(${held} && { ${json(id)}: ${held} }),` : `${json(id)}: ${alias(exposed.file)}.${name},`);
+        }),
         ...[...layer.children].map(([key, sub]) => `${inner}${json(key)}: ${render(sub, inner)},`),
       ];
       const body = entries.length ? `{\n${entries.join("\n")}\n${indent}}` : "{}";
@@ -350,7 +354,11 @@ export class Calls extends Manifest {
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};
 
-      for (const [id, { exposed, name, remote }] of layer.calls) tree[id] = remote ? (held.calls[remote] as CallTree[string]) : ((await load(exposed.file))[name] as CallTree[string]);
+      for (const [id, { exposed, name, remote }] of layer.calls) {
+        const call = remote ? held.calls[remote] : (await load(exposed.file))[name];
+
+        if (call || !remote) tree[id] = call as CallTree[string];
+      }
       for (const [key, sub] of layer.children) tree[key] = await make(sub);
 
       return layer.gate ? route((await layer.gate()) as never, tree) : tree;
