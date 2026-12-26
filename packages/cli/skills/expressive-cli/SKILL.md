@@ -1,6 +1,6 @@
 ---
 name: expressive-cli
-description: Commands from Model classes (@expressive/cli) - argv onto fields, subcommands, help, and a command shared by several packages. Use when writing a CLI, adding a subcommand, or shipping packages that contribute to one command.
+description: Commands from Model classes (@expressive/cli) - argv onto fields, subcommands, help, MCP tools for agents, and a command shared by several packages. Use when writing a CLI or a single-file MCP server, adding a subcommand, or shipping packages that contribute to one command.
 ---
 
 # @expressive/cli
@@ -47,17 +47,64 @@ A class's own `static help` describes it - in its parent's listing and atop its 
 
 Routing reads each class from a bare instance, never activated, so help and usage errors start nothing. A class on the path is therefore constructed twice per run - keep construction free of side effects; work goes in `new()` or `run()`. A field calling `X.new()` starts even for help. `parse` and `valid` run against that bare instance, so they see only the value - don't read `this`.
 
-## Scripts and agents
+## Tools for agents
 
-`--json`, reserved on every command, prints one line instead of text:
+`--mcp`, reserved on every command, serves it as an MCP server over stdio. A file that is a CLI is already one:
 
-```json
-{ "code": 0, "stdout": "PORT  4 chars  .env:1\n", "stderr": "" }
+```ts
+// notes.ts
+import { appendFile, readFile } from "node:fs/promises";
+
+import { arg, cmd, list, main } from "@expressive/cli";
+import { Model } from "@expressive/mvc";
+
+const FILE = new URL("notes.md", import.meta.url);
+
+class Add extends Model {
+  static help = "Save a note.";
+
+  text = arg({ required: true, help: "what to remember" });
+  tags = list({ help: "labels to find it by" });
+
+  async run() {
+    await appendFile(FILE, `${[this.text, ...this.tags.map((tag) => "#" + tag)].join(" ")}\n`);
+    console.log("Saved.");
+  }
+}
+
+class Find extends Model {
+  static help = "List notes containing a word.";
+
+  word = arg({ required: true });
+
+  async run() {
+    const text = await readFile(FILE, "utf8").catch(() => "");
+
+    console.log(JSON.stringify(text.split("\n").filter((line) => line.includes(this.word))));
+  }
+}
+
+class Notes extends Model {
+  static help = "Notes kept between sessions.";
+
+  add = cmd({ from: Add });
+  find = cmd({ from: Find });
+}
+
+main(import.meta, Notes);
 ```
 
-Output written through `console` or `process.stdout`/`stderr` is captured into it; `isTTY` reads false meanwhile, so color and spinner libraries back off. A child process with inherited stdio and bun's `console.write` bypass capture - pipe output through `process.stdout` instead - and `process.exit()` skips the envelope. Failures add `error: { kind, message }` - `kind` is `usage` (with `usage`), `absent` or `error`.
+```json
+{ "mcpServers": { "notes": { "command": "bun", "args": ["/abs/notes.ts", "--mcp"] } } }
+```
 
-`--help --json` puts `help` in the envelope: the routed command and every command below it, each input with its argv spelling and a JSON Schema for its value. The routed command lists options inherited from its parents; nodes below it list only their own. It imports every `lazy` and `peer` module in that subtree.
+- Each command that runs is a tool named by its path - `add`, `env_write` - or by its own name when served alone. Its `help` is the description and its inputs, with their `help`, the parameters. Write both for a reader who sees nothing else.
+- Route first to serve less: `notes find --mcp`. Leave out commands that run until stopped - a call returns when `run()` does.
+- Options given at launch are fixed for every call and hidden from the agent.
+- What the call prints to stdout and stderr is its result, in order. Print JSON for structured data. A status other than 0, a throw or a bad input marks it an error.
+- Each call builds the command anew, and calls may overlap - keep shared state in the module, or on disk.
+- stdin is empty and `isTTY` false. A child process with inherited stdio or bun's `console.write` corrupts the protocol - print its output instead - and so does printing at the top of the entry file, before `main()`. `process.exit()` ends the server.
+- A `lazy` or `peer` command that fails to load is left out, with the reason on stderr.
 
 ## One command across packages
 

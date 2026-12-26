@@ -2,9 +2,9 @@
 '@expressive/cli': minor
 ---
 
-Add `--json` to every command: one line with `code`, captured `stdout` and `stderr`, and `error` on failure. `--help --json` describes the routed command and its subcommands, with a JSON Schema per input.
+Add `--mcp` to every command: it serves the routed command and every command below it as MCP tools over stdio, with a JSON Schema built from each command's inputs. A single file ending in `main(import.meta, Type)` is both a CLI and an MCP server.
 
-Breaking: `--json` is reserved, so a field named `json` throws.
+Breaking: `--mcp` is reserved, so a flag, opt or list field named `mcp` throws.
 
 Breaking: `run()` returning anything but nothing, a boolean or an exit code is an error instead of being printed.
 

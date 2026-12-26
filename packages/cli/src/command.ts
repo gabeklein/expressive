@@ -1,13 +1,11 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Console } from 'node:console';
-import { Writable } from 'node:stream';
-import { StringDecoder } from 'node:string_decoder';
 
 import { Model } from '@expressive/mvc';
 
-import { help, inputJson, scope, usage } from './help';
+import { help, parameter, scope, usage } from './help';
 import { cmd, sample, SPECS, type Spec, type Target } from './input';
+import { serve, takeover, type Tool } from './mcp';
 import { kebab, Reader, Usage } from './parse';
 import { described, discover, install, locate, owner, peer, unscoped } from './peer';
 
@@ -41,8 +39,14 @@ class Help extends Error {}
 
 class Absent extends Error {}
 
+/** Another copy's runner. One from before `tools` runs, but cannot serve. */
+interface Runner {
+  run: Run;
+  tools?: () => Promise<Tool[]>;
+}
+
 class Hand {
-  constructor(readonly run: Run) {}
+  constructor(readonly runner: Runner) {}
 }
 
 class Delegate extends Error {
@@ -63,79 +67,6 @@ interface Level {
   inline?: boolean;
 }
 
-interface Node {
-  command: string;
-  help?: string;
-  usage?: string;
-  runs?: boolean;
-  installed?: false;
-  error?: string;
-  inputs?: object[];
-  commands?: Node[];
-}
-
-interface Outcome {
-  code: number;
-  help?: string | Node;
-  error?: { kind: 'usage' | 'absent' | 'error'; message: string; usage?: string };
-  delegate?: (out: Output) => Promise<number>;
-}
-
-/** Run a runner that was handed `--json` - its envelope, else one wrapping what it printed. */
-async function envelope(run: (out: Output) => Promise<number>) {
-  const text = { stdout: '', stderr: '' };
-  const code = await run({
-    log: (line: unknown) => void (text.stdout += line + '\n'),
-    error: (line: unknown) => void (text.stderr += line + '\n')
-  });
-
-  try {
-    const reply = JSON.parse(text.stdout);
-
-    if (typeof reply.code == 'number') return reply;
-  } catch {}
-
-  return { code, ...text, ...(code && { error: { kind: 'error', message: text.stderr.trim() } }) };
-}
-
-function capture() {
-  const text = { stdout: '', stderr: '' };
-  const undo: (() => void)[] = [];
-
-  const patch = (target: any, key: string, value: unknown) => {
-    const before = Object.getOwnPropertyDescriptor(target, key);
-
-    Object.defineProperty(target, key, { value, configurable: true, writable: true });
-    undo.push(() => (before ? Object.defineProperty(target, key, before) : delete target[key]));
-  };
-
-  const sink = (stream: keyof typeof text) => {
-    const decoder = new StringDecoder();
-
-    return (chunk: string | Uint8Array, ...rest: unknown[]) => {
-      text[stream] += typeof chunk == 'string' ? chunk : decoder.write(Buffer.from(chunk));
-      (rest.find((arg) => typeof arg == 'function') as Function | undefined)?.();
-      return true;
-    };
-  };
-
-  const writable = (stream: keyof typeof text) => {
-    const write = sink(stream);
-
-    return new Writable({ write: (chunk, _, done) => (write(chunk), done()) });
-  };
-  const local = new Console(writable('stdout'), writable('stderr'));
-
-  for (const stream of ['stdout', 'stderr'] as const) {
-    patch(process[stream], 'isTTY', false);
-    patch(process[stream], 'write', sink(stream));
-  }
-
-  for (const [key, value] of Object.entries(local).filter(([, value]) => typeof value == 'function')) patch(console, key, value.bind(local));
-
-  return [text, () => undo.reverse().forEach((restore) => restore())] as const;
-}
-
 /**
  * Turn a Model class into a command - argv in, exit code out.
  *
@@ -150,19 +81,17 @@ function capture() {
  * a failed async `new()`, prints its message and gives 1. The command name in help is `name` if given,
  * else the class name in kebab case.
  *
- * `--json`, reserved on every class, prints one line instead - `{ code, stdout, stderr }`, plus `error`
- * on failure and `help` for help. Output written while running is captured into it, and `isTTY` reads
- * false meanwhile. Capture is process-wide - don't run `--json` calls concurrently. Help under `--json`
- * describes the routed command and every command below it, importing `lazy` and `peer` modules.
+ * `--mcp`, reserved on every class, serves the routed command and every command below it as MCP tools
+ * over stdin and stdout until stdin ends. `out` is unused - it takes over the process's streams.
  *
  * @example
  * export default command(Lint);
  */
 function command(Root: Model.Type): Run {
-  return build(Root, kebab(Root.name).replace(/^-/, ''));
+  return build(Root, kebab(Root.name).replace(/^-/, '')).run;
 }
 
-function build(Root: Model.Type, name: string): Run {
+function build(Root: Model.Type, name: string): Required<Runner> {
   const loaded = new Map<Function, Map<string, Model.Type | Hand>>();
 
   const bin = async (pkg: string) => {
@@ -181,9 +110,9 @@ function build(Root: Model.Type, name: string): Run {
 
     Type = target.lazy ? (await target.lazy()).default : await bin(target.peer!);
 
-    const runner = own(Type, RUNNER)?.run;
+    const runner = own(Type, RUNNER);
 
-    if (typeof runner == 'function' && FAMILY.has(owner)) Type = new Hand(runner);
+    if (typeof runner?.run == 'function' && FAMILY.has(owner)) Type = new Hand(runner);
     else if (!(Type?.prototype instanceof Model)) throw new TypeError(`Command "${kebab(key)}" did not load a Model class.`);
 
     cache.set(key, Type);
@@ -216,49 +145,49 @@ function build(Root: Model.Type, name: string): Run {
     return rows.map(([spec]) => spec);
   };
 
-  const describe = async (spec: Spec, owner: Function, path: string, seen: Set<Function>): Promise<Node> => {
-    const target = spec.target as Target;
-    const node: Node = { command: `${path} ${kebab(spec.key)}`, help: spec.config.help };
-
-    if (target.run) return { ...node, runs: true };
-
-    if (target.peer && !locate(target.peer)) return { ...node, installed: false };
-
-    try {
-      const Type = await load(owner, spec.key, target, node.command);
-
-      if (Type instanceof Hand) {
-        const reply = await envelope((out) => Type.run(['--help', '--json'], out, node.command));
-
-        return reply.help ? { ...reply.help, help: node.help } : { ...node, error: reply.error?.message || 'no --json support' };
-      }
-
-      return seen.has(Type) ? node : await tree(await sample(Type), node.command, [], seen, node.help);
-    } catch (error) {
-      return { ...node, error: message(error) };
-    }
-  };
-
-  const tree = async (level: Level, path: string, above: Spec[][], seen: Set<Function>, about?: string): Promise<Node> => {
+  /** Tools for a command and every one below it - `above` holds the specs of its parents. */
+  const gather = async (level: Level, above: Spec[][], path: string[], seen: Set<Function>, about?: string): Promise<Tool[]> => {
     const specs = [...above, level.specs];
     const { operands, commands, options } = scope(specs);
-    const inner = new Set(seen).add(level.Type);
-    const listed = await listing(level.Type, commands);
+    const taken = new Set(operands.map((spec) => spec.key));
+    const inputs = [...operands, ...options].map((spec) => {
+      const input = parameter(spec);
 
-    return {
-      command: path,
-      help: about,
-      usage: usage(path, specs, level.runs),
-      runs: level.runs,
-      inputs: [...operands, ...options].map(inputJson),
-      commands: await listed.reduce(
-        async (nodes, spec) => [...(await nodes), await describe(spec, level.Type, path, inner)],
-        Promise.resolve([] as Node[])
-      )
-    };
+      return input.option && taken.has(spec.key) ? { ...input, name: `--${input.name}` } : input;
+    });
+    const inner = new Set(seen).add(level.Type);
+    const tools: Tool[] = level.runs ? [{ path, help: about, inputs }] : [];
+
+    for (const spec of await listing(level.Type, commands)) {
+      const target = spec.target as Target;
+      const { help } = spec.config;
+      const at = [...path, kebab(spec.key)];
+
+      if (target.run) tools.push({ path: at, help, inputs });
+      else if (!target.peer || locate(target.peer))
+        try {
+          const Type = await load(level.Type, spec.key, target, at.join(' '));
+
+          if (Type instanceof Hand) {
+            if (!Type.runner.tools) throw new Error('its @expressive/cli is too old to serve - update it.');
+
+            for (const tool of await Type.runner.tools()) tools.push({ ...tool, path: [...at, ...tool.path] });
+          } else if (!inner.has(Type)) tools.push(...(await gather(sample(Type), specs, at, inner, help ?? helpOf(Type))));
+        } catch (error) {
+          tools.push({ path: at, inputs: [], error: message(error) });
+        }
+    }
+
+    return tools;
   };
 
-  const execute = async (argv: string[], invoked: string, json: boolean): Promise<Outcome> => {
+  const tools = () => gather(sample(Root), [], [], new Set(), helpOf(Root));
+
+  const run = async (args: string[], out: Output, invoked = name): Promise<number> => {
+    const end = args.includes('--') ? args.indexOf('--') : args.length;
+    const mcp = args.slice(0, end).includes('--mcp');
+    const argv = mcp ? args.filter((arg, index) => index > end || arg != '--mcp') : args;
+    const streams = mcp ? takeover() : undefined;
     const reader = new Reader(argv, process.cwd());
     const levels: Level[] = [];
     const path: Model[] = [];
@@ -274,7 +203,7 @@ function build(Root: Model.Type, name: string): Run {
 
     const route = async () => {
       for (let Type = Root, named = invoked; ; ) {
-        const level: Level = await sample(Type);
+        const level: Level = sample(Type);
 
         levels.push(level);
 
@@ -283,11 +212,11 @@ function build(Root: Model.Type, name: string): Run {
         if (!step) {
           if (reader.help) throw new Help();
 
-          if (level.runs) return;
+          const [extra] = reader.levels.at(-1)!.operands;
+
+          if (level.runs || (mcp && extra === undefined)) return;
 
           if (!level.specs.some((spec) => spec.kind == 'cmd')) throw new TypeError(`${Type.name} has no run() method.`);
-
-          const [extra] = reader.levels.at(-1)!.operands;
 
           if (extra === undefined) throw new Help();
 
@@ -312,14 +241,28 @@ function build(Root: Model.Type, name: string): Run {
         about ??= helpOf(Next);
 
         if (Next instanceof Hand) {
-          const flags = [...(json ? ['--json'] : []), ...(reader.help ? ['--help'] : [])];
+          const flags = [...(mcp ? ['--mcp'] : []), ...(reader.help ? ['--help'] : [])];
 
-          throw new Delegate(Next.run, [...flags, ...reader.rest()], path);
+          throw new Delegate(Next.runner.run, [...flags, ...reader.rest()], path);
         }
 
         Type = Next;
         named = child;
       }
+    };
+
+    const host = async (streams: ReturnType<typeof takeover>) => {
+      const [names, specs] = shown();
+      const leaf = levels.at(-1)!;
+
+      if (reader.help) throw new Help();
+      if (reader.ended || reader.levels.at(-1)!.operands.length) throw new Usage('--mcp takes no arguments - each call gives its own.');
+
+      const level = { ...leaf, specs: specs.at(-1)!, runs: leaf.runs || !!leaf.inline };
+      const found = await gather(level, specs.slice(0, -1), [], new Set(), about);
+      const tools = found.map((tool) => ({ ...tool, inputs: tool.inputs.filter(({ option }) => !option || !reader.given(option)) }));
+
+      return serve(streams, names, about, tools, (rest) => run([...argv, ...rest], console, invoked));
     };
 
     const assign = (index: number) =>
@@ -343,6 +286,8 @@ function build(Root: Model.Type, name: string): Run {
     try {
       await route();
 
+      if (streams) return await host(streams);
+
       const read = reader.finish();
 
       if (read === true) throw new Help();
@@ -357,66 +302,36 @@ function build(Root: Model.Type, name: string): Run {
       const run = inline ? SPECS.get(target)!.find((spec) => spec.key == key)!.target!.run! : target.run;
       const result = await run.call(target);
 
-      if (result === undefined || result === true) return { code: 0 };
-      if (result === false) return { code: 1 };
-      if (typeof result == 'number') return { code: result };
+      if (result === undefined || result === true) return 0;
+      if (result === false) return 1;
+      if (typeof result == 'number') return result;
 
       throw new TypeError(`${target.constructor.name} run() returned ${result === null ? 'null' : typeof result} - print output and return a status.`);
     } catch (error) {
-      if (error instanceof Delegate) return { code: 0, delegate: (out) => error.run(error.argv, out, error.name) };
+      streams?.restore();
+
+      if (error instanceof Delegate) return error.run(error.argv, out, error.name);
 
       if (error instanceof Help) {
         const [names, specs, runs] = shown();
-        const leaf = levels.at(-1)!;
 
-        if (json) return { code: 0, help: await tree({ ...leaf, specs: specs.at(-1)! }, names, specs.slice(0, -1), new Set(), about) };
+        specs[specs.length - 1] = await listing(levels.at(-1)!.Type, specs.at(-1)!);
+        out.log(help(names, specs, runs, about));
 
-        specs[specs.length - 1] = await listing(leaf.Type, specs.at(-1)!);
-
-        return { code: 0, help: help(names, specs, runs, about) };
+        return 0;
       }
 
-      if (error instanceof Absent) return { code: 2, error: { kind: 'absent', message: error.message } };
+      out.error(error instanceof Usage ? `${error.message}\n${usage(...shown())}` : message(error));
 
-      if (error instanceof Usage) return { code: 2, error: { kind: 'usage', message: error.message, usage: usage(...shown()) } };
-
-      return { code: 1, error: { kind: 'error', message: message(error) } };
+      return error instanceof Usage || error instanceof Absent ? 2 : 1;
     } finally {
+      streams?.restore();
       quiet();
       root?.set(null);
     }
   };
 
-  return async (argv: string[], out: Output, invoked = name) => {
-    const end = argv.includes('--') ? argv.indexOf('--') : argv.length;
-    const json = argv.slice(0, end).includes('--json');
-
-    if (!json) {
-      const { code, help, error, delegate } = await execute(argv, invoked, false);
-
-      if (delegate) return delegate(out);
-      if (help) out.log(help);
-      if (error) out.error(error.usage ? `${error.message}\n${error.usage}` : error.message);
-
-      return code;
-    }
-
-    const [text, restore] = capture();
-    let reply: Outcome & typeof text;
-
-    try {
-      const { delegate, code, ...rest } = await execute([...argv.slice(0, end).filter((arg) => arg != '--json'), ...argv.slice(end)], invoked, true);
-      const handed = delegate && (await envelope(delegate));
-
-      reply = handed ? { ...handed, stdout: text.stdout + handed.stdout, stderr: text.stderr + handed.stderr } : { code, ...text, ...rest };
-    } finally {
-      restore();
-    }
-
-    out.log(JSON.stringify(reply));
-
-    return reply.code;
-  };
+  return { run, tools };
 }
 
 /** A command shared by several packages - see {@link main}. */
@@ -474,12 +389,12 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
   const script = process.argv[1];
   const entry =
     meta.main ?? (!!script && existsSync(script) && realpathSync(fileURLToPath(meta.url)) == realpathSync(script));
-  const run = command(Type);
+  const { run, tools } = build(Type, kebab(Type.name).replace(/^-/, ''));
 
-  Object.defineProperty(Type, RUNNER, { value: { run, priority: shared?.priority }, configurable: true });
+  Object.defineProperty(Type, RUNNER, { value: { run, tools, priority: shared?.priority }, configurable: true });
 
   if (entry)
-    (shared ? build(family(meta, Type, shared), shared.as) : run)(process.argv.slice(2), console).then((code) => {
+    (shared ? build(family(meta, Type, shared), shared.as).run : run)(process.argv.slice(2), console).then((code) => {
       process.exitCode = code;
     });
 

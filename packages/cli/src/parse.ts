@@ -25,7 +25,7 @@ function check(specs: Spec[]) {
   let rest: Spec | undefined;
 
   for (const spec of specs)
-    if (isNamed(spec) && spec.key == 'json') throw new Error('--json is reserved - rename the json field.');
+    if (isNamed(spec) && spec.key == 'mcp') throw new Error('--mcp is reserved - rename the mcp field.');
     else if (isPositional(spec)) {
       if (rest) throw new Error(`${label(rest)} takes the remaining arguments - ${label(spec)} cannot follow it.`);
 
@@ -113,6 +113,12 @@ class Reader {
 
   rest() {
     return this.argv.slice(this.at);
+  }
+
+  given(name: string) {
+    const shared = this.long.get(name);
+
+    return !!shared && (shared.flag !== undefined || shared.raw.length > 0);
   }
 
   proceed(name: string) {
