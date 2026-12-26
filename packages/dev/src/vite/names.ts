@@ -46,6 +46,23 @@ export const parenthesised = (entry: string, dir: boolean) => OLD.test(rawOf(ent
 /** The segment an `app/` entry named `(name)` routes at - `undefined` for a plain name. */
 export const routeOf = (entry: string, dir: boolean) => NAMED.exec(rawOf(entry, dir))?.[1];
 
+/** The segment a plugin's route file serves - its name as it is, unless a param's or private, starting with `_`. */
+export const contentOf = (entry: string) => (paramOf(entry, false) || entry.startsWith("_") ? undefined : rawOf(entry, false));
+
+/** What is wrong with a plugin route file's name. */
+export function misnamed(entry: string): string | undefined {
+  if (paramOf(entry, false)) return renamed(entry, false, false);
+
+  const ext = extname(entry);
+  const raw = rawOf(entry, false);
+  const plain = NAMED.exec(raw)?.[1];
+
+  if (plain) return `${ext} files are pages by their plain names - rename it ${plain}${ext}.`;
+  if (/[()[\]]/.test(raw)) return "a page's name can't hold parentheses or brackets - rename it.";
+
+  return unsafe(raw, "a page's name");
+}
+
 /** The param an `app/` entry named `[name]` or `[...name]` declares - `undefined` for another name. */
 export function paramOf(entry: string, dir: boolean): { name: string; rest: boolean } | undefined {
   const inner = BRACKETED.exec(rawOf(entry, dir))?.[1];

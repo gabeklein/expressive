@@ -1619,6 +1619,32 @@ describe("vite host", () => {
       expect([(await call("/admin/save", '["a"]'))[0], (await call("/admin/report/weekly"))[0]]).toEqual([200, 404]);
     });
 
+    it("will serve the calls a plugin's page imports, compiled only after the host reads it", async () => {
+      const root = realpathSync(project({
+        "app/index.tsx": PAGE,
+        "app/guide.page": "---\ntitle: Hi\n---\nimport { save } from './_actions';\nimport { ping } from '../api/health';\n# Hi",
+        "app/_actions.ts": "export async function save() { return 'saved'; }",
+        "app/_other.ts": "export async function hidden() {}",
+        "api/health.ts": "export async function ping() { return 'pong'; }",
+      }));
+      const page: Plugin = {
+        name: "page",
+        api: { expressiveRoutes: { extensions: [".page"] } },
+        transform: (code, id) => (id.endsWith(".page") ? `${code.match(/^import .*$/gm)?.join("\n") ?? ""}\nexport default () => [save, ping];` : undefined),
+      };
+      const server = await serve(root, expressive(), SOURCES, [page]);
+      await server.listen(0);
+
+      const call = async (path: string) => {
+        const res = await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+        return res.ok ? await res.json() : res.status;
+      };
+
+      await server.transformRequest("/app/guide.page");
+
+      expect([await call("/actions/save"), await call("/api/health/ping"), await call("/other/hidden")]).toEqual(["saved", "pong", 404]);
+    });
+
     it("will refuse a client import of a _ file that is no module or a name that isn't a call, and any import from outside the module's folder", async () => {
       const root = realpathSync(project({
         ...HIDDEN,
@@ -1904,6 +1930,20 @@ describe("vite host", () => {
 
       expect(styled(root)).toMatch(/navy/);
       expect(styled(root)).not.toContain("API_MARK");
+    });
+
+    it("will bundle a plugin's _ page file where a page imports it", async () => {
+      const root = project({
+        "vite.config.mjs": `export default { plugins: [{ name: "page", api: { expressiveRoutes: { extensions: [".page"] } } }] };`,
+        "app/guide.page": `import note from "./_note.page"; export default () => note;`,
+        "app/_note.page": `export default "NOTE_MARK";`,
+      });
+
+      await build({ ...clientBuild(root), logLevel: "silent", resolve: SOURCES });
+
+      const assets = join(root, "dist/client/assets");
+
+      expect(readdirSync(assets).filter(file => file.endsWith(".js")).map(file => readFileSync(join(assets, file), "utf8")).join("")).toContain("NOTE_MARK");
     });
 
     it("will fail a build that would carry a _ module or a file from api/ as an asset", async () => {

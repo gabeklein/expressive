@@ -7,7 +7,7 @@ import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import { viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
-import type { Loaded, Modules } from "./routes";
+import type { Loaded, Modules, RouteTypes } from "./routes";
 import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
@@ -25,9 +25,9 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
  * but for a blank class per class one exports by name, which a route may extend,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function stubbed(root: string) {
+export function stubbed(root: string, types?: RouteTypes) {
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
-  const app = canonical(join(root, "app"));
+  const app = canonical(join(root, "app"), types);
   const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);
 
   return {
@@ -62,13 +62,14 @@ function blanks(id: string) {
   return classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Error {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
-const modules = (load: Modules["load"]): Modules => ({
+const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
+  types,
   exports: async (source, path) => (await scanExports(source, path)).exports,
   load,
 });
 
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
-export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">): Modules {
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
     const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
@@ -80,15 +81,15 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
     }
 
     return loaded;
-  });
+  }, types);
 }
 
 /**
  * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
  * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}): Modules {
-  const stubs = stubbed(root);
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes): Modules {
+  const stubs = stubbed(root, types);
 
   return modules(async files => {
     const plugin: Plugin = {
@@ -123,7 +124,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
     } satisfies InlineConfig);
 
     return (await runnerImport<{ default: Loaded[] }>(ENTRY, config)).module.default;
-  });
+  }, types);
 }
 
 /** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */

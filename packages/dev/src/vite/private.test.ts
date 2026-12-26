@@ -26,6 +26,12 @@ describe("privateOf", () => {
     expect(["_vars.scss", "(admin)/_p.css", "lib/_x.less"].map(file => privateOf(APP, join(APP, file)))).toEqual([undefined, undefined, undefined]);
   });
 
+  it("will pass over a plugin's _ page file, but never a script", () => {
+    const types = new Set([".mdx", ".mjs"]);
+
+    expect(["_note.mdx", "_note.mjs", "_x/note.mdx"].map(file => privateOf(APP, join(APP, file), types)?.owner)).toEqual([undefined, APP, APP]);
+  });
+
   it("will find nothing outside app/'s _ entries", () => {
     expect([APP, "/x/api/_x.ts", "/elsewhere/_x.ts", join(APP, "(a)/b.ts"), join(APP, "__mocks__/a.ts")].map(file => privateOf(APP, file))).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });

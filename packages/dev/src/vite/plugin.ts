@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { Readable } from "node:stream";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
@@ -16,7 +16,7 @@ import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
 import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
-import { CALL, clientEntries, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
+import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
@@ -128,7 +128,8 @@ export function host(dotenv: boolean): Plugin<Host> {
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
   let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
-  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph) : routeModules(root, { resolve: aliases, mode }));
+  let types: RouteTypes;
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types) : routeModules(root, { resolve: aliases, mode }, types));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
@@ -254,13 +255,18 @@ export function host(dotenv: boolean): Plugin<Host> {
     imports.get(file)!.set(from, names);
   };
 
-  /** Record what the client module `from` imports from plain `api/` modules and `_` modules - the only calls served - failing on a name that isn't a call. */
+  /**
+   * Record what the client module `from` imports from plain `api/` modules and `_` modules - the only calls served - failing on a name that isn't a call.
+   *
+   * A plugin's page isn't JavaScript yet here: `resolveId` opens each module it imports whole.
+   */
   const opens = async (context: Rollup.TransformPluginContext, code: string, from: string) => {
     const api = existsSync(apiDir) && !inApi(from);
 
     if ((!api && !project.appDir) || privateOf(from) || from.includes("/node_modules/")) return;
 
     for (const taken of imports.values()) taken.delete(from);
+    if (types.has(extname(from))) return;
 
     for (const [spec, names] of importsOf(from, code)) {
       const file = (await context.resolve(spec, from, { skipSelf: true }))?.id.split("?")[0] ?? "";
@@ -444,7 +450,8 @@ export function host(dotenv: boolean): Plugin<Host> {
     configResolved(config) {
       root = config.root;
       mode = config.mode;
-      stubs = stubbed(root);
+      types = routeTypes(config.plugins);
+      stubs = stubbed(root, types);
       generatedDir = join(root, GENERATED);
       mainId = join(generatedDir, MAIN);
       routesId = join(generatedDir, ROUTES);
@@ -461,7 +468,7 @@ export function host(dotenv: boolean): Plugin<Host> {
       apiDir = join(root, "api");
       base = config.base.startsWith(".") ? "/" : config.base;
       apiPrefix = `${base}api`;
-      privacy = project.appDir ? canonical(project.appDir) : undefined;
+      privacy = project.appDir ? canonical(project.appDir, types) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
 
       if (config.command === "build")
@@ -560,6 +567,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!build && normalizePath(from) === normalizePath(htmlId)) return resolved;
         if (!reaches(place.owner, keyOf(from)) && !normalizePath(from).startsWith(normalizePath(generatedDir) + "/"))
           this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - a \`_\` module is private to ${relative(root, place.owner).split(sep).join("/")}/ and below; move what both need to api/.`);
+        if (!options.ssr && place.module && types.has(extname(from))) record(keyOf(file), from, "*");
         if (!options.ssr && !place.module && !typeOnly(from, id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - it is server code but no \`_\` module; the client imports only a \`_\` module's calls, Error classes and types.`);
 
         return resolved;
@@ -576,6 +584,7 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (!kind) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (inApi(importer)) return resolved;
 
+        if (kind === "call" && types.has(extname(importer.split("?")[0]))) record(file, importer.split("?")[0], "*");
         if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${serverOnly(kind)}`);
 
         return resolved;
