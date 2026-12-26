@@ -158,19 +158,19 @@ class Dashboard extends Component {
 
 ### Overriding a subcomponent
 
-A subclass swaps one out by assigning an instance field - the function receives the live instance as `this`:
+A subclass swaps one out by defining the method again:
 
 ```tsx
-function CustomSidebar(this: MyDashboard) {
-  return <aside>{this.items.length} items</aside>;
-}
-
 class MyDashboard extends Dashboard {
-  Sidebar = CustomSidebar;
+  Sidebar() {
+    return <aside>{this.items.length} items</aside>;
+  }
 }
 ```
 
-Assignment also works at runtime (`instance.Sidebar = fn`), which triggers a refresh wherever it's rendered. This makes a behavior-complete base with placeholder subcomponents a plug-and-play kit for subclasses.
+Keep subcomponents as methods. An arrow function in a field (`Sidebar = () => …`) doesn't subscribe to what it reads, and a further subclass can't override it with a method.
+
+Overridable methods make a behavior-complete base with placeholder subcomponents a plug-and-play kit for subclasses.
 
 ## Rendering an instance
 
