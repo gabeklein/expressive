@@ -18,7 +18,7 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
-import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
+import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -750,19 +750,28 @@ export function host(dotenv: boolean): Plugin<Host> {
           node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
         };
 
-        modules.forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
+        const stub = generator.moduleGraph.getModuleById(stubOf(file));
+
+        [...modules, ...(stub ? [stub] : [])].forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
         invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
         if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
 
-      if (server.config.server.hmr === false)
+      if (server.config.server.hmr === false) {
         for (const [event, type] of [["change", "update"], ["unlink", "delete"]] as const)
           server.watcher.on(event, (path: string) => {
             const file = normalizePath(path);
 
             updated({ type, file, modules: [...(generator.moduleGraph.getModulesByFile(file) ?? [])] });
           });
+
+        server.watcher.on("add", (path: string) => {
+          const file = normalizePath(path);
+
+          if (generator.moduleGraph.getModuleById(stubOf(file))) updated({ type: "create", file, modules: [] });
+        });
+      }
 
       let table: Promise<ApiRoute[]> | undefined;
 
