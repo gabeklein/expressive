@@ -175,6 +175,30 @@ it("will import a route module that extends a class a server module exports", as
   expect((admin as { module: { found: unknown } }).module.found).toEqual(["function", "function", "function", "Late", true, "Error,Late,a-b,default,if"]);
 });
 
+it("will import a route module that extends a server module's remote class or calls its statics later, and fail one calling a static as it loads", async () => {
+  const root = project({
+    "api/notes.ts": "import { Table } from 'store'; export class Note extends Table {}",
+    "app/index.tsx": `
+      import { Note } from "../api/notes";
+
+      class Shown extends Note {}
+
+      export const later = () => Shown.all();
+      export default () => <h1>{Shown.name}</h1>;
+    `,
+    "app/(eager).tsx": `
+      import { Note } from "../api/notes";
+
+      export const rows = await Note.all();
+      export default () => null;
+    `,
+  });
+  const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
+
+  expect((page as { error?: unknown }).error).toBeUndefined();
+  expect((eager as { error: Error }).error.message).toMatch(/Note\.all is not a function$/);
+});
+
 it("will load a server module with no file behind it empty", () => {
   const root = project({ "app/index.tsx": "export default () => null;" });
 
