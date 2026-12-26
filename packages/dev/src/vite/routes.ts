@@ -80,7 +80,7 @@ interface RouteNode {
   meta?: Record<string, unknown>;
   // The names its index lists, in place of what the folder's names route.
   pages?: string[];
-  // An `index.json` - what a Route class would state, as data.
+  // An `index.json` - the label, meta and pages of a folder with no page of its own.
   data?: { label?: string; meta?: Record<string, unknown>; pages?: string[] };
   // A plugin's `index` beside an `index.tsx` - the page its Route frames.
   content?: boolean;
@@ -614,7 +614,7 @@ function describe(root: RouteNode, walk: Walk, loaded: Map<string, Loaded>) {
   });
 
   (function hoist(node: RouteNode) {
-    if (node.data) Object.assign(node, node.data, { kind: "class" });
+    Object.assign(node, node.data);
 
     const page = node.children.find(child => child.content);
 
@@ -917,7 +917,7 @@ function collect(root: RouteNode, outDir: string, project: string) {
   (function walk(node: RouteNode) {
     const loader = (alias: string, spec?: string) => {
       const file = sourceOf(node, project);
-      const args = [alias === node.alias && node.data ? stated(node.data) : !spec ? "undefined" : node === root ? `${alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
+      const args = [!spec ? "undefined" : node === root ? `${alias}Module` : `() => import(${spec})`, JSON.stringify(file), "used"];
 
       const names = node.children.filter(child => !child.param && !child.content && claims(child)).map(child => child.segment);
 
@@ -940,9 +940,6 @@ function collect(root: RouteNode, outDir: string, project: string) {
 
   return { imports, loaders, files };
 }
-
-/** The Route class an `index.json` stands for, as a loaded module. */
-const stated = (data: object) => `{ default: class extends Route { ${Object.entries(data).map(([key, value]) => `${key} = ${JSON.stringify(value)};`).join(" ")} } }`;
 
 /** The paths a node serves - a param with a default its bare path too, and only the full one holds the routes below. */
 function variantsOf({ key, segment }: RouteNode, marked = false): { to: string; full: boolean }[] {

@@ -1992,6 +1992,15 @@ describe("plugin route types", () => {
     await expect(build(files(`["b"]`))).rejects.toThrow(`app/a.mts: the folder's pages doesn't list it - add "a", or start its name with \`_\` if it is a partial.`);
   });
 
+  it("will show an index beside an index.json at the folder's path, under its label", async () => {
+    const files = { "index.tsx": PAGE, "(docs)/index.json": `{ "label": "Docs", "pages": ["a"] }`, "(docs)/index.mts": content("home", { label: "Home" }), "(docs)/a.mts": content("a") };
+    const root = write(files);
+    const out = await generateRoutes(join(root, "app"), join(root, "out"), typed);
+
+    expect(await pagePatterns(join(root, "app"), typed)).toEqual(["/", "/docs", "/docs/a"]);
+    expect(out).toMatch(/<Route to="docs" label={"Docs"}>\s*<Route label={"Home"} as={\w+} \/>/);
+  });
+
   it("will route their files by name with a label and meta, sorted by meta.order", async () => {
     const files = {
       "index.tsx": PAGE,
@@ -2191,7 +2200,7 @@ describe("pages", () => {
     await fails({ "(about).tsx": LIST(`["a"]`) }).toThrow("app/(about).tsx: pages lists what is beside a folder's index");
   });
 
-  it("will read an index.json as the folder's Route", async () => {
+  it("will label and order a folder by its index.json, its own path a 404", async () => {
     const files = {
       "index.tsx": PAGE,
       "(docs)/index.json": `{ "label": "Docs", "meta": { "icon": "book" }, "pages": ["b", "a"] }`,
@@ -2200,11 +2209,13 @@ describe("pages", () => {
     };
     const out = await generate(files);
 
-    expect(out).toContain(`const DocsRoute = route({ default: class extends Route { label = "Docs"; meta = {"icon":"book"}; pages = ["b","a"]; } }, "app/(docs)/index.json", used`);
-    expect(out).toContain(`<Route to="docs" label={"Docs"} meta={{"icon":"book"}} as={DocsRoute}>`);
+    expect(out).toContain(`<Route to="docs" label={"Docs"} meta={{"icon":"book"}}>`);
     expect(order(out)).toEqual(["b", "a"]);
+    expect(await patterns(files)).toEqual(["/", "/docs/b", "/docs/a"]);
 
-    const { view } = await app(files, "/docs/a");
+    const { view } = await app(files, "/docs");
+    await shows(() => view.textContent!.includes("404"), true);
+    go("/docs/a");
     await shows(() => view.textContent, "page");
   });
 
