@@ -22,7 +22,7 @@ style(Title, ($) => ({
   color: $.ink
 }));
 
-function Permalink({ id, children }: Props<'a'>) {
+export function Permalink({ id, children }: Props<'a'>) {
   return <a href={`#${id}`}>{children}</a>;
 }
 

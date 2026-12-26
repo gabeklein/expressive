@@ -9,7 +9,9 @@ import { Compiled, Docs } from '.';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 const Setup = () => (
-  <Compiled toc={[{ depth: 2, id: 'one', title: 'One' }]}>
+  <Compiled
+    file="app/(docs)/set up.mdx"
+    toc={[{ depth: 2, id: 'one', title: 'One' }]}>
     <h2 id="one">One</h2>
   </Compiled>
 );
@@ -174,5 +176,51 @@ it('will open the menu, closed by Escape, the page behind or another page', asyn
   router.go('/docs/setup');
   await settle();
   expect(open()).toBe(false);
+  unmount();
+});
+
+it('will link to where the page shown is edited, given where that is', async () => {
+  class Edited extends Site {
+    edit = 'https://acme.dev/edit/main';
+  }
+
+  const { router, unmount } = await visit('/docs/setup', Edited);
+  const link = () =>
+    document.querySelector('a[href^=https]')?.getAttribute('href');
+
+  expect(link()).toBe('https://acme.dev/edit/main/app/(docs)/set%20up.mdx');
+  router.go('/docs/bare');
+  await settle();
+  expect(link()).toBeUndefined();
+  unmount();
+});
+
+it('will hide its sidebar and bring it back', async () => {
+  const { unmount } = await visit('/docs/setup');
+  const button = () =>
+    document.querySelector<HTMLElement>('aside [aria-expanded]')!;
+
+  expect(button().getAttribute('aria-label')).toBe('Hide sidebar');
+  button().click();
+  await settle();
+  expect(button().getAttribute('aria-label')).toBe('Show sidebar');
+  expect(document.querySelector('[data-folded]')).toBe(button());
+  unmount();
+});
+
+it("will place a section's id where it starts, apart from the heading that stays in view", async () => {
+  const { unmount } = await visit(
+    '/docs/section',
+    class extends Site {
+      protected Default() {
+        const { h2: Section } = this as Record<string, any>;
+        return <Section id="one">One</Section>;
+      }
+    }
+  );
+
+  expect(document.getElementById('one')!.nextElementSibling!.outerHTML).toMatch(
+    /^<h2.*href="#one".*One/
+  );
   unmount();
 });

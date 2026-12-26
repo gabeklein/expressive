@@ -1,7 +1,11 @@
 import type { Component } from '@expressive/mvc';
 
-import { Fold, Pager, Sidebar, Toc } from './nav';
+import { Permalink } from './elements';
+import { sourceOf, type Mdx } from './mdx';
+import { Collapse, Fold, Pager, Sidebar, Toc } from './nav';
 import { Prose } from './prose';
+import { ThemeToggle } from './scheme';
+import { Search } from './search';
 import { style } from './theme';
 
 /** Close the menu on Escape, and as another page shows. */
@@ -22,34 +26,120 @@ function closes(docs: Docs) {
   );
 }
 
+/** A heading that stays in view through its section where there is room, its `id` where the section starts. */
+function Section({ id, children }: { id?: string; children?: Component.Node }) {
+  return (
+    <>
+      <span id={id} />
+      <h2>
+        <Permalink id={id}>{children}</Permalink>
+      </h2>
+    </>
+  );
+}
+
+style(Section, ($) => ({
+  _span: {
+    display: 'block',
+    height: 0,
+    marginTop: 52,
+    $medium: { scrollMarginTop: $.offset }
+  },
+  _h2: {
+    heading: '1.5rem',
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    margin: [0, 0, 12],
+    padding: [12, 0],
+    background: $.paper,
+    $medium: { position: 'static' }
+  },
+  $wide: {
+    _h2: {
+      marginInline: -16,
+      paddingInline: 16,
+      '::before': {
+        content: "''",
+        position: 'absolute',
+        inset: ['100%', 0, 'auto'],
+        height: 28,
+        background: `linear-gradient(${$.paper} 8px, transparent)`,
+        pointerEvents: 'none'
+      },
+      '::after': {
+        content: "''",
+        position: 'absolute',
+        inset: ['auto', 10, 0],
+        height: 2,
+        borderRadius: 2,
+        background: $.line
+      }
+    }
+  }
+}));
+
+function Edit() {
+  const { edit, is, toc: _page } = Docs.get();
+  const file = sourceOf(is);
+
+  return edit && file ? (
+    <a href={encodeURI(`${edit}/${file}`)} target="_blank" rel="noreferrer">
+      Edit this page
+    </a>
+  ) : null;
+}
+
+style(Edit, ($) => ({
+  display: 'inline-block',
+  marginTop: 48,
+  aside: true,
+  color: $.soft,
+  textUnderlineOffset: '3.5px',
+  ':hover': { color: $.ink }
+}));
+
 /**
  * `Prose` with what makes it documentation: a sidebar of the section's pages, the page's contents,
- * and links to the pages before and after.
+ * links to the pages before and after, search and a switch between light and dark.
  *
  * Extend it and replace any piece - `Brand`, `Links`, `Nav`, `Foot`, `Contents`, `Pager`, `Article`, `Layout` and `Default` are methods.
  */
 export class Docs extends Prose {
   /** The site's name, in its corner and after each page's title in the browser's tab. */
   site = '';
+  /**
+   * Where the project's files are edited, for a link below each page - a page's own path is added.
+   *
+   * `"https://github.com/acme/site/edit/main"`, for one. Without it there is no link.
+   */
+  edit = '';
   /** Whether the sidebar shows on a screen without room for it. */
   menu = false;
+
+  h2: Mdx.Element = Section;
 
   constructor(props?: any, ...rest: any[]) {
     super(props, ...rest, closes);
   }
 
   /** The site's name, atop the sidebar and the bar a small screen has instead. */
-  protected Brand(): Component.Node {
+  protected Brand() {
     return <strong>{this.site}</strong>;
   }
 
-  /** Between the brand and the pages - search, or links elsewhere. */
-  protected Links(): Component.Node {
-    return null;
+  /** Between the brand and the pages - `Search` and a `ThemeToggle`, unless replaced. */
+  protected Links() {
+    return (
+      <div _tools>
+        <Search />
+        <ThemeToggle />
+      </div>
+    );
   }
 
   /** The section's pages, listed in the sidebar. */
-  protected Nav(): Component.Node {
+  protected Nav() {
     return <Sidebar />;
   }
 
@@ -59,7 +149,7 @@ export class Docs extends Prose {
   }
 
   /** The page's headings - beside it, or `over` it on a screen without room. */
-  protected Contents({ over }: { over?: boolean }): Component.Node {
+  protected Contents({ over }: { over?: boolean }) {
     const { toc } = this;
 
     if (!toc.length) return null;
@@ -81,15 +171,11 @@ export class Docs extends Prose {
   }
 
   /** Links to the pages before and after this one, below its content. */
-  protected Pager(): Component.Node {
+  protected Pager() {
     return <Pager />;
   }
 
-  protected Layout({
-    children
-  }: {
-    children?: Component.Node;
-  }): Component.Node {
+  protected Layout({ children }: { children?: Component.Node }) {
     const {
       Article,
       Brand,
@@ -137,7 +223,10 @@ export class Docs extends Prose {
         {menu && <div _shade onClick={() => (is.menu = false)} />}
         <aside _side _shown={menu} aria-label="Docs">
           <div _panel>
-            <Brand />
+            <div _top>
+              <Brand />
+              <Collapse />
+            </div>
             <Links />
             <nav aria-label="Pages">
               <Nav />
@@ -148,6 +237,7 @@ export class Docs extends Prose {
         <main>
           <div _page>
             <Article>{children}</Article>
+            <Edit />
             <Pager />
           </div>
           <div _over>
@@ -161,7 +251,7 @@ export class Docs extends Prose {
     );
   }
 
-  protected Default(): Component.Node {
+  protected Default() {
     const { h1: Title, p: Paragraph } = this;
 
     return (
@@ -177,16 +267,32 @@ style(Docs, ($) => ({
   _Contents: {
     _strong: { display: 'block', marginBottom: 8, fontWeight: 600 }
   },
+  _Links: { _tools: { row: 8 } },
   _Layout: {
     _shell: {
+      '--mdx-side': '268px',
+      $offset: '84px',
       display: 'grid',
       gridTemplateColumns:
-        'minmax(268px, 1fr) minmax(0, 1016px) minmax(268px, 1fr)',
+        'minmax(var(--mdx-side), 1fr) minmax(0, 1016px) minmax(268px, 1fr)',
       minHeight: '100vh',
       color: $.ink,
       background: $.paper,
-      $medium: { $offset: '72px', gridTemplateColumns: '268px minmax(0, 1fr)' },
-      $narrow: { $offset: '120px', display: 'block' }
+      $medium: {
+        $offset: '124px',
+        gridTemplateColumns: 'var(--mdx-side) minmax(0, 1fr)'
+      },
+      $narrow: { $offset: '120px', display: 'block' },
+      $roomy: {
+        ':has([data-folded])': {
+          '--mdx-side': '56px',
+          _side: {
+            visibility: 'hidden',
+            borderColor: 'transparent',
+            background: 'none'
+          }
+        }
+      }
     },
     _header: {
       display: 'none',
@@ -224,7 +330,7 @@ style(Docs, ($) => ({
       edge: 'InlineEnd',
       aside: true,
       $narrow: {
-        display: 'none',
+        visibility: 'hidden',
         position: 'fixed',
         inset: [0, 0, 0, 'auto'],
         zIndex: 4,
@@ -233,7 +339,8 @@ style(Docs, ($) => ({
         borderInlineEnd: 0
       }
     },
-    _shown: { $narrow: { display: 'flex' } },
+    _shown: { $narrow: { visibility: 'visible' } },
+    _top: { row: true, justifyContent: 'space-between', minHeight: 32 },
     _panel: {
       display: 'flex',
       flexDirection: 'column',
@@ -270,7 +377,7 @@ style(Docs, ($) => ({
       order: -1,
       position: 'sticky',
       top: 0,
-      zIndex: 1,
+      zIndex: 2,
       aside: true,
       $medium: { display: 'block' },
       $narrow: { top: 56 }
