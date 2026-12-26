@@ -8,7 +8,7 @@ import { Route, Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
 
-import { Content, Mdx, useMDXComponents } from ".";
+import { Compiled, Content, useMDXComponents } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
@@ -17,30 +17,30 @@ async function content(source = SOURCE) {
   return evaluate(source, { ...runtime, useMDXComponents, remarkPlugins: [remarkToc] } as any);
 }
 
-it("will render plain tags with no Mdx above", async () => {
-  const { default: Content } = await content("# Title\n\nSome *text*.");
-  const { html } = await renderToString(<Content />);
+it("will render plain tags with no Content above", async () => {
+  const { default: Body } = await content("# Title\n\nSome *text*.");
+  const { html } = await renderToString(<Body />);
 
   expect(html).toContain(`<h1 id="title">Title</h1>`);
   expect(html).toContain("<em>text</em>");
 });
 
-it("will render through the nearest Mdx's components", async () => {
-  const { default: Content } = await content();
+it("will render through the nearest Content's components", async () => {
+  const { default: Body } = await content();
 
-  class Docs extends Mdx {
+  class Docs extends Content {
     h1 = (props: { children?: any }) => <h1 className="big">{props.children}</h1>;
     Card = () => <aside>card</aside>;
   }
 
-  const { html } = await renderToString(<Component for={Docs}><Content /></Component>);
+  const { html } = await renderToString(<Component for={Docs}><Body /></Component>);
 
   expect(html).toContain(`<h1 class="big">Title</h1>`);
   expect(html).toContain("<aside>card</aside>");
 });
 
 it("will fill in a nested section from the ones above, each piece bound to its own", async () => {
-  class Docs extends Mdx {
+  class Docs extends Content {
     tone = "calm";
     h1 = "h2" as const;
     em = "i" as const;
@@ -49,12 +49,12 @@ it("will fill in a nested section from the ones above, each piece bound to its o
     protected Layout(props: { children?: any }) { return <main>{props.children}</main>; }
   }
 
-  class Guides extends Mdx {
+  class Guides extends Content {
     em = "u" as const;
     protected Badge() { return <b>guides</b>; }
   }
 
-  let found: Mdx.Components = {};
+  let found: Content.Components = {};
   const Read = () => ((found = useMDXComponents()), null);
   const { default: Body } = await content("# Title\n\nSome *text*.\n\n<Card />\n\n<Badge />");
   const { html } = await renderToString(<Docs><Guides><Body /><Read /></Guides></Docs>);
@@ -68,7 +68,7 @@ it("will fill in a nested section from the ones above, each piece bound to its o
 });
 
 it("will refuse a URL param named for an element", async () => {
-  class Docs extends Mdx {}
+  class Docs extends Content {}
 
   const at = (param: string) => renderToString(
     <Router url="/us">
@@ -93,7 +93,7 @@ it("will export a table of contents to the given depth", async () => {
 });
 
 it("will publish the outermost document's contents while it shows", async () => {
-  class Docs extends Mdx {}
+  class Docs extends Content {}
 
   const docs = Docs.new();
   const page = [{ depth: 2, id: "a", title: "A" }];
@@ -106,9 +106,9 @@ it("will publish the outermost document's contents while it shows", async () => 
 
   const { html } = await renderToString(
     <Component for={docs}>
-      <Content toc={page}>
-        <Content toc={partial}><p>partial</p></Content>
-      </Content>
+      <Compiled toc={page}>
+        <Compiled toc={partial}><p>partial</p></Compiled>
+      </Compiled>
       <Contents />
     </Component>
   );
@@ -116,39 +116,70 @@ it("will publish the outermost document's contents while it shows", async () => 
   expect(html).toContain("<p>partial</p>");
   expect(html).toContain("<aside>A</aside>");
   expect(docs.toc).toEqual([]);
-  expect((await renderToString(<Content toc={page}><p>alone</p></Content>)).html).toContain("<p>alone</p>");
+  expect((await renderToString(<Compiled toc={page}><p>alone</p></Compiled>)).html).toContain("<p>alone</p>");
 });
 
-it("will give a wrapper the page's frontmatter ahead of the content", async () => {
-  const Page = (props: { children?: any }) => {
-    const { frontmatter } = Content.get();
-    return <article><h1>{String(frontmatter?.title)}</h1>{props.children}</article>;
-  };
+describe("page", () => {
+  class Docs extends Content {
+    label = "Docs";
+    meta = { order: 1 };
 
-  class Docs extends Mdx {
-    wrapper = Page;
+    protected Layout(props: { children?: any }) {
+      const { label = "none", meta } = this.page;
+      return <article><h1>{label}</h1><i>{JSON.stringify(meta)}</i>{props.children}</article>;
+    }
   }
 
-  const { default: Body } = await content("Some text.");
-  const { html } = await renderToString(
-    <Component for={Docs}>
-      <Content frontmatter={{ title: "Hello" }}><Body /></Content>
-    </Component>
-  );
+  const Body = () => <p>body</p>;
 
-  expect(html).toMatch(/<article><h1>Hello<\/h1>.*<p>Some text\.<\/p>.*<\/article>/);
+  async function at(url: string, index: any = <Route as={Body} />) {
+    const { html } = await renderToString(
+      <Router url={url}>
+        <Docs to="docs">
+          {index}
+          <Route to="setup" label="Setup" meta={{ description: "Start" }} as={Body} />
+          <Route to="guides" label="Guides">
+            <Route label="All guides" as={Body} />
+            <Route to=":id" label="Guide" as={Body} />
+          </Route>
+          <Route to="files">
+            <Route to="*" label="File" as={Body} />
+          </Route>
+          <Route none as={Body} />
+        </Docs>
+      </Router>
+    );
+
+    return html.replace(/<!--.*?-->/g, "");
+  }
+
+  it("will be known above the content, in a nested section too", async () => {
+    expect(await at("/docs/setup")).toBe(`<article><h1>Setup</h1><i>{"description":"Start"}</i><p>body</p></article>`);
+    expect(await at("/docs/guides")).toContain("<h1>All guides</h1>");
+    expect(await at("/docs/guides/7")).toContain("<h1>Guide</h1>");
+    expect(await at("/docs/files/a/b")).toContain("<h1>File</h1>");
+  });
+
+  it("will take the section's label and meta for an index without its own", async () => {
+    expect(await at("/docs")).toContain(`<h1>Docs</h1><i>{"order":1}</i>`);
+    expect(await at("/docs", <Route label="Intro" as={Body} />)).toContain(`<h1>Intro</h1><i>{"order":1}</i>`);
+  });
+
+  it("will be empty where nothing matches", async () => {
+    expect(await at("/docs/missing")).toBe("<article><h1>none</h1><i></i><p>body</p></article>");
+  });
 });
 
-it("will leave the Mdx to the document that published last", async () => {
-  class Docs extends Mdx {}
+it("will leave the Content to the document that published last", async () => {
+  class Docs extends Content {}
 
   const docs = Docs.new();
   const Contents = () => <aside>{Docs.get().toc.map(entry => entry.title)}</aside>;
 
   const { html } = await renderToString(
     <Component for={docs}>
-      <Content toc={[{ depth: 2, id: "a", title: "A" }]} />
-      <Content toc={[{ depth: 2, id: "b", title: "B" }]} />
+      <Compiled toc={[{ depth: 2, id: "a", title: "A" }]} />
+      <Compiled toc={[{ depth: 2, id: "b", title: "B" }]} />
       <Contents />
     </Component>
   );
@@ -158,7 +189,7 @@ it("will leave the Mdx to the document that published last", async () => {
 });
 
 describe("in the browser", () => {
-  class Docs extends Mdx {}
+  class Docs extends Content {}
 
   class Shown extends Model {
     toc = [{ depth: 2, id: "a", title: "A" }];
@@ -172,7 +203,7 @@ describe("in the browser", () => {
     const shown = Shown.new();
     const Page = () => {
       const { toc, key } = Shown.get();
-      return <Content key={key} toc={toc}><p>page</p></Content>;
+      return <Compiled key={key} toc={toc}><p>page</p></Compiled>;
     };
     const root = document.createElement("div");
     const unmount = render(<Component for={docs}><Component for={shown}><Page /></Component></Component>, root);
@@ -183,7 +214,7 @@ describe("in the browser", () => {
   }
 
   it("will render a nested page again when a section above changes a component", async () => {
-    class Guides extends Mdx {}
+    class Guides extends Content {}
 
     const docs = Docs.new();
     const root = document.createElement("div");
@@ -209,12 +240,12 @@ describe("in the browser", () => {
 
   it("will publish to each section above, leaving the outer one to a page shown after", async () => {
     const docs = Docs.new();
-    const guides = Mdx.new();
+    const guides = Content.new();
     const shown = Shown.new();
     const entry = (title: string) => [{ depth: 2, id: title, title }];
     const Page = () => Shown.get().key == 1
-      ? <Component key="nested" for={guides}><Content toc={entry("nested")} /></Component>
-      : <Content key="outer" toc={entry("outer")} />;
+      ? <Component key="nested" for={guides}><Compiled toc={entry("nested")} /></Component>
+      : <Compiled key="outer" toc={entry("outer")} />;
     const unmount = render(<Component for={docs}><Component for={shown}><Page /></Component></Component>, document.createElement("div"));
 
     await settle();

@@ -32,10 +32,10 @@ function publish(code: string) {
   if (!code.includes(CONTENT)) throw new Error("@expressive/mdx can't find the page in @mdx-js/mdx's output - this version isn't supported.");
 
   return code.replace(CONTENT, "function MDXContent(") + [
-    `import { Content as _Content } from "@expressive/mdx";`,
+    `import { Compiled as _Compiled } from "@expressive/mdx";`,
     `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
     `export default function MDXPage(props) {`,
-    `  return _contentJsx(_Content, { toc, frontmatter, children: _contentJsx(MDXContent, props) });`,
+    `  return _contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) });`,
     `}`,
   ].join("\n");
 }
@@ -59,7 +59,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
 }
 
 /**
- * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
+ * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Content` as the provider.
  *
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.

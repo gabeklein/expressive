@@ -9,7 +9,7 @@ async function transform(plugin: ReturnType<typeof mdx>, source = SOURCE) {
   return (await hook.call({}, source, "/app/page.mdx")).code;
 }
 
-it("will compile to the app's JSX runtime and Mdx components", async () => {
+it("will compile to the app's JSX runtime and Content's components", async () => {
   const code = await transform(mdx());
 
   expect(code).toContain(`from "@expressive/dev/jsx-runtime"`);
@@ -17,7 +17,7 @@ it("will compile to the app's JSX runtime and Mdx components", async () => {
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
   expect(code).toContain("shiki");
-  expect(code).toContain("_contentJsx(_Content, { toc, frontmatter, children: _contentJsx(MDXContent, props) })");
+  expect(code).toContain("_contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) })");
   expect(code).not.toContain("export default function MDXContent");
 });
 

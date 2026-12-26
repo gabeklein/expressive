@@ -1941,9 +1941,9 @@ async function mdxPage() {
   const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'dev'];
   const page = join(dir, 'app/(docs)/guide.mdx');
   const section = join(dir, 'app/(docs)/index.tsx');
-  const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';
+  const docs = (label: string, extra = '') => `import { Content } from '@expressive/mdx';
 
-export default class Docs extends Mdx {
+export default class Docs extends Content {
   count = 0;
 
   protected Tries() {
@@ -1994,7 +1994,7 @@ ${extra}}
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('an edit reloaded the page');
 
     ok = true;
-    console.log('PASS [dev] an .mdx page and its Mdx edited, a component added - the section keeps its state, without a reload');
+    console.log('PASS [dev] an .mdx page and its Content edited, a component added - the section keeps its state, without a reload');
   } catch (error) {
     console.log(`FAIL [dev] .mdx page edit - ${error instanceof Error ? error.message : error}`);
   } finally {
