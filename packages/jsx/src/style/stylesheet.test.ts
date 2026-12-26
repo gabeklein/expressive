@@ -101,6 +101,48 @@ describe('style map types', () => {
     expect([map, token, typo]).toHaveLength(3);
   });
 
+  it('will accept subcomponents only at the top of a map', () => {
+    const shared: Map = { color: 'gray' };
+    const map: Map = { _Title: [shared, { _rowHead: { pill: 2 } }], _active: { color: 'blue' } };
+    Sides.use(shared, () => shared);
+    // @ts-expect-error - a subcomponent nested in a rule
+    const rule: Map = { _list: { _Title: {} } };
+    // @ts-expect-error - a subcomponent nested in a condition
+    const condition: Map = { $wide: { _Title: {} } };
+    // @ts-expect-error - a subcomponent nested in a state
+    const state: style.Map = { ':hover': [{ _Title: {} }] };
+    // @ts-expect-error - a subcomponent nested in a subcomponent
+    const sub: Map = { _Title: { _Badge: {} } };
+    // @ts-expect-error - a subcomponent nested in an array body
+    const array: Map = { _list: [{ _Title: {} }] };
+    // @ts-expect-error - pack rules hold no subcomponents
+    Sides.use({ _Title: {} });
+
+    expect([map, rule, condition, state, sub, array]).toHaveLength(6);
+  });
+
+  it('will refuse a nested subcomponent at a call site', () => {
+    class Card extends Component {
+      Title() {
+        return null;
+      }
+    }
+
+    const calls = () => {
+      Sides.use()(Card, { _Title: { pill: 2, $wide: { color: 'red' } } });
+      // @ts-expect-error - a subcomponent nested in a state
+      style(Card, { ':hover': { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a media query
+      style(Card, { '@media print': { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a named condition
+      Sides.use()(Card, { $wide: { _Title: {} } });
+      // @ts-expect-error - a subcomponent nested in a pack rule
+      Sides.use({ _row: { _Title: {} } });
+    };
+
+    expect(calls).toBeTypeOf('function');
+  });
+
   it('will keep property and macro names on a rule body for typo suggestions', () => {
     type Named<T> = T extends unknown ? 'paddingTop' | 'pill' extends keyof T ? true : false : never;
     const named: false extends Named<NonNullable<Map['_select']>> ? never : true = true;

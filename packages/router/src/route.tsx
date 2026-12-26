@@ -17,7 +17,7 @@ type Async<T> = T | Promise<T>;
 
 declare namespace Route {
   /**
-   * Param-swap argument for `goto` - the route's path params (`:name` segments
+   * Param-swap argument for `go` - the route's path params (`:name` segments
    * of its pattern), as overrides merged over the current match. These are the
    * `match` namespace, distinct from `query` (the `?search` map): path params
    * are positional and identify the matched resource, query params refine it.
@@ -211,13 +211,18 @@ export class Route extends Component {
   }
 
   /**
-   * Navigate relative to this Route.
+   * Navigate relative to this Route, or move through history by a number of entries.
    *
-   * A string resolves against its anchor - default `'.'`, the route itself.
+   * A string resolves against its anchor - `'.'` is the route itself.
    * An object sets this route's own params in place; a param it does not declare throws.
+   * A falsy `to` does nothing, so a target that may be missing passes straight in.
    * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry.
    */
-  goto(to: string | Route.Params = '.', replace = false) {
+  go(to?: string | number | Route.Params | false | null | void, replace = false) {
+    if (!to) return;
+
+    if (typeof to === 'number') return this.router.go(to);
+
     let path: string;
 
     if (typeof to === 'string')
@@ -236,7 +241,7 @@ export class Route extends Component {
 
     if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
 
-    this.router.goto(path, replace);
+    this.router.go(path, replace);
   }
 
   /**
@@ -246,7 +251,7 @@ export class Route extends Component {
    *
    * An override handling its own errors returns `super.catch(error)` for the rest.
    */
-  catch(error: Error): Promise<void> {
+  catch(error: Error): Promise<void> | void {
     return follow(this, error) || Promise.reject(error);
   }
 
@@ -310,7 +315,7 @@ function follow(route: Route, error: unknown): Promise<void> | undefined {
 
   return (async () => {
     try {
-      route.goto(error.to, !uncommitted(router));
+      route.go(error.to, !uncommitted(router));
 
       if (router.navigating)
         await new Promise<void>((done) => {
@@ -431,7 +436,7 @@ function send(route: Route, to: string) {
 
   if (!verdict.sent) {
     verdict.sent = true;
-    route.goto(to, !uncommitted(route.router));
+    route.go(to, !uncommitted(route.router));
   }
 
   return null;
@@ -478,7 +483,7 @@ function hasNone(children: Component.Node): boolean {
 
 /** Is `path` inside `base`'s subtree? The root base ('') contains everything. */
 function within(base: string, path: string): boolean {
-  return !base || path === base || path.startsWith(base + '/');
+  return !base || matchPattern(base + '/*', path) !== null;
 }
 
 /**

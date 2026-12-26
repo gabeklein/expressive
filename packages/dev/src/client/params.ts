@@ -3,58 +3,58 @@ import type { Route } from "@expressive/router";
 import { NUMBER } from "../number";
 import type { Key } from "../vite/params";
 
-/** A module's `Params`: its tag and keys, shared by the routes generated for it and its reads. */
+/** A route's own param: its tag, and the key of the `[name]` it serves - none for a route below one. */
 export interface Level {
   tag: string;
-  keys: Key[];
+  key?: Key;
 }
 
-/** A generated route's `Params` - its level, and the names its keys match as. */
+/** A generated route's params - its own level, and those of the `[name]`s above it. */
 export interface Bound {
   level: Level;
-  names: string[];
-  /** Static names beside its first key - a param never takes one. */
+  // Static names beside its own key - a param never takes one.
   taken?: string[];
+  above?: Key[];
 }
 
-const LAST = new WeakMap<Route, Record<string, unknown>>();
 const BOUND = new WeakMap<Route, Bound>();
 
 export const boundOf = (route: Route): Bound | undefined => BOUND.get(route.is);
 
-export function bind(route: Route, bound: Bound | undefined) {
-  if (bound) BOUND.set(route.is, bound);
-  else BOUND.delete(route.is);
-}
+export const bind = (route: Route, bound: Bound) => void BOUND.set(route.is, bound);
 
-/** How many keys a route's own path fills - the params in its `to`, less a rest. */
-const carried = (route: Route) => route.to.split("/").filter(part => part.startsWith(":")).length;
+/** Whether a route's own path fills its key - a param in its `to`, which a rest's `*` isn't. */
+const carries = (route: Route) => route.to.split("/").some(part => part.startsWith(":"));
 
-const rawOf = (match: Record<string, string>, { level, names }: Bound) =>
-  level.keys.map((key, i) => (key.kind === "rest" ? match["*"] : match[names[i]]));
+const rawOf = (match: Record<string, string>, key: Key): string | undefined => (key.kind === "rest" ? match["*"] : match[key.name]);
 
-/** Whether a matched route's segments convert - a number key holds a number, the first key no static name beside it. */
-export function valid(route: Route, bound: Bound): boolean {
+/** A segment decoded - as written when it isn't valid, as on the server. */
+const decode = (segment: string) => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
+/** Whether a matched route's segment converts - a number key holds a number, and no static name beside it is taken. */
+export function valid(route: Route, { level: { key }, taken }: Bound): boolean {
   const { match } = route;
-  const raw = match && rawOf(match, bound);
+  const raw = match && key && rawOf(match, key);
+  const value = raw === undefined ? undefined : decode(raw);
 
-  return !raw || (!bound.taken?.includes(raw[0]?.toLowerCase()!) && raw.every((raw, i) => bound.level.keys[i].kind !== "number" || raw === undefined || NUMBER.test(raw)));
+  return value === undefined || (!taken?.includes(value.toLowerCase()) && (key!.kind !== "number" || NUMBER.test(value)));
 }
 
-/** A route's params, converted - the last ones it matched once it no longer matches. */
-export function values(route: Route, bound: Bound): Record<string, unknown> | undefined {
-  const { match, is } = route;
+/** A matching route's params, decoded and converted. */
+export function values(route: Route, bound: Bound, match = route.match!): Record<string, unknown> {
+  const keys = [...(bound.above ?? []), bound.level.key].filter(key => key !== undefined);
 
-  if (!match) return LAST.get(is);
+  return Object.fromEntries(keys.map(key => {
+    const raw = rawOf(match, key);
 
-  const raw = rawOf(match, bound);
-  const found = Object.fromEntries(bound.level.keys.map(({ name, kind, value }, i) => [
-    name,
-    kind === "rest" ? (raw[i] ? raw[i]!.split("/") : []) : raw[i] === undefined ? value : kind === "number" ? Number(raw[i]) : raw[i],
-  ]));
-
-  LAST.set(is, found);
-  return found;
+    return [key.name, key.kind === "rest" ? (raw ? raw.split("/").map(decode) : []) : raw === undefined ? key.value : key.kind === "number" ? Number(decode(raw)) : decode(raw)];
+  }));
 }
 
 const nearest = (route: Route | undefined): [Route, Bound] | undefined => {
@@ -64,40 +64,41 @@ const nearest = (route: Route | undefined): [Route, Bound] | undefined => {
   }
 };
 
-/** A relative path resolved below a bare path, with the defaults it left out filled in. */
+/** A relative path resolved below a bare path, with the default it left out filled in. */
 export function filled(route: Route, resolved: string): string {
   const [at, bound] = nearest(route) ?? [];
 
   if (!at) return resolved;
 
-  const missing = bound!.level.keys.slice(carried(at)).filter(key => key.kind !== "rest");
+  const { key } = bound!.level;
   const base = at.router.anchor(at).slice(0, -1);
   const below = resolved.slice(base.length);
 
-  if (!missing.length || !resolved.startsWith(base + "/") || /^\/([?#]|$)/.test(below)) return resolved;
+  if (!key || key.kind === "rest" || carries(at) || !resolved.startsWith(base + "/") || /^\/([?#]|$)/.test(below)) return resolved;
 
-  return [base, ...missing.map(key => key.value), ""].join("/") + below.slice(1);
+  return `${base}/${encodeURIComponent(key.value!)}/${below.slice(1)}`;
 }
 
-/** The path a route serves with `next` merged over its params, defaults filled - `undefined` off the current path. */
-export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>): string | undefined {
-  const { keys } = bound.level;
+/** The path a route serves with `next` merged over its param, its default filled - only while it matches. */
+export function pathOf(route: Route, bound: Bound, next: Record<string, unknown>): string {
+  const { key: own, tag } = bound.level;
   const anchor = route.router.anchor(route).slice(0, -1);
 
   for (const key in next)
-    if (!keys.some(({ name }) => name === key))
-      throw new Error(`${bound.level.tag}: Params has no "${key}" - it declares ${keys.map(({ name }) => name).join(", ")}.`);
+    if (key !== own?.name) throw new Error(`${tag}: go() sets the route's own param - "${key}" isn't it${own ? `, ${own.name} is` : "; it has none"}.`);
 
-  if (anchor.includes("/:")) return;
+  if (!route.match) throw new Error(`${tag}: params are set while its route matches - this one no longer does.`);
 
-  const defaults = Object.fromEntries(keys.map(({ name, kind, value }) => [name, kind === "rest" ? [] : value]));
-  const merged = { ...defaults, ...values(route, bound), ...next };
   const parts = anchor.split("/");
-  const tail = keys.flatMap(({ name, kind }) => (kind === "rest" ? (merged[name] as string[]) : [String(merged[name])]));
+  const kept = parts.slice(0, parts.length - Number(carries(route)));
 
-  return [...parts.slice(0, parts.length - carried(route)), ...tail].join("/");
+  if (!own) return kept.join("/");
+
+  const value = { [own.name]: own.kind === "rest" ? [] : own.value, ...values(route, bound), ...next }[own.name];
+  const tail = own.kind === "rest" ? (value as string[]) : [String(value)];
+  const lost = tail.find(part => part === "" || part === "." || part === "..");
+
+  if (lost !== undefined) throw new Error(`${tag}: go() can't set ${own.name} to ${JSON.stringify(own.kind === "rest" ? value : lost)} - a URL drops an empty, "." or ".." segment.`);
+
+  return [...kept, ...tail.map(encodeURIComponent)].join("/");
 }
-
-/** `next` under the names its keys match as, for a route off the current path. */
-export const renamed = ({ level, names }: Bound, next: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(next).map(([key, value]) => [names[level.keys.findIndex(({ name }) => name === key)], String(value)]));

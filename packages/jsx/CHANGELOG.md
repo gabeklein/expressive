@@ -1,5 +1,19 @@
 # @expressive/jsx
 
+## 0.2.3
+
+### Patch Changes
+
+- [#929](https://github.com/gabeklein/expressive/pull/929) [`814be52`](https://github.com/gabeklein/expressive/commit/814be52d35642648cebd1c1fe14966649e11e027) Style rules on elements a function child creates resolve in the scope that wrote the function, not the component that calls it - `<List>{(item) => <li _row />}</List>` takes `_row` from the component rendering `<List>`.
+
+## 0.2.2
+
+### Patch Changes
+
+- [#926](https://github.com/gabeklein/expressive/pull/926) [`f54a49f`](https://github.com/gabeklein/expressive/commit/f54a49f4019645d38b8598c084db2d58506144d5) A `_Name` subcomponent key in a `:state`, `@media` or `$named` condition body at the top of a map now throws on render, like one nested in a rule, instead of registering as a rule.
+
+- [#925](https://github.com/gabeklein/expressive/pull/925) [`1ae12b4`](https://github.com/gabeklein/expressive/commit/1ae12b4c622f19ddd9a51b6482268bf306858b3a) A `_Name` subcomponent key nested in a rule, condition or subcomponent body, or in a pack's `use()` rules, is now a type error.
+
 ## 0.2.1
 
 ### Patch Changes

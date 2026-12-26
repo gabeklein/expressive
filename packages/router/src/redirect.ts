@@ -2,10 +2,10 @@ const REDIRECT = Symbol.for('@expressive/router#redirect');
 export const HOLD = Symbol.for('@expressive/router#hold-redirect');
 
 /**
- * Thrown to navigate - the nearest Route catches it and goes to `to`.
+ * Thrown to navigate - the nearest Route catches it and goes to `to`, which can't be empty (`'.'` is the catching Route).
  *
  * Throw while rendering or from a Component's `new()`, sync or async; elsewhere navigate with
- * `goto`. `to` resolves against the catching Route. History is replaced on a cold load, pushed during
+ * `go`. `to` resolves against the catching Route. History is replaced on a cold load, pushed during
  * in-app navigation. A render-time throw during a pushed navigation keeps the current screen until
  * the target is ready (dom; React 18+ concurrent roots); elsewhere the Route's `fallback` shows. An
  * async `new()` redirects after the page has shown. A redirect caught before the previous one lands
@@ -16,6 +16,8 @@ export const HOLD = Symbol.for('@expressive/router#hold-redirect');
  */
 export class Redirect extends Error {
   constructor(readonly to: string) {
+    if (!to) throw new TypeError(`A Redirect needs a target - got ${JSON.stringify(to)}; use '.' for the catching Route.`);
+
     super(`Redirect to ${to}`);
     this.name = 'Redirect';
     Object.defineProperty(this, REDIRECT, { value: true });

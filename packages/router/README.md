@@ -68,12 +68,12 @@ Read `matched` (boolean) in render so same-pattern navigations (`/blog/a` → `/
 surfaces. Query and fragment state round-trip through navigation and history.
 
 ```tsx
-router.goto('/posts?page=2#comments'); // push
-router.goto('/posts', true); // replace
+router.go('/posts?page=2#comments'); // push
+router.go('/posts', true); // replace
 router.url = '/posts?page=2#comments'; // assigning url navigates
 
 router.query.get('page'); // read - subscribes to just this param
-router.query.set('page', '2'); // write - pushes a new entry, like goto
+router.query.set('page', '2'); // write - pushes a new entry, like go
 router.query.delete('sort'); // delete - also navigates
 
 router.hash; // '' or a leading-# string
@@ -168,10 +168,12 @@ class Account extends Component {
 }
 ```
 
-An async `new()` redirects after the page has shown - throw before the first
-`await` to decide before render. In an event handler or effect, navigate with
-`Route.get().goto()` instead. On React, filter `Redirect` out of `createRoot`'s
-`onCaughtError`, which logs every error a boundary catches.
+A Redirect needs a target: `new Redirect('')` throws - write `'.'` for the
+catching Route itself. An async `new()` redirects after the page has shown -
+throw before the first `await` to decide before render. In an event handler or
+effect, navigate with `Route.get().go(path)` instead. On React, filter
+`Redirect` out of `createRoot`'s `onCaughtError`, which logs every error a
+boundary catches.
 
 `Route.redirect` also accepts a synchronous or async entry guard. A non-empty
 string redirects by the same history rule, a falsy value allows the route, and `null`

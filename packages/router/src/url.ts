@@ -108,7 +108,7 @@ function split(path: string) {
 export function assertAbsolute(to: string) {
   if (!to.startsWith('/'))
     throw new Error(
-      `Router.goto requires an absolute path; got "${to}". Relative paths must be resolved via a Route (e.g. Route.get().goto).`
+      `Router.go requires an absolute path; got "${to}". Relative paths must be resolved via a Route (e.g. Route.get().go).`
     );
 }
 

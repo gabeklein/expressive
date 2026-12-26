@@ -9,6 +9,8 @@ import { check } from "./check";
 export interface Parts {
   api?: Api;
   pages?: Pages;
+  /** `app/`'s `_` modules, their calls a POST to a page path. */
+  server?: Api;
   dev?: boolean;
 }
 
@@ -30,7 +32,7 @@ type Assets = NonNullable<AppOptions["assets"]>;
 const noop = () => {};
 
 /** The app from an entry's settings and the `api/` routes a host composes it with. */
-export function compose(settings: Settings = {}, { api, pages, dev = false }: Parts = {}): App {
+export function compose(settings: Settings = {}, { api, pages, server, dev = false }: Parts = {}): App {
   const { env: _, ...read } = settings;
   const { handle } = check(read);
   let warn = dev;
@@ -54,6 +56,7 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
 
       if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev).then(mutable);
       if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
+      if (await called(server, forward)) return callApi(forward, server!, dev).then(mutable);
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {
@@ -68,10 +71,12 @@ export function compose(settings: Settings = {}, { api, pages, dev = false }: Pa
     try {
       return await around(handle, { request, env: env as Env, ctx: filled }, below, failed);
     } catch (error) {
-      if (!api || !(await isCall(api, request))) return refuse(error, dev);
+      const calls = (api && (await isCall(api, request)) && api) || ((await called(server, request)) && server);
+
+      if (!calls) return refuse(error, dev);
       if (!(error instanceof HttpError)) console.error(error);
 
-      return failure(error, await errorsOf(api), dev);
+      return failure(error, await errorsOf(calls), dev);
     }
   };
 }
@@ -109,6 +114,9 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
   }
 }
 
+/** Whether `request` is a call to a `_` module - a POST to its path. */
+const called = async (server: Api | undefined, request: Request) => !!server && request.method === "POST" && (await isCall(server, request));
+
 async function errorsOf(api: Api) {
   try {
     return endpointsOf(await api.routes());
@@ -124,26 +132,25 @@ const CONDITIONAL = ["if-none-match", "if-modified-since", "if-match", "if-unmod
 
 /**
  * Whether `pathname` reaches a page as the router matches it: literals case-insensitively, `:param` one segment - `:#param` a number - a trailing `*` the rest.
- * A static name wins over a param beside it, so the param never takes that name. A path no fixed pattern fits goes to the deepest `*`, and a `!` claim there - a folder's `Catch` - is a 404.
+ * A static name wins over a param beside it, so the param never takes that name. A path no fixed pattern fits goes to the deepest `*`.
  * Without `rest`, a `*` takes nothing.
  */
 export function routed(patterns: string[], pathname: string, rest = true): boolean {
   const path = segments(pathname);
   const all = patterns.map(pattern => {
-    const miss = pattern.startsWith("!");
-    const parts = segments(miss ? pattern.slice(1) : pattern);
+    const parts = segments(pattern);
     const rest = parts.at(-1) === "*";
 
-    return { miss, rest, parts: rest ? parts.slice(0, -1) : parts };
+    return { rest, parts: rest ? parts.slice(0, -1) : parts };
   });
   const fits = (parts: string[], to: number) => parts.slice(0, to).every((part, i) => part.startsWith(":") || part.toLowerCase() === path[i].toLowerCase());
   const covers = ({ rest, parts }: (typeof all)[number]) => (rest ? path.length >= parts.length : path.length === parts.length) && fits(parts, parts.length);
   const taken = (i: number) => all.some(({ parts }) => i < parts.length && !parts[i].startsWith(":") && fits(parts, i + 1));
   const valid = (parts: string[]) => parts.every((part, i) => !part.startsWith(":") || (!taken(i) && (!part.startsWith(":#") || NUMBER.test(path[i]))));
   const fixed = all.filter(one => !one.rest && covers(one));
-  const [deepest] = all.filter(one => one.rest && covers(one)).sort((a, b) => b.parts.length - a.parts.length || +a.miss - +b.miss);
+  const [deepest] = all.filter(one => one.rest && covers(one)).sort((a, b) => b.parts.length - a.parts.length);
 
-  return fixed.length ? fixed.some(({ parts }) => valid(parts)) : rest && !!deepest && !deepest.miss && valid(deepest.parts);
+  return fixed.length ? fixed.some(({ parts }) => valid(parts)) : rest && !!deepest && valid(deepest.parts);
 }
 
 function segments(path: string) {

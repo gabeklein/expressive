@@ -1,5 +1,13 @@
 # @expressive/react
 
+## 0.96.2
+
+### Patch Changes
+
+- [#929](https://github.com/gabeklein/expressive/pull/929) [`814be52`](https://github.com/gabeklein/expressive/commit/814be52d35642648cebd1c1fe14966649e11e027) Style rules on elements a function child creates resolve in the scope that wrote the function, not the component that calls it - `<List>{(item) => <li _row />}</List>` takes `_row` from the component rendering `<List>`.
+- Updated dependencies [[`814be52`](https://github.com/gabeklein/expressive/commit/814be52d35642648cebd1c1fe14966649e11e027)]:
+  - @expressive/jsx@0.2.3
+
 ## 0.96.1
 
 ### Patch Changes

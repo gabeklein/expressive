@@ -180,6 +180,37 @@ describe('style engine on react', () => {
     expect(node.style.width).toBe('3px');
   });
 
+  it('will keep the author of elements a function child creates', () => {
+    const item = (label: string) => <p _note>{label}</p>;
+
+    function Each({ children }: { children: (label: string) => ReactNode }) {
+      return <ul _list>{children('one')}</ul>;
+    }
+
+    style(Each, { _list: { margin: 0 }, _note: { color: 'red' } });
+
+    function Wrap(props: { children: (label: string) => ReactNode }) {
+      return <Each {...props} />;
+    }
+
+    class Page extends Component {
+      render() {
+        return <Wrap>{item}</Wrap>;
+      }
+    }
+
+    style(Page, { _note: { color: 'green' } });
+
+    const { container, rerender } = render(<Page />);
+
+    expect(container.querySelector('ul')!.className).toBe('Each_list');
+    expect(container.querySelector('p')!.className).toBe('Page_note');
+
+    rerender(<Page />);
+
+    expect(container.querySelector('p')!.className).toBe('Page_note');
+  });
+
   it('will keep the author\'s rules on children passed in', () => {
     class Card extends Component {
       render() {

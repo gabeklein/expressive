@@ -1,5 +1,17 @@
 # @expressive/router
 
+## 0.13.0
+
+### Minor Changes
+
+- [#928](https://github.com/gabeklein/expressive/pull/928) [`95a3a96`](https://github.com/gabeklein/expressive/commit/95a3a966a3dce49b7896a39d45b5aa878de9e7da) Rename `goto` to `go` on `Route` and `Router`. `Router.go` now takes an absolute path or a history delta, so `router.go('/posts')` and `router.go(-1)` share one method. `Route.go` hands a number to the router, does nothing given a falsy target, and no longer defaults to the route itself: write `route.go('.')` for that. `@expressive/dev`'s `Route.go` follows, an object still setting the route's own `[name]` param. The history move is now the protected `step(delta)`, so a `Router` subclass that overrode `go(delta)` overrides `step` instead. The router's `Redirect` now throws as it is made when its target is empty, where it was silently ignored - write `new Redirect('.')` for the catching Route.
+
+### Patch Changes
+
+- [#923](https://github.com/gabeklein/expressive/pull/923) [`aad9620`](https://github.com/gabeklein/expressive/commit/aad96203815f7da522b84bddd2ac6ea754526318) `Route#catch` may return `void`, and a `none` route matches below a param segment.
+- Updated dependencies [[`f54a49f`](https://github.com/gabeklein/expressive/commit/f54a49f4019645d38b8598c084db2d58506144d5), [`1ae12b4`](https://github.com/gabeklein/expressive/commit/1ae12b4c622f19ddd9a51b6482268bf306858b3a)]:
+  - @expressive/jsx@0.2.2
+
 ## 0.12.1
 
 ### Patch Changes

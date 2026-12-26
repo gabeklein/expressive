@@ -1,0 +1,79 @@
+{
+  "name": "@expressive/postgres",
+  "version": "0.18.0",
+  "description": "Postgres and PGLite connections for Expressive ORM, with live rows over LISTEN/NOTIFY.",
+  "keywords": [
+    "orm",
+    "postgres",
+    "postgresql",
+    "pglite",
+    "live",
+    "entity",
+    "reactive",
+    "expressive"
+  ],
+  "license": "ISC",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git",
+    "directory": "packages/postgres"
+  },
+  "homepage": "https://github.com/gabeklein/expressive/tree/main/packages/postgres#readme",
+  "bugs": {
+    "url": "https://github.com/gabeklein/expressive/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "dependencies": {
+    "@expressive/orm": "^0.29.0",
+    "@expressive/sql": "^0.21.0",
+    "sql-formatter": "^10.7.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.16",
+    "@expressive/mvc": "workspace:*",
+    "@types/pg": "^8.11.11",
+    "pg": "^8.14.0",
+    "tsdown": "^0.20.1"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": ">=0.2.16",
+    "@expressive/mvc": "^0.100.0",
+    "pg": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    }
+  }
+}

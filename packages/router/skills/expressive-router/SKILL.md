@@ -24,8 +24,8 @@ import { Route, Link, NavLinks, Redirect, Router, BrowserRouter } from '@express
 ## Mental model
 
 - **`Router`** - the navigation Model: current `path`, reactive `query`/`hash`, derived `url`, and an in-memory history stack. Headless; touches no browser globals, so it runs and tests anywhere. It is also the memory-router substrate.
-- **`BrowserRouter`** - binds the core to `window.location`/`history`, syncing `path`/`query`/`hash` on navigation (`goto`, `popstate`, `hashchange`, external `pushState`/`replaceState`).
-- **`Route`** - a `Component` that matches part of the URL and renders a page. Routes nest to mirror the URL hierarchy. Each `Route` is a scoped facade over the active `Router` (`path`, `match`, `query`, `goto`, `resolve`).
+- **`BrowserRouter`** - binds the core to `window.location`/`history`, syncing `path`/`query`/`hash` on navigation (`go`, `popstate`, `hashchange`, external `pushState`/`replaceState`).
+- **`Route`** - a `Component` that matches part of the URL and renders a page. Routes nest to mirror the URL hierarchy. Each `Route` is a scoped facade over the active `Router` (`path`, `match`, `query`, `go`, `resolve`).
 - **`Link` / `NavLinks`** - navigation UI built on `Route`. They resolve against the nearest `Route` and throw outside one - render shared navigation inside a layout (`<Route as={Frame}>`), not beside Routes under the `Router`.
 - **`Redirect`** - an error. Throw it while rendering or from `new()`; the nearest `Route` catches it and navigates.
 
@@ -132,7 +132,7 @@ A lazy *layout* suspends its whole scope - child routes register only after its 
 
 ## Deferred presentation
 
-Every navigation (`goto`, `Link`, query writes, `back`/`go`, popstate) commits through `Router.navigate`, non-urgent by default (React `startTransition`). Navigating to a page that isn't ready - loading chunk, pending guard - holds the current screen instead of flashing `fallback`; cold load still shows `fallback`. For `goto`, `Link`, and query writes, `BrowserRouter` writes the address once the new screen is on. Back/forward and external History API calls change the address first, so the old screen may linger under the new address.
+Every navigation (`go`, `Link`, query writes, `back`, popstate) commits through `Router.navigate`, non-urgent by default (React `startTransition`). Navigating to a page that isn't ready - loading chunk, pending guard - holds the current screen instead of flashing `fallback`; cold load still shows `fallback`. For `go`, `Link`, and query writes, `BrowserRouter` writes the address once the new screen is on. Back/forward and external History API calls change the address first, so the old screen may linger under the new address.
 
 Override `navigate(work)` on a subclass to stage the swap differently - `work` applies the navigation state and must run:
 
@@ -173,7 +173,7 @@ const BlogPost = () => {
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |
 | `route.anchor`    | `string`                          | Directory-style anchor for relative navigation.                         |
-| `route.goto(to)`  | -                                 | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below). |
+| `route.go(to)`  | -                                 | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below); a number moves through history; a falsy `to` does nothing. |
 | `route.resolve(to)` | `string`                        | Resolve a (possibly relative) url to an absolute pathname.              |
 | `route.parent`    | `Route \| undefined`              | Nearest ancestor Route.                                                 |
 | `route.inner`     | `Route[]`                         | Registered child Routes, declaration order. Filter on `label` for step lists and progress. |
@@ -182,18 +182,20 @@ const BlogPost = () => {
 
 Same-pattern navigation (`/blog/a` -> `/blog/b`) keeps the page instance mounted: `matched` is unchanged, so the component reconciles and re-reads `match`, rather than unmounting/remounting.
 
-To swap a param without composing a relative path, pass `goto` an object: it rebuilds this route's path from the current match merged with the overrides. Any param the route **declares in its own `to`** can change - position doesn't matter.
+To swap a param without composing a relative path, pass `go` an object: it rebuilds this route's path from the current match merged with the overrides. Any param the route **declares in its own `to`** can change - position doesn't matter.
 
 ```tsx
 // on /document/123, route pattern "document/:id"
-route.goto({ id: '456' });        // -> /document/456
+route.go({ id: '456' });        // -> /document/456
 
 // on /a/1/2, route pattern "a/:b/:c"
-route.goto({ c: '9' });           // -> /a/1/9   (keeps :b)
-route.goto({ b: '8' });           // -> /a/8/2   (keeps :c)
+route.go({ c: '9' });           // -> /a/1/9   (keeps :b)
+route.go({ b: '8' });           // -> /a/8/2   (keeps :c)
 ```
 
 **A route can only set the params it declares.** Inherited (ancestor) segments are filled from the current path, read-only; a key the route does not own throws. This is where flat-vs-nested matters again: a flat `org/:orgId/user/:userId` leaf owns *both*, but in `<Route to="org/:orgId"><Route to="user/:userId"/></Route>` the inner leaf owns only `userId` - changing `orgId` is the parent scope's call. To cross levels, navigate to the owning route or pass an absolute path string. A declared param the current path can't supply and the object doesn't provide throws an unresolved-parameters error.
+
+`route.go` resolves a string against the route - `'.'` is the route itself - and hands a number to the router as a history delta. A falsy target does nothing, so a target that may be missing passes straight in: `save().then(route.go)`.
 
 Param changes do not remount: like `query`, `match` updates reactively and the page reconciles in place. A param combination that matches the pattern but is invalid in data (`/org/9/user/2` where that pairing doesn't exist) navigates fine; detecting it is the page's job - see force-404 under [Entry guards](#entry-guards).
 
@@ -207,20 +209,19 @@ Param changes do not remount: like `query`, `match` updates reactively and the p
 | `query`              | `map.Insert<string,string>` | Canonical query state - a reactive map (see below).                      |
 | `hash`               | `string`                    | Opaque fragment: `''` or a leading-`#` string. Assigning navigates.      |
 | `url`                | `string`                    | Full path + query + fragment, canonically serialized. Assigning navigates. |
-| `goto(to, replace?)` | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry. |
-| `back()`               | -                           | Move back one history entry.                                             |
-| `go(delta)`            | -                           | Move by a relative history delta.                                        |
+| `go(to, replace?)`   | -                           | Navigate to an absolute path - relative ones go through a Route; `replace` overwrites the current entry. A number moves by that many history entries. |
+| `back()`             | -                           | Move back one history entry.                                             |
 
 ```tsx
-router.goto('/posts?page=2#comments'); // push
-router.goto('/posts', true);    // replace
-router.url = '/posts?page=2#comments'; // same as goto (push)
+router.go('/posts?page=2#comments'); // push
+router.go('/posts', true);    // replace
+router.url = '/posts?page=2#comments'; // same as go (push)
 router.hash = '#comments';      // preserves path/query and pushes
 router.back();
 router.go(-2);
 ```
 
-`go` truncates finite fractional deltas to integer steps. Zero, non-finite,
+Given a number, `go` truncates finite fractional deltas to integer steps. Zero, non-finite,
 and out-of-range deltas do nothing; `go(0)` does not reload the document.
 
 `hash` stays percent-encoded and is not parsed into structured state. Hash-only
@@ -233,11 +234,11 @@ Fragment navigation does not scroll or focus an element automatically.
 
 ```tsx
 router.query.get('page');       // read - subscribes to just this param
-router.query.set('page', '2');  // write - pushes a new history entry, like goto
+router.query.set('page', '2');  // write - pushes a new history entry, like go
 router.query.delete('sort');    // delete - also navigates
 ```
 
-Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `goto`. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
+Writing, deleting, or clearing params pushes a new history entry through the same settlement path as `go`. URL-driven changes (navigation, popstate) reconcile the same map, so consumers reading `query.get('foo')` re-render only when that param changes.
 
 Notes:
 - Keys and values are `string` - URL params carry no other type. Reading an absent key is `undefined`.
@@ -300,7 +301,7 @@ class NavLink extends Link {
 
 Renders a navigation tree from the route hierarchy. Subclass and override `Item`, `List`, and `Group` to control rendering - `Group` is transparent by default (flattens), override it to turn tree structure into nav sections with headings.
 
-`Item` and `Group` receive `path`, `label`, `meta` and `active` as props, not a live `Route`. A Group is `active` when a route below it matches, as `Route.matched`. Shape comes from JSX props and a `render()` override - class fields are not read, as in [matching](#lexical-matching---the-limits) - so a NavLinks placed before its routes lists them on the first render, server render included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise a `Group`. `none`, string `redirect`, `:param` and catch-all routes are skipped, params with their children - render data-driven links yourself; function guards are listed. Fields and runtime values don't change page or skip; a computed `to`, `label` or `meta` shows after mount. Routes rendered inside other components, `get children()` additions, and siblings after a NavLinks placed between routes appear once mounted.
+`Item` and `Group` receive `path`, `label`, `meta` and `active` as props, not a live `Route`. A Group is `active` when a route below it matches, as `Route.matched`. Shape comes from JSX props and a `render()` override - class fields are not read, as in [matching](#lexical-matching---the-limits) - so a NavLinks placed before its routes lists them on the first render, server render included. A route is a page link if its JSX declares `as`, its class overrides `render()`, or has content of its own; otherwise a `Group`. An index route is left out where its section, or an earlier index, links the same path - give it a different `label` to list both. `none`, string `redirect`, `:param` and catch-all routes are skipped, params with their children - render data-driven links yourself; function guards are listed. Fields and runtime values don't change page or skip; a computed `to`, `label` or `meta` shows after mount. Routes rendered inside other components, `get children()` additions, and siblings after a NavLinks placed between routes appear once mounted.
 
 ```tsx
 class SideNav extends NavLinks {
@@ -311,7 +312,7 @@ class SideNav extends NavLinks {
 
 ### `Redirect`
 
-An error the nearest `Route` catches and navigates from - for a redirect decided while rendering or in a Component's `new()`, sync or async. `to` resolves against that Route. History is replaced on a cold load and pushed during in-app navigation, so Back still reaches the page the user came from.
+An error the nearest `Route` catches and navigates from - for a redirect decided while rendering or in a Component's `new()`, sync or async. `to` resolves against that Route; an empty `to` throws as the Redirect is made - write `'.'` for the Route itself. History is replaced on a cold load and pushed during in-app navigation, so Back still reaches the page the user came from.
 
 ```tsx
 class Account extends Component {
@@ -325,7 +326,7 @@ class Account extends Component {
 
 - A render-time throw during a pushed in-app navigation keeps the current screen until the target is ready - on dom, and on React 18+ with a concurrent root. A cold load, a replacing navigation, an older React or preact shows the Route's `fallback` instead.
 - An async `new()` redirects after the page has shown. To decide before render, throw before the first `await`, or use the `redirect` prop.
-- Effects and event handlers navigate with `Route.get().goto()` - a throw there is just an error.
+- Effects and event handlers navigate with `Route.get().go(path)` - a throw there is just an error.
 - A redirect caught before the previous one lands passes on as an error - the loop guard.
 - Every `Route` is a `catch` boundary: it handles `Redirect` and passes any other error to the next boundary up. Any `catch` between the throw and the Route sees it first - a `Route` subclass returns `super.catch(error)`, any other rejects what it doesn't handle.
 - React logs every error a boundary catches through `onCaughtError`. Pass one to `createRoot` that skips `Redirect`.

@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
  * published declarations with `skipLibCheck` off, bundled and minified so
  * `sideEffects` tree-shaking applies, then driven under happy-dom.
  */
-const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'rpc', 'cli', 'env', 'dev'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'rpc', 'cli', 'env', 'dev', 'orm', 'sql', 'postgres'];
 
 function run(cmd: string[], cwd: string) {
   const { exitCode, stdout, stderr } = Bun.spawnSync(cmd, { cwd, stdout: 'pipe', stderr: 'pipe' });
@@ -28,6 +28,7 @@ function run(cmd: string[], cwd: string) {
 }
 
 const ROOT = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
+const POSTGRES = JSON.parse(readFileSync(resolve('packages/postgres/package.json'), 'utf8'));
 const fixture = mkdtempSync(join(tmpdir(), 'expressive-dist-smoke-'));
 const tarballs: Record<string, string> = {};
 
@@ -57,6 +58,7 @@ try {
           'react-dom': '^19',
           preact: '^10',
           'preact-render-to-string': '^6',
+          '@electric-sql/pglite': POSTGRES.devDependencies['@electric-sql/pglite'],
           'happy-dom': ROOT.devDependencies['happy-dom'],
           typescript: ROOT.devDependencies.typescript
         },

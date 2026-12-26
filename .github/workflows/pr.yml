@@ -81,6 +81,9 @@ jobs:
       - name: Docs agree with code
         run: bun .github/scripts/docs-check.ts
 
+      - name: JSDoc reaches declarations
+        run: bun .github/scripts/dts-check.ts
+
       - name: JSDoc examples typecheck
         run: bun .github/scripts/example-check.ts
 
@@ -216,6 +219,9 @@ jobs:
       - uses: actions/checkout@v5
 
       - uses: ./.github/actions/setup
+
+      - name: Build the packages a dev app loads natively
+        run: bun run build
 
       - name: Hot reload in Chrome
         env:

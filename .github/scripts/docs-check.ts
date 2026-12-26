@@ -10,7 +10,7 @@ import { withWorkspaceLinks } from './workspace-links';
  * in SKILL.md after #289 deleted it), and a link to an anchor that was removed
  * with it.
  */
-const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/router', '@expressive/steps', '@expressive/dom', '@expressive/jsx', '@expressive/inspect', '@expressive/rpc', '@expressive/env', '@expressive/dev'];
+const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/router', '@expressive/steps', '@expressive/dom', '@expressive/jsx', '@expressive/inspect', '@expressive/rpc', '@expressive/env', '@expressive/dev', '@expressive/orm', '@expressive/sql', '@expressive/postgres'];
 
 /** Written at build time by the serve-llm plugin, so it has no source file. */
 const GENERATED_LLM = 'examples/index.md';
@@ -60,6 +60,19 @@ for (const pattern of ['packages/*/skills/*/SKILL.md', 'skills/*/SKILL.md']) for
   }
 
   skills.set(name, dirname(path));
+}
+
+for await (const path of new Glob('packages/*/package.json').scan('.')) {
+  const pkg = await Bun.file(path).json();
+  const name = pkg.name.replace('@expressive/', 'expressive-');
+
+  if (pkg.private) continue;
+
+  if (skills.get(name) !== join(dirname(path), 'skills', name))
+    problems.push(`${path}  publishes without a skill - add skills/${name}/SKILL.md`);
+
+  if (!pkg.files?.includes('skills'))
+    problems.push(`${path}  "files" omits "skills", so the skill is not packed`);
 }
 
 /** Path within the installed skills layout to its source file. */

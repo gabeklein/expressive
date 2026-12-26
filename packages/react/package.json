@@ -1,6 +1,6 @@
 {
   "name": "@expressive/react",
-  "version": "0.96.1",
+  "version": "0.96.2",
   "description": "Class-based reactive state for React. Define state and logic as plain classes; components update when the values they read change.",
   "keywords": [
     "expressive",
@@ -96,7 +96,7 @@
     "vite": "^7.3.1"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.2.1"
+    "@expressive/jsx": "^0.2.3"
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.100.0",
