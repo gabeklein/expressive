@@ -82,6 +82,8 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
 /**
  * What a module under the folder gives the client. With `only`, the rest of its exports stay on the server
  * unchecked, save Error classes, which still cross; its default is a gate only if `only` names it.
+ *
+ * A class whose base is a package's is not known for an Error until it loads, so `only` must name it.
  */
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
@@ -107,7 +109,6 @@ export async function scanModule(file: string, source: string, sources: Sources,
         found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
         scan.problems.push(...reservedFields(name, value as ESTree.Class));
       }
-      else if (end && based(end)) scan.remotes.push(remoteOf(name, end));
       continue;
     }
 

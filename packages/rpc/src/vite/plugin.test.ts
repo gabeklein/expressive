@@ -1065,6 +1065,38 @@ describe("remote classes", () => {
     expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
   });
 
+  it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
+    const root = project({
+      ...REMOTE,
+      "api/index.ts": `import { list, Note } from "./notes"; export const notes = { list, Note };`,
+      "api/notes.ts": `
+        import { Table } from "tally";
+        export async function list() { return []; }
+        export async function hidden() {}
+        export class Note extends Table { text = ""; }
+        export class Secret extends Table {}
+      `,
+    });
+    const { server, post } = await listen(root, { plugins: [rpc({ test: /(^|\/)index\.ts$/ })], server: { preTransformRequests: false } });
+
+    await server.transformRequest("/api/index.ts");
+
+    const stub = (await server.transformRequest("/api/notes.ts?rpc"))!.code;
+
+    expect(stub).toContain(`export const Note = remote(`);
+    expect(stub).not.toContain("Secret");
+    expect(await post("/notes", "Note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { id: 1, text: "hi" } });
+    expect(await post("/notes", "hidden")).toMatchObject({ status: 404 });
+    expect(await post("/notes", "Secret", [{}])).toMatchObject({ status: 404 });
+
+    writeFileSync(join(root, "api/index.ts"), `import { list } from "./notes"; export const notes = { list };`);
+    server.environments.client.moduleGraph.invalidateAll();
+    await server.transformRequest("/api/index.ts");
+
+    expect(await post("/notes", "Note", [{}])).toMatchObject({ status: 404 });
+    expect(await post("/notes", "list")).toEqual({ status: 200, body: [] });
+  });
+
   it("will build a client that never loads a lazily imported serving half, and a one-file server answering", async () => {
     const root = project({
       ...REMOTE,

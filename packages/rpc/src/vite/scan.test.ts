@@ -406,7 +406,7 @@ describe("only", () => {
       export default async function () {}
     `, ["list"]);
 
-    expect(found).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [], remotes: [{ name: "Store", from: "@expressive/mvc", base: "Model" }], gate: false, problems: [] });
+    expect(found).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [], remotes: [], gate: false, problems: [] });
   });
 
   it("will still take every Error class, leaf or not, under its parent", async () => {
@@ -463,12 +463,13 @@ describe("remote classes", () => {
     return scanModule("/app/api/posts.ts", source, sources, file => file.startsWith("/app/api/"), names && new Set(names));
   }
 
-  it("will take a class whose base is a package's, named or not", async () => {
+  it("will take a class whose base is a package's, left on the server unless named", async () => {
     const source = `${VENDOR} export class Post extends Type {} export class Tag extends Kind {} export class Lost extends Error {} export async function list() {}`;
     const remotes = [{ name: "Post", from: "vendor", base: "Type" }, { name: "Tag", from: "@expressive/kinds", base: "Kind" }];
 
     expect(await remote(source)).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [{ name: "Lost" }], remotes, gate: false, problems: [] });
-    expect((await remote(source, ["list"])).remotes).toEqual(remotes);
+    expect((await remote(source, ["list"])).remotes).toEqual([]);
+    expect((await remote(source, ["list", "Tag"])).remotes).toEqual([remotes[1]]);
   });
 
   it("will take a class based on a Node built-in as an error, verified when the server loads it", async () => {

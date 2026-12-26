@@ -259,7 +259,10 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         for (const other of manifest.modules.values()) {
           const names = allowed(other.file);
 
-          if (!selected(other.file)) other.calls = other.calls.filter(name => names.has(name));
+          if (selected(other.file)) continue;
+
+          other.calls = other.calls.filter(name => names.has(name));
+          other.remotes = other.remotes!.filter(({ name }) => names.has(name));
         }
 
         manifest.modules.set(file, exposed);
