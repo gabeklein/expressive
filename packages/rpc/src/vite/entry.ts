@@ -1,9 +1,13 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 export interface Package {
   name: string;
-  /** The file its `exports` names under the `remote` condition, for the subpath asked. */
+  /** Its `package.json`. */
+  file: string;
+  /** What its `exports` names under the `remote` condition, for the subpath asked. */
+  target?: string;
+  /** That target as a file - unset when it does not stay inside the package. */
   remote?: string;
 }
 
@@ -22,12 +26,21 @@ function manifestOf(file: string): Read {
 
   if (kept?.mtimeMs === mtimeMs) return kept;
 
-  const { name, exports } = JSON.parse(readFileSync(file, "utf8"));
-  const made = { mtimeMs, name, exports };
+  const made: Read = { mtimeMs, ...parsed(file) };
 
   read.set(file, made);
 
   return made;
+}
+
+function parsed(file: string): Pick<Read, "name" | "exports"> {
+  try {
+    const { name, exports } = JSON.parse(readFileSync(file, "utf8")) ?? {};
+
+    return { name, exports };
+  } catch {
+    return {};
+  }
 }
 
 function remoteOf(exports: unknown, subpath: string): string | undefined {
@@ -55,9 +68,12 @@ export function packageOf(spec: string, importer: string, resolved?: string): Pa
     const found = existsSync(file) ? manifestOf(file) : undefined;
 
     if (found && (!resolved || found.name === name)) {
-      const remote = remoteOf(found.exports, "." + sub);
+      const real = realpathSync(file);
+      const target = remoteOf(found.exports, "." + sub);
+      const remote = target?.startsWith("./") ? join(dirname(real), target) : undefined;
+      const inside = remote && !/^\.\.(\/|\\|$)/.test(relative(dirname(real), remote));
 
-      return { name, ...(remote && { remote: join(dirname(realpathSync(file)), remote) }) };
+      return { name, file: real, ...(target && { target }), ...(inside && { remote }) };
     }
 
     if (dir === dirname(dir)) return;
