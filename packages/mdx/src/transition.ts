@@ -1,4 +1,4 @@
-import { STAGES, type Compiled, type Mdx } from './mdx';
+import { STAGES, type Mdx } from './mdx';
 
 /** The page leaves, then the next rises in, over a frame that holds still. */
 const LOOK = `
@@ -10,47 +10,70 @@ const LOOK = `
 @keyframes mdx-enter { from { opacity: 0; transform: translateY(10px); } }
 `;
 
-let styled: HTMLStyleElement | undefined;
+/** The browser draws nothing meanwhile, so a page that needs longer to show is not animated. */
+const PATIENCE = 150;
 
 /** Hold each page navigated to until the browser has a picture of the one it replaces, and animate between them. */
 export function transitions(mdx: Mdx) {
   const { router } = mdx;
+  let traveled: string | undefined;
 
-  /** Settles as the page is on screen, or is given up for another. */
-  const landed = (page: Compiled) =>
-    new Promise<void>((resolve) => {
-      const done = () => void setTimeout(resolve);
+  mdx.get(() => {
+    const travel = () => (traveled = location.pathname);
 
-      if (!router.is.navigating) return done();
+    addEventListener('popstate', travel);
+    return () => removeEventListener('popstate', travel);
+  });
 
-      page.set(null, done);
-      router.set('navigating', () => {
-        done();
-        return null;
-      });
-    });
+  STAGES.set(mdx.is, (page, show) => {
+    const { navigating, path } = router.is;
+    /** The browser scrolls as it travels, which it can't on a page held back. */
+    const native = traveled == path;
 
-  STAGES.set(mdx.is, (page) => {
+    traveled = undefined;
+
     if (
-      !router.is.navigating ||
+      !navigating ||
+      native ||
       !document.startViewTransition ||
       matchMedia('(prefers-reduced-motion: reduce)').matches
     )
       return;
 
-    if (!styled) {
-      styled = document.createElement('style');
-      styled.textContent = LOOK;
-      document.head.append(styled);
-    }
+    const landed = new Promise<boolean>((resolve) => {
+      router.set('navigating', () => {
+        const here = !page.get(null);
+
+        if (here) show();
+        setTimeout(resolve, 0, here);
+        return null;
+      });
+      router.set('path', () => {
+        resolve(false);
+        return null;
+      });
+    });
 
     return new Promise<void>((open) => {
-      const { ready } = document.startViewTransition(() => {
+      const look = document.createElement('style');
+
+      look.textContent = LOOK;
+      document.head.prepend(look);
+
+      const view = document.startViewTransition(async () => {
         open();
-        return landed(page);
+
+        const late = new Promise<boolean>((resolve) =>
+          setTimeout(resolve, PATIENCE, false)
+        );
+
+        if (!(await Promise.race([landed, late]))) view.skipTransition();
       });
 
-      ready.catch(() => {});
+      const done = () => look.remove();
+
+      view.ready.catch(() => {});
+      view.finished.then(done, done);
     });
   });
 }

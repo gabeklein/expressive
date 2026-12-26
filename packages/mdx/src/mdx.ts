@@ -119,11 +119,14 @@ const HOOKS = new Set(['Layout', 'Index', 'Default', 'Fallback', 'Catch']);
 
 const OWNER = new WeakMap<Mdx, Compiled>();
 
-/** What a page of an `Mdx` waits for before it shows. */
+/** What a page of an `Mdx` waits for before it renders, calling `show` as it is on screen. */
 export const STAGES = new WeakMap<
   Mdx,
-  (page: Compiled) => Promise<void> | undefined
+  (page: Compiled, show: () => void) => Promise<void> | undefined
 >();
+
+/** Not a field, whose change would render the page outside the navigation it waits in. */
+const HELD = new WeakMap<Compiled, Promise<void>>();
 
 const ACCEPTS = Symbol.for('@expressive/dev#accepts');
 
@@ -218,19 +221,11 @@ export class Compiled extends Component {
   /** Its source, from the project's root. */
   file = '';
 
-  private waiting?: Promise<void> = undefined;
-
   protected new() {
     if (this.get(Compiled, false)) return;
 
     const self = this.is;
     const sections = outward(this.get(Mdx, false)).map((mdx) => mdx.is);
-
-    const stage = sections.map((mdx) => STAGES.get(mdx)).find(Boolean);
-
-    this.waiting = stage?.(self)?.then(() => {
-      self.waiting = undefined;
-    });
 
     const publish = ({ toc }: Compiled) =>
       sections.forEach((mdx) => {
@@ -238,8 +233,19 @@ export class Compiled extends Component {
         mdx.toc = toc;
       });
 
-    publish(this);
-    this.get(publish);
+    const show = () => {
+      publish(self);
+      self.get(publish);
+    };
+    const stage = sections.map((mdx) => STAGES.get(mdx)).find(Boolean);
+    const held = stage?.(self, show);
+
+    if (held)
+      HELD.set(
+        self,
+        held.then(() => void HELD.delete(self))
+      );
+    else show();
 
     return () =>
       sections.forEach((mdx) => {
@@ -251,9 +257,10 @@ export class Compiled extends Component {
   }
 
   render() {
-    const { props, waiting } = this;
+    const { is: self, props } = this;
+    const held = HELD.get(self);
 
-    if (waiting) throw waiting;
+    if (held) throw held;
 
     return (props as { children?: Component.Node }).children;
   }
