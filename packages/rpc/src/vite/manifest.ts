@@ -1,8 +1,9 @@
 import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
+import { serve } from "../remote";
 import { RESERVED, type Tree as CallTree } from "../route";
-import { keeps, type ErrorClass, type Parent, type RemoteClass } from "./scan";
+import type { ErrorClass, Parent, RemoteClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
 
 export const SCRIPT = /\.[cm]?[jt]sx?$/;
@@ -103,7 +104,7 @@ export class Manifest<E extends Exposed = Exposed> {
       `const ${local("at")} = ${json(at)};`,
       ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name], local("call"), local("at"))};`),
       ...this.errorLines(exposed, locate),
-      ...this.remoteLines(exposed, locate),
+      ...this.remoteLines(exposed),
       "",
     ].join("\n");
   }
@@ -122,24 +123,20 @@ export class Manifest<E extends Exposed = Exposed> {
   }
 
   protected baseImports(exposed: E): string[] {
-    return [...this.bases(exposed).values()].map(({ from, base, alias }) => `import { ${base} as ${alias} } from ${JSON.stringify(from)};`);
+    return [...this.bases(exposed).values()].map(({ from, base, alias }) => `import { ${base} as ${alias} } from ${JSON.stringify(importOf(exposed.file, from))};`);
   }
 
-  protected remoteLines(exposed: E, locate: Locate): string[] {
-    const json = JSON.stringify;
+  protected remoteLines(exposed: E): string[] {
     const bases = this.bases(exposed);
     const local = localsOf(exposed);
 
-    return (exposed.remotes ?? []).map(({ name, from, base, parent }) => {
-      const args = [bases.get(`${base} from ${from}`)!.alias, local("at"), json(name), json(this.classId(exposed, name)), ...(parent ? [json(this.parentId(parent, locate))] : [])];
-      return `export const ${name} = ${local("remote")}(${args.join(", ")});`;
-    });
+    return (exposed.remotes ?? []).map(({ name, from, base }) => `export const ${name} = ${local("remote")}(${bases.get(`${base} from ${from}`)!.alias}, ${local("at")}, ${JSON.stringify(name)});`);
   }
 
   protected parentImports(exposed: E): string[] {
     const before = new Set<string>();
 
-    for (const { parent } of [...exposed.errors, ...(exposed.remotes ?? [])])
+    for (const { parent } of exposed.errors)
       if (parent && "file" in parent && parent.file !== exposed.file) before.add(importOf(exposed.file, parent.file));
 
     return [...before].map(spec => `import ${JSON.stringify(spec)};`);
@@ -194,7 +191,6 @@ export const addressOf = ({ pattern, module }: Located): string[] => (module ? [
 
 const labelOf = ({ pattern, file }: Located) => [...pattern, basename(file)].join("/");
 
-const twice = (one: Located, other: Located, name: string) => `${labelOf(one)} and ${labelOf(other)} both export an error class ${name} - rename one where it is exported.`;
 
 export interface Layer<G> {
   gate?: G;
@@ -205,7 +201,6 @@ export interface Layer<G> {
 
 type Load = (file: string) => Promise<Record<string, unknown>>;
 type Route = (gate: never, children: CallTree) => CallTree;
-type Serve = (classes: Record<string, unknown>) => { calls: Record<string, (body: unknown) => unknown>; errors: Record<string, unknown> };
 
 export class Calls extends Manifest {
   classId(_at: Located, name: string): string {
@@ -233,20 +228,8 @@ export class Calls extends Manifest {
 
       const clash = exposed.errors.find(({ name }) => other.errors.some(error => error.name === name));
 
-      if (clash) throw new Error(twice(exposed, other, clash.name));
+      if (clash) throw new Error(`${labelOf(exposed)} and ${labelOf(other)} both export an error class ${clash.name} - rename one where it is exported.`);
     }
-  }
-
-  /** What each remote class must not prove when the server loads it: an Error declaring a reply's fields, or sharing an error class's name. */
-  private barred(): { exposed: Exposed; name: string; problem: string }[] {
-    const modules = [...this.modules.values()];
-
-    return modules.flatMap(exposed => (exposed.remotes ?? []).flatMap(({ name, reserved }) => {
-      const other = modules.find(other => other !== exposed && other.errors.some(error => error.name === name));
-      const problems = [...(reserved ? [`${labelOf(exposed)}: ${keeps(name, reserved)}`] : []), ...(other ? [twice(exposed, other, name)] : [])];
-
-      return problems.map(problem => ({ exposed, name, problem }));
-    }));
   }
 
   layout<G>(gates: Map<string, G>): Layer<G> {
@@ -304,11 +287,7 @@ export class Calls extends Manifest {
     const render = (layer: Layer<Located>, indent: string): string => {
       const inner = indent + "  ";
       const entries = [
-        ...[...layer.calls].map(([id, { exposed, name, remote }]) => {
-          const held = `held.calls[${json(remote)}]`;
-
-          return inner + (remote ? `...(${held} && { ${json(id)}: ${held} }),` : `${json(id)}: ${alias(exposed.file)}.${name},`);
-        }),
+        ...[...layer.calls].map(([id, { exposed, name, remote }]) => `${inner}${json(id)}: ${remote ? `held[${json(remote)}]` : `${alias(exposed.file)}.${name}`},`),
         ...[...layer.children].map(([key, sub]) => `${inner}${json(key)}: ${render(sub, inner)},`),
       ];
       const body = entries.length ? `{\n${entries.join("\n")}\n${indent}}` : "{}";
@@ -328,8 +307,7 @@ export class Calls extends Manifest {
       "",
       ...errors.map(exposed => `verify(${json(labelOf(exposed))}, { calls: {}, classes: { ${exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`).join(", ")} } });`),
       ...(remotes.length ? [`const held = serve({ ${remotes.join(", ")} });`] : []),
-      ...this.barred().map(({ exposed, name, problem }) => `if (held.errors[${json(name)}] === ${alias(exposed.file)}.${name}) throw new Error(${json(problem)});`),
-      `const errors = { ${[...errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)), ...(remotes.length ? ["...held.errors"] : [])].join(", ")} };`,
+      `const errors = { ${errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)).join(", ")} };`,
       "",
       `const api = ${render(layout, "")};`,
       "",
@@ -338,7 +316,7 @@ export class Calls extends Manifest {
     ].join("\n");
   }
 
-  async build(gates: Map<string, () => Promise<unknown>>, load: Load, route: Route, verify: (file: string, exports: Exports) => void, serve: Serve) {
+  async build(gates: Map<string, () => Promise<unknown>>, load: Load, route: Route, verify: (file: string, exports: Exports) => void) {
     const layout = this.layout(gates);
     const errors: Record<string, unknown> = {};
     const classes: Record<string, unknown> = {};
@@ -348,17 +326,10 @@ export class Calls extends Manifest {
 
     const held = serve(classes);
 
-    for (const { exposed, name, problem } of this.barred())
-      if (held.errors[name] === (await load(exposed.file))[name]) throw new Error(problem);
-
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};
 
-      for (const [id, { exposed, name, remote }] of layer.calls) {
-        const call = remote ? held.calls[remote] : (await load(exposed.file))[name];
-
-        if (call || !remote) tree[id] = call as CallTree[string];
-      }
+      for (const [id, { exposed, name, remote }] of layer.calls) tree[id] = (remote ? held[remote] : (await load(exposed.file))[name]) as CallTree[string];
       for (const [key, sub] of layer.children) tree[key] = await make(sub);
 
       return layer.gate ? route((await layer.gate()) as never, tree) : tree;
@@ -372,6 +343,6 @@ export class Calls extends Manifest {
       Object.assign(errors, classes);
     }
 
-    return { tree: await make(layout), errors: { ...errors, ...held.errors }, signatures: this.signatures() };
+    return { tree: await make(layout), errors, signatures: this.signatures() };
   }
 }

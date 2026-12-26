@@ -4,7 +4,6 @@ import { join, relative, resolve as resolvePath, sep } from "node:path";
 import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 
 import { toNode } from "../http/node";
-import { serve } from "../remote";
 import { guardScript } from "./guard";
 import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
@@ -341,7 +340,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
             if (gate) gates.set(key, gate);
           }
 
-        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports), serve);
+        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
 
         return handler(tree, { dev: true, base, errors, signatures })(request);
       };

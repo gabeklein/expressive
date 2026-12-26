@@ -17,10 +17,10 @@ export function registry(known: Record<string, new (message: string) => Error> =
     }
   }
 
-  function define(id: string, name: string, parent?: string, root: new (message: string) => Error = Error): ErrorConstructor {
+  function define(id: string, name: string, parent?: string): ErrorConstructor {
     if (given.has(id)) return classes.get(id) as ErrorConstructor;
 
-    const Base = (parent !== undefined && classes.get(parent)) || root;
+    const Base = (parent !== undefined && classes.get(parent)) || Error;
     const named = { [name]: class extends Base {} };
     const Type = named[name] as ErrorConstructor;
 

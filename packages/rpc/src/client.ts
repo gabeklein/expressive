@@ -23,7 +23,6 @@ export {
 } from "./errors";
 
 const ABSOLUTE = /^[a-z][a-z\d+.-]*:/i;
-const INSPECTED = new Set(["name", "prototype", "length", "toString", "toJSON", "then", "$$typeof"]);
 
 export type Transport = (request: Request) => Promise<Response>;
 
@@ -96,26 +95,16 @@ export function client<T = any>(initial: ClientOptions = {}) {
   }
 
   /**
-   * What the client has for the server's class `name` under `path`, whose nearest base it can import is `Base`.
+   * The client's class for the server's class `name` under `path`, made by `Base` of its package's remote entry.
    *
-   * A base with a static `remote` makes it. An Error base without one gives an error class of that base,
-   * rebuilt when the server throws it as `id`. Any other base gives a class that throws when constructed
-   * or read, beyond what tooling inspects of an export - its name, prototype, symbols, `instanceof`.
+   * `Base.remote({ address, name, send })` returns it. Throws if `Base` has no static `remote`.
    */
-  function remote(Base: unknown, path: string, name: string, id: string, parent?: string): unknown {
-    const { remote, prototype } = (Base ?? {}) as { remote?: (link: Link) => unknown; prototype?: unknown };
+  function remote(Base: unknown, path: string, name: string): unknown {
+    const base = Base as { name?: string; remote?: (link: Link) => unknown } | undefined;
 
-    if (typeof remote == "function") return remote.call(Base, { address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
-    if (prototype instanceof Error) return define(id, name, parent, Base as new (message: string) => Error);
+    if (typeof base?.remote != "function") throw new Error(`${name}: ${base?.name ?? "its base"}, from its package's remote entry, has no static remote().`);
 
-    const refuse = () => {
-      throw new Error(`${name} stays on the server - its base has no static remote() saying how it crosses to the client, and it is not an Error.`);
-    };
-
-    return new Proxy({ [name]: class {} }[name], {
-      construct: refuse,
-      get: (target, key) => (typeof key == "symbol" || INSPECTED.has(key) ? Reflect.get(target, key) : refuse()),
-    });
+    return base.remote({ address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
   }
 
   function node(path: string[], scope: CallOptions): any {

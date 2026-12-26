@@ -43,52 +43,19 @@ describe("remote", () => {
     const { remote } = client();
     const fetch = serve({ body: "kept" });
     const Base = { remote: vi.fn(({ address, name, send }: { address: string; name: string; send(body: unknown): Promise<unknown> }) => ({ address, name, send })) };
-    const made = remote(Base, "/admin/notes", "Note", "Note") as ReturnType<typeof Base.remote>;
+    const made = remote(Base, "/admin/notes", "Note") as ReturnType<typeof Base.remote>;
 
     expect(made).toMatchObject({ address: "/admin/notes/Note", name: "Note" });
     expect(await made.send({ op: "add" })).toBe("kept");
     expect(fetch).toHaveBeenCalledWith("/admin/notes/Note", expect.objectContaining({ method: "POST", body: `[{"op":"add"}]` }));
-    expect((remote(Base, "/", "Note", "Note") as typeof made).address).toBe("/Note");
+    expect((remote(Base, "/", "Note") as typeof made).address).toBe("/Note");
   });
 
-  it("will give an Error base without one an error class of that base, rebuilt when thrown as its id", async () => {
-    const { remote, call } = client();
-
-    class Vendor extends Error {}
-
-    const Invalid = remote(Vendor, "/todos", "Invalid", "/todos#Invalid") as typeof Vendor;
-    const Worse = remote(Vendor, "/todos", "Worse", "/todos#Worse", "/todos#Invalid") as typeof Vendor;
-
-    serve({ body: { type: "/todos#Worse", detail: "Bad" }, status: 422 });
-
-    const error = await call("/todos", "add", []).catch((e: Error) => e);
-
-    expect(error).toBeInstanceOf(Worse);
-    expect(error).toBeInstanceOf(Invalid);
-    expect(error).toBeInstanceOf(Vendor);
-    expect(Worse.name).toBe("Worse");
-  });
-
-  it("will give any other base a class that throws when used", () => {
+  it("will throw if the base has no static remote", () => {
     const { remote } = client();
-    const Cart = remote(class Model {}, "/todos", "Cart", "Cart") as { new (): unknown; all: unknown; then: unknown; [Symbol.toStringTag]: unknown };
 
-    expect(() => new Cart()).toThrow("Cart stays on the server - its base has no static remote()");
-    expect(() => Cart.all).toThrow("Cart stays on the server");
-    expect([Cart.then, Cart[Symbol.toStringTag]]).toEqual([undefined, undefined]);
-    expect(() => new (remote(undefined, "/todos", "Gone", "Gone") as typeof Cart)()).toThrow("Gone stays on the server");
-  });
-
-  it("will let tooling inspect that class without throwing", () => {
-    const { remote } = client();
-    const Cart = remote(class Model {}, "/todos", "Cart", "Cart") as { new (): object; $$typeof: unknown; toJSON: unknown; all: unknown };
-
-    expect([Cart.name, Cart.length, Cart.$$typeof, Cart.toJSON, typeof Cart.prototype]).toEqual(["Cart", 0, undefined, undefined, "object"]);
-    expect({} instanceof Cart).toBe(false);
-    expect(String(Cart)).toContain("function");
-    expect(JSON.stringify({ Cart })).toBe("{}");
-    expect(() => class extends Cart {}).not.toThrow();
-    expect(() => Cart.all).toThrow("Cart stays on the server");
+    expect(() => remote(class Table {}, "/todos", "Cart")).toThrow("Cart: Table, from its package's remote entry, has no static remote().");
+    expect(() => remote(undefined, "/todos", "Cart")).toThrow("Cart: its base, from its package's remote entry, has no static remote().");
   });
 });
 

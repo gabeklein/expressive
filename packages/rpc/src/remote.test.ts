@@ -11,24 +11,16 @@ describe("serve", () => {
 
   class Note extends Base {}
   class Lost extends Error {}
-  class Plain {}
 
   it("will answer for a class through its static serve, bound to the class", () => {
-    const { calls } = serve({ "/admin/notes/Note": Note });
+    const served = serve({ "/admin/notes/Note": Note, "/Note": Note });
 
-    expect(calls["/admin/notes/Note"]("hi")).toEqual(["Note", "hi"]);
+    expect(Object.keys(served)).toEqual(["/admin/notes/Note", "/Note"]);
+    expect(served["/admin/notes/Note"]("hi")).toEqual(["Note", "hi"]);
   });
 
-  it("will list an Error class without the static by its exported name", () => {
-    expect(serve({ "/todos/Gone": Lost, "/Root": Lost })).toEqual({ calls: {}, errors: { Gone: Lost, Root: Lost } });
-  });
-
-  it("will throw if two Error classes are exported by one name", () => {
-    expect(() => serve({ "/a/Lost": Lost, "/b/Note": Note, "/b/Lost": Lost })).toThrow("/a/Lost and /b/Lost both export an error class Lost - rename one where it is exported.");
-    expect(serve({ "/a/Note": Note, "/b/Note": Note, "/a/toString": Lost }).errors).toEqual({ toString: Lost });
-  });
-
-  it("will leave any other class on the server", () => {
-    expect(serve({ "/a/Plain": Plain, "/a/gone": undefined })).toEqual({ calls: {}, errors: {} });
+  it("will throw if a class has no static serve", () => {
+    expect(() => serve({ "/a/Note": Note, "/a/Lost": Lost })).toThrow("/a/Lost: Lost has no static serve()");
+    expect(() => serve({ "/a/gone": undefined })).toThrow("/a/gone: gone has no static serve()");
   });
 });

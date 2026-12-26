@@ -8,38 +8,25 @@ export interface Link {
   send(body: unknown): Promise<unknown>;
 }
 
-/** What the server answers with for its exported classes: calls for the stand-ins, and the error classes it throws. */
-export interface Served {
-  /** Each class with a static `serve`, by address, as the call answering what its stand-in sends. */
-  calls: Record<string, (body: unknown) => unknown>;
-  /** Each Error class without one, by the name it is exported by. */
-  errors: Record<string, unknown>;
-}
+/** The call answering each served class's stand-in, by address. */
+export type Served = Record<string, (body: unknown) => unknown>;
 
 /**
- * The exported classes of server modules, by address, as the server answers for them.
+ * The classes server modules export from a package's `remote` entry, by address, as the calls answering their stand-ins.
  *
- * A class with a static `serve(body)` answers each value its stand-in sends. An Error class without one
- * is thrown to the client as itself. Any other class stays on the server.
- * Throws if two Error classes are exported by one name.
+ * Each `send` of a stand-in reaches its class's static `serve(body)`, called on that class.
+ * Throws if a class has no static `serve`.
  */
 export function serve(classes: Record<string, unknown>): Served {
-  const served: Served = { calls: {}, errors: {} };
-  const named = new Map<string, string>();
+  const served: Served = {};
 
   for (const [address, cls] of Object.entries(classes)) {
-    const { serve, prototype } = (cls ?? {}) as { serve?: unknown; prototype?: unknown };
+    const { serve } = (cls ?? {}) as { serve?: unknown };
 
-    if (typeof serve == "function") served.calls[address] = (body: unknown) => serve.call(cls, body);
-    else if (prototype instanceof Error) {
-      const name = address.slice(address.lastIndexOf("/") + 1);
-      const other = named.get(name);
+    if (typeof serve != "function")
+      throw new Error(`${address}: ${address.slice(address.lastIndexOf("/") + 1)} has no static serve() - the package its base is from must define one to answer its remote entry.`);
 
-      if (other) throw new Error(`${other} and ${address} both export an error class ${name} - rename one where it is exported.`);
-
-      named.set(name, address);
-      served.errors[name] = cls;
-    }
+    served[address] = (body: unknown) => serve.call(cls, body);
   }
 
   return served;
