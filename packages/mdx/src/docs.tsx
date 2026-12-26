@@ -57,10 +57,12 @@ style(Section, ($) => ({
   },
   $wide: {
     _h2: {
+      marginInline: -16,
+      paddingInline: 16,
       '::before': {
         content: "''",
         position: 'absolute',
-        inset: ['100%', -6, 'auto'],
+        inset: ['100%', 0, 'auto'],
         height: 28,
         background: `linear-gradient(${$.paper} 8px, transparent)`,
         pointerEvents: 'none'
@@ -68,7 +70,7 @@ style(Section, ($) => ({
       '::after': {
         content: "''",
         position: 'absolute',
-        inset: ['auto', -6, 0],
+        inset: ['auto', 10, 0],
         height: 2,
         borderRadius: 2,
         background: $.line
