@@ -607,6 +607,22 @@ describe('hashed sheets', () => {
     expect(names[0][1]).not.toBe(names[0][0]);
     expect(names[1]).toEqual(names[0]);
   });
+
+  it('will name a rule the same whatever its host serializes', () => {
+    const Tint = () => createElement('b', {});
+
+    style(Tint, { color: 'red' });
+
+    const names = ['color: red;', 'color: rgb(255, 0, 0);'].map((css) => {
+      const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), hashed: true, serialize: () => css }) };
+      const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+      renderWith(createElement(Tint, {}), root, host);
+      return root.querySelector('b')!.className;
+    });
+
+    expect(names[1]).toBe(names[0]);
+  });
 });
 
 describe('variables', () => {

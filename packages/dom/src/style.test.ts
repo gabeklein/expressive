@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { Component } from '@expressive/mvc';
 
-import { createElement, Portal, render, Style, style } from './index';
+import { createElement, hydrate, Portal, render, Style, style } from './index';
+import { renderToString } from './server';
 import { applyDeclarations, serialize } from './style';
 import { attached, place, rules } from '../test.setup';
 
@@ -249,5 +250,102 @@ describe('sheet', () => {
     const node = place(createElement(Again, {}), attached()).querySelector('b')!;
 
     expect(getComputedStyle(node).color).toBe('navy');
+  });
+});
+
+describe('prerendered sheet', () => {
+  async function prerender(node: any) {
+    const { html, css } = await renderToString(node);
+    const page = document.implementation.createHTMLDocument();
+    const other = page.head.appendChild(page.createElement('style'));
+    const sheet = page.head.appendChild(page.createElement('style'));
+    const root = page.body.appendChild(page.createElement('main'));
+
+    other.textContent = '/* reset, base */ .other{color: red;}';
+    sheet.textContent = `\n  ${css}`;
+    root.innerHTML = html;
+
+    return { page, root, sheet };
+  }
+
+  function selectors(sheet: HTMLStyleElement) {
+    return [...sheet.sheet!.cssRules].map((rule) => rule.cssText.replace(/-[0-9a-z]+(?=[\s:{])/g, '').split(' {')[0]).filter((selector) => selector[0] == '.');
+  }
+
+  it('will hydrate over it without rewriting classes or rules', async () => {
+    const Card = () => createElement('div', { children: createElement('span', {}) });
+
+    style(Card, { color: 'blue', _span: { color: 'red' }, '@media (min-width: 1px)': { padding: '1px' } });
+
+    const { page, root, sheet } = await prerender(createElement(Card, {}));
+    const before = sheet.sheet!.cssRules.length;
+    const observer = new MutationObserver(() => {});
+
+    observer.observe(root, { attributes: true, subtree: true });
+    hydrate(createElement(Card, {}), root);
+
+    expect(observer.takeRecords()).toEqual([]);
+    expect(page.querySelectorAll('style[data-expressive=dom]')).toHaveLength(1);
+    expect(sheet.dataset.expressive).toBe('dom');
+    expect(sheet.sheet!.cssRules).toHaveLength(before);
+  });
+
+  it('will insert a later rule in cascade order among its rules', async () => {
+    const Button = () => createElement('button', {});
+    const Toolbar = () => createElement('nav', { children: createElement(Button, { _accent: true }) });
+    const Later = () => createElement('i', {});
+
+    style(Button, { color: 'black' });
+    style(Toolbar, { _accent: { color: 'red' } });
+    style(Later, { color: 'blue' });
+
+    const { page, root, sheet } = await prerender(createElement(Toolbar, {}));
+
+    hydrate(createElement(Toolbar, {}), root);
+    render(createElement(Later, {}), page.body.appendChild(page.createElement('div')));
+
+    expect(selectors(sheet)).toEqual(['.Button', '.Later', '.Toolbar_accent-d1']);
+  });
+
+  it('will insert a rule the browser dropped from it', async () => {
+    const Panel = () => createElement('section', { children: createElement('b', {}) });
+
+    style(Panel, { color: 'blue', _b: { color: 'red' } });
+
+    const { root, sheet } = await prerender(createElement(Panel, {}));
+
+    while (sheet.sheet!.cssRules.length > 1) sheet.sheet!.deleteRule(1);
+    hydrate(createElement(Panel, {}), root);
+
+    expect(selectors(sheet)).toEqual(['.Panel', '.Panel_b']);
+  });
+
+  it('will keep its place past a rule or group the browser emptied', async () => {
+    const Card = () => createElement('section', { children: [createElement('b', {}), createElement('i', {})] });
+
+    style(Card, { color: 'blue', '@media (min-width: 1px)': { color: 'red' }, _b: { color: 'red' }, _i: { color: 'red' } });
+
+    const { root, sheet } = await prerender(createElement(Card, {}));
+    const rules = sheet.sheet!;
+
+    (rules.cssRules[1] as CSSMediaRule).deleteRule(0);
+    rules.deleteRule(2);
+    hydrate(createElement(Card, {}), root);
+
+    expect(selectors(sheet)).toEqual(['.Card', '.Card_b', '.Card_i']);
+    expect([...rules.cssRules].filter((rule) => rule.cssText.startsWith('@media'))).toHaveLength(1);
+  });
+
+  it('will insert a scoped rule beside one it holds under the same state', async () => {
+    const List = (props: { more?: boolean }) => createElement('ul', { children: [createElement('li', {}), props.more && createElement('em', {})] });
+
+    style(List, { ':has(> .k)': { _li: { color: 'red' }, _em: { color: 'blue' } } });
+
+    const { page, root, sheet } = await prerender(createElement(List, {}));
+
+    hydrate(createElement(List, {}), root);
+    render(createElement(List, { more: true }), page.body.appendChild(page.createElement('div')));
+
+    expect([...sheet.sheet!.cssRules].filter((rule) => rule.cssText.includes('List_em'))).toHaveLength(1);
   });
 });

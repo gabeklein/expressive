@@ -314,4 +314,41 @@ hydrate(<Feed />, kept);
 
 check('kept subtree under a hydrated scope stays styled', getComputedStyle(kept.querySelector('i')!).color, 'rgb(9, 9, 9)');
 
+function Knob(props: { hot?: boolean }) {
+  return <button _hot={props.hot}>knob</button>;
+}
+
+style(Knob, { color: 'rgb(50, 50, 50)', _hot: { color: 'rgb(51, 51, 51)', paddingTop: '4px' } });
+
+function Dial(props: { hot?: boolean }) {
+  return <Knob _accent hot={props.hot} />;
+}
+
+style(Dial, { _accent: { color: 'rgb(52, 52, 52)' } });
+
+const handoff = await renderToString(<Dial />);
+const view = document.body.appendChild(document.createElement('iframe')).contentDocument!;
+const prerendered = view.head.appendChild(view.createElement('style'));
+prerendered.textContent = handoff.css;
+
+const mount = view.body.appendChild(view.createElement('main'));
+mount.innerHTML = handoff.html;
+
+const ruleCount = () => [...view.querySelectorAll<HTMLStyleElement>('style:not([data-expressive=root])')].reduce((sum, { sheet }) => sum + sheet!.cssRules.length, 0);
+const before = ruleCount();
+const watcher = new MutationObserver(() => {});
+watcher.observe(mount, { attributes: true, subtree: true });
+hydrate(<Dial />, mount);
+
+check('hydration over a prerendered sheet rewrites no class', String(watcher.takeRecords().length), '0');
+check('hydration opens no second sheet', String(view.querySelectorAll('style:not([data-expressive=root])').length), '1');
+check('hydration inserts no rule the sheet holds', String(ruleCount()), String(before));
+
+render(<Dial hot />, view.body.appendChild(view.createElement('div')));
+
+const knob = view.querySelector('div button')!;
+
+check('rule added after hydration applies', view.defaultView!.getComputedStyle(knob).paddingTop, '4px');
+check('rule added after hydration yields to a deeper prerendered rule', view.defaultView!.getComputedStyle(knob).color, 'rgb(52, 52, 52)');
+
 report();

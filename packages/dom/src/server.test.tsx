@@ -182,9 +182,9 @@ describe('renderToString', () => {
     expect(html).toMatch(/class="Card_div-\w+ Card_active-\w+ Card-\w+"/);
     expect((await serve(<Card _active>card</Card>)).css).toBe(css);
     expect(unhashed(html, css)[1]).toBe([
-      '.Card{color: blue;}',
-      '.Card_active{font-weight: 700;}',
-      '.Card_div{padding: 4px;}'
+      '/*0,-0.5*/.Card{color: blue;}',
+      '/*0,0*/.Card_active{font-weight: 700;}',
+      '/*0,1*/.Card_div{padding: 4px;}'
     ].join('\n'));
   });
 
@@ -199,7 +199,7 @@ describe('renderToString', () => {
     const second = await serve(<List />);
 
     expect(second).toEqual(first);
-    expect(first.css).toMatch(/^:where\(\.List-group:hover\) \.List_li-List_hover-\w+\{color: red;\}$/);
+    expect(first.css).toMatch(/^\/\*0,0\.25\*\/:where\(\.List-group:hover\) \.List_li-List_hover-\w+\{color: red;\}$/);
   });
 
   it('will size numbers by property and include root variables', async () => {
@@ -222,7 +222,7 @@ describe('renderToString', () => {
     expect(html).toMatch(/class="Box-\w+"/);
     expect(plain).toBe('<!--fragment--><!--function--><div class="Box">box</div><!--/function--><!--/fragment-->');
     expect(rules).toBe(
-      '.Box{margin-top: 4px; line-height: 1.5; opacity: 0; -webkit-line-clamp: 2; -webkit-box-flex: 1; reading-order: 2; flex: 1; --depth: 2; float: left; color: var(--tone);}\n' +
+      '/*0,-0.5*/.Box{margin-top: 4px; line-height: 1.5; opacity: 0; -webkit-line-clamp: 2; -webkit-box-flex: 1; reading-order: 2; flex: 1; --depth: 2; float: left; color: var(--tone);}\n' +
       ':where(:root){--tone: red;}'
     );
   });
