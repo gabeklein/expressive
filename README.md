@@ -78,6 +78,7 @@ Continue with [Getting Started](https://expressive.dev/docs/getting-started/), e
 | [`@expressive/orm`](https://www.npmjs.com/package/@expressive/orm) | Entities as reactive Models: schema, relations, `Query` and an in-memory driver. The base `sql` and `postgres` re-export - see the [guide](packages/orm/GUIDE.md). |
 | [`@expressive/sql`](https://www.npmjs.com/package/@expressive/sql) | The ORM on embedded SQLite, with nothing else installed. |
 | [`@expressive/postgres`](https://www.npmjs.com/package/@expressive/postgres) | The ORM on Postgres or PGlite, with loaded entities live as rows change. |
+| [`@expressive/mysql`](https://www.npmjs.com/package/@expressive/mysql) | The ORM on MySQL or MariaDB, through `mysql2`. |
 
 All packages are pre-1.0 under one discipline: breaking changes land only in minor versions, each documented by a changeset in the package's CHANGELOG - patch releases are always safe to take.
 
