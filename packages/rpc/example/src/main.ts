@@ -1,4 +1,5 @@
 import { configure, Forbidden, HttpError, NotFound, Unauthorized } from "@expressive/rpc";
+import { Note } from "../api/admin/notes";
 import { stats } from "../api/admin/stats";
 import { theme } from "../api/prefs";
 import { add, done, list, ProOnly, type Todo } from "../api/todos";
@@ -76,6 +77,21 @@ $("stats").onclick = () => attempt(async () => {
 
 $("dark").onclick = () => attempt(async () => {
   $("theme").textContent = `was ${(await theme("dark")) ?? "unset"}`;
+});
+
+class Shown extends Note {
+  get label() {
+    return `${this.done ? "x" : "-"} ${this.text} #${this.id}`;
+  }
+}
+
+$("note").onclick = () => attempt(async () => {
+  $("noted").textContent = (await Shown.add({ text: "Remember" })).label;
+});
+
+$("notes").onclick = () => attempt(async () => {
+  const notes: Shown[] = await Shown.all();
+  $("noted").textContent = `${notes.length}: ${notes.map(note => note.label).join(", ")}`;
 });
 
 $<HTMLFormElement>("new").onsubmit = event => {

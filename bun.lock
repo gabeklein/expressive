@@ -281,9 +281,14 @@
         "@expressive/mvc": "workspace:*",
         "@expressive/rpc": "workspace:*",
         "@playwright/test": "^1.63.0",
+        "tally": "workspace:*",
         "vite": "^8.0.0",
         "wrangler": "^4.157.0",
       },
+    },
+    "packages/rpc/example/vendor": {
+      "name": "tally",
+      "version": "0.0.0",
     },
     "packages/sql": {
       "name": "@expressive/sql",
@@ -2034,6 +2039,8 @@
     "tailwind-merge": ["tailwind-merge@3.6.0", "", {}, "sha512-uxL7qAVQriqRQPAyK3pj66VqskWqoZ37PW94jwOTwNfq/z9oyu1V+eqrZqtR2+fCiXdYOZe/Modt8GtvqNzu+w=="],
 
     "tailwindcss": ["tailwindcss@4.3.2", "", {}, "sha512-WtctNNSH8A9jlMIqxzuYumOHU5uGZyRv0Q5svQl+oEPy5w84YpBxdb7MdqyiSPQge5jTJ6zFQLq0PFygdccSBA=="],
+
+    "tally": ["tally@workspace:packages/rpc/example/vendor"],
 
     "tapable": ["tapable@2.3.3", "", {}, "sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A=="],
 

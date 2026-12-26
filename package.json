@@ -5,6 +5,7 @@
   "workspaces": [
     "packages/*",
     "packages/rpc/example",
+    "packages/rpc/example/vendor",
     "website",
     "examples"
   ],
