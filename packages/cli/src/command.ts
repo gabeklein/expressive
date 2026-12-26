@@ -5,7 +5,7 @@ import { Model } from '@expressive/mvc';
 
 import { help, parameter, scope, usage } from './help';
 import { cmd, sample, SPECS, type Spec, type Target } from './input';
-import { serve, type Tool } from './mcp';
+import { serve, takeover, type Tool } from './mcp';
 import { kebab, Reader, Usage } from './parse';
 import { described, discover, install, locate, owner, peer, unscoped } from './peer';
 
@@ -149,8 +149,12 @@ function build(Root: Model.Type, name: string): Required<Runner> {
   const gather = async (level: Level, above: Spec[][], path: string[], seen: Set<Function>, about?: string): Promise<Tool[]> => {
     const specs = [...above, level.specs];
     const { operands, commands, options } = scope(specs);
-    const names = new Set(operands.map((spec) => spec.key));
-    const inputs = [...operands, ...options.filter((spec) => !names.has(spec.key))].map(parameter);
+    const taken = new Set(operands.map((spec) => spec.key));
+    const inputs = [...operands, ...options].map((spec) => {
+      const input = parameter(spec);
+
+      return input.option && taken.has(spec.key) ? { ...input, name: `--${input.name}` } : input;
+    });
     const inner = new Set(seen).add(level.Type);
     const tools: Tool[] = level.runs ? [{ path, help: about, inputs }] : [];
 
@@ -183,6 +187,7 @@ function build(Root: Model.Type, name: string): Required<Runner> {
     const end = args.includes('--') ? args.indexOf('--') : args.length;
     const mcp = args.slice(0, end).includes('--mcp');
     const argv = mcp ? args.filter((arg, index) => index > end || arg != '--mcp') : args;
+    const streams = mcp ? takeover() : undefined;
     const reader = new Reader(argv, process.cwd());
     const levels: Level[] = [];
     const path: Model[] = [];
@@ -246,21 +251,18 @@ function build(Root: Model.Type, name: string): Required<Runner> {
       }
     };
 
-    const host = async () => {
+    const host = async (streams: ReturnType<typeof takeover>) => {
       const [names, specs] = shown();
       const leaf = levels.at(-1)!;
 
       if (reader.help) throw new Help();
       if (reader.ended || reader.levels.at(-1)!.operands.length) throw new Usage('--mcp takes no arguments - each call gives its own.');
 
-      const found = async () => {
-        const level = { ...leaf, specs: specs.at(-1)!, runs: leaf.runs || !!leaf.inline };
-        const tools = await gather(level, specs.slice(0, -1), [], new Set(), about);
+      const level = { ...leaf, specs: specs.at(-1)!, runs: leaf.runs || !!leaf.inline };
+      const found = await gather(level, specs.slice(0, -1), [], new Set(), about);
+      const tools = found.map((tool) => ({ ...tool, inputs: tool.inputs.filter(({ option }) => !option || !reader.given(option)) }));
 
-        return tools.map((tool) => ({ ...tool, inputs: tool.inputs.filter((input) => input.positional || !reader.given(input.name)) }));
-      };
-
-      return serve(names, about, found, (rest) => run([...argv, ...rest], console, invoked));
+      return serve(streams, names, about, tools, (rest) => run([...argv, ...rest], console, invoked));
     };
 
     const assign = (index: number) =>
@@ -284,7 +286,7 @@ function build(Root: Model.Type, name: string): Required<Runner> {
     try {
       await route();
 
-      if (mcp) return await host();
+      if (streams) return await host(streams);
 
       const read = reader.finish();
 
@@ -306,6 +308,8 @@ function build(Root: Model.Type, name: string): Required<Runner> {
 
       throw new TypeError(`${target.constructor.name} run() returned ${result === null ? 'null' : typeof result} - print output and return a status.`);
     } catch (error) {
+      streams?.restore();
+
       if (error instanceof Delegate) return error.run(error.argv, out, error.name);
 
       if (error instanceof Help) {
@@ -321,6 +325,7 @@ function build(Root: Model.Type, name: string): Required<Runner> {
 
       return error instanceof Usage || error instanceof Absent ? 2 : 1;
     } finally {
+      streams?.restore();
       quiet();
       root?.set(null);
     }

@@ -781,9 +781,10 @@ describe('mcp', () => {
     text = arg({ required: true, help: 'body' });
     files = args({ type: 'file', ext: ['.js', '.mjs'], min: 1, max: 3 });
     pin = flag();
+    tags = list({ default: ['x'] });
 
     run() {
-      console.log(this.text, this.files.length, this.pin);
+      console.log(this.text, this.files.length, this.pin, `${this.tags}`);
     }
   }
 
@@ -834,6 +835,7 @@ describe('mcp', () => {
       additionalProperties: false
     });
     expect(add.inputSchema.required).toEqual(['text', 'files', 'dir']);
+    expect(Object.keys(add.inputSchema.properties)).toEqual(['text', 'files', 'pin', 'tags', 'dir', '--text', 'cache', 'retries', 'size']);
     expect(add.inputSchema.properties).toMatchObject({
       text: { type: 'string', description: 'body' },
       files: { type: 'array', items: { type: 'string', format: 'file', pattern: '(\\.js|\\.mjs)$' }, minItems: 1, maxItems: 3 }
@@ -858,18 +860,22 @@ describe('mcp', () => {
       { text: 'a', files: 'a.js' },
       { text: {}, files: ['a.js'] },
       { text: 'a', files: ['a.js'], pin: 'yes' },
-      { text: 'a', files: ['a.txt'] }
+      { text: 'a', files: ['a.txt'] },
+      { text: 'a\u2028b', files: ['a.js'], tags: ['c'] },
+      { text: 'a', files: ['a.js'], tags: [] }
     ];
     const { replies } = await served(() => call(Add, '--mcp'), ...given.map((item) => use('add', item)), use('add'));
 
     expect(replies.map(({ result }) => [result.isError, result.content[0].text])).toEqual([
-      [false, '--mcp 2 true\n'],
-      [false, '5 1 false\n'],
+      [false, '--mcp 2 true x\n'],
+      [false, '5 1 false x\n'],
       [true, '"files" needs "text" as well.\n'],
       [true, '"files" must be an array.\n'],
       [true, '"text" must be a string.\n'],
       [true, '"pin" must be a boolean.\n'],
       [true, '<files>: "a.txt" must end in .js, .mjs.\nUsage: add [options] <text> <files...>\n'],
+      [false, 'a\u2028b 1 false c\n'],
+      [true, '"tags" cannot be empty.\n'],
       [true, 'Missing <text>.\nUsage: add [options] <text> <files...>\n']
     ]);
   });
@@ -904,10 +910,19 @@ describe('mcp', () => {
       });
     }
 
-    const { replies, logged } = await served(() => call(Quiet, '--mcp'), use('say', { word: 'a' }), use('say', { word: 'b' }), use('noisy', {}));
+    class Outer extends Model {
+      quiet = cmd({
+        lazy: async () => {
+          console.log('routed');
+          return { default: Quiet };
+        }
+      });
+    }
+
+    const { replies, logged } = await served(() => call(Outer, 'quiet', '--mcp'), use('say', { word: 'a' }), use('say', { word: 'b' }), use('noisy', {}));
 
     expect(replies.map(({ result }) => result.content[0].text)).toEqual(['a false\n\u00f6!\nflushed\n', 'b false\n\u00f6!\nflushed\n', 'Exit code 0.']);
-    expect(logged).toBe('imported\n');
+    expect(logged).toBe('routed\nimported\n');
     expect(lines).toEqual([]);
     expect(console.log).toBe(log);
     expect(process.stdout).not.toHaveProperty('isTTY');
@@ -923,7 +938,10 @@ describe('mcp', () => {
       { method: 'resources/list' },
       use('nope'),
       { id: undefined, method: 'notifications/initialized' },
-      { ...use('where'), params: null },
+      { method: 'tools/call' },
+      { id: 7, result: {} },
+      'null',
+      '',
       '{'
     );
 
@@ -938,8 +956,34 @@ describe('mcp', () => {
       { jsonrpc: '2.0', id: 2, result: {} },
       { jsonrpc: '2.0', id: 3, error: { code: -32601, message: 'Unknown method: resources/list' } },
       { jsonrpc: '2.0', id: 4, error: { code: -32602, message: 'Unknown tool: nope' } },
-      { jsonrpc: '2.0', id: 6, error: { code: -32603, message: expect.any(String) } }
+      { jsonrpc: '2.0', id: 6, error: { code: -32602, message: 'Unknown tool: undefined' } }
     ]);
+  });
+
+  it('will tell clashing names apart', async () => {
+    class Tag extends Model {
+      dir = arg();
+      outer = get(Kit);
+
+      run() {
+        console.log(this.dir, this.outer.dir);
+      }
+    }
+
+    class Kit extends Model {
+      dir = opt();
+      more = list();
+      kit = cmd({ from: Tag });
+
+      run() {
+        throw 'root';
+      }
+    }
+
+    const { replies } = await served(() => call(Kit, '--mcp'), LIST, use('kit_kit', { dir: 'a', '--dir': 'b' }), use('kit'));
+
+    expect(replies[0].result.tools.map((tool: any) => tool.name)).toEqual(['kit', 'kit_kit']);
+    expect(replies.slice(1).map(({ result }) => result.content[0].text)).toEqual(['a b\n', 'root\n']);
   });
 
   it('will not serve with arguments or for help', async () => {
@@ -1156,7 +1200,7 @@ describe('peer', () => {
 
       expect((Sql as any)[RUNNER].priority).toBe(2);
       expect(await (Sql as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
-      expect(await (Sql as any)[RUNNER].tools()).toMatchObject([{ path: [], inputs: [{ positional: true }] }]);
+      expect(await (Sql as any)[RUNNER].tools()).toMatchObject([{ path: [], inputs: [{ name: 'entry' }] }]);
       expect(lines).toEqual(['sql db.ts']);
     });
 

@@ -78,9 +78,9 @@ class Find extends Model {
   word = arg({ required: true });
 
   async run() {
-    const lines = (await readFile(FILE, "utf8")).split("\n");
+    const text = await readFile(FILE, "utf8").catch(() => "");
 
-    console.log(JSON.stringify(lines.filter((line) => line.includes(this.word))));
+    console.log(JSON.stringify(text.split("\n").filter((line) => line.includes(this.word))));
   }
 }
 
@@ -103,7 +103,7 @@ main(import.meta, Notes);
 - Options given at launch are fixed for every call and hidden from the agent.
 - What the call prints to stdout and stderr is its result, in order. Print JSON for structured data. A status other than 0, a throw or a bad input marks it an error.
 - Each call builds the command anew, and calls may overlap - keep shared state in the module, or on disk.
-- stdin is empty and `isTTY` false. A child process with inherited stdio or bun's `console.write` corrupts the protocol - print its output instead. `process.exit()` ends the server.
+- stdin is empty and `isTTY` false. A child process with inherited stdio or bun's `console.write` corrupts the protocol - print its output instead - and so does printing at the top of the entry file, before `main()`. `process.exit()` ends the server.
 - A `lazy` or `peer` command that fails to load is left out, with the reason on stderr.
 
 ## One command across packages

@@ -64,7 +64,8 @@ const plain = (value: unknown) => typeof value == 'string' || typeof value == 'b
 /** An input as a tool parameter. Plain data - packages sharing a command may each run their own copy. */
 interface Input {
   name: string;
-  positional: boolean;
+  /** Its `--` name - none for an operand. */
+  option?: string;
   required: boolean;
   schema: Record<string, unknown>;
 }
@@ -83,11 +84,11 @@ function parameter(spec: Spec): Input {
             format: path ? type : undefined,
             pattern: path && ext && type != 'dir' ? `(${ext.map((end) => end.replace(/\./g, '\\.')).join('|')})$` : undefined
           };
-  const schema = isPlural(spec) ? { type: 'array', items: item, minItems: min, maxItems: max } : item;
+  const schema = isPlural(spec) ? { type: 'array', items: item, minItems: min ?? (fallback?.length ? 1 : undefined), maxItems: max } : item;
 
   return {
     name: kebab(spec.key),
-    positional: isPositional(spec),
+    option: isPositional(spec) ? undefined : kebab(spec.key),
     required: isPlural(spec) ? !!min && !fallback : isRequired(spec),
     schema: { ...schema, description: help, default: [fallback].flat().every(plain) ? fallback : undefined }
   };
