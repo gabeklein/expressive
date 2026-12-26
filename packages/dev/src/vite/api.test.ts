@@ -372,12 +372,12 @@ describe("scanCalls", () => {
 
 describe("remote classes", () => {
   const STORE = {
-    "node_modules/store/package.json": `{ "name": "store", "exports": { "remote": "./remote.js", "default": "./index.js" } }`,
+    "node_modules/store/package.json": `{ "name": "store", "exports": { ".": "./index.js", "./rpc-runtime": "./remote.js" } }`,
     "node_modules/store/remote.js": "export class Table {}",
   };
 
   it("will refuse a class a package's remote entry would make, which dev does not serve yet", async () => {
-    const refused = ["Note extends Table, a remote class of its package - @expressive/dev does not serve remote classes yet."];
+    const refused = ["Note extends Table, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet."];
     const root = project({
       ...STORE,
       "api/a.ts": "import { Table, Fault } from 'store'; export class Note extends Table {} export class Bad extends Fault {} export class Row {} export async function list() {}",

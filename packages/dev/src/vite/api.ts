@@ -135,7 +135,7 @@ async function unserved(file: string, source: string, sources: Sources, owned: (
 
   const { remotes } = await scanModule(file, source, sources, owned, new Set(classes));
 
-  return remotes.map(({ name, base }) => `${name} extends ${base}, a remote class of its package - @expressive/dev does not serve remote classes yet.`);
+  return remotes.map(({ name, base }) => `${name} extends ${base}, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet.`);
 }
 
 /** A module's export names that never reach it as values: type-only ones, less any `values` also exports, and ones re-exported from another module. */
