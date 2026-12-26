@@ -530,6 +530,87 @@ describe('suspense and recovery', () => {
     await until(() => expect(root.textContent).toBe('Blazy'));
   });
 
+  it('will hold a sibling swap until content which suspends again has rendered', async () => {
+    const [Lazy, loaded] = lazy();
+    let data: Promise<void> | undefined;
+    let open!: () => void;
+
+    data = new Promise<void>((resolve) => (open = resolve)).then(() => void (data = undefined));
+
+    class Nav extends Model {
+      page = 'a';
+    }
+
+    class Page extends Component {
+      fallback = false;
+
+      render() {
+        if (data) throw data;
+        return <b>data</b>;
+      }
+    }
+
+    function A() {
+      return Nav.get().page == 'a' ? <p>A</p> : null;
+    }
+
+    function B() {
+      return Nav.get().page == 'b' ? <Outer><Inner><Lazy /></Inner></Outer> : null;
+    }
+
+    class Outer extends Component {}
+    class Inner extends Component {}
+
+    class App extends Component {
+      nav = new Nav();
+      fallback = <i>loading</i>;
+
+      render() {
+        return <div><A /><B /></div>;
+      }
+    }
+
+    const [app, root] = mount(App);
+    const done = vi.fn();
+
+    pending(() => (app.nav.page = 'b')).then(done);
+    await until(() => expect(Lazy).toHaveBeenCalled());
+
+    loaded.resolve(() => <Page />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(root.textContent).toBe('A');
+    expect(done).not.toHaveBeenCalled();
+
+    open();
+    await until(() => expect(root.textContent).toBe('data'));
+    await until(() => expect(done).toHaveBeenCalled());
+  });
+
+  it('will replace content still waiting off the page with another element', async () => {
+    const [Lazy] = lazy();
+
+    class Outer extends Component {}
+
+    class App extends Component {
+      page = 'a';
+      fallback = <i>loading</i>;
+
+      render() {
+        const { page } = this;
+        return page == 'a' ? <p>A</p> : page == 'b' ? <Outer><Lazy /></Outer> : <b>C</b>;
+      }
+    }
+
+    const [app, root] = mount(App);
+
+    pending(() => (app.page = 'b'));
+    await until(() => expect(Lazy).toHaveBeenCalled());
+    expect(root.textContent).toBe('A');
+
+    pending(() => (app.page = 'c'));
+    await until(() => expect(root.textContent).toBe('C'));
+  });
+
   it('will hold a sibling swap under a shell reading the same state', async () => {
     const [Lazy, loaded] = lazy();
 
