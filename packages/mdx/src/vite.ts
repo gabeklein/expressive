@@ -11,19 +11,25 @@ import { remarkToc, type Options as TocOptions } from "./toc";
 
 export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerImportSource"> {
   toc?: TocOptions;
-  /** Shiki's rehype options, over light and dark GitHub themes; `false` leaves code blocks unhighlighted. */
+  /** Shiki's rehype options, over light and dark GitHub themes, which follow the page's `color-scheme`; `false` leaves code blocks unhighlighted. */
   highlight?: false | RehypeShikiOptions;
 }
 
 const SHIKI = { langs: [], lazy: true, fallbackLanguage: "text" };
-const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false } as const;
+const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light-dark()" } as const;
+
+/** Those themes' backgrounds, which `Prose` sets with the rest of its colors. */
+const SURFACES = {
+  "github-light": { "#fff": "var(--mdx-raised, #fff)" },
+  "github-dark": { "#24292e": "var(--mdx-raised, #24292e)" },
+};
 
 function highlighting(options: Options["highlight"]): NonNullable<CompileOptions["rehypePlugins"]> {
   if (options === false) return [];
 
   const singleTheme = options && "theme" in options;
 
-  return [[rehypeShiki, { ...SHIKI, ...(!singleTheme && THEMES), ...options }]];
+  return [[rehypeShiki, { ...SHIKI, ...(!singleTheme && { ...THEMES, colorReplacements: SURFACES }), ...options }]];
 }
 
 const CONTENT = "export default function MDXContent(";

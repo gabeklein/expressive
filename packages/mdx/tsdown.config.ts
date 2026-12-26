@@ -4,6 +4,7 @@ export default defineConfig({
   clean: true,
   dts: { compilerOptions: { paths: {} } },
   sourcemap: true,
+  unbundle: true,
   outDir: 'dist',
   outExtensions: () => ({ js: '.js' }),
   entry: {
