@@ -9,6 +9,8 @@ import { packageOf, type Package } from "./entry";
 export interface Sources {
   resolve(spec: string, importer: string): Promise<string | undefined>;
   read(file: string): string;
+  /** Told each `package.json` that decides whether a class is remote. */
+  watch?(file: string): void;
 }
 
 export type Parent = { id: string } | { file: string; name: string };
@@ -23,6 +25,8 @@ export interface RemoteClass {
   name: string;
   from: string;
   base: string;
+  /** A remote class the same module exports, which this one extends - its client class makes this one's. */
+  parent?: string;
 }
 
 export type { Signature };
@@ -59,7 +63,7 @@ interface Found {
   module: Module;
 }
 
-type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: Omit<RemoteClass, "name"> };
+type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: { from: string; base: string; parent?: Parent } };
 type End = Based | { kind: "plain" } | { kind: "problem"; problem: string };
 
 const ROOT = "@expressive/rpc";
@@ -91,7 +95,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
   const modules = new Map([[file, module]]);
   const scan: Scan = { calls: [], signatures: {}, errors: [], remotes: [], gate: false, problems: [...module.errors] };
   const found: [ErrorClass, number][] = [];
-  const remotes: [RemoteClass, number][] = [];
+  const remotes: [string, NonNullable<Based["remote"]>, number][] = [];
 
   for (const node of only ? [] : module.body) {
     const problem = unsupported(node);
@@ -140,7 +144,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
     const end = await endOf({ cls: value, module }, name, sources, owned, modules);
 
-    if ("remote" in end && end.remote) remotes.push([{ name, ...end.remote }, value.start]);
+    if ("remote" in end && end.remote) remotes.push([name, end.remote, value.start]);
     else if (end.kind === "error") {
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
@@ -150,7 +154,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
   }
 
   scan.errors = found.sort((a, b) => a[1] - b[1]).map(([error]) => error);
-  scan.remotes = remotes.sort((a, b) => a[1] - b[1]).map(([remote]) => remote);
+  scan.remotes = remotes.sort((a, b) => a[2] - b[2]).map(([name, { from, base, parent }]) => {
+    const above = parent && "file" in parent && parent.file === file && remotes.some(([other]) => other === parent.name);
+
+    return { name, from, base, ...(above && { parent: parent.name }) };
+  });
 
   return scan;
 }
@@ -256,14 +264,12 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
       const rpc = await rpcError(imported, module.file, sources, modules);
       if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
 
-      return imported.from === ROOT ? { kind: "model" } : remoteOf({ kind: "model" }, names[0], imported, (await find(imported.from, module.file, sources)).found);
+      return imported.from === ROOT ? { kind: "model" } : remoteOf({ kind: "model" }, names[0], imported, parent, await find(imported.from, module.file, sources));
     }
+    else if (!/^[./]/.test(imported.from)) return remoteOf({ kind: "error", parent }, names[0], imported, parent, await find(imported.from, module.file, sources));
     else {
-      const bare = !/^[./]/.test(imported.from);
-      const { file, found } = bare ? await find(imported.from, module.file, sources) : { file: await sources.resolve(imported.from, module.file) };
-      const own = !bare || (!!file && nearest(file) === nearest(module.file));
+      const file = await sources.resolve(imported.from, module.file);
 
-      if (!own) return remoteOf({ kind: "error", parent }, names[0], imported, found);
       if (!file) return { kind: "problem", problem: `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` };
 
       const other = readModule(file, sources, modules);
@@ -284,42 +290,46 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
   }
 }
 
-function nearest(file: string): string | undefined {
-  for (let dir = dirname(file); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dir === dirname(dir)) return;
-  }
-}
-
-async function find(spec: string, importer: string, sources: Sources): Promise<{ file?: string; found?: Package }> {
+async function find(spec: string, importer: string, sources: Sources): Promise<Package | undefined> {
   const installed = packageOf(spec, importer);
   const file = installed ? undefined : await sources.resolve(spec, importer);
+  const found = installed ?? (file ? packageOf(spec, importer, file) : undefined);
 
-  return { file, found: installed ?? (file ? packageOf(spec, importer, file) : undefined) };
+  if (found) sources.watch?.(found.file);
+
+  return found;
 }
 
-function remoteOf(end: Based, name: string, { name: base }: Import, found?: Package): End {
-  if (!found?.remote) return end;
-  if (provides(found.remote, base)) return { ...end, remote: { from: found.remote, base } };
+function remoteOf(end: Based, name: string, { name: base }: Import, parent?: Parent, found?: Package): End {
+  if (!found?.target) return end;
 
-  return { kind: "problem", problem: `${found.name}'s remote entry does not export ${base}, which ${name} extends.` };
+  const { name: pkg, target, remote } = found;
+
+  if (!remote) return { kind: "problem", problem: `${pkg} names ${JSON.stringify(target)} as its remote entry - an export target starts with "./" and stays inside the package.` };
+  if (!existsSync(remote)) return { kind: "problem", problem: `${pkg}'s remote entry ${target} is missing.` };
+
+  const problem = lacks(remote, base, `, which ${name} extends.`);
+
+  return problem ? { kind: "problem", problem: `${pkg}'s remote entry ${problem}` } : { ...end, remote: { from: remote, base, parent } };
 }
 
-function provides(file: string, name: string, entry = true): boolean {
-  if (!existsSync(file)) return !entry;
-
+function lacks(file: string, name: string, why = ""): string | undefined {
   const { body, exports } = moduleOf(file, readFileSync(file, "utf8"));
   const named = body.some(node => node.type === "ExportNamedDeclaration" && node.source && node.specifiers.some(spec => nameOf(spec.exported) === name));
-  const module = body.some(node => /^(Import|Export)/.test(node.type));
 
-  if (exports.has(name) || named || !module) return true;
+  if (!body.some(node => /^(Import|Export)/.test(node.type))) return why && "must be an ES module.";
+  if (exports.has(name) || named) return;
 
-  return body.some(node => {
+  const starred = body.some(node => {
     if (node.type !== "ExportAllDeclaration") return false;
     if (node.exported) return nameOf(node.exported) === name;
 
-    return !entry || !node.source.value.startsWith(".") || provides(join(dirname(file), node.source.value), name, false);
+    const next = join(dirname(file), node.source.value);
+
+    return !why || !node.source.value.startsWith(".") || !existsSync(next) || !lacks(next, name);
   });
+
+  return starred ? undefined : `does not export ${name}${why}`;
 }
 
 function readModule(file: string, sources: Sources, modules: Map<string, Module>): Module {
