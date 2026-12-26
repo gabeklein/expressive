@@ -13,7 +13,7 @@ const TAGS = [
   "input", "sup", "section", "span",
 ] as const;
 
-export namespace Content {
+export namespace Mdx {
   export type Tag = (typeof TAGS)[number];
   export type Element = JSX.ElementType;
   export type Components = { [K in Tag]?: Element } & { [name: string]: Element | undefined };
@@ -25,43 +25,43 @@ export namespace Content {
  * A `Route` for a section of MDX pages: its `Layout` frames them, and they render through its components.
  *
  * A field overrides a markdown element (`h1 = Heading`). A PascalCase method, or field, is a component named in MDX:
- * `Card() {}` is `<Card />`. What a section leaves out comes from the nearest `Content` above it that has it, bound to
- * that one, so a nested section extends `Content` and states only what differs. `Layout` and Route's other hooks are not
+ * `Card() {}` is `<Card />`. What a section leaves out comes from the nearest `Mdx` above it that has it, bound to
+ * that one, so a nested section extends `Mdx` and states only what differs. `Layout` and Route's other hooks are not
  * components, and each stays its own section's.
  *
  * Fields are props, so a URL param the section takes can't be named for an element - `[code]` fails.
  */
-export class Content extends Route {
-  h1?: Content.Element = undefined;
-  h2?: Content.Element = undefined;
-  h3?: Content.Element = undefined;
-  h4?: Content.Element = undefined;
-  h5?: Content.Element = undefined;
-  h6?: Content.Element = undefined;
-  p?: Content.Element = undefined;
-  a?: Content.Element = undefined;
-  strong?: Content.Element = undefined;
-  em?: Content.Element = undefined;
-  del?: Content.Element = undefined;
-  hr?: Content.Element = undefined;
-  br?: Content.Element = undefined;
-  img?: Content.Element = undefined;
-  code?: Content.Element = undefined;
-  pre?: Content.Element = undefined;
-  blockquote?: Content.Element = undefined;
-  ul?: Content.Element = undefined;
-  ol?: Content.Element = undefined;
-  li?: Content.Element = undefined;
-  table?: Content.Element = undefined;
-  thead?: Content.Element = undefined;
-  tbody?: Content.Element = undefined;
-  tr?: Content.Element = undefined;
-  th?: Content.Element = undefined;
-  td?: Content.Element = undefined;
-  input?: Content.Element = undefined;
-  sup?: Content.Element = undefined;
-  section?: Content.Element = undefined;
-  span?: Content.Element = undefined;
+export class Mdx extends Route {
+  h1?: Mdx.Element = undefined;
+  h2?: Mdx.Element = undefined;
+  h3?: Mdx.Element = undefined;
+  h4?: Mdx.Element = undefined;
+  h5?: Mdx.Element = undefined;
+  h6?: Mdx.Element = undefined;
+  p?: Mdx.Element = undefined;
+  a?: Mdx.Element = undefined;
+  strong?: Mdx.Element = undefined;
+  em?: Mdx.Element = undefined;
+  del?: Mdx.Element = undefined;
+  hr?: Mdx.Element = undefined;
+  br?: Mdx.Element = undefined;
+  img?: Mdx.Element = undefined;
+  code?: Mdx.Element = undefined;
+  pre?: Mdx.Element = undefined;
+  blockquote?: Mdx.Element = undefined;
+  ul?: Mdx.Element = undefined;
+  ol?: Mdx.Element = undefined;
+  li?: Mdx.Element = undefined;
+  table?: Mdx.Element = undefined;
+  thead?: Mdx.Element = undefined;
+  tbody?: Mdx.Element = undefined;
+  tr?: Mdx.Element = undefined;
+  th?: Mdx.Element = undefined;
+  td?: Mdx.Element = undefined;
+  input?: Mdx.Element = undefined;
+  sup?: Mdx.Element = undefined;
+  section?: Mdx.Element = undefined;
+  span?: Mdx.Element = undefined;
 
   /**
    * Headings of the page rendered below, in a nested section too, for a table of contents.
@@ -76,27 +76,27 @@ export class Content extends Route {
    * `label` is its frontmatter's `title`, `meta` the rest. Known before the page loads, so `Layout` can place a title above it. Empty where no page matches.
    * An index page with no `label` or `meta` has its section's.
    */
-  get page(): Content.Page {
+  get page(): Mdx.Page {
     const { base, children, label, meta, to } = this;
 
     return shown(this, { children, label, meta, to }, base) || {};
   }
 
-  private get outer(): Content | undefined {
-    return this.get(Content, false);
+  private get outer(): Mdx | undefined {
+    return this.get(Mdx, false);
   }
 }
 
-const PLAIN: Content.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
+const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
 
 const HOOKS = new Set(["Layout", "Index", "Default", "Fallback", "Catch"]);
 
-const OWNER = new WeakMap<Content, Compiled>();
+const OWNER = new WeakMap<Mdx, Compiled>();
 
-type Declared = Content.Page & { to?: string; children?: Component.Node; none?: boolean };
+type Declared = Mdx.Page & { to?: string; children?: Component.Node; none?: boolean };
 
 /** The page a declared route, or one below it, serves at the current path. */
-function shown(route: Route, { children, label, meta, to = "" }: Declared, base: string): Content.Page | undefined {
+function shown(route: Route, { children, label, meta, to = "" }: Declared, base: string): Mdx.Page | undefined {
   const { match, segment } = route.router;
   const routes = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared).filter(({ none }) => !none);
 
@@ -110,33 +110,33 @@ function shown(route: Route, { children, label, meta, to = "" }: Declared, base:
   if ((!routes.length || to.endsWith("*")) && match(base, to)) return { label, meta };
 }
 
-/** A `Content`, then each one above it. */
-const outward = (mdx?: Content): Content[] => (mdx ? [mdx, ...outward(mdx["outer"])] : []);
+/** An `Mdx`, then each one above it. */
+const outward = (mdx?: Mdx): Mdx[] => (mdx ? [mdx, ...outward(mdx["outer"])] : []);
 
 /** Whether a URL param of this name reaches a route. */
 const isParam = (route: Route["parent"], name: string): boolean => !!route && (name in { ...route.match } || isParam(route.parent, name));
 
-/** The components a `Content` has itself. */
-function own(mdx: Content): Content.Components {
+/** The components an `Mdx` has itself. */
+function own(mdx: Mdx): Mdx.Components {
   const values = mdx as unknown as Record<string, unknown>;
   const names = new Set<string>(TAGS);
   const named = (key: string) => /^[A-Z]/.test(key) && !HOOKS.has(key) && names.add(key);
 
   for (const key in mdx) named(key);
-  for (let proto = Object.getPrototypeOf(mdx.is); proto !== Content.prototype; proto = Object.getPrototypeOf(proto)) Object.getOwnPropertyNames(proto).forEach(named);
+  for (let proto = Object.getPrototypeOf(mdx.is); proto !== Mdx.prototype; proto = Object.getPrototypeOf(proto)) Object.getOwnPropertyNames(proto).forEach(named);
 
   const found = [...names].map(key => [key, values[key]] as const).filter(([, value]) => typeof value == "string" || typeof value == "function");
   const param = found.find(([key, value]) => typeof value == "string" && isParam(mdx.is, key));
 
   if (param) throw new Error(`${mdx.constructor.name}: the URL param [${param[0]}] sets the component for \`${param[0]}\` - rename the param.`);
 
-  return Object.fromEntries(found) as Content.Components;
+  return Object.fromEntries(found) as Mdx.Components;
 }
 
 /**
- * What a compiled `.mdx` module renders through, publishing its `toc` to each `Content` above while it shows.
+ * What a compiled `.mdx` module renders through, publishing its `toc` to each `Mdx` above while it shows.
  *
- * One inside another - an imported partial - publishes nothing, whichever `Content` is nearer.
+ * One inside another - an imported partial - publishes nothing, whichever `Mdx` is nearer.
  *
  * @internal
  */
@@ -147,7 +147,7 @@ export class Compiled extends Component {
     if (this.get(Compiled, false)) return;
 
     const self = this.is;
-    const sections = outward(this.get(Content, false)).map(mdx => mdx.is);
+    const sections = outward(this.get(Mdx, false)).map(mdx => mdx.is);
 
     const publish = ({ toc }: Compiled) =>
       sections.forEach(mdx => {
@@ -169,12 +169,12 @@ export class Compiled extends Component {
 }
 
 /**
- * Called by compiled MDX during render: the components of the nearest `Content`, filled in from those above it.
+ * Called by compiled MDX during render: the components of the nearest `Mdx`, filled in from those above it.
  *
  * An element none of them overrides is a plain intrinsic.
  */
-export function useMDXComponents(): Content.Components {
-  const mdx = Content.get(false);
+export function useMDXComponents(): Mdx.Components {
+  const mdx = Mdx.get(false);
 
   if (!mdx) return PLAIN;
 

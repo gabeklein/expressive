@@ -8,7 +8,7 @@ import { Route, Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
 
-import { Compiled, Content, useMDXComponents } from ".";
+import { Compiled, Mdx, useMDXComponents } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
@@ -17,7 +17,7 @@ async function content(source = SOURCE) {
   return evaluate(source, { ...runtime, useMDXComponents, remarkPlugins: [remarkToc] } as any);
 }
 
-it("will render plain tags with no Content above", async () => {
+it("will render plain tags with no Mdx above", async () => {
   const { default: Body } = await content("# Title\n\nSome *text*.");
   const { html } = await renderToString(<Body />);
 
@@ -25,10 +25,10 @@ it("will render plain tags with no Content above", async () => {
   expect(html).toContain("<em>text</em>");
 });
 
-it("will render through the nearest Content's components", async () => {
+it("will render through the nearest Mdx's components", async () => {
   const { default: Body } = await content();
 
-  class Docs extends Content {
+  class Docs extends Mdx {
     h1 = (props: { children?: any }) => <h1 className="big">{props.children}</h1>;
     Card = () => <aside>card</aside>;
   }
@@ -40,7 +40,7 @@ it("will render through the nearest Content's components", async () => {
 });
 
 it("will fill in a nested section from the ones above, each piece bound to its own", async () => {
-  class Docs extends Content {
+  class Docs extends Mdx {
     tone = "calm";
     h1 = "h2" as const;
     em = "i" as const;
@@ -49,12 +49,12 @@ it("will fill in a nested section from the ones above, each piece bound to its o
     protected Layout(props: { children?: any }) { return <main>{props.children}</main>; }
   }
 
-  class Guides extends Content {
+  class Guides extends Mdx {
     em = "u" as const;
     protected Badge() { return <b>guides</b>; }
   }
 
-  let found: Content.Components = {};
+  let found: Mdx.Components = {};
   const Read = () => ((found = useMDXComponents()), null);
   const { default: Body } = await content("# Title\n\nSome *text*.\n\n<Card />\n\n<Badge />");
   const { html } = await renderToString(<Docs><Guides><Body /><Read /></Guides></Docs>);
@@ -68,7 +68,7 @@ it("will fill in a nested section from the ones above, each piece bound to its o
 });
 
 it("will refuse a URL param named for an element", async () => {
-  class Docs extends Content {}
+  class Docs extends Mdx {}
 
   const at = (param: string) => renderToString(
     <Router url="/us">
@@ -93,7 +93,7 @@ it("will export a table of contents to the given depth", async () => {
 });
 
 it("will publish the outermost document's contents while it shows", async () => {
-  class Docs extends Content {}
+  class Docs extends Mdx {}
 
   const docs = Docs.new();
   const page = [{ depth: 2, id: "a", title: "A" }];
@@ -120,7 +120,7 @@ it("will publish the outermost document's contents while it shows", async () => 
 });
 
 describe("page", () => {
-  class Docs extends Content {
+  class Docs extends Mdx {
     label = "Docs";
     meta = { order: 1 };
 
@@ -177,8 +177,8 @@ describe("page", () => {
   });
 });
 
-it("will leave the Content to the document that published last", async () => {
-  class Docs extends Content {}
+it("will leave the Mdx to the document that published last", async () => {
+  class Docs extends Mdx {}
 
   const docs = Docs.new();
   const Contents = () => <aside>{Docs.get().toc.map(entry => entry.title)}</aside>;
@@ -196,7 +196,7 @@ it("will leave the Content to the document that published last", async () => {
 });
 
 describe("in the browser", () => {
-  class Docs extends Content {}
+  class Docs extends Mdx {}
 
   class Shown extends Model {
     toc = [{ depth: 2, id: "a", title: "A" }];
@@ -221,7 +221,7 @@ describe("in the browser", () => {
   }
 
   it("will render a nested page again when a section above changes a component", async () => {
-    class Guides extends Content {}
+    class Guides extends Mdx {}
 
     const docs = Docs.new();
     const root = document.createElement("div");
@@ -247,7 +247,7 @@ describe("in the browser", () => {
 
   it("will publish to each section above, leaving the outer one to a page shown after", async () => {
     const docs = Docs.new();
-    const guides = Content.new();
+    const guides = Mdx.new();
     const shown = Shown.new();
     const entry = (title: string) => [{ depth: 2, id: title, title }];
     const Page = () => Shown.get().key == 1
