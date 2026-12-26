@@ -373,7 +373,7 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, and rpc's own with no app/", async () => {
+  it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, its remote sending through that call, and rpc's own with no app/", async () => {
     const root = project({ "app/index.tsx": PAGE });
     const host = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
@@ -388,14 +388,26 @@ describe("vite host", () => {
     writeFileSync(join(root, "call.mjs"), await load(host));
     writeFileSync(join(root, "worker.mjs"), await load(worker));
 
-    const { call } = await import(/* @vite-ignore */ join(root, "call.mjs"));
-    const { call: fromWorker } = await import(/* @vite-ignore */ join(root, "worker.mjs"));
+    const { call, remote } = await import(/* @vite-ignore */ join(root, "call.mjs"));
+    const { call: fromWorker, remote: workerRemote } = await import(/* @vite-ignore */ join(root, "worker.mjs"));
+
+    class Table {
+      static remote(link: object) {
+        return { made: this, ...link };
+      }
+    }
+
+    const Note = remote(Table, "/order/:id", "Note");
     const sent = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
     const page = { document: {}, location: { pathname: "/order", href: "http://localhost/order" } };
     const refused = "total() is served at /order/:id/total, its params filled from the page that calls it - only a page has them; call it from one.";
 
     try {
-      expect([await load(plain, single), await load(lone, single)]).toEqual([`export { call, define } from "@expressive/rpc";\n`, `export { call, define } from "@expressive/rpc";\n`]);
+      expect([await load(plain, single), await load(lone, single)]).toEqual([`export { call, define, remote } from "@expressive/rpc";\n`, `export { call, define, remote } from "@expressive/rpc";\n`]);
+      expect(Note).toMatchObject({ made: Table, address: "/order/:id/Note", name: "Note" });
+      expect(() => remote(class Bare {}, "/order", "Note")).toThrow("Note: its base Bare has no static remote().");
+      await expect(Note.send({ add: 1 })).rejects.toThrow("Note() is served at /order/:id/Note, its params filled from the page that calls it - only a page has them; call it from one.");
+      await expect(workerRemote(Table, "/order/:id", "Note").send({})).rejects.toThrow("Note() is served at /order/:id/Note");
       expect(await load(worker)).not.toContain("@expressive/dev");
       await expect(call("/order/:id", "total")).rejects.toThrow(refused);
       await expect(fromWorker("/order/:id", "total")).rejects.toThrow(refused);
@@ -413,7 +425,9 @@ describe("vite host", () => {
       await archived;
       await call("/admin", "save");
       await fromWorker("/admin", "save");
-      expect(sent.mock.calls.map(([url]) => url)).toEqual(["/order/7/archive", "/admin/save", "/admin/save"]);
+      await Note.send({ add: 1 });
+      await workerRemote(Table, "/admin", "Note").send(2);
+      expect(sent.mock.calls.map(([url, init]) => [url, init!.body])).toEqual([["/order/7/archive", undefined], ["/admin/save", undefined], ["/admin/save", undefined], ["/order/8/Note", '[{"add":1}]'], ["/admin/Note", "[2]"]]);
     } finally {
       for (const key of Object.keys(page)) delete (globalThis as Record<string, unknown>)[key];
       sent.mockRestore();
@@ -1078,6 +1092,12 @@ describe("vite host", () => {
     expect(code).not.toContain("createServer");
     expect(code).not.toMatch(/octet-stream|immutable|function (layered|served|fileResponse|staticFile|local)\b/);
   });
+
+  const STORE = {
+    "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
+    "node_modules/store/index.js": "const rows = new Map(); export class Table { static serve({ add }) { const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; } }",
+    "node_modules/store/rpc-runtime.js": "export class Table { static remote({ address, send }) { return class extends this { static address = address; static add = values => send({ add: values }); }; } }",
+  };
 
   const built = async (root: string, options: { env?: boolean } = {}) => {
     const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
@@ -1746,6 +1766,34 @@ describe("vite host", () => {
       expect((await fetch(new URL("/order/7", server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } })).status).toBe(200);
       expect((await app.fetch(new Request("http://localhost/order/total", post), {}, {})).status).toBe(404);
       expect((await app.fetch(new Request("http://localhost/order/7/8/total", post), {}, {})).status).toBe(404);
+    });
+
+    it("will serve a _ module's remote class the page imports at the param's path of its [name] folder, in dev and a build", async () => {
+      const files = {
+        ...STORE,
+        "index.html": "<html><body></body></html>",
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": PAGE,
+        "app/(order)/[id]/index.tsx": `import { Line } from "./_index"; export default () => <h1>{Line.name}</h1>;`,
+        "app/(order)/[id]/_index.ts": "import { Table } from 'store'; export class Line extends Table {} export class Idle extends Table {}",
+      };
+      const { default: app } = await built(project(files));
+      const server = await serve(realpathSync(project(files)));
+      await server.listen(0);
+      await server.transformRequest("/app/(order)/[id]/index.tsx");
+      const stub = (await server.transformRequest("/app/(order)/[id]/_index.ts"))!.code;
+      const post = { method: "POST", headers: { "content-type": "application/json" }, body: '[{ "add": { "n": 1 } }]' };
+      const both = async (path: string) => {
+        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
+        const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
+
+        return [dev.status, prod.status, dev.status === 200 && (await dev.json()), prod.status === 200 && (await prod.json())];
+      };
+
+      expect(stub).toContain('const at = "/order/:id";');
+      expect(stub).toContain('export const Line = remote(r0, at, "Line");');
+      expect(await both("/order/7/Line")).toEqual([200, 200, [{ n: 1 }], [{ n: 1 }]]);
+      expect(await both("/order/7/Idle")).toEqual([404, 404, false, false]);
     });
 
     it("will fail a _ module under /api only beside an api/ folder", async () => {
@@ -2779,6 +2827,108 @@ describe("vite host", () => {
       expect([locked.status, await locked.json()]).toEqual([423, { type: "/api/admin/desk#Locked", detail: "Locked.", status: 423 }]);
       expect(await (await at({ headers: admin })).text()).toBe("verb");
       expect([verb.status, verb.headers.get("allow")]).toEqual([405, "GET, HEAD"]);
+    });
+
+    const SHOP = {
+      ...STORE,
+      "app/index.tsx": "import { Book } from '../api/shop/books'; export default () => <h1>{Book.name}</h1>;",
+      "api/shop/index.ts": `${RPC} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Forbidden('Shut.'); };`,
+      "api/shop/books.ts": "import { Table } from 'store'; export class Book extends Table { title = ''; shelf = 'SERVER_MARK'; } export class Draft extends Book {} export class Spare extends Table {} export async function count() { return 1; }",
+    };
+
+    const sent = (body: unknown, headers = {}) => ({ method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+    it("will stub a call module's remote classes on their package's rpc-runtime, and serve the ones the client imports under the folder's gate, following edits", async () => {
+      const root = realpathSync(project(SHOP));
+      const server = await serve(root);
+      await server.listen(0);
+
+      const books = join(root, "api/shop/books.ts");
+      const stub = async () => (await server.transformRequest("/api/shop/books.ts"))!.code;
+      const call = async (name: string, body: unknown = [{}], headers = {}) => {
+        const res = await fetch(new URL(`/api/shop/books/${name}`, server.resolvedUrls!.local[0]), sent(body, headers));
+        return [res.status, res.status === 404 ? null : await res.json()];
+      };
+      const save = async (file: string, source: string) => {
+        writeFileSync(join(root, file), source);
+        server.watcher.emit("change", join(root, file));
+
+        const module = server.moduleGraph.getModuleById(join(root, file));
+
+        if (module) await server.reloadModule(module);
+      };
+
+      expect((await call("Book"))[0]).toBe(404);
+      await server.transformRequest("/app/index.tsx");
+
+      const first = await stub();
+
+      expect(first).toMatch(/^import \{ Table as r0 \} from "\/node_modules\/store\/rpc-runtime\.js(\?[^"]*)?";$/m);
+      expect(first).toContain('const at = "/api/shop/books";');
+      expect(first).toContain('export const Book = remote(r0, at, "Book");');
+      expect(first).toContain('export const Draft = remote(Book, at, "Draft");');
+      expect(first).toContain('export const Spare = remote(r0, at, "Spare");');
+      expect(first).not.toContain("SERVER_MARK");
+      expect(await call("Book", [{ add: { title: "Dune" } }])).toEqual([200, [{ title: "Dune", shelf: "SERVER_MARK" }]]);
+      expect(await call("Book", [{}], { "x-shut": "1" })).toEqual([403, expect.objectContaining({ detail: "Shut." })]);
+      expect([(await call("Draft"))[0], (await call("Spare"))[0], (await call("count", []))[0]]).toEqual([404, 404, 404]);
+
+      await save("api/shop/books.ts", readFileSync(books, "utf8").replace("title = '';", "title = ''; pages = 0;"));
+      expect(await call("Book", [{ add: { title: "Emma" } }])).toEqual([200, [{ title: "Dune", shelf: "SERVER_MARK" }, { title: "Emma", pages: 0, shelf: "SERVER_MARK" }]]);
+
+      await save("api/shop/books.ts", "import { Table } from 'store'; export class Tome extends Table {} export async function count() { return 1; }");
+      expect([(await call("Book"))[0], (await call("Tome"))[0]]).toEqual([404, 404]);
+      expect(await stub()).toContain('export const Tome = remote(r0, at, "Tome");');
+      expect(await stub()).not.toContain("Book");
+
+      await save("app/index.tsx", "import { Tome } from '../api/shop/books'; export default () => <h1>{Tome.name}</h1>;");
+      await server.transformRequest("/app/index.tsx");
+      expect(await call("Tome")).toEqual([200, []]);
+
+      await save("api/shop/books.ts", "export async function count() { return 1; }");
+      expect((await call("Tome"))[0]).toBe(404);
+      expect(await stub()).not.toMatch(/rpc-runtime|remote/);
+    });
+
+    it("builds a remote class the client imports into the server as a call under the folder's gate, on the fetch and node targets, and its package's rpc-runtime alone into the client", async () => {
+      const targets = {
+        fetch: { "index.ts": `export default { target: "fetch" };` },
+        node: { "server.ts": `import app from "@expressive/dev/fetch"; export default app;` },
+      };
+
+      for (const files of Object.values(targets)) {
+        const root = project({ ...SHOP, ...files, "api/shop/index.ts": SHOP["api/shop/index.ts"].replace(RPC, `import { Current, Forbidden } from "@expressive/rpc";`) });
+        const { default: app } = await built(root, { env: false });
+        const call = async (name: string, body: unknown = [{}], headers = {}) => {
+          const res = await app.fetch(new Request(`http://localhost/api/shop/books/${name}`, sent(body, headers)), {}, {});
+          return [res.status, res.status === 404 ? null : await res.json()];
+        };
+        const client = readdirSync(join(root, "dist/client/assets")).filter(file => file.endsWith(".js")).map(file => readFileSync(join(root, "dist/client/assets", file), "utf8")).join("\n");
+
+        expect(await call("Book", [{ add: { title: "Dune" } }])).toEqual([200, [{ title: "Dune", shelf: "SERVER_MARK" }]]);
+        expect(await call("Book", [{}], { "x-shut": "1" })).toEqual([403, expect.objectContaining({ detail: "Shut." })]);
+        expect([(await call("Draft"))[0], (await call("Spare"))[0], (await call("count", []))[0]]).toEqual([404, 404, 404]);
+        expect(client).toContain("static remote");
+        expect(client).toContain("/api/shop/books");
+        expect(client).not.toMatch(/SERVER_MARK|static serve/);
+      }
+    });
+
+    it("will refuse a remote class in a gate or a route at build, and an imported one below an api [name] folder in dev and a build", async () => {
+      const deep = {
+        ...STORE,
+        "app/index.tsx": "import { Deep } from '../api/room/[id]/notes'; export default () => <h1>{Deep.name}</h1>;",
+        "api/room/[id]/notes.ts": "import { Table } from 'store'; export class Deep extends Table {}",
+      };
+      const below = "app/index.tsx imports api/room/[id]/notes.ts - Deep is served at /api/room/:id/notes/Deep, below a [name] folder of api/, which no page URL fills - move it to a static path.";
+      const server = await serve(project(deep));
+
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow(below);
+      await expect(buildBoth(deep)).rejects.toThrow(below);
+      await expect(buildBoth({ ...STORE, "app/index.tsx": PAGE, "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;" })).rejects.toThrow(
+        "api/(b).ts: Note extends Table, a remote class of store/rpc-runtime - a class is served from a plain module, never an index or a route; move it to one, such as api/b.ts.",
+      );
+      await expect(buildBoth({ ...STORE, "app/index.tsx": PAGE, "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};" })).rejects.toThrow("api/b/index.ts: Note extends Table, a remote class of store/rpc-runtime");
     });
 
     it("builds the node service with the calls the client imports, by name with their signatures", async () => {

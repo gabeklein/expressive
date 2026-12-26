@@ -200,6 +200,34 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
+  it("will render a page importing a remote class through its package's rpc-runtime, and return null for one whose render awaits it", async () => {
+    const root = project({
+      "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
+      "node_modules/store/index.js": "throw new Error('server entry loaded');",
+      "node_modules/store/rpc-runtime.js": "export class Table { static remote({ send }) { return class extends this { static kind = 'client'; static all = () => send({}); }; } }",
+      "api/notes.ts": `
+        import { Table } from "store";
+        export class Note extends Table {}
+      `,
+      "app/index.tsx": `
+        import { Note } from "../api/notes";
+        class Shown extends Note {}
+        export default () => <button onClick={() => Shown.all()}>{Shown.kind}</button>;
+      `,
+      "app/(notes).tsx": `
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
+        import { Note } from "../api/notes";
+        export default class Notes extends Route { rows = set(() => Note.all()); render() { return <p>{String(this.rows)}</p>; } }
+      `,
+    });
+    const renderer = await launch(root);
+
+    expect((await renderer.render("/") as Page).html).toContain("client</button>");
+    expect(await renderer.render("/notes")).toBeNull();
+    renderer.close();
+  });
+
   it("will reject a page whose root route fails a required field", async () => {
     const root = project({
       "app/index.tsx": `
