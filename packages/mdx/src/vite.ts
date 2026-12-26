@@ -59,7 +59,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
 }
 
 /**
- * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Content` as the provider.
+ * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.

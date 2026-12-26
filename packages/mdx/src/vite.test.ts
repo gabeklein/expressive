@@ -9,7 +9,7 @@ async function transform(plugin: ReturnType<typeof mdx>, source = SOURCE) {
   return (await hook.call({}, source, "/app/page.mdx")).code;
 }
 
-it("will compile to the app's JSX runtime and Content's components", async () => {
+it("will compile to the app's JSX runtime and Mdx's components", async () => {
   const code = await transform(mdx());
 
   expect(code).toContain(`from "@expressive/dev/jsx-runtime"`);
