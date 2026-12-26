@@ -131,7 +131,7 @@ export class Search extends Component {
 
     return (
       <>
-        <button type="button" onClick={open} aria-label="Search" _open>
+        <button _open type="button" onClick={open} aria-label="Search">
           <Glass size={16} />
           <span>Search</span>
           <kbd>{mac ? '⌘' : 'Ctrl'}</kbd>
@@ -152,7 +152,7 @@ export class Search extends Component {
               value={query}
               onInput={(event) => (is.query = event.currentTarget.value)}
             />
-            <button type="button" onClick={close} _esc>
+            <button _esc type="button" onClick={close}>
               ESC
             </button>
           </label>
@@ -167,7 +167,7 @@ export class Search extends Component {
                   {results
                     .filter((result) => result.page == page)
                     .map(({ to, heading, text }) => (
-                      <Link key={to} to={to} _result>
+                      <Link _result key={to} to={to}>
                         {heading && <b># {heading}</b>}
                         <span _text>{text}</span>
                       </Link>

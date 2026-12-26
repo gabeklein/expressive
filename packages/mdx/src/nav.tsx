@@ -51,11 +51,11 @@ export class Sidebar extends NavLinks {
     return (
       <li>
         <Link
-          to={path}
-          aria-current={active ? 'page' : undefined}
           _item
           _here={active}
-          _other={!active}>
+          _other={!active}
+          to={path}
+          aria-current={active ? 'page' : undefined}>
           {label ?? section ?? path}
         </Link>
       </li>
@@ -121,14 +121,14 @@ export function Pager() {
   return (
     <nav aria-label="Previous and next page">
       {before && (
-        <Link to={before.path || '/'} _link>
+        <Link _link to={before.path || '/'}>
           <small>Previous</small>
           <strong>{before.label}</strong>
           {before.about && <span>{before.about}</span>}
         </Link>
       )}
       {after && (
-        <Link to={after.path} _link _after>
+        <Link _link _after to={after.path}>
           <small>Next</small>
           <strong>{after.label}</strong>
           {after.about && <span>{after.about}</span>}
@@ -201,11 +201,11 @@ export class Toc extends Component {
 
     return entries.map(({ id, title, depth }) => (
       <a
+        _deep={depth > 2}
+        _here={id == reading}
         key={id}
         href={`#${id}`}
-        aria-current={id == reading ? 'true' : undefined}
-        _deep={depth > 2}
-        _here={id == reading}>
+        aria-current={id == reading ? 'true' : undefined}>
         {title}
       </a>
     ));
@@ -250,7 +250,7 @@ export function Fold({
         {label}
         <Chevron _arrow />
       </summary>
-      <div onClick={follow} _body>
+      <div _body onClick={follow}>
         {children}
       </div>
     </details>
@@ -287,13 +287,13 @@ export class Collapse extends Component {
 
     return (
       <button
+        _toggle
+        _folded={folded}
         type="button"
         aria-label={folded ? 'Show sidebar' : 'Hide sidebar'}
         aria-expanded={!folded}
         data-folded={folded || undefined}
-        onClick={() => (is.folded = !folded)}
-        _toggle
-        _folded={folded}>
+        onClick={() => (is.folded = !folded)}>
         <svg
           viewBox="0 0 24 24"
           width={18}

@@ -37,17 +37,17 @@ export class Tabs extends Component {
 
     return (
       <div _tabs>
-        <div role="tablist" onKeyDown={move} _bar>
+        <div _bar role="tablist" onKeyDown={move}>
           {labels.map((label, i) => (
             <button
+              _tab
+              _selected={i == active}
               key={i}
               type="button"
               role="tab"
               tabIndex={i == active ? 0 : -1}
               aria-selected={i == active}
-              onClick={() => (is.active = i)}
-              _tab
-              _selected={i == active}>
+              onClick={() => (is.active = i)}>
               {label}
             </button>
           ))}
@@ -112,7 +112,7 @@ export function Card({
   children?: Component.Node;
 }) {
   return (
-    <Jump href={href} _card>
+    <Jump _card href={href}>
       <strong>{title}</strong>
       <div _about>
         {description}
@@ -166,7 +166,7 @@ export function Callout({
   const [name, color] = KINDS[type] ?? KINDS.note;
 
   return (
-    <div role="note" style={{ '--mdx-callout': color }} _callout>
+    <div _callout role="note" style={{ '--mdx-callout': color }}>
       <strong>{title ?? name}</strong>
       <div _body>{children}</div>
     </div>
