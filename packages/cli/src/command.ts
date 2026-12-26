@@ -1,12 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Console } from 'node:console';
-import { Writable } from 'node:stream';
-import { StringDecoder } from 'node:string_decoder';
 
 import { Model } from '@expressive/mvc';
 
-import { help, inputJson, scope, usage } from './help';
+import { help, usage } from './help';
 import { cmd, sample, SPECS, type Spec, type Target } from './input';
 import { kebab, Reader, Usage } from './parse';
 import { described, discover, install, locate, owner, peer, unscoped } from './peer';
@@ -63,79 +60,6 @@ interface Level {
   inline?: boolean;
 }
 
-interface Node {
-  command: string;
-  help?: string;
-  usage?: string;
-  runs?: boolean;
-  installed?: false;
-  error?: string;
-  inputs?: object[];
-  commands?: Node[];
-}
-
-interface Outcome {
-  code: number;
-  help?: string | Node;
-  error?: { kind: 'usage' | 'absent' | 'error'; message: string; usage?: string };
-  delegate?: (out: Output) => Promise<number>;
-}
-
-/** Run a runner that was handed `--json` - its envelope, else one wrapping what it printed. */
-async function envelope(run: (out: Output) => Promise<number>) {
-  const text = { stdout: '', stderr: '' };
-  const code = await run({
-    log: (line: unknown) => void (text.stdout += line + '\n'),
-    error: (line: unknown) => void (text.stderr += line + '\n')
-  });
-
-  try {
-    const reply = JSON.parse(text.stdout);
-
-    if (typeof reply.code == 'number') return reply;
-  } catch {}
-
-  return { code, ...text, ...(code && { error: { kind: 'error', message: text.stderr.trim() } }) };
-}
-
-function capture() {
-  const text = { stdout: '', stderr: '' };
-  const undo: (() => void)[] = [];
-
-  const patch = (target: any, key: string, value: unknown) => {
-    const before = Object.getOwnPropertyDescriptor(target, key);
-
-    Object.defineProperty(target, key, { value, configurable: true, writable: true });
-    undo.push(() => (before ? Object.defineProperty(target, key, before) : delete target[key]));
-  };
-
-  const sink = (stream: keyof typeof text) => {
-    const decoder = new StringDecoder();
-
-    return (chunk: string | Uint8Array, ...rest: unknown[]) => {
-      text[stream] += typeof chunk == 'string' ? chunk : decoder.write(Buffer.from(chunk));
-      (rest.find((arg) => typeof arg == 'function') as Function | undefined)?.();
-      return true;
-    };
-  };
-
-  const writable = (stream: keyof typeof text) => {
-    const write = sink(stream);
-
-    return new Writable({ write: (chunk, _, done) => (write(chunk), done()) });
-  };
-  const local = new Console(writable('stdout'), writable('stderr'));
-
-  for (const stream of ['stdout', 'stderr'] as const) {
-    patch(process[stream], 'isTTY', false);
-    patch(process[stream], 'write', sink(stream));
-  }
-
-  for (const [key, value] of Object.entries(local).filter(([, value]) => typeof value == 'function')) patch(console, key, value.bind(local));
-
-  return [text, () => undo.reverse().forEach((restore) => restore())] as const;
-}
-
 /**
  * Turn a Model class into a command - argv in, exit code out.
  *
@@ -149,11 +73,6 @@ function capture() {
  * `help` in place of a command, or a group run alone prints help for the path and returns 0. A throw, or
  * a failed async `new()`, prints its message and gives 1. The command name in help is `name` if given,
  * else the class name in kebab case.
- *
- * `--json`, reserved on every class, prints one line instead - `{ code, stdout, stderr }`, plus `error`
- * on failure and `help` for help. Output written while running is captured into it, and `isTTY` reads
- * false meanwhile. Capture is process-wide - don't run `--json` calls concurrently. Help under `--json`
- * describes the routed command and every command below it, importing `lazy` and `peer` modules.
  *
  * @example
  * export default command(Lint);
@@ -216,49 +135,7 @@ function build(Root: Model.Type, name: string): Run {
     return rows.map(([spec]) => spec);
   };
 
-  const describe = async (spec: Spec, owner: Function, path: string, seen: Set<Function>): Promise<Node> => {
-    const target = spec.target as Target;
-    const node: Node = { command: `${path} ${kebab(spec.key)}`, help: spec.config.help };
-
-    if (target.run) return { ...node, runs: true };
-
-    if (target.peer && !locate(target.peer)) return { ...node, installed: false };
-
-    try {
-      const Type = await load(owner, spec.key, target, node.command);
-
-      if (Type instanceof Hand) {
-        const reply = await envelope((out) => Type.run(['--help', '--json'], out, node.command));
-
-        return reply.help ? { ...reply.help, help: node.help } : { ...node, error: reply.error?.message || 'no --json support' };
-      }
-
-      return seen.has(Type) ? node : await tree(await sample(Type), node.command, [], seen, node.help);
-    } catch (error) {
-      return { ...node, error: message(error) };
-    }
-  };
-
-  const tree = async (level: Level, path: string, above: Spec[][], seen: Set<Function>, about?: string): Promise<Node> => {
-    const specs = [...above, level.specs];
-    const { operands, commands, options } = scope(specs);
-    const inner = new Set(seen).add(level.Type);
-    const listed = await listing(level.Type, commands);
-
-    return {
-      command: path,
-      help: about,
-      usage: usage(path, specs, level.runs),
-      runs: level.runs,
-      inputs: [...operands, ...options].map(inputJson),
-      commands: await listed.reduce(
-        async (nodes, spec) => [...(await nodes), await describe(spec, level.Type, path, inner)],
-        Promise.resolve([] as Node[])
-      )
-    };
-  };
-
-  const execute = async (argv: string[], invoked: string, json: boolean): Promise<Outcome> => {
+  return async (argv: string[], out: Output, invoked = name) => {
     const reader = new Reader(argv, process.cwd());
     const levels: Level[] = [];
     const path: Model[] = [];
@@ -274,7 +151,7 @@ function build(Root: Model.Type, name: string): Run {
 
     const route = async () => {
       for (let Type = Root, named = invoked; ; ) {
-        const level: Level = await sample(Type);
+        const level: Level = sample(Type);
 
         levels.push(level);
 
@@ -311,11 +188,7 @@ function build(Root: Model.Type, name: string): Run {
 
         about ??= helpOf(Next);
 
-        if (Next instanceof Hand) {
-          const flags = [...(json ? ['--json'] : []), ...(reader.help ? ['--help'] : [])];
-
-          throw new Delegate(Next.run, [...flags, ...reader.rest()], path);
-        }
+        if (Next instanceof Hand) throw new Delegate(Next.run, [...(reader.help ? ['--help'] : []), ...reader.rest()], path);
 
         Type = Next;
         named = child;
@@ -357,65 +230,30 @@ function build(Root: Model.Type, name: string): Run {
       const run = inline ? SPECS.get(target)!.find((spec) => spec.key == key)!.target!.run! : target.run;
       const result = await run.call(target);
 
-      if (result === undefined || result === true) return { code: 0 };
-      if (result === false) return { code: 1 };
-      if (typeof result == 'number') return { code: result };
+      if (result === undefined || result === true) return 0;
+      if (result === false) return 1;
+      if (typeof result == 'number') return result;
 
       throw new TypeError(`${target.constructor.name} run() returned ${result === null ? 'null' : typeof result} - print output and return a status.`);
     } catch (error) {
-      if (error instanceof Delegate) return { code: 0, delegate: (out) => error.run(error.argv, out, error.name) };
+      if (error instanceof Delegate) return error.run(error.argv, out, error.name);
 
       if (error instanceof Help) {
         const [names, specs, runs] = shown();
-        const leaf = levels.at(-1)!;
 
-        if (json) return { code: 0, help: await tree({ ...leaf, specs: specs.at(-1)! }, names, specs.slice(0, -1), new Set(), about) };
+        specs[specs.length - 1] = await listing(levels.at(-1)!.Type, specs.at(-1)!);
+        out.log(help(names, specs, runs, about));
 
-        specs[specs.length - 1] = await listing(leaf.Type, specs.at(-1)!);
-
-        return { code: 0, help: help(names, specs, runs, about) };
+        return 0;
       }
 
-      if (error instanceof Absent) return { code: 2, error: { kind: 'absent', message: error.message } };
+      out.error(error instanceof Usage ? `${error.message}\n${usage(...shown())}` : message(error));
 
-      if (error instanceof Usage) return { code: 2, error: { kind: 'usage', message: error.message, usage: usage(...shown()) } };
-
-      return { code: 1, error: { kind: 'error', message: message(error) } };
+      return error instanceof Usage || error instanceof Absent ? 2 : 1;
     } finally {
       quiet();
       root?.set(null);
     }
-  };
-
-  return async (argv: string[], out: Output, invoked = name) => {
-    const end = argv.includes('--') ? argv.indexOf('--') : argv.length;
-    const json = argv.slice(0, end).includes('--json');
-
-    if (!json) {
-      const { code, help, error, delegate } = await execute(argv, invoked, false);
-
-      if (delegate) return delegate(out);
-      if (help) out.log(help);
-      if (error) out.error(error.usage ? `${error.message}\n${error.usage}` : error.message);
-
-      return code;
-    }
-
-    const [text, restore] = capture();
-    let reply: Outcome & typeof text;
-
-    try {
-      const { delegate, code, ...rest } = await execute([...argv.slice(0, end).filter((arg) => arg != '--json'), ...argv.slice(end)], invoked, true);
-      const handed = delegate && (await envelope(delegate));
-
-      reply = handed ? { ...handed, stdout: text.stdout + handed.stdout, stderr: text.stderr + handed.stderr } : { code, ...text, ...rest };
-    } finally {
-      restore();
-    }
-
-    out.log(JSON.stringify(reply));
-
-    return reply.code;
   };
 }
 
