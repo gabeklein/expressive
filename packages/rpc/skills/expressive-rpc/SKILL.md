@@ -135,7 +135,7 @@ A package opts in with an `rpc-runtime` path in its `exports` - as with `jsx-run
 { "exports": { ".": "./server.js", "./rpc-runtime": "./rpc-runtime.js" } }
 ```
 
-A server module may then export a class whose `extends` chain ends at an export of that module. Its stub imports the same name from `<pkg>/rpc-runtime` and asks it for the client's class - the server's class body, fields and methods never ship. The rpc-runtime's exports are the remote bases; the package's other exports are as before.
+A server module may then export a class whose `extends` chain ends at a class the `rpc-runtime` exports. Its stub imports the same name from `<pkg>/rpc-runtime` and asks it for the client's class - the server's class body, fields and methods never ship. The rpc-runtime's exports are the remote bases; the package's other exports are as before.
 
 ```ts
 // api/notes.ts
@@ -161,8 +161,8 @@ rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is mi
 - Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
 - `rpc-runtime` runs in a browser: ESM, nothing server-only.
 - A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
-- Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target may be a file or `browser`/`import`/`default` conditions. Subpath patterns (`./*`), npm aliases, Vite's `dedupe` and PnP are not read.
-- In dev an installed package's `rpc-runtime` is pre-bundled when first met - one page reload on a cold cache, none with `optimizeDeps: { include: ["some-store/rpc-runtime"] }`. A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
+- Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target is a file, or conditions read in order as the client build does (`browser`, `module`, `import`, `default`); one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
+- A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
 - `send` carries values, not the package's own error classes - an error `serve` throws arrives as a plain failure unless the app exports its class.
 - A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.

@@ -3,13 +3,9 @@ import { dirname, join, relative } from "node:path";
 
 export interface Package {
   name: string;
-  /** Its `package.json`. */
   file: string;
-  /** The specifier of its rpc-runtime, for the subpath asked. */
   spec: string;
-  /** What its `exports` names for that specifier. */
   target?: string;
-  /** That target as a file - unset when it does not stay inside the package. */
   remote?: string;
 }
 
@@ -45,18 +41,33 @@ function parsed(file: string): Pick<Read, "name" | "exports"> {
   }
 }
 
-function runtimeOf(exports: unknown, subpath: string): string | undefined {
-  const entry = exports && typeof exports == "object" ? (exports as Record<string, unknown>)[`${subpath}/rpc-runtime`] : undefined;
-  const { browser, import: module, default: fallback } = (entry && typeof entry == "object" ? entry : { default: entry }) as Record<string, unknown>;
-  const file = browser ?? module ?? fallback;
+const CONDITIONS = ["browser", "module", "import", "default"];
 
-  return typeof file == "string" ? file : undefined;
+function targetOf(entry: unknown): string | undefined {
+  if (typeof entry == "string") return entry;
+
+  if (Array.isArray(entry)) {
+    for (const item of entry) {
+      const found = targetOf(item);
+
+      if (found) return found;
+    }
+  }
+  else if (entry && typeof entry == "object") {
+    for (const [key, value] of Object.entries(entry)) {
+      const found = CONDITIONS.includes(key) ? targetOf(value) : undefined;
+
+      if (found) return found;
+    }
+  }
 }
 
-/**
- * The package a bare specifier names: installed where Node would find it from `importer`,
- * or else the one holding `resolved` under that name.
- */
+function runtimeOf(exports: unknown, subpath: string): string | undefined {
+  const entry = exports && typeof exports == "object" ? (exports as Record<string, unknown>)[`${subpath}/rpc-runtime`] : undefined;
+
+  return entry == null ? undefined : (targetOf(entry) ?? JSON.stringify(entry));
+}
+
 export function packageOf(spec: string, importer: string, resolved?: string): Package | undefined {
   const [, name, sub = ""] = NAME.exec(spec) ?? [];
 
