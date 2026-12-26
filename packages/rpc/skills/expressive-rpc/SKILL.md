@@ -161,8 +161,10 @@ rpc carries `body` and the answer and reads neither. A remote entry that is miss
 - Only the stub resolves `remote`. The app's own imports of the package, client code included, get its normal entry - a `Table` the page imports and the one behind `Note` are two classes.
 - The remote entry runs in a browser: ESM, nothing server-only.
 - A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
-- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions - of the specifier the base is imported by, so each subpath re-exporting a remote base needs its own `remote` key. Subpath patterns (`./*`) and a `remote` nested under another condition are not read.
-- A base the entry does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through counts as exporting it.
+- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions - of the specifier the base is imported by, so each subpath re-exporting a remote base needs its own `remote` key. Subpath patterns (`./*`), a `remote` nested under another condition, npm aliases, Vite's `dedupe` and PnP are not read.
+- In dev an installed package's two entries load apart - a module both share exists twice, so no `instanceof` or shared state across them. A linked package's `package.json` and remote entry are watched; an installed one's are not - restart after changing them.
+- `send` carries values, not the package's own error classes - an error `serve` throws arrives as a plain failure unless the app exports its class.
+- A base the entry does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
