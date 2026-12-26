@@ -7,7 +7,7 @@ function announce() {
   const copies = ((globalThis as { [COPIES]?: string[] })[COPIES] ||= []);
 
   // Not `import.meta`, a syntax error where a bundler evaluates packages as scripts.
-  const here = String(Error().stack!.match(/\S+?(?=(\?\S*)?:\d+:\d+)/)?.[0]);
+  const here = String(String(Error().stack).match(/\S+?(?=(\?\S*)?:\d+:\d+)/)?.[0]);
 
   announced = true;
 
