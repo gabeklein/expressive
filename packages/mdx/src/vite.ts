@@ -10,6 +10,7 @@ import type { Plugin } from "vite";
 
 import { documentsOf } from "./documents";
 import { remarkAlerts } from "./alerts";
+import { rehypeSections } from "./sections";
 import { remarkToc, type Options as TocOptions } from "./toc";
 
 export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerImportSource"> {
@@ -113,14 +114,14 @@ function describe({ frontmatter }: Record<string, unknown>) {
  * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
  * After its language, a code block takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
- * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
+ * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids, and an `h2` with what follows it is a `section`.
  * CSS keeps `light-dark()`, unless the config sets a `build.target`.
  * `Search` finds what the pages below `app/` say.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
   const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, remarkAlerts, [remarkToc, toc], ...(remarkPlugins ?? [])];
-  const rehype = [...highlighting(highlight), ...(rehypePlugins ?? [])];
+  const rehype = [...highlighting(highlight), ...(rehypePlugins ?? []), rehypeSections];
 
   const base = rollup({
     mdExtensions: [],

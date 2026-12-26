@@ -152,3 +152,14 @@ it("will serve what the app's pages say", () => {
   expect(addWatchFile).toHaveBeenCalledWith(file);
   rmSync(root, { recursive: true });
 });
+
+it("will wrap each h2 with what follows it, leaving out exports", async () => {
+  const code = await transform(mdx({ highlight: false }), "Intro\n\n## One\n\ntext\n\nexport const a = 1;\n\n### Deep\n\n## Two\n");
+  const [intro, one, two, ...rest] = code.split(/_jsxs?\(_components\.section/);
+
+  expect(rest).toEqual([]);
+  expect(intro).toContain('"Intro"');
+  expect(one).toMatch(/"One"[^]*"text"[^]*"Deep"/);
+  expect(two).toContain('"Two"');
+  expect(code).toContain("export const a = 1;");
+});
