@@ -834,6 +834,14 @@ describe("groups", () => {
     expect(cart).toContain('define("Late", "Late", "Billing")');
   });
 
+  it("will name a group's imports apart from the module's own calls", async () => {
+    const server = await serve(project({ ...GROUPS, "api/shop/index.ts": `import { list } from "./cart"; export const cart = { list }; export async function t0() {}` }), INDEXES());
+    const shop = (await server.transformRequest("/api/shop/index.ts"))!.code;
+
+    expect(shop).toMatch(/import \{ list as _t0 \} from "\/api\/shop\/cart\.ts\?rpc";/);
+    expect(shop).toContain(`export const t0 = () => call(at, "t0"`);
+  });
+
   it("will leave a module the test does not select plain, unless a server module reaches it", async () => {
     const server = await serve(project(GROUPS), INDEXES());
 

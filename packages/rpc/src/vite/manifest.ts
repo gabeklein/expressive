@@ -31,12 +31,12 @@ export interface Exposed extends Located {
  *
  * Parameters are numbered, so a server parameter cannot shadow `call` or `at`.
  */
-export function callOf(name: string, signature: Signature = []): string {
+export function callOf(name: string, signature: Signature = [], call = "call", at = "at"): string {
   const json = JSON.stringify;
 
-  if (signature === null) return `(a0) => call(at, ${json(name)}, a0)`;
-  if (signature === "=") return `(a0 = undefined) => call(at, ${json(name)}, a0)`;
-  if (!signature.length) return `() => call(at, ${json(name)})`;
+  if (signature === null) return `(a0) => ${call}(${at}, ${json(name)}, a0)`;
+  if (signature === "=") return `(a0 = undefined) => ${call}(${at}, ${json(name)}, a0)`;
+  if (!signature.length) return `() => ${call}(${at}, ${json(name)})`;
 
   const pairs = signature.map((arg, i) => {
     if (arg.startsWith("...")) return [`...a${i}`, `${json(arg.slice(3))}: a${i}`];
@@ -45,7 +45,18 @@ export function callOf(name: string, signature: Signature = []): string {
     return [`a${i}`, `${json(arg)}: a${i}`];
   });
 
-  return `(${pairs.map(([param]) => param).join(", ")}) => call(at, ${json(name)}, { ${pairs.map(([, key]) => key).join(", ")} })`;
+  return `(${pairs.map(([param]) => param).join(", ")}) => ${call}(${at}, ${json(name)}, { ${pairs.map(([, key]) => key).join(", ")} })`;
+}
+
+/** Names a stub's own bindings so none is one of the module's exports. */
+export function localsOf({ calls, errors, remotes = [] }: Pick<Exposed, "calls" | "errors" | "remotes">): (name: string) => string {
+  const taken = new Set([...calls, ...[...errors, ...remotes].map(({ name }) => name)]);
+
+  return name => {
+    while (taken.has(name)) name = "_" + name;
+
+    return name;
+  };
 }
 
 export type Locate = (file: string) => Located | undefined;
@@ -82,13 +93,15 @@ export class Manifest<E extends Exposed = Exposed> {
 
   stub(exposed: E, locate: Locate, { from = "@expressive/rpc", at = "/" + addressOf(exposed).join("/") }: Stub = {}): string {
     const json = JSON.stringify;
+    const local = localsOf(exposed);
+    const imported = ["call", "define", ...(exposed.remotes?.length ? ["remote"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
 
     return [
-      `import { call, define${exposed.remotes?.length ? ", remote" : ""} } from ${json(from)};`,
+      `import { ${imported.join(", ")} } from ${json(from)};`,
       ...this.baseImports(exposed),
       ...this.parentImports(exposed),
-      `const at = ${json(at)};`,
-      ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name])};`),
+      `const ${local("at")} = ${json(at)};`,
+      ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name], local("call"), local("at"))};`),
       ...this.errorLines(exposed, locate),
       ...this.remoteLines(exposed, locate),
       "",
@@ -97,11 +110,12 @@ export class Manifest<E extends Exposed = Exposed> {
 
   private bases(exposed: E): Map<string, { from: string; base: string; alias: string }> {
     const bases = new Map<string, { from: string; base: string; alias: string }>();
+    const local = localsOf(exposed);
 
     for (const { from, base } of exposed.remotes ?? []) {
       const key = `${base} from ${from}`;
 
-      if (!bases.has(key)) bases.set(key, { from, base, alias: `r${bases.size}` });
+      if (!bases.has(key)) bases.set(key, { from, base, alias: local(`r${bases.size}`) });
     }
 
     return bases;
@@ -114,10 +128,11 @@ export class Manifest<E extends Exposed = Exposed> {
   protected remoteLines(exposed: E, locate: Locate): string[] {
     const json = JSON.stringify;
     const bases = this.bases(exposed);
+    const local = localsOf(exposed);
 
     return (exposed.remotes ?? []).map(({ name, from, base, parent }) => {
-      const args = [bases.get(`${base} from ${from}`)!.alias, "at", json(name), json(this.classId(exposed, name)), ...(parent ? [json(this.parentId(parent, locate))] : [])];
-      return `export const ${name} = remote(${args.join(", ")});`;
+      const args = [bases.get(`${base} from ${from}`)!.alias, local("at"), json(name), json(this.classId(exposed, name)), ...(parent ? [json(this.parentId(parent, locate))] : [])];
+      return `export const ${name} = ${local("remote")}(${args.join(", ")});`;
     });
   }
 
@@ -132,10 +147,11 @@ export class Manifest<E extends Exposed = Exposed> {
 
   protected errorLines(exposed: E, locate: Locate): string[] {
     const json = JSON.stringify;
+    const local = localsOf(exposed);
 
     return exposed.errors.map(({ name, parent }) => {
       const args = [json(this.classId(exposed, name)), json(name), ...(parent ? [json(this.parentId(parent, locate))] : [])];
-      return `export const ${name} = define(${args.join(", ")});`;
+      return `export const ${name} = ${local("define")}(${args.join(", ")});`;
     });
   }
 }
@@ -145,7 +161,7 @@ function importOf(from: string, file: string): string {
   return rel.startsWith(".") ? rel : "./" + rel;
 }
 
-export function groupLines(file: string, tree: Tree): string[] {
+export function groupLines(file: string, tree: Tree, local = (name: string) => name): string[] {
   const json = JSON.stringify;
   const imports = new Map<string, Map<string, string>>();
   const groups: string[] = [];
@@ -155,14 +171,16 @@ export function groupLines(file: string, tree: Tree): string[] {
     if (node instanceof Map) return node.size ? `{ ${[...node].map(([key, child]) => `${json(key)}: ${render(child)}`).join(", ")} }` : "{}";
 
     const names = imports.get(node.file) ?? imports.set(node.file, new Map()).get(node.file)!;
-    return names.get(node.name) ?? names.set(node.name, `t${count++}`).get(node.name)!;
+    return names.get(node.name) ?? names.set(node.name, local(`t${count++}`)).get(node.name)!;
   };
 
   const exports = [...tree].map(([key, entry]) => {
     if (!(entry instanceof Map)) return `${render(entry)} as ${json(key)}`;
 
-    groups.push(`const g${groups.length} = ${render(entry)};`);
-    return `g${groups.length - 1} as ${json(key)}`;
+    const group = local(`g${groups.length}`);
+
+    groups.push(`const ${group} = ${render(entry)};`);
+    return `${group} as ${json(key)}`;
   });
 
   return [

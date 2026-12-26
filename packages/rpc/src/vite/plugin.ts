@@ -6,7 +6,7 @@ import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 import { toNode } from "../http/node";
 import { serve } from "../remote";
 import { guardScript } from "./guard";
-import { Calls, SCRIPT, addressOf, groupLines, locate, type Located } from "./manifest";
+import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
 import { leaves, scanSurface } from "./surface";
 
@@ -267,7 +267,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
         manifest.modules.set(file, exposed);
 
-        return manifest.stub(exposed, located, { at: base + "/" + addressOf(exposed).join("/"), lines: tree.size ? groupLines(file, tree) : [] });
+        return manifest.stub(exposed, located, { at: base + "/" + addressOf(exposed).join("/"), lines: tree.size ? groupLines(file, tree, localsOf(exposed)) : [] });
       }
 
       if (!reached(id)) return;
