@@ -152,3 +152,23 @@ it("will stub a _ file of any kind as an empty module, never parsing it as what 
 
   expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
 });
+
+it("will import a route module that extends a class a server module exports", async () => {
+  const root = project({
+    "api/orders.ts": "throw new Error('server code ran'); export class Late extends Error {} export async function list() {}",
+    "app/(admin)/_index.ts": "export class Shut extends Error {}",
+    "app/(admin)/index.tsx": `
+      import { Late } from "../../api/orders";
+      import { Shut } from "./_index";
+
+      class TooLate extends Late {}
+      class Locked extends Shut {}
+
+      export default () => <h1>{TooLate.name} {Locked.name}</h1>;
+    `,
+  });
+  const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
+
+  expect((admin as { error?: unknown }).error).toBeUndefined();
+  expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
+});

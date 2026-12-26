@@ -1,7 +1,9 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
+
+import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import { viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
@@ -16,9 +18,11 @@ const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
+const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /**
- * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty,
+ * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty
+ * but for a blank class per class one exports, which a route may extend,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string) {
@@ -38,10 +42,21 @@ export function stubbed(root: string) {
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
-      if (id.startsWith(CALLS) || api(id.split("?")[0])) return "export {};\nexport default undefined;\n";
+      if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${blanks(id)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
   };
+}
+
+function blanks(id: string) {
+  const file = (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
+
+  if (!SCRIPT.test(file)) return "";
+
+  const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+  const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
+
+  return classes.map(([name]) => `export class ${name} extends Error {}\n`).join("");
 }
 
 const modules = (load: Modules["load"]): Modules => ({
