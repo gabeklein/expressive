@@ -1,7 +1,12 @@
 import { Css } from "@expressive/dev";
 
-/** What `Prose` is styled with. A site sets the variables; colors follow the page's `color-scheme`. */
-class Theme extends Css {
+/**
+ * The `Css` pack `Prose` is styled with, for pieces shown with it that match.
+ *
+ * Use it as is, or extend it with names of your own. Its variables are `--mdx-*` in CSS, for a site to set.
+ * Their values come with `Prose`, and colors follow the page's `color-scheme`.
+ */
+export class Theme extends Css {
   readonly $ink = "--mdx-ink";
   readonly $soft = "--mdx-soft";
   /** Behind code and tables. */
@@ -21,17 +26,19 @@ class Theme extends Css {
     return { [`border${side}`]: ["1px", "solid", "var(--mdx-line)"] };
   }
 
-  heading(fontSize: string) {
-    return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
-  }
-
   /** A button without the browser's look. */
   bare() {
     return { font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer" };
   }
 }
 
-export const style = Theme.use({
+class Own extends Theme {
+  heading(fontSize: string) {
+    return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
+  }
+}
+
+export const style = Own.use({
   $ink: "light-dark(#121316, #ebebeb)",
   $soft: "light-dark(#646973, #b0b0b0)",
   $raised: "light-dark(#f3f4f6, #191919)",
