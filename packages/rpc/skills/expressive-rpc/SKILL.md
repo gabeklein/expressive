@@ -43,11 +43,11 @@ A server module under `dir` may export:
 
 - `async` functions - the calls.
 - `Error` subclasses - rebuilt on the client when thrown, so `instanceof` holds; message and own fields cross.
-- Classes extending a package's export - what the client gets is [the package's to say](#classes-from-a-package).
+- Classes extending the export of a package with a [`remote` entry](#classes-from-a-package) - the client gets the class that entry makes.
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
-Anything else fails the build: a sync function, a value, `export *`, a class with no package or Error base, a default outside an index. `with` and `then` are the client's - no call, module or folder takes them.
+Anything else fails the build: a sync function, a value, `export *`, a non-Error class, a default outside an index. `with` and `then` are the client's - no call, module or folder takes them.
 
 Only calls the client build imports are served. Helpers belong outside `dir` (`server/`, `shared/`), or in a module `test` leaves plain; a type a call's signature names must be importable by the client.
 
@@ -63,7 +63,7 @@ rpc({ dir: "app", test: /(^|\/)remote\.ts$/ })        // remote.ts beside client
 ```
 
 - A module `test` leaves out is plain: its exports follow no rules, and a client import of it bundles it as it is - server code and all. Client code reaches calls through server modules only.
-- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross - a [class from a package](#classes-from-a-package) only when reached by name, Error or not.
+- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross. A [class from a package](#classes-from-a-package) crosses only when reached by name.
 - A folder's gate is the default of its index only when `test` selects the index. A narrow `test` must keep the indexes whose gates guard the calls below them.
 
 ## Groups
@@ -129,7 +129,13 @@ An exported Error class crosses by the name it is exported under - `"type": "Dup
 
 ## Classes from a package
 
-A server module may export a class whose `extends` chain ends at a package's export. The client imports that base from the package and asks it for the class to use - the server's class body, fields and methods never ship.
+A package opts in with a `remote` condition in its `exports`:
+
+```json
+{ "exports": { ".": { "remote": "./remote.js", "default": "./server.js" } } }
+```
+
+A server module may then export a class whose `extends` chain ends at that package's export. Its stub imports the same name from the remote entry and asks it for the client's class - the server's class body, fields and methods never ship.
 
 ```ts
 // api/notes.ts
@@ -145,19 +151,18 @@ import { Note } from "../api/notes";
 await Note.add({ text: "Hello" });   // whatever the package's client class offers
 ```
 
-The package decides both halves through two statics on its base:
+The base carries one static per entry:
 
-- Client: `static remote({ address, name, send })` returns the class standing in. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
-- Server: `static serve(body)` answers it, called on the app's own class.
+- Remote entry: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
+- Normal entry: `static serve(body)` answers it, called on the app's own class.
 
-rpc carries `body` and the answer and reads neither. A package ships one entry with both statics, or one per side under the `browser` export condition - keep server-only code behind `serve` or out of the browser entry.
+rpc carries `body` and the answer and reads neither. A remote entry not exporting the base fails the build; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
 
-A base with neither static:
-
-- An Error class crosses [as an error](#errors), rebuilt on the client extending that base - `instanceof ZodError` holds, and the package joins the client bundle. The error rules hold - no `type` or `detail` field, one name app-wide - checked when the server loads, not in the build.
-- Any other class stays on the server. Its client export throws when constructed or read, beyond its `name`, `prototype` and `instanceof`.
-
-A package is a specifier resolving outside the app's own `package.json`. A base an alias resolves inside it (`@/lib/errors`, `#lib/errors`) is followed as a relative import.
+- Only the stub resolves `remote`. The app's own imports of the package, client code included, get its normal entry - a `Table` the page imports and the one behind `Note` are two classes.
+- The remote entry runs in a browser: ESM, nothing server-only.
+- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions. Subpath patterns (`./*`) and a `remote` nested under another condition are not read.
+- A base from a package without the entry is as before - taken for an Error class, [checked when the server loads](#limits).
+- A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves. A base an alias resolves inside the app's own package (`@/lib/errors`, `#lib/errors`) is followed as a relative import.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
 
@@ -189,7 +194,7 @@ An index's default may instead be a function, run before each call in its folder
 
 ```ts
 // api/index.ts
-import { Session } from "../lib/session";   // a Model - exported from api/ it would stay on the server, unusable by the client
+import { Session } from "../lib/session";   // a Model - non-Error classes cannot be exported from api/
 
 export default () => {
   Session.new();   // its async new() verifies the token, throwing Unauthorized to refuse
@@ -232,7 +237,7 @@ await process(event);                    // after-work
 Declare the cookies the app uses as fields of a `Cookies` subclass - one field per cookie, its initial value the default when the request has none - and read and write them as a Model:
 
 ```ts
-// lib/cookies.ts - a Cookies class cannot be exported from api/
+// lib/cookies.ts - a non-Error class cannot be exported from api/
 import { Cookies } from "@expressive/rpc";
 
 export class AppCookies extends Cookies {
@@ -415,4 +420,4 @@ Use `vite build` or `createBuilder().buildApp()` - the legacy `build()` API buil
 
 - Binary goes base64 inside the JSON body - fine for documents and images, not for large uploads; take those through a [server entry](#server-entry). No `Blob`, `File` or streams as arguments.
 - Module state lives per isolate or process - keep shared state in a store.
-- A class extending a package's export imports that export into the client bundle - a server-only package then fails the client build or bloats it. Keep such a class out of `api/` exports, or extend an error from a module both sides import.
+- An error class extending a package's export (`extends ZodError`) is not followed; the server checks it is an `Error` at startup.
