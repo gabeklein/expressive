@@ -306,7 +306,7 @@ export default () => legacy.fetch;
   - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. One from a route arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
   - Only the calls client code imports are callable, in dev too - registered as the importing module is transformed, so a call nothing imports 404s. A namespace import, `export *` or a dynamic `import()` of the module takes all of its calls. The server build holds a plain module only through what reaches it - a route's or gate's import, or the client's calls and error classes by name - so one nothing reaches (fixtures, dev tooling) never ships.
   - Static paths only: an imported call below a `[name]` folder fails dev and the build - take the id as an argument, or move the call to a `_` module, which takes params.
-  - The client may import a plain module's async functions, `Error` subclasses and types - importing any other name fails; only types from a route or gate.
+  - The client may import a plain module's async functions, `Error` subclasses, [remote classes](#remote-classes) and types - importing any other name fails; only types from a route or gate.
   - Guarding a page: a required field on its route class calls, `set(() => members(this.id), true)`, read in `render()`, so the folder gates run before the page shows. A `Redirect` (or a subclass) navigates - any other error, 3xx `status` included, reaches `catch()`; settling what it returns builds the route again. Every call still runs its gates.
 - `Cookies` (from `@expressive/dev/server`): a subclass declares cookies as fields; `AppCookies.get()` reads this request's and `AppCookies.set({ ... })` sends `Set-Cookie` with the reply. `Current` is the lower level, in calls, gates and routes: `.request`, `.url`, `.cookies`, `.params`, `.env`, read-only, and `setHeader(name, value)`. Gates and routes also read the body and reply through it - `json(check?)`, `text()`, `send`, `ctx` - `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
@@ -348,6 +348,36 @@ import { rename, Taken } from "./_index";
 - Fail the build (in dev, refuse that module's calls - below): `_name.ts` beside a `(name)/` folder; a call under `/api` beside an `api/` folder, or under `build.assetsDir` (every segment compared - the message names the folder, module or call to rename); a class gate; a gate with no call at or below it; a `_` module that doesn't parse. A `_index.ts` call named like a sibling module or route is fine - different path or method. The build also fails on a problem in an unimported `_` module, as for `api/`.
 - Privacy is by real path: a hard link without a `_` name is an ordinary client file - importing it (`?raw` too) ships it; inlining it as a `data:` URI fails when its bytes match a server script.
 - Dev: editing a `_` module re-registers its calls; adding or removing one updates routing. A save under `app/` logs each `_` problem once. A broken module serves nothing: a call at or below its path (below a broken gate, all it gates) answers 500 naming the problem; pages, other modules, `handle` and every POST that isn't a call keep working. A broken module's gate refuses inside dispatch, so a `handle` rewriting the URL reaches it too. Its own unrouted calls are told apart by its exported names as last scanned, read from its text when it doesn't parse; while generation fails, the last listing's calls answer its error. Unknown, so passed on: a call added since, or any call when generation broke before the session's first POST. A link added under `app/` fails generation on the next change. Any request for a `_` file - path, `/@fs/`, `/@id/`, any query - answers 404, module stubs aside.
+
+## Remote classes
+
+A plain `api/` module or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. Contract, and what the package ships: `expressive-rpc/SKILL.md#classes-from-a-package`.
+
+```ts
+// api/library.ts
+import { Table } from "some-store";
+
+export class Book extends Table {
+  title = "";
+}
+
+// app/(library)/index.tsx
+import { Book } from "../../api/library";
+
+class Shelved extends Book {}          // a subclass on the client, where the package's client class allows
+
+await Shelved.add({ title: "Dune" });  // whatever the package's client class offers
+```
+
+- The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
+- Served as `POST /api/<module>/<Class>` - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error.
+- Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one. The stub lists each remote class the module exports and imports their `rpc-runtime`, imported or not.
+- Plain and `_` modules only - one exported from an `index.ts` or a route fails the build, naming the plain module to move it to; dev logs it on save.
+- Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
+- Generation loads the class blank: extend it at module scope, call its statics from methods. A static called as a route module loads fails generation (`Book.all is not a function`).
+- Prerendering loads the client class from `rpc-runtime`. A send during a page's render is a call - that page stays in the browser.
+- A class whose base has no `static serve` answers its calls 500 - naming it in dev - at the first call, not at startup.
+- Dev follows edits to the class's module. Restart after changing a package's `rpc-runtime` or `package.json`.
 
 ## env and index.dev.ts
 
