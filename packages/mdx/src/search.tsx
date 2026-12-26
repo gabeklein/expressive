@@ -38,7 +38,7 @@ function find(documents: Document[], listed: Page[], query: string): Result[] {
 
       const score = inHeading.length * 3 + inText.length + (id ? 0 : inLabel.length * 4);
 
-      return score ? [{ to: id ? `${path}#${id}` : path || "/", page: label, heading, text: excerpt(text, terms[0]), score }] : [];
+      return score ? [{ to: id ? `${path}#${id}` : path || "/", page: label, heading, text: excerpt(text, terms[0]) || (id ? "" : label), score }] : [];
     });
   });
 
@@ -86,26 +86,34 @@ export class Search extends Component {
     this.dialog.current!.close();
   }
 
-  /** Enter opens the first result. */
-  protected enter(event: KeyboardEvent) {
-    if (event.key != "Enter") return;
+  /** Arrow keys move through the results, and Enter opens the first from the field. Escape goes no further than the dialog. */
+  protected press(event: KeyboardEvent) {
+    const { key, target } = event;
+
+    if (key == "Escape") event.stopPropagation();
+
+    const stops = [...this.dialog.current!.querySelectorAll<HTMLElement>("input, li a")];
+    const at = stops.indexOf(target as HTMLElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1 }[key];
+
+    if (at < 0 || (next === undefined && (at || key != "Enter"))) return;
 
     event.preventDefault();
-    this.dialog.current!.querySelector<HTMLElement>("li a")?.click();
+    next === undefined ? stops[1]?.click() : stops[next]?.focus();
   }
 
   render() {
-    const { close, dialog, documents, enter, is, mac, open, query } = this;
+    const { close, dialog, documents, is, mac, open, press, query } = this;
     const results = find(documents, pages(), query);
     const found = [...new Set(results.map(result => result.page))];
 
     return (
       <>
         <button type="button" onClick={open} aria-label="Search" _open><Glass size={16} /><span>Search</span><kbd>{mac ? "⌘" : "Ctrl"}</kbd><kbd>K</kbd></button>
-        <dialog ref={dialog} aria-label="Search" onClose={() => (is.query = "")} onClick={event => event.target === event.currentTarget && close()}>
+        <dialog ref={dialog} aria-label="Search" onKeyDown={press} onClose={() => (is.query = "")} onClick={event => event.target === event.currentTarget && close()}>
           <label>
             <Glass size={20} />
-            <input type="search" aria-label="Search the pages" placeholder="Search" value={query} onKeyDown={enter} onInput={event => (is.query = event.currentTarget.value)} />
+            <input type="search" aria-label="Search the pages" placeholder="Search" value={query} onInput={event => (is.query = event.currentTarget.value)} />
             <button type="button" onClick={close} _esc>ESC</button>
           </label>
           {query && (

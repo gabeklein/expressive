@@ -24,7 +24,7 @@ function closes(docs: Docs) {
   }));
 }
 
-/** A heading that stays in view through its section, its `id` where the section starts. */
+/** A heading that stays in view through its section where there is room, its `id` where the section starts. */
 function Section({ id, children }: { id?: string; children?: Component.Node }) {
   return (
     <>
@@ -35,8 +35,8 @@ function Section({ id, children }: { id?: string; children?: Component.Node }) {
 }
 
 style(Section, $ => ({
-  _span: { display: "block", height: 0, marginTop: 52, scrollMarginTop: "var(--mdx-bar)", $narrow: { scrollMarginTop: $.offset } },
-  _h2: { heading: "1.5rem", position: "sticky", top: "var(--mdx-bar)", zIndex: 1, margin: [0, 0, 12], padding: [12, 0], background: $.paper, $narrow: { position: "static" } },
+  _span: { display: "block", height: 0, marginTop: 52, $medium: { scrollMarginTop: $.offset } },
+  _h2: { heading: "1.5rem", position: "sticky", top: 0, zIndex: 1, margin: [0, 0, 12], padding: [12, 0], background: $.paper, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", $medium: { position: "static", whiteSpace: "normal" } },
 }));
 
 function Edit() {
@@ -167,14 +167,13 @@ style(Docs, $ => ({
   _Layout: {
     _shell: {
       "--mdx-side": "268px",
-      "--mdx-bar": "0px",
       $offset: "84px",
       display: "grid",
       gridTemplateColumns: "minmax(var(--mdx-side), 1fr) minmax(0, 1016px) minmax(268px, 1fr)",
       minHeight: "100vh",
       color: $.ink,
       background: $.paper,
-      $medium: { "--mdx-bar": "41px", $offset: "124px", gridTemplateColumns: "var(--mdx-side) minmax(0, 1fr)" },
+      $medium: { $offset: "124px", gridTemplateColumns: "var(--mdx-side) minmax(0, 1fr)" },
       $narrow: { $offset: "120px", display: "block" },
       $roomy: { ":has([data-folded])": { "--mdx-side": "56px", _side: { visibility: "hidden", borderColor: "transparent", background: "none" } } },
     },

@@ -1,4 +1,4 @@
-import { globSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createProcessor } from "@mdx-js/mdx";
 import GithubSlugger from "github-slugger";
@@ -50,14 +50,14 @@ function read(source: string): Passage[] {
 
   walk(processor.parse(source) as Node);
 
-  return passages.map(each => ({ ...each, text: each.text.replace(/\s+/g, " ").trim() })).filter(({ id, text }) => id || text);
+  return passages.map(each => ({ ...each, text: each.text.replace(/\s+/g, " ").trim() }));
 }
 
 /** The text of each `.mdx` page below `app`, a passage per heading, by the URL its file name gives it. */
 export function documentsOf(app: string): (Document & { file: string })[] {
-  return globSync("**/*.mdx", { cwd: app })
+  return readdirSync(app, { recursive: true, encoding: "utf8" })
     .map(file => file.replaceAll("\\", "/"))
-    .filter(file => !/(^|\/)_|\[/.test(file))
+    .filter(file => file.endsWith(".mdx") && !/(^|\/)_|\[/.test(file))
     .sort()
     .map(name => {
       const file = join(app, name);
