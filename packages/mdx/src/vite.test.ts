@@ -119,7 +119,7 @@ it("will mark GitHub's alerts, their own line taken out", async () => {
   expect(alert).toContain(`"data-callout": "warning"`);
   expect(alert).toContain(`"Careful "`);
   expect(alert).not.toContain("[!");
-  expect(await transform(mdx(plugins), "> [!TIP]\n>\n> - one\n")).toMatch(/"data-callout": "tip",\s+children: \["\\n", _jsxs\(_components.ul/);
+  expect(await transform(mdx(plugins), "> [!tip]\n>\n> - one\n")).toMatch(/"data-callout": "tip",\s+children: \["\\n", _jsxs\(_components.ul/);
   expect(await transform(mdx(plugins), "> [!NOTE]  \n> text\n")).not.toMatch(/_components\.br/);
 
   for (const quote of ["> plain", "> [!OTHER]\n> text", "> [!NOTE] beside", "> **bold**", "> - list", ">"])
