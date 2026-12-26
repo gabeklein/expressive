@@ -25,7 +25,7 @@ function installed(name: string, exports?: unknown) {
 
 describe("packageOf", () => {
   it("will find the rpc-runtime of a package's root or subpath, as a specifier and a file", () => {
-    const { dir, importer } = installed("@scope/store", { ".": "./server.js", "./rpc-runtime": "./remote.js", "./sub/rpc-runtime": { browser: "./sub.browser.js", import: "./sub.mjs", default: "./sub.cjs" }, "./old/rpc-runtime": { import: "./old.mjs", default: "./old.cjs" }, "./older/rpc-runtime": { default: "./older.js" }, "./first/rpc-runtime": { import: "./a.js", browser: "./b.js" }, "./built/rpc-runtime": { types: "./a.d.ts", import: { types: "./a.d.ts", default: "./built.js" } }, "./list/rpc-runtime": [{ require: "./list.cjs" }, "./list.js"] });
+    const { dir, importer } = installed("@scope/store", { ".": "./server.js", "./rpc-runtime": "./remote.js", "./sub/rpc-runtime": { browser: "./sub.browser.js", import: "./sub.mjs", default: "./sub.cjs" }, "./old/rpc-runtime": { import: "./old.mjs", default: "./old.cjs" }, "./older/rpc-runtime": { default: "./older.js" }, "./first/rpc-runtime": { import: "./a.js", browser: "./b.js" }, "./built/rpc-runtime": { types: "./a.d.ts", import: { types: "./a.d.ts", default: "./built.js" } }, "./list/rpc-runtime": [{ require: "./list.cjs" }, "bad.js", "./list.js"] });
     const file = join(dir, "package.json");
 
     expect(packageOf("@scope/store", importer)).toEqual({ name: "@scope/store", file, spec: "@scope/store/rpc-runtime", target: "./remote.js", remote: join(dir, "remote.js") });
@@ -51,8 +51,8 @@ describe("packageOf", () => {
       const { importer } = installed("store", { "./rpc-runtime": entry });
       const found = packageOf("store", importer);
 
-      expect(found).toMatchObject({ target: JSON.stringify(entry) });
-      expect(found).not.toHaveProperty("remote");
+      expect(found).toMatchObject({ unread: true });
+      expect(found).not.toHaveProperty("target");
     }
   });
 

@@ -6,6 +6,7 @@ export interface Package {
   file: string;
   spec: string;
   target?: string;
+  unread?: true;
   remote?: string;
 }
 
@@ -50,7 +51,7 @@ function targetOf(entry: unknown): string | undefined {
     for (const item of entry) {
       const found = targetOf(item);
 
-      if (found) return found;
+      if (found?.startsWith("./")) return found;
     }
   }
   else if (entry && typeof entry == "object") {
@@ -62,10 +63,11 @@ function targetOf(entry: unknown): string | undefined {
   }
 }
 
-function runtimeOf(exports: unknown, subpath: string): string | undefined {
+function runtimeOf(exports: unknown, subpath: string): Pick<Package, "target" | "unread"> {
   const entry = exports && typeof exports == "object" ? (exports as Record<string, unknown>)[`${subpath}/rpc-runtime`] : undefined;
+  const target = targetOf(entry);
 
-  return entry == null ? undefined : (targetOf(entry) ?? JSON.stringify(entry));
+  return target ? { target } : entry == null ? {} : { unread: true };
 }
 
 export function packageOf(spec: string, importer: string, resolved?: string): Package | undefined {
@@ -79,11 +81,11 @@ export function packageOf(spec: string, importer: string, resolved?: string): Pa
 
     if (found && (!resolved || found.name === name)) {
       const real = realpathSync(file);
-      const target = runtimeOf(found.exports, "." + sub);
+      const { target, unread } = runtimeOf(found.exports, "." + sub);
       const remote = target?.startsWith("./") ? join(dirname(real), target) : undefined;
       const inside = remote && !/^\.\.(\/|\\|$)/.test(relative(dirname(real), remote));
 
-      return { name, file: real, spec: `${name}${sub}/rpc-runtime`, ...(target && { target }), ...(inside && { remote }) };
+      return { name, file: real, spec: `${name}${sub}/rpc-runtime`, ...(target && { target }), ...(unread && { unread }), ...(inside && { remote }) };
     }
 
     if (dir === dirname(dir)) return;

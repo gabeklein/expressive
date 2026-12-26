@@ -303,10 +303,12 @@ async function find(spec: string, importer: string, sources: Sources): Promise<P
 }
 
 function remoteOf(end: Based, { name: base }: Import, parent?: Parent, found?: Package): End {
+  const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
+
+  if (found?.unread) return refuse(`${found.name}'s rpc-runtime names no file a client build loads - give it a browser, module, import or default target.`);
   if (!found?.target) return end;
 
   const { name: pkg, target, remote } = found;
-  const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
 
   if (!remote) return refuse(`${pkg} names ${JSON.stringify(target)} as its rpc-runtime - an export target starts with "./" and stays inside the package.`);
 

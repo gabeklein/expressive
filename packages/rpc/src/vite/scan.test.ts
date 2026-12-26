@@ -636,6 +636,7 @@ describe("remote classes", () => {
     expect(await entry({})).toEqual(["vendor's rpc-runtime ./remote.js is missing."]);
     expect(await entry({ "node_modules/vendor/remote.js/index.js": `export class Type {}` })).toEqual(["vendor's rpc-runtime ./remote.js is missing."]);
     expect(await entry({ "node_modules/vendor/remote.js": `exports.Type = class {};` })).toEqual(["vendor's rpc-runtime must be an ES module."]);
+    expect(await entry({}, { "./rpc-runtime": { require: "./x.cjs" } })).toEqual([`vendor's rpc-runtime names no file a client build loads - give it a browser, module, import or default target.`]);
     expect(await entry({ "secret.js": `export class Type {}` }, { "./rpc-runtime": "../../secret.js" })).toEqual([`vendor names "../../secret.js" as its rpc-runtime - an export target starts with "./" and stays inside the package.`]);
   });
 });
