@@ -16,6 +16,15 @@ class Theme extends Css {
   /** Left above a heading a link scrolls to. */
   readonly $offset = "--mdx-offset";
 
+  /** A line around, or along one side. */
+  edge(side: "" | "Top" | "Bottom" | "InlineStart" | "InlineEnd" = "") {
+    return { [`border${side}`]: ["1px", "solid", "var(--mdx-line)"] };
+  }
+
+  heading(fontSize: string) {
+    return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
+  }
+
   /** A button without the browser's look. */
   bare() {
     return { font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer" };

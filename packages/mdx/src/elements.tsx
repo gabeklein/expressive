@@ -3,6 +3,11 @@ import { Link, type JSX } from "@expressive/dev";
 import { Mdx, outward } from "./mdx";
 import { style } from "./theme";
 
+/** Another site, by scheme or host. */
+const elsewhere = /^(https?:)?\/\//;
+/** A path whose last part has an extension. */
+const file = /\.\w+$/;
+
 type Props<T extends keyof JSX.IntrinsicElements> = JSX.IntrinsicElements[T];
 
 export function Title(props: Props<"h1">) {
@@ -25,19 +30,19 @@ export function H2({ children, ...props }: Props<"h2">) {
   return <h2 {...props}><Permalink id={props.id}>{children}</Permalink></h2>;
 }
 
-style(H2, $ => ({ margin: [64, 0, 24], fontSize: "1.5rem", fontWeight: 600, lineHeight: 1.33, color: $.ink, scrollMarginTop: $.offset }));
+style(H2, { heading: "1.5rem", margin: [64, 0, 24] });
 
 export function H3({ children, ...props }: Props<"h3">) {
   return <h3 {...props}><Permalink id={props.id}>{children}</Permalink></h3>;
 }
 
-style(H3, $ => ({ margin: [32, 0, 12], fontSize: "1.25rem", fontWeight: 600, lineHeight: 1.33, color: $.ink, scrollMarginTop: $.offset }));
+style(H3, { heading: "1.25rem", margin: [32, 0, 12] });
 
 export function H4({ children, ...props }: Props<"h4">) {
   return <h4 {...props}><Permalink id={props.id}>{children}</Permalink></h4>;
 }
 
-style(H4, $ => ({ margin: [32, 0, 12], fontSize: "1rem", fontWeight: 600, lineHeight: 1.33, color: $.ink, scrollMarginTop: $.offset }));
+style(H4, { heading: "1rem", margin: [32, 0, 12] });
 
 export function Paragraph(props: Props<"p">) {
   return <p {...props} />;
@@ -45,13 +50,11 @@ export function Paragraph(props: Props<"p">) {
 
 style(Paragraph, $ => ({ margin: [$.gap, 0] }));
 
-const elsewhere = /^(https?:)?\/\//;
-const file = /\.\w+([?#]|$)/;
-
-/** Stays in the app below the outermost `Mdx`, unless it names a file. Another site opens in a new tab. */
+/** Stays in the app for a path below the outermost `Mdx`, unless it names a file. Another site opens in a new tab, and a relative link is the browser's. */
 export function Anchor({ href = "", ...props }: Omit<Props<"a">, "href"> & { href?: string }) {
-  const section = outward(Mdx.get()).at(-1)!.path.replace(/\/$/, "");
-  const inside = href[0] == "/" && `${href}/`.startsWith(`${section}/`) && !file.test(href);
+  const section = outward(Mdx.get()).at(-1)!.resolve(".").replace(/\/$/, "");
+  const [path] = href.split(/[?#]/);
+  const inside = path[0] == "/" && `${path}/`.startsWith(`${section}/`) && !file.test(path);
 
   if (elsewhere.test(href)) return <a target="_blank" rel="noreferrer" {...props} href={href} />;
   if (inside) return <Link {...props} to={href} />;
@@ -89,7 +92,7 @@ export function Divider(props: Props<"hr">) {
   return <hr {...props} />;
 }
 
-style(Divider, $ => ({ margin: [40, 0], border: 0, borderTop: ["1px", "solid", $.line] }));
+style(Divider, $ => ({ margin: [40, 0], border: 0, edge: "Top" }));
 
 export function Picture(props: Props<"img">) {
   return <img {...props} />;
@@ -102,7 +105,7 @@ export function Table(props: Props<"table">) {
 }
 
 style(Table, $ => ({
-  _frame: { margin: [$.gap, 0], overflowX: "auto", border: ["1px", "solid", $.line], borderRadius: $.radius, background: $.raised },
+  _frame: { margin: [$.gap, 0], overflowX: "auto", edge: true, borderRadius: $.radius, background: $.raised },
   _table: { borderCollapse: "collapse", width: "100%", minWidth: "max-content", fontSize: "0.875rem", lineHeight: 1.7 },
 }));
 
@@ -110,10 +113,10 @@ export function Head(props: Props<"th">) {
   return <th {...props} />;
 }
 
-style(Head, $ => ({ textAlign: "start", padding: 10, background: $.fill, color: $.ink, fontWeight: 600, ":not(:first-child)": { borderInlineStart: ["1px", "solid", $.line] } }));
+style(Head, $ => ({ textAlign: "start", padding: 10, background: $.fill, color: $.ink, fontWeight: 600, ":not(:first-child)": { edge: "InlineStart" } }));
 
 export function Cell(props: Props<"td">) {
   return <td {...props} />;
 }
 
-style(Cell, $ => ({ padding: 10, borderTop: ["1px", "solid", $.line], ":not(:first-child)": { borderInlineStart: ["1px", "solid", $.line] } }));
+style(Cell, $ => ({ padding: 10, edge: "Top", ":not(:first-child)": { edge: "InlineStart" } }));

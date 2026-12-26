@@ -1,0 +1,1 @@
+.timer{align-items:center;gap:var(--s3);flex-direction:column;max-width:400px;display:flex}.seconds{width:1.2em;display:inline-block}.timer p{margin:0}.timer button{margin:0 var(--s2)}.box{margin:0;font-size:4rem;line-height:1}.emoji{font-size:2rem;line-height:1}

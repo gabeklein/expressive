@@ -35,7 +35,7 @@ export class Prose extends Mdx {
   td: Mdx.Element = Cell;
 
   constructor(props?: any, ...rest: any[]) {
-    super(props, ...rest, () => scrolls(this));
+    super(props, ...rest, scrolls);
   }
 
   /** The page, under its frontmatter's `title` and `description`. */

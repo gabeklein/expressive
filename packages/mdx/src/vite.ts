@@ -16,7 +16,7 @@ export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerI
 }
 
 const SHIKI = { langs: [], lazy: true, fallbackLanguage: "text" };
-const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light-dark()" } as const;
+const THEMES = { light: "github-light", dark: "github-dark" };
 
 /** Those themes' backgrounds, which `Prose` sets with the rest of its colors. */
 const SURFACES = {
@@ -27,9 +27,18 @@ const SURFACES = {
 function highlighting(options: Options["highlight"]): NonNullable<CompileOptions["rehypePlugins"]> {
   if (options === false) return [];
 
-  const singleTheme = options && "theme" in options;
+  if (options && "theme" in options) return [[rehypeShiki, { ...SHIKI, ...options }]];
 
-  return [[rehypeShiki, { ...SHIKI, ...(!singleTheme && { ...THEMES, colorReplacements: SURFACES }), ...options }]];
+  const { themes = THEMES, colorReplacements: replaced = {}, ...rest } = options ?? {};
+  const paired = "light" in themes && "dark" in themes;
+  const colorReplacements = { ...replaced };
+
+  for (const [theme, surface] of Object.entries(SURFACES)) {
+    const own = replaced[theme];
+    colorReplacements[theme] = { ...surface, ...(typeof own == "object" && own) };
+  }
+
+  return [[rehypeShiki, { ...SHIKI, defaultColor: paired && "light-dark()", ...rest, themes, colorReplacements }]];
 }
 
 const CONTENT = "export default function MDXContent(";

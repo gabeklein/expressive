@@ -1,0 +1,1 @@
+.container label{color:var(--fg);flex-direction:column;gap:.25rem;margin-bottom:1rem;display:flex}.container input[type=number]{width:8rem;font:inherit;padding:.4rem .5rem}.result{font-size:var(--t-lg);color:var(--fg)}
