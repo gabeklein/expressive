@@ -8,6 +8,7 @@ export interface Link {
   send(body: unknown): Promise<unknown>;
 }
 
+/** What the server answers with for its exported classes: calls for the stand-ins, and the error classes it throws. */
 export interface Served {
   /** Each class with a static `serve`, by address, as the call answering what its stand-in sends. */
   calls: Record<string, (body: unknown) => unknown>;
