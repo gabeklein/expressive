@@ -1,5 +1,15 @@
 # @expressive/cli
 
+## 0.4.0
+
+### Minor Changes
+
+- [#961](https://github.com/gabeklein/expressive/pull/961) [`00ce83b`](https://github.com/gabeklein/expressive/commit/00ce83bc6ff753527958ff60f07f960d978d8a13) Help and usage errors no longer start Models held in plain fields at any depth - each class on the path is read from a bare instance first. `parse` and `valid` see only the value. Each class on the path is constructed twice per run, so keep side effects in `new()` or `run()`.
+
+  `help` for a shared command's member works with arguments after `--`.
+
+  Breaking: `run()` returning anything but nothing, a boolean or an exit code is an error instead of being printed.
+
 ## 0.3.3
 
 ### Patch Changes

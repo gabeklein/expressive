@@ -1,5 +1,28 @@
 # @expressive/dev
 
+## 0.9.0
+
+### Minor Changes
+
+- [#915](https://github.com/gabeklein/expressive/pull/915) [`00a5832`](https://github.com/gabeklein/expressive/commit/00a583234bd9fd8810eb7748e3294827697f318d) With no Vite config, an installed `@expressive/mdx` is added automatically, so `.mdx` files in a route folder are pages. An `.mdx` file there with no plugin for it fails generation, naming the fix.
+
+- [#947](https://github.com/gabeklein/expressive/pull/947) [`7e6273c`](https://github.com/gabeklein/expressive/commit/7e6273cd7ea3d5b0c5a7f67aac351ae5aeed89e9) A Vite plugin can make a file type it compiles into pages, by declaring `api.expressiveRoutes` (`extensions`, `describe` - `RouteType` from `@expressive/dev/vite`). In a route folder each such file is a page by its plain name, with its `default` export as the page; a `_name` is a partial to import. `describe` can give each route a `label` and `meta` from its loaded module. An `index` of such a type shows inside the Route of an `index.tsx` beside it. Sibling routes sort by `meta.order`, a Route class's own `meta` included.
+
+- [#952](https://github.com/gabeklein/expressive/pull/952) [`113606a`](https://github.com/gabeklein/expressive/commit/113606a12b16d731f0043e17ecb9bfbc992ab176) `pages` on a folder's Route lists the files and folders it routes, in order - plain names included, so they need no parentheses. A listed name without a page, or a route left out, fails generation. Set at runtime, it reorders or withholds pages. An `index.json` with `label`, `meta` and `pages` stands in for an `index.tsx` in a folder without a page of its own. A Route class already using a `pages` field, or a `[pages]` param, needs a rename; an `index.json` in a route folder is now read as this.
+
+### Patch Changes
+
+- [#955](https://github.com/gabeklein/expressive/pull/955) [`fd093ac`](https://github.com/gabeklein/expressive/commit/fd093ac2d8ef21d2bb8d87672a6ed5fc6c9165a6) `expressive dev build` no longer reports `@expressive/jsx` as loaded more than once for an app whose route files call `style()`.
+
+- [#950](https://github.com/gabeklein/expressive/pull/950) [`af11c25`](https://github.com/gabeklein/expressive/commit/af11c25bfc88d11140fe5511797a51395541dc3f) A page may extend a class it imports from a server module. `class TooLate extends Late {}` at a route module's top level, with `Late` an Error class from `api/` or a `_` module, failed route generation with "Class extends value undefined", breaking `expressive dev build`: generation loads server modules empty. They now load with a blank class for each class they export, refreshed in the dev server when the module is edited.
+- Updated dependencies [[`00ce83b`](https://github.com/gabeklein/expressive/commit/00ce83bc6ff753527958ff60f07f960d978d8a13), [`57e6933`](https://github.com/gabeklein/expressive/commit/57e69339753c96c171f41e13242573e5720e8778), [`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d), [`113606a`](https://github.com/gabeklein/expressive/commit/113606a12b16d731f0043e17ecb9bfbc992ab176), [`9983d4b`](https://github.com/gabeklein/expressive/commit/9983d4b56ed6bf07127ab866dcc80e44fb001c0c), [`05e7c0f`](https://github.com/gabeklein/expressive/commit/05e7c0fc89bcf1f9148e264a3912d7ece4fa13d2)]:
+  - @expressive/cli@0.4.0
+  - @expressive/dom@0.14.3
+  - @expressive/jsx@0.2.4
+  - @expressive/router@0.13.1
+  - @expressive/rpc@0.6.2
+  - @expressive/env@0.2.4
+
 ## 0.8.0
 
 ### Minor Changes

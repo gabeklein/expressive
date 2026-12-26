@@ -1,5 +1,11 @@
 # @expressive/jsx
 
+## 0.2.4
+
+### Patch Changes
+
+- [#969](https://github.com/gabeklein/expressive/pull/969) [`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d) Fix `Cannot use 'import.meta' outside a module` where a bundler evaluates packages as scripts, as CodeSandbox does. The duplicate-copy warning now identifies a copy by its stack frame.
+
 ## 0.2.3
 
 ### Patch Changes

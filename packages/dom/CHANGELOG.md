@@ -1,5 +1,16 @@
 # @expressive/dom
 
+## 0.14.3
+
+### Patch Changes
+
+- [#957](https://github.com/gabeklein/expressive/pull/957) [`57e6933`](https://github.com/gabeklein/expressive/commit/57e69339753c96c171f41e13242573e5720e8778) Fix the `/vite` plugins cross-linking a module loaded twice on one dev server, as `@expressive/dev` loads a module that a page and server code both import: the second copy was handed the first copy's classes. Classes, and dom's function components, now bind only where the module can be hot-updated.
+
+  A server module runner with hot updates off (`hmr: false`) therefore loads plain classes - no patching and no `hot.replaced` events.
+
+- Updated dependencies [[`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d)]:
+  - @expressive/jsx@0.2.4
+
 ## 0.14.2
 
 ### Patch Changes

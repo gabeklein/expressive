@@ -1,5 +1,17 @@
 # @expressive/react
 
+## 0.96.3
+
+### Patch Changes
+
+- [#957](https://github.com/gabeklein/expressive/pull/957) [`57e6933`](https://github.com/gabeklein/expressive/commit/57e69339753c96c171f41e13242573e5720e8778) Fix the `/vite` plugins cross-linking a module loaded twice on one dev server, as `@expressive/dev` loads a module that a page and server code both import: the second copy was handed the first copy's classes. Classes, and dom's function components, now bind only where the module can be hot-updated.
+
+  A server module runner with hot updates off (`hmr: false`) therefore loads plain classes - no patching and no `hot.replaced` events.
+
+- [#934](https://github.com/gabeklein/expressive/pull/934) [`0b913db`](https://github.com/gabeklein/expressive/commit/0b913dbf2061469f73b3d726b2620edf99c37a52) Drop the subscription of a render React discards before committing. A `Model.get()` hook or a subcomponent which read a value and then suspended stayed subscribed to it for as long as the model lived, so the model never saw its readers leave. It is now dropped once React releases the attempt (via `FinalizationRegistry`, so at garbage collection; runtimes without it keep the previous behavior).
+- Updated dependencies [[`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d)]:
+  - @expressive/jsx@0.2.4
+
 ## 0.96.2
 
 ### Patch Changes
