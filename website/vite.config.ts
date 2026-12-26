@@ -2,8 +2,6 @@ import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, runnerImport, type Plugin } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
-import mdx from 'fumadocs-mdx/vite';
-import * as MdxConfig from './source.config';
 import { resolve, join, dirname } from 'path';
 import { cp, glob, mkdir, readFile, writeFile } from 'fs/promises';
 import { readdirSync, readFileSync } from 'fs';
@@ -46,7 +44,6 @@ export default defineConfig({
     }
   },
   plugins: [
-    mdx(MdxConfig),
     tailwindcss(),
     reactRouter(),
     tsconfigPaths(),
@@ -210,7 +207,7 @@ function serveSkills(): Plugin {
       const getUrl = createGetUrl('/docs');
       const paths = ['/', '/examples'];
 
-      for await (const entry of glob('**/*.mdx', { cwd: resolve(__dirname, 'content/docs') }))
+      for await (const entry of glob('**/*.mdx', { cwd: resolve(__dirname, '../docs/app/(docs)') }))
         paths.push(getUrl(getSlugs(entry)));
 
       for await (const entry of glob('**/App.tsx', { cwd: resolve(__dirname, '../examples/pages') }))

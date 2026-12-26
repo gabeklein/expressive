@@ -1,0 +1,10 @@
+:root {
+  --mdx-accent: light-dark(#6a54e8, #a99cff);
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--mdx-paper);
+}

@@ -6,7 +6,7 @@ const [base, head = 'HEAD'] = process.argv.slice(2);
 if (!base)
   throw new Error('Usage: bun .github/scripts/affected.ts <base-ref> [head-ref]');
 
-const QUIET = ['website/', 'skills/', '.changeset/', '.agents/', '.claude/'];
+const QUIET = ['website/', 'docs/', 'skills/', '.changeset/', '.agents/', '.claude/'];
 
 const CONSUMERS = {
   e2e: { dir: 'examples/', reads: ['examples/package.json', 'examples/vite.config.ts'] },

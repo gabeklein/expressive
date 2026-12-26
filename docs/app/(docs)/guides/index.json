@@ -1,0 +1,18 @@
+{
+  "label": "Guides",
+  "pages": [
+    "state-classes",
+    "reactivity",
+    "collections",
+    "components",
+    "context",
+    "async",
+    "forms-and-refs",
+    "router",
+    "concurrent",
+    "server",
+    "testing",
+    "bundle-size",
+    "packaging"
+  ]
+}

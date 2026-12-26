@@ -87,7 +87,7 @@ const toSkills = (path: string) => path.replace(/^(packages\/[^/]+\/)?skills\//,
 
 const docs: Doc[] = [];
 
-for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt'])
+for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.md', 'docs/app/**/*.mdx', 'website/public/llms.txt'])
   for await (const path of new Glob(pattern).scan('.'))
     docs.push({ path, text: await Bun.file(path).text() });
 
@@ -104,19 +104,20 @@ const routes = new Map<string, Set<string>>();
 
 for (const { path, text } of docs) {
   const route = path
-    .replace(/^website\/content/, '')
+    .replace(/^(website\/content|docs\/app)/, '')
+    .replace(/\/\((\w+)\)/g, '/$1')
     .replace(/\.mdx?$/, '')
     .replace(/\/index$/, '');
 
-  if (!path.startsWith('website/content')) continue;
+  if (!/^(website\/content|docs\/app)/.test(path)) continue;
 
   const anchors = new Set<string>();
 
   for (const [, heading] of text.matchAll(/^#{2,6}\s+(.+?)\s*$/gm)) {
-    // `## Heading [#custom]` pins the id, as fumadocs' remark-heading does.
-    const custom = heading.match(/\s*\[#([^\]]+)\]$/);
-    anchors.add(custom ? custom[1] : slugify(heading));
+    anchors.add(slugify(heading));
   }
+
+  for (const [, id] of text.matchAll(/^<a id="([^"]+)" \/>$/gm)) anchors.add(id);
 
   routes.set(route, anchors);
 }
