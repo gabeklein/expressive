@@ -31,7 +31,7 @@ function sourcesOf(page: Page) {
   return () => sources.join("\n");
 }
 
-test("will load the package's remote entry for the class, and none of its server entry", async ({ page, request }) => {
+test("will load the package's rpc-runtime for the class, and none of its server entry", async ({ page, request }) => {
   const sources = sourcesOf(page);
 
   await page.goto("/");
@@ -52,7 +52,7 @@ test("will leave the page's own import of the package on its normal entry", asyn
   await expect(page.locator("#noted")).toHaveText("tally, imported here, serves");
 });
 
-test("will throw an error class of a package with no remote entry by name, the package left on the server", async ({ page }) => {
+test("will throw an error class of a package with no rpc-runtime by name, the package left on the server", async ({ page }) => {
   const sources = sourcesOf(page);
 
   await page.goto("/");
@@ -64,7 +64,7 @@ test("will throw an error class of a package with no remote entry by name, the p
   expect(sources()).not.toContain("LedgerError");
 });
 
-test("will throw an error class whose base the package's remote entry leaves out by name, as any package's", async ({ page }) => {
+test("will throw an error class whose base the package's rpc-runtime leaves out by name, as any package's", async ({ page }) => {
   const sources = sourcesOf(page);
 
   await page.goto("/");

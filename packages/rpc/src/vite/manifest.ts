@@ -125,7 +125,7 @@ export class Manifest<E extends Exposed = Exposed> {
   }
 }
 
-function remoteLines({ file, remotes = [] }: Exposed, local: (name: string) => string) {
+function remoteLines({ remotes = [] }: Exposed, local: (name: string) => string) {
   const bases = new Map<string, string>();
   const imports: string[] = [];
 
@@ -134,7 +134,7 @@ function remoteLines({ file, remotes = [] }: Exposed, local: (name: string) => s
 
     if (!parent && !bases.has(key)) {
       bases.set(key, local(`r${bases.size}`));
-      imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(importOf(file, from))};`);
+      imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(from)};`);
     }
 
     return `export const ${name} = ${local("remote")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;

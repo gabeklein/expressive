@@ -455,7 +455,7 @@ describe("only", () => {
 
 describe("remote classes", () => {
   const dirs: string[] = [];
-  const REMOTE = { ".": { remote: "./remote.js", default: "./server.js" } };
+  const REMOTE = { ".": "./server.js", "./rpc-runtime": "./remote.js" };
   const pkg = (name: string, exports?: unknown) => JSON.stringify({ name, exports });
 
   afterEach(() => {
@@ -487,19 +487,19 @@ describe("remote classes", () => {
   const VENDOR = {
     "node_modules/vendor/package.json": pkg("vendor", REMOTE),
     "node_modules/vendor/remote.js": `export class Type {}`,
-    "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { "./kind": { remote: { import: "./kind.remote.js" } } }),
+    "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { "./kind/rpc-runtime": { import: "./kind.remote.js" } }),
     "node_modules/@expressive/kinds/kind.remote.js": `class Kind {} export { Kind };`,
     "node_modules/plain/package.json": pkg("plain", "./index.js"),
     "node_modules/@expressive/plain/package.json": pkg("@expressive/plain", { ".": "./index.js" }),
   };
   const IMPORTS = `import { Type } from "vendor"; import { Kind } from "@expressive/kinds/kind";`;
 
-  it("will take a class whose base a package gives a remote entry, left on the server unless named", async () => {
-    const { root, resolve, scan } = project(VENDOR);
+  it("will take a class whose base its package's rpc-runtime exports, left on the server unless named", async () => {
+    const { resolve, scan } = project(VENDOR);
     const source = `${IMPORTS} export class Post extends Type {} export class Tag extends Kind {} export class Lost extends Error {} export async function list() {}`;
     const remotes = [
-      { name: "Post", from: join(root, "node_modules/vendor/remote.js"), base: "Type" },
-      { name: "Tag", from: join(root, "node_modules/@expressive/kinds/kind.remote.js"), base: "Kind" },
+      { name: "Post", from: "vendor/rpc-runtime", base: "Type" },
+      { name: "Tag", from: "@expressive/kinds/kind/rpc-runtime", base: "Kind" },
     ];
 
     expect(await scan(source)).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [{ name: "Lost" }], remotes, gate: false, problems: [] });
@@ -516,23 +516,23 @@ describe("remote classes", () => {
     expect(found.problems).toEqual(["Cart", "Tag"].map(name => `${name} is a class but not an Error - only error classes reach the client.`));
   });
 
-  it("will still take a library's class as a gate, whatever its remote entry", async () => {
+  it("will still take a library's class as a gate, whatever its rpc-runtime", async () => {
     const { scan } = project(VENDOR);
 
     expect(await scan(`${IMPORTS} export default class Gate extends Kind {}`, undefined, "api/index.ts")).toMatchObject({ gate: true, remotes: [], problems: [] });
   });
 
   it("will list each class in source order, reaching the package through the app's own", async () => {
-    const { root, scan } = project({ ...VENDOR, "api/base.ts": `import { Type as Record } from "vendor"; export class Base extends Record {}` });
-    const from = join(root, "node_modules/vendor/remote.js");
+    const { scan } = project({ ...VENDOR, "api/base.ts": `import { Type as Record } from "vendor"; export class Base extends Record {}` });
+    const from = "vendor/rpc-runtime";
 
     expect((await scan(`import { Base } from "./base"; class Mid extends Base {} export class Post extends Mid {}`)).remotes).toEqual([{ name: "Post", from, base: "Type" }]);
     expect((await scan(`${IMPORTS} class A extends Type {} class B extends A {} export { B, A };`)).remotes.map(({ name }) => name)).toEqual(["A", "B"]);
   });
 
   it("will name the remote class of its module that a class extends, where the client has both", async () => {
-    const { root, scan } = project(VENDOR);
-    const from = join(root, "node_modules/vendor/remote.js");
+    const { scan } = project(VENDOR);
+    const from = "vendor/rpc-runtime";
     const source = `${IMPORTS} export class A extends Type {} class Mid extends A {} export class B extends Mid {} export class C extends B {}`;
     const [A, B, C] = [{ name: "A", from, base: "Type" }, { name: "B", from, base: "Type", parent: "A" }, { name: "C", from, base: "Type", parent: "B" }];
 
@@ -540,7 +540,7 @@ describe("remote classes", () => {
     expect((await scan(source, ["A", "C"])).remotes).toEqual([A, { name: "C", from, base: "Type" }]);
   });
 
-  it("will tell of each package.json and remote entry that decides whether a class is remote", async () => {
+  it("will tell of each package.json and rpc-runtime file that decides whether a class is remote", async () => {
     const { root, scan } = project(VENDOR);
     const watch = vi.fn();
 
@@ -562,18 +562,18 @@ describe("remote classes", () => {
   });
 
   it("will find a package that is not installed by the package.json naming it above where it resolves", async () => {
-    const { root, scan } = project({
-      "linked/package.json": pkg("linked", { remote: "./src/remote.js", default: "./src/index.js" }),
+    const { scan } = project({
+      "linked/package.json": pkg("linked", { ".": "./src/index.js", "./rpc-runtime": "./src/remote.js" }),
       "linked/src/remote.js": `export class Type {}`,
     });
     const found = await scan(`import { Type } from "linked"; import { Type as Other } from "renamed"; import { Fault } from "missing"; import { Slip } from "loose"; export class Post extends Type {} export class Bad extends Other {} export class Worse extends Fault {} export class Odd extends Slip {}`);
 
-    expect(found).toMatchObject({ errors: [{ name: "Bad" }, { name: "Worse" }, { name: "Odd" }], remotes: [{ name: "Post", from: join(root, "linked/src/remote.js"), base: "Type" }], problems: [] });
+    expect(found).toMatchObject({ errors: [{ name: "Bad" }, { name: "Worse" }, { name: "Odd" }], remotes: [{ name: "Post", from: "linked/rpc-runtime", base: "Type" }], problems: [] });
   });
 
-  it("will take a class as remote only where the remote entry exports its base, or may", async () => {
+  it("will take a class as remote only where the rpc-runtime exports its base, or may", async () => {
     const entry = async (source: string, others: Record<string, string> = {}, file = "remote.js") => {
-      const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", { remote: `./${file}` }), [`node_modules/vendor/${file}`]: source, ...others });
+      const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", { "./rpc-runtime": `./${file}` }), [`node_modules/vendor/${file}`]: source, ...others });
       const { errors, remotes, problems } = await scan(`import { Type } from "vendor"; export class Post extends Type {}`);
 
       return problems.length ? problems : remotes.length ? "remote" : errors;
@@ -596,8 +596,8 @@ describe("remote classes", () => {
     expect(await entry(`export * from "./type.cjs";`, { "node_modules/vendor/type.cjs": `exports.Type = class {};` })).toBe("remote");
   });
 
-  it("will take a base the remote entry leaves out exactly as a package's without one", async () => {
-    const { root, scan } = project({ ...VENDOR, "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { remote: "./kind.remote.js" }) });
+  it("will take a base the rpc-runtime leaves out exactly as a package's without one", async () => {
+    const { root, scan } = project({ ...VENDOR, "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { "./rpc-runtime": "./kind.remote.js" }) });
     const source = (vendor: string, library: string) => `import { Type } from "vendor"; import { Fault } from "${vendor}"; import { Thing } from "${library}"; export class Post extends Type {} export class Bad extends Fault { detail = 1; } export class Worse extends Bad {} export class Cart extends Thing {}`;
     const listed = await scan(source("vendor", "@expressive/kinds"));
 
@@ -606,15 +606,15 @@ describe("remote classes", () => {
       calls: [],
       signatures: {},
       errors: [{ name: "Bad" }, { name: "Worse", parent: { file: join(root, "api/posts.ts"), name: "Bad" } }],
-      remotes: [{ name: "Post", from: join(root, "node_modules/vendor/remote.js"), base: "Type" }],
+      remotes: [{ name: "Post", from: "vendor/rpc-runtime", base: "Type" }],
       gate: false,
       problems: ["Bad declares `detail` - an error reply keeps those for its class and message; name the field otherwise.", "Cart is a class but not an Error - only error classes reach the client."],
     });
   });
 
-  it("will read the remote entry of the subpath a base is imported by, not one the package re-exports it from", async () => {
-    const { root, scan } = project({
-      "node_modules/store/package.json": pkg("store", { ".": "./index.js", "./types": { remote: "./types.remote.js", default: "./types.js" } }),
+  it("will read the rpc-runtime of the subpath a base is imported by, not one the package re-exports it from", async () => {
+    const { scan } = project({
+      "node_modules/store/package.json": pkg("store", { ".": "./index.js", "./types": "./types.js", "./types/rpc-runtime": "./types.remote.js" }),
       "node_modules/store/index.js": `export { Type } from "./types.js";`,
       "node_modules/store/types.remote.js": `export class Type {}`,
       "node_modules/plain/package.json": pkg("plain", "./index.js"),
@@ -623,19 +623,19 @@ describe("remote classes", () => {
 
     expect(await through("store")).toEqual(await through("plain"));
     expect(await through("store")).toMatchObject({ errors: [{ name: "Post" }], remotes: [] });
-    expect((await through("store/types")).remotes).toEqual([{ name: "Post", from: join(root, "node_modules/store/types.remote.js"), base: "Type" }]);
+    expect((await through("store/types")).remotes).toEqual([{ name: "Post", from: "store/types/rpc-runtime", base: "Type" }]);
   });
 
-  it("will refuse a remote entry its package declares wrongly", async () => {
+  it("will refuse an rpc-runtime its package declares wrongly", async () => {
     const entry = async (files: Record<string, string>, exports: unknown = REMOTE) => {
       const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", exports), ...files });
 
       return (await scan(`import { Type } from "vendor"; export class Post extends Type {} export class Odd extends Undeclared {}`, [])).problems;
     };
 
-    expect(await entry({})).toEqual(["vendor's remote entry ./remote.js is missing."]);
-    expect(await entry({ "node_modules/vendor/remote.js/index.js": `export class Type {}` })).toEqual(["vendor's remote entry ./remote.js is missing."]);
-    expect(await entry({ "node_modules/vendor/remote.js": `exports.Type = class {};` })).toEqual(["vendor's remote entry must be an ES module."]);
-    expect(await entry({ "secret.js": `export class Type {}` }, { remote: "../../secret.js" })).toEqual([`vendor names "../../secret.js" as its remote entry - an export target starts with "./" and stays inside the package.`]);
+    expect(await entry({})).toEqual(["vendor's rpc-runtime ./remote.js is missing."]);
+    expect(await entry({ "node_modules/vendor/remote.js/index.js": `export class Type {}` })).toEqual(["vendor's rpc-runtime ./remote.js is missing."]);
+    expect(await entry({ "node_modules/vendor/remote.js": `exports.Type = class {};` })).toEqual(["vendor's rpc-runtime must be an ES module."]);
+    expect(await entry({ "secret.js": `export class Type {}` }, { "./rpc-runtime": "../../secret.js" })).toEqual([`vendor names "../../secret.js" as its rpc-runtime - an export target starts with "./" and stays inside the package.`]);
   });
 });

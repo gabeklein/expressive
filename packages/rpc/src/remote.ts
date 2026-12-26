@@ -21,7 +21,7 @@ export function serve(classes: Record<string, unknown>): Record<string, (body: u
     const { serve } = (cls ?? {}) as { serve?: unknown };
 
     if (typeof serve != "function")
-      throw new Error(`${address}: ${address.slice(address.lastIndexOf("/") + 1)} has no static serve() - the package its base is from must define one to answer its remote entry.`);
+      throw new Error(`${address}: ${address.slice(address.lastIndexOf("/") + 1)} has no static serve() - the package its base is from must define one to answer its rpc-runtime.`);
 
     served[address] = (body: unknown) => serve.call(cls, body);
   }

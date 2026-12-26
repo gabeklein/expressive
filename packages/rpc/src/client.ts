@@ -97,9 +97,9 @@ export function client<T = any>(initial: ClientOptions = {}) {
   }
 
   /**
-   * The client's class for the server's class `name` under `path`, made by `Base` of its package's remote entry.
+   * The client's class for the server's class `name` under `path`, made by `Base`.
    *
-   * `Base.remote({ address, name, send })` returns it - `Base` is the export of its package's remote entry, or the client's class of a parent. Throws if `Base` has no static `remote`.
+   * `Base.remote({ address, name, send })` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `remote`.
    */
   function remote(Base: unknown, path: string, name: string): unknown {
     const base = Base as { name?: string; remote?: (link: Link) => unknown } | undefined;

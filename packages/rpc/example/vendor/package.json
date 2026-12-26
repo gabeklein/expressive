@@ -4,11 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "sideEffects": false,
-  "description": "Fixture: a package whose base class says how its subclasses cross to the client.",
+  "description": "Fixture: a package whose rpc-runtime makes the client class of each subclass.",
   "exports": {
-    ".": {
-      "remote": "./remote.js",
-      "default": "./server.js"
-    }
+    ".": "./server.js",
+    "./rpc-runtime": "./rpc-runtime.js"
   }
 }

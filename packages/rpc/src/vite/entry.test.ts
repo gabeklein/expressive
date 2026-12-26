@@ -24,42 +24,38 @@ function installed(name: string, exports?: unknown) {
 }
 
 describe("packageOf", () => {
-  it("will find the remote entry of a package's root or subpath, as a file", () => {
-    const { dir, importer } = installed("@scope/store", { ".": { remote: "./remote.js", default: "./server.js" }, "./sub": { remote: { import: "./sub.remote.mjs", default: "./sub.remote.cjs" } }, "./old": { remote: { default: "./old.js" } } });
+  it("will find the rpc-runtime of a package's root or subpath, as a specifier and a file", () => {
+    const { dir, importer } = installed("@scope/store", { ".": "./server.js", "./rpc-runtime": "./remote.js", "./sub/rpc-runtime": { browser: "./sub.browser.js", import: "./sub.mjs", default: "./sub.cjs" }, "./old/rpc-runtime": { import: "./old.mjs", default: "./old.cjs" }, "./older/rpc-runtime": { default: "./older.js" } });
     const file = join(dir, "package.json");
 
-    expect(packageOf("@scope/store", importer)).toEqual({ name: "@scope/store", file, target: "./remote.js", remote: join(dir, "remote.js") });
-    expect(packageOf("@scope/store/sub", importer)).toEqual({ name: "@scope/store", file, target: "./sub.remote.mjs", remote: join(dir, "sub.remote.mjs") });
-    expect(packageOf("@scope/store/old", importer)).toEqual({ name: "@scope/store", file, target: "./old.js", remote: join(dir, "old.js") });
-    expect(packageOf("@scope/store/none", importer)).toEqual({ name: "@scope/store", file });
+    expect(packageOf("@scope/store", importer)).toEqual({ name: "@scope/store", file, spec: "@scope/store/rpc-runtime", target: "./remote.js", remote: join(dir, "remote.js") });
+    expect(packageOf("@scope/store/sub", importer)).toEqual({ name: "@scope/store", file, spec: "@scope/store/sub/rpc-runtime", target: "./sub.browser.js", remote: join(dir, "sub.browser.js") });
+    expect(packageOf("@scope/store/old", importer)).toMatchObject({ target: "./old.mjs" });
+    expect(packageOf("@scope/store/older", importer)).toMatchObject({ target: "./older.js" });
+    expect(packageOf("@scope/store/none", importer)).toEqual({ name: "@scope/store", file, spec: "@scope/store/none/rpc-runtime" });
   });
 
-  it("will read exports that are the root's conditions themselves", () => {
-    const { dir, importer } = installed("store", { remote: "./remote.js", default: "./server.js" });
-
-    expect(packageOf("store", importer)).toMatchObject({ remote: join(dir, "remote.js") });
-    expect(packageOf("store/sub", importer)).toEqual({ name: "store", file: join(dir, "package.json") });
-  });
-
-  it("will not take a package without the condition", () => {
-    for (const exports of [undefined, "./index.js", { ".": "./index.js" }, { ".": { default: "./index.js" } }, { ".": { remote: null } }, { ".": { remote: { require: "./remote.cjs" } } }, { ".": { import: { remote: "./remote.js" } } }, { "./*": { remote: "./*.remote.js" } }]) {
+  it("will not take a package without the path", () => {
+    for (const exports of [undefined, "./index.js", { ".": "./index.js" }, { remote: "./remote.js", default: "./index.js" }, { ".": { remote: "./remote.js" } }, { "./rpc-runtime": null }, { "./rpc-runtime": { require: "./remote.cjs" } }, { "./*": "./*.js" }]) {
       const { dir, importer } = installed("store", exports);
 
-      expect(packageOf("store", importer)).toEqual({ name: "store", file: join(dir, "package.json") });
+      expect(packageOf("store", importer)).toEqual({ name: "store", file: join(dir, "package.json"), spec: "store/rpc-runtime" });
     }
   });
 
   it("will give no file for a target that leaves the package", () => {
     for (const target of ["../secret.js", "./lib/../../secret.js", "/etc/secret.js", "remote.js", "./.."]) {
-      const { dir, importer } = installed("store", { remote: target });
+      const { importer } = installed("store", { "./rpc-runtime": target });
+      const found = packageOf("store", importer);
 
-      expect(packageOf("store", importer)).toEqual({ name: "store", file: join(dir, "package.json"), target });
+      expect(found).toMatchObject({ target });
+      expect(found).not.toHaveProperty("remote");
     }
   });
 
-  it("will take a package.json it cannot read as one without the condition", () => {
+  it("will take a package.json it cannot read as one without the path", () => {
     for (const source of ["{ not json", "null", "5", `"store"`]) {
-      const { dir, importer } = installed("store", { remote: "./remote.js" });
+      const { dir, importer } = installed("store", { "./rpc-runtime": "./remote.js" });
 
       mkdirSync(join(dir, "dist"));
       writeFileSync(join(dir, "dist/package.json"), source);
@@ -69,23 +65,23 @@ describe("packageOf", () => {
       writeFileSync(join(dir, "package.json"), source);
       utimesSync(join(dir, "package.json"), new Date(), new Date(Date.now() + 5000));
 
-      expect(packageOf("store", importer)).toEqual({ name: "store", file: join(dir, "package.json") });
+      expect(packageOf("store", importer)).toEqual({ name: "store", file: join(dir, "package.json"), spec: "store/rpc-runtime" });
       expect(packageOf("store", importer, join(dir, "dist/index.js"))).toBeUndefined();
     }
   });
 
-  it("will give the entry where a linked package really is, and none for a package not installed", () => {
-    const { root, dir, importer } = installed("real", { ".": { remote: "./remote.js" } });
+  it("will give the file where a linked package really is, and none for a package not installed", () => {
+    const { root, dir, importer } = installed("real", { "./rpc-runtime": "./remote.js" });
 
     symlinkSync(dir, join(root, "node_modules/linked"));
 
-    expect(packageOf("linked", importer)).toEqual({ name: "linked", file: join(dir, "package.json"), target: "./remote.js", remote: join(dir, "remote.js") });
+    expect(packageOf("linked", importer)).toEqual({ name: "linked", file: join(dir, "package.json"), spec: "linked/rpc-runtime", target: "./remote.js", remote: join(dir, "remote.js") });
     expect(packageOf("missing", importer)).toBeUndefined();
     expect(packageOf("", importer)).toBeUndefined();
   });
 
   it("will find a resolved file's package by its name alone", () => {
-    const { dir, importer } = installed("store", { remote: "./remote.js" });
+    const { dir, importer } = installed("store", { "./rpc-runtime": "./remote.js" });
 
     mkdirSync(join(dir, "dist"));
     writeFileSync(join(dir, "dist/package.json"), `{ "type": "module" }`);
@@ -100,7 +96,7 @@ describe("packageOf", () => {
     expect(packageOf("store", importer)).not.toHaveProperty("remote");
     expect(packageOf("store", importer)).not.toHaveProperty("remote");
 
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "store", exports: { remote: "./remote.js" } }));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "store", exports: { "./rpc-runtime": "./remote.js" } }));
     utimesSync(join(dir, "package.json"), new Date(), new Date(Date.now() + 5000));
 
     expect(packageOf("store", importer)).toMatchObject({ remote: join(dir, "remote.js") });

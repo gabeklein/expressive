@@ -233,16 +233,16 @@ describe("remote classes", () => {
     for (const module of modules) manifest.modules.set(module.file, module);
     return manifest;
   };
-  const note = { name: "Note", from: "/app/node_modules/vendor/remote.js", base: "Type", address: "/api/admin/notes/Note" };
+  const note = { name: "Note", from: "vendor/rpc-runtime", base: "Type", address: "/api/admin/notes/Note" };
   const NOTES = exposed("/app/api/admin/notes.ts", { remotes: [note] });
 
-  it("will stub a class as what the base of its package's remote entry makes of it, each base imported once", () => {
+  it("will stub a class as what the base of its package's rpc-runtime makes of it, each base imported once", () => {
     const stub = calls().stub(exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Tag" }, { ...note, name: "Late", base: "Fault" }] }), at, { at: "/api/admin/notes" });
 
     expect(stub).toBe([
       `import { call, define, remote } from "@expressive/rpc";`,
-      `import { Type as r0 } from "../../node_modules/vendor/remote.js";`,
-      `import { Fault as r1 } from "../../node_modules/vendor/remote.js";`,
+      `import { Type as r0 } from "vendor/rpc-runtime";`,
+      `import { Fault as r1 } from "vendor/rpc-runtime";`,
       `const at = "/api/admin/notes";`,
       `export const Note = remote(r0, at, "Note");`,
       `export const Tag = remote(r0, at, "Tag");`,
@@ -274,7 +274,7 @@ describe("remote classes", () => {
 
     expect(stub).toBe([
       `import { call as _call, define as _define, remote as _remote } from "@expressive/rpc";`,
-      `import { Type as _r0 } from "../node_modules/vendor/remote.js";`,
+      `import { Type as _r0 } from "vendor/rpc-runtime";`,
       `const _at = "/a";`,
       `export const r0 = () => _call(_at, "r0");`,
       `export const remote = (a0) => _call(_at, "remote", { "id": a0 });`,

@@ -1031,7 +1031,7 @@ describe("remote classes", () => {
   const REMOTE = {
     "node_modules/tally/package.json": vendor("package.json"),
     "node_modules/tally/server.js": vendor("server.js"),
-    "node_modules/tally/remote.js": vendor("remote.js"),
+    "node_modules/tally/rpc-runtime.js": vendor("rpc-runtime.js"),
     "node_modules/faults/package.json": `{ "name": "faults", "type": "module", "exports": "./index.js" }`,
     "node_modules/faults/index.js": `export class Fault extends Error { static from = "the faults package"; }`,
     "src/main.ts": `import { Note, Invalid } from "../api/admin/notes"; console.log(Note, Invalid);`,
@@ -1049,12 +1049,12 @@ describe("remote classes", () => {
     `,
   };
 
-  it("will stub a class as what the base of its package's remote entry makes of it, and another package's as an error", async () => {
+  it("will stub a class as what the base of its package's rpc-runtime makes of it, and another package's as an error", async () => {
     const server = await serve(project(REMOTE));
     const stub = (await server.transformRequest("/api/admin/notes.ts"))!.code;
 
     expect(stub).toMatch(/remote \} from ".*rpc\/src\/index\.ts"/);
-    expect(stub).toMatch(/import \{ Table as r0 \} from "\/node_modules\/tally\/remote\.js/);
+    expect(stub).toMatch(/import \{ Table as r0 \} from "\/node_modules\/tally\/rpc-runtime\.js/);
     expect(stub).toContain(`export const Note = remote(r0, at, "Note");`);
     expect(stub).toContain(`export const Invalid = define("Invalid", "Invalid");\nexport const Full = define("Full", "Full");`);
     expect(stub.match(/tally/g)).toHaveLength(1);
@@ -1076,10 +1076,10 @@ describe("remote classes", () => {
     expect(await post("/admin/notes", "Full", [{}], "admin")).toMatchObject({ status: 404 });
   });
 
-  it("will fail the build when the package's remote entry is not an ES module", async () => {
-    const server = await serve(project({ ...REMOTE, "node_modules/tally/remote.js": `exports.Table = class {};` }));
+  it("will fail the build when the package's rpc-runtime is not an ES module", async () => {
+    const server = await serve(project({ ...REMOTE, "node_modules/tally/rpc-runtime.js": `exports.Table = class {};` }));
 
-    await expect(server.transformRequest("/api/admin/notes.ts")).rejects.toThrow("api/admin/notes.ts: tally's remote entry must be an ES module.");
+    await expect(server.transformRequest("/api/admin/notes.ts")).rejects.toThrow("api/admin/notes.ts: tally's rpc-runtime must be an ES module.");
   });
 
   it("will not follow a base an alias resolves into the app", async () => {
@@ -1105,11 +1105,11 @@ describe("remote classes", () => {
     expect(await post("/kinds", "Sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
   });
 
-  it("will stub a class again once its linked package gains or loses its remote entry", async () => {
+  it("will stub a class again once its linked package gains or loses its rpc-runtime", async () => {
     const root = project({
       "linked/tally/package.json": `{ "name": "tally", "type": "module", "exports": "./server.js" }`,
       "linked/tally/server.js": vendor("server.js"),
-      "linked/tally/remote.js": vendor("remote.js"),
+      "linked/tally/rpc-runtime.js": vendor("rpc-runtime.js"),
       "api/notes.ts": `import { Table } from "tally"; export class Note extends Table {}`,
     });
 
@@ -1128,12 +1128,12 @@ describe("remote classes", () => {
     writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
     await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = define("Note", "Note");`), { timeout: 5000 });
 
-    writeFileSync(join(root, "linked/tally/remote.js"), `export class Other {}`);
+    writeFileSync(join(root, "linked/tally/rpc-runtime.js"), `export class Other {}`);
     writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
     await new Promise(ready => setTimeout(ready, 600));
     expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
 
-    writeFileSync(join(root, "linked/tally/remote.js"), vendor("remote.js"));
+    writeFileSync(join(root, "linked/tally/rpc-runtime.js"), vendor("rpc-runtime.js"));
     await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = remote(r0, at, "Note");`), { timeout: 5000 });
   }, 15_000);
 
@@ -1169,7 +1169,7 @@ describe("remote classes", () => {
     expect(await post("/notes", "list")).toEqual({ status: 200, body: [] });
   });
 
-  it("will build a client holding the remote entry alone, and a server answering with the package's own", async () => {
+  it("will build a client holding the rpc-runtime alone, and a server answering with the package's own", async () => {
     const root = project(REMOTE);
     const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ base: "/api" })], resolve: SOURCES }, null);
 

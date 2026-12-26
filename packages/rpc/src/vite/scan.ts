@@ -9,7 +9,7 @@ import { packageOf, type Package } from "./entry";
 export interface Sources {
   resolve(spec: string, importer: string): Promise<string | undefined>;
   read(file: string): string;
-  /** Told each `package.json` and remote entry that decides whether a class is remote. */
+  /** Told each `package.json` and rpc-runtime file that decides whether a class is remote. */
   watch?(file: string): void;
 }
 
@@ -20,7 +20,7 @@ export interface ErrorClass {
   parent?: Parent;
 }
 
-/** An exported class whose base its package's `remote` entry exports: `base` is the export of file `from` it extends. */
+/** An exported class whose base its package's rpc-runtime exports: `base` is the export of specifier `from` it extends. */
 export interface RemoteClass {
   name: string;
   from: string;
@@ -88,7 +88,7 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
  * What a module under the folder gives the client. With `only`, the rest of its exports stay on the server
  * unchecked, save Error classes, which still cross; its default is a gate only if `only` names it.
  *
- * A class whose base is of a package's `remote` entry crosses only if `only` names it.
+ * A class whose base is of a package's rpc-runtime crosses only if `only` names it.
  */
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
@@ -308,14 +308,14 @@ function remoteOf(end: Based, { name: base }: Import, parent?: Parent, found?: P
   const { name: pkg, target, remote } = found;
   const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
 
-  if (!remote) return refuse(`${pkg} names ${JSON.stringify(target)} as its remote entry - an export target starts with "./" and stays inside the package.`);
+  if (!remote) return refuse(`${pkg} names ${JSON.stringify(target)} as its rpc-runtime - an export target starts with "./" and stays inside the package.`);
 
   const entry = parsed(remote);
 
-  if (!entry) return refuse(`${pkg}'s remote entry ${target} is missing.`);
-  if (!entry.body.some(isModule)) return refuse(`${pkg}'s remote entry must be an ES module.`);
+  if (!entry) return refuse(`${pkg}'s rpc-runtime ${target} is missing.`);
+  if (!entry.body.some(isModule)) return refuse(`${pkg}'s rpc-runtime must be an ES module.`);
 
-  return provides(remote, base) === false ? end : { ...end, remote: { from: remote, base, parent } };
+  return provides(remote, base) === false ? end : { ...end, remote: { from: found.spec, base, parent } };
 }
 
 const isModule = (node: Statement) => /^(Import|Export)/.test(node.type);

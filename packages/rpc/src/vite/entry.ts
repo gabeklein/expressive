@@ -5,7 +5,9 @@ export interface Package {
   name: string;
   /** Its `package.json`. */
   file: string;
-  /** What its `exports` names under the `remote` condition, for the subpath asked. */
+  /** The specifier of its rpc-runtime, for the subpath asked. */
+  spec: string;
+  /** What its `exports` names for that specifier. */
   target?: string;
   /** That target as a file - unset when it does not stay inside the package. */
   remote?: string;
@@ -43,15 +45,10 @@ function parsed(file: string): Pick<Read, "name" | "exports"> {
   }
 }
 
-function remoteOf(exports: unknown, subpath: string): string | undefined {
-  if (!exports || typeof exports != "object") return;
-
-  const map = exports as Record<string, unknown>;
-  const paths = Object.keys(map).some(key => key.startsWith("."));
-  const conditions = paths ? map[subpath] : subpath === "." ? map : undefined;
-  const remote = conditions && typeof conditions == "object" ? (conditions as Record<string, unknown>).remote : undefined;
-  const { import: module, default: fallback } = (remote && typeof remote == "object" ? remote : { default: remote }) as Record<string, unknown>;
-  const file = module ?? fallback;
+function runtimeOf(exports: unknown, subpath: string): string | undefined {
+  const entry = exports && typeof exports == "object" ? (exports as Record<string, unknown>)[`${subpath}/rpc-runtime`] : undefined;
+  const { browser, import: module, default: fallback } = (entry && typeof entry == "object" ? entry : { default: entry }) as Record<string, unknown>;
+  const file = browser ?? module ?? fallback;
 
   return typeof file == "string" ? file : undefined;
 }
@@ -71,11 +68,11 @@ export function packageOf(spec: string, importer: string, resolved?: string): Pa
 
     if (found && (!resolved || found.name === name)) {
       const real = realpathSync(file);
-      const target = remoteOf(found.exports, "." + sub);
+      const target = runtimeOf(found.exports, "." + sub);
       const remote = target?.startsWith("./") ? join(dirname(real), target) : undefined;
       const inside = remote && !/^\.\.(\/|\\|$)/.test(relative(dirname(real), remote));
 
-      return { name, file: real, ...(target && { target }), ...(inside && { remote }) };
+      return { name, file: real, spec: `${name}${sub}/rpc-runtime`, ...(target && { target }), ...(inside && { remote }) };
     }
 
     if (dir === dirname(dir)) return;
