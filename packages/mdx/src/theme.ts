@@ -1,7 +1,12 @@
 import { Css } from "@expressive/dev";
 
-/** What `Prose` and `Docs` are styled with. A site sets the variables; colors follow the page's `color-scheme`. */
-class Theme extends Css {
+/**
+ * The `Css` pack `Prose` and `Docs` are styled with, for pieces shown with them that match.
+ *
+ * Use it as is, or extend it with names of your own. Its variables are `--mdx-*` in CSS, for a site to set.
+ * Their values come with either, and colors follow the page's `color-scheme`.
+ */
+export class Theme extends Css {
   readonly $ink = "--mdx-ink";
   readonly $soft = "--mdx-soft";
   /** The page `Docs` fills. */
@@ -20,7 +25,9 @@ class Theme extends Css {
   /** Left above a heading a link scrolls to. */
   readonly $offset = "--mdx-offset";
 
+  /** No room beside the page for its contents. */
   readonly $medium = "@media (max-width: 1279px)";
+  /** Nor for the sidebar. */
   readonly $narrow = "@media (max-width: 767px)";
 
   row(gap?: number) {
@@ -32,6 +39,13 @@ class Theme extends Css {
     return { [`border${side}`]: ["1px", "solid", "var(--mdx-line)"] };
   }
 
+  /** A button without the browser's look. */
+  bare() {
+    return { font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer" };
+  }
+}
+
+class Own extends Theme {
   heading(fontSize: string) {
     return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
   }
@@ -45,14 +59,9 @@ class Theme extends Css {
   current() {
     return { fontWeight: 500, color: "var(--mdx-accent)" };
   }
-
-  /** A button without the browser's look. */
-  bare() {
-    return { font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer" };
-  }
 }
 
-export const style = Theme.use({
+export const style = Own.use({
   $ink: "light-dark(#121316, #ebebeb)",
   $soft: "light-dark(#646973, #b0b0b0)",
   $paper: "light-dark(#fafafa, #121212)",
