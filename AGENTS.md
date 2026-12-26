@@ -25,6 +25,7 @@ packages/dev    - App host over Vite: dom, file routes, rpc (@expressive/dev)
 packages/orm    - Entities on Model, driver contract, Query, memory driver (@expressive/orm)
 packages/sql    - SQL generator, datatypes, SQLite; re-exports orm (@expressive/sql)
 packages/postgres - Postgres and PGlite; re-exports sql (@expressive/postgres)
+packages/mongo  - MongoDB driver, experimental and unpublished (@expressive/mongo)
 examples/       - Playground of crawlable example pages (see examples/AGENTS.md)
 website/        - Docs site
 ```
