@@ -84,7 +84,8 @@ function reconcileChildren(owner: Fiber, parent: globalThis.Node, before: global
 }
 
 function patch(old: Fiber | undefined, value: RenderNode, parent: globalThis.Node, before: globalThis.Node | null, context: Context, boundary?: Boundary, appearance?: Appearance): Fiber {
-  if (!old || !compatible(old, value)) return mount(value, parent, old?.start || before, context, boundary, appearance);
+  if (!old || !compatible(old, value))
+    return mount(value, parent, old?.start.parentNode === parent ? old.start : before, context, boundary, appearance);
 
   if (old.ownBoundary) old.ownBoundary.parent = boundary;
   old.boundary = old.ownBoundary || boundary;
