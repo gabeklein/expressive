@@ -31,3 +31,11 @@ it("will copy its text, and say so for a moment", async () => {
   expect(label()).toBe("Copy code");
   unmount();
 });
+
+it("will show its title", () => {
+  const root = document.createElement("div");
+  const unmount = render(<Pre data-title="app.ts">code</Pre>, root);
+
+  expect(root.textContent).toBe("app.tscode");
+  unmount();
+});

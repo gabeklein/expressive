@@ -1,6 +1,6 @@
 import { Link, type JSX } from "@expressive/dev";
 
-import { Mdx, outward } from "./mdx";
+import { Mdx, outward, useMDXComponents } from "./mdx";
 import { style } from "./theme";
 
 /** Another site, by scheme or host. */
@@ -51,7 +51,7 @@ export function Paragraph(props: Props<"p">) {
 style(Paragraph, $ => ({ margin: [$.gap, 0] }));
 
 /** Stays in the app for a path below the outermost `Mdx`, unless it names a file. Another site opens in a new tab, and a relative link is the browser's. */
-export function Anchor({ href = "", ...props }: Omit<Props<"a">, "href"> & { href?: string }) {
+export function Jump({ href = "", ...props }: Omit<Props<"a">, "href"> & { href?: string }) {
   const section = outward(Mdx.get()).at(-1)!.resolve(".").replace(/\/$/, "");
   const [path] = href.split(/[?#]/);
   const inside = path[0] == "/" && `${path}/`.startsWith(`${section}/`) && !file.test(path);
@@ -60,6 +60,10 @@ export function Anchor({ href = "", ...props }: Omit<Props<"a">, "href"> & { hre
   if (inside) return <Link {...props} to={href} />;
 
   return <a {...props} href={href} />;
+}
+
+export function Anchor(props: Parameters<typeof Jump>[0]) {
+  return <Jump {...props} />;
 }
 
 style(Anchor, $ => ({ color: $.ink, fontWeight: 500, textDecorationThickness: "1.5px", textUnderlineOffset: "3.5px", ":hover": { opacity: 0.8 } }));
@@ -82,7 +86,11 @@ export function Item(props: Props<"li">) {
 
 style(Item, { margin: [8, 0], ":has(> input)": { listStyle: "none" } });
 
-export function Quote(props: Props<"blockquote">) {
+export function Quote({ "data-callout": type, ...props }: Props<"blockquote"> & { "data-callout"?: string }) {
+  const { Callout } = useMDXComponents();
+
+  if (type && Callout) return <Callout type={type}>{props.children}</Callout>;
+
   return <blockquote {...props} />;
 }
 
