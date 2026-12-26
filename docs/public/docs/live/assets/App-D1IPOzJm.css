@@ -1,1 +1,0 @@
-.stopwatch{align-items:center;gap:var(--s3);flex-direction:column;display:flex}.stopwatch h1{margin:0}.time{font-size:var(--t-3xl,var(--t-2xl));font-variant-numeric:tabular-nums;letter-spacing:.05em;color:var(--fg-soft);margin:0;font-weight:700;transition:color .2s}.time.running{color:var(--accent)}.controls{gap:var(--s2);display:flex}
