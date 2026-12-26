@@ -721,7 +721,7 @@ describe("vite host", () => {
   it("will see a server module's classes once it is added back where hot updates are off", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
-      "api/orders.ts": `export async function list() {}`,
+      "api/orders.ts": `export class First extends Error {}`,
       "app/(a).tsx": `import { Route } from "@expressive/dev"; import * as orders from "../api/orders"; export default class A extends Route { label = Object.keys(orders).sort().join(); }`,
     }));
     const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { watch: null, hmr: false } });
@@ -729,10 +729,12 @@ describe("vite host", () => {
 
     servers.push(server);
 
-    expect(await routes()).toContain('label: "default"');
+    expect(await routes()).toContain('label: "First,default"');
 
     rmSync(join(root, "api/orders.ts"));
     server.watcher.emit("unlink", join(root, "api/orders.ts"));
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "default"'), { timeout: 15_000 });
+
     writeFileSync(join(root, "api/orders.ts"), `export class Back extends Error {}`);
     server.watcher.emit("add", join(root, "api/orders.ts"));
     await vi.waitFor(async () => expect(await routes()).toContain('label: "Back,default"'), { timeout: 15_000 });
