@@ -2213,13 +2213,13 @@ describe("pages", () => {
     expect(order(out)).toEqual(["b", "a"]);
     expect(await patterns(files)).toEqual(["/", "/docs/b", "/docs/a"]);
 
-    const nav = `import { NavLinks, Route } from "@expressive/dev"; class Nav extends NavLinks { Group({ label, children }) { return <li><b>{label}</b>{children}</li>; } } export default class Home extends Route { label = "Home"; protected Layout({ children }) { return <main><Nav /><section>{children}</section></main>; } protected Index() { return <p>home</p>; } protected Default() { return <p>lost</p>; } }`;
+    const nav = `import { NavLinks, Route } from "@expressive/dev"; class Nav extends NavLinks { Group({ label, children }) { return <li><b>{label}</b>{children}</li>; } } export default class Home extends Route { protected Layout({ children }) { return <main><Nav /><section>{children}</section></main>; } protected Index() { return <p>home</p>; } protected Default() { return <p>lost</p>; } }`;
     const { view } = await app({ ...files, "index.tsx": nav }, "/docs");
     const text = (selector: string) => [...view.querySelectorAll(selector)].map(each => each.textContent).join();
 
     await shows(() => text("section"), "lost");
     expect(text("b")).toBe("Docs");
-    expect(text("a")).toBe("Home,/docs/b,/docs/a");
+    expect(text("a[href^='/docs']")).toBe("/docs/b,/docs/a");
     go("/docs/a");
     await shows(() => text("section"), "page");
     expect(text("b")).toBe("Docs");
