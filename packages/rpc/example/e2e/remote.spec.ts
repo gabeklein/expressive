@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("will stand in for a class another package holds on the server", async ({ page }) => {
   await page.goto("/");
@@ -21,20 +21,45 @@ test("will run the folder's gate before the class answers", async ({ page }) => 
   await expect(page.getByRole("alert")).toHaveText("Forbidden HttpError: Admins only.");
 });
 
-test("will keep the class's own code on the server", async ({ page, request }) => {
+function sourcesOf(page: Page) {
   const sources: string[] = [];
 
   page.on("response", async response => {
     if (/\.(js|ts)(\?|$)/.test(response.url())) sources.push(await response.text().catch(() => ""));
   });
 
+  return () => sources.join("\n");
+}
+
+test("will load the package's remote entry for the class, and none of its server entry", async ({ page, request }) => {
+  const sources = sourcesOf(page);
+
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in as admin" }).click();
   await page.getByRole("button", { name: "Jot a note" }).click();
   await expect(page.locator("#noted")).toContainText("Remember");
 
-  expect(sources.join("\n")).toContain("static remote");
-  expect(sources.join("\n")).not.toContain("server only");
-  expect(sources.join("\n")).not.toContain("static serve");
+  expect(sources()).toContain("static remote");
+  expect(sources()).not.toContain("server only");
+  expect(sources()).not.toContain("static serve");
   expect((await request.get("/admin/notes/Note")).status()).toBe(405);
+});
+
+test("will leave the page's own import of the package on its normal entry", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Import tally" }).click();
+
+  await expect(page.locator("#noted")).toHaveText("tally, imported here, serves");
+});
+
+test("will throw an error class of a package with no remote entry by name, the package left on the server", async ({ page }) => {
+  const sources = sourcesOf(page);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in as admin" }).click();
+  await page.getByRole("button", { name: "Overdraw" }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("Overdrawn: Nothing left to draw.");
+  expect(sources()).not.toContain("ledger internals");
+  expect(sources()).not.toContain("LedgerError");
 });

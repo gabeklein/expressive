@@ -6,6 +6,7 @@
     "packages/*",
     "packages/rpc/example",
     "packages/rpc/example/vendor",
+    "packages/rpc/example/ledger",
     "website",
     "examples"
   ],

@@ -1,11 +1,11 @@
 import { configure, Forbidden, HttpError, NotFound, Unauthorized } from "@expressive/rpc";
-import { Note } from "../api/admin/notes";
+import { Note, Overdrawn, overdraw } from "../api/admin/notes";
 import { stats } from "../api/admin/stats";
 import { theme } from "../api/prefs";
 import { add, done, list, ProOnly, type Todo } from "../api/todos";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const KINDS = { ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
+const KINDS = { Overdrawn, ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
 
 configure({
   transport(request) {
@@ -92,6 +92,13 @@ $("note").onclick = () => attempt(async () => {
 $("notes").onclick = () => attempt(async () => {
   const notes: Shown[] = await Shown.all();
   $("noted").textContent = `${notes.length}: ${notes.map(note => note.label).join(", ")}`;
+});
+
+$("overdraw").onclick = () => attempt(overdraw);
+
+$("own").onclick = () => attempt(async () => {
+  const { Table } = await import("tally");
+  $("noted").textContent = `tally, imported here, ${"serve" in Table ? "serves" : "stands in"}`;
 });
 
 $<HTMLFormElement>("new").onsubmit = event => {

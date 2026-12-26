@@ -1,0 +1,9 @@
+{
+  "name": "ledger",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Fixture: a package with no remote entry, whose error class a server module extends.",
+  "exports": "./index.js"
+}
