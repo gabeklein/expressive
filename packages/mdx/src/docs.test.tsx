@@ -1,38 +1,52 @@
 // @vitest-environment happy-dom
 
-import { render } from "@expressive/dom";
-import { NotFound, Route } from "@expressive/dev";
-import { Router } from "@expressive/router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { render } from '@expressive/dom';
+import { NotFound, Route } from '@expressive/dev';
+import { Router } from '@expressive/router';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-import { Compiled, Docs } from ".";
+import { Compiled, Docs } from '.';
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 40));
-const Setup = () => <Compiled toc={[{ depth: 2, id: "one", title: "One" }]}><h2 id="one">One</h2></Compiled>;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+const Setup = () => (
+  <Compiled toc={[{ depth: 2, id: 'one', title: 'One' }]}>
+    <h2 id="one">One</h2>
+  </Compiled>
+);
 const Plain = () => <p>plain</p>;
 
 class Site extends Docs {
-  label = "Site";
-  site = "Site";
+  label = 'Site';
+  site = 'Site';
 }
 
 beforeEach(() => {
-  document.head.innerHTML = document.body.innerHTML = "";
-  vi.stubGlobal("scrollTo", () => {});
+  document.head.innerHTML = document.body.innerHTML = '';
+  vi.stubGlobal('scrollTo', () => {});
 });
 
 async function visit(url: string, Section: typeof Docs = Site) {
   let router!: Router;
 
-  document.body.append(document.createElement("div"));
+  document.body.append(document.createElement('div'));
 
   const unmount = render(
-    <Router url={url} is={is => void (router = is)}>
+    <Router url={url} is={(is) => void (router = is)}>
       <Section to="docs">
         <Route as={Plain} />
-        <Route to="setup" label="Setup" meta={{ description: "Start" }} as={Setup} />
+        <Route
+          to="setup"
+          label="Setup"
+          meta={{ description: 'Start' }}
+          as={Setup}
+        />
         <Route to="bare" as={Plain} />
-        <Route none as={() => { throw new NotFound(); }} />
+        <Route
+          none
+          as={() => {
+            throw new NotFound();
+          }}
+        />
       </Section>
     </Router>,
     document.body.firstElementChild!
@@ -42,29 +56,36 @@ async function visit(url: string, Section: typeof Docs = Site) {
   return { router, unmount };
 }
 
-it("will title the page and frame it with its pages and contents", async () => {
-  const { router, unmount } = await visit("/docs/setup");
-  const text = (selector: string) => [...document.querySelectorAll(selector)].map(each => each.textContent);
+it('will title the page and frame it with its pages and contents', async () => {
+  const { router, unmount } = await visit('/docs/setup');
+  const text = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((each) => each.textContent);
 
-  expect(document.title).toBe("Setup - Site");
-  expect(document.head.querySelector("meta")!.getAttribute("content")).toBe("Start");
-  expect(text("article h1")).toEqual(["Setup"]);
-  expect(text(`[aria-label="Pages"] a`)).toEqual(["Site", "Setup", "/docs/bare"]);
-  expect(text(`[aria-label="On this page"] a`)).toEqual(["One", "One"]);
+  expect(document.title).toBe('Setup - Site');
+  expect(document.head.querySelector('meta')!.getAttribute('content')).toBe(
+    'Start'
+  );
+  expect(text('article h1')).toEqual(['Setup']);
+  expect(text(`[aria-label="Pages"] a`)).toEqual([
+    'Site',
+    'Setup',
+    '/docs/bare'
+  ]);
+  expect(text(`[aria-label="On this page"] a`)).toEqual(['One', 'One']);
 
-  router.go("/docs");
+  router.go('/docs');
   await settle();
-  expect(document.title).toBe("Site");
+  expect(document.title).toBe('Site');
   expect(text(`[aria-label="On this page"]`)).toEqual([]);
 
-  router.go("/docs/bare");
+  router.go('/docs/bare');
   await settle();
-  expect(document.title).toBe("Site");
+  expect(document.title).toBe('Site');
 
-  router.go("/docs/nowhere");
+  router.go('/docs/nowhere');
   await settle();
-  expect(document.title).toBe("Not found - Site");
-  expect(text("article")[0]).toContain("Page not found");
+  expect(document.title).toBe('Not found - Site');
+  expect(text('article')[0]).toContain('Page not found');
   unmount();
 });
 
@@ -73,42 +94,60 @@ it("will keep its pieces for a Layout of one's own", async () => {
     protected Layout({ children }: { children?: any }) {
       const { Article, Nav, Pager } = this;
 
-      return <main><Nav /><Article>{children}</Article><Pager /></main>;
+      return (
+        <main>
+          <Nav />
+          <Article>{children}</Article>
+          <Pager />
+        </main>
+      );
     }
   }
 
-  const { unmount } = await visit("/docs/setup", Bare);
-  const links = (selector: string) => [...document.querySelectorAll(`main > ${selector} a`)].map(each => each.getAttribute("href"));
+  const { unmount } = await visit('/docs/setup', Bare);
+  const links = (selector: string) =>
+    [...document.querySelectorAll(`main > ${selector} a`)].map((each) =>
+      each.getAttribute('href')
+    );
 
-  expect(document.querySelector("aside")).toBeNull();
-  expect(document.querySelectorAll("main a[aria-current]").length).toBeGreaterThan(0);
-  expect(links(`[aria-label="Previous and next page"]`)).toEqual(["/docs", "/docs/bare"]);
+  expect(document.querySelector('aside')).toBeNull();
+  expect(
+    document.querySelectorAll('main a[aria-current]').length
+  ).toBeGreaterThan(0);
+  expect(links(`[aria-label="Previous and next page"]`)).toEqual([
+    '/docs',
+    '/docs/bare'
+  ]);
   unmount();
 });
 
-it("will leave out a piece that renders nothing", async () => {
+it('will leave out a piece that renders nothing', async () => {
   class Quiet extends Site {
-    protected Pager() { return null; }
+    protected Pager() {
+      return null;
+    }
   }
 
-  const { unmount } = await visit("/docs/setup", Quiet);
+  const { unmount } = await visit('/docs/setup', Quiet);
 
-  expect(document.querySelector(`[aria-label="Previous and next page"]`)).toBeNull();
-  expect(document.querySelector("article")).not.toBeNull();
+  expect(
+    document.querySelector(`[aria-label="Previous and next page"]`)
+  ).toBeNull();
+  expect(document.querySelector('article')).not.toBeNull();
   unmount();
 });
 
-it("will title a page alone without a site", async () => {
-  const { unmount } = await visit("/docs/setup", Docs);
+it('will title a page alone without a site', async () => {
+  const { unmount } = await visit('/docs/setup', Docs);
 
-  expect(document.title).toBe("Setup");
+  expect(document.title).toBe('Setup');
   unmount();
 });
 
-it("will open the menu, closed by Escape, the page behind or another page", async () => {
-  const { router, unmount } = await visit("/docs");
+it('will open the menu, closed by Escape, the page behind or another page', async () => {
+  const { router, unmount } = await visit('/docs');
   const button = document.querySelector<HTMLElement>(`[aria-label="Menu"]`)!;
-  const open = () => button.getAttribute("aria-expanded") == "true";
+  const open = () => button.getAttribute('aria-expanded') == 'true';
   const press = async () => {
     button.click();
     await settle();
@@ -116,21 +155,23 @@ it("will open the menu, closed by Escape, the page behind or another page", asyn
   };
 
   await press();
-  dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
   await settle();
   expect(open()).toBe(true);
 
-  dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   await settle();
   expect(open()).toBe(false);
 
   await press();
-  (document.querySelector("aside")!.previousElementSibling as HTMLElement).click();
+  (
+    document.querySelector('aside')!.previousElementSibling as HTMLElement
+  ).click();
   await settle();
   expect(open()).toBe(false);
 
   await press();
-  router.go("/docs/setup");
+  router.go('/docs/setup');
   await settle();
   expect(open()).toBe(false);
   unmount();
