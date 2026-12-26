@@ -588,6 +588,18 @@ describe("build", () => {
     expect(await post("/", "ping")).toEqual({ status: 200, body: "pong" });
   });
 
+  it("will build the server as one file, a lazily imported module included", async () => {
+    const root = project({
+      "api/index.ts": `export async function ping() { return (await import("../late")).pong; }`,
+      "late.ts": `export const pong = "pong";`,
+      "src/main.ts": `import { ping } from "../api"; ping();`,
+    });
+    const { post } = await build(root, {});
+
+    expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
+    expect(await post("/", "ping")).toEqual({ status: 200, body: "pong" });
+  });
+
   it("will bundle the entry as the server, sharing its modules with the calls", async () => {
     const root = project(ENTRY);
     const { server, post } = await build(root, { entry: "server.ts" });
