@@ -46,6 +46,9 @@ export class Theme extends Css {
 }
 
 class Own extends Theme {
+  /** Room for the sidebar beside the page. */
+  readonly $roomy = "@media (min-width: 768px)";
+
   heading(fontSize: string) {
     return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
   }

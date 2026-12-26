@@ -12,7 +12,7 @@ export default defineConfig({
     vite: 'src/vite.ts'
   },
   platform: 'neutral',
-  external: [/^node:/],
+  external: [/^node:/, /^virtual:/],
   format: ['esm'],
   outputOptions: {
     exports: 'named',
