@@ -1,7 +1,7 @@
 import { Css } from "@expressive/dev";
 
 /**
- * The `Css` pack `Prose` is styled with, for pieces shown with it that match.
+ * The `Css` pack of `Prose`, to style pieces that match it.
  *
  * Use it as is, or extend it with names of your own. Its variables are `--mdx-*` in CSS, for a site to set.
  * Their values come with `Prose`, and colors follow the page's `color-scheme`.
