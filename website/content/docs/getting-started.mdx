@@ -119,7 +119,7 @@ Three things are happening here:
 2. **Destructuring subscribes.** `render()` grabbed `count`, so when `count` changes, this component (and only this component) re-renders. Values it ignores are ignored right back.
 3. **Methods come pre-bound.** `increment` and `decrement` can be passed straight to event handlers - `this` is always correct, no `useCallback` in sight.
 
-Here's that same idea running for real - edit it if you like:
+Here's that same idea running for real:
 
 <Playground of="essentials/counter" />
 

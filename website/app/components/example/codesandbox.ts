@@ -17,6 +17,7 @@ export function openInCodeSandbox(name: string) {
   form.method = 'POST';
   form.action = 'https://codesandbox.io/api/v1/sandboxes/define';
   form.target = '_blank';
+  form.rel = 'noopener';
   form.hidden = true;
 
   for (const [name, value] of Object.entries({ parameters, query: 'file=/App.tsx' })) {

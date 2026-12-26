@@ -59,8 +59,8 @@ export default class Example extends Component {
     return !this.narrow || this.mode === 'preview';
   }
 
-  onSelect(is: typeof this.mode) {
-    this.mode = is;
+  onSelect(mode: typeof this.mode) {
+    this.mode = mode;
   }
 
   toggleSplit() {
@@ -121,7 +121,7 @@ export default class Example extends Component {
         ref={layout}
         style={{ flexDirection: narrow || stacked ? 'column' : 'row' }}
         className="relative flex h-full min-h-0 overflow-hidden rounded-lg border border-fd-border bg-fd-background">
-        <Editor />
+        <SourcePanel />
         {!narrow && <Divider />}
         <div
           className="relative min-h-0 min-w-0 flex-1"
@@ -135,8 +135,8 @@ export default class Example extends Component {
   }
 }
 
-function Editor() {
-  const { file, files, is, mode, name, narrow, onSelect, ratio, showSource } = Example.get();
+function SourcePanel() {
+  const { file, files, is, name, narrow, ratio, showSource } = Example.get();
   const active = file || files[0];
 
   return (
@@ -158,7 +158,7 @@ function Editor() {
               </button>
             ))}
         </div>
-        {narrow && <Switcher panel={mode} onSelect={onSelect} />}
+        {narrow && <Switcher />}
       </div>
       {showSource && <Source key={active} name={name} file={active} />}
     </div>
@@ -282,27 +282,24 @@ function SplitSwitcher() {
   );
 }
 
-function Switcher({
-  panel,
-  onSelect,
-}: {
-  panel: 'preview' | 'code';
-  onSelect: (v: 'preview' | 'code') => void;
-}) {
+function Switcher() {
+  const { mode, onSelect } = Example.get();
   const button =
     'px-2.5 py-1 text-xs rounded border-none bg-transparent text-fd-muted-foreground cursor-pointer aria-pressed:bg-fd-muted aria-pressed:text-fd-foreground';
 
   return (
-    <div className="flex shrink-0 gap-0.5">
+    <div role="group" aria-label="Panel" className="flex shrink-0 gap-0.5">
       <button
+        type="button"
         className={button}
-        aria-pressed={panel === 'code'}
+        aria-pressed={mode === 'code'}
         onClick={() => onSelect('code')}>
         Code
       </button>
       <button
+        type="button"
         className={button}
-        aria-pressed={panel === 'preview'}
+        aria-pressed={mode === 'preview'}
         onClick={() => onSelect('preview')}>
         Preview
       </button>

@@ -10,12 +10,12 @@ export const EXAMPLE_LABELS = Object.fromEntries(
 );
 
 const FILES = import.meta.glob(
-  ['@examples/{pages,common}/**/*.{ts,tsx,css}', '!@examples/**/*.spec.ts'],
+  ['@examples/{pages,common}/**/*.{ts,tsx,css}', '!@examples/**/{index,*.spec}.ts'],
   { query: '?raw', import: 'default', eager: true }
 ) as Record<string, string>;
 
 const HIGHLIGHTED = import.meta.glob(
-  ['@examples/pages/**/*.{ts,tsx,css}', '!@examples/**/*.spec.ts'],
+  ['@examples/pages/**/*.{ts,tsx,css}', '!@examples/**/{index,*.spec}.ts'],
   { query: '?raw&highlight', import: 'default' }
 ) as Record<string, () => Promise<string>>;
 
@@ -36,8 +36,7 @@ for (const [path, code] of Object.entries(FILES)) {
   const file = segments.pop()!;
 
   if (root === 'common') common[['common', ...segments, file].join('/')] = code;
-  // Group manifests order the nav; they aren't example files.
-  else if (file !== 'index.ts') (examples[segments.join('/')] ??= {})[file] = code;
+  else (examples[segments.join('/')] ??= {})[file] = code;
 }
 
 /** Highlighted markup for one file, rendered at build time. */
@@ -100,7 +99,6 @@ export function projectFor(name: string) {
     ...common,
   };
 
-  // A project has no alias resolution - point at the adjacent folder instead.
   for (const [file, code] of Object.entries(examples[name]))
     files[file] = code.replace(/(['"])@common(?=[/'"])/g, '$1./common');
 
@@ -110,8 +108,12 @@ export function projectFor(name: string) {
   };
 
   for (const code of Object.values(files))
-    for (const [pkg] of code.matchAll(/@expressive\/[a-z-]+/g))
+    for (const [pkg] of code.matchAll(/@expressive\/[a-z-]+/g)) {
+      if (!__PACKAGES__[pkg])
+        throw new Error(`${pkg} is not a published package - an example cannot import it.`);
+
       dependencies[pkg] = __PACKAGES__[pkg];
+    }
 
   files['package.json'] = JSON.stringify(
     {
@@ -120,7 +122,12 @@ export function projectFor(name: string) {
       type: 'module',
       scripts: { dev: 'vite' },
       dependencies,
-      devDependencies: { typescript: '^5', vite: '^7' },
+      devDependencies: {
+        '@types/react': '^19',
+        '@types/react-dom': '^19',
+        typescript: '^5',
+        vite: '^7',
+      },
     },
     null,
     2
@@ -133,6 +140,7 @@ export function projectFor(name: string) {
         moduleResolution: 'Bundler',
         jsx: 'react-jsx',
         strict: true,
+        skipLibCheck: true,
         noEmit: true,
         types: ['vite/client'],
       },
