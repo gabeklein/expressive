@@ -181,7 +181,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     },
 
     configEnvironment(name, config) {
-      if (name === ENV) config.build!.rolldownOptions = { input: { index: ENTRY }, external: [/^cloudflare:/] };
+      if (name === ENV) config.build!.rolldownOptions = { input: { index: ENTRY }, external: [/^cloudflare:/], output: { codeSplitting: false } };
     },
 
     configResolved(config) {
