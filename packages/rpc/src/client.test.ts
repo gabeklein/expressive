@@ -38,6 +38,41 @@ function serve(...replies: Reply[]) {
   return fetch;
 }
 
+describe("remote", () => {
+  it("will have a base with a static remote make the stand-in, sending to the class's own address", async () => {
+    const { remote } = client();
+    const fetch = serve({ body: "kept" });
+    const Base = { remote: vi.fn(({ address, name, send }: { address: string; name: string; send(body: unknown): Promise<unknown> }) => ({ address, name, send })) };
+    const made = remote(Base, "/admin/notes", "Note") as ReturnType<typeof Base.remote>;
+
+    expect(made).toMatchObject({ address: "/admin/notes/Note", name: "Note" });
+    expect(await made.send({ op: "add" })).toBe("kept");
+    expect(fetch).toHaveBeenCalledWith("/admin/notes/Note", expect.objectContaining({ method: "POST", body: `[{"op":"add"}]` }));
+    expect((remote(Base, "/", "Note") as typeof made).address).toBe("/Note");
+  });
+
+  it("will make a class from another's stand-in as its subclass, sending to its own address", async () => {
+    const { remote } = client();
+    const fetch = serve({ body: [{ id: 1 }] });
+    const fixture = "../example/vendor/rpc-runtime.js";
+    const { Table } = await import(/* @vite-ignore */ fixture);
+    const A = remote(Table, "/notes", "A") as { new (): object; all(): Promise<object[]> };
+    const B = remote(A, "/notes", "B") as typeof A;
+
+    expect(B.prototype).toBeInstanceOf(A);
+    expect(A.prototype).toBeInstanceOf(Table);
+    expect((await B.all())[0]).toBeInstanceOf(B);
+    expect(fetch).toHaveBeenCalledWith("/notes/B", expect.objectContaining({ body: "[{}]" }));
+  });
+
+  it("will throw if the base has no static remote", () => {
+    const { remote } = client();
+
+    expect(() => remote(class Table {}, "/todos", "Cart")).toThrow("Cart: its base Table has no static remote().");
+    expect(() => remote(undefined, "/todos", "Cart")).toThrow("Cart: its base has no static remote().");
+  });
+});
+
 describe("call", () => {
   it("will POST the arguments to its path with no connection id, and resolve the value alone", async () => {
     history.replaceState(null, "", "/blog/hello/edit?draft=1");

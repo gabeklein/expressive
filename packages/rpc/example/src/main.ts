@@ -1,10 +1,11 @@
 import { configure, Forbidden, HttpError, NotFound, Unauthorized } from "@expressive/rpc";
+import { fill, Full, Note, Overdrawn, overdraw } from "../api/admin/notes";
 import { stats } from "../api/admin/stats";
 import { theme } from "../api/prefs";
 import { add, done, list, ProOnly, type Todo } from "../api/todos";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const KINDS = { ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
+const KINDS = { Full, Overdrawn, ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
 
 configure({
   transport(request) {
@@ -76,6 +77,29 @@ $("stats").onclick = () => attempt(async () => {
 
 $("dark").onclick = () => attempt(async () => {
   $("theme").textContent = `was ${(await theme("dark")) ?? "unset"}`;
+});
+
+class Shown extends Note {
+  get label() {
+    return `${this.done ? "x" : "-"} ${this.text} #${this.id}`;
+  }
+}
+
+$("note").onclick = () => attempt(async () => {
+  $("noted").textContent = (await Shown.add({ text: "Remember" })).label;
+});
+
+$("notes").onclick = () => attempt(async () => {
+  const notes: Shown[] = await Shown.all();
+  $("noted").textContent = `${notes.length}: ${notes.map(note => note.label).join(", ")}`;
+});
+
+$("overdraw").onclick = () => attempt(overdraw);
+$("fill").onclick = () => attempt(fill);
+
+$("own").onclick = () => attempt(async () => {
+  const { Table } = await import("tally");
+  $("noted").textContent = `tally, imported here, ${"serve" in Table ? "serves" : "stands in"}`;
 });
 
 $<HTMLFormElement>("new").onsubmit = event => {

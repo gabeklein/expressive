@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { route } from "../route";
 import type { Signature } from "../call";
-import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
+import { addressOf, callOf, Calls, groupLines, localsOf, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
 
 const DIR = "/app/api";
@@ -43,7 +43,7 @@ describe("ids", () => {
 describe("callOf", () => {
   const stub = (signature?: Signature) => {
     const call = vi.fn();
-    const fn = new Function("call", "at", `return ${callOf("x", signature)}`)(call, "/at");
+    const fn = new Function("call", "at", `return ${callOf("x", signature, "call", "at")}`)(call, "/at");
     const sent = (...args: unknown[]) => (fn(...args), call.mock.lastCall);
 
     return { fn, sent };
@@ -227,6 +227,98 @@ describe("calls", () => {
   });
 });
 
+describe("remote classes", () => {
+  const calls = (...modules: Exposed[]) => {
+    const manifest = new Calls();
+    for (const module of modules) manifest.modules.set(module.file, module);
+    return manifest;
+  };
+  const note = { name: "Note", from: "vendor/rpc-runtime", base: "Type", address: "/api/admin/notes/Note" };
+  const NOTES = exposed("/app/api/admin/notes.ts", { remotes: [note] });
+
+  it("will stub a class as what the base of its package's rpc-runtime makes of it, each base imported once", () => {
+    const stub = calls().stub(exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Tag" }, { ...note, name: "Late", base: "Fault" }] }), at, { at: "/api/admin/notes" });
+
+    expect(stub).toBe([
+      `import { call, define, remote } from "@expressive/rpc";`,
+      `import { Type as r0 } from "vendor/rpc-runtime";`,
+      `import { Fault as r1 } from "vendor/rpc-runtime";`,
+      `const at = "/api/admin/notes";`,
+      `export const Note = remote(r0, at, "Note");`,
+      `export const Tag = remote(r0, at, "Tag");`,
+      `export const Late = remote(r1, at, "Late");`,
+      "",
+    ].join("\n"));
+  });
+
+  it("will make a class from the client's class of the parent it extends, not the package's base", () => {
+    const stub = calls().stub(exposed("/app/api/a.ts", { calls: ["Tag"], signatures: { Tag: [] }, remotes: [{ ...note, parent: "Tag" }, { ...note, name: "Late", parent: "Note" }] }), at);
+
+    expect(stub).toBe([
+      `import { call, define, remote } from "@expressive/rpc";`,
+      `const at = "/a";`,
+      `export const Tag = () => call(at, "Tag");`,
+      `export const Note = remote(Tag, at, "Note");`,
+      `export const Late = remote(Note, at, "Late");`,
+      "",
+    ].join("\n"));
+  });
+
+  it("will name the stub's own bindings apart from the module's exports", () => {
+    const stub = calls().stub(exposed("/app/api/a.ts", {
+      calls: ["r0", "remote", "at", "call"],
+      signatures: { r0: [], remote: ["id"], at: null, call: "=" },
+      errors: [{ name: "define" }],
+      remotes: [{ ...note, address: "/a/Note" }],
+    }), at);
+
+    expect(stub).toBe([
+      `import { call as _call, define as _define, remote as _remote } from "@expressive/rpc";`,
+      `import { Type as _r0 } from "vendor/rpc-runtime";`,
+      `const _at = "/a";`,
+      `export const r0 = () => _call(_at, "r0");`,
+      `export const remote = (a0) => _call(_at, "remote", { "id": a0 });`,
+      `export const at = (a0) => _call(_at, "at", a0);`,
+      `export const call = (a0 = undefined) => _call(_at, "call", a0);`,
+      `export const define = _define("define", "define");`,
+      `export const Note = _remote(_r0, _at, "Note");`,
+      "",
+    ].join("\n"));
+  });
+
+  it("will serve a class as a call under its name, through its static serve, and no error class beside it", async () => {
+    class Note {
+      static serve = (body: unknown) => ["noted", body];
+    }
+
+    class Gone extends Error {}
+
+    const both = { ...NOTES, errors: [{ name: "Gone" }] };
+    const entry = calls(both).source([], "/api");
+    const { tree, errors } = await calls(both).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
+
+    expect(entry).toContain(`import { install, serve, verify } from "@expressive/rpc/protocol";`);
+    expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note });\nconst errors = { "Gone": m0.Gone };`);
+    expect(entry).toContain(`      "Note": held["/api/admin/notes/Note"],\n`);
+    expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
+    expect(Object.keys((tree as any).admin.notes)).toEqual(["Note"]);
+    expect(errors).toEqual({ Gone });
+  });
+
+  it("will throw if a served class has no static serve", async () => {
+    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/Note: Note has no static serve()");
+  });
+
+  it("will throw if a remote class takes a reserved name, or a path's", () => {
+    const reserved = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "then", address: "/a/then" }] });
+    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/Note" }] });
+    const folder = exposed("/app/api/Note/index.ts", { calls: ["x"] });
+
+    expect(() => calls().stub(reserved, at)).toThrow(`a.ts: "then" is reserved`);
+    expect(() => calls(root, folder).layout(new Map())).toThrow("index.ts: Note() and /Note share a name - rename one.");
+  });
+});
+
 describe("groups", () => {
   it("will add each group as an object and each leaf as an export, from the stubs of the modules defining them", () => {
     const search = { file: "/app/api/claim/search.ts", name: "search" };
@@ -236,12 +328,23 @@ describe("groups", () => {
       ["findAll", search],
     ]);
 
-    expect(groupLines("/app/api/index.ts", tree)).toEqual([
+    expect(groupLines("/app/api/index.ts", tree, name => name)).toEqual([
       `import { search as t0, create as t1 } from "./claim/search.ts";`,
       `import { search as t2 } from "./attorney/search.ts";`,
       `const g0 = { "search": t0, "create": t1, "empty": {} };`,
       `const g1 = { "search": t2 };`,
       `export { g0 as "claim", g1 as "attorney", t0 as "findAll" };`,
+    ]);
+  });
+
+  it("will name its imports and groups apart from the module's own exports", () => {
+    const tree = new Map<string, Tree | Leaf>([["claim", new Map([["search", { file: "/app/api/claim/search.ts", name: "search" }]])]]);
+    const local = localsOf({ calls: ["t0", "g0", "_g0"], errors: [] });
+
+    expect(groupLines("/app/api/index.ts", tree, local)).toEqual([
+      `import { search as _t0 } from "./claim/search.ts";`,
+      `const __g0 = { "search": _t0 };`,
+      `export { __g0 as "claim" };`,
     ]);
   });
 });

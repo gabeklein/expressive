@@ -1,12 +1,16 @@
-import { basename, isAbsolute } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
 import type { Signature } from "../call";
 import { ERRORS } from "../errors";
+import { packageOf, type Package } from "./entry";
 
 export interface Sources {
   resolve(spec: string, importer: string): Promise<string | undefined>;
   read(file: string): string;
+  /** Told each `package.json` and rpc-runtime file that decides whether a class is remote. */
+  watch?(file: string): void;
 }
 
 export type Parent = { id: string } | { file: string; name: string };
@@ -16,12 +20,22 @@ export interface ErrorClass {
   parent?: Parent;
 }
 
+/** An exported class whose base its package's rpc-runtime exports: `base` is the export of specifier `from` it extends. */
+export interface RemoteClass {
+  name: string;
+  from: string;
+  base: string;
+  /** A remote class the same module exports, which this one extends - its client class makes this one's. */
+  parent?: string;
+}
+
 export type { Signature };
 
 export interface Scan {
   calls: string[];
   signatures: Record<string, Signature>;
   errors: ErrorClass[];
+  remotes: RemoteClass[];
   gate: boolean;
   problems: string[];
 }
@@ -49,7 +63,8 @@ interface Found {
   module: Module;
 }
 
-type End = { kind: "error"; parent?: Parent } | { kind: "model" | "plain" } | { kind: "problem"; problem: string };
+type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: { from: string; base: string; parent?: Parent } };
+type End = Based | { kind: "plain" } | { kind: "problem"; problem: string; declared?: true };
 
 const ROOT = "@expressive/rpc";
 const LIBRARY = /^@expressive\//;
@@ -72,12 +87,15 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
 /**
  * What a module under the folder gives the client. With `only`, the rest of its exports stay on the server
  * unchecked, save Error classes, which still cross; its default is a gate only if `only` names it.
+ *
+ * A class whose base is of a package's rpc-runtime crosses only if `only` names it.
  */
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
   const modules = new Map([[file, module]]);
-  const scan: Scan = { calls: [], signatures: {}, errors: [], gate: false, problems: [...module.errors] };
+  const scan: Scan = { calls: [], signatures: {}, errors: [], remotes: [], gate: false, problems: [...module.errors] };
   const found: [ErrorClass, number][] = [];
+  const remotes: [string, NonNullable<Based["remote"]>, number][] = [];
 
   for (const node of only ? [] : module.body) {
     const problem = unsupported(node);
@@ -93,10 +111,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (only && !only.has(name)) {
       const end = isClass(value) ? await endOf({ cls: value, module }, name, sources, owned, modules) : undefined;
 
-      if (end?.kind === "error") {
+      if (end?.kind === "error" && !end.remote) {
         found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
         scan.problems.push(...reservedFields(name, value as ESTree.Class));
       }
+      else if (end?.kind === "problem" && end.declared) scan.problems.push(end.problem);
       continue;
     }
 
@@ -126,7 +145,8 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
     const end = await endOf({ cls: value, module }, name, sources, owned, modules);
 
-    if (end.kind === "error") {
+    if ("remote" in end && end.remote) remotes.push([name, end.remote, value.start]);
+    else if (end.kind === "error") {
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
     }
@@ -135,6 +155,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
   }
 
   scan.errors = found.sort((a, b) => a[1] - b[1]).map(([error]) => error);
+  scan.remotes = remotes.sort((a, b) => a[2] - b[2]).map(([name, { from, base, parent }]) => {
+    const above = parent && "file" in parent && parent.file === file && remotes.some(([other]) => other === parent.name);
+
+    return { name, from, base, ...(above && { parent: parent.name }) };
+  });
 
   return scan;
 }
@@ -238,9 +263,11 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     else if (!imported || imported.type) return globalEnd(owner, base.name, parent);
     else if (imported.from === ROOT || LIBRARY.test(imported.from)) {
       const rpc = await rpcError(imported, module.file, sources, modules);
-      return rpc ? { kind: "error", parent: parent ?? { id: `http:${rpc}` } } : { kind: "model" };
+      if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
+
+      return imported.from === ROOT ? { kind: "model" } : remoteOf({ kind: "model" }, imported, parent, await find(imported.from, module.file, sources));
     }
-    else if (!/^[./]/.test(imported.from)) return { kind: "error", parent };
+    else if (!/^[./]/.test(imported.from)) return remoteOf({ kind: "error", parent }, imported, parent, await find(imported.from, module.file, sources));
     else {
       const file = await sources.resolve(imported.from, module.file);
 
@@ -262,6 +289,77 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     name = base.name;
     at = next;
   }
+}
+
+async function find(spec: string, importer: string, sources: Sources): Promise<Package | undefined> {
+  const installed = packageOf(spec, importer);
+  const file = installed ? undefined : await sources.resolve(spec, importer);
+  const found = installed ?? (file ? packageOf(spec, importer, file) : undefined);
+
+  if (found) sources.watch?.(found.file);
+  if (found?.remote) sources.watch?.(found.remote);
+
+  return found;
+}
+
+function remoteOf(end: Based, { name: base }: Import, parent?: Parent, found?: Package): End {
+  const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
+
+  if (found?.unread) return refuse(`${found.name}'s rpc-runtime names no file a client build loads - give it a browser, module, import or default target.`);
+  if (!found?.target) return end;
+
+  const { name: pkg, target, remote } = found;
+
+  if (!remote) return refuse(`${pkg} names ${JSON.stringify(target)} as its rpc-runtime - an export target starts with "./" and stays inside the package.`);
+
+  const entry = parsed(remote);
+
+  if (!entry) return refuse(`${pkg}'s rpc-runtime ${target} is missing.`);
+  if (!entry.body.some(isModule)) return refuse(`${pkg}'s rpc-runtime must be an ES module.`);
+
+  return provides(remote, base) === false ? end : { ...end, remote: { from: found.spec, base, parent } };
+}
+
+const isModule = (node: Statement) => /^(Import|Export)/.test(node.type);
+
+function parsed(file: string): Module | undefined {
+  try {
+    return moduleOf(file, readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+}
+
+function provides(file: string, name: string, seen = new Set<string>()): boolean | undefined {
+  const { body = [], exports } = parsed(file) ?? {};
+  let unknown = !body.some(isModule);
+
+  if (exports?.has(name)) return true;
+
+  seen.add(file);
+
+  for (const node of body) {
+    if ((node.type !== "ExportNamedDeclaration" && node.type !== "ExportAllDeclaration") || node.exportKind === "type" || !node.source) continue;
+
+    if (node.type === "ExportNamedDeclaration") {
+      if (node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === name)) return true;
+      continue;
+    }
+
+    if (node.exported) {
+      if (nameOf(node.exported) === name) return true;
+      continue;
+    }
+
+    const next = join(dirname(file), node.source.value);
+    const found = !node.source.value.startsWith(".") ? undefined : seen.has(next) ? false : provides(next, name, seen);
+
+    if (found) return true;
+
+    unknown ||= found === undefined;
+  }
+
+  return unknown ? undefined : false;
 }
 
 function readModule(file: string, sources: Sources, modules: Map<string, Module>): Module {

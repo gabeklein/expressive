@@ -1,0 +1,12 @@
+{
+  "name": "tally",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": false,
+  "description": "Fixture: a package whose rpc-runtime makes the client class of each subclass.",
+  "exports": {
+    ".": "./server.js",
+    "./rpc-runtime": "./rpc-runtime.js"
+  }
+}

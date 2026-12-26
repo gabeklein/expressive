@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
+import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
@@ -101,7 +101,7 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   if (kind !== "call") {
     const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
-    return { calls: [], signatures, errors, problems: [...found, ...wrong] };
+    return { calls: [], signatures, errors, problems: [...found, ...wrong, ...(await unserved(file, source, sources, owned))] };
   }
 
   return callScan(file, source, sources, owned, names, key => !served(key), found);
@@ -123,7 +123,19 @@ export async function callScan(file: string, source: string, sources: Sources, o
     else found.push(problem);
   }
 
+  found.push(...(await unserved(file, source, sources, owned)));
+
   return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body, names) };
+}
+
+async function unserved(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+  const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && classNode(value)).map(([name]) => name);
+
+  if (!classes.length) return [];
+
+  const { remotes } = await scanModule(file, source, sources, owned, new Set(classes));
+
+  return remotes.map(({ name, base }) => `${name} extends ${base}, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet.`);
 }
 
 /** A module's export names that never reach it as values: type-only ones, less any `values` also exports, and ones re-exported from another module. */

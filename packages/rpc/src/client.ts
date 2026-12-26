@@ -1,6 +1,9 @@
 import { parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
+import type { Link } from "./remote";
+
+export type { Link };
 
 export {
   BadRequest,
@@ -93,6 +96,19 @@ export function client<T = any>(initial: ClientOptions = {}) {
     return send(`${options.base ?? ""}${path.replace(/\/$/, "")}/${name}`, body, scope);
   }
 
+  /**
+   * The client's class for the server's class `name` under `path`, made by `Base`.
+   *
+   * `Base.remote({ address, name, send })` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `remote`.
+   */
+  function remote(Base: unknown, path: string, name: string): unknown {
+    const base = Base as { name?: string; remote?: (link: Link) => unknown } | undefined;
+
+    if (typeof base?.remote != "function") throw new Error(`${name}: its base${base?.name ? ` ${base.name}` : ""} has no static remote().`);
+
+    return base.remote({ address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
+  }
+
   function node(path: string[], scope: CallOptions): any {
     const children = new Map<string, unknown>();
     const run = (...args: unknown[]) => {
@@ -114,7 +130,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
   const api: Remote<T> = node([], {});
 
-  return { api, call, configure, define };
+  return { api, call, configure, define, remote };
 }
 
-export const { api, call, configure, define } = client();
+export const { api, call, configure, define, remote } = client();

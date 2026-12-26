@@ -43,6 +43,7 @@ A server module under `dir` may export:
 
 - `async` functions - the calls.
 - `Error` subclasses - rebuilt on the client when thrown, so `instanceof` holds; message and own fields cross.
+- Classes extending an export of a package's [`rpc-runtime`](#classes-from-a-package) - the client gets the class it makes.
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
@@ -62,7 +63,7 @@ rpc({ dir: "app", test: /(^|\/)remote\.ts$/ })        // remote.ts beside client
 ```
 
 - A module `test` leaves out is plain: its exports follow no rules, and a client import of it bundles it as it is - server code and all. Client code reaches calls through server modules only.
-- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross.
+- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross. A [class from a package](#classes-from-a-package) crosses only when reached by name.
 - A folder's gate is the default of its index only when `test` selects the index. A narrow `test` must keep the indexes whose gates guard the calls below them.
 
 ## Groups
@@ -125,6 +126,48 @@ Arguments and results cross as JSON plus what JSON loses: `Date` (an invalid one
 `HttpError` and its subclasses map to statuses: `BadRequest` 400, `Unauthorized` 401, `PaymentRequired` 402, `Forbidden` 403, `NotFound` 404, `MethodNotAllowed` 405, `Conflict` 409, `Gone` 410, `PayloadTooLarge` 413, `UnprocessableEntity` 422, `TooManyRequests` 429, `InternalError` 500, `NotImplemented` 501, `ServiceUnavailable` 503. A 3xx status replies 400, and any other outside 400-599 replies 500, with the error's fields and its own `status` in the body - `Redirect(location, status = 302)` arrives as a `Redirect` carrying both, for the client to act on. Extend one, or set `status` on your own, to add a kind.
 
 An exported Error class crosses by the name it is exported under - `"type": "Duplicate"` on the wire, and the rebuilt error's `name`. Its own fields ride beside `type`, `status` and `detail`; `type` and `detail` are the reply's, so an error class declaring either fails the build. `status` crosses only when the error has one. Names are app-wide: two classes exported under one name fail the build - rename at the export (`export { Taken as ClaimTaken }`); one class reached twice is fine. Keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves. Any other thrown error replies 500 - its message in dev, with a warning naming its class, a generic one in build.
+
+## Classes from a package
+
+A package opts in with an `rpc-runtime` path in its `exports` - as with `jsx-runtime`, only generated code imports it:
+
+```json
+{ "exports": { ".": "./server.js", "./rpc-runtime": "./rpc-runtime.js" } }
+```
+
+A server module may then export a class whose `extends` chain ends at a class the `rpc-runtime` exports. Its stub imports the same name from `<pkg>/rpc-runtime` and asks it for the client's class - the server's class body, fields and methods never ship. The rpc-runtime's exports are the remote bases; the package's other exports are as before.
+
+```ts
+// api/notes.ts
+import { Table } from "some-store";
+
+export class Note extends Table {
+  text = "";
+}
+
+// client
+import { Note } from "../api/notes";
+
+await Note.add({ text: "Hello" });   // whatever the package's client class offers
+```
+
+The base carries one static per side:
+
+- In `rpc-runtime`: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
+- In the entry the server imports: `static serve(body)` answers it, called on the app's own class.
+
+rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is missing or not an ES module fails the build, as does a target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
+
+- Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
+- `rpc-runtime` runs in a browser: ESM, nothing server-only.
+- A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
+- Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target is a file, or conditions read in order among `browser`, `module`, `import` and `default` - `development`/`production` are not, so keep the same exports under both; one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
+- A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
+- `send` carries values, not the package's own error classes - an error `serve` throws arrives as a plain failure unless the app exports its class.
+- A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
+- A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
+
+Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
 
 ## Gates and Current
 
