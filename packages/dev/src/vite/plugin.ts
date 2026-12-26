@@ -18,7 +18,7 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, serverModules, staticPaths, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
-import { devModules, routeModules, ROUTES_ENV, stubbed } from "./modules";
+import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -741,7 +741,9 @@ export function host(dotenv: boolean): Plugin<Host> {
           node.importers.forEach(id => drop(routed.evaluatedModules.getModuleById(id)));
         };
 
-        modules.forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
+        const stub = generator.moduleGraph.getModuleById(stubOf(file));
+
+        [...modules, ...(stub ? [stub] : [])].forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
         invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
         if (invalid.size || type === "update") edited(file, invalid.size > 0);

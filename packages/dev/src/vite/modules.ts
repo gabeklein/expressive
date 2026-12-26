@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
@@ -38,7 +38,7 @@ export function stubbed(root: string) {
 
       const resolved = await context.resolve(id, importer, { skipSelf: true });
 
-      if (resolved && api(resolved.id)) return CALLS + resolved.id + ".js";
+      if (resolved && api(resolved.id)) return stubOf(resolved.id);
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
@@ -48,15 +48,18 @@ export function stubbed(root: string) {
   };
 }
 
+/** The id generation loads server module `file` under, where a route imports it. */
+export const stubOf = (file: string) => `${CALLS}${file}.js`;
+
 function blanks(id: string) {
   const file = (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
 
-  if (!SCRIPT.test(file)) return "";
+  if (!SCRIPT.test(file) || !existsSync(file)) return "";
 
   const { exports } = moduleOf(file, readFileSync(file, "utf8"));
   const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
 
-  return classes.map(([name]) => `export class ${name} extends Error {}\n`).join("");
+  return classes.map(([name], i) => `const blank${i} = class extends Error {};\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
 const modules = (load: Modules["load"]): Modules => ({

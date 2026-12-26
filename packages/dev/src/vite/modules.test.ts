@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { routeModules } from "./modules";
+import { routeModules, stubbed } from "./modules";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const SOURCES = {
@@ -155,20 +155,23 @@ it("will stub a _ file of any kind as an empty module, never parsing it as what 
 
 it("will import a route module that extends a class a server module exports", async () => {
   const root = project({
-    "api/orders.ts": "throw new Error('server code ran'); export class Late extends Error {} export async function list() {}",
+    "api/orders.ts": "throw new Error('server code ran'); class Odd {} export class Late extends Error {} export class Error {} export { Odd as if, Odd as 'a-b' }; export async function list() {}",
     "app/(admin)/_index.ts": "export class Shut extends Error {}",
     "app/(admin)/index.tsx": `
-      import { Late } from "../../api/orders";
+      import { Late, Error as Named, if as Odd, "a-b" as Dashed } from "../../api/orders";
+      import * as orders from "../../api/orders";
       import { Shut } from "./_index";
 
       class TooLate extends Late {}
       class Locked extends Shut {}
 
+      export const found = [typeof Named, typeof Odd, typeof Dashed, new TooLate() instanceof Error, Object.keys(orders).sort().join()];
       export default () => <h1>{TooLate.name} {Locked.name}</h1>;
     `,
   });
   const [admin] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/(admin)/index.tsx")]);
 
   expect((admin as { error?: unknown }).error).toBeUndefined();
-  expect(typeof (admin as { module: { default: unknown } }).module.default).toBe("function");
+  expect((admin as { module: { found: unknown } }).module.found).toEqual(["function", "function", "function", true, "Error,Late,a-b,default,if"]);
+  expect(stubbed(root).load(join(root, "api/gone.ts"))).toBe("export {};\nexport default undefined;\n");
 });

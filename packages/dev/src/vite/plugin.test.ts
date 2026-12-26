@@ -669,6 +669,28 @@ describe("vite host", () => {
     await vi.waitFor(async () => expect(await routes()).toContain('label: "three"'), { timeout: 15_000 });
   });
 
+  it("will regenerate routes once a server module a route imports exports another class", { timeout: 30_000 }, async () => {
+    const root = realpathSync(project({
+      "app/index.tsx": PAGE,
+      "api/orders.ts": `export async function list() {}`,
+      "app/(a).tsx": `import { Route } from "@expressive/dev"; import * as orders from "../api/orders"; export default class A extends Route { label = Object.keys(orders).sort().join(); }`,
+    }));
+    const server = await serve(root);
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+    const edit = (source: string) => {
+      writeFileSync(join(root, "api/orders.ts"), source);
+      server.watcher.emit("change", join(root, "api/orders.ts"));
+    };
+
+    expect(await routes()).toContain('label: "default"');
+
+    edit(`export class Late extends Error {} export async function list() {}`);
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "Late,default"'), { timeout: 15_000 });
+
+    edit(`export async function list() {}`);
+    await vi.waitFor(async () => expect(await routes()).toContain('label: "default"'), { timeout: 15_000 });
+  });
+
   it("will regenerate routes on edits where hot updates are off", { timeout: 30_000 }, async () => {
     const root = realpathSync(project({ "app/index.tsx": PAGE, "app/(a).tsx": ROUTED("a"), "app/(b).tsx": PAGE }));
     const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { watch: null, hmr: false } });
