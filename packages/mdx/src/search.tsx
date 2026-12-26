@@ -183,23 +183,6 @@ export class Search extends Component {
   }
 }
 
-function Glass({ size }: { size: number }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width={size}
-      height={size}
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-4-4" />
-    </svg>
-  );
-}
-
 style(Search, ($) => ({
   _open: {
     bare: true,
@@ -289,3 +272,20 @@ style(Search, ($) => ({
   _text: { padding: 0, color: $.soft },
   _empty: { padding: [36, 0], textAlign: 'center', color: $.soft }
 }));
+
+function Glass({ size }: { size: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </svg>
+  );
+}
