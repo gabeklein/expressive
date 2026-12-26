@@ -134,15 +134,15 @@ function remoteLines({ file, remotes = [] }: Exposed, local: (name: string) => s
   const bases = new Map<string, string>();
   const imports: string[] = [];
 
-  const lines = remotes.map(({ name, from, base }) => {
+  const lines = remotes.map(({ name, from, base, parent }) => {
     const key = `${base} from ${from}`;
 
-    if (!bases.has(key)) {
+    if (!parent && !bases.has(key)) {
       bases.set(key, local(`r${bases.size}`));
       imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(importOf(file, from))};`);
     }
 
-    return `export const ${name} = ${local("remote")}(${bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
+    return `export const ${name} = ${local("remote")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
   });
 
   return { imports, lines };

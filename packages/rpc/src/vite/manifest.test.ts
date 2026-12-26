@@ -251,6 +251,19 @@ describe("remote classes", () => {
     ].join("\n"));
   });
 
+  it("will make a class from the client's class of the parent it extends, not the package's base", () => {
+    const stub = calls().stub(exposed("/app/api/a.ts", { calls: ["Tag"], signatures: { Tag: [] }, remotes: [{ ...note, parent: "Tag" }, { ...note, name: "Late", parent: "Note" }] }), at);
+
+    expect(stub).toBe([
+      `import { call, define, remote } from "@expressive/rpc";`,
+      `const at = "/a";`,
+      `export const Tag = () => call(at, "Tag");`,
+      `export const Note = remote(Tag, at, "Note");`,
+      `export const Late = remote(Note, at, "Late");`,
+      "",
+    ].join("\n"));
+  });
+
   it("will name the stub's own bindings apart from the module's exports", () => {
     const stub = calls().stub(exposed("/app/api/a.ts", {
       calls: ["r0", "remote", "at", "call"],

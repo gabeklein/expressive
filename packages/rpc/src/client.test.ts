@@ -51,6 +51,20 @@ describe("remote", () => {
     expect((remote(Base, "/", "Note") as typeof made).address).toBe("/Note");
   });
 
+  it("will make a class from another's stand-in as its subclass, sending to its own address", async () => {
+    const { remote } = client();
+    const fetch = serve({ body: [{ id: 1 }] });
+    const fixture = "../example/vendor/remote.js";
+    const { Table } = await import(/* @vite-ignore */ fixture);
+    const A = remote(Table, "/notes", "A") as { new (): object; all(): Promise<object[]> };
+    const B = remote(A, "/notes", "B") as typeof A;
+
+    expect(B.prototype).toBeInstanceOf(A);
+    expect(A.prototype).toBeInstanceOf(Table);
+    expect((await B.all())[0]).toBeInstanceOf(B);
+    expect(fetch).toHaveBeenCalledWith("/notes/B", expect.objectContaining({ body: "[{}]" }));
+  });
+
   it("will throw if the base has no static remote", () => {
     const { remote } = client();
 

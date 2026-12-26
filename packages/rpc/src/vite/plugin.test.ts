@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1077,10 +1077,11 @@ describe("remote classes", () => {
     await expect(server.transformRequest("/api/admin/notes.ts")).rejects.toThrow("api/admin/notes.ts: tally's remote entry does not export Table, which Note extends.");
   });
 
-  it("will follow a base an alias resolves into the app, not take it as a package's", async () => {
+  it("will not follow a base an alias resolves into the app", async () => {
     const root = project({
-      "lib/errors.ts": `export class AppError extends Error {}`,
-      "api/bad.ts": `import { AppError } from "@/lib/errors"; export class Bad extends AppError {}`,
+      "lib/errors.ts": `export * from "./more";`,
+      "lib/more.ts": `export class More extends Error {}`,
+      "api/bad.ts": `import { More } from "@/lib/errors"; export class Bad extends More {}`,
     });
     const server = await serve(root, { resolve: { alias: [...(SOURCES!.alias as []), { find: /^@\//, replacement: `${root}/` }] } });
     const stub = (await server.transformRequest("/api/bad.ts"))!.code;
@@ -1088,6 +1089,40 @@ describe("remote classes", () => {
     expect(stub).toContain(`export const Bad = define("Bad", "Bad");`);
     expect(stub).not.toContain("lib/errors");
   });
+
+  it("will stub a class extending another of its module from that one's stand-in, each answering for itself", async () => {
+    const { server, post } = await listen(project({ ...REMOTE, "api/kinds.ts": `import { Table } from "tally"; export class Kind extends Table {} export class Sub extends Kind {}` }));
+    const stub = (await server.transformRequest("/api/kinds.ts"))!.code;
+
+    expect(stub).toContain(`export const Kind = remote(r0, at, "Kind");\nexport const Sub = remote(Kind, at, "Sub");`);
+    expect(await post("/kinds", "Sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { id: 1, text: "sub" } });
+    expect(await post("/kinds", "Kind", [{}], "user")).toEqual({ status: 200, body: [] });
+    expect(await post("/kinds", "Sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
+  });
+
+  it("will stub a class again once its linked package gains or loses its remote entry", async () => {
+    const root = project({
+      "linked/tally/package.json": `{ "name": "tally", "type": "module", "exports": "./server.js" }`,
+      "linked/tally/server.js": vendor("server.js"),
+      "linked/tally/remote.js": vendor("remote.js"),
+      "api/notes.ts": `import { Table } from "tally"; export class Note extends Table {}`,
+    });
+
+    mkdirSync(join(root, "node_modules"));
+    symlinkSync(join(root, "linked/tally"), join(root, "node_modules/tally"));
+
+    const { server } = await listen(root, {}, true);
+    const stub = async () => (await server.transformRequest("/api/notes.ts"))!.code;
+
+    expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
+
+    await new Promise(ready => setTimeout(ready, 300));
+    writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = remote(r0, at, "Note");`), { timeout: 5000 });
+
+    writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = define("Note", "Note");`), { timeout: 5000 });
+  }, 15_000);
 
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
     const root = project({

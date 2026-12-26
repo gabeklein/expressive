@@ -65,13 +65,15 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
   let manifest = new Calls();
   const reach = new Map<string, Map<string, Set<string>>>();
   const surveyed = new Map<string, number>();
+  const watched = new Map<string, Set<string>>();
   let dev: ViteDevServer | undefined;
 
   const located = (file: string) => locate(folder, file);
   const owned = (file: string) => !!located(file);
-  const sources = (resolve: Resolve): Sources => ({
+  const sources = (resolve: Resolve, watch?: (file: string) => void): Sources => ({
     resolve: async (spec, importer) => (await resolve(spec, importer))?.replace(/\?.*/s, ""),
     read: file => readFileSync(file, "utf8"),
+    watch,
   });
   const indexAt = (pattern: string[]) => INDEX.map(name => join(folder, ...pattern, name)).find(existsSync);
 
@@ -93,20 +95,20 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
     if (problems.length) throw new Error(`${relative(root, file)}: ${problems.join(" ")}`);
   }
 
-  async function scanned(at: Located, resolve: Resolve, only: ReadonlySet<string>) {
-    const { calls, signatures, errors, remotes: found, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned, only);
+  async function scanned(at: Located, resolve: Resolve, only: ReadonlySet<string>, watch?: (file: string) => void) {
+    const { calls, signatures, errors, remotes: found, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve, watch), owned, only);
 
     fail(at.file, problems);
 
     return { calls, signatures, errors, gate, remotes: found.map(remote => ({ ...remote, address: `${base}/${[...addressOf(at), remote.name].join("/")}` })) };
   }
 
-  async function surfaced(at: Located, resolve: Resolve) {
+  async function surfaced(at: Located, resolve: Resolve, watch: (file: string) => void) {
     const { tree, own, problems } = await scanSurface(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned);
 
     fail(at.file, problems);
 
-    return { tree, exposed: { ...at, ...(await scanned(at, resolve, new Set([...own, "default"]))) } };
+    return { tree, exposed: { ...at, ...(await scanned(at, resolve, new Set([...own, "default"]), watch)) } };
   }
 
   async function gateAt(pattern: string[], resolve: Resolve): Promise<Located | undefined> {
@@ -232,6 +234,8 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
     async load(id) {
       const resolve: Resolve = async (spec, importer) => (await this.resolve(spec, importer, { skipSelf: true }))?.id;
+      const deciding = new Set<string>();
+      const watch = (file: string) => void watched.set(id, deciding.add(file));
 
       if (id === ENTRY && main) {
         const from = JSON.stringify(main);
@@ -247,7 +251,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       if (!at) return;
 
       if (selected(file)) {
-        const { tree, exposed } = await surfaced(at, resolve);
+        const { tree, exposed } = await surfaced(at, resolve, watch);
         const before = reach.get(file)?.keys() ?? [];
         const after = leaves(tree);
 
@@ -275,7 +279,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
       for (const [from, leaves] of reach) if (leaves.has(file)) this.addWatchFile(from);
 
-      const exposed = { ...at, ...(await scanned(at, resolve, allowed(file))) };
+      const exposed = { ...at, ...(await scanned(at, resolve, allowed(file), watch)) };
 
       manifest.modules.set(file, exposed);
 
@@ -289,6 +293,8 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         const resolve: Resolve = async (spec, importer) => (await this.resolve(spec, importer, { skipSelf: true }))?.id;
         return { code: manifest.source(await gates(resolve), base), map: null };
       }
+
+      for (const decides of watched.get(id) ?? []) this.addWatchFile(decides);
 
       const problem = this.environment.config.consumer === "client" && (await guardScript(code, file));
 
