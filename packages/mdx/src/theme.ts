@@ -46,6 +46,8 @@ export class Theme extends Css {
 }
 
 class Own extends Theme {
+  /** Room beside the page for its contents. */
+  readonly $wide = "@media (min-width: 1280px)";
   /** Room for the sidebar beside the page. */
   readonly $roomy = "@media (min-width: 768px)";
 

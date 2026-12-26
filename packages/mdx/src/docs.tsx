@@ -36,7 +36,13 @@ function Section({ id, children }: { id?: string; children?: Component.Node }) {
 
 style(Section, $ => ({
   _span: { display: "block", height: 0, marginTop: 52, $medium: { scrollMarginTop: $.offset } },
-  _h2: { heading: "1.5rem", position: "sticky", top: 0, zIndex: 1, margin: [0, 0, 12], padding: [12, 0], background: $.paper, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", $medium: { position: "static", whiteSpace: "normal" } },
+  _h2: { heading: "1.5rem", position: "sticky", top: 0, zIndex: 1, margin: [0, 0, 12], padding: [12, 0], background: $.paper, $medium: { position: "static" } },
+  $wide: {
+    _h2: {
+      "::before": { content: "''", position: "absolute", inset: ["100%", 0, "auto"], height: 20, background: `linear-gradient(${$.paper}, transparent)`, pointerEvents: "none" },
+      "::after": { content: "''", position: "absolute", inset: ["auto", 0, 0], height: 2, borderRadius: 2, background: $.line },
+    },
+  },
 }));
 
 function Edit() {
@@ -73,17 +79,17 @@ export class Docs extends Prose {
   }
 
   /** The site's name, atop the sidebar and the bar a small screen has instead. */
-  protected Brand(): Component.Node {
+  protected Brand() {
     return <strong>{this.site}</strong>;
   }
 
   /** Between the brand and the pages - `Search` and a `ThemeToggle`, unless replaced. */
-  protected Links(): Component.Node {
+  protected Links() {
     return <div _tools><Search /><ThemeToggle /></div>;
   }
 
   /** The section's pages, listed in the sidebar. */
-  protected Nav(): Component.Node {
+  protected Nav() {
     return <Sidebar />;
   }
 
@@ -93,7 +99,7 @@ export class Docs extends Prose {
   }
 
   /** The page's headings - beside it, or `over` it on a screen without room. */
-  protected Contents({ over }: { over?: boolean }): Component.Node {
+  protected Contents({ over }: { over?: boolean }) {
     const { toc } = this;
 
     if (!toc.length) return null;
@@ -108,11 +114,11 @@ export class Docs extends Prose {
   }
 
   /** Links to the pages before and after this one, below its content. */
-  protected Pager(): Component.Node {
+  protected Pager() {
     return <Pager />;
   }
 
-  protected Layout({ children }: { children?: Component.Node }): Component.Node {
+  protected Layout({ children }: { children?: Component.Node }) {
     const { Article, Brand, Contents, Foot, Links, Nav, Pager, is, menu, page, site } = this;
     const { label, meta } = page;
     const name = "label" in page ? label : "Not found";
@@ -149,7 +155,7 @@ export class Docs extends Prose {
     );
   }
 
-  protected Default(): Component.Node {
+  protected Default() {
     const { h1: Title, p: Paragraph } = this;
 
     return (
