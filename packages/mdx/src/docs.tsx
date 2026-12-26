@@ -24,7 +24,7 @@ function closes(docs: Docs) {
  * `Prose` with what makes it documentation: a sidebar of the section's pages, the page's contents,
  * and links to the pages before and after.
  *
- * Extend it and replace any piece - `Brand`, `Links`, `Navigation`, `Foot`, `Contents`, `Article`, `Layout` and `Default` are methods.
+ * Extend it and replace any piece - `Brand`, `Links`, `Nav`, `Foot`, `Contents`, `Pager`, `Article`, `Layout` and `Default` are methods.
  */
 export class Docs extends Prose {
   /** The site's name, in its corner and after each page's title in the browser's tab. */
@@ -47,7 +47,7 @@ export class Docs extends Prose {
   }
 
   /** The section's pages, listed in the sidebar. */
-  protected Navigation(): Component.Node {
+  protected Nav(): Component.Node {
     return <Sidebar />;
   }
 
@@ -71,8 +71,13 @@ export class Docs extends Prose {
     );
   }
 
+  /** Links to the pages before and after this one, below its content. */
+  protected Pager(): Component.Node {
+    return <Pager />;
+  }
+
   protected Layout({ children }: { children?: Component.Node }): Component.Node {
-    const { Article, Brand, Contents, Foot, Links, Navigation, is, menu, page, site } = this;
+    const { Article, Brand, Contents, Foot, Links, Nav, Pager, is, menu, page, site } = this;
     const { label, meta } = page;
     const name = "label" in page ? label : "Not found";
 
@@ -91,7 +96,7 @@ export class Docs extends Prose {
           <div _panel>
             <Brand />
             <Links />
-            <nav aria-label="Pages"><Navigation /></nav>
+            <nav aria-label="Pages"><Nav /></nav>
             <Foot />
           </div>
         </aside>

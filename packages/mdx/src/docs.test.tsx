@@ -68,6 +68,36 @@ it("will title the page and frame it with its pages and contents", async () => {
   unmount();
 });
 
+it("will keep its pieces for a Layout of one's own", async () => {
+  class Bare extends Site {
+    protected Layout({ children }: { children?: any }) {
+      const { Article, Nav, Pager } = this;
+
+      return <main><Nav /><Article>{children}</Article><Pager /></main>;
+    }
+  }
+
+  const { unmount } = await visit("/docs/setup", Bare);
+  const links = (selector: string) => [...document.querySelectorAll(`main > ${selector} a`)].map(each => each.getAttribute("href"));
+
+  expect(document.querySelector("aside")).toBeNull();
+  expect(document.querySelectorAll("main a[aria-current]").length).toBeGreaterThan(0);
+  expect(links(`[aria-label="Previous and next page"]`)).toEqual(["/docs", "/docs/bare"]);
+  unmount();
+});
+
+it("will leave out a piece that renders nothing", async () => {
+  class Quiet extends Site {
+    protected Pager() { return null; }
+  }
+
+  const { unmount } = await visit("/docs/setup", Quiet);
+
+  expect(document.querySelector(`[aria-label="Previous and next page"]`)).toBeNull();
+  expect(document.querySelector("article")).not.toBeNull();
+  unmount();
+});
+
 it("will title a page alone without a site", async () => {
   const { unmount } = await visit("/docs/setup", Docs);
 
