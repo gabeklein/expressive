@@ -4,7 +4,8 @@ import { evaluate } from "@mdx-js/mdx";
 import { Component, Model } from "@expressive/mvc";
 import { render } from "@expressive/dom";
 import { renderToString } from "@expressive/dom/server";
-import { Route, Router } from "@expressive/router";
+import { Route } from "@expressive/dev";
+import { Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +13,8 @@ import { Compiled, Content, useMDXComponents } from ".";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
 async function content(source = SOURCE) {
   return evaluate(source, { ...runtime, useMDXComponents, remarkPlugins: [remarkToc] } as any);
@@ -172,6 +175,41 @@ describe("page", () => {
     expect(await own("/docs/a/b")).toContain("<h1>Docs</h1>");
   });
 
+  it("will be empty where a param turns the URL down", async () => {
+    const load = (Route as any)[Symbol.for("@expressive/dev#route")];
+    const param = (name: string, kind: string, taken?: string[]) => load({ default: ({ children }: any) => children ?? <p>item</p> }, `[${name}].tsx`, undefined, { level: { tag: name, key: { name, kind } }, taken });
+
+    class Lost extends Docs {
+      protected Default() { return <p>lost</p>; }
+    }
+
+    const visit = async (url: string) => {
+      const root = document.createElement("div");
+      const unmount = render(
+        <Router url={url}>
+          <Lost to="docs">
+            <Route to="things">
+              <Route to=":tid" label="Thing" as={param("tid", "string", ["special"])} />
+            </Route>
+            <Route to=":id" label="Item" as={param("id", "number")} />
+          </Lost>
+        </Router>,
+        root
+      );
+
+      await settle();
+      const shown = [root.querySelector("h1")!.textContent, root.querySelector("p")!.textContent];
+      unmount();
+
+      return shown;
+    };
+
+    expect(await visit("/docs/7")).toEqual(["Item", "item"]);
+    expect(await visit("/docs/abc")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/things/plain")).toEqual(["Thing", "item"]);
+    expect(await visit("/docs/things/special")).toEqual(["none", "lost"]);
+  });
+
   it("will be empty where nothing matches", async () => {
     expect(await at("/docs/missing")).toBe("<article><h1>none</h1><i></i><p>body</p></article>");
   });
@@ -202,8 +240,6 @@ describe("in the browser", () => {
     toc = [{ depth: 2, id: "a", title: "A" }];
     key = 1;
   }
-
-  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
   async function mount() {
     const docs = Docs.new();

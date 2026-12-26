@@ -93,16 +93,27 @@ const HOOKS = new Set(["Layout", "Index", "Default", "Fallback", "Catch"]);
 
 const OWNER = new WeakMap<Content, Compiled>();
 
-type Declared = Content.Page & { to?: string; children?: Component.Node; none?: boolean };
+const ACCEPTS = Symbol.for("@expressive/dev#accepts");
+
+type Declared = Content.Page & {
+  to?: string;
+  as?: { [ACCEPTS]?(match: Route["match"]): boolean };
+  children?: Component.Node;
+  none?: boolean;
+};
 
 /** The page a declared route, or one below it, serves at the current path. */
-function shown(route: Route, { children, label, meta, to = "" }: Declared, base: string): Content.Page | undefined {
+function shown(route: Route, { children, label, meta, as, to = "" }: Declared, base: string): Content.Page | undefined {
   const { match, segment } = route.router;
+  const path = base + segment(to);
+
+  if (as?.[ACCEPTS]?.(match(path, "*")?.params) === false) return;
+
   const routes = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared).filter(({ none }) => !none);
 
   for (const inner of routes) {
     const entry = inner.to ? inner : { ...inner, label: inner.label ?? label, meta: inner.meta ?? meta };
-    const found = shown(route, entry, base + segment(to));
+    const found = shown(route, entry, path);
 
     if (found) return found;
   }
