@@ -26,7 +26,7 @@ import { dirname, join, relative, resolve } from 'node:path';
  *    reaches import only `node:` builtins, and carry no `AsyncLocalStorage`:
  *    rpc's request scope must stay the installed one, never a second copy.
  *
- * 5. Only the Vite plugins (`dist/vite.js`) use `import.meta`. CodeSandbox and other
+ * 5. Only node entries (`vite.js`, `bin.js`) use `import.meta`. CodeSandbox and other
  *    bundlers that evaluate packages as scripts reject it as a syntax error.
  */
 const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
@@ -107,7 +107,7 @@ for (const name of PACKAGES) {
     const source = readFileSync(file, 'utf8');
     const from = relative(dist, file);
 
-    if (from != 'vite.js' && source.includes('import.meta'))
+    if (!/^(vite|bin)\.js$/.test(from) && source.includes('import.meta'))
       problems.push(`@expressive/${name}: dist/${from} uses \`import.meta\`, a syntax error outside a module.`);
 
     for (const [, specifier] of source.matchAll(IMPORTS)) {
