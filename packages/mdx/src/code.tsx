@@ -1,15 +1,24 @@
-import { Component, ref } from "@expressive/mvc";
-import type { JSX } from "@expressive/dev";
+import { Component, ref } from '@expressive/mvc';
+import type { JSX } from '@expressive/dev';
 
-import { style } from "./theme";
+import { style } from './theme';
 
-export function Code(props: JSX.IntrinsicElements["code"]) {
+export function Code(props: JSX.IntrinsicElements['code']) {
   return <code {...props} />;
 }
 
-style(Code, $ => ({
+style(Code, ($) => ({
   fontFamily: $.mono,
-  ":not(pre *)": { padding: 3, fontSize: "0.8125em", fontWeight: 400, color: $.ink, background: $.fill, edge: true, borderRadius: 5, overflowWrap: "break-word" },
+  ':not(pre *)': {
+    padding: 3,
+    fontSize: '0.8125em',
+    fontWeight: 400,
+    color: $.ink,
+    background: $.fill,
+    edge: true,
+    borderRadius: 5,
+    overflowWrap: 'break-word'
+  }
 }));
 
 /** A fenced block, with a button to copy it. */
@@ -36,10 +45,26 @@ export class Pre extends Component {
 
     return (
       <div _block>
-        <pre ref={block} role="group" aria-label="Code" tabIndex={0}>{props.children}</pre>
-        <button type="button" aria-label={copied ? "Copied" : "Copy code"} onClick={copy}>
-          <svg viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d={copied ? "m5 13 4 4L19 7" : "M9 9h11v11H9zM5 15H4V4h11v1"} />
+        <pre ref={block} role="group" aria-label="Code" tabIndex={0}>
+          {props.children}
+        </pre>
+        <button
+          type="button"
+          aria-label={copied ? 'Copied' : 'Copy code'}
+          onClick={copy}>
+          <svg
+            viewBox="0 0 24 24"
+            width={16}
+            height={16}
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+            <path
+              d={copied ? 'm5 13 4 4L19 7' : 'M9 9h11v11H9zM5 15H4V4h11v1'}
+            />
           </svg>
         </button>
       </div>
@@ -47,8 +72,31 @@ export class Pre extends Component {
   }
 }
 
-style(Pre, $ => ({
-  _block: { position: "relative", margin: [$.gap, 0], edge: true, borderRadius: $.radius, background: $.raised },
-  _pre: { margin: 0, padding: [14, 16], overflowX: "auto", fontFamily: $.mono, fontSize: "13px", lineHeight: 1.43 },
-  _button: { bare: true, display: "grid", padding: 4, position: "absolute", top: 11, right: 8, background: "inherit", borderRadius: 6, ":not(:hover)": { color: $.soft } },
+style(Pre, ($) => ({
+  _block: {
+    position: 'relative',
+    margin: [$.gap, 0],
+    edge: true,
+    borderRadius: $.radius,
+    background: $.raised
+  },
+  _pre: {
+    margin: 0,
+    padding: [14, 16],
+    overflowX: 'auto',
+    fontFamily: $.mono,
+    fontSize: '13px',
+    lineHeight: 1.43
+  },
+  _button: {
+    bare: true,
+    display: 'grid',
+    padding: 4,
+    position: 'absolute',
+    top: 11,
+    right: 8,
+    background: 'inherit',
+    borderRadius: 6,
+    ':not(:hover)': { color: $.soft }
+  }
 }));
