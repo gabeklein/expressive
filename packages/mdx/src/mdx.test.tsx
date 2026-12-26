@@ -9,7 +9,7 @@ import { Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
 
-import { Compiled, Mdx, useMDXComponents } from ".";
+import { Compiled, Mdx, useMDXComponents } from "./mdx";
 import { remarkToc } from "./toc";
 
 const SOURCE = "# Title\n\nSome *text* and <Card />.\n\n## Part one\n\n### Deep\n\n#### Deeper\n";

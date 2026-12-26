@@ -36,6 +36,19 @@ describe("launch", { timeout: 30_000 }, () => {
     return root;
   }
 
+  it("will not take the copy of the renderer that read the routes for a duplicate", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const root = project({ "app/index.tsx": `import { style } from "@expressive/dev"; export default style(() => <p>home</p>, { color: "teal" });` });
+
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for("@expressive/jsx")];
+
+    const { close } = await launch(root);
+
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    close();
+  });
+
   it("will render a routed page at its path with the rules and head elements it used", async () => {
     const root = project({
       "app/index.tsx": `
