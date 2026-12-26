@@ -22,6 +22,20 @@ describe('copies', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it('will not report where errors carry no stack', async () => {
+    delete (globalThis as Record<symbol, unknown>)[COPIES];
+
+    const copies = [await fresh(), await fresh()];
+    const stackless = vi.spyOn(globalThis, 'Error').mockImplementation(function () {
+      return {} as Error;
+    });
+
+    copies.forEach((copy) => copy.announce());
+    stackless.mockRestore();
+
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('will report a second copy once', async () => {
     (globalThis as Record<symbol, unknown>)[COPIES] = ['file:///elsewhere/jsx/dist/index.js'];
 
