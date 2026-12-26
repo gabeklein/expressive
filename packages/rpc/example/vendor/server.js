@@ -20,3 +20,5 @@ export class Table {
     return add ? this.add(add) : this.all();
   }
 }
+
+export class TallyError extends Error {}

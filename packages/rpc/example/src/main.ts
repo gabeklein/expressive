@@ -1,11 +1,11 @@
 import { configure, Forbidden, HttpError, NotFound, Unauthorized } from "@expressive/rpc";
-import { Note, Overdrawn, overdraw } from "../api/admin/notes";
+import { fill, Full, Note, Overdrawn, overdraw } from "../api/admin/notes";
 import { stats } from "../api/admin/stats";
 import { theme } from "../api/prefs";
 import { add, done, list, ProOnly, type Todo } from "../api/todos";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const KINDS = { Overdrawn, ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
+const KINDS = { Full, Overdrawn, ProOnly, NotFound, Unauthorized, Forbidden, HttpError };
 
 configure({
   transport(request) {
@@ -95,6 +95,7 @@ $("notes").onclick = () => attempt(async () => {
 });
 
 $("overdraw").onclick = () => attempt(overdraw);
+$("fill").onclick = () => attempt(fill);
 
 $("own").onclick = () => attempt(async () => {
   const { Table } = await import("tally");

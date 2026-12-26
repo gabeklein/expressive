@@ -63,3 +63,14 @@ test("will throw an error class of a package with no remote entry by name, the p
   expect(sources()).not.toContain("ledger internals");
   expect(sources()).not.toContain("LedgerError");
 });
+
+test("will throw an error class whose base the package's remote entry leaves out by name, as any package's", async ({ page }) => {
+  const sources = sourcesOf(page);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in as admin" }).click();
+  await page.getByRole("button", { name: "Fill the notes" }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("Full: No room for another note.");
+  expect(sources()).not.toContain("TallyError");
+});
