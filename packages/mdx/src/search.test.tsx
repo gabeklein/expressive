@@ -118,7 +118,7 @@ it("will go to the first result on Enter, or one clicked, and close", async () =
   await type("install");
   key(input(), { key: "a" });
   expect(dialog().open).toBe(true);
-  key(input(), { key: "Enter" });
+  expect(key(input(), { key: "Enter" })).toBe(false);
   await settle();
   expect(router.path + router.hash).toBe("/setup#install");
   expect(dialog().open).toBe(false);
