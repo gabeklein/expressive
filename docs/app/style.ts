@@ -1,3 +1,3 @@
-import { Theme } from "@expressive/mdx";
+import { Theme } from '@expressive/mdx';
 
 export const style = Theme.use();
