@@ -586,6 +586,31 @@ describe('suspense and recovery', () => {
     await until(() => expect(done).toHaveBeenCalled());
   });
 
+  it('will replace content still waiting off the page with another element', async () => {
+    const [Lazy] = lazy();
+
+    class Outer extends Component {}
+
+    class App extends Component {
+      page = 'a';
+      fallback = <i>loading</i>;
+
+      render() {
+        const { page } = this;
+        return page == 'a' ? <p>A</p> : page == 'b' ? <Outer><Lazy /></Outer> : <b>C</b>;
+      }
+    }
+
+    const [app, root] = mount(App);
+
+    pending(() => (app.page = 'b'));
+    await until(() => expect(Lazy).toHaveBeenCalled());
+    expect(root.textContent).toBe('A');
+
+    pending(() => (app.page = 'c'));
+    await until(() => expect(root.textContent).toBe('C'));
+  });
+
   it('will hold a sibling swap under a shell reading the same state', async () => {
     const [Lazy, loaded] = lazy();
 
