@@ -1,11 +1,27 @@
-import type { Component } from "@expressive/mvc";
+import type { Component } from '@expressive/mvc';
 
-import { Callout, Card, Cards, Steps, Tabs } from "./blocks";
-import { Code, Pre } from "./code";
-import { Anchor, Cell, Divider, H2, H3, H4, Head, Item, List, Numbered, Paragraph, Picture, Quote, Table, Title } from "./elements";
-import { Mdx } from "./mdx";
-import { scrolls } from "./scroll";
-import { style } from "./theme";
+import { Callout, Card, Cards, Steps, Tabs } from './blocks';
+import { Code, Pre } from './code';
+import {
+  Anchor,
+  Cell,
+  Divider,
+  H2,
+  H3,
+  H4,
+  Head,
+  Item,
+  List,
+  Numbered,
+  Paragraph,
+  Picture,
+  Quote,
+  Table,
+  Title
+} from './elements';
+import { Mdx } from './mdx';
+import { scrolls } from './scroll';
+import { style } from './theme';
 
 /**
  * An `Mdx` with a neutral look for reading - a blog, a changelog, a policy.
@@ -47,7 +63,11 @@ export class Prose extends Mdx {
   }
 
   /** The page, under its frontmatter's `title` and `description`. */
-  protected Article({ children }: { children?: Component.Node }): Component.Node {
+  protected Article({
+    children
+  }: {
+    children?: Component.Node;
+  }): Component.Node {
     const { h1: Title, page } = this;
     const { label, meta } = page;
 
@@ -60,19 +80,32 @@ export class Prose extends Mdx {
     );
   }
 
-  protected Layout({ children }: { children?: Component.Node }): Component.Node {
+  protected Layout({
+    children
+  }: {
+    children?: Component.Node;
+  }): Component.Node {
     const { Article } = this;
 
-    return <main><Article>{children}</Article></main>;
+    return (
+      <main>
+        <Article>{children}</Article>
+      </main>
+    );
   }
 }
 
-style(Prose, $ => ({
+style(Prose, ($) => ({
   _Article: {
-    fontSize: "1rem",
+    fontSize: '1rem',
     lineHeight: 1.75,
     color: `color-mix(in oklab, ${$.ink} 90%, transparent)`,
-    _lead: { margin: [16, 0, 48], fontSize: "1.125rem", lineHeight: 1.55, color: $.soft },
+    _lead: {
+      margin: [16, 0, 48],
+      fontSize: '1.125rem',
+      lineHeight: 1.55,
+      color: $.soft
+    }
   },
-  _Layout: { maxWidth: 720, margin: [0, "auto"], padding: [48, 24] },
+  _Layout: { maxWidth: 720, margin: [0, 'auto'], padding: [48, 24] }
 }));
