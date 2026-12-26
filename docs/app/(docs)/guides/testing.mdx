@@ -1,0 +1,377 @@
+---
+title: Testing
+description: Test state on its own terms - no renderer, no DOM, no act()
+---
+
+The best thing about moving state into classes is what it does to your tests. There's no component to render, so there's nothing to mock - create an instance, call methods, assert properties. Done.
+
+```ts
+import { test, expect } from 'vitest';
+import { Counter } from './counter';
+
+test('increments count', () => {
+  const counter = Counter.new();
+  expect(counter.count).toBe(0);
+  counter.increment();
+  expect(counter.count).toBe(1);
+});
+```
+
+Samples here use vitest, but nothing is runner-specific - `bun test` and jest read the same.
+
+## Create with `Model.new()`
+
+Always use `Model.new()` in tests, never `new Model()`. Only `.new()` activates the instance - properties become reactive and lifecycle hooks run.
+
+```ts
+const user = UserForm.new(); // empty state
+const user = UserForm.new({ name: 'A' }); // with initial values
+const user = UserForm.new({ name: 'A' }, (self) => {
+  self.touch(); // lifecycle callback
+});
+```
+
+## Testing actions
+
+Method tests are the cleanest form - arrange, act, assert:
+
+```ts
+test('adds an item to the cart', () => {
+  const cart = Cart.new();
+  cart.add({ id: '1', price: 10, qty: 2 });
+  expect(cart.items).toHaveLength(1);
+  expect(cart.total).toBe(20);
+});
+```
+
+Here `total` is a getter, read for the first time - lazy getters always compute fresh on first access, so this passes as-is. Re-reading a getter across multiple writes wants a flush; more on that under [computed values](#testing-computed-values) below.
+
+## Testing async methods
+
+Async methods are just async methods:
+
+```ts
+test('saves the form', async () => {
+  const form = UserForm.new({ name: 'Alice', email: 'a@b.c' });
+  await form.save();
+  expect(form.saving).toBe(false);
+  expect(form.error).toBeNull();
+});
+```
+
+Mock `fetch` or the service the method calls - the class has no React-specific entry points to stub out.
+
+## The flush idiom
+
+Commit this one to memory: `await state.set()` with no arguments waits for pending updates to settle and resolves an array of the keys that changed.
+
+```ts
+test('batches writes', async () => {
+  const form = Form.new();
+  form.name = 'Alice';
+  form.email = 'a@b.c';
+
+  expect(await form.set()).toEqual(['name', 'email']);
+});
+```
+
+One idiom, two jobs - it asserts the *shape* of a batched update, and it doubles as "wait for the dust to settle" before any assertion that depends on dispatch having run. You'll use it in nearly every section below.
+
+> **Good to know:** <br />
+> If nothing is pending, `await state.set()` resolves immediately with an empty array. Safe to sprinkle liberally.
+
+## Testing async factories
+
+Properties defined with `set(async () => ...)` have a wrinkle: reading one while the promise is pending doesn't return a promise - it **throws** one. That's the suspense mechanism, and it works in plain tests too. Catch the throw and await it:
+
+```ts
+class Profile extends Model {
+  user = set(async () => fetchUser(this.userId));
+}
+
+test('loads user data', async () => {
+  const profile = Profile.new({ userId: 'u1' });
+
+  try { void profile.user; } catch (pending) { await pending; }
+
+  expect(profile.user.name).toBe('Alice');
+});
+```
+
+The first read kicks off the factory and throws the in-flight promise; awaiting it resumes once the value has settled. After that, reads are synchronous.
+
+If suspense is more ceremony than the test deserves, define the property with `set(factory, false)` instead - it stays `undefined` while pending rather than throwing:
+
+```ts
+class Profile extends Model {
+  user = set(async () => fetchUser(this.userId), false);
+}
+
+test('starts empty, fills in', async () => {
+  const profile = Profile.new({ userId: 'u1' });
+  expect(profile.user).toBeUndefined();
+});
+```
+
+### Controllable promises
+
+For real control over timing, hand the factory a promise you resolve yourself. The helper is ten lines and worth keeping around:
+
+```ts
+function mockPromise<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return Object.assign(promise, { resolve, reject });
+}
+```
+
+Now the test decides when the "network" answers:
+
+```ts
+test('resolves when the request does', async () => {
+  const request = mockPromise<{ name: string }>();
+
+  class Profile extends Model {
+    user = set(() => request, false);
+  }
+
+  const profile = Profile.new();
+  expect(profile.user).toBeUndefined();
+
+  request.resolve({ name: 'Moneypenny' });
+  await request;
+  await profile.set(); // flush
+
+  expect(profile.user!.name).toBe('Moneypenny');
+});
+```
+
+No fake timers, no polling. The test reads top to bottom like the scenario it describes. ✨
+
+## Testing subscriptions and updates
+
+To assert an update fires, attach a listener with `state.set('key', callback)`. Listeners fire synchronously, once per assignment that changes the value:
+
+```ts
+test('notifies on count change', () => {
+  const counter = Counter.new();
+  const seen: number[] = [];
+
+  counter.set('count', () => {
+    seen.push(counter.count);
+  });
+
+  counter.increment();
+  counter.increment();
+  expect(seen).toEqual([1, 2]);
+});
+```
+
+`set(key, callback)` returns an unsubscribe function, should the test need to detach early.
+
+> **Watch the arrow body.** The callback's return value is meaningful - return a function and the event system schedules it to run when the update settles. A concise arrow like `() => seen.push(...)` returns a number, which gets "called" on the next microtask and throws a TypeError long after your assertion passed. Use a block body, always.
+
+## Testing effects
+
+Effects registered via `state.get(effect)` run immediately, then once per batch of changes - two synchronous writes produce **one** re-run, not two. Flush with `await state.set()` before asserting:
+
+```ts
+test('effect re-runs on change', async () => {
+  const state = App.new();
+  const snapshots: string[] = [];
+
+  const stop = state.get((current) => {
+    snapshots.push(current.title);
+  });
+
+  state.title = 'A';
+  state.title = 'B';
+  await state.set();
+
+  expect(snapshots).toEqual(['', 'B']);
+  stop();
+});
+```
+
+The `'A'` write never reaches the effect - both assignments land in the same microtask batch, and the effect sees only where things ended up. If your test expects an intermediate value, the test is wrong, not the batching.
+
+## Snapshot and restore
+
+`state.get()` (no arguments) returns a frozen snapshot of all enumerable fields. `state.set(obj)` merges values back:
+
+```ts
+test('round-trips a form', () => {
+  const form = Form.new({ name: 'Alice', email: 'a@b.c' });
+  const snapshot = form.get();
+
+  const restored = Form.new();
+  restored.set(snapshot);
+  expect(restored.name).toBe('Alice');
+  expect(restored.email).toBe('a@b.c');
+});
+```
+
+Useful for fixtures, serialization tests, and undo/redo logic.
+
+## Testing computed values
+
+Computed values are pure functions of their inputs - but remember that getters are cached, and the cache refreshes with the update batch, not on the spot. Flush between write and assertion:
+
+```ts
+test('total recomputes from items', async () => {
+  const cart = Cart.new();
+  expect(cart.total).toBe(0);
+
+  cart.items = [{ price: 10, qty: 2 }];
+  await cart.set();
+  expect(cart.total).toBe(20);
+
+  cart.items = [];
+  await cart.set();
+  expect(cart.total).toBe(0);
+});
+```
+
+> Skip the flush and a previously-read getter may hand you a stale cache, depending on access order. The flush idiom makes it deterministic - cheap insurance.
+
+## Testing context dependencies
+
+For classes that declare `get(Theme)`, compose the dependency as an owned child - the child finds it through the parent automatically:
+
+```ts
+class Theme extends Model {
+  color = 'blue';
+}
+
+class Panel extends Model {
+  theme = get(Theme);
+}
+
+test('panel reads theme from parent', () => {
+  class App extends Model {
+    theme = new Theme();
+    panel = new Panel();
+  }
+
+  const app = App.new();
+  expect(app.panel.theme.color).toBe('blue');
+});
+```
+
+### Cleaning up the root context
+
+An instance [added to the root context](/docs/guides/context#app-wide-state-and-the-root-context) stays there until removed. Without cleanup, one added in a test file (or at module load) leaks into every test that follows. Reset the root between tests:
+
+```ts
+import { afterEach } from 'vitest';
+import { Context } from '@expressive/mvc';
+
+afterEach(() => Context.root.pop());
+```
+
+`pop()` removes every instance registered in the root context and runs their cleanup callbacks. This library's own test suite does exactly this, globally. If your tests never touch root you won't miss it - the first time one does, you will.
+
+## Testing destruction
+
+```ts
+test('cleans up on destroy', () => {
+  let cleaned = false;
+  class Timer extends Model {
+    new() {
+      return () => {
+        cleaned = true;
+      };
+    }
+  }
+
+  const t = Timer.new();
+  t.set(null);
+  expect(cleaned).toBe(true);
+  expect(t.get(null)).toBe(true); // isDestroyed
+});
+```
+
+A write to a destroyed instance doesn't throw - the value is stored without dispatch, so a late continuation runs to its end. Each such write is reported to `catch` handlers with kind `dead`, and unhandled it outputs nothing. That silence is right in production, but in tests a repeated late write usually means an interval or subscription outlived its owner. To make the run fail on one, escalate from a handler in your test setup:
+
+```ts
+import { Model } from '@expressive/mvc';
+
+Model.on({
+  catch(error) {
+    throw error;
+  }
+});
+```
+
+A handler's throw escapes uncaught, as does any report no handler takes. To assert on a failure rather than fail the run, record it instead - a handled report doesn't escape:
+
+```ts
+test('reports a write after destroy', () => {
+  class Clock extends Model {
+    elapsed = 0;
+  }
+
+  const kinds: string[] = [];
+  const stop = Clock.on({ catch: (error, kind) => void kinds.push(kind) });
+
+  const clock = Clock.new();
+  clock.set(null);
+  clock.elapsed = 1;
+
+  expect(kinds).toEqual(['dead']);
+  expect(clock.elapsed).toBe(1);
+  stop();
+});
+```
+
+`Model.on` returns a function removing the handler. Kinds and the default for each are listed under [API: Model](/docs/api/state#error-handling).
+
+## Rendering a Component
+
+When you do want to mount a `Component` subclass, your normal React setup applies - Expressive adds nothing special to the harness beyond importing `@expressive/react` once, as your app's entry does (a setup file works). The one trick worth knowing: pass `is` to capture the instance, then drive it directly.
+
+```tsx
+import '@expressive/react';
+import { render, act, screen } from '@testing-library/react';
+import { Component } from '@expressive/mvc';
+
+test('refreshes on update', async () => {
+  class Control extends Component {
+    value = 'bar';
+
+    render() {
+      return <span>{this.value}</span>;
+    }
+  }
+
+  let control!: Control;
+  render(<Control is={(x) => void (control = x)} />);
+
+  await act(async () => {
+    control.value = 'foo';
+    await control.set();
+  });
+
+  expect(screen.getByText('foo')).toBeDefined();
+});
+```
+
+`is` runs once, on creation - the instance survives rerenders, so the captured reference stays good for the whole test. Same flush idiom as everywhere else, just wrapped in `act`.
+
+## What you don't need
+
+- **`act()`** - unless a component is actually mounted, there's no renderer to flush.
+- **`@testing-library/react`** - you're not rendering anything.
+- **`jsdom`** - same deal; `Model` classes never touch the DOM on their own.
+- **Mocks for hooks** - `.new()` never renders, so a hook bridged in a Component's `render()` - or in a function component passing props - never runs in a logic test. Assign the field the hook would have supplied.
+
+Most of your logic tests end up as plain synchronous functions. That was the point of the classes all along.
+
+## Next
+
+- [API: Model](/docs/api/state) - every method on the Model base class.
+- [API: Instructions](/docs/api/instructions) - the full surface of `get`, `set`, `ref`, and `def`.

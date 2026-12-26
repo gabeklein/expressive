@@ -1,0 +1,24 @@
+{
+  "name": "docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "frames": "vite build --config frames.ts",
+    "build": "bun run frames && node ../packages/dev/dist/cli.js dev build",
+    "dev": "bun run frames && node ../packages/dev/dist/cli.js dev",
+    "types:check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@expressive/dev": "workspace:*",
+    "@expressive/dom": "workspace:*",
+    "@expressive/mdx": "workspace:*",
+    "@expressive/mvc": "workspace:*",
+    "@expressive/router": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.0",
+    "github-slugger": "^2.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.0.0"
+  }
+}

@@ -8,11 +8,13 @@ import {
   ScrollRestoration,
   useLocation,
 } from 'react-router';
+import { useEffect } from 'react';
 import type { Route } from './+types/root';
 import './app.css';
 import '@expressive/react';
 import SearchDialog from '@/components/Search';
 import NotFound from './routes/not-found';
+import { markStarted } from './routes/docs';
 
 export const links: Route.LinksFunction = () => [
   { rel: 'icon', href: '/favicon.ico', sizes: '48x48 32x32 16x16' },
@@ -57,6 +59,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => markStarted(), []);
+
   return <Outlet />;
 }
 

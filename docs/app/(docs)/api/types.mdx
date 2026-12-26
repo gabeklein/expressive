@@ -1,0 +1,298 @@
+---
+title: Types
+description: TypeScript type aliases on the Model namespace
+---
+
+Most public types are namespaced on `Model`; component prop types are namespaced on `Component`. Import them from `@expressive/mvc`:
+
+```ts
+import type { Model } from '@expressive/mvc';
+```
+
+## Class shape
+
+### `Model.Extends<T>`
+
+Abstract or concrete constructor of a Model. Use for parameters that accept any class in the hierarchy.
+
+```ts
+function lookup<T extends Model>(Type: Model.Extends<T>): T | undefined;
+```
+
+### `Model.Type<T>`
+
+Concrete (instantiable) constructor. Use when `new` is required.
+
+```ts
+function create<T extends Model>(Type: Model.Type<T>): T;
+```
+
+## Field introspection
+
+### `Model.Property<T>`
+
+Keys of `T` excluding inherited `Model` members (`get`, `set`, `is`, etc.). This includes [unmanaged](/docs/guides/state-classes#unmanaged-properties) `_` keys, so it's the key set for overlays like `Model.Assign<T>` and component props.
+
+### `Model.Field<T>`
+
+Managed keys only - `Model.Property<T>` without `_` keys. Snapshots (`Model.Values<T>`), `ref` proxies and instruction keys use this.
+
+```ts
+class FormState extends Model {
+  foo = 1;
+  bar = 'hello';
+  _handle = null;
+}
+
+type Properties = Model.Property<FormState>; // 'foo' | 'bar' | '_handle'
+type Fields = Model.Field<FormState>; // 'foo' | 'bar'
+```
+
+### `Model.Event<T>`
+
+Any valid event key - includes fields, numbers, symbols, and arbitrary strings for custom events.
+
+```ts
+type Event<T> = Field<T> | number | symbol | (string & {});
+```
+
+### `Model.Signal<T>`
+
+All event signals dispatched to listeners, including lifecycle meta events.
+
+```ts
+type Signal<T> = Event<T> | true | false | null;
+```
+
+Meaning of special values:
+
+- `true` - initial activation (ready)
+- `false` - a normal update flush completed
+- `null` - destruction
+
+## Values and snapshots
+
+### `Model.Values<T>`
+
+All fields with exotic values (child instances, refs, etc.) unwrapped to their inner type. A field whose `get()` returns `never` is typed `never` - the runtime snapshot omits it when that `get()` throws `false`.
+
+```ts
+type Values<T> = { [P in Field<T>]: Export<T[P]> };
+```
+
+### `Model.Partial<T>`
+
+Object compatible with `Values<T>` - every key optional, Export-unwrapped.
+
+```ts
+type Partial<T> = { [P in Field<T>]?: Export<T[P]> };
+```
+
+Not currently used by any public signature - `set(assign)` takes [`Model.Assign<T>`](#modelassignt), which preserves declared field types rather than unwrapping them.
+
+### `Model.Value<T, K>`
+
+Single-property lookup type with `Export<>` unwrapping.
+
+### `Model.Export<R>`
+
+`any` stays `any`. If `R` is itself a Model, recursively exports `Values<R>`. Otherwise, if `R` has a `get()` returning `never` (and not typed `any`), gives `never`. Otherwise, if `R` has a `.get(): T` method, extracts `T`. Otherwise returns `R`. Drives child-instance and ref unwrapping in snapshots.
+
+```ts
+type Export<R> = R extends Model
+  ? Values<R>
+  : R extends { get: infer G } & { get(): never }
+  ? 0 extends 1 & G
+    ? R
+    : never
+  : R extends { get(): infer T }
+  ? T
+  : R;
+```
+
+## Constructor args
+
+### `Model.Args<T>`
+
+Union type accepted by `Model.new()`:
+
+```ts
+type Args<T> = (Args<T> | Init<T> | Assign<T> | Context | void)[];
+```
+
+Arrays are flattened recursively at runtime. A `Context` claims the home - the first one wins, unless the instance was already placed.
+
+### `Model.Init<T>`
+
+A lifecycle callback passed to `Model.new()`. Can return cleanup, object (assign), or array (recurse).
+
+```ts
+type Init<T> = (
+  this: T,
+  thisArg: T
+) => Promise<void> | (() => void) | Args<T> | Assign<T> | void;
+```
+
+### `Model.On<T>`
+
+Handler object accepted by `Model.on()` - hooks lifecycle by stage.
+
+```ts
+interface On<T> {
+  type?(type: Model.Extends<T>): void;
+  setup?(this: T, self: T): void | (() => void) | Promise<void> | Args<T> | Assign<T>;
+  ready?(this: T, self: T): void | (() => void);
+  method?(this: T, key: string, fn: Function, self: T): void;
+  catch?(
+    this: T,
+    error: unknown,
+    kind: 'effect' | 'getter' | 'setup' | 'dead' | 'unused',
+    key?: string
+  ): unknown;
+}
+```
+
+Stage timing is covered under [`Model.on`](/docs/api/state#modelonhandler); `catch` kinds under [Error handling](/docs/api/state#error-handling).
+
+### `Model.Ref<T>`
+
+The exotic value a [`ref()`](/docs/api/instructions#ref) field holds - callable to assign, with the value on `current`:
+
+```ts
+type Ref<T = any> = {
+  (next: T): void;
+  current: T | null;
+};
+```
+
+### `Model.Assign<T>`
+
+Object overlay type. Maps each field to its value type, preserving method `this`.
+
+```ts
+type Assign<T> = Record<string, unknown> & {
+  [K in Property<T>]?: T[K] extends (...args: infer A) => infer R
+    ? (this: T, ...args: A) => R
+    : T[K];
+};
+```
+
+> The `Record<string, unknown>` intersection means unknown keys pass the type-checker (they're ignored at runtime) - value-correctness of declared fields is the only check. See [What `Assign` checks](/docs/api/state#what-assign-checks).
+
+## Callbacks
+
+### `Model.OnEvent<T>`
+
+```ts
+type OnEvent<T> = (
+  this: T,
+  key: Signal<T>,
+  source: T
+) => void | (() => void) | null;
+```
+
+Return a function for a deduped settle callback. Return `null` to auto-unsubscribe.
+
+### `Model.Effect<T>`
+
+```ts
+type Effect<T, R = EffectCallback | Promise<void> | null | void> = (
+  this: T,
+  current: T,
+  update: readonly Event<T>[] | undefined
+) => R;
+
+type EffectCallback = (update: boolean | null) => void;
+```
+
+### `Model.Release<R>`
+
+```ts
+type Release<R = void> = (() => void) & PromiseLike<R>;
+```
+
+Returned by `get(effect)`. Call to stop the effect; await to stop it once it settles and receive the latest run's value. A sync effect returns its cleanup, so only an async effect resolves a value.
+
+### `Model.Setter<T>`
+
+```ts
+type Setter<T> = (value: T, previous: T) => T | void;
+```
+
+## Descriptors
+
+### `Model.Apply<T>`
+
+Property descriptor config for `def` factories:
+
+```ts
+type Apply<T> = {
+  value?: T;
+  get?: ((source: Model) => T) | boolean;
+  set?: Setter<T> | boolean;
+  enumerable?: boolean;
+};
+```
+
+## Updated
+
+### `Model.Updated<T>`
+
+```ts
+type Updated<T> = readonly Event<T>[] & PromiseLike<readonly Event<T>[]>;
+```
+
+Returned by `set()` - a synchronously readable array of keys updated, awaitable to wait for batch settlement.
+
+## Refs
+
+### `ref.Object<T>`
+
+```ts
+interface ref.Object<T> {
+  (value: T | null): void;
+  current: T;
+  is: Model;
+  key: string;
+  get(): T | null;
+  get(callback: (v: T) => void): () => void;
+}
+```
+
+### `ref.Proxy<T>` and `ref.CustomProxy<T, R>`
+
+Produced by `ref(this)` and `ref(this, mapFn)` respectively. A `get()` that throws `false` keeps them out of snapshots; `Model.Values` types them `never`.
+
+```ts
+type ref.Proxy<T extends Model> =
+  { [P in Model.Field<T>]-?: ref.Object<T[P]> } & { get(): never };
+
+type ref.CustomProxy<T extends Model, R> =
+  { [P in Model.Field<T>]-?: R } & { get(): never };
+```
+
+## Component
+
+### `Component.Node`
+
+The host's element type - `ReactNode` once `@expressive/react` is loaded. With no host loaded it is `any`, so an un-annotated `render()` in a host-agnostic package still type-checks as JSX.
+
+### `Component.ModelProps<T>`
+
+Every settable field of the class (getters and `readonly` excluded), each optional - the attributes a parent may assign on every render.
+
+### `Component.BaseProps<T>`
+
+The special props: `is` (`(instance: T) => Model.Assign<T> | void`, run once; a returned object is assigned), `fallback` (`Component.Node`, or `false` to defer to an ancestor boundary) and `catch` (`(error, instance) => Promise<void> | void`).
+
+### `Component.RenderProps<R>`
+
+The props a `render(props)` declaration adds - its parameter type when one is declared, else `{ children?: Component.Node }`.
+
+### `Component.Props<T>`
+
+The full JSX prop type for a `Component` subclass. Combines:
+
+- Model fields (optional)
+- `render(props)` declared props (optional or required as declared), or `children` when `render` declares none
+- `is`, `fallback` and `catch` special props
