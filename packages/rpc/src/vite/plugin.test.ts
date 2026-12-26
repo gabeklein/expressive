@@ -1065,6 +1065,18 @@ describe("remote classes", () => {
     expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
   });
 
+  it("will follow a base an alias resolves into the app, not import it as a package's", async () => {
+    const root = project({
+      "lib/errors.ts": `export class AppError extends Error {}`,
+      "api/bad.ts": `import { AppError } from "@/lib/errors"; export class Bad extends AppError {}`,
+    });
+    const server = await serve(root, { resolve: { alias: [...(SOURCES!.alias as []), { find: /^@\//, replacement: `${root}/` }] } });
+    const stub = (await server.transformRequest("/api/bad.ts"))!.code;
+
+    expect(stub).toContain(`export const Bad = define("Bad", "Bad");`);
+    expect(stub).not.toContain("lib/errors");
+  });
+
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
     const root = project({
       ...REMOTE,

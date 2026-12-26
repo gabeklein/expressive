@@ -1,4 +1,5 @@
-import { basename, isAbsolute } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
 import type { Signature } from "../call";
@@ -262,10 +263,11 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
       return imported.from === ROOT ? { kind: "model" } : { kind: "model", from: imported.from, base: imported.name, parent };
     }
     else if (imported.from.startsWith("node:")) return { kind: "error", parent };
-    else if (!/^[./]/.test(imported.from)) return { kind: "remote", from: imported.from, base: imported.name, parent };
     else {
       const file = await sources.resolve(imported.from, module.file);
+      const local = /^[./]/.test(imported.from) || (!!file && packageOf(file) === packageOf(module.file));
 
+      if (!local) return { kind: "remote", from: imported.from, base: imported.name, parent };
       if (!file) return { kind: "problem", problem: `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` };
 
       const other = readModule(file, sources, modules);
@@ -283,6 +285,13 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     parent ??= parentOf(next, owned);
     name = base.name;
     at = next;
+  }
+}
+
+function packageOf(file: string): string | undefined {
+  for (let dir = dirname(file); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "package.json"))) return dir;
+    if (dir === dirname(dir)) return;
   }
 }
 

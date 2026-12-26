@@ -456,7 +456,10 @@ describe("remote classes", () => {
 
   function remote(source: string, names?: string[], others: Record<string, string> = {}) {
     const sources: Sources = {
-      resolve: async (spec, importer) => (spec.startsWith(".") ? new URL(spec, `file://${importer}`).pathname + ".ts" : undefined),
+      resolve: async (spec, importer) => {
+        if (spec.startsWith(".")) return new URL(spec, `file://${importer}`).pathname + ".ts";
+        if (/^[@#]\/?lib\//.test(spec)) return spec.replace(/^[@#]\/?/, "/app/") + ".ts";
+      },
       read: file => others[file],
     };
 
@@ -476,6 +479,18 @@ describe("remote classes", () => {
     const { remotes } = await remote(`${VENDOR} class A extends Type {} class B extends A {} export { B, A };`);
 
     expect(remotes).toEqual([{ name: "A", from: "vendor", base: "Type" }, { name: "B", from: "vendor", base: "Type", parent: { file: "/app/api/posts.ts", name: "A" } }]);
+  });
+
+  it("will follow a base an alias resolves into the app, as a relative import", async () => {
+    const others = {
+      "/app/lib/errors.ts": `export class AppError extends Error {}`,
+      "/app/lib/kinds.ts": `import { Type } from "vendor"; export class Kind extends Type {}`,
+    };
+    const { errors, remotes, problems } = await remote(`import { AppError } from "@/lib/errors"; import { Kind } from "#lib/kinds"; export class Bad extends AppError {} export class Post extends Kind {}`, undefined, others);
+
+    expect(errors).toEqual([{ name: "Bad" }]);
+    expect(remotes).toEqual([{ name: "Post", from: "vendor", base: "Type" }]);
+    expect(problems).toEqual([]);
   });
 
   it("will take a class based on a Node built-in as an error, verified when the server loads it", async () => {
