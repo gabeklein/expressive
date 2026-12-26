@@ -625,7 +625,7 @@ it('will list a section as the class framing it orders its routes', async () => 
     }
   }
 
-  router.current.go('/docs');
+  router.current.go('/docs/a');
 
   const view = await renderAct(
     <Route>
