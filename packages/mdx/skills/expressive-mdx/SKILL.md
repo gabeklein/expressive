@@ -79,7 +79,7 @@ function Heading(props: any) {
 
 ## Prose
 
-`Mdx` with a look for reading - articles, changelogs, policies. `Article` puts the frontmatter's `title` and `description` above the content, so a page starts at `##`. Pages open at their top or hash.
+`Mdx` with a look for reading - articles, changelogs, policies. `Article` puts the frontmatter's `title` and `description` above the content, so a page starts at `##`. Pages open at their top or hash, with a short view transition where the browser has them and the reader hasn't asked for less motion. A page outside the section, or a `.tsx` one, just swaps. Tune it with CSS on `::view-transition-old(root)` and `-new(root)`, after the page's own styles - `animation: none !important` turns it off.
 
 Pages use these without importing; other code imports them from `@expressive/mdx`:
 

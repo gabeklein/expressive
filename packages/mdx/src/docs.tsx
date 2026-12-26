@@ -296,6 +296,7 @@ style(Docs, ($) => ({
     },
     _header: {
       display: 'none',
+      viewTransitionName: 'mdx-header',
       $narrow: {
         row: true,
         justifyContent: 'space-between',
@@ -321,6 +322,7 @@ style(Docs, ($) => ({
       }
     },
     _side: {
+      viewTransitionName: 'mdx-side',
       position: 'sticky',
       top: 0,
       height: '100vh',
@@ -374,6 +376,7 @@ style(Docs, ($) => ({
     },
     _over: {
       display: 'none',
+      viewTransitionName: 'mdx-over',
       order: -1,
       position: 'sticky',
       top: 0,

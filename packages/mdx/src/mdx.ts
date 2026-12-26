@@ -119,6 +119,12 @@ const HOOKS = new Set(['Layout', 'Index', 'Default', 'Fallback', 'Catch']);
 
 const OWNER = new WeakMap<Mdx, Compiled>();
 
+/** What a page of an `Mdx` waits for before it shows. */
+export const STAGES = new WeakMap<
+  Mdx,
+  (page: Compiled) => Promise<void> | undefined
+>();
+
 const ACCEPTS = Symbol.for('@expressive/dev#accepts');
 
 type Declared = Mdx.Page & {
@@ -212,11 +218,19 @@ export class Compiled extends Component {
   /** Its source, from the project's root. */
   file = '';
 
+  private waiting?: Promise<void> = undefined;
+
   protected new() {
     if (this.get(Compiled, false)) return;
 
     const self = this.is;
     const sections = outward(this.get(Mdx, false)).map((mdx) => mdx.is);
+
+    const stage = sections.map((mdx) => STAGES.get(mdx)).find(Boolean);
+
+    this.waiting = stage?.(self)?.then(() => {
+      self.waiting = undefined;
+    });
 
     const publish = ({ toc }: Compiled) =>
       sections.forEach((mdx) => {
@@ -234,6 +248,14 @@ export class Compiled extends Component {
         OWNER.delete(mdx);
         mdx.toc = [];
       });
+  }
+
+  render() {
+    const { props, waiting } = this;
+
+    if (waiting) throw waiting;
+
+    return (props as { children?: Component.Node }).children;
   }
 }
 

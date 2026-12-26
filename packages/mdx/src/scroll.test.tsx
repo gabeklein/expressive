@@ -122,6 +122,10 @@ it('will wait for a page still loading to reach its hash', async () => {
   expect(into).not.toHaveBeenCalled();
   expect(top).toHaveBeenCalledTimes(1);
 
+  prose.toc = [];
+  await settle();
+  expect(top).toHaveBeenCalledTimes(1);
+
   late.loaded = true;
   await settle();
   expect(into).toHaveReturnedWith('b');
