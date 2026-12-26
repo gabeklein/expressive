@@ -10,7 +10,7 @@ class Greet extends Model {
   loud = flag({ short: 'l' });
 
   run() {
-    return this.loud ? `HI ${this.name}` : `hi ${this.name}`;
+    out.log(this.loud ? `HI ${this.name}` : `hi ${this.name}`);
   }
 }
 
