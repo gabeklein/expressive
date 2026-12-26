@@ -68,8 +68,8 @@ describe("remote", () => {
   it("will throw if the base has no static remote", () => {
     const { remote } = client();
 
-    expect(() => remote(class Table {}, "/todos", "Cart")).toThrow("Cart: Table, from its package's remote entry, has no static remote().");
-    expect(() => remote(undefined, "/todos", "Cart")).toThrow("Cart: its base, from its package's remote entry, has no static remote().");
+    expect(() => remote(class Table {}, "/todos", "Cart")).toThrow("Cart: its base Table has no static remote().");
+    expect(() => remote(undefined, "/todos", "Cart")).toThrow("Cart: its base has no static remote().");
   });
 });
 

@@ -198,6 +198,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       manifest = new Calls();
       reach.clear();
       surveyed.clear();
+      watched.clear();
     },
 
     async buildApp(builder) {
@@ -237,6 +238,8 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       const deciding = new Set<string>();
       const watch = (file: string) => void watched.set(id, deciding.add(file));
 
+      watched.delete(id);
+
       if (id === ENTRY && main) {
         const from = JSON.stringify(main);
         return `import app from ${from};\nimport { scoped } from "@expressive/rpc/http";\nimport { bind } from "@expressive/rpc/protocol";\n\nexport * from ${from};\nconst scope = scoped(app);\nconst run = scope?.fetch;\nexport default run ? Object.assign(scope, { fetch(request, env, ...rest) { if (env) bind(request, env, rest[0]); return run.call(scope, request, env, ...rest); } }) : scope;\n`;
@@ -265,7 +268,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
           if (selected(other.file)) continue;
 
           other.calls = other.calls.filter(name => names.has(name));
-          other.remotes = other.remotes!.filter(({ name }) => names.has(name));
+          other.remotes = other.remotes?.filter(({ name }) => names.has(name));
         }
 
         manifest.modules.set(file, exposed);

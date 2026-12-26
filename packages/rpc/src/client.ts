@@ -3,6 +3,8 @@ import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
 import type { Link } from "./remote";
 
+export type { Link };
+
 export {
   BadRequest,
   Conflict,
@@ -97,12 +99,12 @@ export function client<T = any>(initial: ClientOptions = {}) {
   /**
    * The client's class for the server's class `name` under `path`, made by `Base` of its package's remote entry.
    *
-   * `Base.remote({ address, name, send })` returns it. Throws if `Base` has no static `remote`.
+   * `Base.remote({ address, name, send })` returns it - `Base` is the export of its package's remote entry, or the client's class of a parent. Throws if `Base` has no static `remote`.
    */
   function remote(Base: unknown, path: string, name: string): unknown {
     const base = Base as { name?: string; remote?: (link: Link) => unknown } | undefined;
 
-    if (typeof base?.remote != "function") throw new Error(`${name}: ${base?.name ?? "its base"}, from its package's remote entry, has no static remote().`);
+    if (typeof base?.remote != "function") throw new Error(`${name}: its base${base?.name ? ` ${base.name}` : ""} has no static remote().`);
 
     return base.remote({ address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
   }

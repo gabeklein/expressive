@@ -14,17 +14,12 @@ export interface Located {
   module: string;
 }
 
-/** A remote class and the address its stand-in and the server meet at. */
-export interface Standin extends RemoteClass {
-  address: string;
-}
-
 export interface Exposed extends Located {
   calls: string[];
   signatures: Record<string, Signature>;
   errors: ErrorClass[];
-  /** The exported classes a stand-in reaches, each served as a call under its own name. */
-  remotes?: Standin[];
+  /** The exported remote classes, each served as a call under its own name at `address`. */
+  remotes?: (RemoteClass & { address: string })[];
 }
 
 /**
@@ -32,7 +27,7 @@ export interface Exposed extends Located {
  *
  * Parameters are numbered, so a server parameter cannot shadow `call` or `at`.
  */
-export function callOf(name: string, signature: Signature = [], call = "call", at = "at"): string {
+export function callOf(name: string, signature: Signature = [], call: string, at: string): string {
   const json = JSON.stringify;
 
   if (signature === null) return `(a0) => ${call}(${at}, ${json(name)}, a0)`;
@@ -153,7 +148,7 @@ function importOf(from: string, file: string): string {
   return rel.startsWith(".") ? rel : "./" + rel;
 }
 
-export function groupLines(file: string, tree: Tree, local = (name: string) => name): string[] {
+export function groupLines(file: string, tree: Tree, local: (name: string) => string): string[] {
   const json = JSON.stringify;
   const imports = new Map<string, Map<string, string>>();
   const groups: string[] = [];

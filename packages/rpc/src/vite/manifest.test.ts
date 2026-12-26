@@ -43,7 +43,7 @@ describe("ids", () => {
 describe("callOf", () => {
   const stub = (signature?: Signature) => {
     const call = vi.fn();
-    const fn = new Function("call", "at", `return ${callOf("x", signature)}`)(call, "/at");
+    const fn = new Function("call", "at", `return ${callOf("x", signature, "call", "at")}`)(call, "/at");
     const sent = (...args: unknown[]) => (fn(...args), call.mock.lastCall);
 
     return { fn, sent };
@@ -328,7 +328,7 @@ describe("groups", () => {
       ["findAll", search],
     ]);
 
-    expect(groupLines("/app/api/index.ts", tree)).toEqual([
+    expect(groupLines("/app/api/index.ts", tree, name => name)).toEqual([
       `import { search as t0, create as t1 } from "./claim/search.ts";`,
       `import { search as t2 } from "./attorney/search.ts";`,
       `const g0 = { "search": t0, "create": t1, "empty": {} };`,

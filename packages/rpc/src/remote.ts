@@ -8,17 +8,14 @@ export interface Link {
   send(body: unknown): Promise<unknown>;
 }
 
-/** The call answering each served class's stand-in, by address. */
-export type Served = Record<string, (body: unknown) => unknown>;
-
 /**
- * The classes server modules export from a package's `remote` entry, by address, as the calls answering their stand-ins.
+ * The call answering each remote class's stand-in, by the address the class is served at.
  *
  * Each `send` of a stand-in reaches its class's static `serve(body)`, called on that class.
  * Throws if a class has no static `serve`.
  */
-export function serve(classes: Record<string, unknown>): Served {
-  const served: Served = {};
+export function serve(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
+  const served: Record<string, (body: unknown) => unknown> = {};
 
   for (const [address, cls] of Object.entries(classes)) {
     const { serve } = (cls ?? {}) as { serve?: unknown };
