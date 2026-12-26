@@ -170,6 +170,7 @@ export class Route extends Base {
 }
 
 Object.defineProperty(Route, ROUTE, { value: load });
+Object.defineProperty(Route, Symbol.for("@expressive/router#hosts"), { value: true });
 Object.defineProperty(Route, Symbol.for("@expressive/dev#call"), { value: calledAt });
 
 /** The name `pages` has a route below by - none for an index or a 404 claim. */

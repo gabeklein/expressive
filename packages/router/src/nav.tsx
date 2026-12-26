@@ -81,8 +81,11 @@ function effective(route: Route): Component.Node {
   return (route as unknown as { children: Component.Node }).children;
 }
 
+/** Marks a Route class whose own `render` only hosts its routes, as `/dev`'s does. */
+const HOSTS = Symbol.for('@expressive/router#hosts');
+
 function rendersOwn(type: typeof Route): boolean {
-  for (let T = type; T !== Route; T = Object.getPrototypeOf(T))
+  for (let T = type; T !== Route && !Object.prototype.hasOwnProperty.call(T, HOSTS); T = Object.getPrototypeOf(T))
     if (Object.prototype.hasOwnProperty.call(T.prototype, 'render')) return true;
 
   return false;
