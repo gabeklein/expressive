@@ -650,6 +650,11 @@ import { rename, Taken } from "../api/account";
   the build. A `_` module's calls may take params - see below.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
   name fails - and only types from a route or gate.
+- A class extending one a package's `rpc-runtime` exports is imported too: the page gets the
+  package's client class, and each use is one call to the server's class, under the folder's gates.
+  Only a class the client imports by name is served. It lives in a plain module or a `_` module - an
+  `index.ts` or a route exporting one fails the build - and, in `api/`, on a static path. The
+  contract is `@expressive/rpc`'s, under "Classes from a package".
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
 Model or function in a call, a gate or a route: `.url`, `.cookies`, `.request`, `.params`, `.env`,

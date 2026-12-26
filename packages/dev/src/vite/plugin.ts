@@ -236,6 +236,9 @@ export function host(dotenv: boolean): Plugin<Host> {
   const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? serverSources(vite) : resolving(context));
   const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
 
+  const standing = (at: string, remotes: RouteScan["remotes"]) => remotes.map(remote => ({ ...remote, address: `${at}/${remote.name}` }));
+  const apiPath = (route: ApiFile) => [apiPrefix, ...route.path].join("/");
+
   const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
 
   /** Every `_` module with its scan and what is wrong with it - its place and form first, then its exports. */
@@ -604,27 +607,29 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       if (place) {
         const module = await serverModuleAt(this, file);
-        const { problems, calls, signatures, errors } = await serverScan(file, sourcing(this));
+        const { problems, calls, signatures, errors, remotes } = await serverScan(file, sourcing(this));
+        const at = base + module.path.join("/");
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
 
-        const exposed = { ...serverAt(keyOf(file)), calls, signatures, errors };
+        const exposed = { ...serverAt(keyOf(file)), calls, signatures, errors, remotes: standing(at, remotes) };
         exposure.api.set(keyOf(file), exposed);
         stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: base + module.path.join("/") });
+        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at });
       }
 
       if (route) {
-        const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(file, "utf8"), sourcing(this), ownsApi);
+        const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(file, "utf8"), sourcing(this), ownsApi);
+        const at = apiPath(route);
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
 
-        const exposed = { ...apiAt(file), calls, signatures, errors };
+        const exposed = { ...apiAt(file), calls, signatures, errors, remotes: standing(at, remotes) };
         exposure.api.set(file, exposed);
         stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") });
+        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at });
       }
 
       switch (id) {
@@ -699,7 +704,12 @@ export function host(dotenv: boolean): Plugin<Host> {
           render(bundle);
           audit(this, bundle);
 
-          for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
+          for (const [file, exposed] of exposure.api) {
+            const open = opened(file);
+
+            exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
+            exposed.remotes = exposed.remotes?.filter(({ name }) => open === "*" || open.has(name));
+          }
           rendered.clear();
         }
 
@@ -779,9 +789,9 @@ export function host(dotenv: boolean): Plugin<Host> {
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
-          const { problems, calls, signatures, errors } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
+          const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(route.file, "utf8"), sources, ownsApi);
 
-          if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors });
+          if (!problems.length) into.api.set(route.file, { ...apiAt(route.file), calls, signatures, errors, remotes: standing(apiPath(route), remotes) });
         } catch (error) {
           server.config.logger.error(`${route.name}: ${error}`);
         }
@@ -837,7 +847,7 @@ export function host(dotenv: boolean): Plugin<Host> {
           paths.set(file, known);
         }
 
-        for (const { file, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...serverAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors });
+        for (const { file, path, scan, problems } of checked) if (!problems.length) scanned.api.set(normalizePath(file), { ...serverAt(normalizePath(file)), calls: scan!.calls, signatures: scan!.signatures, errors: scan!.errors, remotes: standing(base + path.join("/"), scan!.remotes) });
 
         const broken = checked.filter(({ problems }) => problems.length);
         const refusing = broken.map(({ name, path, problems }): ApiRoute => ({

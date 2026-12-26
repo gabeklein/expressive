@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
+import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type RemoteClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
@@ -82,18 +82,19 @@ export function asyncExports(file: string, source: string, names: string[]): str
   return names.filter(key => isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async);
 }
 
-/** A call module's calls and error classes, and what is wrong with a module's exports. */
+/** A call module's calls, error classes and remote classes, and what is wrong with a module's exports. */
 export interface RouteScan {
   calls: string[];
   signatures: Exposed["signatures"];
   errors: ErrorClass[];
+  remotes: RemoteClass[];
   problems: string[];
   named?: Record<string, string[]>;
   types?: string[];
   forwarded?: string[];
 }
 
-/** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses cross to the client beside them. */
+/** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses and a call module's remote classes cross to the client beside them. */
 export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name" | "file" | "kind" | "path">, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
   const { exports: names, classDefault } = await scanExports(source, file);
   const found = problems(name, names, kind, !path.length, !!classDefault);
@@ -101,7 +102,7 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   if (kind !== "call") {
     const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
-    return { calls: [], signatures, errors, problems: [...found, ...wrong, ...(await unserved(file, source, sources, owned))] };
+    return { calls: [], signatures, errors, remotes: [], problems: [...found, ...wrong] };
   }
 
   return callScan(file, source, sources, owned, names, key => !served(key), found);
@@ -123,19 +124,14 @@ export async function callScan(file: string, source: string, sources: Sources, o
     else found.push(problem);
   }
 
-  found.push(...(await unserved(file, source, sources, owned)));
-
-  return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body, names) };
+  return { calls, signatures, errors, remotes: await remotesOf(file, source, sources, owned), problems: found, named, ...exportedElsewhere(body, names) };
 }
 
-async function unserved(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<string[]> {
+/** A module's exported classes whose base its package's rpc-runtime exports. */
+async function remotesOf(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RemoteClass[]> {
   const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && classNode(value)).map(([name]) => name);
 
-  if (!classes.length) return [];
-
-  const { remotes } = await scanModule(file, source, sources, owned, new Set(classes));
-
-  return remotes.map(({ name, base }) => `${name} extends ${base}, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet.`);
+  return classes.length ? (await scanModule(file, source, sources, owned, new Set(classes))).remotes : [];
 }
 
 /** A module's export names that never reach it as values: type-only ones, less any `values` also exports, and ones re-exported from another module. */
@@ -294,20 +290,25 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
   const errors = scan.errors.map(({ name }) => name);
   const found = [...scan.problems];
   const named = scan.named ?? {};
-  const taken = (names === "*" ? [...scan.calls, ...errors, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
+  const remotes = scan.remotes.map(({ name }) => name);
+  const taken = (names === "*" ? [...scan.calls, ...errors, ...remotes, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
   const calls = taken.filter(name => scan.calls.includes(name));
+  const classes = taken.filter(name => remotes.includes(name));
+  const below = from === PLAIN && route.path.some(part => part.startsWith(":"));
 
   for (const name of taken)
     if (named[name]) found.push(...named[name]);
     else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - a call is declared in the module the client imports it from.`);
-    else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
+    else if (!calls.includes(name) && !errors.includes(name) && !remotes.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
 
-  if (calls.length && from === PLAIN && route.path.some(part => part.startsWith(":")))
+  if (calls.length && below)
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
 
-  for (const call of calls) {
+  if (below) for (const name of classes) found.push(`${name} is served at /api/${[...route.path, name].join("/")}, below a [name] folder of api/, which no page URL fills - move it to a static path.`);
+
+  for (const call of [...calls, ...classes]) {
     const other = routes.find(({ kind, path }) => kind === "route" && path.join("/") === [...route.path, call].join("/"));
-    if (other) found.push(`${call}() matches the route ${other.name} - rename one.`);
+    if (other) found.push(`${call}${classes.includes(call) ? "" : "()"} matches the route ${other.name} - rename one.`);
   }
 
   for (const [other, classes] of beside)
