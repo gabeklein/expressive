@@ -34,7 +34,7 @@ app/(docs)/
     routing.mdx    /docs/guides/routing
 ```
 
-- Names are plain - `(setup).mdx` fails. `[id].mdx` is a param. An `.mdx` in a plain folder outside a route folder fails generation.
+- Names are plain - `(setup).mdx` fails. `[id].mdx` is a param. An `.mdx` in a folder that isn't routed fails generation.
 - Order a folder with `pages` on its Route or in `index.json`, else a numeric `order` in frontmatter. `expressive-dev/SKILL.md` has the rules.
 - Frontmatter's `title` is the route's `label`, the rest its `meta` - plain JSON. `NavLinks` and `Docs` read both.
 - Only `.mdx`, never `.md`.
