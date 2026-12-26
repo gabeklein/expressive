@@ -442,6 +442,46 @@ describe("api calls", () => {
     expect((await fetch("/base/api/plain/buy", call())).status).toBe(404);
     expect((await fetch("/base/api", call())).status).toBe(404);
   });
+
+  it("will answer a call that is a class through its static serve, called on the class beside the module's functions, under the folder's gate", async () => {
+    class Table {
+      static rows: string[] = [];
+
+      static serve(this: typeof Table, body: { add?: string }) {
+        if (body.add) this.rows.push(body.add);
+
+        return [this.name, ...this.rows];
+      }
+    }
+
+    class Book extends Table {
+      static rows: string[] = [];
+    }
+
+    class Bare {}
+
+    const shut = { shut: false };
+    const fetch = serve([
+      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
+      callable(["shop", "books"], { Book, async count() { return Book.rows.length; } }, { Book: ["body"], count: [] }),
+      callable(["shop", ":id", "bare"], { Bare }, { Bare: ["body"] }),
+    ]);
+
+    expect(await (await fetch("/api/shop/books/Book", call([{ add: "Dune" }]))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/Book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/count", call())).json()).toBe(1);
+    expect(Table.rows).toEqual([]);
+
+    const bare = await fetch("/api/shop/7/bare/Bare", call([{}]));
+
+    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/Bare: Bare has no static serve() - the package its base is from must define one to answer its rpc-runtime."]);
+
+    shut.shut = true;
+
+    const refused = await fetch("/api/shop/books/Book", call([{ add: "Emma" }]));
+
+    expect([refused.status, (await refused.json()).detail, Book.rows]).toEqual([403, "Shut.", ["Dune"]]);
+  });
 });
 
 describe("verifyGate", () => {
