@@ -63,7 +63,7 @@ rpc({ dir: "app", test: /(^|\/)remote\.ts$/ })        // remote.ts beside client
 ```
 
 - A module `test` leaves out is plain: its exports follow no rules, and a client import of it bundles it as it is - server code and all. Client code reaches calls through server modules only.
-- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross.
+- A plain module a server module groups or re-exports from is stubbed for those leaves alone. Its other exports stay on the server unchecked, save Error classes, which still cross - a [class from a package](#classes-from-a-package) only when reached by name, Error or not.
 - A folder's gate is the default of its index only when `test` selects the index. A narrow `test` must keep the indexes whose gates guard the calls below them.
 
 ## Groups
@@ -154,8 +154,10 @@ rpc carries `body` and the answer and reads neither. A package ships one entry w
 
 A base with neither static:
 
-- An Error class crosses [as an error](#errors), rebuilt on the client extending that base - `instanceof ZodError` holds, and the package joins the client bundle.
-- Any other class stays on the server. Its client export throws when constructed or read.
+- An Error class crosses [as an error](#errors), rebuilt on the client extending that base - `instanceof ZodError` holds, and the package joins the client bundle. The error rules hold - no `type` or `detail` field, one name app-wide - checked when the server loads, not in the build.
+- Any other class stays on the server. Its client export throws when constructed or read, beyond its `name`, `prototype` and `instanceof`.
+
+A package is a specifier resolving outside the app's own `package.json`. A base an alias resolves inside it (`@/lib/errors`, `#lib/errors`) is followed as a relative import.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
 
