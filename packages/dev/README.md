@@ -183,8 +183,9 @@ browser globals out of module scope and field initialisers. In dev it runs in th
 the app's whole Vite config, and re-runs what an edit changed as Vite's module graph tracks it -
 `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts`
 and applies the plugins a build applies (by their `apply`) but the host's own, without their
-`buildEnd` or `closeBundle`; `.env` values reach `import.meta.env.NAME` there. `api/` imports and
-stylesheets load empty - a CSS module's class names read as their keys.
+`buildEnd` or `closeBundle`; `.env` values reach `import.meta.env.NAME` there. `api/` imports load
+empty but for a blank class per class they export by name, and stylesheets empty - a CSS module's class
+names read as their keys.
 
 Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit
 to `new()` rebuilds it, and an edit to fields reloads the page.
