@@ -749,13 +749,20 @@ export function host(dotenv: boolean): Plugin<Host> {
         if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
 
-      if (server.config.server.hmr === false)
+      if (server.config.server.hmr === false) {
         for (const [event, type] of [["change", "update"], ["unlink", "delete"]] as const)
           server.watcher.on(event, (path: string) => {
             const file = normalizePath(path);
 
             updated({ type, file, modules: [...(generator.moduleGraph.getModulesByFile(file) ?? [])] });
           });
+
+        server.watcher.on("add", (path: string) => {
+          const file = normalizePath(path);
+
+          if (generator.moduleGraph.getModuleById(stubOf(file))) updated({ type: "create", file, modules: [] });
+        });
+      }
 
       let table: Promise<ApiRoute[]> | undefined;
 

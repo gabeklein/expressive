@@ -22,7 +22,7 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /**
  * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty
- * but for a blank class per class one exports, which a route may extend,
+ * but for a blank class per class one exports by name, which a route may extend,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string) {
@@ -38,7 +38,7 @@ export function stubbed(root: string) {
 
       const resolved = await context.resolve(id, importer, { skipSelf: true });
 
-      if (resolved && api(resolved.id)) return stubOf(resolved.id);
+      if (resolved && api(resolved.id)) return stubOf(resolved.id.split("?")[0]);
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
@@ -59,7 +59,7 @@ function blanks(id: string) {
   const { exports } = moduleOf(file, readFileSync(file, "utf8"));
   const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
 
-  return classes.map(([name], i) => `const blank${i} = class extends Error {};\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
+  return classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Error {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
 const modules = (load: Modules["load"]): Modules => ({

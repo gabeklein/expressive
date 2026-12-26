@@ -163,7 +163,7 @@ the app's whole Vite config, and re-runs what an edit changed as Vite's module g
 `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts`
 and applies the plugins a build applies (by their `apply`) but the host's own, without their
 `buildEnd` or `closeBundle`; `.env` values reach `import.meta.env.NAME` there. `api/` imports load
-empty but for a blank class per class they export, and stylesheets empty - a CSS module's class
+empty but for a blank class per class they export by name, and stylesheets empty - a CSS module's class
 names read as their keys.
 
 Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit
