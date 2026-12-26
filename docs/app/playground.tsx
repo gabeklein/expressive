@@ -44,31 +44,31 @@ export class Playground extends Component {
 
     return (
       <figure>
-        <div style={{ height: `${height}px` }} _split>
+        <div _split style={{ height: `${height}px` }}>
           <div _source _off={page}>
             <Tabs labels={files.split(',')}>{props.children}</Tabs>
           </div>
           <iframe
+            _off={!page}
             ref={frame}
             onLoad={paint}
             src={`/docs/live/dom.html?page=${of}`}
             title={`Example: ${of}`}
             loading="lazy"
-            _off={!page}
           />
           <div _switch>
             <button
+              _on={!page}
               type="button"
               aria-pressed={!page}
-              onClick={() => show(false)}
-              _on={!page}>
+              onClick={() => show(false)}>
               Code
             </button>
             <button
+              _on={page}
               type="button"
               aria-pressed={page}
-              onClick={() => show(true)}
-              _on={page}>
+              onClick={() => show(true)}>
               Preview
             </button>
           </div>

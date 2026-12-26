@@ -24,12 +24,12 @@ export class Compare extends Component {
         <div _switch>
           {labels.map((each, i) => (
             <button
+              _side
+              _on={i == shown}
               key={each}
               type="button"
               aria-pressed={i == shown}
-              onClick={() => show(i)}
-              _side
-              _on={i == shown}>
+              onClick={() => show(i)}>
               {each}
             </button>
           ))}
@@ -46,12 +46,12 @@ export class Compare extends Component {
             {others.length > 1 ? (
               others.map((each, i) => (
                 <button
+                  _pill
+                  _picked={i + 1 == other}
                   key={each}
                   type="button"
                   aria-pressed={i + 1 == other}
-                  onClick={() => show(i + 1)}
-                  _pill
-                  _picked={i + 1 == other}>
+                  onClick={() => show(i + 1)}>
                   {each}
                 </button>
               ))

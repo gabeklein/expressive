@@ -24,7 +24,7 @@ export default class ExpressiveDocs extends Docs {
 
   protected Brand() {
     return (
-      <a href="/" _home>
+      <a _home href="/">
         <Logo />
         Expressive MVC
       </a>
@@ -39,10 +39,10 @@ export default class ExpressiveDocs extends Docs {
           <ThemeToggle />
         </div>
         <div _links>
-          <a href="/docs" _link _here>
+          <a _link _here href="/docs">
             Docs
           </a>
-          <a href="/examples" _link>
+          <a _link href="/examples">
             Playground
           </a>
         </div>
