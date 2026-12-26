@@ -1187,6 +1187,31 @@ describe("template", () => {
     });
   }
 
+  it("will run raw SQL in a query", async () => {
+    await prepare();
+
+    const rows = await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where`${foo.first} LIKE ${"J%"}`;
+      where(where`${foo.color} = ${"red"}`, where`${foo.last} = ${"Smith"}`);
+      where(foo.first).asc();
+
+      return { name: sql<string>`${foo.first} || ' ' || ${foo.last}`, size: sql<number>`length(${foo.last})` };
+    });
+
+    expect(rows).toEqual([{ name: "Jane Smith", size: 5 }, { name: "John Doe", size: 3 }]);
+
+    await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where(foo.first).equal("John");
+      where(foo).update({ color: sql`upper(${foo.color})` });
+    });
+
+    expect((await Query(where => where(Foo).color)).sort()).toEqual(["RED", "blue"]);
+  })
+
   it("will create a template", async () => {
     await prepare();
 
@@ -1281,9 +1306,9 @@ describe("insert", () => {
   
   it("will throw for bad value", async () => {
     const insert = () => Query(where => {
-      // @ts-expect-error
       where(Foo, {
         name: "foobar",
+        // @ts-expect-error
         color: 3
       });
     });
@@ -2277,8 +2302,8 @@ describe("null", () => {
       return { n: row.n, s: row.s, row };
     });
 
-    expect(projected).toEqual({ n: undefined, s: undefined, row: { id: nulls.id, ...empty } });
-    await expect(Query(where => where(NullRow).n)).resolves.toEqual([undefined, undefined]);
+    expect(projected).toEqual({ n: null, s: null, row: { id: nulls.id, ...empty } });
+    await expect(Query(where => where(NullRow).n)).resolves.toEqual([null, null]);
   })
 
   it("will write null to clear each column", async () => {
