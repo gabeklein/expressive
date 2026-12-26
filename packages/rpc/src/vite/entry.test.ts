@@ -81,6 +81,7 @@ describe("packageOf", () => {
 
     expect(packageOf("linked", importer)).toEqual({ name: "linked", file: join(dir, "package.json"), target: "./remote.js", remote: join(dir, "remote.js") });
     expect(packageOf("missing", importer)).toBeUndefined();
+    expect(packageOf("", importer)).toBeUndefined();
   });
 
   it("will find a resolved file's package by its name alone", () => {

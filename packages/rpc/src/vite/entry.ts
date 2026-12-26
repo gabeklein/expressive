@@ -61,7 +61,9 @@ function remoteOf(exports: unknown, subpath: string): string | undefined {
  * or else the one holding `resolved` under that name.
  */
 export function packageOf(spec: string, importer: string, resolved?: string): Package | undefined {
-  const [, name, sub = ""] = NAME.exec(spec)!;
+  const [, name, sub = ""] = NAME.exec(spec) ?? [];
+
+  if (!name) return;
 
   for (let dir = dirname(resolved ?? importer); ; dir = dirname(dir)) {
     const file = resolved ? join(dir, "package.json") : join(dir, "node_modules", name, "package.json");

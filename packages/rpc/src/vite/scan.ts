@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
@@ -64,7 +64,7 @@ interface Found {
 }
 
 type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: { from: string; base: string; parent?: Parent } };
-type End = Based | { kind: "plain" } | { kind: "problem"; problem: string };
+type End = Based | { kind: "plain" } | { kind: "problem"; problem: string; declared?: true };
 
 const ROOT = "@expressive/rpc";
 const LIBRARY = /^@expressive\//;
@@ -115,6 +115,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
         found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
         scan.problems.push(...reservedFields(name, value as ESTree.Class));
       }
+      else if (end?.kind === "problem" && end.declared) scan.problems.push(end.problem);
       continue;
     }
 
@@ -305,32 +306,58 @@ function remoteOf(end: Based, { name: base }: Import, parent?: Parent, found?: P
   if (!found?.target) return end;
 
   const { name: pkg, target, remote } = found;
+  const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
 
-  if (!remote) return { kind: "problem", problem: `${pkg} names ${JSON.stringify(target)} as its remote entry - an export target starts with "./" and stays inside the package.` };
-  if (!existsSync(remote)) return { kind: "problem", problem: `${pkg}'s remote entry ${target} is missing.` };
+  if (!remote) return refuse(`${pkg} names ${JSON.stringify(target)} as its remote entry - an export target starts with "./" and stays inside the package.`);
 
-  const provided = provides(remote, base);
+  const entry = parsed(remote);
 
-  if (provided === undefined) return { kind: "problem", problem: `${pkg}'s remote entry must be an ES module.` };
+  if (!entry) return refuse(`${pkg}'s remote entry ${target} is missing.`);
+  if (!entry.body.some(isModule)) return refuse(`${pkg}'s remote entry must be an ES module.`);
 
-  return provided ? { ...end, remote: { from: remote, base, parent } } : end;
+  return provides(remote, base) === false ? end : { ...end, remote: { from: remote, base, parent } };
 }
 
-function provides(file: string, name: string, entry = true): boolean | undefined {
-  const { body, exports } = moduleOf(file, readFileSync(file, "utf8"));
-  const named = body.some(node => node.type === "ExportNamedDeclaration" && node.source && node.specifiers.some(spec => nameOf(spec.exported) === name));
+const isModule = (node: Statement) => /^(Import|Export)/.test(node.type);
 
-  if (!body.some(node => /^(Import|Export)/.test(node.type))) return entry ? undefined : true;
-  if (exports.has(name) || named) return true;
+function parsed(file: string): Module | undefined {
+  try {
+    return moduleOf(file, readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+}
 
-  return body.some(node => {
-    if (node.type !== "ExportAllDeclaration") return false;
-    if (node.exported) return nameOf(node.exported) === name;
+function provides(file: string, name: string, seen = new Set<string>()): boolean | undefined {
+  const { body = [], exports } = parsed(file) ?? {};
+  let unknown = !body.some(isModule);
+
+  if (exports?.has(name)) return true;
+
+  seen.add(file);
+
+  for (const node of body) {
+    if ((node.type !== "ExportNamedDeclaration" && node.type !== "ExportAllDeclaration") || node.exportKind === "type" || !node.source) continue;
+
+    if (node.type === "ExportNamedDeclaration") {
+      if (node.specifiers.some(spec => spec.exportKind !== "type" && nameOf(spec.exported) === name)) return true;
+      continue;
+    }
+
+    if (node.exported) {
+      if (nameOf(node.exported) === name) return true;
+      continue;
+    }
 
     const next = join(dirname(file), node.source.value);
+    const found = !node.source.value.startsWith(".") ? undefined : seen.has(next) ? false : provides(next, name, seen);
 
-    return !entry || !node.source.value.startsWith(".") || !existsSync(next) || provides(next, name, false) !== false;
-  });
+    if (found) return true;
+
+    unknown ||= found === undefined;
+  }
+
+  return unknown ? undefined : false;
 }
 
 function readModule(file: string, sources: Sources, modules: Map<string, Module>): Module {
