@@ -52,6 +52,6 @@ export class Pre extends Component {
 style(Pre, $ => ({
   _block: { position: "relative", margin: [$.gap, 0], edge: true, borderRadius: $.radius, background: $.raised },
   _title: { padding: [10, 48, 10, 16], edge: "Bottom", fontFamily: $.mono, fontSize: "0.75rem", lineHeight: "20px", color: $.soft },
-  _pre: { margin: 0, padding: [14, 16], overflowX: "auto", fontFamily: $.mono, fontSize: "13px", lineHeight: 1.43 },
+  _pre: { "--mdx-inset": "16px", margin: 0, padding: [14, 16], overflowX: "auto", fontFamily: $.mono, fontSize: "13px", lineHeight: 1.43 },
   _button: { bare: true, display: "grid", padding: 4, position: "absolute", top: 11, right: 8, background: "inherit", borderRadius: 6, ":not(:hover)": { color: $.soft } },
 }));

@@ -22,7 +22,7 @@ export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerI
 const TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
 const LINES = /(?:^|\s)\{([\d,\s-]+)\}/;
 
-const MARKED = "display: inline-block; box-sizing: content-box; min-width: 100%; margin-inline: -16px; padding-inline: 16px; background: var(--mdx-fill, light-dark(#eaecef, #262626))";
+const MARKED = "display: inline-block; box-sizing: content-box; min-width: 100%; margin-inline: calc(-1 * var(--mdx-inset, 0px)); padding-inline: var(--mdx-inset, 0px); background: var(--mdx-fill, light-dark(#eaecef, #262626))";
 
 const raw = ({ options }: { options: { meta?: { __raw?: string } } }) => options.meta!.__raw!;
 
@@ -112,7 +112,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
 /**
  * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
- * A code block's language takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
+ * After its language, a code block takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
  * CSS keeps `light-dark()`, unless the config sets a `build.target`.
  * `Search` finds what the pages below `app/` say.

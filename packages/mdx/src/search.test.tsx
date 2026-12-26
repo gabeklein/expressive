@@ -14,6 +14,7 @@ vi.mock("virtual:expressive-mdx/documents", () => ({
       { id: "", heading: "", text: "Start with the package manager you have" },
       { id: "install", heading: "Install it", text: `${"Long before ".repeat(8)}the package is there` },
     ] },
+    { path: "/tour", passages: [{ id: "", heading: "", text: "" }, { id: "go", heading: "Go", text: "" }] },
     { path: "/withheld", passages: [{ id: "", heading: "", text: "package" }] },
   ],
 }));
@@ -35,6 +36,7 @@ beforeEach(async () => {
       <Site label="Home">
         <Route as={() => null} />
         <Route to="setup" label="Setup" as={() => null} />
+        <Route to="tour" label="Grand Tour" as={() => null} />
         <Route to="missing" label="Missing" as={() => null} />
       </Site>
     </Router>,
@@ -102,6 +104,12 @@ it("will find the passages of listed pages holding every word, best first", asyn
   await type("home");
   expect(links()).toEqual(["/ Welcome home"]);
 
+  await type("grand tour");
+  expect(links()).toEqual(["/tour Grand Tour"]);
+
+  await type("go");
+  expect(links()).toEqual(["/tour#go # Go"]);
+
   await type("nothing");
   expect(dialog().textContent).toContain("No results found");
 
@@ -139,4 +147,36 @@ it("will name the shortcut of the platform", async () => {
   unmount = render(<Router url="/"><Route as={Search} /></Router>, document.body.firstElementChild!);
   await settle();
   expect(document.querySelector("kbd")!.textContent).toBe("Ctrl");
+});
+
+it("will move through results by arrow key, and keep Escape to itself", async () => {
+  const outside = vi.fn();
+  const press = (name: string) => key(document.activeElement!, { key: name });
+
+  addEventListener("keydown", outside);
+  key(window, { key: "k", metaKey: true });
+  await settle();
+  await type("package");
+  outside.mockClear();
+  input().focus();
+
+  const [first, second] = dialog().querySelectorAll("a");
+
+  expect(press("ArrowDown")).toBe(false);
+  expect(document.activeElement).toBe(first);
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(document.activeElement).toBe(second);
+  expect(press("Enter")).toBe(true);
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(document.activeElement).toBe(input());
+
+  key(dialog().querySelector("button")!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(input());
+
+  outside.mockClear();
+  press("Escape");
+  expect(outside).not.toHaveBeenCalled();
+  removeEventListener("keydown", outside);
 });
