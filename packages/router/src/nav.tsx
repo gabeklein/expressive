@@ -90,7 +90,16 @@ function rendersOwn(type: typeof Route): boolean {
 
 /** The Route an `as` renders around its own children, if it does - the same place in the tree, mounted twice. */
 function framed(route: Route): Route | undefined {
-  return route.as && route.inner.find((child) => !child.to && effective(child) === effective(route));
+  return route.as && route.inner.find((child) => !child.to && child.props.children === effective(route));
+}
+
+/** Mounted routes in the order `children` declares them, which a reorder changes - one it doesn't declare keeps its place. */
+function declared(inner: Route[], children: Component.Node): Route[] {
+  const nodes = lexicalRoutes(children);
+  const rank = ({ to }: Route) => nodes.findIndex((node) => node.to === to);
+  const known = inner.filter((child) => rank(child) >= 0).sort((a, b) => rank(a) - rank(b));
+
+  return inner.map((child) => rank(child) < 0 ? child : known.shift()!);
 }
 
 /** Without index pages for a path already listed - by the section they are in, or an earlier index - unless labelled apart. */
@@ -109,10 +118,10 @@ function once(listings: Listing[], section?: Entry): Listing[] {
 function listings(route: Route | undefined, children: Component.Node, base: string): Listing[] {
   const frame = route && framed(route);
 
-  if (frame) return listings(frame, children, base);
+  if (frame) return listings(frame, effective(frame), base);
 
   if (route?.inner.length)
-    return route.inner.map((child) => {
+    return declared(route.inner, children).map((child) => {
       const type = child.constructor as typeof Route;
       const { props } = child as unknown as { props: Declared };
       const { label, meta } = child;

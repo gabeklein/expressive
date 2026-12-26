@@ -68,6 +68,21 @@ A Route's render is built from protected subcomponents, each bound to the Route 
 | `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does (as `fallback`, unless that is set). |
 | `Catch({ error })` | Any other error from the Route or below, in place of the Route, until the path changes or `this.reset()`. `Redirect`s are followed before it sees them. |
 
+`pages` on a folder's Route lists what it routes, in order, in place of its entries' names:
+
+```tsx
+// app/(docs)/index.tsx
+export default class Docs extends Route {
+  pages = ["setup", "guides", "[id]"];
+}
+```
+
+- `"setup"` is `setup.tsx`, `(setup).tsx`, `setup/` or `(setup)/` - or a plugin's page, `setup.mdx`; a param is `"[id]"`. Plain names need no parentheses there; one that routes by its own name wins over a plain one beside it. A folder below follows its own index.
+- Fails generation: a name with no page, one listed twice, `"index"` (shown without being listed), and an `.mdx` page, `(name)` or param left out. Other files left out are code.
+- The list orders the routes over `meta.order`; params still match last.
+- Generation reads the initial value - keep it constant there. Set it later to reorder pages or withhold them - a withheld page's URL no longer matches, though its code still ships. A name not there at first throws. `NavLinks` in the Route follows; one above it, at its next render.
+- `index.json` in place of `index.tsx` is a Route with those fields: `{ "label": "Guides", "meta": {}, "pages": ["b", "a"] }`, no others. An `index.mdx` beside it is the folder's page.
+
 A Vite plugin can make a file type it compiles into pages, declaring `api.expressiveRoutes` - `{ extensions, describe?(module) }`, `RouteType` from `@expressive/dev/vite`. In a route folder each such file is a page by its plain name, `default` the page - for `.mdx`, `(docs)/guide.mdx` is `/docs/guide`; `[name]` is a param. A name in parentheses, or a page in a plain folder, fails generation. A `_name` is a partial - importable, never a page. An `index` shows inside the Route of an `index.tsx` beside it, which then has no `Index`. A path served twice fails generation. `describe` returns the route's `label` and `meta`, plain JSON. Siblings of any type sort by a numeric `meta.order`, those without one last - a Route class's `meta` field counts. With no Vite config, an installed `@expressive/mdx` is added for `.mdx`; with one, add `mdx()` from `@expressive/mdx/vite` - without it, an `.mdx` file in a route folder fails generation.
 
 ```tsx

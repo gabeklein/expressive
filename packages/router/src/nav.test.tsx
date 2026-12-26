@@ -569,3 +569,76 @@ it('will list an index page its section already links only by a label of its own
 
   expect(Array.from(view.container.querySelectorAll('a')).map((a: any) => a.textContent)).toEqual(['Home', 'A', '/a/b', 'C', 'Overview', '/c/d', '/e', '/e/f']);
 });
+
+it('will follow a reorder of the declared routes, one added between them too', async () => {
+  let docs!: Docs;
+
+  class Docs extends Route {
+    order = ['a', 'c'];
+
+    new() {
+      docs = this.is;
+    }
+
+    protected get children() {
+      return this.order.map((to) => <Route key={to} to={to} as={() => <i>{to}</i>} />);
+    }
+
+    render() {
+      return <Page>{this.children}</Page>;
+    }
+  }
+
+  const view = await renderAct(<Docs />);
+  expect(links(view)).toEqual(['/a', '/c']);
+
+  await act(async () => { docs.order = ['a', 'b', 'c']; });
+  expect(links(view)).toEqual(['/a', '/b', '/c']);
+
+  await act(async () => { docs.order = ['c', 'b', 'a']; });
+  expect(links(view)).toEqual(['/c', '/b', '/a']);
+});
+
+it('will list a section as the class framing it orders its routes', async () => {
+  class Docs extends Route {
+    protected get children() {
+      return [...super.children as Component.Node[]].reverse();
+    }
+
+    render() {
+      return <main>{this.children}</main>;
+    }
+  }
+
+  let shown!: () => void;
+
+  const Nav = () => {
+    const { on } = Toggle.get();
+    return on ? <NavLinks /> : null;
+  };
+
+  class Toggle extends Component {
+    on = false;
+
+    new() {
+      shown = () => { this.on = true; };
+    }
+  }
+
+  router.current.go('/docs');
+
+  const view = await renderAct(
+    <Route>
+      <Toggle>
+        <Nav />
+        <Route to="docs" as={Docs}>
+          <Route to="a" as={() => null} />
+          <Route to="b" as={() => null} />
+        </Route>
+      </Toggle>
+    </Route>
+  );
+
+  await act(async () => shown());
+  expect(links(view)).toEqual(['/docs', '/docs/b', '/docs/a']);
+});
