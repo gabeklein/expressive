@@ -486,7 +486,7 @@ describe("remote classes", () => {
 
   const VENDOR = {
     "node_modules/vendor/package.json": pkg("vendor", REMOTE),
-    "node_modules/vendor/remote.js": `export class Type {} export class Fault {}`,
+    "node_modules/vendor/remote.js": `export class Type {}`,
     "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { "./kind": { remote: { import: "./kind.remote.js" } } }),
     "node_modules/@expressive/kinds/kind.remote.js": `class Kind {} export { Kind };`,
     "node_modules/plain/package.json": pkg("plain", "./index.js"),
@@ -540,13 +540,13 @@ describe("remote classes", () => {
     expect((await scan(source, ["A", "C"])).remotes).toEqual([A, { name: "C", from, base: "Type" }]);
   });
 
-  it("will tell of each package.json that decides whether a class is remote", async () => {
+  it("will tell of each package.json and remote entry that decides whether a class is remote", async () => {
     const { root, scan } = project(VENDOR);
     const watch = vi.fn();
 
     await scanModule(join(root, "api/posts.ts"), `import { Type } from "vendor"; import { Fault } from "plain"; export class Post extends Type {} export class Bad extends Fault {}`, { resolve: async () => undefined, read: () => "", watch }, () => true);
 
-    expect(watch.mock.calls.flat()).toEqual(["vendor", "plain"].map(name => join(root, "node_modules", name, "package.json")));
+    expect(watch.mock.calls.flat()).toEqual(["vendor/package.json", "vendor/remote.js", "plain/package.json"].map(path => join(root, "node_modules", path)));
     expect(await scan(`import { Type } from "vendor"; export class Post extends Type {}`)).toMatchObject({ problems: [] });
   });
 
@@ -571,25 +571,65 @@ describe("remote classes", () => {
     expect(found).toMatchObject({ errors: [{ name: "Bad" }, { name: "Worse" }, { name: "Odd" }], remotes: [{ name: "Post", from: join(root, "linked/src/remote.js"), base: "Type" }], problems: [] });
   });
 
-  it("will refuse a class whose base the remote entry does not export", async () => {
-    const entry = async (source: string, others: Record<string, string> = {}, exports: unknown = REMOTE) => {
-      const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", exports), ...(source && { "node_modules/vendor/remote.js": source }), ...others });
+  it("will take a class as remote only where the remote entry exports its base, or may", async () => {
+    const entry = async (source: string, others: Record<string, string> = {}) => {
+      const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", REMOTE), "node_modules/vendor/remote.js": source, ...others });
+      const { errors, remotes, problems } = await scan(`import { Type } from "vendor"; export class Post extends Type {}`);
+
+      return problems.length ? problems : remotes.length ? "remote" : errors;
+    };
+    const main = [{ name: "Post" }];
+
+    expect(await entry(`export class Other {}`)).toEqual(main);
+    expect(await entry(`export * as Other from "./type.js"; export * from "./type.js";`, { "node_modules/vendor/type.js": `export class Other {}` })).toEqual(main);
+    expect(await entry(`export { Base as Type } from "./type.js";`)).toBe("remote");
+    expect(await entry(`export * as Type from "./type.js";`)).toBe("remote");
+    expect(await entry(`export * from "./type.js";`, { "node_modules/vendor/type.js": `export class Type {}` })).toBe("remote");
+    expect(await entry(`export * from "./type.js";`, { "node_modules/vendor/type.js": `export * from "./deep.js";` })).toBe("remote");
+    expect(await entry(`export * from "./type";`)).toBe("remote");
+    expect(await entry(`export * from "other";`)).toBe("remote");
+    expect(await entry(`export * from "./type.cjs";`, { "node_modules/vendor/type.cjs": `exports.Type = class {};` })).toBe("remote");
+  });
+
+  it("will take a base the remote entry leaves out exactly as a package's without one", async () => {
+    const { root, scan } = project({ ...VENDOR, "node_modules/@expressive/kinds/package.json": pkg("@expressive/kinds", { remote: "./kind.remote.js" }) });
+    const source = (vendor: string, library: string) => `import { Type } from "vendor"; import { Fault } from "${vendor}"; import { Thing } from "${library}"; export class Post extends Type {} export class Bad extends Fault { detail = 1; } export class Worse extends Bad {} export class Cart extends Thing {}`;
+    const listed = await scan(source("vendor", "@expressive/kinds"));
+
+    expect(listed).toEqual(await scan(source("plain", "@expressive/plain")));
+    expect(listed).toEqual({
+      calls: [],
+      signatures: {},
+      errors: [{ name: "Bad" }, { name: "Worse", parent: { file: join(root, "api/posts.ts"), name: "Bad" } }],
+      remotes: [{ name: "Post", from: join(root, "node_modules/vendor/remote.js"), base: "Type" }],
+      gate: false,
+      problems: ["Bad declares `detail` - an error reply keeps those for its class and message; name the field otherwise.", "Cart is a class but not an Error - only error classes reach the client."],
+    });
+  });
+
+  it("will read the remote entry of the subpath a base is imported by, not one the package re-exports it from", async () => {
+    const { root, scan } = project({
+      "node_modules/store/package.json": pkg("store", { ".": "./index.js", "./types": { remote: "./types.remote.js", default: "./types.js" } }),
+      "node_modules/store/index.js": `export { Type } from "./types.js";`,
+      "node_modules/store/types.remote.js": `export class Type {}`,
+      "node_modules/plain/package.json": pkg("plain", "./index.js"),
+    });
+    const through = (spec: string) => scan(`import { Type } from "${spec}"; export class Post extends Type {}`);
+
+    expect(await through("store")).toEqual(await through("plain"));
+    expect(await through("store")).toMatchObject({ errors: [{ name: "Post" }], remotes: [] });
+    expect((await through("store/types")).remotes).toEqual([{ name: "Post", from: join(root, "node_modules/store/types.remote.js"), base: "Type" }]);
+  });
+
+  it("will refuse a remote entry its package declares wrongly", async () => {
+    const entry = async (files: Record<string, string>, exports: unknown = REMOTE) => {
+      const { scan } = project({ "node_modules/vendor/package.json": pkg("vendor", exports), ...files });
 
       return (await scan(`import { Type } from "vendor"; export class Post extends Type {} class Hidden extends Type {} export { Hidden as Kept };`, ["Post"])).problems;
     };
-    const refused = ["vendor's remote entry does not export Type, which Post extends."];
 
-    expect(await entry(`export class Other {}`)).toEqual(refused);
-    expect(await entry("")).toEqual(["vendor's remote entry ./remote.js is missing."]);
-    expect(await entry(`exports.Type = class {};`)).toEqual(["vendor's remote entry must be an ES module."]);
-    expect(await entry("", { "secret.js": `export class Type {}` }, { remote: "../../secret.js" })).toEqual([`vendor names "../../secret.js" as its remote entry - an export target starts with "./" and stays inside the package.`]);
-    expect(await entry(`export * as Other from "./type.js"; export * from "./type.js";`, { "node_modules/vendor/type.js": `export class Other {}` })).toEqual(refused);
-    expect(await entry(`export { Base as Type } from "./type.js";`)).toEqual([]);
-    expect(await entry(`export * as Type from "./type.js";`)).toEqual([]);
-    expect(await entry(`export * from "./type.js";`, { "node_modules/vendor/type.js": `export class Type {}` })).toEqual([]);
-    expect(await entry(`export * from "./type.js";`, { "node_modules/vendor/type.js": `export * from "./deep.js";` })).toEqual([]);
-    expect(await entry(`export * from "./type";`)).toEqual([]);
-    expect(await entry(`export * from "other";`)).toEqual([]);
-    expect(await entry(`export * from "./type.cjs";`, { "node_modules/vendor/type.cjs": `exports.Type = class {};` })).toEqual([]);
+    expect(await entry({})).toEqual(["vendor's remote entry ./remote.js is missing."]);
+    expect(await entry({ "node_modules/vendor/remote.js": `exports.Type = class {};` })).toEqual(["vendor's remote entry must be an ES module."]);
+    expect(await entry({ "secret.js": `export class Type {}` }, { remote: "../../secret.js" })).toEqual([`vendor names "../../secret.js" as its remote entry - an export target starts with "./" and stays inside the package.`]);
   });
 });

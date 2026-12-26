@@ -286,19 +286,23 @@ describe("remote classes", () => {
     ].join("\n"));
   });
 
-  it("will serve a class as a call under its name, through its static serve", async () => {
+  it("will serve a class as a call under its name, through its static serve, and no error class beside it", async () => {
     class Note {
       static serve = (body: unknown) => ["noted", body];
     }
 
-    const entry = calls(NOTES).source([], "/api");
-    const { tree, errors } = await calls(NOTES).build(new Map(), async () => ({ Note }), route as never, vi.fn());
+    class Gone extends Error {}
+
+    const both = { ...NOTES, errors: [{ name: "Gone" }] };
+    const entry = calls(both).source([], "/api");
+    const { tree, errors } = await calls(both).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
 
     expect(entry).toContain(`import { install, serve, verify } from "@expressive/rpc/protocol";`);
-    expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note });\nconst errors = {  };`);
+    expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note });\nconst errors = { "Gone": m0.Gone };`);
     expect(entry).toContain(`      "Note": held["/api/admin/notes/Note"],\n`);
     expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
-    expect(errors).toEqual({});
+    expect(Object.keys((tree as any).admin.notes)).toEqual(["Note"]);
+    expect(errors).toEqual({ Gone });
   });
 
   it("will throw if a served class has no static serve", async () => {
