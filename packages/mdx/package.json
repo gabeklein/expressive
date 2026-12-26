@@ -1,7 +1,6 @@
 {
   "name": "@expressive/mdx",
   "version": "0.0.0",
-  "private": true,
   "description": "MDX for Expressive apps: pages and content compiled for @expressive/dev, components from an Mdx Route, a table of contents and code highlighting.",
   "license": "MIT",
   "repository": {
@@ -10,6 +9,7 @@
   },
   "files": [
     "dist",
+    "skills",
     "types.d.ts"
   ],
   "type": "module",
@@ -28,6 +28,12 @@
     "./types": {
       "types": "./types.d.ts"
     }
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsdown",
