@@ -15,6 +15,7 @@ type Source = Module | (() => Promise<Module>);
 
 const ROUTE = Symbol.for("@expressive/dev#route");
 const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
+const ACCEPTS = Symbol.for("@expressive/dev#accepts");
 const HOT = "expressive:route-update";
 const EXTERNAL = /^([a-z][a-z\d+.-]*:|\/\/)/i;
 
@@ -599,6 +600,11 @@ function load(source: Source | undefined, file: string, used?: Set<string>, boun
     route = get(Base);
     built = 0;
 
+    /** Whether it shows for the params its route matched, or turns them down as unmatched. */
+    static [ACCEPTS](match: Base["match"]) {
+      return !bound || valid(match, bound);
+    }
+
     static preload() {
       if (lazy && !loaded) return fetch();
     }
@@ -630,7 +636,7 @@ function load(source: Source | undefined, file: string, used?: Set<string>, boun
       if (bound) bind(route, bound);
 
       if (!route.matched) return null;
-      if (bound && !valid(route, bound)) throw Object.assign(new NotFound(), { [UNMATCHED]: true });
+      if (!Load[ACCEPTS](route.match)) throw Object.assign(new NotFound(), { [UNMATCHED]: true });
       if (!source) return children;
 
       if (failed) {

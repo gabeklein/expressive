@@ -8,6 +8,7 @@ import inspect from '../../packages/inspect/src/vite';
 import domHot from '../../packages/dom/src/vite';
 import reactHot from '../../packages/react/src/vite';
 import { expressive } from '../../packages/dev/src/vite';
+import mdx from '../../packages/mdx/src/vite';
 import { Browser, CHROME, until, within } from './chrome';
 
 /**
@@ -1935,6 +1936,74 @@ export default class Counter extends Route {
   return ok ? 0 : 1;
 }
 
+async function mdxPage() {
+  const dir = join(ROOT, 'mdx-page');
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'dev'];
+  const page = join(dir, 'app/(docs)/guide.mdx');
+  const section = join(dir, 'app/(docs)/index.tsx');
+  const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';
+
+export default class Docs extends Mdx {
+  count = 0;
+
+  protected Tries() {
+    return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+${extra}}
+`;
+  write(dir, {
+    'app/index.tsx': `export default () => null;
+`,
+    'app/(docs)/index.tsx': docs('tries'),
+    'app/(docs)/guide.mdx': `Before\n\n<Tries />\n`,
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-mdx-page'),
+    plugins: [rpcSource(), expressive(), domHot(), mdx(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const shows = (selector: string, value: string) => until(async () => (await browser.text(selector)) == value);
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/docs/guide`, join(ROOT, '.chrome-mdx-page'));
+    await shows('p', 'Before');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await shows('#count', 'tries 1');
+    await Bun.write(page, `After\n\n<Tries />\n`);
+    await shows('p', 'After');
+    await shows('#count', 'tries 1');
+    await Bun.write(section, docs('attempts'));
+    await shows('#count', 'attempts 1');
+    await Bun.write(section, docs('attempts', `\n  protected Note() {\n    return <aside>noted {this.count}</aside>;\n  }\n`));
+    await Bun.write(page, `After\n\n<Tries />\n\n<Note />\n`);
+    await shows('aside', 'noted 1');
+
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error('an edit reloaded the page');
+
+    ok = true;
+    console.log('PASS [dev] an .mdx page and its Mdx edited, a component added - the section keeps its state, without a reload');
+  } catch (error) {
+    console.log(`FAIL [dev] .mdx page edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('mdx-page', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 let failed = 0;
 
 const guard = async (name: string, work: () => Promise<number>) => {
@@ -1958,6 +2027,7 @@ try {
     failed += await guard('route-default', routeDefault);
     failed += await guard('component-page', componentPage);
     failed += await guard('route-hooks', routeHooks);
+    failed += await guard('mdx-page', mdxPage);
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
 } finally {

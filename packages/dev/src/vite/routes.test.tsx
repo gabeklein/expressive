@@ -2095,6 +2095,17 @@ describe("plugin route types", () => {
     await expect(build({ "a.mts": "throw new Error('broke');" })).rejects.toThrow("Loading it threw: broke");
   });
 
+  it("will throw for a page whose package's plugin is missing, but not in a plain folder", async () => {
+    const generate = (files: Record<string, string>) => {
+      const root = write({ "index.tsx": PAGE, ...files });
+      return generateRoutes(join(root, "app"), join(root, "out"), modules);
+    };
+
+    await expect(generate({ "(docs)/guide.mdx": "# Hi" })).rejects.toThrow("app/(docs)/guide.mdx: no plugin makes .mdx files pages - install @expressive/mdx");
+    await expect(generate({ "(docs)/_note.mdx": "# Hi" })).rejects.toThrow("app/(docs)/_note.mdx: no plugin makes .mdx files pages");
+    expect(await generate({ "content/guide.mdx": "# Hi", "notes.txt": "Hi" })).not.toContain("guide");
+  });
+
   it("will throw for a name that is not a plain one", async () => {
     await expect(build({ "(a).mts": bare })).rejects.toThrow("app/(a).mts: .mts files are pages by their plain names - rename it a.mts.");
     await expect(build({ "_a.mjs": bare, "ui/_a.mts": bare })).rejects.toThrow("app/ui/_a.mts: a `_` module has no address here");
