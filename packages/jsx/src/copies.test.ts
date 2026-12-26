@@ -5,9 +5,9 @@ import { mockError } from '../test.setup';
 const error = mockError();
 const COPIES = Symbol.for('@expressive/jsx');
 
-async function fresh() {
+async function fresh(query = '') {
   vi.resetModules();
-  return vi.importActual<typeof import('./copies')>('./copies');
+  return vi.importActual<typeof import('./copies')>('./copies' + query);
 }
 
 describe('copies', () => {
@@ -16,7 +16,9 @@ describe('copies', () => {
 
     (await fresh()).announce();
     (await fresh()).announce();
+    (await fresh('?v=2')).announce();
 
+    expect((globalThis as Record<symbol, unknown>)[COPIES]).toEqual([expect.stringMatching(/copies\.ts$/)]);
     expect(error).not.toHaveBeenCalled();
   });
 
