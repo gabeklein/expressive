@@ -61,9 +61,16 @@ function scope(levels: Spec[][]) {
 
 const plain = (value: unknown) => typeof value == 'string' || typeof value == 'boolean' || Number.isFinite(value);
 
-/** An input as JSON - its argv spelling plus a JSON Schema for its value. */
-function inputJson(spec: Spec) {
-  const { help, short, min, max, ext, default: fallback } = spec.config;
+/** An input as a tool parameter. Plain data - packages sharing a command may each run their own copy. */
+interface Input {
+  name: string;
+  positional: boolean;
+  required: boolean;
+  schema: Record<string, unknown>;
+}
+
+function parameter(spec: Spec): Input {
+  const { help, min, max, ext, default: fallback } = spec.config;
   const type = valueType(spec);
   const path = type != 'string' && type != 'number';
   const item =
@@ -77,16 +84,12 @@ function inputJson(spec: Spec) {
             pattern: path && ext && type != 'dir' ? `(${ext.map((end) => end.replace(/\./g, '\\.')).join('|')})$` : undefined
           };
   const schema = isPlural(spec) ? { type: 'array', items: item, minItems: min, maxItems: max } : item;
-  const negated = spec.kind == 'flag' && fallback === true;
 
   return {
     name: kebab(spec.key),
-    kind: spec.kind,
-    option: isNamed(spec) ? (negated ? '--no-' + kebab(spec.key) : label(spec)) : undefined,
-    short: short && '-' + short,
-    required: isRequired(spec) || undefined,
-    help,
-    schema: { ...schema, default: [fallback].flat().every(plain) ? fallback : undefined }
+    positional: isPositional(spec),
+    required: isPlural(spec) ? !!min && !fallback : isRequired(spec),
+    schema: { ...schema, description: help, default: [fallback].flat().every(plain) ? fallback : undefined }
   };
 }
 
@@ -116,7 +119,7 @@ function help(name: string, levels: Spec[][], runs = true, about?: string) {
       table([
         ...options.map((spec): [string, string] => [option(spec), describe(spec)]),
         [options.some((spec) => spec.config.short == 'h') ? '--help' : '-h, --help', 'show this help'],
-        ['--json', 'print one JSON object - for scripts and agents']
+        ['--mcp', 'serve as MCP tools over stdio - for agents']
       ])
   );
 
@@ -125,4 +128,5 @@ function help(name: string, levels: Spec[][], runs = true, about?: string) {
   return sections.join('\n\n');
 }
 
-export { help, inputJson, scope, usage };
+export { help, parameter, scope, usage };
+export type { Input };

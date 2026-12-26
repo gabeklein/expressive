@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
 import { get, Model } from '@expressive/mvc';
@@ -18,6 +19,32 @@ const out = {
 };
 
 const call = (Type: Model.Type, ...argv: string[]) => command(Type)(argv, out);
+
+const LIST = { method: 'tools/list' };
+
+const use = (name: string, given?: object) => ({ method: 'tools/call', params: { name, arguments: given } });
+
+async function served(run: () => Promise<unknown>, ...requests: (object | string)[]) {
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+  const sent = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const logged = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const text = requests.map((item, id) => (typeof item == 'string' ? item : JSON.stringify({ id, ...item })) + '\n');
+
+  Object.defineProperty(process, 'stdin', { value: Readable.from(text), configurable: true });
+
+  try {
+    const code = await run();
+    const replies = sent.mock.calls.map(([line]) => JSON.parse(String(line)));
+
+    return { code, replies: replies.sort((a, b) => a.id - b.id), logged: logged.mock.calls.map(([line]) => String(line)).join('') };
+  } finally {
+    Object.defineProperty(process, 'stdin', stdin);
+    sent.mockRestore();
+    logged.mockRestore();
+  }
+}
+
+const serving = (Type: Model.Type, ...argv: string[]) => served(() => call(Type, ...argv, '--mcp'), LIST);
 
 class Leaf extends Model {
   run() {}
@@ -168,13 +195,13 @@ it('will pass other reports through while reading a class', async () => {
   expect(caught).toHaveBeenCalledWith('dead');
 });
 
-it('will reserve --json', async () => {
+it('will reserve --mcp', async () => {
   class Test extends Leaf {
-    json = flag();
+    mcp = flag();
   }
 
   expect(await call(Test)).toBe(1);
-  expect(lines).toEqual(['! --json is reserved - rename the json field.']);
+  expect(lines).toEqual(['! --mcp is reserved - rename the mcp field.']);
 });
 
 it('will fail for a class without run', async () => {
@@ -372,7 +399,7 @@ describe('cmd', () => {
       class Empty extends Model {}
 
       expect(await call(Empty, '--help')).toBe(0);
-      expect(lines).toEqual(['Usage: empty [options]\n\nOptions:\n  -h, --help  show this help\n  --json      print one JSON object - for scripts and agents']);
+      expect(lines).toEqual(['Usage: empty [options]\n\nOptions:\n  -h, --help  show this help\n  --mcp       serve as MCP tools over stdio - for agents']);
     });
   });
 
@@ -647,8 +674,8 @@ describe('cmd', () => {
 
       expect(await call(Test, '--nope')).toBe(2);
       expect(await call(Test, 'late', '--help')).toBe(0);
-      expect(await call(Test, '--help', '--json')).toBe(0);
-      lines.splice(1, 2);
+      await serving(Test);
+      lines.splice(1, 1);
       expect(await call(Test, 'late')).toBe(0);
       stop();
 
@@ -747,119 +774,181 @@ describe('cmd', () => {
   });
 });
 
-describe('json', () => {
-  const parsed = async (Type: Model.Type, ...argv: string[]) => [await call(Type, ...argv), JSON.parse(lines.pop()!)];
+describe('mcp', () => {
+  class Add extends Model {
+    static help = 'add a note';
 
-  it('will print one object, capturing output', async () => {
-    const tty = process.stdout.isTTY;
+    text = arg({ required: true, help: 'body' });
+    files = args({ type: 'file', ext: ['.js', '.mjs'], min: 1, max: 3 });
+    pin = flag();
 
-    class Test extends Model {
-      name = opt();
-      rest = args();
+    run() {
+      console.log(this.text, this.files.length, this.pin);
+    }
+  }
 
-      run() {
-        lines.push(`tty ${process.stdout.isTTY} ${this.rest}`);
-        console.log('hello', this.name);
-        process.stdout.write('raw\n');
-        process.stderr.write(Buffer.from('bytes\n'), () => lines.push('flushed'));
-        console.warn('careful');
-        return 3;
+  class Notes extends Model {
+    static help = 'Keep notes.';
+
+    dir = opt({ required: true });
+    text = opt();
+    cache = flag({ default: true });
+    retries = opt({ default: 2 });
+    tags = list({ min: 1, default: ['x'] });
+    size = opt({ parse: BigInt, default: 0n });
+    add = cmd({ from: Add });
+    later = cmd({ lazy: async () => ({ default: Add }), help: 'lazily' });
+    broken = cmd({ lazy: () => Promise.reject(new Error('missing')), help: 'broken' });
+    absent = cmd({ peer: '@none/here', help: 'absent' });
+    again = cmd({ from: Notes });
+    where = cmd({
+      help: 'print dir',
+      run(this: Notes) {
+        console.log(this.dir, this.cache, this.tags);
       }
-    }
-
-    expect(await parsed(Test, '--json', '--name', 'x', '--', '--json')).toEqual([
-      3,
-      { code: 3, stdout: 'hello x\nraw\n', stderr: 'bytes\ncareful\n' }
-    ]);
-    expect(lines).toEqual(['tty false --json', 'flushed']);
-    expect(process.stdout.isTTY).toBe(tty);
-  });
-
-  it('will report a failure by kind', async () => {
-    class Test extends Model {
-      run() {
-        throw new Error('broke');
-      }
-    }
-
-    class Wide extends Test {
-      test = cmd({ from: Test });
-    }
-
-    expect(await parsed(Test, '--nope', '--json')).toEqual([
-      2,
-      { code: 2, error: { kind: 'usage', message: 'Unknown option --nope.', usage: 'Usage: test [options]' }, stdout: '', stderr: '' }
-    ]);
-    expect(await parsed(Test, '--json')).toEqual([1, { code: 1, error: { kind: 'error', message: 'broke' }, stdout: '', stderr: '' }]);
-    expect(await parsed(Wide, 'nope', '--json')).toEqual([
-      2,
-      { code: 2, error: { kind: 'usage', message: 'Unknown command "nope".', usage: 'Usage: wide [options] [command]' }, stdout: '', stderr: '' }
-    ]);
-  });
-
-  it('will describe the routed command and every command below it', async () => {
-    class Deploy extends Model {
-      static help = 'ship it';
-
-      target = arg({ required: true, help: 'where' });
-      files = args({ type: 'file', ext: ['.js', '.mjs'], max: 3 });
-
-      run() {}
-    }
-
-    class Tool extends Model {
-      verbose = flag({ short: 'v' });
-      cache = flag({ default: true });
-      out = opt({ type: 'dir', ext: ['.x'] });
-      retries = opt({ default: 2 });
-      tags = list({ min: 1 });
-      size = opt({ parse: BigInt, default: 0n });
-      deploy = cmd({ from: Deploy });
-      later = cmd({ lazy: async () => ({ default: Deploy }), help: 'lazily' });
-      broken = cmd({ lazy: () => Promise.reject(new Error('missing')), help: 'broken' });
-      again = cmd({ from: Tool });
-      status = cmd({ help: 'print status', run() {} });
-    }
-
-    const deploy = (command: string, help: string) => ({
-      command,
-      help,
-      usage: `Usage: ${command} [options] <target> [files...]`,
-      runs: true,
-      inputs: [
-        { name: 'target', kind: 'arg', required: true, help: 'where', schema: { type: 'string' } },
-        { name: 'files', kind: 'args', schema: { type: 'array', items: { type: 'string', format: 'file', pattern: '(\\.js|\\.mjs)$' }, maxItems: 3 } }
-      ],
-      commands: []
     });
+  }
 
-    const [code, { help }] = await parsed(Tool, 'help', '--json');
+  it('will list the routed command and every command below it', async () => {
+    const { code, replies, logged } = await serving(Notes);
+    const [where, add] = [replies[0].result.tools.at(-1), replies[0].result.tools[0]];
 
     expect(code).toBe(0);
-    expect(help).toEqual({
-      command: 'tool',
-      usage: 'Usage: tool [options] <command>',
-      runs: false,
-      inputs: [
-        { name: 'verbose', kind: 'flag', option: '--verbose', short: '-v', schema: { type: 'boolean' } },
-        { name: 'cache', kind: 'flag', option: '--no-cache', schema: { type: 'boolean', default: true } },
-        { name: 'out', kind: 'opt', option: '--out', schema: { type: 'string', format: 'dir' } },
-        { name: 'retries', kind: 'opt', option: '--retries', schema: { type: 'number', default: 2 } },
-        { name: 'tags', kind: 'list', option: '--tags', schema: { type: 'array', items: { type: 'string' }, minItems: 1 } },
-        { name: 'size', kind: 'opt', option: '--size', schema: { type: 'string' } }
-      ],
-      commands: [
-        deploy('tool deploy', 'ship it'),
-        deploy('tool later', 'lazily'),
-        { command: 'tool broken', help: 'broken', error: 'missing' },
-        { command: 'tool again' },
-        { command: 'tool status', help: 'print status', runs: true }
-      ]
+    expect(logged).toBe('notes broken: missing\n');
+    expect(replies[0].result.tools.map((tool: any) => [tool.name, tool.description])).toEqual([
+      ['add', 'add a note'],
+      ['later', 'lazily'],
+      ['where', 'print dir']
+    ]);
+    expect(where.inputSchema).toEqual({
+      type: 'object',
+      properties: {
+        dir: { type: 'string' },
+        text: { type: 'string' },
+        cache: { type: 'boolean', default: true },
+        retries: { type: 'number', default: 2 },
+        tags: { type: 'array', items: { type: 'string' }, minItems: 1, default: ['x'] },
+        size: { type: 'string' }
+      },
+      required: ['dir'],
+      additionalProperties: false
     });
+    expect(add.inputSchema.required).toEqual(['text', 'files', 'dir']);
+    expect(add.inputSchema.properties).toMatchObject({
+      text: { type: 'string', description: 'body' },
+      files: { type: 'array', items: { type: 'string', format: 'file', pattern: '(\\.js|\\.mjs)$' }, minItems: 1, maxItems: 3 }
+    });
+  });
 
-    const [, routed] = await parsed(Tool, 'deploy', '--help', '--json');
+  it('will fix options given at launch', async () => {
+    const { replies } = await served(() => call(Notes, '--dir', 'a', '--no-cache', 'where', '--mcp'), LIST, use('where', { tags: ['--b', 'c'] }), use('where', { dir: 'b' }));
 
-    expect(routed.help.inputs.map((input: { name: string }) => input.name)).toEqual(['target', 'files', 'verbose', 'cache', 'out', 'retries', 'tags', 'size']);
+    expect(replies.map(({ result }) => (result.tools ? Object.keys(result.tools[0].inputSchema.properties) : result))).toEqual([
+      ['text', 'retries', 'tags', 'size'],
+      { content: [{ type: 'text', text: "a false [ '--b', 'c' ]\n" }], isError: false },
+      { content: [{ type: 'text', text: 'Unknown input "dir".\n' }], isError: true }
+    ]);
+  });
+
+  it('will turn inputs into argv, or refuse them', async () => {
+    const given = [
+      { text: '--mcp', files: ['a.js', 'b.js'], pin: true },
+      { text: 5, files: ['a.js'], pin: false },
+      { text: null, files: ['a.js'] },
+      { text: 'a', files: 'a.js' },
+      { text: {}, files: ['a.js'] },
+      { text: 'a', files: ['a.js'], pin: 'yes' },
+      { text: 'a', files: ['a.txt'] }
+    ];
+    const { replies } = await served(() => call(Add, '--mcp'), ...given.map((item) => use('add', item)), use('add'));
+
+    expect(replies.map(({ result }) => [result.isError, result.content[0].text])).toEqual([
+      [false, '--mcp 2 true\n'],
+      [false, '5 1 false\n'],
+      [true, '"files" needs "text" as well.\n'],
+      [true, '"files" must be an array.\n'],
+      [true, '"text" must be a string.\n'],
+      [true, '"pin" must be a boolean.\n'],
+      [true, '<files>: "a.txt" must end in .js, .mjs.\nUsage: add [options] <text> <files...>\n'],
+      [true, 'Missing <text>.\nUsage: add [options] <text> <files...>\n']
+    ]);
+  });
+
+  it('will keep what each call prints apart', async () => {
+    const { log } = console;
+
+    delete (process.stdout as Partial<typeof process.stdout>).isTTY;
+
+    class Say extends Model {
+      word = arg();
+
+      async run() {
+        console.log(this.word, process.stdout.isTTY);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        process.stdout.write('w7Y=', 'base64');
+        process.stderr.write(Buffer.from('!\n'), () => console.warn('flushed'));
+        for await (const _ of process.stdin) lines.push('read');
+      }
+    }
+
+    class Quiet extends Model {
+      static help = 'q';
+
+      say = cmd({ from: Say });
+      noisy = cmd({
+        help: 'n',
+        lazy: async () => {
+          console.log('imported');
+          return { default: Leaf };
+        }
+      });
+    }
+
+    const { replies, logged } = await served(() => call(Quiet, '--mcp'), use('say', { word: 'a' }), use('say', { word: 'b' }), use('noisy', {}));
+
+    expect(replies.map(({ result }) => result.content[0].text)).toEqual(['a false\n\u00f6!\nflushed\n', 'b false\n\u00f6!\nflushed\n', 'Exit code 0.']);
+    expect(logged).toBe('imported\n');
+    expect(lines).toEqual([]);
+    expect(console.log).toBe(log);
+    expect(process.stdout).not.toHaveProperty('isTTY');
+  });
+
+  it('will speak the protocol', async () => {
+    const hello = (protocolVersion?: string) => ({ method: 'initialize', params: { protocolVersion } });
+    const { replies } = await served(
+      () => call(Notes, '--mcp'),
+      hello('2024-11-05'),
+      hello('1999-01-01'),
+      { method: 'ping' },
+      { method: 'resources/list' },
+      use('nope'),
+      { id: undefined, method: 'notifications/initialized' },
+      { ...use('where'), params: null },
+      '{'
+    );
+
+    expect(replies).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 0,
+        result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'notes', version: '0.0.0' }, instructions: 'Keep notes.' }
+      },
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Not JSON.' } },
+      expect.objectContaining({ id: 1, result: expect.objectContaining({ protocolVersion: '2025-11-25' }) }),
+      { jsonrpc: '2.0', id: 2, result: {} },
+      { jsonrpc: '2.0', id: 3, error: { code: -32601, message: 'Unknown method: resources/list' } },
+      { jsonrpc: '2.0', id: 4, error: { code: -32602, message: 'Unknown tool: nope' } },
+      { jsonrpc: '2.0', id: 6, error: { code: -32603, message: expect.any(String) } }
+    ]);
+  });
+
+  it('will not serve with arguments or for help', async () => {
+    expect(await call(Add, 'x', '--mcp')).toBe(2);
+    expect(await call(Notes, 'where', '--help', '--mcp')).toBe(0);
+    expect(lines).toEqual([
+      '! --mcp takes no arguments - each call gives its own.\nUsage: add [options] <text> <files...>',
+      expect.stringMatching(/^Usage: notes where \[options\]\n\nprint dir/)
+    ]);
   });
 });
 
@@ -916,22 +1005,9 @@ describe('peer', () => {
     expect(await call(Kit)).toBe(0);
     expect(await call(Kit, 'dev', '--port', '1')).toBe(2);
     expect(lines).toEqual([
-      'Usage: kit [options] <command>\n\nCommands:\n  sql  sync your schema\n  dev  dev server (not installed)\n\nOptions:\n  -h, --help  show this help\n  --json      print one JSON object - for scripts and agents\n\nRun "kit help <command>" for a command\'s inputs.',
+      'Usage: kit [options] <command>\n\nCommands:\n  sql  sync your schema\n  dev  dev server (not installed)\n\nOptions:\n  -h, --help  show this help\n  --mcp       serve as MCP tools over stdio - for agents\n\nRun "kit help <command>" for a command\'s inputs.',
       '! "kit dev" is not installed - npm i -D @kit/dev'
     ]);
-  });
-
-  it('will describe a missing peer and report it absent', async () => {
-    (globalThis as any).kitSql = Sql;
-    install('@kit/sql', { kit: 'bin.mjs' }, 'export default globalThis.kitSql;');
-
-    expect(await call(Kit, '--help', '--json')).toBe(0);
-    expect(await call(Kit, 'dev', '--json')).toBe(2);
-
-    const [described, absent] = lines.map((line) => JSON.parse(line));
-
-    expect(described.help.commands.map((node: any) => [node.command, node.installed])).toEqual([['kit sql', undefined], ['kit dev', false]]);
-    expect(absent.error).toEqual({ kind: 'absent', message: '"kit dev" is not installed - npm i -D @kit/dev' });
   });
 
   it('will fail a peer without the bin', async () => {
@@ -1080,6 +1156,7 @@ describe('peer', () => {
 
       expect((Sql as any)[RUNNER].priority).toBe(2);
       expect(await (Sql as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
+      expect(await (Sql as any)[RUNNER].tools()).toMatchObject([{ path: [], inputs: [{ positional: true }] }]);
       expect(lines).toEqual(['sql db.ts']);
     });
 
@@ -1138,32 +1215,28 @@ describe('peer', () => {
         expect(lines).toEqual(['env PORT', 'dev kit dev build --out dist', 'dev kit dev --help']);
       });
 
-      it('will describe members through their runners and hand them --json', async () => {
-        const help = "JSON.stringify({ code: 0, help: { command: name, runs: true } })";
+      it('will serve members through their runners', async () => {
+        const tools = "tools: async () => [{ path: [], inputs: [] }, { path: ['build'], help: 'bundle', inputs: [] }], run:";
 
-        install('@kit/dev', { kit: 'bin.mjs' }, runner('dev', "static help = 'dev server'").replace(/out\.log\(/, `(argv.includes('--help') ? out.log : out.error)(argv.includes('--help') ? ${help} : `));
+        install('@kit/dev', { kit: 'bin.mjs' }, runner('dev').replace('{ run:', `{ ${tools}`));
         install('@kit/sql', { kit: 'bin.mjs' }, runner('sql'));
-        install('@kit/err', { kit: 'bin.mjs' }, runner('err').replace(/out\.log\(/, 'out.log(JSON.stringify({ code: 2, error: { message: "bad" } })); void ('));
-        install('@kit/odd', { kit: 'bin.mjs' }, runner('odd').replace(/out\.log\(/, "out.log('{}'); void (").replace('return 3', 'return 0'));
 
-        expect(await run(own(), { as: 'kit' }, '--help', '--json')).toBe(0);
-        expect(await run(own(), { as: 'kit' }, 'dev', 'x', '--json', '--', 'y')).toBe(3);
+        const { replies, logged } = await served(() => run(own(), { as: 'kit' }, '--mcp'), LIST, use('dev_build', {}));
 
-        const [described, handed] = lines;
-
-        expect(JSON.parse(described).help.commands).toEqual([
-          { command: 'kit dev', help: 'dev server', runs: true },
-          { command: 'kit env', help: 'env files', usage: 'Usage: kit env [options] [key]', runs: true, inputs: [{ name: 'key', kind: 'arg', schema: { type: 'string' } }], commands: [] },
-          { command: 'kit err', error: 'bad' },
-          { command: 'kit odd', error: 'no --json support' },
-          { command: 'kit sql', error: 'no --json support' }
+        expect(replies[0].result.tools.map((tool: any) => [tool.name, tool.description])).toEqual([
+          ['dev', undefined],
+          ['dev_build', 'bundle'],
+          ['env', 'env files']
         ]);
-        expect(JSON.parse(handed)).toEqual({
-          code: 3,
-          stdout: '',
-          stderr: 'dev kit dev --json x -- y\n',
-          error: { kind: 'error', message: 'dev kit dev --json x -- y' }
-        });
+        expect(replies[1].result).toEqual({ content: [{ type: 'text', text: 'dev kit dev build --\n' }], isError: true });
+        expect(logged).toBe('kit sql: its @expressive/cli is too old to serve - update it.\n');
+      });
+
+      it('will hand --mcp to the member it names', async () => {
+        install('@kit/dev', { kit: 'bin.mjs' }, runner('dev'));
+
+        expect(await run(own(), { as: 'kit' }, 'dev', '--x', '--mcp', '--', 'y')).toBe(3);
+        expect(lines).toEqual(['dev kit dev --mcp --x -- y']);
       });
 
       it('will route to a package without a runner in this process', async () => {
