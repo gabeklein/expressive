@@ -370,6 +370,26 @@ describe("scanCalls", () => {
   });
 });
 
+describe("remote classes", () => {
+  const STORE = {
+    "node_modules/store/package.json": `{ "name": "store", "exports": { "remote": "./remote.js", "default": "./index.js" } }`,
+    "node_modules/store/remote.js": "export class Table {}",
+  };
+
+  it("will refuse a class a package's remote entry would make, which dev does not serve yet", async () => {
+    const refused = ["Note extends Table, a remote class of its package - @expressive/dev does not serve remote classes yet."];
+    const root = project({
+      ...STORE,
+      "api/a.ts": "import { Table, Fault } from 'store'; export class Note extends Table {} export class Bad extends Fault {} export class Row {} export async function list() {}",
+      "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
+    });
+    const scan = (name: string, kind: "call" | "route") => scanCalls({ name, file: join(root, name), kind, path: ["a"] }, readFileSync(join(root, name), "utf8"), SOURCES, () => false);
+
+    expect(await scan("api/a.ts", "call")).toMatchObject({ calls: ["list"], errors: [{ name: "Bad" }], problems: refused });
+    expect(await scan("api/(b).ts", "route")).toMatchObject({ calls: [], errors: [], problems: refused });
+  });
+});
+
 describe("importErrors", () => {
   it("will report a plain module's problem with an export, or a re-exported call, only where the client imports it", async () => {
     const root = project({
