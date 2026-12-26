@@ -135,7 +135,7 @@ A package opts in with a `remote` condition in its `exports`:
 { "exports": { ".": { "remote": "./remote.js", "default": "./server.js" } } }
 ```
 
-A server module may then export a class whose `extends` chain ends at that package's export. Its stub imports the same name from the remote entry and asks it for the client's class - the server's class body, fields and methods never ship.
+A server module may then export a class whose `extends` chain ends at an export of that remote entry. Its stub imports the same name from the entry and asks it for the client's class - the server's class body, fields and methods never ship. The entry's exports are the remote bases; the package's other exports are as before.
 
 ```ts
 // api/notes.ts
@@ -156,13 +156,13 @@ The base carries one static per entry:
 - Remote entry: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
 - Normal entry: `static serve(body)` answers it, called on the app's own class.
 
-rpc carries `body` and the answer and reads neither. A remote entry that is missing, not an ES module or not exporting the base fails the build, as does a `remote` target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
+rpc carries `body` and the answer and reads neither. A remote entry that is missing or not an ES module fails the build, as does a `remote` target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
 
 - Only the stub resolves `remote`. The app's own imports of the package, client code included, get its normal entry - a `Table` the page imports and the one behind `Note` are two classes.
 - The remote entry runs in a browser: ESM, nothing server-only.
 - A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
-- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions. Subpath patterns (`./*`) and a `remote` nested under another condition are not read.
-- A base from a package without the entry is as before - taken for an Error class, [checked when the server loads](#limits).
+- `remote` is read per subpath (`"./sub": { "remote": ... }`), a file or its `import`/`default` conditions - of the specifier the base is imported by, so each subpath re-exporting a remote base needs its own `remote` key. Subpath patterns (`./*`) and a `remote` nested under another condition are not read.
+- A base the entry does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
