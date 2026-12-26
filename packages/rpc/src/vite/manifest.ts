@@ -2,7 +2,7 @@ import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
 import { RESERVED, type Tree as CallTree } from "../route";
-import type { ErrorClass, Parent, RemoteClass } from "./scan";
+import { keeps, type ErrorClass, type Parent, type RemoteClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
 
 export const SCRIPT = /\.[cm]?[jt]sx?$/;
@@ -176,6 +176,7 @@ export const addressOf = ({ pattern, module }: Located): string[] => (module ? [
 
 const labelOf = ({ pattern, file }: Located) => [...pattern, basename(file)].join("/");
 
+const twice = (one: Located, other: Located, name: string) => `${labelOf(one)} and ${labelOf(other)} both export an error class ${name} - rename one where it is exported.`;
 
 export interface Layer<G> {
   gate?: G;
@@ -214,8 +215,20 @@ export class Calls extends Manifest {
 
       const clash = exposed.errors.find(({ name }) => other.errors.some(error => error.name === name));
 
-      if (clash) throw new Error(`${labelOf(exposed)} and ${labelOf(other)} both export an error class ${clash.name} - rename one where it is exported.`);
+      if (clash) throw new Error(twice(exposed, other, clash.name));
     }
+  }
+
+  /** What each remote class must not prove when the server loads it: an Error declaring a reply's fields, or sharing an error class's name. */
+  private barred(): { exposed: Exposed; name: string; problem: string }[] {
+    const modules = [...this.modules.values()];
+
+    return modules.flatMap(exposed => (exposed.remotes ?? []).flatMap(({ name, reserved }) => {
+      const other = modules.find(other => other !== exposed && other.errors.some(error => error.name === name));
+      const problems = [...(reserved ? [`${labelOf(exposed)}: ${keeps(name, reserved)}`] : []), ...(other ? [twice(exposed, other, name)] : [])];
+
+      return problems.map(problem => ({ exposed, name, problem }));
+    }));
   }
 
   layout<G>(gates: Map<string, G>): Layer<G> {
@@ -293,6 +306,7 @@ export class Calls extends Manifest {
       "",
       ...errors.map(exposed => `verify(${json(labelOf(exposed))}, { calls: {}, classes: { ${exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`).join(", ")} } });`),
       ...(remotes.length ? [`const held = serve({ ${remotes.join(", ")} });`] : []),
+      ...this.barred().map(({ exposed, name, problem }) => `if (held.errors[${json(name)}] === ${alias(exposed.file)}.${name}) throw new Error(${json(problem)});`),
       `const errors = { ${[...errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)), ...(remotes.length ? ["...held.errors"] : [])].join(", ")} };`,
       "",
       `const api = ${render(layout, "")};`,
@@ -311,6 +325,9 @@ export class Calls extends Manifest {
       for (const { name, address } of exposed.remotes ?? []) classes[address] = (await load(exposed.file))[name];
 
     const held = serve(classes);
+
+    for (const { exposed, name, problem } of this.barred())
+      if (held.errors[name] === (await load(exposed.file))[name]) throw new Error(problem);
 
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};

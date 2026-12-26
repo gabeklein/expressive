@@ -493,6 +493,13 @@ describe("remote classes", () => {
     expect(problems).toEqual([]);
   });
 
+  it("will note the fields an error reply keeps, to refuse once the base proves an Error", async () => {
+    const { remotes, problems } = await remote(`${VENDOR} export class Bad extends Type { detail = 1; constructor(public type: string) { super(); } } export class Fine extends Type { label = 1; }`);
+
+    expect(remotes).toEqual([{ name: "Bad", from: "vendor", base: "Type", reserved: ["detail", "type"] }, { name: "Fine", from: "vendor", base: "Type" }]);
+    expect(problems).toEqual([]);
+  });
+
   it("will take a class based on a Node built-in as an error, verified when the server loads it", async () => {
     const { errors, remotes } = await remote(`import { EventEmitter } from "node:events"; export class Odd extends EventEmitter {}`);
 

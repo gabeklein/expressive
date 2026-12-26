@@ -263,6 +263,28 @@ describe("remote classes", () => {
     expect(errors).toEqual({ Gone });
   });
 
+  it("will throw when a class proves an Error that declares a reply's fields, or shares an error class's name", async () => {
+    class Served {
+      static serve = () => 1;
+    }
+
+    class Fault extends Error {}
+
+    const typed = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "Typed", address: "/a/Typed", reserved: ["type", "detail"] }] });
+    const over = exposed("/app/api/b.ts", { remotes: [{ ...note, name: "Over", address: "/b/Over" }] });
+    const errors = exposed("/app/api/errors.ts", { errors: [{ name: "Over" }] });
+    const build = (modules: Exposed[], cls: unknown) => calls(...modules).build(new Map(), async () => ({ Typed: cls, Over: cls }), route as never, vi.fn(), serve);
+    const fields = "a.ts: Typed declares `type` and `detail` - an error reply keeps those for its class and message; name the field otherwise.";
+    const twice = "b.ts and errors.ts both export an error class Over - rename one where it is exported.";
+
+    await expect(build([typed], Fault)).rejects.toThrow(fields);
+    await expect(build([over, errors], Fault)).rejects.toThrow(twice);
+    expect((await build([typed, over], Served)).errors).toEqual({});
+    expect((await build([over, errors], Served)).errors).toEqual({ Over: Served });
+    expect(calls(typed).source([])).toContain(`const held = serve({ "/a/Typed": m0.Typed });\nif (held.errors["Typed"] === m0.Typed) throw new Error(${JSON.stringify(fields)});\n`);
+    expect(calls(over, errors).source([])).toContain(`if (held.errors["Over"] === m0.Over) throw new Error(${JSON.stringify(twice)});\n`);
+  });
+
   it("will throw if a remote class takes a reserved name, or a path's", () => {
     const reserved = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "then", address: "/a/then" }] });
     const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/Note" }] });

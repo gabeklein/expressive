@@ -1077,6 +1077,18 @@ describe("remote classes", () => {
     expect(stub).not.toContain("lib/errors");
   });
 
+  it("will refuse a class declaring a reply's fields once its base proves an Error", async () => {
+    const fields = (name: string) => `import { Fault, Thing } from "faults"; export class Bad extends ${name} { detail = 1; } export async function ok() {}`;
+    const root = project({ ...REMOTE, "api/bad.ts": fields("Fault"), "api/fine.ts": fields("Thing") });
+    const { server, post } = await listen(root);
+
+    await server.transformRequest("/api/fine.ts");
+    expect(await post("/fine", "ok", [], "user")).toMatchObject({ status: 204 });
+
+    await server.transformRequest("/api/bad.ts");
+    expect(await post("/bad", "ok", [], "user")).toMatchObject({ status: 500 });
+  });
+
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
     const root = project({
       ...REMOTE,

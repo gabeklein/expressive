@@ -20,15 +20,25 @@ export interface Served {
  *
  * A class with a static `serve(body)` answers each value its stand-in sends. An Error class without one
  * is thrown to the client as itself. Any other class stays on the server.
+ * Throws if two Error classes are exported by one name.
  */
 export function serve(classes: Record<string, unknown>): Served {
   const served: Served = { calls: {}, errors: {} };
+  const named = new Map<string, string>();
 
   for (const [address, cls] of Object.entries(classes)) {
     const { serve, prototype } = (cls ?? {}) as { serve?: unknown; prototype?: unknown };
 
     if (typeof serve == "function") served.calls[address] = (body: unknown) => serve.call(cls, body);
-    else if (prototype instanceof Error) served.errors[address.slice(address.lastIndexOf("/") + 1)] = cls;
+    else if (prototype instanceof Error) {
+      const name = address.slice(address.lastIndexOf("/") + 1);
+      const other = named.get(name);
+
+      if (other) throw new Error(`${other} and ${address} both export an error class ${name} - rename one where it is exported.`);
+
+      named.set(name, address);
+      served.errors[name] = cls;
+    }
   }
 
   return served;

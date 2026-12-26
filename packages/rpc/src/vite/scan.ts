@@ -23,6 +23,8 @@ export interface RemoteClass {
   from: string;
   base: string;
   parent?: Parent;
+  /** Fields it declares that an error reply keeps for itself - refused once its base proves an Error. */
+  reserved?: string[];
 }
 
 export type { Signature };
@@ -144,7 +146,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
     }
-    else if (based(end)) remotes.push([remoteOf(name, end), value.start]);
+    else if (based(end)) remotes.push([remoteOf(name, end, reservedIn(value)), value.start]);
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
@@ -157,13 +159,13 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
 const based = (end: End): end is End & Based => "from" in end && end.from !== undefined;
 
-const remoteOf = (name: string, { from, base, parent }: Based): RemoteClass => ({ name, from, base, ...(parent && { parent }) });
+const remoteOf = (name: string, { from, base, parent }: Based, reserved: string[]): RemoteClass => ({ name, from, base, ...(parent && { parent }), ...(reserved.length && { reserved }) });
 
 const RESERVED = ["type", "detail"];
 
 const nameOfParam = (param: ESTree.Node) => (param.type === "AssignmentPattern" ? param.left : param);
 
-function reservedFields(name: string, { body }: ESTree.Class): string[] {
+function reservedIn({ body }: ESTree.Class): string[] {
   const fields = body.body.flatMap(member => {
     if (member.type === "PropertyDefinition" && !member.static && member.key.type === "Identifier") return [member.key.name];
     if (member.type !== "MethodDefinition" || member.kind !== "constructor") return [];
@@ -173,9 +175,17 @@ function reservedFields(name: string, { body }: ESTree.Class): string[] {
       return named && named.type === "Identifier" ? [named.name] : [];
     });
   });
-  const taken = fields.filter(field => RESERVED.includes(field));
 
-  return taken.length ? [`${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`] : [];
+  return fields.filter(field => RESERVED.includes(field));
+}
+
+export const keeps = (name: string, taken: string[]) =>
+  `${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`;
+
+function reservedFields(name: string, cls: ESTree.Class): string[] {
+  const taken = reservedIn(cls);
+
+  return taken.length ? [keeps(name, taken)] : [];
 }
 
 function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression, problems: string[]): Signature | undefined {
