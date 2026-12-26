@@ -125,6 +125,9 @@ function shown(route: Route, { children, label, meta, as, to = "" }: Declared, b
 /** An `Mdx`, then each one above it. */
 export const outward = (mdx?: Mdx): Mdx[] => (mdx ? [mdx, ...outward(mdx["outer"])] : []);
 
+/** The source of the page an `Mdx` shows, known with its `toc`. */
+export const sourceOf = (mdx: Mdx) => OWNER.get(mdx.is)?.file;
+
 /** Whether a URL param of this name reaches a route. */
 const isParam = (route: Route["parent"], name: string): boolean => !!route && (name in { ...route.match } || isParam(route.parent, name));
 
@@ -154,6 +157,8 @@ function own(mdx: Mdx): Mdx.Components {
  */
 export class Compiled extends Component {
   toc: Entry[] = [];
+  /** Its source, from the project's root. */
+  file = "";
 
   protected new() {
     if (this.get(Compiled, false)) return;

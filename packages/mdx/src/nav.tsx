@@ -1,7 +1,7 @@
 import { Component, ref } from "@expressive/mvc";
 import { Link, NavLinks, Route } from "@expressive/dev";
-import { childrenOf, isElement, propsOf } from "@expressive/dev/jsx-runtime";
 
+import { pages } from "./pages";
 import { trim } from "./scroll";
 import { style } from "./theme";
 import type { Entry } from "./toc";
@@ -64,31 +64,12 @@ style(Sidebar, $ => ({
   },
 }));
 
-type Declared = { to?: string; label?: string; none?: boolean; redirect?: unknown; children?: Component.Node; meta?: { description?: string } };
-type Page = { path: string; label: string; about?: string };
-
-/** Each page a route tree declares, first to last - those `NavLinks` lists. */
-function pagesOf(children: Component.Node, base: string, section?: string): Page[] {
-  return childrenOf(children).filter(isElement).flatMap(node => {
-    const { to = "", none, redirect, meta, children, ...declared } = propsOf(node) as Declared;
-    const path = to ? `${base}/${to}` : base;
-    const label = declared.label ?? (to ? undefined : section);
-    const inner = childrenOf(children);
-
-    if (none || typeof redirect == "string" || to.includes(":")) return [];
-    if (inner.length) return pagesOf(inner, path.replace(/\/\*$/, ""), label);
-    if (to.includes("*")) return [];
-
-    return [{ path, label: label ?? path, about: meta?.description }];
-  });
-}
-
 /** Links to the pages before and after this one. */
 export function Pager() {
-  const { children, label, path, router } = Route.get() as Route & { children?: Component.Node };
-  const pages = pagesOf(children, trim(path).replace(/^\/$/, ""), label);
-  const at = pages.findIndex(page => (page.path || "/") == trim(router.path));
-  const [before, after] = at < 0 ? [] : [pages[at - 1], pages[at + 1]];
+  const { router } = Route.get();
+  const all = pages();
+  const at = all.findIndex(page => (page.path || "/") == trim(router.path));
+  const [before, after] = at < 0 ? [] : [all[at - 1], all[at + 1]];
 
   if (!before && !after) return null;
 
@@ -171,4 +152,27 @@ style(Fold, $ => ({
   _summary: { row: 6, height: 40, padding: [0, 24], color: $.soft, $narrow: { paddingInline: 16 } },
   _arrow: { transition: { transform: 150 } },
   _body: { maxHeight: "50vh", overflowY: "auto", overscrollBehavior: "contain", padding: [4, 24, 16], $narrow: { paddingInline: 16 } },
+}));
+
+/** A button hiding the sidebar it is in, or bringing it back. Whether it is hidden shows as `data-folded`. */
+export class Collapse extends Component {
+  folded = false;
+
+  render() {
+    const { folded, is } = this;
+
+    return (
+      <button type="button" aria-label={folded ? "Show sidebar" : "Hide sidebar"} aria-expanded={!folded} data-folded={folded || undefined} onClick={() => (is.folded = !folded)} _toggle _folded={folded}>
+        <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 5h16v14H4zM10 5v14" />
+        </svg>
+      </button>
+    );
+  }
+}
+
+style(Collapse, $ => ({
+  _toggle: { bare: true, display: "grid", placeItems: "center", flex: "none", width: 32, height: 32, borderRadius: 8, color: $.soft, ":hover": { color: $.ink, background: $.fill } },
+  _folded: { visibility: "visible", position: "fixed", top: 12, insetInlineStart: 12, zIndex: 2, background: $.paper, edge: true },
+  $narrow: { _toggle: { display: "none" } },
 }));

@@ -16,7 +16,7 @@ export function Title(props: Props<"h1">) {
 
 style(Title, $ => ({ margin: 0, fontSize: "1.75rem", fontWeight: 600, lineHeight: 1.5, color: $.ink }));
 
-function Permalink({ id, children }: Props<"a">) {
+export function Permalink({ id, children }: Props<"a">) {
   return <a href={`#${id}`}>{children}</a>;
 }
 

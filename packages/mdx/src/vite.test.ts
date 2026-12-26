@@ -1,10 +1,16 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import mdx from "./vite";
 
 const SOURCE = "---\ntitle: Hello\n---\n\nexport const paths = () => [];\n\n# Hi\n\n```ts\nconst a = 1;\n```\n";
 
 async function transform(plugin: ReturnType<typeof mdx>, source = SOURCE) {
+  (plugin.configResolved as any)({ root: "/" });
+
   const hook = plugin.transform as unknown as (code: string, id: string) => Promise<{ code: string }>;
   return (await hook.call({}, source, "/app/page.mdx")).code;
 }
@@ -17,7 +23,7 @@ it("will compile to the app's JSX runtime and Mdx's components", async () => {
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
   expect(code).toContain("shiki");
-  expect(code).toContain("_contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) })");
+  expect(code).toContain(`_contentJsx(_Compiled, { toc, file: "app/page.mdx", children: _contentJsx(MDXContent, props) })`);
   expect(code).not.toContain("export default function MDXContent");
 });
 
@@ -82,7 +88,7 @@ it("will refresh pages in place in a dev server's client, unless they export mor
     const plugin = mdx({ highlight: false });
     const hook = plugin.transform as unknown as (code: string, id: string) => Promise<{ code: string }>;
 
-    (plugin.configResolved as unknown as (config: object) => void)({ command });
+    (plugin.configResolved as unknown as (config: object) => void)({ command, root: "/" });
     return (await hook.call({ environment: { config: { consumer } } }, source, "/app/page.mdx")).code;
   };
 
@@ -124,4 +130,23 @@ it("will mark GitHub's alerts, their own line taken out", async () => {
 
   for (const quote of ["> plain", "> [!OTHER]\n> text", "> [!NOTE] beside", "> **bold**", "> - list", ">"])
     expect(await transform(mdx(plugins), quote + "\n")).not.toContain("data-callout");
+});
+
+it("will serve what the app's pages say", () => {
+  const root = mkdtempSync(join(tmpdir(), "mdx-"));
+  const id = "virtual:expressive-mdx/documents";
+  const plugin = mdx() as any;
+  const addWatchFile = vi.fn();
+  const file = join(root, "app/(docs)/index.mdx");
+
+  mkdirSync(join(root, "app/(docs)"), { recursive: true });
+  writeFileSync(file, "Hello");
+  plugin.configResolved({ command: "build", root });
+
+  expect(plugin.config({}, { mode: "production" })).toEqual({ optimizeDeps: { exclude: ["@expressive/mdx"] } });
+  expect(plugin.resolveId("other")).toBeUndefined();
+  expect(plugin.load("other")).toBeUndefined();
+  expect(plugin.load.call({ addWatchFile }, plugin.resolveId(id))).toContain(`export default [{"path":"/docs","passages":[{"id":"","heading":"","text":"Hello"}]}];`);
+  expect(addWatchFile).toHaveBeenCalledWith(file);
+  rmSync(root, { recursive: true });
 });

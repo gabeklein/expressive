@@ -1,3 +1,4 @@
+import { join, relative } from "node:path";
 import type { CompileOptions } from "@mdx-js/mdx";
 import rollup, { type Options as MdxOptions } from "@mdx-js/rollup";
 import rehypeShiki, { type RehypeShikiOptions } from "@shikijs/rehype";
@@ -7,6 +8,7 @@ import remarkMdxFrontmatter from "remark-mdx-frontmatter";
 import type { RouteType } from "@expressive/dev/vite";
 import type { Plugin } from "vite";
 
+import { documentsOf } from "./documents";
 import { remarkAlerts } from "./alerts";
 import { remarkToc, type Options as TocOptions } from "./toc";
 
@@ -71,16 +73,17 @@ function highlighting(options: Options["highlight"]): NonNullable<CompileOptions
   return [[rehypeShiki, { ...SHIKI, defaultColor: paired && "light-dark()", ...rest, themes, colorReplacements, transformers }]];
 }
 
+const DOCUMENTS = "virtual:expressive-mdx/documents";
 const CONTENT = "export default function MDXContent(";
 
-function publish(code: string) {
+function publish(code: string, file: string) {
   if (!code.includes(CONTENT)) throw new Error("@expressive/mdx can't find the page in @mdx-js/mdx's output - this version isn't supported.");
 
   return code.replace(CONTENT, "function MDXContent(") + [
     `import { Compiled as _Compiled } from "@expressive/mdx";`,
     `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
     `export default function MDXPage(props) {`,
-    `  return _contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) });`,
+    `  return _contentJsx(_Compiled, { toc, file: ${JSON.stringify(file)}, children: _contentJsx(MDXContent, props) });`,
     `}`,
   ].join("\n");
 }
@@ -108,6 +111,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
  *
  * A code block's language takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
+ * `Search` finds what the pages below `app/` say.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
 export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
@@ -121,14 +125,32 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
     providerImportSource: "@expressive/mdx",
     remarkPlugins: remark,
     rehypePlugins: rehype,
-  }) as Plugin & { transform(this: unknown, code: string, id: string): Promise<{ code: string } | undefined> };
+  }) as Plugin & { config: (...args: unknown[]) => void; transform(this: unknown, code: string, id: string): Promise<{ code: string } | undefined> };
 
   let hot = false;
+  let root = "";
 
   return {
     ...base,
-    configResolved(config: { command: string }) {
+    config(...args) {
+      base.config.apply(this, args);
+
+      return { optimizeDeps: { exclude: ["@expressive/mdx"] } };
+    },
+    configResolved(config) {
       hot = config.command == "serve";
+      root = config.root;
+    },
+    resolveId: id => (id == DOCUMENTS ? "\0" + DOCUMENTS : undefined),
+    load(id) {
+      if (id != "\0" + DOCUMENTS) return;
+
+      const documents = documentsOf(join(root, "app")).map(({ file, ...document }) => {
+        this.addWatchFile(file);
+        return document;
+      });
+
+      return `export default ${JSON.stringify(documents)};\nif (import.meta.hot) import.meta.hot.accept();`;
     },
     async transform(this: { environment?: { config: { consumer: string } } }, code: string, id: string) {
       if (id.includes("?")) return;
@@ -136,7 +158,7 @@ export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...o
       const out = await base.transform.call(this, code, id);
       if (!out) return;
 
-      const page = publish(out.code);
+      const page = publish(out.code, relative(root, id).replaceAll("\\", "/"));
 
       const inClient = this.environment?.config.consumer == "client";
       const ownExports = EXPORT.test(out.code.replace(CONTENT, ""));
