@@ -1,8 +1,13 @@
 {
   "name": "@expressive/mdx",
   "version": "0.0.0",
-  "description": "MDX for Expressive apps: pages and content compiled for @expressive/dev, components from an Mdx Route, a table of contents and code highlighting.",
+  "description": "MDX pages for @expressive/dev apps: unstyled, or on ready-made article and documentation layouts with search, code highlighting and theming.",
   "license": "MIT",
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gabeklein/expressive.git"
@@ -32,6 +37,12 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
+  "keywords": [
+    "expressive",
+    "mdx",
+    "docs",
+    "vite"
+  ],
   "publishConfig": {
     "access": "public"
   },

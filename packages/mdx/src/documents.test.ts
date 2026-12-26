@@ -49,6 +49,9 @@ it("will read a page's text by heading, without its code or frontmatter", () => 
       '',
       'Uses `set` and **bold** [links](/x).',
       '',
+      '> [!TIP]',
+      '> Aside',
+      '',
       '- one',
       '- two',
       '',
@@ -76,7 +79,7 @@ it("will read a page's text by heading, without its code or frontmatter", () => 
   });
 
   expect(passages).toEqual([
-    { id: '', heading: '', text: 'Uses set and bold links. one two' },
+    { id: '', heading: '', text: 'Uses set and bold links. Aside one two' },
     { id: 'set-it-up', heading: 'Set it up', text: 'a b c d Inside' },
     { id: 'set-it-up-1', heading: 'Set it up', text: '' }
   ]);

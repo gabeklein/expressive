@@ -19,7 +19,7 @@ import { defineConfig } from "vite";
 export default defineConfig({ plugins: [mdx()] });
 ```
 
-Types for `.mdx` imports: `"types": ["@expressive/mdx/types"]` in `tsconfig.json`.
+`tsconfig.json` needs `"types": ["@expressive/mdx/types"]`, for `.mdx` imports and to leave out `@types/mdx`, which fails without React's types. A `types` list also stops other `@types/*` loading by themselves - name those in use, such as `"node"`.
 
 ## Pages
 
@@ -29,13 +29,14 @@ app/(docs)/
   index.mdx        /docs
   setup.mdx        /docs/setup
   _note.mdx        a partial, imported by name - never a page
-  guides/
+  (guides)/
     index.json     { "label": "Guides", "pages": ["routing", "forms"] }
     routing.mdx    /docs/guides/routing
 ```
 
 - Names are plain - `(setup).mdx` fails. `[id].mdx` is a param. An `.mdx` in a folder that isn't routed fails generation.
-- Order a folder with `pages` on its Route or in `index.json`, else a numeric `order` in frontmatter. `expressive-dev/SKILL.md` has the rules.
+- Order a folder with `pages` on its Route or in `index.json`, else a numeric `order` in frontmatter - dates are not read. `pages` must name every page, or generation fails. `expressive-dev/SKILL.md` has the rules.
+- A folder is routed when it is `(named)`, or when `pages` above names it: `guides/` needs `pages = ["setup", "guides"]`.
 - Frontmatter's `title` is the route's `label`, the rest its `meta` - plain JSON. `NavLinks` and `Docs` read both.
 - Only `.mdx`, never `.md`.
 - A module exports its content as `default`, `frontmatter` and `toc` - `{ depth, id, title }` for each heading from `h2` to `h3`.
@@ -46,11 +47,11 @@ app/(docs)/
 `Mdx` is a `Route` (`expressive-dev/SKILL.md`). Its `Layout` frames the pages, and its members are the components they render through:
 
 ```tsx
-// app/(blog)/index.tsx
+// app/(notes)/index.tsx
 import { Mdx } from "@expressive/mdx";
 import { Chart } from "../chart";
 
-export default class Blog extends Mdx {
+export default class Notes extends Mdx {
   h1 = Heading;
   Chart = Chart;
 
@@ -120,6 +121,40 @@ Content under each heading like the first is a step.
 - `Tabs` takes one block per label. Wrap several in a `<div>`.
 - `Card` and markdown links stay in the app for a path inside the section, and leave it otherwise.
 - Replace one as any other member: `Callout = Note`.
+- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-router/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
+
+```tsx
+// app/(blog)/index.tsx - index.mdx beside it is /blog
+import { Link, NavLinks } from "@expressive/dev";
+import { Prose } from "@expressive/mdx";
+import { style } from "../style";
+
+export default class Blog extends Prose {
+  pages = ["second-post", "first-post"];
+
+  protected Layout({ children }: { children?: any }) {
+    const { Article, page } = this;
+
+    return (
+      <main>
+        <title>{page.label}</title>
+        <Article>{children}</Article>
+        <Posts />
+      </main>
+    );
+  }
+}
+
+style(Blog, { _Layout: { maxWidth: 720, margin: [0, "auto"], padding: 24 } });
+
+class Posts extends NavLinks {
+  Item({ path, label, meta }: Parameters<NavLinks["Item"]>[0]) {
+    if (path == this.route.path) return null;
+
+    return <Link to={path}>{label} <time>{meta?.date}</time></Link>;
+  }
+}
+```
 
 ## Docs
 
@@ -155,7 +190,7 @@ export default class Guide extends Docs {
 
 Override the piece, not `Layout` - replacing `Layout` drops the edit link and the button hiding the sidebar.
 
-- `Search` opens on ⌘K or Ctrl K and covers the pages of the section it is in. Text a component renders isn't searched. The index holds every routed page's text, listed or not - don't rely on `pages` to keep one private. In dev, reload to search an edited page.
+- `Search` opens on ⌘K or Ctrl K and covers the pages of the section it is in. Text a component renders isn't searched. The index holds every routed page's text, even one taken out of `pages` at runtime - don't keep anything private there. In dev, reload to search an edited page.
 - `ThemeToggle` sets the root's `color-scheme` and stores `theme` in `localStorage`. Until used, the page keeps its own `color-scheme`, or follows the system. It renders an inline script - allow it in a content security policy.
 
 ## Looks
@@ -176,7 +211,7 @@ body {
 
 `--mdx-ink`, `-soft`, `-paper`, `-accent`, `-raised`, `-fill`, `-line`, `-mono`, `-radius`, `-gap`, `-offset`.
 
-`Theme` is the `Css` pack behind them, to style pieces that match (`expressive-dom/SKILL.md`):
+`Theme` is the `Css` pack behind them, to style pieces that match (`expressive-dom/SKILL.md`). The values come with `Prose` and `Docs` - without either, set the variables yourself:
 
 ```tsx
 // style.ts
@@ -203,4 +238,4 @@ Colors need a browser with `light-dark()` - Chrome 123, Firefox 120, Safari 17.5
 
 - `toc: { depth }` - the deepest heading listed. Default 3.
 - `highlight` - Shiki's options, over GitHub's light and dark themes. `false` leaves code plain, without titles or marked lines.
-- `remarkPlugins`, `rehypePlugins` - run after its own.
+- `remarkPlugins`, `rehypePlugins` - run after its own, before `<section>`s are made.
