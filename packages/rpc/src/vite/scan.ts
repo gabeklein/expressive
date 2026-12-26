@@ -90,6 +90,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
   const modules = new Map([[file, module]]);
   const scan: Scan = { calls: [], signatures: {}, errors: [], remotes: [], gate: false, problems: [...module.errors] };
   const found: [ErrorClass, number][] = [];
+  const remotes: [RemoteClass, number][] = [];
 
   for (const node of only ? [] : module.body) {
     const problem = unsupported(node);
@@ -142,12 +143,13 @@ export async function scanModule(file: string, source: string, sources: Sources,
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
     }
-    else if (based(end)) scan.remotes.push(remoteOf(name, end));
+    else if (based(end)) remotes.push([remoteOf(name, end), value.start]);
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
 
   scan.errors = found.sort((a, b) => a[1] - b[1]).map(([error]) => error);
+  scan.remotes = remotes.sort((a, b) => a[1] - b[1]).map(([remote]) => remote);
 
   return scan;
 }

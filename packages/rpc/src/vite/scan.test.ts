@@ -472,6 +472,12 @@ describe("remote classes", () => {
     expect((await remote(source, ["list", "Tag"])).remotes).toEqual([remotes[1]]);
   });
 
+  it("will list each class after the parent it extends, however they are exported", async () => {
+    const { remotes } = await remote(`${VENDOR} class A extends Type {} class B extends A {} export { B, A };`);
+
+    expect(remotes).toEqual([{ name: "A", from: "vendor", base: "Type" }, { name: "B", from: "vendor", base: "Type", parent: { file: "/app/api/posts.ts", name: "A" } }]);
+  });
+
   it("will take a class based on a Node built-in as an error, verified when the server loads it", async () => {
     const { errors, remotes } = await remote(`import { EventEmitter } from "node:events"; export class Odd extends EventEmitter {}`);
 
