@@ -5,7 +5,7 @@ import { Jump } from "./elements";
 import { style } from "./theme";
 
 /**
- * Blocks shown one at a time, each under a tab named in `labels`.
+ * Blocks shown one at a time, each under a tab named in `labels` - a `<div>` holds several as one.
  *
  * What is around it may pad the row of tabs with `--mdx-tabs`.
  */
@@ -97,12 +97,12 @@ const KINDS = {
 };
 
 /**
- * A remark set apart from the text, named for its `type` or by a `title`.
+ * A remark set apart from the text, named for its `type` or by a `title`. An unknown type is a note.
  *
  * GitHub's `> [!NOTE]` renders as one, for each of its five types.
  */
 export function Callout({ type = "note", title, children }: { type?: keyof typeof KINDS; title?: string; children?: Component.Node }) {
-  const [name, color] = KINDS[type];
+  const [name, color] = KINDS[type] ?? KINDS.note;
 
   return (
     <div role="note" style={{ "--mdx-callout": color }} _callout>

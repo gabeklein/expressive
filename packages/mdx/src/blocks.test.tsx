@@ -66,10 +66,10 @@ it("will give a page cards, in the app for a path in its section", async () => {
 });
 
 it("will name a callout for its type, or its title", async () => {
-  const { text, unmount } = show(<><Callout>a</Callout><Callout type="tip" title="Try">b</Callout></>);
+  const { text, unmount } = show(<><Callout>a</Callout><Callout type="tip" title="Try">b</Callout><Callout type={"info" as "note"}>c</Callout></>);
 
   await settle();
-  expect(text("[role=note]")).toEqual(["Notea", "Tryb"]);
+  expect(text("[role=note]")).toEqual(["Notea", "Tryb", "Notec"]);
   unmount();
 });
 

@@ -1,7 +1,7 @@
 import type { Blockquote, Root } from "mdast";
 import { visit } from "unist-util-visit";
 
-const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][^\S\n]*(\n|$)/;
+const ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][^\S\n]*(\n|$)/i;
 
 /** Marks GitHub's `> [!NOTE]` quotes with `data-callout`, for `Prose` to show as a `Callout`. */
 export function remarkAlerts() {
