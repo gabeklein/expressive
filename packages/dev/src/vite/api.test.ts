@@ -376,15 +376,12 @@ describe("remote classes", () => {
     "node_modules/store/remote.js": "export class Table {}",
   };
 
-  it("will take a call module's remote classes beside its calls, and refuse one in a gate or a route", async () => {
-    const refused = (plain: string) => [`Note extends Table, a remote class of store/rpc-runtime - a class is served from a plain module, never an index or a route; move it to one, such as ${plain}.`];
+  it("will take a call module's remote classes beside its calls, and none of a gate or a route", async () => {
     const root = project({
       ...STORE,
       "api/a.ts": "import { Table, Fault } from 'store'; export class Note extends Table {} export class Draft extends Note {} export class Bad extends Fault {} export class Row {} export async function list() {}",
       "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
       "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
-      "api/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
-      "api/[id].ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
       "api/c.ts": "export class Row {} export async function list() {}",
     });
     const scan = (name: string, kind: "call" | "route" | "gate", path = ["a"]) => scanCalls({ name, file: join(root, name), kind, path }, readFileSync(join(root, name), "utf8"), SOURCES, () => true);
@@ -392,10 +389,8 @@ describe("remote classes", () => {
 
     expect(await scan("api/a.ts", "call")).toMatchObject({ calls: ["list"], errors: [{ name: "Bad" }], remotes: [Note, { ...Note, name: "Draft", parent: "Note" }], problems: [] });
     expect(await scan("api/c.ts", "call")).toMatchObject({ calls: ["list"], remotes: [], problems: [] });
-    expect(await scan("api/(b).ts", "route")).toMatchObject({ calls: [], errors: [], remotes: [], problems: refused("api/b.ts") });
-    expect(await scan("api/b/index.ts", "gate")).toMatchObject({ remotes: [], problems: refused("api/b.ts") });
-    expect(await scan("api/index.ts", "gate", [])).toMatchObject({ problems: refused("api/<name>.ts") });
-    expect(await scan("api/[id].ts", "route")).toMatchObject({ problems: refused("api/<name>.ts") });
+    expect(await scan("api/(b).ts", "route")).toMatchObject({ calls: [], errors: [], remotes: [], problems: [] });
+    expect(await scan("api/b/index.ts", "gate")).toMatchObject({ remotes: [], problems: [] });
   });
 });
 

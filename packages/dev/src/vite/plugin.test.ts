@@ -2914,7 +2914,7 @@ describe("vite host", () => {
       }
     });
 
-    it("will refuse a remote class in a gate or a route at build, and an imported one below an api [name] folder in dev and a build", async () => {
+    it("will keep a remote class of a gate or a route on the server, and refuse an imported one below an api [name] folder in dev and a build", async () => {
       const deep = {
         ...STORE,
         "app/index.tsx": "import { Deep } from '../api/room/[id]/notes'; export default () => <h1>{Deep.name}</h1>;",
@@ -2925,10 +2925,19 @@ describe("vite host", () => {
 
       await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow(below);
       await expect(buildBoth(deep)).rejects.toThrow(below);
-      await expect(buildBoth({ ...STORE, "app/index.tsx": PAGE, "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;" })).rejects.toThrow(
-        "api/(b).ts: Note extends Table, a remote class of store/rpc-runtime - a class is served from a plain module, never an index or a route; move it to one, such as api/b.ts.",
-      );
-      await expect(buildBoth({ ...STORE, "app/index.tsx": PAGE, "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};" })).rejects.toThrow("api/b/index.ts: Note extends Table, a remote class of store/rpc-runtime");
+
+      const kept = {
+        ...STORE,
+        "app/index.tsx": PAGE,
+        "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
+        "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
+      };
+      const built = await buildBoth(kept);
+
+      expect(built.client).not.toContain("rpc-runtime");
+      expect(built.server).not.toMatch(/"?Note"?: \["body"\]/);
+      await expect(buildBoth({ ...kept, "app/index.tsx": "import { Note } from '../api/(b)'; export default () => <h1>{Note.name}</h1>;" })).rejects.toThrow("app/index.tsx imports api/(b).ts - a (name) route serves HTTP on the server");
+      await expect(buildBoth({ ...kept, "app/index.tsx": "import { Note } from '../api/b'; export default () => <h1>{Note.name}</h1>;" })).rejects.toThrow("app/index.tsx imports api/b/index.ts - an index gates its folder on the server");
     });
 
     it("builds the node service with the calls the client imports, by name with their signatures", async () => {

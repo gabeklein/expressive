@@ -463,7 +463,7 @@ describe("api calls", () => {
     const shut = { shut: false };
     const fetch = serve([
       route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
-      callable(["shop", "books"], { Book, async count() { return Book.rows.length; } }, { Book: ["body"], count: [] }),
+      callable(["shop", "books"], { Book, Bare, async count() { return Book.rows.length; } }, { Book: ["body"], Bare: ["body"], count: [] }),
       callable(["shop", ":id", "bare"], { Bare }, { Bare: ["body"] }),
     ]);
 
@@ -471,6 +471,8 @@ describe("api calls", () => {
     expect(await (await fetch("/api/shop/books/Book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
     expect(await (await fetch("/api/shop/books/count", call())).json()).toBe(1);
     expect(Table.rows).toEqual([]);
+
+    expect((await fetch("/api/shop/books/Bare", call([{}]))).status).toBe(500);
 
     const bare = await fetch("/api/shop/7/bare/Bare", call([{}]));
 

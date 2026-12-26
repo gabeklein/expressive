@@ -207,10 +207,14 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path,
       exports: async () => {
         const exports = await load();
         const found = Object.entries(pick(Object.keys(calls), exports)).filter(([, fn]) => typeof fn == "function");
-        const held = serve(Object.fromEntries(found.filter(([, fn]) => isClass(fn)).map(([name, fn]) => [`${prefix}/${[...at, name].join("/")}`, fn])));
+        const answer = (name: string, cls: unknown) => {
+          const address = `${prefix}/${[...at, name].join("/")}`;
+
+          return (body: unknown) => serve({ [address]: cls })[address](body);
+        };
 
         return {
-          calls: Object.fromEntries(found.map(([name, fn]) => [name, held[`${prefix}/${[...at, name].join("/")}`] ?? bound(fn as Function)])),
+          calls: Object.fromEntries(found.map(([name, fn]) => [name, isClass(fn) ? answer(name, fn) : bound(fn as Function)])),
           classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])),
         };
       },

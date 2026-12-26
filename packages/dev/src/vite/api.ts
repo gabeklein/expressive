@@ -102,10 +102,7 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   if (kind !== "call") {
     const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
-    const plain = path.length && callsFor(name) !== name ? callsFor(name) : "api/<name>.ts";
-    const unserved = (await remotesOf(file, source, sources, owned)).map(({ name, base, from }) => `${name} extends ${base}, a remote class of ${from} - a class is served from a plain module, never an index or a route; move it to one, such as ${plain}.`);
-
-    return { calls: [], signatures, errors, remotes: [], problems: [...found, ...wrong, ...unserved] };
+    return { calls: [], signatures, errors, remotes: [], problems: [...found, ...wrong] };
   }
 
   return callScan(file, source, sources, owned, names, key => !served(key), found);

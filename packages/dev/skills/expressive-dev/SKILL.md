@@ -372,11 +372,11 @@ await Shelved.add({ title: "Dune" });  // whatever the package's client class of
 - The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
 - Served as `POST /api/<module>/<Class>` - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error.
 - Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one. The stub lists each remote class the module exports and imports their `rpc-runtime`, imported or not.
-- Plain and `_` modules only - one exported from an `index.ts` or a route fails the build, naming the plain module to move it to; dev logs it on save.
+- Plain and `_` modules only - one in an `index.ts` or a route stays on the server, as all their exports do.
 - Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
 - Generation loads the class blank: extend it at module scope, call its statics from methods. A static called as a route module loads fails generation (`Book.all is not a function`).
 - Prerendering loads the client class from `rpc-runtime`. A send during a page's render is a call - that page stays in the browser.
-- A class whose base has no `static serve` answers its calls 500 - naming it in dev - at the first call, not at startup.
+- A class whose base has no `static serve` answers its own calls 500 - naming it in dev - at the first call, not at startup.
 - Dev follows edits to the class's module. Restart after changing a package's `rpc-runtime` or `package.json`.
 
 ## env and index.dev.ts
