@@ -376,7 +376,7 @@ describe("remote classes", () => {
     "node_modules/store/remote.js": "export class Table {}",
   };
 
-  it("will refuse a class a package's remote entry would make, which dev does not serve yet", async () => {
+  it("will refuse a class a package's rpc-runtime would make, which dev does not serve yet", async () => {
     const refused = ["Note extends Table, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet."];
     const root = project({
       ...STORE,
