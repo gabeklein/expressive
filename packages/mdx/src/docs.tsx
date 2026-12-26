@@ -39,8 +39,9 @@ style(Section, $ => ({
   _h2: { heading: "1.5rem", position: "sticky", top: 0, zIndex: 1, margin: [0, 0, 12], padding: [12, 0], background: $.paper, $medium: { position: "static" } },
   $wide: {
     _h2: {
-      "::before": { content: "''", position: "absolute", inset: ["100%", 0, "auto"], height: 20, background: `linear-gradient(${$.paper}, transparent)`, pointerEvents: "none" },
-      "::after": { content: "''", position: "absolute", inset: ["auto", 0, 0], height: 2, borderRadius: 2, background: $.line },
+      marginBottom: 28,
+      "::before": { content: "''", position: "absolute", inset: ["100%", -6, "auto"], height: 28, background: `linear-gradient(${$.paper} 8px, transparent)`, pointerEvents: "none" },
+      "::after": { content: "''", position: "absolute", inset: ["auto", -6, 0], height: 2, borderRadius: 2, background: $.line },
     },
   },
 }));
