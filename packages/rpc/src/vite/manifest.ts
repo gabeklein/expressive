@@ -95,42 +95,19 @@ export class Manifest<E extends Exposed = Exposed> {
   stub(exposed: E, locate: Locate, { from = "@expressive/rpc", at = "/" + addressOf(exposed).join("/") }: Stub = {}): string {
     const json = JSON.stringify;
     const local = localsOf(exposed);
+    const remotes = remoteLines(exposed, local);
     const imported = ["call", "define", ...(exposed.remotes?.length ? ["remote"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
 
     return [
       `import { ${imported.join(", ")} } from ${json(from)};`,
-      ...this.baseImports(exposed),
+      ...remotes.imports,
       ...this.parentImports(exposed),
       `const ${local("at")} = ${json(at)};`,
       ...exposed.calls.map(name => `export const ${name} = ${callOf(name, exposed.signatures[name], local("call"), local("at"))};`),
       ...this.errorLines(exposed, locate),
-      ...this.remoteLines(exposed),
+      ...remotes.lines,
       "",
     ].join("\n");
-  }
-
-  private bases(exposed: E): Map<string, { from: string; base: string; alias: string }> {
-    const bases = new Map<string, { from: string; base: string; alias: string }>();
-    const local = localsOf(exposed);
-
-    for (const { from, base } of exposed.remotes ?? []) {
-      const key = `${base} from ${from}`;
-
-      if (!bases.has(key)) bases.set(key, { from, base, alias: local(`r${bases.size}`) });
-    }
-
-    return bases;
-  }
-
-  protected baseImports(exposed: E): string[] {
-    return [...this.bases(exposed).values()].map(({ from, base, alias }) => `import { ${base} as ${alias} } from ${JSON.stringify(importOf(exposed.file, from))};`);
-  }
-
-  protected remoteLines(exposed: E): string[] {
-    const bases = this.bases(exposed);
-    const local = localsOf(exposed);
-
-    return (exposed.remotes ?? []).map(({ name, from, base }) => `export const ${name} = ${local("remote")}(${bases.get(`${base} from ${from}`)!.alias}, ${local("at")}, ${JSON.stringify(name)});`);
   }
 
   protected parentImports(exposed: E): string[] {
@@ -151,6 +128,24 @@ export class Manifest<E extends Exposed = Exposed> {
       return `export const ${name} = ${local("define")}(${args.join(", ")});`;
     });
   }
+}
+
+function remoteLines({ file, remotes = [] }: Exposed, local: (name: string) => string) {
+  const bases = new Map<string, string>();
+  const imports: string[] = [];
+
+  const lines = remotes.map(({ name, from, base }) => {
+    const key = `${base} from ${from}`;
+
+    if (!bases.has(key)) {
+      bases.set(key, local(`r${bases.size}`));
+      imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(importOf(file, from))};`);
+    }
+
+    return `export const ${name} = ${local("remote")}(${bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
+  });
+
+  return { imports, lines };
 }
 
 function importOf(from: string, file: string): string {
