@@ -1031,36 +1031,35 @@ describe("remote classes", () => {
   const REMOTE = {
     "node_modules/tally/package.json": vendor("package.json"),
     "node_modules/tally/server.js": vendor("server.js"),
-    "node_modules/tally/browser.js": vendor("browser.js"),
+    "node_modules/tally/remote.js": vendor("remote.js"),
     "node_modules/faults/package.json": `{ "name": "faults", "type": "module", "exports": "./index.js" }`,
-    "node_modules/faults/index.js": `export class Fault extends Error {} export class Thing {}`,
-    "src/main.ts": `import { Note, Invalid, Cart } from "../api/admin/notes"; console.log(Note, Invalid, Cart);`,
+    "node_modules/faults/index.js": `export class Fault extends Error { static from = "the faults package"; }`,
+    "src/main.ts": `import { Note, Invalid } from "../api/admin/notes"; console.log(Note, Invalid);`,
     "api/admin/notes.ts": `
       import { Table } from "tally";
-      import { Fault, Thing } from "faults";
+      import { Fault } from "faults";
       export class Note extends Table {
         text = "";
         get secret() { return "server only"; }
       }
       export class Invalid extends Fault {}
-      export class Cart extends Thing {}
       export async function fail() { throw new Invalid("Bad note."); }
     `,
   };
 
-  it("will stub a class extending a package's base as what that base makes of it", async () => {
+  it("will stub a class as what the base of its package's remote entry makes of it, and another package's as an error", async () => {
     const server = await serve(project(REMOTE));
     const stub = (await server.transformRequest("/api/admin/notes.ts"))!.code;
 
     expect(stub).toMatch(/remote \} from ".*rpc\/src\/index\.ts"/);
-    expect(stub).toMatch(/import \{ Table as r0 \} from ".*tally\/browser\.js/);
-    expect(stub).toContain(`export const Note = remote(r0, at, "Note", "Note");`);
-    expect(stub).toContain(`export const Invalid = remote(r1, at, "Invalid", "Invalid");`);
-    expect(stub).toContain(`export const Cart = remote(r2, at, "Cart", "Cart");`);
+    expect(stub).toMatch(/import \{ Table as r0 \} from "\/node_modules\/tally\/remote\.js/);
+    expect(stub).toContain(`export const Note = remote(r0, at, "Note");`);
+    expect(stub).toContain(`export const Invalid = define("Invalid", "Invalid");`);
+    expect(stub).not.toContain("faults");
     expect(stub).not.toContain("server only");
   });
 
-  it("will answer a stand-in through its folder's gates, and throw an Error class as itself", async () => {
+  it("will answer a stand-in through its folder's gates, and throw an error class as itself", async () => {
     const { server, post } = await listen(project(REMOTE));
 
     await server.transformRequest("/api/admin/notes.ts");
@@ -1069,11 +1068,16 @@ describe("remote classes", () => {
     expect(await post("/admin/notes", "Note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { id: 1, text: "hi" } });
     expect(await post("/admin/notes", "Note", [{}], "admin")).toMatchObject({ status: 200, body: [{ id: 1, text: "hi" }] });
     expect(await post("/admin/notes", "fail", [], "admin")).toMatchObject({ status: 500, body: { type: "Invalid", detail: "Bad note." } });
-    expect(await post("/admin/notes", "Cart", [{}], "admin")).toMatchObject({ status: 404 });
     expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
   });
 
-  it("will follow a base an alias resolves into the app, not import it as a package's", async () => {
+  it("will fail the build when the remote entry does not export the base", async () => {
+    const server = await serve(project({ ...REMOTE, "node_modules/tally/remote.js": `export class Other {}` }));
+
+    await expect(server.transformRequest("/api/admin/notes.ts")).rejects.toThrow("api/admin/notes.ts: tally's remote entry does not export Table, which Note extends.");
+  });
+
+  it("will follow a base an alias resolves into the app, not take it as a package's", async () => {
     const root = project({
       "lib/errors.ts": `export class AppError extends Error {}`,
       "api/bad.ts": `import { AppError } from "@/lib/errors"; export class Bad extends AppError {}`,
@@ -1083,18 +1087,6 @@ describe("remote classes", () => {
 
     expect(stub).toContain(`export const Bad = define("Bad", "Bad");`);
     expect(stub).not.toContain("lib/errors");
-  });
-
-  it("will refuse a class declaring a reply's fields once its base proves an Error", async () => {
-    const fields = (name: string) => `import { Fault, Thing } from "faults"; export class Bad extends ${name} { detail = 1; } export async function ok() {}`;
-    const root = project({ ...REMOTE, "api/bad.ts": fields("Fault"), "api/fine.ts": fields("Thing") });
-    const { server, post } = await listen(root);
-
-    await server.transformRequest("/api/fine.ts");
-    expect(await post("/fine", "ok", [], "user")).toMatchObject({ status: 204 });
-
-    await server.transformRequest("/api/bad.ts");
-    expect(await post("/bad", "ok", [], "user")).toMatchObject({ status: 500 });
   });
 
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
@@ -1129,20 +1121,8 @@ describe("remote classes", () => {
     expect(await post("/notes", "list")).toEqual({ status: 200, body: [] });
   });
 
-  it("will build a client that never loads a lazily imported serving half, and a one-file server answering", async () => {
-    const root = project({
-      ...REMOTE,
-      "node_modules/lazy/package.json": `{ "name": "lazy", "type": "module", "exports": "./index.js" }`,
-      "node_modules/lazy/index.js": `
-        export class Box {
-          static remote({ send }) { return class extends this { static peek() { return send("peek"); } }; }
-          static async serve(body) { return (await import("./serve.js")).handle(body); }
-        }
-      `,
-      "node_modules/lazy/serve.js": `export const handle = body => "handled on the server: " + body;`,
-      "api/boxes.ts": `import { Box } from "lazy"; export class Crate extends Box {}`,
-      "src/main.ts": `import { Note } from "../api/admin/notes"; import { Crate } from "../api/boxes"; console.log(Note, Crate);`,
-    });
+  it("will build a client holding the remote entry alone, and a server answering with the package's own", async () => {
+    const root = project(REMOTE);
     const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ base: "/api" })], resolve: SOURCES }, null);
 
     await builder.buildApp();
@@ -1157,11 +1137,10 @@ describe("remote classes", () => {
     };
 
     expect(entry).toContain("`/api/admin/notes`");
-    expect(entry).not.toContain("server only");
     expect(entry).toContain("static remote");
     expect(entry).not.toContain("static serve(");
-    expect(entry).not.toContain("handled on the server");
-    expect(await post("/api/boxes/Crate", "peek", "user")).toEqual({ status: 200, body: "handled on the server: peek" });
+    expect(entry).not.toContain("server only");
+    expect(entry).not.toContain("the faults package");
     expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
     expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "user")).toMatchObject({ status: 403 });
     expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { id: 1, text: "built" } });

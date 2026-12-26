@@ -6,7 +6,9 @@
   "sideEffects": false,
   "description": "Fixture: a package whose base class says how its subclasses cross to the client.",
   "exports": {
-    "browser": "./browser.js",
-    "default": "./server.js"
+    ".": {
+      "remote": "./remote.js",
+      "default": "./server.js"
+    }
   }
 }

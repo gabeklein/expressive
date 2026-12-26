@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
 import type { Signature } from "../call";
 import { ERRORS } from "../errors";
+import { packageOf, type Package } from "./entry";
 
 export interface Sources {
   resolve(spec: string, importer: string): Promise<string | undefined>;
@@ -17,14 +18,11 @@ export interface ErrorClass {
   parent?: Parent;
 }
 
-/** An exported class whose base a package supplies: `base` is the export of package `from` it extends, `parent` an exported class of the folder between them. */
+/** An exported class whose base its package gives the client through a `remote` entry: `base` is the export of file `from` it extends. */
 export interface RemoteClass {
   name: string;
   from: string;
   base: string;
-  parent?: Parent;
-  /** Fields it declares that an error reply keeps for itself - refused once its base proves an Error. */
-  reserved?: string[];
 }
 
 export type { Signature };
@@ -61,8 +59,8 @@ interface Found {
   module: Module;
 }
 
-type Based = { from: string; base: string; parent?: Parent };
-type End = { kind: "error"; parent?: Parent } | ({ kind: "remote" | "model" } & Partial<Based>) | { kind: "plain" } | { kind: "problem"; problem: string };
+type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: Omit<RemoteClass, "name"> };
+type End = Based | { kind: "plain" } | { kind: "problem"; problem: string };
 
 const ROOT = "@expressive/rpc";
 const LIBRARY = /^@expressive\//;
@@ -86,7 +84,7 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
  * What a module under the folder gives the client. With `only`, the rest of its exports stay on the server
  * unchecked, save Error classes, which still cross; its default is a gate only if `only` names it.
  *
- * A class whose base is a package's is not known for an Error until it loads, so `only` must name it.
+ * A class whose base is of a package's `remote` entry crosses only if `only` names it.
  */
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
@@ -109,7 +107,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
     if (only && !only.has(name)) {
       const end = isClass(value) ? await endOf({ cls: value, module }, name, sources, owned, modules) : undefined;
 
-      if (end?.kind === "error") {
+      if (end?.kind === "error" && !end.remote) {
         found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
         scan.problems.push(...reservedFields(name, value as ESTree.Class));
       }
@@ -142,11 +140,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
     const end = await endOf({ cls: value, module }, name, sources, owned, modules);
 
-    if (end.kind === "error") {
+    if ("remote" in end && end.remote) remotes.push([{ name, ...end.remote }, value.start]);
+    else if (end.kind === "error") {
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
     }
-    else if (based(end)) remotes.push([remoteOf(name, end, reservedIn(value)), value.start]);
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
@@ -157,15 +155,11 @@ export async function scanModule(file: string, source: string, sources: Sources,
   return scan;
 }
 
-const based = (end: End): end is End & Based => "from" in end && end.from !== undefined;
-
-const remoteOf = (name: string, { from, base, parent }: Based, reserved: string[]): RemoteClass => ({ name, from, base, ...(parent && { parent }), ...(reserved.length && { reserved }) });
-
 const RESERVED = ["type", "detail"];
 
 const nameOfParam = (param: ESTree.Node) => (param.type === "AssignmentPattern" ? param.left : param);
 
-function reservedIn({ body }: ESTree.Class): string[] {
+function reservedFields(name: string, { body }: ESTree.Class): string[] {
   const fields = body.body.flatMap(member => {
     if (member.type === "PropertyDefinition" && !member.static && member.key.type === "Identifier") return [member.key.name];
     if (member.type !== "MethodDefinition" || member.kind !== "constructor") return [];
@@ -175,17 +169,9 @@ function reservedIn({ body }: ESTree.Class): string[] {
       return named && named.type === "Identifier" ? [named.name] : [];
     });
   });
+  const taken = fields.filter(field => RESERVED.includes(field));
 
-  return fields.filter(field => RESERVED.includes(field));
-}
-
-export const keeps = (name: string, taken: string[]) =>
-  `${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`;
-
-function reservedFields(name: string, cls: ESTree.Class): string[] {
-  const taken = reservedIn(cls);
-
-  return taken.length ? [keeps(name, taken)] : [];
+  return taken.length ? [`${name} declares ${taken.map(field => `\`${field}\``).join(" and ")} - an error reply keeps those for its class and message; name the field otherwise.`] : [];
 }
 
 function signatureOf(name: string, { params }: ESTree.Function | ESTree.ArrowFunctionExpression, problems: string[]): Signature | undefined {
@@ -270,14 +256,14 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
       const rpc = await rpcError(imported, module.file, sources, modules);
       if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
 
-      return imported.from === ROOT ? { kind: "model" } : { kind: "model", from: imported.from, base: imported.name, parent };
+      return imported.from === ROOT ? { kind: "model" } : remoteOf({ kind: "model" }, names[0], imported, (await find(imported.from, module.file, sources)).found);
     }
-    else if (imported.from.startsWith("node:")) return { kind: "error", parent };
     else {
-      const file = await sources.resolve(imported.from, module.file);
-      const local = /^[./]/.test(imported.from) || (!!file && packageOf(file) === packageOf(module.file));
+      const bare = !/^[./]/.test(imported.from);
+      const { file, found } = bare ? await find(imported.from, module.file, sources) : { file: await sources.resolve(imported.from, module.file) };
+      const own = !bare || (!!file && nearest(file) === nearest(module.file));
 
-      if (!local) return { kind: "remote", from: imported.from, base: imported.name, parent };
+      if (!own) return remoteOf({ kind: "error", parent }, names[0], imported, found);
       if (!file) return { kind: "problem", problem: `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` };
 
       const other = readModule(file, sources, modules);
@@ -298,11 +284,42 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
   }
 }
 
-function packageOf(file: string): string | undefined {
+function nearest(file: string): string | undefined {
   for (let dir = dirname(file); ; dir = dirname(dir)) {
     if (existsSync(join(dir, "package.json"))) return dir;
     if (dir === dirname(dir)) return;
   }
+}
+
+async function find(spec: string, importer: string, sources: Sources): Promise<{ file?: string; found?: Package }> {
+  const installed = packageOf(spec, importer);
+  const file = installed ? undefined : await sources.resolve(spec, importer);
+
+  return { file, found: installed ?? (file ? packageOf(spec, importer, file) : undefined) };
+}
+
+function remoteOf(end: Based, name: string, { name: base }: Import, found?: Package): End {
+  if (!found?.remote) return end;
+  if (provides(found.remote, base)) return { ...end, remote: { from: found.remote, base } };
+
+  return { kind: "problem", problem: `${found.name}'s remote entry does not export ${base}, which ${name} extends.` };
+}
+
+function provides(file: string, name: string, entry = true): boolean {
+  if (!existsSync(file)) return !entry;
+
+  const { body, exports } = moduleOf(file, readFileSync(file, "utf8"));
+  const named = body.some(node => node.type === "ExportNamedDeclaration" && node.source && node.specifiers.some(spec => nameOf(spec.exported) === name));
+  const module = body.some(node => /^(Import|Export)/.test(node.type));
+
+  if (exports.has(name) || named || !module) return true;
+
+  return body.some(node => {
+    if (node.type !== "ExportAllDeclaration") return false;
+    if (node.exported) return nameOf(node.exported) === name;
+
+    return !entry || !node.source.value.startsWith(".") || provides(join(dirname(file), node.source.value), name, false);
+  });
 }
 
 function readModule(file: string, sources: Sources, modules: Map<string, Module>): Module {
