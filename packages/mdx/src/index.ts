@@ -102,23 +102,24 @@ type Declared = Content.Page & {
   none?: boolean;
 };
 
-/** The page a declared route, or one below it, serves at the current path. */
+/** The page a declared route, or one below it, serves at the current path - empty where the route claims the path but shows none. */
 function shown(route: Route, { children, label, meta, as, to = "" }: Declared, base: string): Content.Page | undefined {
   const { match, segment } = route.router;
   const path = base + segment(to);
-
-  if (as?.[ACCEPTS]?.(match(path, "*")?.params) === false) return;
-
-  const routes = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared).filter(({ none }) => !none);
+  const below = match(path, "*");
+  const refused = as?.[ACCEPTS]?.(below?.params) === false;
+  const declared = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared);
+  const routes = declared.filter(({ none }) => !none);
 
   for (const inner of routes) {
     const entry = inner.to ? inner : { ...inner, label: inner.label ?? label, meta: inner.meta ?? meta };
     const found = shown(route, entry, path);
 
-    if (found) return found;
+    if (found) return refused ? {} : found;
   }
 
-  if ((!routes.length || to.endsWith("*")) && match(base, to)) return { label, meta };
+  if ((!routes.length || to.endsWith("*")) && match(base, to)) return refused ? {} : { label, meta };
+  if (routes.length < declared.length && below) return {};
 }
 
 /** A `Content`, then each one above it. */

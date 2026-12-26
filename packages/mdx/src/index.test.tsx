@@ -4,7 +4,7 @@ import { evaluate } from "@mdx-js/mdx";
 import { Component, Model } from "@expressive/mvc";
 import { render } from "@expressive/dom";
 import { renderToString } from "@expressive/dom/server";
-import { Route } from "@expressive/dev";
+import { NotFound, Route } from "@expressive/dev";
 import { Router } from "@expressive/router";
 import * as runtime from "@expressive/dev/jsx-runtime";
 import { describe, expect, it } from "vitest";
@@ -146,7 +146,10 @@ describe("page", () => {
             <Route to=":id" label="Guide" as={Body} />
           </Route>
           <Route to="files">
-            <Route to="*" label="File" as={Body} />
+            <Route to="*" label="File">
+              <Route as={Body} />
+              <Route none as={Body} />
+            </Route>
           </Route>
           <Route none as={Body} />
         </Docs>
@@ -175,13 +178,18 @@ describe("page", () => {
     expect(await own("/docs/a/b")).toContain("<h1>Docs</h1>");
   });
 
-  it("will be empty where a param turns the URL down", async () => {
-    const load = (Route as any)[Symbol.for("@expressive/dev#route")];
-    const param = (name: string, kind: string, taken?: string[]) => load({ default: ({ children }: any) => children ?? <p>item</p> }, `[${name}].tsx`, undefined, { level: { tag: name, key: { name, kind } }, taken });
-
+  it("will be empty where a route below claims the URL but shows no page", async () => {
     class Lost extends Docs {
       protected Default() { return <p>lost</p>; }
     }
+
+    class Thing extends Route {
+      protected Index() { return <p>thing</p>; }
+    }
+
+    const load = (Route as any)[Symbol.for("@expressive/dev#route")];
+    const bound = { level: { tag: "[id]", key: { name: "id", kind: "number" } } };
+    const missing = <Route none as={() => { throw new NotFound(); }} />;
 
     const visit = async (url: string) => {
       const root = document.createElement("div");
@@ -189,9 +197,16 @@ describe("page", () => {
         <Router url={url}>
           <Lost to="docs">
             <Route to="things">
-              <Route to=":tid" label="Thing" as={param("tid", "string", ["special"])} />
+              <Route to=":id" label="Thing" as={load({ default: Thing }, "[id]/index.tsx", undefined, bound)}>
+                <Route as={() => null} />
+                {missing}
+              </Route>
+              {missing}
             </Route>
-            <Route to=":id" label="Item" as={param("id", "number")} />
+            <Route to="items">
+              <Route to=":id" label="Item" as={load({ default: Thing }, "[id].tsx", undefined, bound)} />
+            </Route>
+            <Route to="*" label="Rest" as={Body} />
           </Lost>
         </Router>,
         root
@@ -204,14 +219,18 @@ describe("page", () => {
       return shown;
     };
 
-    expect(await visit("/docs/7")).toEqual(["Item", "item"]);
-    expect(await visit("/docs/abc")).toEqual(["none", "lost"]);
-    expect(await visit("/docs/things/plain")).toEqual(["Thing", "item"]);
-    expect(await visit("/docs/things/special")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/things/7")).toEqual(["Thing", "thing"]);
+    expect(await visit("/docs/things/abc")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/things/7/x")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/things")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/items/7")).toEqual(["Item", "thing"]);
+    expect(await visit("/docs/items/abc")).toEqual(["none", "lost"]);
+    expect(await visit("/docs/other")).toEqual(["Rest", "body"]);
   });
 
   it("will be empty where nothing matches", async () => {
     expect(await at("/docs/missing")).toBe("<article><h1>none</h1><i></i><p>body</p></article>");
+    expect((await renderToString(<Router url="/b"><Docs><Route to="a" as={Body} /></Docs></Router>)).html).toContain("<h1>none</h1>");
   });
 });
 
