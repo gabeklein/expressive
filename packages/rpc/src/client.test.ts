@@ -78,6 +78,18 @@ describe("remote", () => {
     expect([Cart.then, Cart[Symbol.toStringTag]]).toEqual([undefined, undefined]);
     expect(() => new (remote(undefined, "/todos", "Gone", "Gone") as typeof Cart)()).toThrow("Gone stays on the server");
   });
+
+  it("will let tooling inspect that class without throwing", () => {
+    const { remote } = client();
+    const Cart = remote(class Model {}, "/todos", "Cart", "Cart") as { new (): object; $$typeof: unknown; toJSON: unknown; all: unknown };
+
+    expect([Cart.name, Cart.length, Cart.$$typeof, Cart.toJSON, typeof Cart.prototype]).toEqual(["Cart", 0, undefined, undefined, "object"]);
+    expect({} instanceof Cart).toBe(false);
+    expect(String(Cart)).toContain("function");
+    expect(JSON.stringify({ Cart })).toBe("{}");
+    expect(() => class extends Cart {}).not.toThrow();
+    expect(() => Cart.all).toThrow("Cart stays on the server");
+  });
 });
 
 describe("call", () => {

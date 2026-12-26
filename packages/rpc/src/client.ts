@@ -23,6 +23,7 @@ export {
 } from "./errors";
 
 const ABSOLUTE = /^[a-z][a-z\d+.-]*:/i;
+const INSPECTED = new Set(["name", "prototype", "length", "toString", "toJSON", "then", "$$typeof"]);
 
 export type Transport = (request: Request) => Promise<Response>;
 
@@ -98,7 +99,8 @@ export function client<T = any>(initial: ClientOptions = {}) {
    * What the client has for the server's class `name` under `path`, whose nearest base it can import is `Base`.
    *
    * A base with a static `remote` makes it. An Error base without one gives an error class of that base,
-   * rebuilt when the server throws it as `id`. Any other base gives a class that throws when used.
+   * rebuilt when the server throws it as `id`. Any other base gives a class that throws when constructed
+   * or read, beyond what tooling inspects of an export - its name, prototype, symbols, `instanceof`.
    */
   function remote(Base: unknown, path: string, name: string, id: string, parent?: string): unknown {
     const { remote, prototype } = (Base ?? {}) as { remote?: (link: Link) => unknown; prototype?: unknown };
@@ -110,7 +112,10 @@ export function client<T = any>(initial: ClientOptions = {}) {
       throw new Error(`${name} stays on the server - its base has no static remote() saying how it crosses to the client, and it is not an Error.`);
     };
 
-    return new Proxy(class {}, { construct: refuse, get: (_, key) => (typeof key == "symbol" || key === "then" ? undefined : refuse()) });
+    return new Proxy({ [name]: class {} }[name], {
+      construct: refuse,
+      get: (target, key) => (typeof key == "symbol" || INSPECTED.has(key) ? Reflect.get(target, key) : refuse()),
+    });
   }
 
   function node(path: string[], scope: CallOptions): any {
