@@ -423,6 +423,10 @@ function unlistable(pages: unknown): string | undefined {
   if (!Array.isArray(pages) || !pages.every(name => name && typeof name == "string")) return "pages lists the folder's files and folders by name - an array of strings.";
   if (pages.includes("index")) return "pages can't list index - it is the folder's own page, shown without being listed.";
 
+  const wrapped = pages.find(name => /^\(.*\)$/.test(name));
+
+  if (wrapped) return `pages lists "${wrapped}" - leave out the parentheses, "${wrapped.slice(1, -1)}".`;
+
   const twice = pages.find((name, i) => pages.indexOf(name) != i);
 
   if (twice) return `pages lists "${twice}" twice.`;
@@ -622,7 +626,7 @@ function describe(root: RouteNode, walk: Walk, loaded: Map<string, Loaded>) {
     }
 
     for (const child of node.pages ? node.children : [])
-      if (!claims(child)) walk.found.push(`${nameOf(walk.appDir, child.dir!)}/: the folder above lists it in pages, but it has no page.`);
+      if (!child.file && !claims(child)) walk.found.push(`${nameOf(walk.appDir, child.dir!)}/: the folder above lists it in pages, but it has no page.`);
 
     node.children.forEach(hoist);
   })(root);
@@ -724,9 +728,9 @@ function clash(node: RouteNode, walk: Walk) {
     const folder = leaf.isLeaf && !leaf.param && node.children.find(other => !other.isLeaf && !other.param && other.segment.toLowerCase() === leaf.segment.toLowerCase());
 
     if (!folder) continue;
-    if (folder.segment !== leaf.segment) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and the folder (${folder.segment})/ differ only in case - URLs match in any case, so name them alike.`);
+    if (folder.segment !== leaf.segment) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and the folder ${basename(folder.dir!)}/ differ only in case - URLs match in any case, so name them alike.`);
     else if (folder.kind) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} and ${nameOf(walk.appDir, folder.file!)} both serve /${leaf.segment} - keep one.`);
-    else if (claims(folder)) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} sits beside the folder (${folder.segment})/, which routes below /${leaf.segment} - a folder's page is its index; move it to (${folder.segment})/index${extname(leaf.file!)}.`);
+    else if (claims(folder)) walk.found.push(`${nameOf(walk.appDir, leaf.file!)} sits beside the folder ${basename(folder.dir!)}/, which routes below /${leaf.segment} - a folder's page is its index; move it to ${basename(folder.dir!)}/index${extname(leaf.file!)}.`);
   }
 
   node.children.forEach(child => clash(child, walk));

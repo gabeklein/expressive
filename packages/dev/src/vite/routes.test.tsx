@@ -2179,6 +2179,9 @@ describe("pages", () => {
   it("will fail a list it can't read or match, and a route it leaves out", async () => {
     await fails({ "index.tsx": LIST(`"setup"`) }).toThrow("app/index.tsx: pages lists the folder's files and folders by name - an array of strings.");
     await fails({ "index.tsx": LIST(`["index"]`) }).toThrow("app/index.tsx: pages can't list index");
+    await fails({ "index.tsx": LIST(`["(a)"]`), "(a).tsx": PAGE }).toThrow(`app/index.tsx: pages lists "(a)" - leave out the parentheses, "a".`);
+    await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": `throw new Error("boom");` }).toThrow(/a\.tsx.*boom/);
+    await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": "export const x = 1;" }).toThrow("app/a.tsx: a route module exports default");
     await fails({ "index.tsx": LIST(`["a", "a"]`) }).toThrow(`app/index.tsx: pages lists "a" twice.`);
     await fails({ "index.tsx": LIST(`["gone"]`), "gone.css": "" }).toThrow(`app/: pages lists "gone", but no page file or folder there has that name.`);
     await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": PAGE, "a/index.tsx": PAGE }).toThrow(`app/: pages lists "a", which a/ and a.tsx each match - put the route's name in parentheses.`);
@@ -2197,7 +2200,7 @@ describe("pages", () => {
     };
     const out = await generate(files);
 
-    expect(out).toContain(`const DocsRoute = route({ default: class extends Route { label = "Docs"; meta = {"icon":"book"}; pages = ["b","a"]; } }, "app/(docs)/index.json", "used"`.replace(`"used"`, "used"));
+    expect(out).toContain(`const DocsRoute = route({ default: class extends Route { label = "Docs"; meta = {"icon":"book"}; pages = ["b","a"]; } }, "app/(docs)/index.json", used`);
     expect(out).toContain(`<Route to="docs" label={"Docs"} meta={{"icon":"book"}} as={DocsRoute}>`);
     expect(order(out)).toEqual(["b", "a"]);
 

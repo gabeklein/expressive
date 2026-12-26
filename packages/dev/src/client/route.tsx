@@ -66,7 +66,7 @@ export class Route extends Base {
    *
    * Takes in plain names: `"setup"` is `setup.tsx`, `(setup).tsx`, `setup.mdx` or a folder; a param is `"[id]"`.
    * An `.mdx` page or a `(name)` left out fails generation. The folder's index is never listed.
-   * Generation reads the initial value. Set it later to reorder or withhold pages - a name not there at first throws.
+   * Generation reads the initial value. Set it later to reorder or withhold pages - a name not there at first is an error, raised as the change applies.
    */
   pages?: string[] = undefined;
 
