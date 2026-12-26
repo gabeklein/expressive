@@ -57,6 +57,7 @@ Props and children:
 - Props set view properties of the same name (`text`, `hint`, `isEnabled`, `src`). `null` or `undefined` resets one to its default; `false` is assigned as-is, so `text={cond && 'x'}` shows "false".
 - `on` + event name attaches a listener: `onTap`, `onTextChange`, `onCheckedChange`. The handler gets NativeScript's event data, `object` typed as the view; other fields are untyped. A view is set up - props, listeners, children - before it joins its parent, so `onLoaded` sees it complete; `onUnloaded` fires as it leaves.
 - Text children of a layout render as `label`s. Text children of a text view (`label`, `button`, `textField`, `textView`) become its `text`.
+- `isElement`, `typeOf`, `propsOf` and `childrenOf` from `@expressive/app/jsx-runtime` read elements passed as children.
 - `ref` takes a callback or `{ current }` object and receives the view once it is attached.
 
 ```tsx

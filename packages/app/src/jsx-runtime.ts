@@ -24,5 +24,5 @@ declare module '@expressive/jsx/jsx-runtime' {
   }
 }
 
-export { Fragment, jsx, jsxs } from '@expressive/jsx/jsx-runtime';
+export { childrenOf, Fragment, isElement, jsx, jsxs, propsOf, typeOf } from '@expressive/jsx/jsx-runtime';
 export type { JSX } from '@expressive/jsx/jsx-runtime';
