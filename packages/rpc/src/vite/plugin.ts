@@ -4,8 +4,9 @@ import { join, relative, resolve as resolvePath, sep } from "node:path";
 import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 
 import { toNode } from "../http/node";
+import { serve } from "../remote";
 import { guardScript } from "./guard";
-import { Calls, SCRIPT, addressOf, groupLines, locate, type Exposed, type Located } from "./manifest";
+import { Calls, SCRIPT, addressOf, groupLines, locate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
 import { leaves, scanSurface } from "./surface";
 
@@ -94,11 +95,11 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
   }
 
   async function scanned(at: Located, resolve: Resolve, only: ReadonlySet<string>) {
-    const { calls, signatures, errors, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned, only);
+    const { calls, signatures, errors, remotes: found, gate, problems } = await scanModule(at.file, readFileSync(at.file, "utf8"), sources(resolve), owned, only);
 
     fail(at.file, problems);
 
-    return { calls, signatures, errors, gate };
+    return { calls, signatures, errors, gate, remotes: found.map(remote => ({ ...remote, address: `${base}/${[...addressOf(at), remote.name].join("/")}` })) };
   }
 
   async function surfaced(at: Located, resolve: Resolve) {
@@ -272,7 +273,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
       for (const [from, leaves] of reach) if (leaves.has(file)) this.addWatchFile(from);
 
-      const exposed: Exposed = { ...at, ...(await scanned(at, resolve, allowed(file))) };
+      const exposed = { ...at, ...(await scanned(at, resolve, allowed(file))) };
 
       manifest.modules.set(file, exposed);
 
@@ -337,7 +338,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
             if (gate) gates.set(key, gate);
           }
 
-        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
+        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports), serve);
 
         return handler(tree, { dev: true, base, errors, signatures })(request);
       };

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { serve } from "../remote";
 import { route } from "../route";
 import type { Signature } from "../call";
 import { addressOf, callOf, Calls, groupLines, locate, Manifest, type Exposed } from "./manifest";
@@ -217,13 +218,58 @@ describe("calls", () => {
       "/app/api/admin/users.ts": { ban },
     };
     const verify = vi.fn();
-    const { tree, errors, signatures } = await calls(TODOS, ROOT, USERS).build(new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify);
+    const { tree, errors, signatures } = await calls(TODOS, ROOT, USERS).build(new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify, serve);
 
     expect(tree).toEqual({ ping, todos: { list }, admin: { users: { ban } } });
     expect(Object.getOwnPropertySymbols(tree.admin)).toHaveLength(1);
     expect(errors).toEqual({ Over });
     expect(signatures).toEqual({ "todos/list": [], ping: [], "admin/users/ban": ["id"] });
     expect(verify).toHaveBeenCalledWith("/app/api/todos.ts", { calls: {}, classes: { Over } });
+  });
+});
+
+describe("remote classes", () => {
+  const calls = (...modules: Exposed[]) => {
+    const manifest = new Calls();
+    for (const module of modules) manifest.modules.set(module.file, module);
+    return manifest;
+  };
+  const note = { name: "Note", from: "vendor", base: "Type", address: "/api/admin/notes/Note" };
+  const NOTES = exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Gone", base: "Fault", address: "/api/admin/notes/Gone" }] });
+
+  it("will stub a class as what its package's base makes of it, each base imported once", () => {
+    const parent = { file: "/app/api/base.ts", name: "Base" };
+    const stub = calls().stub(exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Tag" }, { ...note, name: "Late", base: "Fault", parent }] }), at, { at: "/api/admin/notes" });
+
+    expect(stub).toContain(`import { call, define, remote } from "@expressive/rpc";\nimport { Type as r0 } from "vendor";\nimport { Fault as r1 } from "vendor";\nimport "../base.ts";\nconst at = "/api/admin/notes";`);
+    expect(stub).toContain(`export const Note = remote(r0, at, "Note", "Note");\nexport const Tag = remote(r0, at, "Tag", "Tag");\nexport const Late = remote(r1, at, "Late", "Late", "Base");`);
+  });
+
+  it("will serve a class with a static serve as a call under its name, and throw one that is an Error", async () => {
+    class Note {
+      static serve = (body: unknown) => ["noted", body];
+    }
+
+    class Gone extends Error {}
+
+    const entry = calls(NOTES).source([], "/api");
+    const { tree, errors } = await calls(NOTES).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn(), serve);
+
+    expect(entry).toContain(`import { install, serve, verify } from "@expressive/rpc/protocol";`);
+    expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note, "/api/admin/notes/Gone": m0.Gone });\nconst errors = { ...held.errors };`);
+    expect(entry).toContain(`"Note": held.calls["/api/admin/notes/Note"],`);
+    expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
+    expect((tree as any).admin.notes.Gone).toBeUndefined();
+    expect(errors).toEqual({ Gone });
+  });
+
+  it("will throw if a remote class takes a reserved name, or a path's", () => {
+    const reserved = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "then", address: "/a/then" }] });
+    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/Note" }] });
+    const folder = exposed("/app/api/Note/index.ts", { calls: ["x"] });
+
+    expect(() => calls().stub(reserved, at)).toThrow(`a.ts: "then" is reserved`);
+    expect(() => calls(root, folder).layout(new Map())).toThrow("index.ts: Note() and /Note share a name - rename one.");
   });
 });
 

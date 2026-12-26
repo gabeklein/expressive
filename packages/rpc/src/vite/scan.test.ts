@@ -34,7 +34,7 @@ describe("calls", () => {
       export { e as f };
     `);
 
-    expect(found).toEqual({ calls: ["list", "add", "complete", "all", "b", "c", "f"], signatures: { list: [], add: ["title"], complete: [], all: [], b: [], c: [], f: [] }, errors: [], gate: false, problems: [] });
+    expect(found).toEqual({ calls: ["list", "add", "complete", "all", "b", "c", "f"], signatures: { list: [], add: ["title"], complete: [], all: [], b: [], c: [], f: [] }, errors: [], remotes: [], gate: false, problems: [] });
   });
 
   it("will read each call's parameter names, a rest one's marked and one destructured object as the body", async () => {
@@ -175,7 +175,7 @@ describe("error classes", () => {
     expect(found.errors).toEqual([{ name: "Closed", parent: { id: "http:HttpError" } }]);
   });
 
-  it("will refuse an unrelated class named HttpError", async () => {
+  it("will not take an unrelated class named HttpError as an error", async () => {
     const files: Record<string, string> = {
       "/packages/other/index.ts": `export { HttpError } from "./error";`,
       "/packages/other/error.ts": `export class HttpError {}`,
@@ -187,7 +187,7 @@ describe("error classes", () => {
     const found = await scanModule("/app/api/todos.ts", `import { HttpError } from "@expressive/other"; export class Closed extends HttpError {}`, sources, () => false);
 
     expect(found.errors).toEqual([]);
-    expect(found.problems).toEqual(["Closed is a class but not an Error - only error classes reach the client."]);
+    expect(found.remotes).toEqual([{ name: "Closed", from: "@expressive/other", base: "HttpError" }]);
   });
 
   it("will take a subclass of an http error with that error as its parent", async () => {
@@ -259,10 +259,11 @@ describe("error classes", () => {
     ]);
   });
 
-  it("will take a base from a package as an error, verified when the server loads it", async () => {
-    const { errors } = await scan(`import type { Issue } from "zod"; import * as z from "zod"; import zod, { ZodError } from "zod"; export class Invalid extends ZodError {}`);
+  it("will leave a base from a package to say how its class crosses, an Error if it does not", async () => {
+    const { errors, remotes } = await scan(`import type { Issue } from "zod"; import * as z from "zod"; import zod, { ZodError } from "zod"; export class Invalid extends ZodError {}`);
 
-    expect(errors).toEqual([{ name: "Invalid" }]);
+    expect(errors).toEqual([]);
+    expect(remotes).toEqual([{ name: "Invalid", from: "zod", base: "ZodError" }]);
   });
 
   it("will not take a base imported as a type only", async () => {
@@ -304,16 +305,16 @@ describe("error classes", () => {
     ]);
   });
 
-  it("will refuse a class that is not an Error", async () => {
-    const { problems } = await scan(`${HTTP} ${MVC}
+  it("will refuse a class with no base to say how it crosses", async () => {
+    const { problems, remotes } = await scan(`${HTTP} ${MVC}
       export class Cart extends Model {}
       export class Plain {}
       export class Store extends Map {}
       export class Request extends Current {}
     `);
 
+    expect(remotes).toEqual([{ name: "Cart", from: "@expressive/mvc", base: "Model" }]);
     expect(problems).toEqual([
-      "Cart is a class but not an Error - only error classes reach the client.",
       ...["Plain", "Store"].map(name => `${name} is a class but not an Error - only error classes reach the client.`),
       "Request is a class but not an Error - only error classes reach the client.",
     ]);
@@ -347,12 +348,12 @@ describe("error classes", () => {
 describe("gates", () => {
   it("will take an index's default Model as its folder's gate", async () => {
     expect(await scan(`${MVC} export default class Gate extends Model {} export async function ping() {}`, "/app/api/index.ts"))
-      .toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], gate: true, problems: [] });
+      .toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], remotes: [], gate: true, problems: [] });
   });
 
   it("will take a gate extending a root class that is not an http error, as Current", async () => {
     expect(await scan(`import { Current } from "@expressive/rpc"; export default class Gate extends Current {}`, "/app/api/index.ts"))
-      .toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
+      .toEqual({ calls: [], signatures: {}, errors: [], remotes: [], gate: true, problems: [] });
   });
 
   it("will follow a gate's default through a local name and an imported base", async () => {
@@ -367,7 +368,7 @@ describe("gates", () => {
   });
 
   it("will take an index's default function as its gate", async () => {
-    expect(await scan(`export default async function () {} export async function ping() {}`, "/app/api/index.ts")).toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], gate: true, problems: [] });
+    expect(await scan(`export default async function () {} export async function ping() {}`, "/app/api/index.ts")).toEqual({ calls: ["ping"], signatures: { ping: [] }, errors: [], remotes: [], gate: true, problems: [] });
     expect((await scan(`const gate = () => {}; export default gate;`, "/app/api/index.ts")).gate).toBe(true);
   });
 
@@ -405,7 +406,7 @@ describe("only", () => {
       export default async function () {}
     `, ["list"]);
 
-    expect(found).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [], gate: false, problems: [] });
+    expect(found).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [], remotes: [{ name: "Store", from: "@expressive/mvc", base: "Model" }], gate: false, problems: [] });
   });
 
   it("will still take every Error class, leaf or not, under its parent", async () => {
@@ -416,7 +417,7 @@ describe("only", () => {
       export class Odd extends Undeclared {}
     `, ["Over"]);
 
-    expect(found).toEqual({ calls: [], signatures: {}, errors: [{ name: "Over", parent: { id: "http:HttpError" } }, { name: "Late", parent: { file: "/app/api/base.ts", name: "Base" } }], gate: false, problems: [] });
+    expect(found).toEqual({ calls: [], signatures: {}, errors: [{ name: "Over", parent: { id: "http:HttpError" } }, { name: "Late", parent: { file: "/app/api/base.ts", name: "Base" } }], remotes: [], gate: false, problems: [] });
   });
 
   it("will refuse an error class declaring a field an error reply keeps, leaf or not", async () => {
@@ -443,9 +444,44 @@ describe("only", () => {
   });
 
   it("will take an index's default as its gate only when named", async () => {
-    expect(await only(`${MVC} export default class Gate extends Model {} export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
-    expect(await only(`export default () => {}; export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: true, problems: [] });
+    expect(await only(`${MVC} export default class Gate extends Model {} export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], remotes: [], gate: true, problems: [] });
+    expect(await only(`export default () => {}; export { a } from "./a";`, ["default"], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], remotes: [], gate: true, problems: [] });
     expect((await only(`export default 1;`, ["default"], "/app/api/index.ts")).problems).toEqual(["An index's default is its folder's gate - a function run before each call, or a Model subclass built for each request."]);
-    expect(await only(`export default function Page() {}`, [], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], gate: false, problems: [] });
+    expect(await only(`export default function Page() {}`, [], "/app/api/index.ts")).toEqual({ calls: [], signatures: {}, errors: [], remotes: [], gate: false, problems: [] });
+  });
+});
+
+describe("remote classes", () => {
+  const VENDOR = `import { Type } from "vendor"; import { Kind } from "@expressive/kinds";`;
+
+  function remote(source: string, names?: string[], others: Record<string, string> = {}) {
+    const sources: Sources = {
+      resolve: async (spec, importer) => (spec.startsWith(".") ? new URL(spec, `file://${importer}`).pathname + ".ts" : undefined),
+      read: file => others[file],
+    };
+
+    return scanModule("/app/api/posts.ts", source, sources, file => file.startsWith("/app/api/"), names && new Set(names));
+  }
+
+  it("will take a class whose base is a package's, named or not", async () => {
+    const source = `${VENDOR} export class Post extends Type {} export class Tag extends Kind {} export class Lost extends Error {} export async function list() {}`;
+    const remotes = [{ name: "Post", from: "vendor", base: "Type" }, { name: "Tag", from: "@expressive/kinds", base: "Kind" }];
+
+    expect(await remote(source)).toEqual({ calls: ["list"], signatures: { list: [] }, errors: [{ name: "Lost" }], remotes, gate: false, problems: [] });
+    expect((await remote(source, ["list"])).remotes).toEqual(remotes);
+  });
+
+  it("will take a class based on a Node built-in as an error, verified when the server loads it", async () => {
+    const { errors, remotes } = await remote(`import { EventEmitter } from "node:events"; export class Odd extends EventEmitter {}`);
+
+    expect([errors, remotes]).toEqual([[{ name: "Odd" }], []]);
+  });
+
+  it("will take a class reaching a package's base through the app's own, under its exported parent", async () => {
+    const others = { "/app/api/base.ts": `import { Type as Record } from "vendor"; export class Base extends Record {}` };
+    const { remotes, problems } = await remote(`import { Base } from "./base"; class Mid extends Base {} export class Post extends Mid {}`, undefined, others);
+
+    expect(remotes).toEqual([{ name: "Post", from: "vendor", base: "Type", parent: { file: "/app/api/base.ts", name: "Base" } }]);
+    expect(problems).toEqual([]);
   });
 });

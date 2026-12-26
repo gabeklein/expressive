@@ -16,12 +16,21 @@ export interface ErrorClass {
   parent?: Parent;
 }
 
+/** An exported class whose base a package supplies: `base` is the export of package `from` it extends, `parent` an exported class of the folder between them. */
+export interface RemoteClass {
+  name: string;
+  from: string;
+  base: string;
+  parent?: Parent;
+}
+
 export type { Signature };
 
 export interface Scan {
   calls: string[];
   signatures: Record<string, Signature>;
   errors: ErrorClass[];
+  remotes: RemoteClass[];
   gate: boolean;
   problems: string[];
 }
@@ -49,7 +58,8 @@ interface Found {
   module: Module;
 }
 
-type End = { kind: "error"; parent?: Parent } | { kind: "model" | "plain" } | { kind: "problem"; problem: string };
+type Based = { from: string; base: string; parent?: Parent };
+type End = { kind: "error"; parent?: Parent } | ({ kind: "remote" | "model" } & Partial<Based>) | { kind: "plain" } | { kind: "problem"; problem: string };
 
 const ROOT = "@expressive/rpc";
 const LIBRARY = /^@expressive\//;
@@ -76,7 +86,7 @@ export const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identif
 export async function scanModule(file: string, source: string, sources: Sources, owned: (file: string) => boolean, only?: ReadonlySet<string>): Promise<Scan> {
   const module = moduleOf(file, source);
   const modules = new Map([[file, module]]);
-  const scan: Scan = { calls: [], signatures: {}, errors: [], gate: false, problems: [...module.errors] };
+  const scan: Scan = { calls: [], signatures: {}, errors: [], remotes: [], gate: false, problems: [...module.errors] };
   const found: [ErrorClass, number][] = [];
 
   for (const node of only ? [] : module.body) {
@@ -97,6 +107,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
         found.push([{ name, ...(end.parent && { parent: end.parent }) }, value!.start]);
         scan.problems.push(...reservedFields(name, value as ESTree.Class));
       }
+      else if (end && based(end)) scan.remotes.push(remoteOf(name, end));
       continue;
     }
 
@@ -130,6 +141,7 @@ export async function scanModule(file: string, source: string, sources: Sources,
       found.push([{ name, ...(end.parent && { parent: end.parent }) }, value.start]);
       scan.problems.push(...reservedFields(name, value));
     }
+    else if (based(end)) scan.remotes.push(remoteOf(name, end));
     else if (end.kind === "problem") scan.problems.push(end.problem);
     else scan.problems.push(notError(name));
   }
@@ -138,6 +150,10 @@ export async function scanModule(file: string, source: string, sources: Sources,
 
   return scan;
 }
+
+const based = (end: End): end is End & Based => "from" in end && end.from !== undefined;
+
+const remoteOf = (name: string, { from, base, parent }: Based): RemoteClass => ({ name, from, base, ...(parent && { parent }) });
 
 const RESERVED = ["type", "detail"];
 
@@ -238,9 +254,12 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     else if (!imported || imported.type) return globalEnd(owner, base.name, parent);
     else if (imported.from === ROOT || LIBRARY.test(imported.from)) {
       const rpc = await rpcError(imported, module.file, sources, modules);
-      return rpc ? { kind: "error", parent: parent ?? { id: `http:${rpc}` } } : { kind: "model" };
+      if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
+
+      return imported.from === ROOT ? { kind: "model" } : { kind: "model", from: imported.from, base: imported.name, parent };
     }
-    else if (!/^[./]/.test(imported.from)) return { kind: "error", parent };
+    else if (imported.from.startsWith("node:")) return { kind: "error", parent };
+    else if (!/^[./]/.test(imported.from)) return { kind: "remote", from: imported.from, base: imported.name, parent };
     else {
       const file = await sources.resolve(imported.from, module.file);
 

@@ -1,6 +1,7 @@
 import { parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
+import type { Link } from "./remote";
 
 export {
   BadRequest,
@@ -93,6 +94,25 @@ export function client<T = any>(initial: ClientOptions = {}) {
     return send(`${options.base ?? ""}${path.replace(/\/$/, "")}/${name}`, body, scope);
   }
 
+  /**
+   * What the client has for the server's class `name` under `path`, whose nearest base it can import is `Base`.
+   *
+   * A base with a static `remote` makes it. An Error base without one gives an error class of that base,
+   * rebuilt when the server throws it as `id`. Any other base gives a class that throws when used.
+   */
+  function remote(Base: unknown, path: string, name: string, id: string, parent?: string): unknown {
+    const { remote, prototype } = (Base ?? {}) as { remote?: (link: Link) => unknown; prototype?: unknown };
+
+    if (typeof remote == "function") return remote.call(Base, { address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
+    if (prototype instanceof Error) return define(id, name, parent, Base as new (message: string) => Error);
+
+    const refuse = () => {
+      throw new Error(`${name} stays on the server - its base has no static remote() saying how it crosses to the client, and it is not an Error.`);
+    };
+
+    return new Proxy(class {}, { construct: refuse, get: (_, key) => (typeof key == "symbol" || key === "then" ? undefined : refuse()) });
+  }
+
   function node(path: string[], scope: CallOptions): any {
     const children = new Map<string, unknown>();
     const run = (...args: unknown[]) => {
@@ -114,7 +134,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
   const api: Remote<T> = node([], {});
 
-  return { api, call, configure, define };
+  return { api, call, configure, define, remote };
 }
 
-export const { api, call, configure, define } = client();
+export const { api, call, configure, define, remote } = client();

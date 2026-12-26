@@ -1016,3 +1016,91 @@ describe("groups", () => {
     expect(await post("/todos", "list", "a")).toEqual({ status: 404, body: undefined });
   });
 });
+
+describe("remote classes", () => {
+  const VENDOR = join(PACKAGES, "rpc/example/vendor");
+  const vendor = (file: string) => readFileSync(join(VENDOR, file), "utf8");
+  const REMOTE = {
+    "node_modules/tally/package.json": vendor("package.json"),
+    "node_modules/tally/server.js": vendor("server.js"),
+    "node_modules/tally/browser.js": vendor("browser.js"),
+    "node_modules/faults/package.json": `{ "name": "faults", "type": "module", "exports": "./index.js" }`,
+    "node_modules/faults/index.js": `export class Fault extends Error {} export class Thing {}`,
+    "src/main.ts": `import { Note, Invalid, Cart } from "../api/admin/notes"; console.log(Note, Invalid, Cart);`,
+    "api/admin/notes.ts": `
+      import { Table } from "tally";
+      import { Fault, Thing } from "faults";
+      export class Note extends Table {
+        text = "";
+        get secret() { return "server only"; }
+      }
+      export class Invalid extends Fault {}
+      export class Cart extends Thing {}
+      export async function fail() { throw new Invalid("Bad note."); }
+    `,
+  };
+
+  it("will stub a class extending a package's base as what that base makes of it", async () => {
+    const server = await serve(project(REMOTE));
+    const stub = (await server.transformRequest("/api/admin/notes.ts"))!.code;
+
+    expect(stub).toMatch(/remote \} from ".*rpc\/src\/index\.ts"/);
+    expect(stub).toMatch(/import \{ Table as r0 \} from ".*tally\/browser\.js/);
+    expect(stub).toContain(`export const Note = remote(r0, at, "Note", "Note");`);
+    expect(stub).toContain(`export const Invalid = remote(r1, at, "Invalid", "Invalid");`);
+    expect(stub).toContain(`export const Cart = remote(r2, at, "Cart", "Cart");`);
+    expect(stub).not.toContain("server only");
+  });
+
+  it("will answer a stand-in through its folder's gates, and throw an Error class as itself", async () => {
+    const { server, post } = await listen(project(REMOTE));
+
+    await server.transformRequest("/api/admin/notes.ts");
+
+    expect(await post("/admin/notes", "Note", [{ add: { text: "hi" } }], "user")).toMatchObject({ status: 403 });
+    expect(await post("/admin/notes", "Note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { id: 1, text: "hi" } });
+    expect(await post("/admin/notes", "Note", [{}], "admin")).toMatchObject({ status: 200, body: [{ id: 1, text: "hi" }] });
+    expect(await post("/admin/notes", "fail", [], "admin")).toMatchObject({ status: 500, body: { type: "Invalid", detail: "Bad note." } });
+    expect(await post("/admin/notes", "Cart", [{}], "admin")).toMatchObject({ status: 404 });
+    expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
+  });
+
+  it("will build a client that never loads a lazily imported serving half, and a one-file server answering", async () => {
+    const root = project({
+      ...REMOTE,
+      "node_modules/lazy/package.json": `{ "name": "lazy", "type": "module", "exports": "./index.js" }`,
+      "node_modules/lazy/index.js": `
+        export class Box {
+          static remote({ send }) { return class extends this { static peek() { return send("peek"); } }; }
+          static async serve(body) { return (await import("./serve.js")).handle(body); }
+        }
+      `,
+      "node_modules/lazy/serve.js": `export const handle = body => "handled on the server: " + body;`,
+      "api/boxes.ts": `import { Box } from "lazy"; export class Crate extends Box {}`,
+      "src/main.ts": `import { Note } from "../api/admin/notes"; import { Crate } from "../api/boxes"; console.log(Note, Crate);`,
+    });
+    const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ base: "/api" })], resolve: SOURCES }, null);
+
+    await builder.buildApp();
+
+    const server = (await import(pathToFileURL(join(root, "dist/server/index.js")).href)).default;
+    const html = readFileSync(join(root, "dist/client/index.html"), "utf8");
+    const entry = readFileSync(join(root, "dist/client", html.match(/src="\/(assets\/[^"]+\.js)"/)![1]), "utf8");
+    const post = async (path: string, body: unknown, token: string) => {
+      const response: Response = await server.fetch(new Request(new URL(path, "http://localhost"), { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify([body]) }));
+
+      return { status: response.status, body: await response.json() };
+    };
+
+    expect(entry).toContain("`/api/admin/notes`");
+    expect(entry).not.toContain("server only");
+    expect(entry).toContain("static remote");
+    expect(entry).not.toContain("static serve(");
+    expect(entry).not.toContain("handled on the server");
+    expect(await post("/api/boxes/Crate", "peek", "user")).toEqual({ status: 200, body: "handled on the server: peek" });
+    expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
+    expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "user")).toMatchObject({ status: 403 });
+    expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { id: 1, text: "built" } });
+    expect(await post("/api/admin/notes/fail", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Invalid" } });
+  });
+});
