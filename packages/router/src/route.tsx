@@ -553,7 +553,9 @@ type Contender = {
 function cedes(parent: Route, child: Route, path: () => string): boolean {
   if (exempt(child)) return false;
 
-  const rivals = possible(parent.props.children, scopeBase(parent));
+  // Past the memo, which lags `props` while rendering.
+  const children = Reflect.get(Object.getPrototypeOf(parent.is), 'children', parent);
+  const rivals = possible(children, scopeBase(parent));
   const own = (rival: Contender) => rival.path === child.path && rival.to === child.to;
   if (rivals.length < 2 || !rivals.some(own)) return false;
 

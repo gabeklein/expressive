@@ -60,6 +60,15 @@ const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof wi
  * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
  */
 export class Route extends Base {
+  /**
+   * The files and folders routed below, by name and in order - in place of what their own names route.
+   *
+   * Takes in plain names: `"setup"` is `setup.tsx`, `(setup).tsx`, `setup.mdx` or a folder; a param is `"[id]"`.
+   * An `.mdx` page or a `(name)` left out fails generation. The folder's index is never listed.
+   * Generation reads the initial value. Set it later to reorder or withhold pages - a name not there at first is an error, raised as the change applies.
+   */
+  pages?: string[] = undefined;
+
   /** Shown while this route's data or guard, or a route below, suspends - its own code load is the parent's. Default none. */
   fallback: Component.Node = false;
 
@@ -100,6 +109,13 @@ export class Route extends Base {
 
     PREFIX.set(this.is, params);
     return params;
+  }
+
+  protected get children(): Component.Node {
+    const { pages } = this;
+    const children = super.children;
+
+    return pages ? listed(this, pages, children) : children;
   }
 
   /** Build the route again where it stands, as if navigated to afresh. Override to refresh in place, or to work first and call `super.reset()`. */
@@ -153,7 +169,35 @@ export class Route extends Base {
 }
 
 Object.defineProperty(Route, ROUTE, { value: load });
+Object.defineProperty(Route, Symbol.for("@expressive/router#hosts"), { value: true });
 Object.defineProperty(Route, Symbol.for("@expressive/dev#call"), { value: calledAt });
+
+/** The name `pages` has a route below by - none for an index or a 404 claim. */
+const listing = (node: unknown) => {
+  const { to, none } = propsOf(node);
+  const { key } = node as { key?: unknown };
+
+  return none || to === undefined ? undefined : String(key ?? to);
+};
+
+/** The routes `pages` lists, in its order - params after the rest, as they match last. */
+function listed(route: Route, pages: string[], children: Component.Node): Component.Node {
+  const nodes = childrenOf(children);
+  const unknown = pages.find(name => !nodes.some(node => listing(node) === name));
+
+  if (unknown !== undefined) throw new Error(`${route.constructor.name}: pages has "${unknown}", which wasn't among them at generation - it reads the initial value, so list every page there.`);
+
+  const param = (node: unknown) => /^[:*]/.test(String(propsOf(node).to));
+  const named = pages.flatMap(name => nodes.filter(node => listing(node) === name));
+  const next = [
+    ...nodes.filter(node => listing(node) === undefined && !propsOf(node).none),
+    ...named.filter(node => !param(node)),
+    ...named.filter(param),
+    ...nodes.filter(node => propsOf(node).none),
+  ];
+
+  return next.length === nodes.length && next.every((node, i) => node === nodes[i]) ? children : next;
+}
 
 const hooks = (route: Route) => route as unknown as Hooks;
 
@@ -304,7 +348,7 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
   if (!file) return tree;
 
-  const files = childrenOf(route.props.children);
+  const files = childrenOf(route["children"]);
   const named = new Map<string, Component.Node[]>();
   const placed = new Set<string>();
 
