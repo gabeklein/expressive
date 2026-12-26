@@ -1672,3 +1672,26 @@ describe('deferred presentation', () => {
     expect(view.container.textContent).toBe('secret');
   });
 });
+
+it('will show a later route where an overridden children leaves out an earlier match', async () => {
+  class Docs extends Route {
+    protected get children() {
+      return (super.children as Component.Node[]).slice(1);
+    }
+
+    render() {
+      return this.children;
+    }
+  }
+
+  location('/a');
+
+  const { container } = await renderAct(
+    <Docs>
+      <Route to="a" as={() => <i>a</i>} />
+      <Route to="*" as={() => <i>rest</i>} />
+    </Docs>
+  );
+
+  expect(container.textContent).toBe('rest');
+});

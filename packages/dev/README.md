@@ -70,6 +70,23 @@ api: { expressiveRoutes: { extensions: [".mdx"], describe: module => ({ label, m
 
 Sibling routes of any type sort by a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last.
 
+To choose the routes in a folder yourself, list them in `pages` on its Route:
+
+```tsx
+// app/(docs)/index.tsx
+export default class Docs extends Route {
+  pages = ["setup", "guides", "[id]"];
+}
+```
+
+- Each name is a file or folder there, plain or in parentheses: `"setup"` is `setup.tsx`, `setup.mdx` or `setup/`.
+- The list is complete. A name without a page fails generation, and so does an `.mdx` page, a `(name)` or a param
+  left out of it. The folder's own `index` is shown without being listed.
+- It can change while the app runs, to reorder pages or withhold them. It can't add one the initial list didn't have.
+
+`index.json` states the same without a class: `{ "label": "Guides", "pages": ["b", "a"] }`. It takes `label`, `meta`
+and `pages`, in place of an `index.tsx`. The folder's own path is then a 404, unless there is an `index.mdx` too.
+
 JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set
 `"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
 augmentation (`Model.get()` and friends), so nothing else is needed.

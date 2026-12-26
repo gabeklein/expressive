@@ -37,7 +37,7 @@ function write(files: Record<string, string>) {
   for (const [file, src] of Object.entries(files)) {
     const full = join(root, /^(app|api|lib)\//.test(file) ? file : `app/${file}`);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, PRAGMA + src);
+    writeFileSync(full, file.endsWith(".json") ? src : PRAGMA + src);
   }
 
   return root;
@@ -1985,6 +1985,22 @@ describe("plugin route types", () => {
     expect([...types.keys()]).toEqual([".mts", ".mdx"]);
   });
 
+  it("will list their files by name, a partial left out", async () => {
+    const files = (pages: string) => ({ "index.json": `{ "pages": ${pages} }`, "b.mts": content("b"), "a.mts": content("a"), "_note.mts": content("note") });
+
+    expect([...(await build(files(`["b", "a"]`))).matchAll(/<Route key={"(.*?)"}/g)].map(match => match[1])).toEqual(["b", "a"]);
+    await expect(build(files(`["b"]`))).rejects.toThrow(`app/a.mts: the folder's pages doesn't list it - add "a", or start its name with \`_\` if it is a partial.`);
+  });
+
+  it("will show an index beside an index.json at the folder's path, under its label", async () => {
+    const files = { "index.tsx": PAGE, "(docs)/index.json": `{ "label": "Docs", "pages": ["a"] }`, "(docs)/index.mts": content("home", { label: "Home" }), "(docs)/a.mts": content("a") };
+    const root = write(files);
+    const out = await generateRoutes(join(root, "app"), join(root, "out"), typed);
+
+    expect(await pagePatterns(join(root, "app"), typed)).toEqual(["/", "/docs", "/docs/a"]);
+    expect(out).toMatch(/<Route to="docs" label={"Docs"}>\s*<Route label={"Home"} as={\w+} \/>/);
+  });
+
   it("will route their files by name with a label and meta, sorted by meta.order", async () => {
     const files = {
       "index.tsx": PAGE,
@@ -2115,5 +2131,148 @@ describe("plugin route types", () => {
     const plain = { ...modules, types: routeTypes([{ api: { expressiveRoutes: { extensions: [".mts"] } } }]) };
 
     expect(await generateRoutes(join(root, "app"), join(root, "out"), plain)).toContain('<Route to="a" as={ARoute} />');
+  });
+});
+
+describe("pages", () => {
+  const LIST = (pages: string, rest = "") => `${ROUTE} export default class Docs extends Route { pages = ${pages}; ${rest} }`;
+  const fails = (files: Record<string, string>) => expect(generate(files)).rejects;
+  const order = (out: string) => [...out.matchAll(/<Route key={"(.*?)"}/g)].map(match => match[1]);
+
+  it("will route what an index lists, plain files and folders included, in its order", async () => {
+    const files = {
+      "(docs)/index.tsx": LIST(`["setup", "[id]", "guides", "about"]`),
+      "(docs)/(about).tsx": `${ROUTE} export default class About extends Route { meta = { order: 1 }; Index() { return <p>about</p>; } }`,
+      "(docs)/[id].tsx": PAGE,
+      "(docs)/setup.tsx": PAGE,
+      "(docs)/helper.tsx": "export const Page = 1;",
+      "(docs)/guides/index.tsx": LIST(`["deep"]`),
+      "(docs)/guides/deep.tsx": PAGE,
+      "(docs)/guides/code.tsx": PAGE,
+    };
+
+    expect(order(await generate(files))).toEqual(["setup", "guides", "deep", "about", "[id]"]);
+    expect(await patterns(files)).toEqual(["/docs", "/docs/setup", "/docs/:id", "/docs/guides", "/docs/guides/deep", "/docs/about"]);
+  });
+
+  it("will take a route by name over a plain file or folder beside it", async () => {
+    const out = await generate({
+      "index.tsx": LIST(`["setup"]`),
+      "(setup).tsx": PAGE,
+      "setup.tsx": "export const Demo = () => null;",
+      "setup/part.tsx": "export const part = 1;",
+      "setup.css": "",
+    });
+
+    expect(out).toContain("app/(setup).tsx");
+    expect(out).not.toContain("app/setup.tsx");
+  });
+
+  it("will list a rest param by its name", async () => {
+    const files = { "index.tsx": LIST(`["[...rest]", "a"]`), "[...rest].tsx": PAGE, "a.tsx": PAGE };
+
+    expect(order(await generate(files))).toEqual(["a", "[...rest]"]);
+  });
+
+  it("will fail a list it can't read or match, and a route it leaves out", async () => {
+    await fails({ "index.tsx": LIST(`"setup"`) }).toThrow("app/index.tsx: pages lists the folder's files and folders by name - an array of strings.");
+    await fails({ "index.tsx": LIST(`["index"]`) }).toThrow("app/index.tsx: pages can't list index");
+    await fails({ "index.tsx": LIST(`["(a)"]`), "(a).tsx": PAGE }).toThrow(`app/index.tsx: pages lists "(a)" - leave out the parentheses, "a".`);
+    await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": `throw new Error("boom");` }).toThrow(/a\.tsx.*boom/);
+    await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": "export const x = 1;" }).toThrow("app/a.tsx: a route module exports default");
+    await fails({ "index.tsx": LIST(`["a", "a"]`) }).toThrow(`app/index.tsx: pages lists "a" twice.`);
+    await fails({ "index.tsx": LIST(`["gone"]`), "gone.css": "" }).toThrow(`app/: pages lists "gone", but no page file or folder there has that name.`);
+    await fails({ "index.tsx": LIST(`["a"]`), "a.tsx": PAGE, "a/index.tsx": PAGE }).toThrow(`app/: pages lists "a", which a/ and a.tsx each match - put the route's name in parentheses.`);
+    await fails({ "index.tsx": LIST(`["a"]`), "a/part.ts": "export const part = 1;" }).toThrow("app/a/: the folder above lists it in pages, but it has no page.");
+    await fails({ "index.tsx": LIST(`[]`), "(old).tsx": PAGE }).toThrow(`app/(old).tsx: the folder's pages doesn't list it - add "old", or give it a plain name if it isn't a route.`);
+    await fails({ "index.tsx": LIST(`[]`), "[id]/index.tsx": PAGE }).toThrow(`app/[id]/: the folder's pages doesn't list it - add "[id]"`);
+    await fails({ "(about).tsx": LIST(`["a"]`) }).toThrow("app/(about).tsx: pages lists what is beside a folder's index");
+  });
+
+  it("will label and order a folder by its index.json, its own path a 404", async () => {
+    const files = {
+      "index.tsx": PAGE,
+      "(docs)/index.json": `{ "label": "Docs", "meta": { "icon": "book" }, "pages": ["b", "a"] }`,
+      "(docs)/a.tsx": PAGE,
+      "(docs)/b.tsx": PAGE,
+    };
+    const out = await generate(files);
+
+    expect(out).toContain(`<Route to="docs" label={"Docs"} meta={{"icon":"book"}}>`);
+    expect(order(out)).toEqual(["b", "a"]);
+    expect(await patterns(files)).toEqual(["/", "/docs/b", "/docs/a"]);
+
+    const nav = `import { NavLinks, Route } from "@expressive/dev"; class Nav extends NavLinks { Group({ label, children }) { return <li><b>{label}</b>{children}</li>; } } export default class Home extends Route { protected Layout({ children }) { return <main><Nav /><section>{children}</section></main>; } protected Index() { return <p>home</p>; } protected Default() { return <p>lost</p>; } }`;
+    const { view } = await app({ ...files, "index.tsx": nav }, "/docs");
+    const text = (selector: string) => [...view.querySelectorAll(selector)].map(each => each.textContent).join();
+
+    await shows(() => text("section"), "lost");
+    expect(text("b")).toBe("Docs");
+    expect(text("a[href^='/docs']")).toBe("/docs/b,/docs/a");
+    go("/docs/a");
+    await shows(() => text("section"), "page");
+    expect(text("b")).toBe("Docs");
+  });
+
+  it("will fail an index.json that isn't a Route's fields, or sits beside an index.tsx", async () => {
+    await fails({ "(a)/index.json": "{" }).toThrow("app/(a)/index.json: it doesn't parse");
+    await fails({ "(a)/index.json": "[]" }).toThrow("app/(a)/index.json: an index.json is its folder's Route, an object with label, meta and pages.");
+    await fails({ "(a)/index.json": `{ "label": 1, "rows": [] }` }).toThrow("label, rows can't be read");
+    await fails({ "(a)/index.json": `{ "pages": 1 }` }).toThrow("app/(a)/index.json: pages lists the folder's files");
+    await fails({ "(a)/index.json": "{}", "(a)/index.tsx": PAGE }).toThrow("app/(a)/index.json and app/(a)/index.tsx serve the same path - keep one.");
+  });
+
+  it("will load no module twice, and fail one whose class throws once", async () => {
+    const root = write({ "index.tsx": LIST(`["a"]`), "a/index.tsx": LIST(`["b"]`), "a/b.tsx": PAGE });
+    const load = vi.fn(modules.load);
+
+    await generateRoutes(join(root, "app"), join(root, "out"), { ...modules, load });
+
+    const files = load.mock.calls.flatMap(([files]) => files);
+
+    expect(files).toHaveLength(3);
+    expect(new Set(files).size).toBe(3);
+    await fails({ "index.tsx": `${ROUTE} export default class Docs extends Route { pages = nope(); }` }).toThrow("new Docs() threw");
+  });
+
+  it("will follow pages as it changes, withholding and reordering without a remount", async () => {
+    const files = {
+      "(docs)/index.tsx": `import { NavLinks, Route } from "@expressive/dev"; export default class Docs extends Route { pages = ["a", "b", "[id]"]; new() { globalThis.docs = this.is; } protected Layout({ children }) { return <main><nav><NavLinks /></nav><section>{children}</section></main>; } protected Default() { return <p>lost</p>; } }`,
+      "(docs)/a.tsx": `import { Component } from "@expressive/mvc"; export default class A extends Component { n = Math.random(); render() { return <i>{this.n}</i>; } }`,
+      "(docs)/b.tsx": `export default () => <i>b</i>;`,
+      "(docs)/[id].tsx": `export default ({ id }) => <i>{id}</i>;`,
+    };
+    const { view } = await app(files, "/docs/a");
+    const docs = () => (globalThis as any).docs as { pages?: string[] };
+    const nav = () => [...view.querySelectorAll("nav a")].map(a => a.getAttribute("href")).join();
+    const body = () => view.querySelector("section")!.textContent;
+
+    await shows(() => /^0\./.test(body()!), true);
+    const state = body();
+
+    expect(nav()).toBe("/docs,/docs/a,/docs/b");
+
+    docs().pages = ["[id]", "b", "a"];
+    await shows(nav, "/docs,/docs/b,/docs/a");
+    expect(body()).toBe(state);
+
+    docs().pages = ["b", "[id]"];
+    await shows(nav, "/docs,/docs/b");
+    await shows(body, "lost");
+
+    docs().pages = undefined;
+    await shows(nav, "/docs,/docs/a,/docs/b");
+    go("/docs/7");
+    await shows(body, "7");
+  });
+
+  it("will refuse a name at runtime that generation didn't list", async () => {
+    const { Route } = await import("@expressive/dev");
+    class Docs extends Route { pages = ["a", "b"]; }
+
+    const routes = [<Route to="b" />, <Route to="a" />];
+
+    expect(Docs.new({ children: routes } as {})["children"]).toEqual([routes[1], routes[0]]);
+    expect(() => Docs.new({ children: [routes[0]] } as {})["children"]).toThrow(`Docs: pages has "a", which wasn't among them at generation`);
   });
 });
