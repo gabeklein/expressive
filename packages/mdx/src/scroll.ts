@@ -1,7 +1,7 @@
 import type { Mdx } from "./mdx";
 
 /** Without the slash a static host adds to a folder. */
-const trim = (path: string) => path.replace(/(.)\/$/, "$1");
+export const trim = (path: string) => path.replace(/(.)\/$/, "$1");
 
 /** Scroll each page shown to its hash or the top, unless the browser does: on load, on Back, on a plain `#` link. */
 export function scrolls(mdx: Mdx) {
