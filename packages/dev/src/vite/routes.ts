@@ -229,6 +229,9 @@ function newNode(fields: Partial<RouteNode>): RouteNode {
   return { segment: "", name: "", children: [], isLeaf: false, ...fields };
 }
 
+/** Page types a package adds - in a route folder without it, such a file fails rather than going missing. */
+const PACKAGES: Record<string, string> = { ".mdx": "@expressive/mdx" };
+
 interface Walk {
   appDir: string;
   modules: Modules;
@@ -509,13 +512,17 @@ async function scanDir(dir: string, segment: string, name: string, walk: Walk): 
   for (const { entry, full, isDir } of all) {
     const ext = extname(entry);
     const plugged = !isDir && !!types?.has(ext);
+    const missing = !isDir && !plugged && PACKAGES[ext];
 
     if (reserved(entry, full, isDir, walk) || skipped(entry, isDir)) continue;
-    if (UNDERSCORE.test(entry) && (isDir || !partial(entry, types))) {
+    if (!missing && UNDERSCORE.test(entry) && (isDir || !partial(entry, types))) {
       serverEntry(node, full, isDir, walk);
       continue;
     }
-    if (!isDir && !MODULE.has(ext) && !plugged) continue;
+    if (!isDir && !MODULE.has(ext) && !plugged) {
+      if (missing) walk.found.push(`${nameOf(appDir, full)}: no plugin makes ${ext} files pages - install ${missing}, and where there is a Vite config, add its plugin from ${missing}/vite. For content a page imports, move it to a plain folder.`);
+      continue;
+    }
 
     const named = listed?.get(full);
     const made = named && !routed(entry, isDir, walk) ? `(${named})${isDir ? "" : ext}` : entry;

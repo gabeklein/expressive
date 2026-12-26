@@ -5,7 +5,7 @@ import type { ModuleRunner } from "vite/module-runner";
 
 import { isClass, moduleOf } from "@expressive/rpc/vite";
 
-import { viteConfigFile } from "./config";
+import { pickup, viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
 import type { Loaded, Modules, RouteTypes } from "./routes";
 import { scanExports } from "./scan";
@@ -133,7 +133,7 @@ async function appConfig(root: string, mode = "production"): Promise<UserConfig>
   const env = { command: "build", mode, isSsrBuild: false, isPreview: false } as const;
   const loaded = file && (await loadConfigFromFile(env, file, root, "silent"));
 
-  if (!loaded) return {};
+  if (!loaded) return { plugins: await pickup(root) };
 
   const { config } = loaded;
   const applies = ({ name, apply }: Plugin) => name !== "expressive" && (typeof apply == "function" ? apply(config, env) : apply !== "serve");

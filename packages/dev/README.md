@@ -87,6 +87,9 @@ export default class Docs extends Route {
 `index.json` states the same without a class: `{ "label": "Guides", "pages": ["b", "a"] }`. It takes `label`, `meta`
 and `pages`, in place of an `index.tsx`. The folder's own path is then a 404, unless there is an `index.mdx` too.
 
+A project with no Vite config gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
+`@expressive/mdx/vite` to it.
+
 JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set
 `"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
 augmentation (`Model.get()` and friends), so nothing else is needed.
