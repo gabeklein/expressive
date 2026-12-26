@@ -376,17 +376,26 @@ describe("remote classes", () => {
     "node_modules/store/remote.js": "export class Table {}",
   };
 
-  it("will refuse a class a package's rpc-runtime would make, which dev does not serve yet", async () => {
-    const refused = ["Note extends Table, a remote class of its package's rpc-runtime - @expressive/dev does not serve remote classes yet."];
+  it("will take a call module's remote classes beside its calls, and refuse one in a gate or a route", async () => {
+    const refused = (plain: string) => [`Note extends Table, a remote class of store/rpc-runtime - a class is served from a plain module, never an index or a route; move it to one, such as ${plain}.`];
     const root = project({
       ...STORE,
-      "api/a.ts": "import { Table, Fault } from 'store'; export class Note extends Table {} export class Bad extends Fault {} export class Row {} export async function list() {}",
+      "api/a.ts": "import { Table, Fault } from 'store'; export class Note extends Table {} export class Draft extends Note {} export class Bad extends Fault {} export class Row {} export async function list() {}",
       "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
+      "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
+      "api/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
+      "api/[id].ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
+      "api/c.ts": "export class Row {} export async function list() {}",
     });
-    const scan = (name: string, kind: "call" | "route") => scanCalls({ name, file: join(root, name), kind, path: ["a"] }, readFileSync(join(root, name), "utf8"), SOURCES, () => false);
+    const scan = (name: string, kind: "call" | "route" | "gate", path = ["a"]) => scanCalls({ name, file: join(root, name), kind, path }, readFileSync(join(root, name), "utf8"), SOURCES, () => true);
+    const Note = { name: "Note", from: "store/rpc-runtime", base: "Table" };
 
-    expect(await scan("api/a.ts", "call")).toMatchObject({ calls: ["list"], errors: [{ name: "Bad" }], problems: refused });
-    expect(await scan("api/(b).ts", "route")).toMatchObject({ calls: [], errors: [], problems: refused });
+    expect(await scan("api/a.ts", "call")).toMatchObject({ calls: ["list"], errors: [{ name: "Bad" }], remotes: [Note, { ...Note, name: "Draft", parent: "Note" }], problems: [] });
+    expect(await scan("api/c.ts", "call")).toMatchObject({ calls: ["list"], remotes: [], problems: [] });
+    expect(await scan("api/(b).ts", "route")).toMatchObject({ calls: [], errors: [], remotes: [], problems: refused("api/b.ts") });
+    expect(await scan("api/b/index.ts", "gate")).toMatchObject({ remotes: [], problems: refused("api/b.ts") });
+    expect(await scan("api/index.ts", "gate", [])).toMatchObject({ problems: refused("api/<name>.ts") });
+    expect(await scan("api/[id].ts", "route")).toMatchObject({ problems: refused("api/<name>.ts") });
   });
 });
 
@@ -422,10 +431,10 @@ describe("importErrors", () => {
   });
 
   const route = (path: string[], kind: "call" | "route" = "call", name = `api/${path.join("/")}.ts`) => ({ name, file: name, path, kind });
-  const scan = { calls: ["rename", "avatar"], signatures: {}, errors: [{ name: "Taken" }, { name: "Sealed" }], problems: [] };
+  const scan = { calls: ["rename", "avatar"], signatures: {}, errors: [{ name: "Taken" }, { name: "Sealed" }], remotes: [{ name: "Note", from: "store/rpc-runtime", base: "Table" }], problems: [] };
 
   it("will pass imported calls and error classes, and refuse any other name", () => {
-    expect(importErrors(route(["account"]), ["rename", "Taken"], scan, [], [])).toEqual([]);
+    expect(importErrors(route(["account"]), ["rename", "Taken", "Note"], scan, [], [])).toEqual([]);
     expect(importErrors(route(["account"]), ["helper", "default"], scan, [], [])).toEqual([
       "`helper` is not a call - the client imports only async functions, Error classes and types from a plain module.",
       "`default` is not a call - the client imports only async functions, Error classes and types from a plain module.",
@@ -443,5 +452,13 @@ describe("importErrors", () => {
     ]);
     expect(importErrors(route(["room", ":id", "notes"]), ["rename", "Taken"], scan, [], [])).toEqual(["rename() - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument."]);
     expect(importErrors(route(["room", ":id", "notes"]), ["Taken"], { ...scan, problems: ["broken"] }, [], [])).toEqual(["broken"]);
+  });
+
+  it("will refuse an imported remote class below an api [name] folder by its address, or named like a route, and pass one in a _ module there", () => {
+    const routes = [route(["account", "Note"], "route", "api/account/(Note).ts")];
+
+    expect(importErrors(route(["room", ":id", "notes"]), "*", { ...scan, calls: [] }, [], [])).toEqual(["Note is served at /api/room/:id/notes/Note, below a [name] folder of api/, which no page URL fills - move it to a static path."]);
+    expect(importErrors(route(["room", ":id", "notes"]), ["Note"], scan, [], [], "a `_` module")).toEqual([]);
+    expect(importErrors(route(["account"]), ["Note"], scan, routes, [])).toEqual(["Note matches the route api/account/(Note).ts - rename one."]);
   });
 });
