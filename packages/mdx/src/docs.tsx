@@ -134,8 +134,8 @@ export class Docs extends Prose {
             </svg>
           </button>
         </header>
-        {menu && <div onClick={() => (is.menu = false)} _shade />}
-        <aside aria-label="Docs" _side _shown={menu}>
+        {menu && <div _shade onClick={() => (is.menu = false)} />}
+        <aside _side _shown={menu} aria-label="Docs">
           <div _panel>
             <Brand />
             <Links />

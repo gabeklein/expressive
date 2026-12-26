@@ -131,7 +131,7 @@ export function Quote({
 
   if (type && Callout) return <Callout type={type}>{props.children}</Callout>;
 
-  return <blockquote data-callout={type} {...props} _quote />;
+  return <blockquote _quote data-callout={type} {...props} />;
 }
 
 style(Quote, ($) => ({
