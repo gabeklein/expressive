@@ -356,7 +356,7 @@ await api.admin.users.ban(7);
 
 ## Build and deploy
 
-Under the plugin, `vite build` emits `dist/client` and `dist/server/index.js`, a self-contained bundle holding only the calls the client imported - the app's entry, or by default `export default { fetch(request, env) }`, which hands non-call requests to `env.ASSETS` when bound, else 404. `cloudflare:` imports stay external.
+Under the plugin, `vite build` emits `dist/client` and `dist/server/index.js`, a self-contained bundle holding only the calls the client imported - the app's entry, or by default `export default { fetch(request, env) }`, which hands non-call requests to `env.ASSETS` when bound, else 404. `cloudflare:` imports stay external. A server-side `import()` of a bundled module is inlined, still evaluated on first use.
 
 It runs anywhere `fetch(request)` does - Workers is one target, not the default.
 
