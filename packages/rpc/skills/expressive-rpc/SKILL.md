@@ -43,10 +43,11 @@ A server module under `dir` may export:
 
 - `async` functions - the calls.
 - `Error` subclasses - rebuilt on the client when thrown, so `instanceof` holds; message and own fields cross.
+- Classes extending a package's export - what the client gets is [the package's to say](#classes-from-a-package).
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
-Anything else fails the build: a sync function, a value, `export *`, a non-Error class, a default outside an index. `with` and `then` are the client's - no call, module or folder takes them.
+Anything else fails the build: a sync function, a value, `export *`, a class with no package or Error base, a default outside an index. `with` and `then` are the client's - no call, module or folder takes them.
 
 Only calls the client build imports are served. Helpers belong outside `dir` (`server/`, `shared/`), or in a module `test` leaves plain; a type a call's signature names must be importable by the client.
 
@@ -126,6 +127,38 @@ Arguments and results cross as JSON plus what JSON loses: `Date` (an invalid one
 
 An exported Error class crosses by the name it is exported under - `"type": "Duplicate"` on the wire, and the rebuilt error's `name`. Its own fields ride beside `type`, `status` and `detail`; `type` and `detail` are the reply's, so an error class declaring either fails the build. `status` crosses only when the error has one. Names are app-wide: two classes exported under one name fail the build - rename at the export (`export { Taken as ClaimTaken }`); one class reached twice is fine. Keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves. Any other thrown error replies 500 - its message in dev, with a warning naming its class, a generic one in build.
 
+## Classes from a package
+
+A server module may export a class whose `extends` chain ends at a package's export. The client imports that base from the package and asks it for the class to use - the server's class body, fields and methods never ship.
+
+```ts
+// api/notes.ts
+import { Table } from "some-store";
+
+export class Note extends Table {
+  text = "";
+}
+
+// client
+import { Note } from "../api/notes";
+
+await Note.add({ text: "Hello" });   // whatever the package's client class offers
+```
+
+The package decides both halves through two statics on its base:
+
+- Client: `static remote({ address, name, send })` returns the class standing in. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
+- Server: `static serve(body)` answers it, called on the app's own class.
+
+rpc carries `body` and the answer and reads neither. A package ships one entry with both statics, or one per side under the `browser` export condition - keep server-only code behind `serve` or out of the browser entry.
+
+A base with neither static:
+
+- An Error class crosses [as an error](#errors), rebuilt on the client extending that base - `instanceof ZodError` holds, and the package joins the client bundle.
+- Any other class stays on the server. Its client export throws when constructed or read.
+
+Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
+
 ## Gates and Current
 
 An index's default Model gates every call in its folder and below. Each request builds its own instance, root first, and its `new()` refuses by throwing.
@@ -154,7 +187,7 @@ An index's default may instead be a function, run before each call in its folder
 
 ```ts
 // api/index.ts
-import { Session } from "../lib/session";   // a Model - non-Error classes cannot be exported from api/
+import { Session } from "../lib/session";   // a Model - exported from api/ it would stay on the server, unusable by the client
 
 export default () => {
   Session.new();   // its async new() verifies the token, throwing Unauthorized to refuse
@@ -197,7 +230,7 @@ await process(event);                    // after-work
 Declare the cookies the app uses as fields of a `Cookies` subclass - one field per cookie, its initial value the default when the request has none - and read and write them as a Model:
 
 ```ts
-// lib/cookies.ts - a non-Error class cannot be exported from api/
+// lib/cookies.ts - a Cookies class cannot be exported from api/
 import { Cookies } from "@expressive/rpc";
 
 export class AppCookies extends Cookies {
@@ -380,4 +413,4 @@ Use `vite build` or `createBuilder().buildApp()` - the legacy `build()` API buil
 
 - Binary goes base64 inside the JSON body - fine for documents and images, not for large uploads; take those through a [server entry](#server-entry). No `Blob`, `File` or streams as arguments.
 - Module state lives per isolate or process - keep shared state in a store.
-- An error class extending a package's export (`extends ZodError`) is not followed; the server checks it is an `Error` at startup.
+- A class extending a package's export imports that export into the client bundle - a server-only package then fails the client build or bloats it. Keep such a class out of `api/` exports, or extend an error from a module both sides import.
