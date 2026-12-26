@@ -74,10 +74,12 @@ export class Content extends Route {
    * The page at the current path, in a nested section too.
    *
    * `label` is its frontmatter's `title`, `meta` the rest. Known before the page loads, so `Layout` can place a title above it. Empty where no page matches.
-   * An index page takes its section's where it has none.
+   * An index page with no `label` or `meta` has its section's.
    */
   get page(): Content.Page {
-    return shown(this, { children: this.children, label: this.label, meta: this.meta }, this.path) || {};
+    const { base, children, label, meta, to } = this;
+
+    return shown(this, { children, label, meta, to }, base) || {};
   }
 
   private get outer(): Content | undefined {
@@ -93,19 +95,19 @@ const OWNER = new WeakMap<Content, Compiled>();
 
 type Declared = Content.Page & { to?: string; children?: Component.Node; none?: boolean };
 
-/** The page the declared routes below `base` serve at the current path. */
-function shown(route: Route, { children, label, meta }: Declared, base: string): Content.Page | undefined {
+/** The page a declared route, or one below it, serves at the current path. */
+function shown(route: Route, { children, label, meta, to = "" }: Declared, base: string): Content.Page | undefined {
   const { match, segment } = route.router;
   const routes = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared).filter(({ none }) => !none);
 
-  if (!routes.length) return match(base, "") ? { label, meta } : undefined;
+  for (const inner of routes) {
+    const entry = inner.to ? inner : { ...inner, label: inner.label ?? label, meta: inner.meta ?? meta };
+    const found = shown(route, entry, base + segment(to));
 
-  for (const { to = "", ...props } of routes) {
-    const entry = to ? props : { ...props, label: props.label ?? label, meta: props.meta ?? meta };
-    const found = to.endsWith("*") ? match(base, to) && entry : shown(route, entry, base + segment(to));
-
-    if (found) return { label: found.label, meta: found.meta };
+    if (found) return found;
   }
+
+  if ((!routes.length || to.endsWith("*")) && match(base, to)) return { label, meta };
 }
 
 /** A `Content`, then each one above it. */

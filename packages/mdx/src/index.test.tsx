@@ -165,6 +165,13 @@ describe("page", () => {
     expect(await at("/docs", <Route label="Intro" as={Body} />)).toContain(`<h1>Intro</h1><i>{"order":1}</i>`);
   });
 
+  it("will be a page's own where it is the route, a rest param's below its bare path too", async () => {
+    const own = async (url: string) => (await renderToString(<Router url={url}><Route to="docs"><Docs to="*" /></Route></Router>)).html;
+
+    expect(await own("/docs")).toContain("<h1>Docs</h1>");
+    expect(await own("/docs/a/b")).toContain("<h1>Docs</h1>");
+  });
+
   it("will be empty where nothing matches", async () => {
     expect(await at("/docs/missing")).toBe("<article><h1>none</h1><i></i><p>body</p></article>");
   });
