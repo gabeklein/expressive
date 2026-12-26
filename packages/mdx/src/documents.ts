@@ -6,6 +6,8 @@ import { toString } from 'mdast-util-to-string';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 
+import { remarkAlerts } from './alerts';
+
 /** What is under a heading - `id` and `heading` empty above the first. */
 export interface Passage {
   id: string;
@@ -66,7 +68,10 @@ function read(source: string): Passage[] {
       passages.at(-1)!.text += value ? '' : ' ';
   };
 
-  walk(processor.parse(source) as Node);
+  const tree = processor.parse(source);
+
+  remarkAlerts()(tree);
+  walk(tree as Node);
 
   return passages.map((each) => ({
     ...each,

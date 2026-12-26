@@ -75,6 +75,7 @@ Continue with [Getting Started](https://expressive.dev/docs/getting-started/), e
 | [`@expressive/router`](https://www.npmjs.com/package/@expressive/router) | Host-agnostic router built on Expressive components, for the React adapter and the DOM renderer alike. |
 | [`@expressive/inspect`](https://www.npmjs.com/package/@expressive/inspect) | Dev-only in-process inspector: registry, ownership tree, path queries, and a frame journal for tests, browser drivers, and agents. |
 | [`@expressive/steps`](https://www.npmjs.com/package/@expressive/steps) | Multi-step processes as Models: every method a step, with undo, waits, retries and concurrency gates, and the instance awaitable for its result. In-process; early `0.x`. |
+| [`@expressive/mdx`](https://www.npmjs.com/package/@expressive/mdx) | `.mdx` pages for an `@expressive/dev` app: unstyled, or on ready-made reading and documentation layouts with search. Early `0.x`; expect change. |
 | [`@expressive/orm`](https://www.npmjs.com/package/@expressive/orm) | Entities as reactive Models: schema, relations, `Query` and an in-memory driver. The base `sql` and `postgres` re-export - see the [guide](packages/orm/GUIDE.md). |
 | [`@expressive/sql`](https://www.npmjs.com/package/@expressive/sql) | The ORM on embedded SQLite, with nothing else installed. |
 | [`@expressive/postgres`](https://www.npmjs.com/package/@expressive/postgres) | The ORM on Postgres or PGlite, with loaded entities live as rows change. |
