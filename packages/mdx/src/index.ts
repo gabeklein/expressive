@@ -1,22 +1,48 @@
-import { Component } from "@expressive/mvc";
-import { Route, type JSX } from "@expressive/dev";
-import { childrenOf, isElement, propsOf } from "@expressive/dev/jsx-runtime";
+import { Component } from '@expressive/mvc';
+import { Route, type JSX } from '@expressive/dev';
+import { childrenOf, isElement, propsOf } from '@expressive/dev/jsx-runtime';
 
-import type { Entry } from "./toc";
+import type { Entry } from './toc';
 
 const TAGS = [
-  "h1", "h2", "h3", "h4", "h5", "h6",
-  "p", "a", "strong", "em", "del", "hr", "br", "img",
-  "code", "pre", "blockquote",
-  "ul", "ol", "li",
-  "table", "thead", "tbody", "tr", "th", "td",
-  "input", "sup", "section", "span",
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'a',
+  'strong',
+  'em',
+  'del',
+  'hr',
+  'br',
+  'img',
+  'code',
+  'pre',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
+  'input',
+  'sup',
+  'section',
+  'span'
 ] as const;
 
 export namespace Mdx {
   export type Tag = (typeof TAGS)[number];
   export type Element = JSX.ElementType;
-  export type Components = { [K in Tag]?: Element } & { [name: string]: Element | undefined };
+  export type Components = { [K in Tag]?: Element } & {
+    [name: string]: Element | undefined;
+  };
   /** A page as the route tree declares it. */
   export type Page = { label?: string; meta?: Record<string, any> };
 }
@@ -87,60 +113,86 @@ export class Mdx extends Route {
   }
 }
 
-const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map(tag => [tag, tag]));
+const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map((tag) => [tag, tag]));
 
-const HOOKS = new Set(["Layout", "Index", "Default", "Fallback", "Catch"]);
+const HOOKS = new Set(['Layout', 'Index', 'Default', 'Fallback', 'Catch']);
 
 const OWNER = new WeakMap<Mdx, Compiled>();
 
-const ACCEPTS = Symbol.for("@expressive/dev#accepts");
+const ACCEPTS = Symbol.for('@expressive/dev#accepts');
 
 type Declared = Mdx.Page & {
   to?: string;
-  as?: { [ACCEPTS]?(match: Route["match"]): boolean };
+  as?: { [ACCEPTS]?(match: Route['match']): boolean };
   children?: Component.Node;
   none?: boolean;
 };
 
 /** The page a declared route, or one below it, serves at the current path - empty where the route claims the path but shows none. */
-function shown(route: Route, { children, label, meta, as, to = "" }: Declared, base: string): Mdx.Page | undefined {
+function shown(
+  route: Route,
+  { children, label, meta, as, to = '' }: Declared,
+  base: string
+): Mdx.Page | undefined {
   const { match, segment } = route.router;
   const path = base + segment(to);
-  const below = match(path, "*");
+  const below = match(path, '*');
   const refused = as?.[ACCEPTS]?.(below?.params) === false;
-  const declared = childrenOf(children).filter(isElement).map(node => propsOf(node) as Declared);
+  const declared = childrenOf(children)
+    .filter(isElement)
+    .map((node) => propsOf(node) as Declared);
   const routes = declared.filter(({ none }) => !none);
 
   for (const inner of routes) {
-    const entry = inner.to ? inner : { ...inner, label: inner.label ?? label, meta: inner.meta ?? meta };
+    const entry = inner.to
+      ? inner
+      : { ...inner, label: inner.label ?? label, meta: inner.meta ?? meta };
     const found = shown(route, entry, path);
 
     if (found) return refused ? {} : found;
   }
 
-  if ((!routes.length || to.endsWith("*")) && match(base, to)) return refused ? {} : { label, meta };
+  if ((!routes.length || to.endsWith('*')) && match(base, to))
+    return refused ? {} : { label, meta };
   if (routes.length < declared.length && below) return {};
 }
 
 /** An `Mdx`, then each one above it. */
-const outward = (mdx?: Mdx): Mdx[] => (mdx ? [mdx, ...outward(mdx["outer"])] : []);
+const outward = (mdx?: Mdx): Mdx[] =>
+  mdx ? [mdx, ...outward(mdx['outer'])] : [];
 
 /** Whether a URL param of this name reaches a route. */
-const isParam = (route: Route["parent"], name: string): boolean => !!route && (name in { ...route.match } || isParam(route.parent, name));
+const isParam = (route: Route['parent'], name: string): boolean =>
+  !!route && (name in { ...route.match } || isParam(route.parent, name));
 
 /** The components an `Mdx` has itself. */
 function own(mdx: Mdx): Mdx.Components {
   const values = mdx as unknown as Record<string, unknown>;
   const names = new Set<string>(TAGS);
-  const named = (key: string) => /^[A-Z]/.test(key) && !HOOKS.has(key) && names.add(key);
+  const named = (key: string) =>
+    /^[A-Z]/.test(key) && !HOOKS.has(key) && names.add(key);
 
   for (const key in mdx) named(key);
-  for (let proto = Object.getPrototypeOf(mdx.is); proto !== Mdx.prototype; proto = Object.getPrototypeOf(proto)) Object.getOwnPropertyNames(proto).forEach(named);
+  for (
+    let proto = Object.getPrototypeOf(mdx.is);
+    proto !== Mdx.prototype;
+    proto = Object.getPrototypeOf(proto)
+  )
+    Object.getOwnPropertyNames(proto).forEach(named);
 
-  const found = [...names].map(key => [key, values[key]] as const).filter(([, value]) => typeof value == "string" || typeof value == "function");
-  const param = found.find(([key, value]) => typeof value == "string" && isParam(mdx.is, key));
+  const found = [...names]
+    .map((key) => [key, values[key]] as const)
+    .filter(
+      ([, value]) => typeof value == 'string' || typeof value == 'function'
+    );
+  const param = found.find(
+    ([key, value]) => typeof value == 'string' && isParam(mdx.is, key)
+  );
 
-  if (param) throw new Error(`${mdx.constructor.name}: the URL param [${param[0]}] sets the component for \`${param[0]}\` - rename the param.`);
+  if (param)
+    throw new Error(
+      `${mdx.constructor.name}: the URL param [${param[0]}] sets the component for \`${param[0]}\` - rename the param.`
+    );
 
   return Object.fromEntries(found) as Mdx.Components;
 }
@@ -159,10 +211,10 @@ export class Compiled extends Component {
     if (this.get(Compiled, false)) return;
 
     const self = this.is;
-    const sections = outward(this.get(Mdx, false)).map(mdx => mdx.is);
+    const sections = outward(this.get(Mdx, false)).map((mdx) => mdx.is);
 
     const publish = ({ toc }: Compiled) =>
-      sections.forEach(mdx => {
+      sections.forEach((mdx) => {
         OWNER.set(mdx, self);
         mdx.toc = toc;
       });
@@ -171,7 +223,7 @@ export class Compiled extends Component {
     this.get(publish);
 
     return () =>
-      sections.forEach(mdx => {
+      sections.forEach((mdx) => {
         if (OWNER.get(mdx) !== self) return;
 
         OWNER.delete(mdx);

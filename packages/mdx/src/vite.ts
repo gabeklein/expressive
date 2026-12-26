@@ -1,46 +1,61 @@
-import type { CompileOptions } from "@mdx-js/mdx";
-import rollup, { type Options as MdxOptions } from "@mdx-js/rollup";
-import rehypeShiki, { type RehypeShikiOptions } from "@shikijs/rehype";
-import remarkFrontmatter from "remark-frontmatter";
-import remarkGfm from "remark-gfm";
-import remarkMdxFrontmatter from "remark-mdx-frontmatter";
-import type { RouteType } from "@expressive/dev/vite";
-import type { Plugin } from "vite";
+import type { CompileOptions } from '@mdx-js/mdx';
+import rollup, { type Options as MdxOptions } from '@mdx-js/rollup';
+import rehypeShiki, { type RehypeShikiOptions } from '@shikijs/rehype';
+import remarkFrontmatter from 'remark-frontmatter';
+import remarkGfm from 'remark-gfm';
+import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
+import type { RouteType } from '@expressive/dev/vite';
+import type { Plugin } from 'vite';
 
-import { remarkToc, type Options as TocOptions } from "./toc";
+import { remarkToc, type Options as TocOptions } from './toc';
 
-export interface Options extends Omit<MdxOptions, "jsxImportSource" | "providerImportSource"> {
+export interface Options extends Omit<
+  MdxOptions,
+  'jsxImportSource' | 'providerImportSource'
+> {
   toc?: TocOptions;
   /** Shiki's rehype options, over light and dark GitHub themes; `false` leaves code blocks unhighlighted. */
   highlight?: false | RehypeShikiOptions;
 }
 
-const SHIKI = { langs: [], lazy: true, fallbackLanguage: "text" };
-const THEMES = { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false } as const;
+const SHIKI = { langs: [], lazy: true, fallbackLanguage: 'text' };
+const THEMES = {
+  themes: { light: 'github-light', dark: 'github-dark' },
+  defaultColor: false
+} as const;
 
-function highlighting(options: Options["highlight"]): NonNullable<CompileOptions["rehypePlugins"]> {
+function highlighting(
+  options: Options['highlight']
+): NonNullable<CompileOptions['rehypePlugins']> {
   if (options === false) return [];
 
-  const singleTheme = options && "theme" in options;
+  const singleTheme = options && 'theme' in options;
 
   return [[rehypeShiki, { ...SHIKI, ...(!singleTheme && THEMES), ...options }]];
 }
 
-const CONTENT = "export default function MDXContent(";
+const CONTENT = 'export default function MDXContent(';
 
 function publish(code: string) {
-  if (!code.includes(CONTENT)) throw new Error("@expressive/mdx can't find the page in @mdx-js/mdx's output - this version isn't supported.");
+  if (!code.includes(CONTENT))
+    throw new Error(
+      "@expressive/mdx can't find the page in @mdx-js/mdx's output - this version isn't supported."
+    );
 
-  return code.replace(CONTENT, "function MDXContent(") + [
-    `import { Compiled as _Compiled } from "@expressive/mdx";`,
-    `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
-    `export default function MDXPage(props) {`,
-    `  return _contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) });`,
-    `}`,
-  ].join("\n");
+  return (
+    code.replace(CONTENT, 'function MDXContent(') +
+    [
+      `import { Compiled as _Compiled } from "@expressive/mdx";`,
+      `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
+      `export default function MDXPage(props) {`,
+      `  return _contentJsx(_Compiled, { toc, children: _contentJsx(MDXContent, props) });`,
+      `}`
+    ].join('\n')
+  );
 }
 
-const EXPORT = /^export (?:const|let|var|class|function\*?|async function\*?) (?!frontmatter\b|toc\b)|^export [{*]/m;
+const EXPORT =
+  /^export (?:const|let|var|class|function\*?|async function\*?) (?!frontmatter\b|toc\b)|^export [{*]/m;
 
 /** Refresh the page where it is mounted; changed frontmatter, or a module with exports of its own, updates its importers. */
 const refresh = (id: string) => `
@@ -53,9 +68,14 @@ if (import.meta.hot) {
 }`;
 
 function describe({ frontmatter }: Record<string, unknown>) {
-  const { title, ...meta } = (Array.isArray(frontmatter) ? {} : frontmatter ?? {}) as Record<string, unknown>;
+  const { title, ...meta } = (
+    Array.isArray(frontmatter) ? {} : (frontmatter ?? {})
+  ) as Record<string, unknown>;
 
-  return { label: typeof title == "string" ? title : undefined, meta: Object.keys(meta).length ? meta : undefined };
+  return {
+    label: typeof title == 'string' ? title : undefined,
+    meta: Object.keys(meta).length ? meta : undefined
+  };
 }
 
 /**
@@ -64,44 +84,66 @@ function describe({ frontmatter }: Record<string, unknown>) {
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
-export default function mdx({ toc, highlight, remarkPlugins, rehypePlugins, ...options }: Options = {}): Plugin {
-  const remark: CompileOptions["remarkPlugins"] = [remarkFrontmatter, remarkMdxFrontmatter, remarkGfm, [remarkToc, toc], ...(remarkPlugins ?? [])];
+export default function mdx({
+  toc,
+  highlight,
+  remarkPlugins,
+  rehypePlugins,
+  ...options
+}: Options = {}): Plugin {
+  const remark: CompileOptions['remarkPlugins'] = [
+    remarkFrontmatter,
+    remarkMdxFrontmatter,
+    remarkGfm,
+    [remarkToc, toc],
+    ...(remarkPlugins ?? [])
+  ];
   const rehype = [...highlighting(highlight), ...(rehypePlugins ?? [])];
 
   const base = rollup({
     mdExtensions: [],
     ...options,
-    jsxImportSource: "@expressive/dev",
-    providerImportSource: "@expressive/mdx",
+    jsxImportSource: '@expressive/dev',
+    providerImportSource: '@expressive/mdx',
     remarkPlugins: remark,
-    rehypePlugins: rehype,
-  }) as Plugin & { transform(this: unknown, code: string, id: string): Promise<{ code: string } | undefined> };
+    rehypePlugins: rehype
+  }) as Plugin & {
+    transform(
+      this: unknown,
+      code: string,
+      id: string
+    ): Promise<{ code: string } | undefined>;
+  };
 
   let hot = false;
 
   return {
     ...base,
     configResolved(config: { command: string }) {
-      hot = config.command == "serve";
+      hot = config.command == 'serve';
     },
-    async transform(this: { environment?: { config: { consumer: string } } }, code: string, id: string) {
-      if (id.includes("?")) return;
+    async transform(
+      this: { environment?: { config: { consumer: string } } },
+      code: string,
+      id: string
+    ) {
+      if (id.includes('?')) return;
 
       const out = await base.transform.call(this, code, id);
       if (!out) return;
 
       const page = publish(out.code);
 
-      const inClient = this.environment?.config.consumer == "client";
-      const ownExports = EXPORT.test(out.code.replace(CONTENT, ""));
+      const inClient = this.environment?.config.consumer == 'client';
+      const ownExports = EXPORT.test(out.code.replace(CONTENT, ''));
       const refreshes = hot && inClient && !ownExports;
 
       return { ...out, code: refreshes ? page + refresh(id) : page };
     },
-    name: "expressive:mdx",
-    enforce: "pre",
+    name: 'expressive:mdx',
+    enforce: 'pre',
     api: {
-      expressiveRoutes: { extensions: [".mdx"], describe } satisfies RouteType,
-    },
+      expressiveRoutes: { extensions: ['.mdx'], describe } satisfies RouteType
+    }
   };
 }
