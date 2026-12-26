@@ -5,7 +5,6 @@ import inspect from "@expressive/inspect/vite";
 import { createServer } from "vite";
 
 import { nodeMode, viteConfigFile } from "./config";
-import { ROUTES_ENV } from "./modules";
 import { host as app } from "./plugin";
 
 export interface DevOptions {
@@ -27,7 +26,7 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: [host, { ...hot(), applyToEnvironment: ({ name }) => name !== ROUTES_ENV }, env(), relay && inspect()],
+    plugins: [host, hot(), env(), relay && inspect()],
     server: port === undefined ? undefined : { port },
   });
 

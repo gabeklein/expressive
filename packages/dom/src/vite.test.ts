@@ -257,6 +257,17 @@ describe('exports', () => {
   });
 });
 
+it('will not bind classes where the module cannot be hot-updated', async () => {
+  const output = await inject('export class Store {}');
+  const accept = vi.fn();
+
+  new Function('hot', '__accept', '__Model', 'Store', output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot'))(
+    undefined, accept, Model, class Store {}
+  );
+
+  expect(accept).not.toHaveBeenCalled();
+});
+
 describe('update', () => {
   class Store extends Model {}
   class Plain {}

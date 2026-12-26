@@ -48,14 +48,6 @@ it("will always add hot reload and env, and the inspect relay unless turned off"
   expect(names()).toEqual(["expressive", "hot", "env", false]);
 });
 
-it("will keep hot reload out of the environment routes are generated in", async () => {
-  await runDev("/app");
-
-  const [, hot] = createServer.mock.lastCall![0].plugins as unknown as { applyToEnvironment(env: { name: string }): boolean }[];
-
-  expect(["client", "ssr", "expressive_routes"].map(name => hot.applyToEnvironment({ name }))).toEqual([true, true, false]);
-});
-
 it("will register .env before the server starts", () => {
   expect(registered).toHaveBeenCalledBefore(createServer);
 });

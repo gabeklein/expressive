@@ -105,13 +105,12 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
     }`;
 
 const patchClasses = (id: string, classes: string[]) => `\
-{
   const __hot = __accept(${id}, { ${classes.join(', ')} });
-  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}
-}`;
+  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
 
-const acceptUpdates = (replace: string, record: string, refresh: string[]) => `\
+const acceptUpdates = (patch: string, replace: string, record: string, refresh: string[]) => `\
 if (import.meta.hot) {
+${patch}
 ${replace}
   const __exports = { ${record} };
   import.meta.hot.accept((next) => {
@@ -148,9 +147,8 @@ function inject(id: string, body: Node[], ssr = false) {
     `import { Model as __Model } from '@expressive/mvc';`,
     classes.length && `import { accept as __accept } from '@expressive/mvc/hot';`,
     components.length && `import { hot as __refresh } from '@expressive/dom/jsx-dev-runtime';`,
-    classes.length && patchClasses(key, classes),
     components.length && `__refresh(${key}, { ${components.join(', ')} });`,
-    acceptUpdates(replace, record.join(', '), refresh)
+    acceptUpdates(classes.length ? patchClasses(key, classes) : '', replace, record.join(', '), refresh)
   ];
 
   return `\n${lines.filter(Boolean).join('\n')}\n`;
