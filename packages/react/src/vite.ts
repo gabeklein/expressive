@@ -137,13 +137,12 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
     }`;
 
 const patchClasses = (id: string, classes: string[]) => `\
-{
   const __hot = __accept(${id}, { ${classes.join(', ')} });
-  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}
-}`;
+  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
 
-const acceptUpdates = (replace: string, record: string) => `\
+const acceptUpdates = (patch: string, replace: string, record: string) => `\
 if (import.meta.hot) {
+${patch}
 ${replace}
   const __exports = { ${record} };
   import.meta.hot.accept((next) => {
@@ -178,8 +177,7 @@ function inject(id: string, body: Node[], ssr = false) {
   const lines = [
     `import { Model as __Model } from '@expressive/mvc';`,
     `import { accept as __accept } from '@expressive/mvc/hot';`,
-    patchClasses(key, classes),
-    acceptUpdates(replace, record.join(', '))
+    acceptUpdates(patchClasses(key, classes), replace, record.join(', '))
   ];
 
   return `\n${lines.join('\n')}\n`;
