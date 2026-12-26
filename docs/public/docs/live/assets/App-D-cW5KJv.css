@@ -1,0 +1,1 @@
+.picker h2{font-size:var(--t-lg);margin:0}li.active,li.active:hover{background:var(--accent);color:var(--accent-fg)}.palette ul{flex-direction:row;justify-content:center}.palette .swatch{border-radius:var(--r-sm);width:2rem;height:2rem;display:block}.palette li.active{outline:2px solid var(--accent);background:0 0}

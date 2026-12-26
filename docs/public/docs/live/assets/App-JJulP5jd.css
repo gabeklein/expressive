@@ -1,0 +1,1 @@
+.draft{gap:var(--s3);flex-direction:column;align-items:flex-start;display:flex}.draft textarea{width:100%;min-height:6rem;padding:var(--s2);font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);resize:vertical}.status{color:var(--fg);margin:0}.draft label{gap:var(--s1);color:var(--fg);flex-direction:column;display:flex}

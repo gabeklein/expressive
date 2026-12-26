@@ -4,13 +4,27 @@ import { Fold, Pager, Sidebar, Toc } from "./nav";
 import { Prose } from "./prose";
 import { style } from "./theme";
 
-type Children = { children?: Component.Node };
+/** Close the menu on Escape, and as another page shows. */
+function closes(docs: Docs) {
+  docs.get(() => {
+    const escape = ({ key }: KeyboardEvent) => {
+      if (key == "Escape") docs.menu = false;
+    };
+
+    addEventListener("keydown", escape);
+    return () => removeEventListener("keydown", escape);
+  });
+
+  docs.get(() => docs.router.get(({ path: _page }) => {
+    docs.menu = false;
+  }));
+}
 
 /**
  * `Prose` with what makes it documentation: a sidebar of the section's pages, the page's contents,
  * and links to the pages before and after.
  *
- * Extend it and replace any piece - `Brand`, `Links`, `Pages`, `Foot`, `Contents` and `Layout` are methods.
+ * Extend it and replace any piece - `Brand`, `Links`, `Pages`, `Foot`, `Contents`, `Article`, `Layout` and `Default` are methods.
  */
 export class Docs extends Prose {
   /** The site's name, in its corner and after each page's title in the browser's tab. */
@@ -19,20 +33,7 @@ export class Docs extends Prose {
   menu = false;
 
   constructor(props?: any, ...rest: any[]) {
-    super(props, ...rest, () => {
-      this.get(() => {
-        const escape = ({ key }: KeyboardEvent) => {
-          if (key == "Escape") this.menu = false;
-        };
-
-        addEventListener("keydown", escape);
-        return () => removeEventListener("keydown", escape);
-      });
-
-      this.get(() => this.router.get(({ path: _page }) => {
-        this.menu = false;
-      }));
-    });
+    super(props, ...rest, closes);
   }
 
   /** The site's name, atop the sidebar and the bar a small screen has instead. */
@@ -70,13 +71,14 @@ export class Docs extends Prose {
     );
   }
 
-  protected Layout({ children }: Children): Component.Node {
+  protected Layout({ children }: { children?: Component.Node }): Component.Node {
     const { Article, Brand, Contents, Foot, Links, Pages, is, menu, page, site } = this;
-    const { label = "Not found", meta } = page;
+    const { label, meta } = page;
+    const name = "label" in page ? label : "Not found";
 
     return (
       <div _shell>
-        <title>{!site || label == site ? label : `${label} - ${site}`}</title>
+        <title>{[name, name != site && site].filter(Boolean).join(" - ")}</title>
         {meta?.description && <meta name="description" content={meta.description} />}
         <header>
           <Brand />
@@ -121,7 +123,6 @@ style(Docs, $ => ({
   _Contents: { _strong: { display: "block", marginBottom: 8, fontWeight: 600 } },
   _Layout: {
     _shell: {
-      $offset: "28px",
       display: "grid",
       gridTemplateColumns: "minmax(268px, 1fr) minmax(0, 1016px) minmax(268px, 1fr)",
       minHeight: "100vh",
@@ -132,7 +133,7 @@ style(Docs, $ => ({
     },
     _header: {
       display: "none",
-      $narrow: { row: true, justifyContent: "space-between", position: "sticky", top: 0, zIndex: 2, boxSizing: "border-box", height: 56, padding: [0, 16], background: $.paper, borderBottom: ["1px", "solid", $.line] },
+      $narrow: { row: true, justifyContent: "space-between", position: "sticky", top: 0, zIndex: 2, boxSizing: "border-box", height: 56, padding: [0, 16], background: $.paper, edge: "Bottom" },
     },
     _button: { bare: true, display: "grid", padding: 6 },
     _shade: { display: "none", $narrow: { display: "block", position: "fixed", inset: 0, zIndex: 3, background: "rgb(0 0 0 / 0.4)" } },
@@ -143,9 +144,8 @@ style(Docs, $ => ({
       display: "flex",
       justifyContent: "end",
       background: $.raised,
-      borderInlineEnd: ["1px", "solid", $.line],
-      fontSize: "0.875rem",
-      lineHeight: "20px",
+      edge: "InlineEnd",
+      aside: true,
       $narrow: { display: "none", position: "fixed", inset: [0, 0, 0, "auto"], zIndex: 4, height: "100dvh", width: "min(85%, 380px)", borderInlineEnd: 0 },
     },
     _shown: { $narrow: { display: "flex" } },
@@ -161,7 +161,7 @@ style(Docs, $ => ({
     },
     _main: { gridColumn: 2, display: "flex", flexDirection: "column", minWidth: 0 },
     _page: { boxSizing: "border-box", width: "100%", maxWidth: 900, marginInline: "auto", padding: [48, 32, 24], $narrow: { padding: [24, 16] } },
-    _over: { display: "none", order: -1, position: "sticky", top: 0, zIndex: 1, fontSize: "0.875rem", lineHeight: "20px", $medium: { display: "block" }, $narrow: { top: 56 } },
+    _over: { display: "none", order: -1, position: "sticky", top: 0, zIndex: 1, aside: true, $medium: { display: "block" }, $narrow: { top: 56 } },
     _beside: { gridColumn: 3, position: "sticky", top: 0, boxSizing: "border-box", width: 268, height: "100vh", padding: [48, 16, 8, 0], overflowY: "auto", fontSize: "0.84rem", lineHeight: "20px", $medium: { display: "none" } },
   },
 }));

@@ -1,0 +1,1 @@
+import{i as e}from"./jsx-runtime-DFt4RVKA.js";var t=({primary:t,className:n,...r})=>e(`button`,{...r,className:[`button`,t&&`primary`,n].filter(Boolean).join(` `)});export{t};

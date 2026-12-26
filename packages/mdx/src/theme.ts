@@ -27,6 +27,25 @@ class Theme extends Css {
     return { display: "flex", alignItems: "center", gap };
   }
 
+  /** A line around, or along one side. */
+  edge(side: "" | "Top" | "Bottom" | "InlineStart" | "InlineEnd" = "") {
+    return { [`border${side}`]: ["1px", "solid", "var(--mdx-line)"] };
+  }
+
+  heading(fontSize: string) {
+    return { fontSize, fontWeight: 600, lineHeight: 1.33, color: "var(--mdx-ink)", scrollMarginTop: "var(--mdx-offset)" };
+  }
+
+  /** Text beside the page. */
+  aside() {
+    return { fontSize: "0.875rem", lineHeight: "20px" };
+  }
+
+  /** The link to what is shown. */
+  current() {
+    return { fontWeight: 500, color: "var(--mdx-accent)" };
+  }
+
   /** A button without the browser's look. */
   bare() {
     return { font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer" };
@@ -45,4 +64,5 @@ export const style = Theme.use({
   $radius: "12px",
   $gap: "20px",
   $offset: "28px",
+  _summary: { cursor: "pointer", listStyle: "none", "::-webkit-details-marker": { display: "none" } },
 });

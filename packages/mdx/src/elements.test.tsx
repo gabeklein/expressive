@@ -43,8 +43,10 @@ it("will keep what markdown sets on an element", async () => {
   expect(html).toMatch(/<div><table>.*<th style="text-align: ?right;?">a<\/th>.*<td style="text-align: ?right;?">1<\/td>/s);
 });
 
-it.each([["docs", ["/docs", "/docs/x", "/docs/x#y"]], ["", ["/", "/docsy", "/docs", "/docs/x", "/docs/x#y"]]])("will keep a link inside a section at /%s in the app", async (to, inside) => {
-  const all = ["/", "/docsy", "/docs", "/docs/x", "/docs/x#y", "/docs/a.pdf", "#x", undefined, "//a.dev", "https://a.dev"];
+const inside = ["/docs", "/docs/x", "/docs/x#y", "/docs/x#v1.0", "/docs?q=1.5"];
+
+it.each([["docs", inside], [":lang", inside], ["", ["/", "/docsy", ...inside]]])("will keep a link inside a section at /%s in the app", async (to, expected) => {
+  const all = ["/", "/docsy", "/docs", "/docs/x", "/docs/x#y", "/docs/x#v1.0", "/docs?q=1.5", "/docs/a.pdf", "x", "#x", undefined, "//a.dev", "https://a.dev"];
   const { a: Anchor } = Prose.new() as { a: (props: { href?: string }) => any };
   const root = document.createElement("div");
   const unmount = render(
@@ -61,7 +63,7 @@ it.each([["docs", ["/docs", "/docs/x", "/docs/x#y"]], ["", ["/", "/docsy", "/doc
   links.forEach(link => link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
 
   expect(links).toHaveLength(all.length);
-  expect(stays.map(link => link.getAttribute("href"))).toEqual(inside);
+  expect(stays.map(link => link.getAttribute("href"))).toEqual(expected);
   expect(links.filter(link => link.target == "_blank").map(link => link.getAttribute("href"))).toEqual(["//a.dev", "https://a.dev"]);
   unmount();
 });

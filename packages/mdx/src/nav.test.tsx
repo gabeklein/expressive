@@ -23,6 +23,9 @@ const site = (url: string, to: string, piece: any) => (
       <Route to="setup" label="Setup" meta={{ description: "Start" }} as={Body} />
       <Route to="bare" as={Body} />
       <Route to="guides" label="Guides">
+        <Route to=":id" label="Any" as={Body} />
+        <Route to="old" redirect="../one" />
+        <Route to="files/*" label="File" as={Body} />
         <Route to="one" label="One" as={Body} />
       </Route>
       <Route none as={Body} />
@@ -55,6 +58,7 @@ describe("Pager", () => {
   it("will link the pages around this one, through folders", async () => {
     expect(await links("/docs")).toEqual([["/docs/setup", "Setup"]]);
     expect(await links("/docs/setup/")).toEqual([["/docs", "Home"], ["/docs/bare", "/docs/bare"]]);
+    expect(await links("/docs/bare")).toEqual([["/docs/setup", "Setup"], ["/docs/guides/one", "One"]]);
     expect(await links("/docs/guides/one")).toEqual([["/docs/bare", "/docs/bare"]]);
   });
 
@@ -96,6 +100,8 @@ it("will fold on following a link in it", async () => {
   const details = root.querySelector("details")!;
 
   details.open = true;
+  root.querySelector<HTMLElement>("summary + div")!.click();
+  expect(details.open).toBe(true);
   root.querySelector("a")!.click();
   expect(details.open).toBe(false);
   unmount();

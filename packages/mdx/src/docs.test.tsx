@@ -31,6 +31,7 @@ async function visit(url: string, Section: typeof Docs = Site) {
       <Section to="docs">
         <Route as={Plain} />
         <Route to="setup" label="Setup" meta={{ description: "Start" }} as={Setup} />
+        <Route to="bare" as={Plain} />
         <Route none as={() => { throw new NotFound(); }} />
       </Section>
     </Router>,
@@ -48,13 +49,17 @@ it("will title the page and frame it with its pages and contents", async () => {
   expect(document.title).toBe("Setup - Site");
   expect(document.head.querySelector("meta")!.getAttribute("content")).toBe("Start");
   expect(text("article h1")).toEqual(["Setup"]);
-  expect(text(`[aria-label="Pages"] a`)).toEqual(["Site", "Setup"]);
+  expect(text(`[aria-label="Pages"] a`)).toEqual(["Site", "Setup", "/docs/bare"]);
   expect(text(`[aria-label="On this page"] a`)).toEqual(["One", "One"]);
 
   router.go("/docs");
   await settle();
   expect(document.title).toBe("Site");
   expect(text(`[aria-label="On this page"]`)).toEqual([]);
+
+  router.go("/docs/bare");
+  await settle();
+  expect(document.title).toBe("Site");
 
   router.go("/docs/nowhere");
   await settle();
