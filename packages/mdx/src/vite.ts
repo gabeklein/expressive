@@ -7,6 +7,7 @@ import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
 import type { RouteType } from '@expressive/dev/vite';
 import type { Plugin } from 'vite';
 
+import { remarkAlerts } from './alerts';
 import { remarkToc, type Options as TocOptions } from './toc';
 
 export interface Options extends Omit<
@@ -17,6 +18,41 @@ export interface Options extends Omit<
   /** Shiki's rehype options, over light and dark GitHub themes, which follow the page's `color-scheme`; `false` leaves code blocks unhighlighted. */
   highlight?: false | RehypeShikiOptions;
 }
+
+/** A block's `title="app.ts"` and `{1,3-5}`. */
+const TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
+const LINES = /(?:^|\s)\{([\d,\s-]+)\}/;
+
+const MARKED = [
+  'display: inline-block',
+  'box-sizing: content-box',
+  'min-width: 100%',
+  'margin-inline: calc(-1 * var(--mdx-inset, 0px))',
+  'padding-inline: var(--mdx-inset, 0px)',
+  'background: var(--mdx-fill, light-dark(#eaecef, #262626))'
+].join('; ');
+
+const raw = ({ options }: { options: { meta?: { __raw?: string } } }) =>
+  options.meta!.__raw!;
+
+const fence: NonNullable<RehypeShikiOptions['transformers']>[number] = {
+  name: 'expressive:mdx',
+  pre(node) {
+    const [, double, single] = TITLE.exec(raw(this)) ?? [];
+    const title = double ?? single;
+
+    if (title) node.properties['data-title'] = title;
+  },
+  line(node, line) {
+    const [, lines = ''] = LINES.exec(raw(this).replace(TITLE, '')) ?? [];
+    const marked = lines.split(',').some((range) => {
+      const [from, to = from] = range.split('-').map(Number);
+      return line >= from && line <= to;
+    });
+
+    if (marked) node.properties.style = MARKED;
+  }
+};
 
 const SHIKI = { langs: [], lazy: true, fallbackLanguage: 'text' };
 const THEMES = { light: 'github-light', dark: 'github-dark' };
@@ -32,8 +68,10 @@ function highlighting(
 ): NonNullable<CompileOptions['rehypePlugins']> {
   if (options === false) return [];
 
+  const transformers = [fence, ...((options && options.transformers) || [])];
+
   if (options && 'theme' in options)
-    return [[rehypeShiki, { ...SHIKI, ...options }]];
+    return [[rehypeShiki, { ...SHIKI, ...options, transformers }]];
 
   const {
     themes = THEMES,
@@ -59,7 +97,8 @@ function highlighting(
         defaultColor: paired && 'light-dark()',
         ...rest,
         themes,
-        colorReplacements
+        colorReplacements,
+        transformers
       }
     ]
   ];
@@ -112,6 +151,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
 /**
  * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
  *
+ * After its language, a code block takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids.
  * In a route folder of `app/`, `name.mdx` is a page and `_name.mdx` a partial to import, a page's frontmatter the route's `label` (from `title`) and `meta`.
  */
@@ -126,6 +166,7 @@ export default function mdx({
     remarkFrontmatter,
     remarkMdxFrontmatter,
     remarkGfm,
+    remarkAlerts,
     [remarkToc, toc],
     ...(remarkPlugins ?? [])
   ];

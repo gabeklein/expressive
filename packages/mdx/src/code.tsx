@@ -21,7 +21,7 @@ style(Code, ($) => ({
   }
 }));
 
-/** A fenced block, with a button to copy it. */
+/** A fenced block, under its title if it has one, with a button to copy it. */
 export class Pre extends Component {
   copied = false;
   block = ref<HTMLPreElement>();
@@ -42,11 +42,16 @@ export class Pre extends Component {
 
   render() {
     const { block, copied, copy, props } = this;
+    const { children, 'data-title': title } = props as {
+      children?: Component.Node;
+      'data-title'?: string;
+    };
 
     return (
       <div _block>
+        {title && <div _title>{title}</div>}
         <pre ref={block} role="group" aria-label="Code" tabIndex={0}>
-          {props.children}
+          {children}
         </pre>
         <button
           type="button"
@@ -80,7 +85,16 @@ style(Pre, ($) => ({
     borderRadius: $.radius,
     background: $.raised
   },
+  _title: {
+    padding: [10, 48, 10, 16],
+    edge: 'Bottom',
+    fontFamily: $.mono,
+    fontSize: '0.75rem',
+    lineHeight: '20px',
+    color: $.soft
+  },
   _pre: {
+    '--mdx-inset': '16px',
     margin: 0,
     padding: [14, 16],
     overflowX: 'auto',

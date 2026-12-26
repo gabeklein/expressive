@@ -144,3 +144,71 @@ it("will refresh pages in place in a dev server's client, unless they export mor
   expect(await run('build', 'client', plain)).not.toContain('_hot');
   expect(await run('serve', 'client', SOURCE)).not.toContain('_hot');
 });
+
+it('will give a code block its title and mark its lines', async () => {
+  const code = await transform(
+    mdx(),
+    '```ts title="app {2}.ts" {1, 3-4}\na;\nb;\nc;\nd;\n```\n'
+  );
+  const lines = [...code.matchAll(/className: "line",\s+(style)?/g)].map(
+    ([, marked]) => !!marked
+  );
+
+  expect(code).toContain(`"data-title": "app {2}.ts"`);
+  expect(lines).toEqual([true, false, true, true]);
+  expect(
+    await transform(
+      mdx({ highlight: { theme: 'nord' } }),
+      "```ts title='a.ts'\na;\n```\n"
+    )
+  ).toContain(`"data-title": "a.ts"`);
+  expect(await transform(mdx(), '```ts\na;\n```\n')).not.toContain(
+    'data-title'
+  );
+});
+
+it('will run highlight transformers beside its own', async () => {
+  const seen: string[] = [];
+  const own = { name: 'own', pre: () => void seen.push('own') };
+
+  await transform(
+    mdx({
+      highlight: {
+        themes: { light: 'github-light', dark: 'github-dark' },
+        transformers: [own]
+      }
+    }),
+    '```ts\na;\n```\n'
+  );
+  expect(seen).toEqual(['own']);
+});
+
+it("will mark GitHub's alerts, their own line taken out", async () => {
+  const plugins = { highlight: false } as const;
+  const alert = await transform(
+    mdx(plugins),
+    '> [!WARNING]\n> Careful *now*\n'
+  );
+
+  expect(alert).toContain(`"data-callout": "warning"`);
+  expect(alert).toContain(`"Careful "`);
+  expect(alert).not.toContain('[!');
+  expect(await transform(mdx(plugins), '> [!tip]\n>\n> - one\n')).toMatch(
+    /"data-callout": "tip",\s+children: \["\\n", _jsxs\(_components.ul/
+  );
+  expect(await transform(mdx(plugins), '> [!NOTE]  \n> text\n')).not.toMatch(
+    /_components\.br/
+  );
+
+  for (const quote of [
+    '> plain',
+    '> [!OTHER]\n> text',
+    '> [!NOTE] beside',
+    '> **bold**',
+    '> - list',
+    '>'
+  ])
+    expect(await transform(mdx(plugins), quote + '\n')).not.toContain(
+      'data-callout'
+    );
+});

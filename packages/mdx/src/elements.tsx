@@ -1,6 +1,6 @@
 import { Link, type JSX } from '@expressive/dev';
 
-import { Mdx, outward } from './mdx';
+import { Mdx, outward, useMDXComponents } from './mdx';
 import { style } from './theme';
 
 /** Another site, by scheme or host. */
@@ -69,7 +69,7 @@ export function Paragraph(props: Props<'p'>) {
 style(Paragraph, ($) => ({ margin: [$.gap, 0] }));
 
 /** Stays in the app for a path below the outermost `Mdx`, unless it names a file. Another site opens in a new tab, and a relative link is the browser's. */
-export function Anchor({
+export function Jump({
   href = '',
   ...props
 }: Omit<Props<'a'>, 'href'> & { href?: string }) {
@@ -83,6 +83,10 @@ export function Anchor({
   if (inside) return <Link {...props} to={href} />;
 
   return <a {...props} href={href} />;
+}
+
+export function Anchor(props: Parameters<typeof Jump>[0]) {
+  return <Jump {...props} />;
 }
 
 style(Anchor, ($) => ({
@@ -119,17 +123,26 @@ export function Item(props: Props<'li'>) {
 
 style(Item, { margin: [8, 0], ':has(> input)': { listStyle: 'none' } });
 
-export function Quote(props: Props<'blockquote'>) {
-  return <blockquote {...props} />;
+export function Quote({
+  'data-callout': type,
+  ...props
+}: Props<'blockquote'> & { 'data-callout'?: string }) {
+  const { Callout } = useMDXComponents();
+
+  if (type && Callout) return <Callout type={type}>{props.children}</Callout>;
+
+  return <blockquote _quote data-callout={type} {...props} />;
 }
 
 style(Quote, ($) => ({
-  margin: [$.gap, 0],
-  paddingInlineStart: 16,
-  borderInlineStart: ['4px', 'solid', $.line],
-  color: $.ink,
-  fontStyle: 'italic',
-  fontWeight: 500
+  _quote: {
+    margin: [$.gap, 0],
+    paddingInlineStart: 16,
+    borderInlineStart: ['4px', 'solid', $.line],
+    color: $.ink,
+    fontStyle: 'italic',
+    fontWeight: 500
+  }
 }));
 
 export function Divider(props: Props<'hr'>) {
