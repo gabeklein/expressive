@@ -1213,7 +1213,14 @@ describe("rules", () => {
   it("will not serve by a rule that is not a function", async () => {
     const { serve, Note } = notes();
 
-    for (const [request, key, value] of [[{ op: "select", where: [] }, "read", true], [{ op: "select", where: [] }, "read", false], [{ op: "remove", id: 1 }, "write", mine]] as const) {
+    const select = { op: "select", where: [] };
+    const cases = [
+      [select, "read", true],
+      [select, "read", false],
+      [{ op: "remove", id: 1 }, "write", mine]
+    ] as const;
+
+    for (const [request, key, value] of cases) {
       Note.write = () => true;
       Object.assign(Note, { [key]: value });
 
