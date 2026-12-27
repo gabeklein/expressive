@@ -326,6 +326,7 @@ describe("verifyApi", () => {
     class Session extends Model {}
 
     expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, { default: Session })).toThrow("api/a/index.ts: A folder's default is its gate - a function, not a class");
+    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, {})).toThrow("api/a/index.ts: Exports nothing");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: "hi" })).toThrow("api/(a).ts: `GET` is not a function.");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {} })).not.toThrow();
   });
@@ -403,11 +404,12 @@ describe("an index", () => {
 
 describe("forwardsOf", () => {
   it("will list re-exported values, leaving types and a default out", () => {
-    const source = `import { a, type T } from "./a"; const local = 1; export { a as b, T, local };
+    const source = `import { a, type T } from "./a"; import * as g from "./g"; const local = 1; export { a as b, T, local, g };
       export { c, type U, default } from "./c"; export { d as "a name" } from "./d"; export type { V } from "./c"; export type * from "./c"; export * as e from "./e"; export * from "./f";`;
 
     expect(forwardsOf("api/index.ts", source)).toEqual([
       { name: "b", take: "a", from: "./a" },
+      { name: "g", take: "*", from: "./g" },
       { name: "c", take: "c", from: "./c" },
       { name: "a name", take: "d", from: "./d" },
       { name: "e", take: "*", from: "./e" },

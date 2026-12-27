@@ -67,6 +67,8 @@ export function verifyApi({ name, kind, path }: Omit<ApiRoute, "load">, exports:
 
   for (const key of [...VERBS, "default"]) if (key in exports && typeof exports[key] != "function") found.push(`\`${key}\` is not a function.`);
 
+  if (kind === "gate" && !found.length && !("default" in exports)) found.push(NO_GATE);
+
   if (found.length) throw new Error(`${name}: ${found.join(" ")}`);
 }
 
@@ -162,6 +164,13 @@ export interface Forward {
 /** What the module at `file` re-exports from others, its `default` and types left out. */
 export function forwardsOf(file: string, source: string): Forward[] {
   const { body, imports } = moduleOf(file, source);
+  const whole = new Map(
+    body.flatMap(node =>
+      node.type === "ImportDeclaration" && node.importKind !== "type"
+        ? node.specifiers.flatMap(spec => (spec.type === "ImportNamespaceSpecifier" ? [[spec.local.name, node.source.value] as const] : []))
+        : [],
+    ),
+  );
 
   return body.flatMap((node): Forward[] => {
     if (node.type === "ExportAllDeclaration")
@@ -176,6 +185,7 @@ export function forwardsOf(file: string, source: string): Forward[] {
 
       if (spec.exportKind === "type" || name === "default") return [];
       if (node.source) return [{ name, take: local, from: node.source.value }];
+      if (whole.has(local)) return [{ name, take: "*", from: whole.get(local)! }];
 
       return imported && !imported.type ? [{ name, take: imported.name, from: imported.from }] : [];
     });
@@ -184,11 +194,13 @@ export function forwardsOf(file: string, source: string): Forward[] {
 
 const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identifier" ? node.name : String(node.value));
 
-/** Whether the index at `file` has a gate, its `default` - one that doesn't parse is taken to. */
+/** Whether the index at `file` has a gate, its `default` - or looks to have lost one, so its folder refuses rather than opens. */
 function gated(file: string): boolean {
   const { body, exports, errors } = moduleOf(file, readFileSync(file, "utf8"));
+  const named = body.flatMap(node => (node.type === "ExportNamedDeclaration" ? node.specifiers.map(spec => nameOf(spec.exported)) : []));
+  const empty = !body.some(node => node.type.startsWith("Export"));
 
-  return !!errors.length || exports.has("default") || body.some(node => node.type === "ExportNamedDeclaration" && node.specifiers.some(spec => nameOf(spec.exported) === "default"));
+  return !!errors.length || empty || [...exports.keys(), ...named].some(name => name.toLowerCase() === "default");
 }
 
 /** Every module under `dir` with what is wrong with their names - an index is its folder's calls, then its gate if it has one. */

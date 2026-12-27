@@ -26,7 +26,7 @@ api/                      optional server code under /api (api/, below)
   (hello).ts              /api/hello      an HTTP route
   photo/[id].ts           /api/photo/:id  a param, on this in the handler
   account.ts              -               plain code - what the app imports is called at /api/account/<name>
-  account/index.ts        -               the gate for account/ and what is named account
+  account/index.ts        -               default: the gate for account/ and what is named account; the rest plain code
   store.ts                -               plain code the app doesn't import, never served
 index.ts                  optional server settings: export default config({ port, handle, target })
 server.ts                 optional server entry over the built app from @expressive/dev/fetch or /node (Server entry, below)
@@ -532,7 +532,8 @@ api/store.ts          plain code - a helper, never served
 server modules, but the client imports only its types, and an export differing from a served name
 only by case (`post`), or `HEAD`, fails.
 Any other file is plain code that exports anything; only the async functions the app imports from
-it are served, as calls. An `index.ts` is plain code too, except that its `default` is its folder's gate. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
+it are served, as calls. An `index.ts` is plain code too, except that its `default` is its folder's gate -
+`api/account/index.ts`'s calls are at `/api/account/<name>`, as `account.ts`'s are. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
 the route at `/api/account` is `api/(account).ts` beside the folder. `*.test.*`,
 `*.spec.*` and `.d.ts` files are skipped. Routes take no parameters - they read the request from
 `Current`, and URL params on `this`:
@@ -580,7 +581,9 @@ export async function POST() {
   `{ message }`, anything else a logged 500); return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
-  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing.
+  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
+  misspells `default` - dev refuses its folder's requests until it is fixed. One exporting anything
+  else is taken to have no gate.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.
 - Matching is exact and case-sensitive, on decoded segments. A fixed name beats a param, which beats
   a rest param or a `default`, and a segment never backtracks. A malformed `%` escape is a 400. An
@@ -958,7 +961,7 @@ const db = connect(env.DATABASE_URL);
 | a folder `Catch` handling `NotFound` | `Default({ path })` on the folder's Route |
 | a root `Router` export | gone - the root renders dev's `Router` |
 | `api/hello.ts` with verbs | `api/(hello).ts` |
-| `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; `index.ts` only gates |
+| `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; an `index.ts` serves no verbs |
 | `api/account.ts` with calls | unchanged |
 | `export const Params = { id: "" }` in `api/` | `api/photo/[id].ts`, read as `this.id` in `GET(this: { id: string })` - always a string |
 | `api/_store.ts` - private; a client import of it fails | `_` means nothing; a client import of an async function from it opens a call |

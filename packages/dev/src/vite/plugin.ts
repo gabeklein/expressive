@@ -335,7 +335,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       const from = JSON.stringify(importRel(dirname(route.file), next.file));
       const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
 
-      lines.push(take === "*" ? `export *${as} from ${from};\n` : `export { ${take}${as} } from ${from};\n`);
+      lines.push(take === "*" ? `export *${as} from ${from};\n` : `export { ${JSON.stringify(take)}${as} } from ${from};\n`);
     }
 
     return lines.join("");

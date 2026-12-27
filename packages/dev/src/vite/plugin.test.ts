@@ -2923,6 +2923,29 @@ describe("vite host", () => {
       expect(unused.server).not.toContain("unused call");
     });
 
+    it("will refuse a folder's calls while its index looks to have lost its gate", async () => {
+      const gate = "export default () => new Response('', { status: 403 });";
+      const root = realpathSync(project({ "app/index.tsx": "import { list } from '../api/admin/users'; export default () => list", "api/admin/index.ts": gate, "api/admin/users.ts": "export async function list() { return 'ada'; }" }));
+      const server = await serve(root);
+      await server.listen(0);
+      await server.transformRequest("/app/index.tsx");
+
+      const status = async (source: string) => {
+        writeFileSync(join(root, "api/admin/index.ts"), source);
+        server.watcher.emit("change", join(root, "api/admin/index.ts"));
+
+        const reply = await fetch(new URL("/api/admin/users/list", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+
+        return reply.status;
+      };
+
+      expect(await status(gate)).toBe(403);
+      expect(await status("")).toBe(500);
+      expect(await status("// export default () => {};")).toBe(500);
+      expect(await status("export const Default = () => {};")).toBe(500);
+      expect(await status("export const open = true;")).toBe(200);
+    });
+
     it("will take a call added to the module an index re-exports it from", async () => {
       const root = realpathSync(project({ "app/index.tsx": PAGE, "api/index.ts": "export { first, later } from './calls';", "api/calls.ts": "export async function first() {}" }));
       const server = await serve(root);
