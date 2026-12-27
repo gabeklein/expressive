@@ -2350,8 +2350,8 @@ describe("pages", () => {
 
     const first = docs();
 
-    first.pages = ["b"];
-    await shows(nav, "/docs/b");
+    first.pages = ["b", "a"];
+    await shows(nav, "/docs/b,/docs/a");
     first.reset();
     await shows(nav, "/docs/a,/docs/b");
     expect(docs()).not.toBe(first);
