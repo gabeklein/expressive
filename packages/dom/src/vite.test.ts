@@ -31,23 +31,27 @@ interface Run {
   next?: Record<string, unknown>;
   ssr?: boolean;
   data?: Record<string, unknown>;
+  at?: number;
 }
 
 async function run(code: string, options: Run) {
-  const { locals, replace = {}, before, next, ssr = false, data = {} } = options;
+  const { locals, replace = {}, before, next, ssr = false, data = {}, at } = options;
   const output = await inject(code, ssr);
-  const body = output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot');
+  const url = `http://localhost/src/app.js${at ? `?t=${at}` : ''}`;
+  const body = output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot').replace('import.meta.url', JSON.stringify(url));
   const hot = { data: Object.assign(data, before && { expressive: before }), accept: vi.fn(), invalidate: vi.fn() };
   const location = ssr ? undefined : { reload: vi.fn() };
-  const accept = (_id: string, classes: Record<string, unknown>) => ({ ...classes, ...replace });
+  const accept = vi.fn((_id: string, classes: Record<string, unknown>) => ({ ...classes, ...replace }));
 
-  new Function('hot', 'location', '__accept', '__Model', '__refresh', ...Object.keys(locals), body)(
-    hot, location, accept, Model, vi.fn(), ...Object.values(locals)
+  const refresh = vi.fn();
+
+  const taken = new Function('hot', 'location', '__accept', '__Model', '__refresh', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
+    hot, location, accept, Model, refresh, ...Object.values(locals)
   );
 
   if ('next' in options) hot.accept.mock.calls[0][0](next);
 
-  return { hot, location: location! };
+  return { hot, accept, refresh, taken, location: location! };
 }
 
 it('will apply during serve only, after other transforms', () => {
@@ -262,7 +266,7 @@ it('will not bind classes or components where the module cannot be hot-updated',
   const accept = vi.fn();
   const refresh = vi.fn();
 
-  new Function('hot', '__accept', '__Model', '__refresh', 'Store', 'App', output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot'))(
+  new Function('hot', '__accept', '__Model', '__refresh', 'Store', 'App', output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot').replace('import.meta.url', '""'))(
     undefined, accept, Model, refresh, class Store {}, () => null
   );
 
@@ -294,6 +298,21 @@ describe('update', () => {
 
     expect(location.reload).not.toHaveBeenCalled();
     expect(hot.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('will not let an older module run after a newer one undo it', async () => {
+    const data = {};
+    const Older = class Store extends Model {};
+
+    await update({ locals, data, at: 2 });
+    const { accept, refresh, taken, location } = await update({ locals: { ...locals, Store: Older }, data, at: 1 });
+
+    expect(accept).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(taken).toMatchObject({ Store, Local: Store, Plain });
+    expect(location.reload).not.toHaveBeenCalled();
+
+    expect((await update({ locals, data, at: 3 })).accept).toHaveBeenCalled();
   });
 
   it('will announce and reload for a class it could not patch', async () => {

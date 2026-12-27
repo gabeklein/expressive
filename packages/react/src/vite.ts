@@ -140,10 +140,19 @@ const patchClasses = (id: string, classes: string[]) => `\
   const __hot = __accept(${id}, { ${classes.join(', ')} });
   ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
 
-const acceptUpdates = (patch: string, replace: string, record: string) => `\
+/** The browser may run modules loaded together out of order; one older than the last to run takes its classes and changes nothing. */
+const newest = (classes: string[], update: string) => `\
+  const __at = Number(new URL(import.meta.url).searchParams.get('t'));
+  if (__at < import.meta.hot.data.at) {
+  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${name} || ${name};`).join('\n  ')}
+  } else {
+  import.meta.hot.data.at = __at;
+${update}
+  }`;
+
+const acceptUpdates = (update: string, record: string) => `\
 if (import.meta.hot) {
-${patch}
-${replace}
+${update}
   const __exports = { ${record} };
   import.meta.hot.accept((next) => {
     if (!next) return;
@@ -173,11 +182,12 @@ function inject(id: string, body: Node[], ssr = false) {
     hidden.map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
   );
   const replace = ssr ? server(notes, list) : browser(key, notes, list);
+  const update = `${patchClasses(key, classes)}\n${replace}`;
 
   const lines = [
     `import { Model as __Model } from '@expressive/mvc';`,
     `import { accept as __accept } from '@expressive/mvc/hot';`,
-    acceptUpdates(patchClasses(key, classes), replace, record.join(', '))
+    acceptUpdates(ssr ? update : newest(classes, update), record.join(', '))
   ];
 
   return `\n${lines.join('\n')}\n`;

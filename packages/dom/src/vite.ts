@@ -108,10 +108,19 @@ const patchClasses = (id: string, classes: string[]) => `\
   const __hot = __accept(${id}, { ${classes.join(', ')} });
   ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
 
-const acceptUpdates = (patch: string, replace: string, record: string, refresh: string[]) => `\
+/** The browser may run modules loaded together out of order; one older than the last to run takes its classes and changes nothing. */
+const newest = (classes: string[], update: string) => `\
+  const __at = Number(new URL(import.meta.url).searchParams.get('t'));
+  if (__at < import.meta.hot.data.at) {
+  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${name} || ${name};`).join('\n  ')}
+  } else {
+  import.meta.hot.data.at = __at;
+${update}
+  }`;
+
+const acceptUpdates = (update: string, record: string, refresh: string[]) => `\
 if (import.meta.hot) {
-${patch}
-${replace}
+${update}
   const __exports = { ${record} };
   import.meta.hot.accept((next) => {
     if (!next) return;
@@ -143,15 +152,16 @@ function inject(id: string, body: Node[], ssr = false) {
     hidden.map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
   );
   const replace = ssr ? server(notes, list) : browser(key, notes, list);
-  const bind = [
+  const update = [
     classes.length && patchClasses(key, classes),
-    components.length && `  __refresh(${key}, { ${components.join(', ')} });`
-  ];
+    components.length && `  __refresh(${key}, { ${components.join(', ')} });`,
+    replace
+  ].filter(Boolean).join('\n');
   const lines = [
     `import { Model as __Model } from '@expressive/mvc';`,
     classes.length && `import { accept as __accept } from '@expressive/mvc/hot';`,
     components.length && `import { hot as __refresh } from '@expressive/dom/jsx-dev-runtime';`,
-    acceptUpdates(bind.filter(Boolean).join('\n'), replace, record.join(', '), refresh)
+    acceptUpdates(ssr ? update : newest(classes, update), record.join(', '), refresh)
   ];
 
   return `\n${lines.filter(Boolean).join('\n')}\n`;
