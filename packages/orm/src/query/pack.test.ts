@@ -229,6 +229,47 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will name tables in the order their joins need", async () => {
+    const { posts, authors } = await seeded();
+
+    const hop = await Query((where: Any) => {
+      const post = where(posts);
+      const other = where(authors);
+
+      where(other.org).equal(post.author.org);
+      where(post.id).equal(1);
+      where(other.id).asc();
+
+      return other.name;
+    });
+
+    expect(hop).toEqual(["Ann"]);
+
+    const chain = await Query((where: Any) => {
+      const post = where(posts);
+      const b = where(authors);
+      const c = where(authors);
+
+      where(b.id).equal(c.id);
+      where(c.id).equal(post.views);
+
+      return { b: b.name, c: c.name };
+    });
+
+    expect(chain).toEqual([{ b: "Ann", c: "Ann" }]);
+
+    await expect(Query((where: Any) => {
+      const post = where(posts);
+      const b = where(authors);
+      const c = where(authors);
+
+      where(b.id).equal(c.id);
+      where(c.id).equal(b.id);
+
+      return post.id;
+    })).rejects.toThrow("Author needs its own column equal to a column of a table before it.");
+  })
+
   it("will join another class from a server module", async () => {
     const { posts, authors } = await seeded();
 

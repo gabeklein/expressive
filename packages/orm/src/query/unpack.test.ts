@@ -199,6 +199,8 @@ describe("query", () => {
     await expect(pair(equal(1, 2), equal(2, 1))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
     await expect(pair(equal(1, 2), equal(2, 0))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
     await expect(pair(equal(1, 0), equal(2, 1))).resolves.toEqual({ data: expect.any(Number) });
+    await expect(pair(equal(1, 0), { l: [1, "id"], o: "<>", r: { f: [2, "id"] } }, equal(2, 0))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(pair(equal(1, 0), { l: [1, "id"], o: "<>", r: { f: [1, "org"] } }, equal(2, 0))).resolves.toEqual({ data: expect.any(Number) });
     await expect(ask({
       tables: [{ type: "Post" }, { type: "Author" }, { type: "Author", optional: true }],
       where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }, equal(2, 1), { l: [2, "org"], o: "=", r: { f: [0, "views"] } }]

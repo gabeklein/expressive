@@ -14,7 +14,7 @@ interface Shape {
 type Ask = (body: {}) => Promise<any>;
 type Table = Function & { fields?: Map<string, Field>; table?: string; connection?: unknown };
 
-const VIA = new WeakMap<Builder.ITable, Ref>();
+const VIA = new WeakMap<Builder.ITable, [from: Builder.ITable, key: string]>();
 const JOINED = new WeakSet<Cond>();
 const ASKS = new WeakMap<Table, Ask>();
 const NAMES = new WeakMap<Table, string>();
@@ -32,11 +32,9 @@ class Relation extends Field {
       throw new Error(`${this.to} isn't served to this request, so ${this.key} can't be queried through.`);
     }
 
-    const tables = () => [...query.tables.values()];
-    const at = tables().indexOf(from);
     const table = query.use(this.entity as never, this.nullable) as Record<string, Field>;
 
-    VIA.set(tables().at(-1)!, [at, this.key]);
+    VIA.set([...query.tables.values()].at(-1)!, [from, this.key]);
     JOINED.add(query.where(table.id, "=", this) as Cond);
 
     return table;
@@ -75,8 +73,26 @@ function settle(value: unknown): unknown {
   return Object.freeze(value);
 }
 
+function ordered(tables: Builder.ITable[]){
+  const [root, ...rest] = tables;
+  const placed = [root];
+
+  const needs = (table: Builder.ITable) => [
+    ...table.joins.map(cond => cond.right instanceof Field && cond.right.table),
+    VIA.get(table)?.[0]
+  ].filter(other => other && other !== table);
+
+  while (rest.length) {
+    const next = rest.findIndex(table => needs(table).every(other => placed.includes(other as Builder.ITable)));
+
+    placed.push(...rest.splice(Math.max(next, 0), 1));
+  }
+
+  return placed;
+}
+
 function pack(builder: Builder): Tree {
-  const tables = [...builder.tables.values()];
+  const tables = ordered([...builder.tables.values()]);
   const ref = (field: Field): Ref => [tables.indexOf(field.table!), field.key];
 
   const operand = (value: unknown): Operand => {
@@ -122,7 +138,7 @@ function pack(builder: Builder): Tree {
     tables: tables.map(table => {
       const from = VIA.get(table);
 
-      return from ? { from } : { type: NAMES.get(table.type!)!, optional: table.optional || undefined };
+      return from ? { from: [tables.indexOf(from[0]), from[1]] } : { type: NAMES.get(table.type!)!, optional: table.optional || undefined };
     }),
     where: [
       ...tables.flatMap(table => table.joins.filter(cond => !JOINED.has(cond))),
