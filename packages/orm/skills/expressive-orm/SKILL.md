@@ -128,7 +128,7 @@ Requests carry the class's key and field properties - `{ op, type: "Post", where
 
 ### From a server module
 
-Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property its column doesn't keep back, nothing of a class with neither rule. So give the class its static `read` and `write` - its body never reaches the browser.
+Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to the function `Class.server()` returns, answering as `Remote.handle` does - every stored property its column doesn't keep back, nothing of a class with neither rule. So give the class its static `read` and `write` - its body never reaches the browser.
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - Throws, naming the method: `get(id)`, `new`, `where`, `count`, writes by filter, insert options. A relation reads as its id.

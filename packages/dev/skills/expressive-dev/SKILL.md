@@ -395,7 +395,7 @@ await Shelved.add({ title: "Dune" });  // whatever the package's client class of
 - Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
 - Generation loads the class blank: extend it or build a `Query` on it at module scope, call its statics and await the query from methods. One read or awaited as a route module loads, or in a route's field initialiser, fails generation.
 - Prerendering loads the client class from `rpc-runtime`. A send during a page's render is a call - that page stays in the browser.
-- A class whose base has no `static server` answers its own calls 500 - naming it in dev - at the first call, not at startup.
+- A class whose base has no `static server`, or whose `server` throws, is async or returns no function, answers its own calls 500 - naming it in dev - at the first call, not at startup. The module's other calls run.
 - Dev follows edits to the class's module. Restart after changing a package's `rpc-runtime` or `package.json`.
 
 ## env and index.dev.ts

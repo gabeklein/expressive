@@ -210,9 +210,13 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path,
         const answer = (name: string, cls: unknown) => {
           const address = `${prefix}/${[...at, name].join("/")}`;
 
-          const held = () => serverOf({ [address]: cls })[address];
-
-          return typeof (cls as { server?: unknown }).server == "function" ? held() : (body: unknown) => held()(body);
+          try {
+            return serverOf({ [address]: cls })[address];
+          } catch (error) {
+            return () => {
+              throw error;
+            };
+          }
         };
 
         return {
