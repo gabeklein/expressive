@@ -63,34 +63,9 @@ user = def<User>((key, self) => {
 
 Per-option contract: JSDoc on hover, or `node_modules/@expressive/mvc/dist/field/def.d.ts`.
 
-## Overrides - `def(this)`
+## Redeclared by a Subclass
 
-A subclass field of the same name replaces an instruction before it runs - silently. A base class whose instructions carry behavior claims them in its constructor:
-
-```ts
-class Mesh extends Model {
-  geometry = def<Geometry>((key, self, state) => {
-    if (key in state) object.geometry = state[key];
-
-    return { set: (next) => void (object.geometry = next) };
-  });
-
-  constructor(...args: Model.Args) {
-    super(...args);
-    def(this);
-  }
-}
-```
-
-It covers every instruction on the instance so far, inherited ones included. Each class declaring its own calls it again. What a subclass then declares:
-
-- **plain value** - replaces `value`; the factory runs and finds it in `state[key]`. `set` is not called for it. Assign `state[key]` to change it, or delete it to keep it out of the store.
-- **another instruction** - defines the field. The claimed factory still runs, its `set` called for each value the field holds, as an effect; `value` and `get` are unused.
-- **`undefined`** - no override, so a type-only redeclaration is harmless.
-
-`def(factory, { overridden(key, next) {} })` decides otherwise - `next` is the value, or a symbol for an instruction. Return `true` to discard the override with a warning, `false` to give up the field, throw to fail activation. The most derived instruction is asked first, so the base class has the last word.
-
-Claimed built-ins: `set` keeps its callback, and without one gives way to another instruction. A computed gives way to an instruction and throws for a plain value. `ref`, `get`, `has` and `map` throw for either.
+A subclass field of the same name replaces an instruction before it runs - silently. `def(this)` in the declaring class's constructor keeps it: a plain value becomes its starting value, found in `state[key]`; another instruction defines the field while this one's `set` receives each value. `def(factory, { overridden })` discards or rejects. See [extending.md](../extending.md).
 
 ## Snapshot Opt-Out
 

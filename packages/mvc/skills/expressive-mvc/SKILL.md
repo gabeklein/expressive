@@ -117,6 +117,8 @@ Field initializers that configure reactive behavior. Each has multiple overloads
 | `has()` | Owned collections - an ordered list of values, or a pool of spawned members. Pools are for per-item UI state (selection, progress, row actions). Class first (`has(Row)`); factory when the seed isn't the init | [field/has.md](field/has.md) |
 | `def()` | Low-level custom property behavior                                                                      | [field/def.md](field/def.md) |
 
+A subclass field replaces a base class's instruction of the same name, silently. A base meant for extension calls `def(this)` in its constructor to keep the behavior - see [extending.md](extending.md).
+
 For **computed values**, declare a normal class getter - getters on a Model subclass are auto-promoted to memoized, dependency-tracked properties. See [state/computed.md](state/computed.md) for tracking rules and when a derivation should *not* be a getter.
 
 `pending(work)` is not a field helper but imports alongside them - it marks the updates `work` queues non-urgent and resolves once every reader has taken them. See [Transitions](component.md#transitions).
@@ -322,6 +324,8 @@ Each package ships its own skill at `node_modules/@expressive/<pkg>/skills/expre
 - [state/context.md](state/context.md) - Context system, root context, home context, ownership rules, `Context.get`/`resolve`, writing a host
 - [state/types.md](state/types.md) - TypeScript type aliases and utility types
 
+- [extending.md](extending.md) - Base classes whose field behavior survives redeclaration: `def(this)`, `overridden`, recipes for syncing, persistence and merged defaults
+
 Instructions: `field/*.md`, linked from the [helper table](#instructions--reactive-helpers).
 
 ### Component
@@ -370,7 +374,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 | `essentials` | `counter`, `computed`, `fetch`, `async`, `async-effect`, `await-effect`, `private`, `unmanaged` |
 | `component` | `props`, `subcomponents`, `lifecycle`, `injection`, `headless`, `suspense`, `boundary`, `custom` |
 | `composition` | `nested`, `context`, `concerns`, `globals` |
-| `instructions` | `set`, `set-factory`, `set-computed`, `get`, `get-downstream`, `ref`, `ref-multiple`, `map`, `map-insert`, `has`, `has-list`, `def` |
+| `instructions` | `set`, `set-factory`, `set-computed`, `get`, `get-downstream`, `ref`, `ref-multiple`, `map`, `map-insert`, `has`, `has-list`, `def`, `def-override` |
 | `router` | `overview`, `browser`, `params`, `query`, `guards`, `transitions`, `nav`, `wizard` |
 
 ## Auditing & Evaluation

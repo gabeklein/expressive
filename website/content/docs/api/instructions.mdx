@@ -360,6 +360,40 @@ The factory runs during activation and can return:
 
 Setter callbacks behave like `set()` callbacks: throw `false` to reject, throw `true` to accept silently, return a value to transform.
 
+### `def(this)` - keep instructions a subclass redeclares
+
+A subclass field replaces a base class's instruction of the same name before it ever runs. Call `def(this)` in the constructor of the class that declares them, and they stay in charge:
+
+```ts
+class Player extends Model {
+  volume = clamped(50, 0, 100);
+
+  constructor(...args: Model.Args) {
+    super(...args);
+    def(this);
+  }
+}
+
+class Loud extends Player {
+  volume = 80; // a new default - still clamped
+}
+```
+
+A plain value becomes the instruction's starting value, which its factory finds in `state[key]`. If the subclass uses another instruction, that one defines the field and the original's `set` is called with each value it holds.
+
+### `def(factory, { overridden })`
+
+Decide what happens instead. `overridden(key, next)` runs when a claimed field was redeclared, with the plain value or a symbol standing for an instruction.
+
+| Return       | Outcome                                       |
+| ------------ | --------------------------------------------- |
+| nothing      | the default described above                    |
+| `true`       | the override is discarded, with a warning     |
+| `false`      | the override wins, this instruction never runs |
+| throws       | activation fails                              |
+
+See [Base Classes](/docs/guides/base-classes) for the full picture and recipes.
+
 > Nesting instances needs no instruction at all. `child = new Child()` is auto-parented, activated, and destroyed with its parent.
 
 <br />
