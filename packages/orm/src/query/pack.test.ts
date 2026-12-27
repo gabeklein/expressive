@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { date, internal, num, str } from '../fields';
+import { date, internal, key, num, str } from '../fields';
 import { Memory } from '../memory';
 import { one } from '../one';
 import { Type as Thin } from '../rpc-runtime';
@@ -151,7 +151,7 @@ describe("client query", () => {
   })
 
   it("will throw for a property its server doesn't share, wherever it is read", async () => {
-    const { posts } = await seeded();
+    const { posts, stand } = await seeded();
     const refused = (name: string) => `${name} can't be used in a Query on a client - it is internal, or not a stored property.`;
 
     await expect(Query((where: Any) => where(posts).note)).rejects.toThrow(refused("Post.note"));
@@ -160,6 +160,21 @@ describe("client query", () => {
     expect(() => Query((where: Any) => { where(where(posts).note).equal("x") })).toThrow(refused("Post.note"));
     expect(() => Query((where: Any) => where(posts).author.hash)).toThrow(refused("Author.hash"));
     expect(() => Query((where: Any) => { where(String(where(posts))) })).not.toThrow(/can't be used/);
+    expect(() => Query((where: Any) => { JSON.stringify(where(posts)) })).not.toThrow();
+
+    class Pick extends Type {
+      id: Any = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+    }
+
+    Memory.new({ Pick });
+    Pick.on({ read: () => true });
+
+    const picks = stand(Pick);
+
+    await expect(Query((where: Any) => where(picks).a)).resolves.toEqual([]);
+    expect(() => Query((where: Any) => where(picks).id)).toThrow("Pick.id can't be used in a Query on a client - its key is composite, so name the parts.");
   })
 
   it("will not reject unhandled where a refused Query is never awaited", async () => {

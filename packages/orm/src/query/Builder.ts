@@ -254,9 +254,9 @@ class Builder {
     const { fields, schema } = type;
     const { tables } = this;
 
-    const missing = MISSING.get(type.connection!);
+    const missing = MISSING.get(this.connection!);
     const proxy = missing ? create(new Proxy({}, {
-      get: (on, key) => typeof key == "string" && !(key in on) ? missing(type, key) : Reflect.get(on, key)
+      get: (on, key) => typeof key == "string" && !(key in on) && key != "then" && key != "toJSON" ? missing(type, key) : Reflect.get(on, key)
     })) : {};
     const table: Builder.ITable = {
       name: type.table,

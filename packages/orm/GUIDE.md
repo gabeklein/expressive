@@ -357,7 +357,7 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets. Nothing else does: with no gate anyone can call it, with `read: () => true` anyone who can call it reads every row, and the page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, `internal` which properties. A class with no rule serves nothing; past that the defaults are open - with no gate anyone can call it, with `read: () => true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules-and-hooks), hooks - sharing every stored property of a class a rule covers but those marked `internal`, and nothing of one no rule covers.
 
@@ -373,7 +373,7 @@ The client gets a stand-in made by the package's `rpc-runtime`: the class body, 
 
 #### A Query on a page
 
-`Query` takes a class from a server module as a table. Import it from `@expressive/orm`, whichever package the class is built on - on a page, `@expressive/postgres` brings `pg` and PGlite into the client build:
+`Query` takes a class from a server module as a table. Import it from the package as usual - except on `@expressive/postgres`, whose page import adds `pg` and PGlite chunks to the client build: add `@expressive/orm` as a dependency and import it from there:
 
 ```ts
 import { Query } from "@expressive/orm";

@@ -165,7 +165,7 @@ function pack(builder: Builder): Tree {
 }
 
 function missing(type: Function, key: string): never {
-  throw new Error(`${type.name}.${key} can't be used in a Query on a client - it is internal, or not a stored property.`);
+  throw new Error(`${type.name}.${key} can't be used in a Query on a client - ${key == "id" ? "its key is composite, so name the parts" : "it is internal, or not a stored property"}.`);
 }
 
 function equip(type: Table, shape: Shape, sender: Sender){
