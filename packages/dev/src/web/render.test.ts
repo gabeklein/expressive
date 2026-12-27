@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Kept } from "./modules";
+import type { Kept } from "../vite/modules";
 import { launch, type Page } from "./render";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));

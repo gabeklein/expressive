@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { LOADED, PRERENDERED, hasPages, resolveProject } from "./project";
-import type { BuildOptions } from "./build";
-import type { Kept } from "./modules";
+import type { BuildOptions } from "../vite/build";
+import type { Kept } from "../vite/modules";
+import { hasPages, resolveProject } from "../vite/project";
 import { launch, type Page } from "./render";
+import { LOADED, PRERENDERED } from "./shell";
 
 export const FALLBACK = "200.html";
 
