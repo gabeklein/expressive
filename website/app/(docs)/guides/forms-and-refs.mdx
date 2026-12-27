@@ -5,8 +5,6 @@ description: Validation callbacks, debouncing, and mutable references
 
 Forms are where state management accumulates the most junk - fields, validation, touched/dirty tracking, submission state, error messages. Expressive covers all of it with two tools: the `set` callback form for validation, and the `ref` instruction for DOM handles.
 
-<br />
-
 ## The set callback
 
 `set(initial, callback)` creates a writable property whose callback runs on every assignment. The callback can reject the update, accept it silently, or schedule follow-up work.
@@ -30,8 +28,6 @@ class LoginForm extends Model {
 | Return `void`           | Accept normally.                                                    |
 
 > Note it's `throw false`, not `return false` - a return value doesn't reject anything.
-
-<br />
 
 ## Validation
 
@@ -75,8 +71,6 @@ Every getter re-runs whenever a dependency changes, and `submit` reads `valid` l
 
 > **Don't validate user input by rejecting it.** `throw false` discards the write, so a half-typed value never lands. `if (!value.includes('@')) throw false` makes the field impossible to type into - the first keystroke is rejected, so it can never reach a value containing `@`. Reject only what should never be stored at all; express "is this acceptable yet" as a getter, which also gives you somewhere to put the message.
 
-<br />
-
 ## Debouncing
 
 Return a cleanup function to cancel in-flight work when the value changes again:
@@ -98,8 +92,6 @@ class Search extends Model {
 
 The same pattern works for abort controllers, observer subscriptions, or any resource that should be disposed when a new value arrives.
 
-<br />
-
 ## Change tracking
 
 The callback receives the previous value too, so transitions are easy to detect:
@@ -114,8 +106,6 @@ class Field extends Model {
   });
 }
 ```
-
-<br />
 
 ## Touched and dirty
 
@@ -180,8 +170,6 @@ class ProfileForm extends Model {
 ```
 
 `dirty` is computed, so a save button `disabled={!form.dirty}` enables the moment an edit lands - and disables again if the user reverts it by hand.
-
-<br />
 
 ## Refs
 
@@ -276,8 +264,6 @@ class Form extends Model {
 
 The map function runs lazily once per key and its result is cached. This is the hook for building custom controlled-input abstractions.
 
-<br />
-
 ## Complete form example
 
 Putting it together - validation, focus, submission state, all in one class:
@@ -365,8 +351,6 @@ class ContactForm extends Component {
 ```
 
 > Every concern lives in the class, and `render()` is the last method in it - a projection of the fields above. And because the class is portable, a reusable `Form` base your whole team extends is one refactor away - that's the [featured/forms](/examples/featured/forms) example. 🚀
-
-<br />
 
 ## Next
 

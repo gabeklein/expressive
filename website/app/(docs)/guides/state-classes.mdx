@@ -17,8 +17,6 @@ class Counter extends Model {
 }
 ```
 
-<br />
-
 ## Instantiation
 
 Create instances with `Model.new()`, not `new Model()`:
@@ -44,8 +42,6 @@ const counter = Counter.new({ count: 10 }, (self) => {
   return () => console.log('destroyed');
 });
 ```
-
-<br />
 
 ## Properties
 
@@ -127,8 +123,6 @@ The `_` treatment applies to class fields, set up when the instance activates. A
 
 To hold a DOM element, or a mutable value whose changes other code should hear about, use [`ref`](/docs/guides/forms-and-refs).
 
-<br />
-
 ## Methods
 
 Methods are auto-bound on first access. Destructure them freely - except `_` methods, which stay unbound like plain class methods:
@@ -143,8 +137,6 @@ increment(); // `this` is correct
 - Overwriting a method works: `counter.increment = () => { ... }`.
 
 Methods called inside a tracked effect do **not** create subscriptions for the properties they read. This is deliberate: methods are "actions", not "observations". If you want an effect to re-run when a method's inputs change, read those properties through the tracking proxy directly.
-
-<br />
 
 ## The `is` property
 
@@ -171,8 +163,6 @@ state.get((current) => {
 ```
 
 Silent reads are for when you need a value at a point in time, but a change to it shouldn't trigger a re-run.
-
-<br />
 
 ## Lifecycle
 
@@ -329,8 +319,6 @@ This is automatic in React - a Component destroys its instance on unmount, and s
 
 A write that lands afterward - a late fetch, a timer nobody cleared - is stored without notifying anyone, so the code that made it runs to its end. Each such write is reported to [`catch` handlers](#class-level-setup-with-modelon) with kind `dead`; unhandled, it outputs nothing. One late completion is harmless; repeated late writes mean work outlived its owner, so cancel it in a cleanup rather than guarding writes. Subscribing to a destroyed instance still throws.
 
-<br />
-
 ## Child instances
 
 Assign an instance to a field and it becomes a managed child:
@@ -363,8 +351,6 @@ function UserStreet() {
 }
 ```
 
-<br />
-
 ## Constructor arguments
 
 Beyond initial values and callbacks, `.new()` accepts arrays of arguments (flattened) and a [`Context`](/docs/guides/context) to make the instance's home - given several, the first wins. A callback may return a cleanup, an object to assign, more arguments, or a promise - a rejected promise is reported to [`catch` handlers](#class-level-setup-with-modelon) with kind `setup` and, unhandled, escapes uncaught. All are applied in order during activation:
@@ -383,8 +369,6 @@ const t = Test.new(
 ```
 
 For framework code accepting arbitrary args, see `Model.Args` in the [API reference](/docs/api/state).
-
-<br />
 
 ## Inheritance
 
@@ -418,8 +402,6 @@ class UserQuery extends Query<User> {
 
 Subclasses can override methods and add fields. Instructions defined on the base class are inherited and re-initialized per instance.
 
-<br />
-
 ## Iteration
 
 A Model instance is iterable, yielding `[key, value]` pairs for its managed properties:
@@ -429,8 +411,6 @@ for (const [key, value] of state) {
   console.log(key, value);
 }
 ```
-
-<br />
 
 ## Next
 

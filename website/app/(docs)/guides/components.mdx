@@ -25,8 +25,6 @@ class Counter extends Component {
 
 Properties read via `this` in `render()` are tracked. When one changes, the component refreshes - no hooks required, or even used. [Try it live](/examples/essentials/counter).
 
-<br />
-
 ## When to reach for Component
 
 Use **`Component`** when state is intrinsic to display logic. Form inputs, media players, data grids, app and route entrypoints - things where behavior and rendering move together. A hook-heavy route shell or tab panel doesn't need to become `FooState` plus `FooView`; when the rendered thing owns the behavior, make the rendered thing the class.
@@ -39,8 +37,6 @@ Usually a Component defines `render()`. Without one, children pass through while
 > Don't use Component just because something is contextual. Components carry React-facing properties (`props`, `state`, `setState`...), which makes `.get()` IntelliSense noisier. Headless state should stay in a `Model`.
 
 The real payoff is reusability through inheritance. You build a Component once - lifecycle, reactivity, and error handling baked in - then extend and fill in the blanks.
-
-<br />
 
 ## Custom primitives via inheritance
 
@@ -104,8 +100,6 @@ class Accordion extends Toggle {
 
 A subclass `render()` replaces the base's like any method override; call `super.render(props)` to wrap it instead.
 
-<br />
-
 ## Persistent identity
 
 Component instances survive across renders. `this` is stable - store references, pass it to external objects, hold imperative state (Sets, Maps, WebSocket connections) without losing anything between renders.
@@ -140,8 +134,6 @@ class ChatRoom extends Component {
 No stale closures, no dependency arrays - just an object with methods. 🏝
 
 Sockets, timers and listeners belong in an effect declared in `new()`, which first runs once the element commits, client-only. The `new()` body also runs during server render, where its cleanup never does.
-
-<br />
 
 ## Props
 
@@ -199,8 +191,6 @@ Every Component accepts these regardless of state fields:
 
 > `is` runs after props apply but **before** the `new()` lifecycle hook - so it can configure state that `new()` then observes. Use `ref` for post-mount imperative access, `is` when you need the instance during construction.
 
-<br />
-
 ## Children and context
 
 Component instances are automatically provided to React context. Without an explicit `render()`, children pass through a context provider.
@@ -238,8 +228,6 @@ class ThemedButton extends Component {
 ```
 
 More on this in [Context](/docs/guides/context), with a full example at [composition/context](/examples/composition/context).
-
-<br />
 
 ## Subcomponents
 
@@ -285,8 +273,6 @@ Key behaviors:
 
 Subcomponents are **extension points**, not a general decomposition tool. Ask whether a subclass would reasonably replace or wrap that renderer - `Toggle.Active`, a grid's `Row`, chrome a theme variant swaps. If not, pull the busy section into a plain function component calling `Dashboard.get()` instead; it keeps dependencies local without the override machinery. [See them in action](/examples/component/subcomponents).
 
-<br />
-
 <Playground of="component/subcomponents" />
 
 ## Suspense
@@ -307,8 +293,6 @@ class DataView extends Component {
 The JSX `fallback` prop overrides the class property for that instance. Set `fallback` to `false` (prop or property) to opt out of the component's own boundary entirely - suspension then bubbles to the nearest ancestor.
 
 Opting out only works when the pending value is owned *above* the boundary that catches the suspension. A boundary rebuilds the subtree it retries, so state owned below it is reconstructed on every retry and requests again - a silent infinite retry loop. [See both halves side by side](/examples/component/suspense).
-
-<br />
 
 ## Error boundaries
 
@@ -344,8 +328,6 @@ The boundary covers render errors only. A component's own lifecycle and effect f
 
 Per-feature error handling without nesting `<ErrorBoundary>` wrappers. See the full recovery flow at [component/boundary](/examples/component/boundary).
 
-<br />
-
 ## Lifecycle
 
 Components inherit the full Model lifecycle:
@@ -376,8 +358,6 @@ class Timer extends Component {
 
 Component handles React strict mode correctly - only one instance is created despite double-mounts.
 
-<br />
-
 ## Rendering an instance
 
 An activated Component instance renders where you place it - useful when another object or collection owns its lifecycle:
@@ -393,8 +373,6 @@ const second = Item.new({ label: 'Second' });
 - Each instance is keyed by `key`, defaulting to its unique id. Override the readonly `key` property for an application-defined identity.
 - Placing subscribes and provides context as usual, but the placement doesn't own the instance: unmounting only detaches, and its effects are not held for the placement. The owner destroys it with `instance.set(null)`.
 - One instance may appear beneath separate parents.
-
-<br />
 
 ## Next
 

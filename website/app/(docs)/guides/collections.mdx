@@ -7,8 +7,6 @@ Reactivity in Expressive is keyed to assignment. `this.items = [...]` dispatches
 
 That's the trade for cheap, predictable updates, and there are a few good ways to work with it. Pick by how granular you need to be.
 
-<br />
-
 ## Copy-on-write
 
 The zero-machinery answer. Replace the collection instead of mutating it:
@@ -29,8 +27,6 @@ class TodoList extends Model {
 
 Every subscriber of `items` updates, once, at the next flush. For most lists this is plenty - the spread is cheaper than it looks, and there's nothing new to learn.
 
-<br />
-
 ## Announcing a mutation
 
 If you'd rather mutate in place, tell the instance about it yourself. `set(key)` dispatches an update event for a property without changing its value:
@@ -47,8 +43,6 @@ class TodoList extends Model {
 ```
 
 Anything subscribed to `items` re-runs. Granularity is still the whole property - subscribers can't tell *what* changed, only that something did.
-
-<br />
 
 ## Child instances
 
@@ -76,8 +70,6 @@ class TodoList extends Model {
 The list owns membership (copy-on-write for add/remove); each item owns its fields. A row component subscribing to one `Item` re-renders when *that item* changes, and the list doesn't. [Try it live](/examples/instructions/has).
 
 > Adding and removing still goes through reassignment here - the array itself is ordinary. The per-item reactivity comes from each entry being an instance.
-
-<br />
 
 ## has()
 
@@ -190,8 +182,6 @@ class TodoList extends Model {
 
 > In `@expressive/react` a collection of Components renders directly - `<ul>{this.todos}</ul>` - no spread and no keys. See [Components](/docs/guides/components).
 
-<br />
-
 ## map()
 
 When entries are addressed by name rather than position, use `map()`:
@@ -271,8 +261,6 @@ class Game extends Model {
 }
 ```
 
-<br />
-
 ## In action
 
 Tic-tac-toe is a list's home turf - a fixed board where each cell is one index, and each move should repaint one square:
@@ -280,8 +268,6 @@ Tic-tac-toe is a list's home turf - a fixed board where each cell is one index, 
 <Playground of="featured/tictactoe" />
 
 Note the computed `winner` getter reading `board` through tracking - it recomputes only when the cells it checked actually change. Not bad for one collection. ✨
-
-<br />
 
 ## Next
 

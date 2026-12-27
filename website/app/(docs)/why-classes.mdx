@@ -7,8 +7,6 @@ React's hook model made a bold trade-off: instead of organizing code around data
 
 That trade-off works beautifully for small components. It falls apart as features grow.
 
-<br />
-
 ## One feature, two shapes
 
 Here's a moderately complex feature - a user settings form with fetch, dirty-checking, and save - written both ways. Flip between them:
@@ -158,8 +156,6 @@ function UserSettingsForm() {
 
 When the form *is* the feature, the class can render it instead: `class UserSettings extends Component` with a `render()`. A Component provides itself to everything it renders, so pieces of the form split out as functions calling `UserSettings.get()` - no wiring, no props. Either way, function components hold no state; they project it.
 
-<br />
-
 ## What this buys you
 
 ### Cohesion
@@ -200,8 +196,6 @@ Nothing in a Model imports React. The same class tree runs headless under `App.n
 
 The class *is* the type. Destructures are inferred, refactors propagate, and context lookups are keyed by the class itself - no `createContext<T>()` boilerplate. You don't write types for Expressive; you write classes, and TypeScript does the rest.
 
-<br />
-
 ## The real argument: navigability
 
 The deepest reason to move state into classes isn't performance, or even test coverage. It's **navigability** - how quickly a human (or an AI) can load the relevant code into their head.
@@ -211,8 +205,6 @@ In a hook-heavy codebase, features are spread across hook calls, custom hooks, c
 In a class-heavy codebase, a feature is one class. Open it, read it, understand it. The hierarchy is the class hierarchy. The data flow is method calls. Every tool you already have for reading code - outline views, go-to-definition, find-references - works exactly the way you expect.
 
 This is also why classes are unusually friendly to agents. A Model class is a self-contained unit with an explicit shape. An AI reading a hook-based component has to reconstruct the data model from execution order; an AI reading a Model class just reads the class.
-
-<br />
 
 ## What you give up
 
@@ -224,8 +216,6 @@ To be honest about the trade-off:
 - **Familiarity for new hires** - engineers used to Redux or Zustand will need a brief ramp-up on classes and instructions.
 
 Expressive coexists with hooks - `useState` is fine for a toggle in a leaf, and React's own hooks still bridge in at the edges. What it does not offer is a hook-shaped way to own state: ownership lives in classes, which is what lets the same code move between hosts.
-
-<br />
 
 ## Next
 

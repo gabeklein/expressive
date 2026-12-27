@@ -5,8 +5,6 @@ description: Loading data, handling errors, and working with Suspense
 
 Async data is a first-class citizen in Expressive. You don't need a query library, middleware, or thunks - async factories and Suspense integration are built into the `set` instruction.
 
-<br />
-
 ## Async factories
 
 Pass an async function to `set()` and the property becomes a promise-backed value. Accessing it before resolution throws a Suspense-compatible promise; accessing it after resolution returns the value.
@@ -48,8 +46,6 @@ avatar = set(async () => fetchAvatar(), false); // User['avatar'] | undefined
 >
 > Whichever boundary catches, the pending value must be owned **above** it. A boundary rebuilds the subtree it retries, so an instance created below it is constructed again on every retry and requests again - a silent loop.
 
-<br />
-
 ## Required placeholders
 
 A `set<T>()` with no argument is a **required** property - initially undefined, and reading it throws Suspense until something assigns a value:
@@ -69,8 +65,6 @@ The async `user` factory reads `this.userId`. If `userId` hasn't been assigned, 
 > **Good to know:** <br/>
 > If the instance is destroyed while something still awaits a pending property, that promise **rejects** (`Session-K3Q9ZB is destroyed.`) rather than hang forever. Anything awaiting a suspense throw should expect that.
 
-<br />
-
 ## Avoid direct promises
 
 Pass a factory, not a raw Promise:
@@ -82,8 +76,6 @@ class Config extends Model {
 ```
 
 A promise built in a field initializer would start before the instance is activated - in React StrictMode or other abandoned constructions, that work continues with no live instance to receive it. So `set()` refuses outright: handing it a Promise throws a `TypeError` at init (*"Direct promises are not supported... Use `set(() => promise)` instead."*). With a factory, work doesn't start until the instance is live.
-
-<br />
 
 ## Async methods
 
@@ -112,8 +104,6 @@ class LoginForm extends Model {
 
 No `useCallback`, no dependency arrays, no stale closures. The method reads live state via `this` every time it runs - async stuff is pretty low maintenance when dispatch is already taken care of.
 
-<br />
-
 ## Refreshing async data
 
 Factory-backed properties are writable - assign a fresh value to refresh:
@@ -131,8 +121,6 @@ class Feed extends Model {
 A write takes over from the factory: if the first load is still pending, its result is discarded and anything suspended on `posts` settles to the written value. A `readonly` field rejects direct assignment at compile time.
 
 Subscribers update as normal. If you want the factory itself to re-run from scratch, destroy and recreate the instance - or build the refresh semantic into a regular async method, like the `Query` base below.
-
-<br />
 
 ## Error handling
 
@@ -170,8 +158,6 @@ The full `catch()` and `fallback` semantics live in [Components](/docs/guides/co
 
 A rejection nobody renders is different. An async `new()`, or a constructor callback returning a promise, has no reader for its failure to reach - the instance is still created, and the rejection goes to the class's [`catch` handlers](/docs/guides/state-classes#class-level-setup-with-modelon) with kind `setup`. Unhandled, it escapes uncaught. The same goes for an async method that keeps writing after its instance is destroyed: those writes are stored, reported with kind `dead`, and unhandled, output nothing.
 
-<br />
-
 ## Reusable async patterns
 
 A base class can encapsulate a loading pattern that subclasses specialize:
@@ -197,8 +183,6 @@ class UserQuery extends Query<User> {
 
 The library ships no query abstraction because you don't need one - the shape that fits your app is a dozen lines of class code. A worked version of this exact pattern (request bookkeeping, reset) is at [essentials/fetch](/examples/essentials/fetch).
 
-<br />
-
 ## Suspense in effects
 
 Effects registered via `state.get(effect)` also participate in Suspense. If an effect reads a pending value, it pauses and retries when the value resolves:
@@ -211,8 +195,6 @@ state.get((current) => {
 ```
 
 While paused, updates to other tracked properties don't re-trigger it - the effect simply resumes once the value lands. Same mechanism React uses for components; you get it everywhere for free.
-
-<br />
 
 ## Debounced async via setter callbacks
 
@@ -234,8 +216,6 @@ class Search extends Model {
 ```
 
 The callback returns a cleanup function, called before the next update (or on destruction). That covers debouncing, abort controllers, and any other "cancel the previous thing when a new thing arrives" pattern.
-
-<br />
 
 ## With a query library
 
@@ -279,8 +259,6 @@ class Todos extends Component {
 Assigning an unchanged value is a no-op - no event fires - so re-passing the query result on every render costs nothing while the cache is stable. `filter` is never passed, so it stays the control's own. Writes flow the other way as ordinary assignments; a mutation hook can go at the top of `render()`, which runs as a real function component, so hooks are legal there.
 
 For data without cross-view cache requirements, the [async factory](#async-factories) and [async method](#async-methods) patterns above cover fetching with no second library at all - reach for a query library when you need its cache semantics, not to fetch.
-
-<br />
 
 ## Next
 

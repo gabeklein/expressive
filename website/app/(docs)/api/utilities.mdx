@@ -5,8 +5,6 @@ description: Framework-agnostic helpers - pending, Context, unbind, and the obse
 
 Everything on this page comes from `@expressive/mvc` - the core package under every adapter. Import it from there, by name; the import paths matter here.
 
-<br />
-
 ## Where things live
 
 The core package has a main entry and a few subpaths:
@@ -46,8 +44,6 @@ import { accept, replaced } from '@expressive/mvc/hot';
 An adapter such as `@expressive/react` is imported once, for its side effect, in your app's entry (`import '@expressive/react'`). It exports nothing for app code; `Model`, `Component`, the instructions and friends come from `@expressive/mvc`. The core package is a peer dependency of the adapter, so install both.
 
 > There is no `Observable` export. The protocol symbol is named `Observer`, on the `/observable` subpath. (That subpath also exports `queued` and `capture` - plumbing Model itself uses; you'll probably never need them.)
-
-<br />
 
 ## `watch(target, callback, recursive?, scheduler?)`
 
@@ -92,8 +88,6 @@ Adapters may supply `scheduler` to bracket this subscriber's replay when it was 
 - Return `null` to make the effect one-shot. A returned Promise is ignored, so async effects are fine.
 - Pass `true` as the third argument to require values - reading an `undefined` property then throws `Error: X.key is required in this context.`
 
-<br />
-
 ## `listener(target, callback, select?)`
 
 The raw event stream underneath everything else. The callback receives every signal the target emits:
@@ -132,8 +126,6 @@ Behavior worth knowing:
 - Pass `select` (one signal or a `Set`) to filter which signals reach the callback.
 - The return value unsubscribes; it reports `true` if a listener was actually removed.
 
-<br />
-
 ## `event(target, key?, silent?)`
 
 Dispatch a signal manually.
@@ -150,8 +142,6 @@ event(state, null);                 // terminal - same as state.set(null)
 Pass `silent: true` to record a key into the current batch without notifying key listeners immediately.
 
 > `event(target)` with no key is the activation signal itself. This is exactly the difference between `new Model()` and `Model.new()` - the latter constructs, then calls `event(instance)`.
-
-<br />
 
 ## `touch(target, key, value?)`
 
@@ -195,8 +185,6 @@ Now `watch(counter, ...)` works - no Model required. ✨
 
 This is a headless seam. React components subscribe through a Component's `render()` or [`Model.get()`](/docs/api/state#modelget), so reaching React with a custom observable means wrapping it in a Model; there is no hook that subscribes to an arbitrary object.
 
-<br />
-
 ## `observer(target, create?)`
 
 Fetch (or attach) the dispatch record behind an observable.
@@ -212,8 +200,6 @@ function observer(state: object, create?: boolean): Observer | undefined | null;
 - `observer(obj, true)` opts a plain object into the event system; it throws if the object was already terminated.
 
 `Observer` is also exported - the unique symbol used as the protocol key on participating objects. Useful for tooling; rarely needed in application code.
-
-<br />
 
 ## `pending(work)`
 
@@ -259,8 +245,6 @@ Only meaningful inside a replay carrying pending work; elsewhere it returns `und
 
 The writer's promise never rejects. An exception thrown by `work` itself propagates synchronously from the call; a reader that throws while replaying is reported to [`catch` handlers](/docs/api/state#error-handling) with kind `effect` and does not reach the writer.
 
-<br />
-
 ## `unbind(fn)`
 
 Get the original prototype function back from an auto-bound method.
@@ -272,8 +256,6 @@ const raw = unbind(state.someMethod);
 ```
 
 Model auto-binds methods on first access, so you can destructure and pass them around freely. `unbind` reverses that - handy when you need identity comparison against the prototype, or want to re-wrap the raw function.
-
-<br />
 
 ## `Context`
 
@@ -402,8 +384,6 @@ ctx.get(Parent).foo = undefined;
 ctx.get(Foo); // the Bar instance - healed
 ```
 
-<br />
-
 ## `@expressive/mvc/hot`
 
 Class hot reload. You normally get it through a dev-server plugin (`@expressive/react/vite`, `@expressive/dom/vite`) rather than calling it yourself: an edited class is patched onto the one already loaded, so context, imports and `instanceof` keep working and live instances keep their values. Methods, getters, `render`, subcomponents and statics take the new definition; `new()`, constructor args and field initializers do not rerun. A change a patch can't carry - a field, the constructor or `new()`, a member switching between method and getter, a replaced parent class, or any class declaring `#private` members - replaces the class instead, and the module reloads.
@@ -424,8 +404,6 @@ interface Replaced {
 - `replaced(listener)` reports each class `accept` replaced rather than patched, synchronously while the module re-runs, so a server host can retire instances of `prev` first. Returns an unsubscribe.
 
 The registry is keyed by `id`, so it works wherever edited modules re-run while mvc stays loaded - the browser, and Vite's server module runner.
-
-<br />
 
 ## See also
 

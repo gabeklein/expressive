@@ -11,8 +11,6 @@ import { set, get, ref, def, has, map } from '@expressive/mvc';
 
 All instructions return a symbol at definition time that the library resolves into a real typed value during activation. TypeScript sees the declared type; the runtime sees the symbol until init.
 
-<br />
-
 ## `set`
 
 The most versatile instruction. Handles default values, placeholders, lazy/async factories, validation callbacks, and reactive computed values.
@@ -160,8 +158,6 @@ Passing a raw Promise fails fast: `TypeError: Direct promises are not supported 
 
 Use a factory (`set(() => promise)` or `set(async () => value)`) so async work starts during activation/access. A promise constructed in a field initializer can keep running for instances React abandons, especially under StrictMode.
 
-<br />
-
 ## `get`
 
 Context lookup. Fetches another instance from the ambient context hierarchy.
@@ -242,8 +238,6 @@ owned = get(Model, true); // every Model this one owns
 - Downstream collections ignore redundant registrations of the same instance.
 - Downstream callbacks run their cleanup before either side is destroyed.
 
-<br />
-
 ## `ref`
 
 Mutable reference holder - like React's `useRef`, declared on the class.
@@ -320,8 +314,6 @@ interface ref.Object<T> {
 }
 ```
 
-<br />
-
 ## `def`
 
 Low-level primitive for building custom property behavior. All other instructions are built on `def`. Reach for it when you want reactive semantics that don't fit `set`, `get`, or `ref`.
@@ -361,8 +353,6 @@ The factory runs during activation and can return:
 Setter callbacks behave like `set()` callbacks: throw `false` to reject, throw `true` to accept silently, return a value to transform.
 
 > Nesting instances needs no instruction at all. `child = new Child()` is auto-parented, activated, and destroyed with its parent.
-
-<br />
 
 ## `has`
 
@@ -458,8 +448,6 @@ interface has.From<T extends Model, K extends Model.Field<T>> extends has.Pool<T
 `has.List` and `has.Pool` are the runtime classes (`has.Create` and `has.From` type the class-mode pool) - mode is class identity, and adapters extend their prototypes for rendering facades. In `@expressive/react` a collection of Components renders directly: `<ul>{this.todos}</ul>`.
 
 > The deep dive - positional events, ownership and eviction, the seeding seam, and the shared read surface - lives at [Arrays & Collections](/docs/guides/collections).
-
-<br />
 
 ## `map`
 

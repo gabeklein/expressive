@@ -70,8 +70,6 @@ export default defineConfig({ plugins: [react(), expressive()] });
 
 Editing a `Model` or `Component` class then patches it in place - instances keep their values and re-render with the new methods, getters, `render`, and subcomponents, while React Refresh keeps your function components. Changing a field, the constructor, or `new()` reloads the page, as does editing a module that declares a class with `#private` members. The class must be a top-level `class X` (or `let X = class`) - a `const` binding cannot be patched. Dev server only; production builds are untouched.
 
-<br />
-
 ## Your first class
 
 Ultimately, the workflow is pretty simple.
@@ -150,8 +148,6 @@ No props interface to keep in sync with state - the class is both. A prop the pa
 ```tsx
 <Greeter is={() => ({ name: user.firstName })} />
 ```
-
-<br />
 
 ## A more complete example
 
@@ -236,8 +232,6 @@ class TodoList extends Component {
 
 > Notice what `render()` *doesn't* have: no effects, no memoization, no derived state, no setup. It's a pure projection of the fields above it - the [effect in `new()`](/docs/api/component#lifecycle-hooks) handles persistence once the component commits (client-only, so `localStorage` is safe even under server render), `remaining` keeps itself current, and `set('items', ...)` runs whenever the list changes.
 
-<br />
-
 ## The mental model
 
 If you've used React hooks, you're used to state living *inside* function components. Expressive flips this: state lives in a class, and function components are thin projections of it.
@@ -312,16 +306,12 @@ Inside a Component's `render()` you already have it - `this.draft = ...` writes 
 
 `is` has a second trick: **silent reads**. Reading through `is` inside a tracking context does not subscribe - handy when you want a value without volunteering to re-render every time it changes. More on that in [Reactivity](/docs/guides/reactivity).
 
-<br />
-
 Because state is a portable object, we can modify it from anywhere - and more crucially, *whenever*. That makes the async stuff pretty low maintenance: you write the business logic, the class handles dispatch. It also means:
 
 - **Testability** - `SearchPage.new()` outside of React, call methods, assert results. No renderer required.
 - **Reusability** - one `Model` class can power multiple views (sidebar, modal, full page).
 - **TypeScript** - the class *is* the type. Every destructure is fully inferred.
 - **Navigability** - a feature's data and behavior live in one file, not smeared across several hook calls.
-
-<br />
 
 ## When to create a class
 
@@ -345,8 +335,6 @@ When it does, choose the class shape by ownership:
 Don't reach for `Component` just because a class is contextual - `Model` handles headless controls fine, and child instances of anything provided are available to descendants automatically.
 
 And avoid splitting into `FooState` plus `FooView` by default. If the behavior only exists for `Foo`'s own UI, `class Foo extends Component` is usually clearer.
-
-<br />
 
 ## Next steps
 

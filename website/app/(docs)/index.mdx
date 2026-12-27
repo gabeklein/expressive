@@ -40,15 +40,11 @@ No reducers. No selectors. No dependency arrays. No extra libraries for async, c
 
 > Every concept in these docs has a running counterpart in the [Playground](/examples), beside its full source.
 
-<br />
-
 ## Why it exists
 
 Most React apps outgrow their state. What starts as `useState` sprawls into `useEffect` chains, `useCallback` memoization, custom hooks that return objects of hooks, then a store library, then middleware for async, then a query client. By the time a feature is "done", its logic is scattered across five different primitives - none of which are easy to test, reuse, or understand in isolation.
 
 Expressive takes a different approach: **put the logic back in one place**. State and behavior that belong to one rendered unit live on a `Component` class, which renders itself. Display-agnostic state shared across views lives in a `Model`, placed above the function components that read it. Either way - values, methods, lifecycle, and rendering boundary are explicit, instead of scattered across hooks.
-
-<br />
 
 ## What you get from a single import
 
@@ -59,8 +55,6 @@ Expressive takes a different approach: **put the logic back in one place**. Stat
 - **Lifecycle** - `new()` for setup and teardown; effects declared there wait for the component to commit. No dependency arrays.
 - **Components** - the `Component` class lets state render itself, with built-in error boundaries and subcomponents.
 - **Testability** - `Model` instances are plain objects. Test them without a renderer, without `act()`, without a DOM.
-
-<br />
 
 ## Where to go next
 

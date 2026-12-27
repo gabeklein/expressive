@@ -36,8 +36,6 @@ function Header() {
 
 > Notice there's no plumbing between `App` and `Header` - the class is the contract. A working version of this tree lives at [composition/context](/examples/composition/context).
 
-<br />
-
 ## Providing with `<Component for>`
 
 The bare `Component` class - not a subclass - given a `for` attribute puts one instance into context for its children.
@@ -122,8 +120,6 @@ Each field registers into the same context, so descendants find `Theme.get()`, `
 
 `<Component for>` adds no boundary of its own. Pass `fallback` to wrap children in a Suspense boundary, so any async `set()` in the provided instance shows it. Pass `catch` to handle errors thrown by children - see [error boundaries](/docs/guides/components#error-boundaries).
 
-<br />
-
 ## Consuming from context
 
 ### `Model.get()`
@@ -196,8 +192,6 @@ Side effects belong in the Model - an instance effect with `state.get(effect)`, 
 ### Custom lookup
 
 A class may override static `get` with its own arguments - `User.get(id)` - and keep context and render tracking. See the [Model.get reference](/docs/api/state#overriding-get) for how an override delegates to `super.get` and calls `Context.get`.
-
-<br />
 
 ## The `get` instruction
 
@@ -275,8 +269,6 @@ class Container extends Model {
 }
 ```
 
-<br />
-
 ## Reading context inline
 
 `Consumer` was removed. Read context with `Model.get()` in a small function component - property reads subscribe as usual:
@@ -287,8 +279,6 @@ const Themed = () => {
   return <p style={{ color: theme.color }}>Themed text</p>;
 };
 ```
-
-<br />
 
 ## App-wide state and the root context
 
@@ -329,8 +319,6 @@ Session.new(Context.root);
 
 A full app built the provided way (viewport, session, and theme) is at [composition/globals](/examples/composition/globals).
 
-<br />
-
 ## Placing instances
 
 Where an instance activates decides where its own `get()` lookups originate - its *home context* - and that assignment is first-wins. A `Model.new()` only *falls back* to root, so the first explicit context to claim it later still becomes its home, though its initialization already ran without it.
@@ -368,8 +356,6 @@ A component given a context this way - `Panel.new(props, context)` - is added to
 An entry lasts until the instance is destroyed. Popping the context removes the entry but leaves the instance alive, and `Context.get(instance)` still returns the popped context - destroy it with `set(null)` to release it.
 
 That's the short version - constructor forms and `ctx.add` are in [API: Utilities](/docs/api/utilities).
-
-<br />
 
 ## Composition patterns
 
@@ -438,8 +424,6 @@ function FilterBar() {
 ```
 
 Use `Model` for headless domain models like auth, theme, or an API service. Use `Component` when the class should exist in the tree: layouts, route shells, dashboards, wizards, tab groups, toast hosts. The container _is_ the context. ✨
-
-<br />
 
 ## Next
 

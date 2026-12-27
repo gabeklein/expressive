@@ -19,8 +19,6 @@ test('increments count', () => {
 
 Samples here use vitest, but nothing is runner-specific - `bun test` and jest read the same.
 
-<br />
-
 ## Create with `Model.new()`
 
 Always use `Model.new()` in tests, never `new Model()`. Only `.new()` activates the instance - properties become reactive and lifecycle hooks run.
@@ -32,8 +30,6 @@ const user = UserForm.new({ name: 'A' }, (self) => {
   self.touch(); // lifecycle callback
 });
 ```
-
-<br />
 
 ## Testing actions
 
@@ -50,8 +46,6 @@ test('adds an item to the cart', () => {
 
 Here `total` is a getter, read for the first time - lazy getters always compute fresh on first access, so this passes as-is. Re-reading a getter across multiple writes wants a flush; more on that under [computed values](#testing-computed-values) below.
 
-<br />
-
 ## Testing async methods
 
 Async methods are just async methods:
@@ -66,8 +60,6 @@ test('saves the form', async () => {
 ```
 
 Mock `fetch` or the service the method calls - the class has no React-specific entry points to stub out.
-
-<br />
 
 ## The flush idiom
 
@@ -87,8 +79,6 @@ One idiom, two jobs - it asserts the *shape* of a batched update, and it doubles
 
 > **Good to know:** <br />
 > If nothing is pending, `await state.set()` resolves immediately with an empty array. Safe to sprinkle liberally.
-
-<br />
 
 ## Testing async factories
 
@@ -162,8 +152,6 @@ test('resolves when the request does', async () => {
 
 No fake timers, no polling. The test reads top to bottom like the scenario it describes. ✨
 
-<br />
-
 ## Testing subscriptions and updates
 
 To assert an update fires, attach a listener with `state.set('key', callback)`. Listeners fire synchronously, once per assignment that changes the value:
@@ -186,8 +174,6 @@ test('notifies on count change', () => {
 `set(key, callback)` returns an unsubscribe function, should the test need to detach early.
 
 > **Watch the arrow body.** The callback's return value is meaningful - return a function and the event system schedules it to run when the update settles. A concise arrow like `() => seen.push(...)` returns a number, which gets "called" on the next microtask and throws a TypeError long after your assertion passed. Use a block body, always.
-
-<br />
 
 ## Testing effects
 
@@ -213,8 +199,6 @@ test('effect re-runs on change', async () => {
 
 The `'A'` write never reaches the effect - both assignments land in the same microtask batch, and the effect sees only where things ended up. If your test expects an intermediate value, the test is wrong, not the batching.
 
-<br />
-
 ## Snapshot and restore
 
 `state.get()` (no arguments) returns a frozen snapshot of all enumerable fields. `state.set(obj)` merges values back:
@@ -232,8 +216,6 @@ test('round-trips a form', () => {
 ```
 
 Useful for fixtures, serialization tests, and undo/redo logic.
-
-<br />
 
 ## Testing computed values
 
@@ -255,8 +237,6 @@ test('total recomputes from items', async () => {
 ```
 
 > Skip the flush and a previously-read getter may hand you a stale cache, depending on access order. The flush idiom makes it deterministic - cheap insurance.
-
-<br />
 
 ## Testing context dependencies
 
@@ -294,8 +274,6 @@ afterEach(() => Context.root.pop());
 ```
 
 `pop()` removes every instance registered in the root context and runs their cleanup callbacks. This library's own test suite does exactly this, globally. If your tests never touch root you won't miss it - the first time one does, you will.
-
-<br />
 
 ## Testing destruction
 
@@ -352,8 +330,6 @@ test('reports a write after destroy', () => {
 
 `Model.on` returns a function removing the handler. Kinds and the default for each are listed under [API: Model](/docs/api/state#error-handling).
 
-<br />
-
 ## Rendering a Component
 
 When you do want to mount a `Component` subclass, your normal React setup applies - Expressive adds nothing special to the harness beyond importing `@expressive/react` once, as your app's entry does (a setup file works). The one trick worth knowing: pass `is` to capture the instance, then drive it directly.
@@ -386,8 +362,6 @@ test('refreshes on update', async () => {
 
 `is` runs once, on creation - the instance survives rerenders, so the captured reference stays good for the whole test. Same flush idiom as everywhere else, just wrapped in `act`.
 
-<br />
-
 ## What you don't need
 
 - **`act()`** - unless a component is actually mounted, there's no renderer to flush.
@@ -396,8 +370,6 @@ test('refreshes on update', async () => {
 - **Mocks for hooks** - `.new()` never renders, so a hook bridged in a Component's `render()` - or in a function component passing props - never runs in a logic test. Assign the field the hook would have supplied.
 
 Most of your logic tests end up as plain synchronous functions. That was the point of the classes all along.
-
-<br />
 
 ## Next
 

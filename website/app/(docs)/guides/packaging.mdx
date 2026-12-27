@@ -21,8 +21,6 @@ npm ls @expressive/mvc   # or: pnpm why @expressive/mvc / bun pm ls
 
 More than one version listed means something pinned or bounded the core apart from the app's own entry - typically a library that bundled or depended on its own copy. Align the ranges and reinstall.
 
-<br />
-
 ## Building a library on Expressive
 
 A component library or shared package built on Expressive should **not** bundle it:
@@ -35,23 +33,17 @@ Consumers of your library install `@expressive/mvc` and their host adapter thems
 
 Model classes your library exports are ordinary exports. Subclassing, providing, and `get()`-ing them works across package boundaries because everyone resolves the same core - which is the point of the rules above.
 
-<br />
-
 ## Monorepos
 
 Workspace tooling makes duplicate cores easier to produce: two apps pinning different adapter versions, a hoisting boundary, or a stale lockfile after a version bump. The diagnosis is the same `npm ls @expressive/mvc`, and the fix is the same alignment - in a workspace, prefer a single version of `@expressive/mvc` and of each adapter, declared once and shared.
 
 Each adapter's peer range on the core states the compatible window - a caret on the minor it was released against, which pre-1.0 spans that minor only. Upgrade the core and adapters together; a package manager that reports an unmet peer range is pointing at exactly that skew.
 
-<br />
-
 ## Module format
 
 All packages ship ESM only (`"type": "module"`) - no `require()` entry. Bundlers (vite, esbuild, webpack, rollup) and Metro consume this directly. Jest is the notable exception: its default `transformIgnorePatterns` skips `node_modules`, so add an allowance for `@expressive` if your tests import it (`jest-expo` included). Vitest needs nothing.
 
 Beyond its main entry, `@expressive/mvc` publishes a few subpaths: `@expressive/mvc/observable` (the low-level observable helpers - see [API: Utilities](/docs/api/utilities)), `@expressive/mvc/hot` (the class hot-reload registry that build integrations such as `@expressive/react/vite` call into), and `@expressive/mvc/host` (the seams a host builds on). Apps rarely import the last two directly. The JSX runtime itself - with the host registry an adapter registers into - is `@expressive/jsx/jsx-runtime`; portable components set it as their `jsxImportSource`.
-
-<br />
 
 ## Next
 

@@ -9,8 +9,6 @@ Most public types are namespaced on `Model`; component prop types are namespaced
 import type { Model } from '@expressive/mvc';
 ```
 
-<br />
-
 ## Class shape
 
 ### `Model.Extends<T>`
@@ -28,8 +26,6 @@ Concrete (instantiable) constructor. Use when `new` is required.
 ```ts
 function create<T extends Model>(Type: Model.Type<T>): T;
 ```
-
-<br />
 
 ## Field introspection
 
@@ -74,8 +70,6 @@ Meaning of special values:
 - `false` - a normal update flush completed
 - `null` - destruction
 
-<br />
-
 ## Values and snapshots
 
 ### `Model.Values<T>`
@@ -115,8 +109,6 @@ type Export<R> = R extends Model
   ? T
   : R;
 ```
-
-<br />
 
 ## Constructor args
 
@@ -187,8 +179,6 @@ type Assign<T> = Record<string, unknown> & {
 
 > The `Record<string, unknown>` intersection means unknown keys pass the type-checker (they're ignored at runtime) - value-correctness of declared fields is the only check. See [What `Assign` checks](/docs/api/state#what-assign-checks).
 
-<br />
-
 ## Callbacks
 
 ### `Model.OnEvent<T>`
@@ -229,8 +219,6 @@ Returned by `get(effect)`. Call to stop the effect; await to stop it once it set
 type Setter<T> = (value: T, previous: T) => T | void;
 ```
 
-<br />
-
 ## Descriptors
 
 ### `Model.Apply<T>`
@@ -246,8 +234,6 @@ type Apply<T> = {
 };
 ```
 
-<br />
-
 ## Updated
 
 ### `Model.Updated<T>`
@@ -257,8 +243,6 @@ type Updated<T> = readonly Event<T>[] & PromiseLike<readonly Event<T>[]>;
 ```
 
 Returned by `set()` - a synchronously readable array of keys updated, awaitable to wait for batch settlement.
-
-<br />
 
 ## Refs
 
@@ -286,8 +270,6 @@ type ref.Proxy<T extends Model> =
 type ref.CustomProxy<T extends Model, R> =
   { [P in Model.Field<T>]-?: R } & { get(): never };
 ```
-
-<br />
 
 ## Component
 

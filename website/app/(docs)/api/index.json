@@ -1,4 +1,4 @@
 {
-  "title": "API Reference",
+  "label": "API Reference",
   "pages": ["state", "component", "instructions", "utilities", "types"]
 }

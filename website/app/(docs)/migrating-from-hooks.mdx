@@ -5,8 +5,6 @@ description: A pragmatic playbook for adopting Expressive MVC in an existing Rea
 
 Expressive is designed to coexist with hooks. You do not need to rewrite anything to start using it - every Model class is fully optional, and every component you don't touch continues to work. This guide walks through the migration path that teams typically take when adopting Expressive as a state backbone.
 
-<br />
-
 ## The guiding principle
 
 Don't migrate hooks. **Migrate ownership.**
@@ -16,8 +14,6 @@ A "feature" is a unit of behavior - a form, a wizard, a search page, a shopping 
 If the state is headless, testable without rendering, or useful as a domain model, extract it into a `Model` class. If the state is intrinsic to display logic - a shell, local router, tab panel, menu, editor surface, media player, form input, or toast host - put it directly on a `Component`.
 
 This is deliberately bottom-up. You don't need buy-in from the whole team before you start. You don't need a migration epic. You don't need to touch routing, build config, or tests. You just rewrite the next feature you're already working on.
-
-<br />
 
 ## Step 1 - Install and import
 
@@ -38,8 +34,6 @@ import '@expressive/react';
 import { Model, Component, get, set, ref } from '@expressive/mvc';
 ```
 
-<br />
-
 ## Step 2 - Find a good first target
 
 The best first migration target is a component that scores high on this checklist:
@@ -52,8 +46,6 @@ The best first migration target is a component that scores high on this checklis
 
 You're looking for friction - a component you've already been annoyed by. Forms, wizards, and data-heavy dashboards are classic sweet spots. Skip components that use one or two `useState` calls for simple UI state; they'd be more code to migrate than they're worth.
 
-<br />
-
 ## Step 3 - Choose the class shape
 
 Before moving code, choose the destination:
@@ -64,8 +56,6 @@ Before moving code, choose the destination:
 - **Hooks** for trivial local UI state.
 
 Don't create `UserFormState` plus `UserFormView` just because hooks were present. If the form's state, handlers, validation, lifecycle, and JSX are a single reusable control, `class UserForm extends Component` may be the cleanest migration.
-
-<br />
 
 ## Step 4 - Extract state, one pass at a time
 
@@ -265,8 +255,6 @@ The Component form is not shorter than the hook form. What it buys is that the c
 
 If the state turns out to be shared - a second view needs it - keep it a `Model`, place it with `<Component for>`, and let each view read it with `.get()`. That's Step 5.
 
-<br />
-
 ## Step 5 - Share without Provider stacks
 
 Use `<Component for>` to introduce a headless instance or an app/root state at a boundary:
@@ -344,8 +332,6 @@ function Header() {
 
 Use a `Component` subclass instead when the owner itself needs to exist in the React tree. A `Boundary` may have little UI, but its Suspense/ErrorBoundary placement is the point. A `Toasts` root also belongs in the tree, but it should justify `render()` by injecting toast subcomponents beside the wrapped app.
 
-<br />
-
 ## Step 6 - Collapse custom hooks into classes
 
 Custom hooks that return objects are the easiest migration wins. A hook like this:
@@ -387,8 +373,6 @@ class Cart extends Model {
 ```
 
 The class version is shorter, testable without rendering, and shareable across components via `<Component for>`.
-
-<br />
 
 ## Step 7 - Bridge to existing React hooks
 
@@ -446,15 +430,11 @@ class Checkout extends Component {
 
 Keep hook calls out of methods and getters - they run outside render. For one-shot setup, use `new()`: its body for setup that accompanies the instance itself, an effect declared there for client resources.
 
-<br />
-
 ## Step 8 - Leave the rest alone
 
 You don't need to migrate every component. Leaf components with a single `useState`, pure presentational components, components that consume a store library you're not ready to replace - leave them all alone. The goal is to reduce friction, not to hit 100% coverage.
 
 Teams that adopt Expressive successfully usually end up in a hybrid state: a handful of Model classes at the feature boundaries, smart Components where behavior is intrinsic to a view, and many unchanged presentational components beneath them.
-
-<br />
 
 ## Common pitfalls
 
@@ -509,15 +489,11 @@ count = 5; // just rebinds the local - doesn't update state
 
 Writes pass straight through the destructured values, so no alias is needed for most code. Reach for `is` in the one case it earns: retaining the root object alongside sibling values from the same snapshot, like `const { is: counter, count } = Counter.get();`.
 
-<br />
-
 ## When to stop
 
 A good rule of thumb: if a component has 0-2 `useState` calls, no effects, and no computed values, leave it. Expressive has value where state has _behavior_. Below that threshold, classes are just more code.
 
 The goal isn't uniformity - it's clarity. Migrate the messes. Keep the clean stuff clean.
-
-<br />
 
 ## Next
 

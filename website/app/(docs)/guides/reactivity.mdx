@@ -7,8 +7,6 @@ Expressive is reactive by default. You don't call `setState`, you don't dispatch
 
 This guide explains how that works, so you can trust it. If you'd rather poke at it first, [see it running](/examples/essentials/computed).
 
-<br />
-
 ## Tracking
 
 Whenever you read a property inside a **tracking context**, you subscribe to it. A tracking context is one of:
@@ -54,8 +52,6 @@ function CartSummary() {
 ```
 
 The component re-renders when a tracked property changes, and _only_ then. A sibling updating `items` while you only read `total` won't touch this component unless `total` actually changed value.
-
-<br />
 
 ## Computed values
 
@@ -108,8 +104,6 @@ A computed that throws gets complained about, loudly:
 - On the **first** compute, a warning names the property, and the error is rethrown to whoever read it.
 - On a **recompute** (a dependency changed), the error goes to the class's [`catch` handlers](/docs/guides/state-classes#class-level-setup-with-modelon) with kind `getter` and the property's key - unhandled, it escapes uncaught. The value becomes `undefined`; readers don't throw. A pending value read during a recompute isn't reported, but leaves the value `undefined` the same way.
 
-<br />
-
 ## Effects
 
 For side effects (logging, integrations, manual work), use `state.get(effect)`:
@@ -159,8 +153,6 @@ class Session extends Model {
 
 Returning the unsubscribe function from `new()` ties the effect's lifetime to the instance's lifetime.
 
-<br />
-
 ## Listening for a single key
 
 If you only care about one property, `set` takes a key and a callback:
@@ -172,8 +164,6 @@ state.set('count', (key, state) => {
 ```
 
 This fires on every assignment that changes the value, and on explicit `state.set('count')` dispatches. It's a plain listener, not an effect - no tracking proxy involved. Return `null` from the callback to unsubscribe after one firing.
-
-<br />
 
 ## Events
 
@@ -211,8 +201,6 @@ upload.set('!finished', () => {
 
 Symbols work too, and can't collide with property names. If you use strings, a prefix (`'!finished'`) or dash-case (`'my-event'`) keeps you out of the property namespace.
 
-<br />
-
 ## Batching
 
 All writes in a synchronous block coalesce into a single flush:
@@ -237,8 +225,6 @@ await state.set();
 
 Equal values are discarded. Writing `this.count = this.count` does nothing.
 
-<br />
-
 ## Suspense
 
 When a tracked read hits a property that hasn't resolved yet (an unset `set<T>()` placeholder, a pending async factory), it throws a **suspense-compatible Promise**. React catches it and shows the nearest `<Suspense>` fallback. When the value resolves, the read retries.
@@ -262,8 +248,6 @@ Inside an effect, a suspense throw **pauses** the effect - it retries when the p
 
 See [Async](/docs/guides/async) for the full story.
 
-<br />
-
 ## Silent reads
 
 Sometimes you need a value but don't want a re-render or re-run when it changes. Read through `is`:
@@ -277,8 +261,6 @@ state.get((current) => {
 
 A common use: reading a value you're about to overwrite, without re-triggering the effect that overwrote it.
 
-<br />
-
 ## A word on closures
 
 The React hook model makes you think about closures constantly - stale references, dependency arrays, `useCallback`, `useMemo`. Expressive sidesteps this by reading from `this` at the time of access:
@@ -291,8 +273,6 @@ async save() {
 ```
 
 There are no stale closures because there are no closures. Every method call reads from the live instance.
-
-<br />
 
 ## Next
 
