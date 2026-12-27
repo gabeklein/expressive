@@ -245,6 +245,27 @@ it("will import a route module that extends a server module's remote class or ca
   expect((eager as { error: Error }).error.message).toMatch(/Note\.all is not a function$/);
 });
 
+it("will import a route module extending a class an api/ index re-exports, loading nothing else it re-exports", async () => {
+  const root = project({
+    "api/index.ts": "export { Note as Memo } from './notes'; export * from './more'; export * as all from './notes'; export { secret } from '../lib/secret';",
+    "api/notes.ts": "import { Table } from 'store'; export class Note extends Table {}",
+    "api/more.ts": "export class Taken extends Error {}",
+    "lib/secret.ts": "throw new Error('loaded');",
+    "app/index.tsx": `
+      import { Memo, Taken, all } from "../api";
+
+      class Shown extends Memo {}
+      class Lost extends Taken {}
+      class Other extends all.Note {}
+
+      export default () => <h1>{[Shown.name, Lost.name, Other.name]}</h1>;
+    `,
+  });
+  const [page] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx")]);
+
+  expect((page as { error?: unknown }).error).toBeUndefined();
+});
+
 it("will load a server module with no file behind it empty", () => {
   const root = project({ "app/index.tsx": "export default () => null;" });
 
