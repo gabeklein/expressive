@@ -628,6 +628,21 @@ function watching(vite: ViteDevServer) {
   };
 }
 
+/** Write a file, but not until the watcher has reported the last write to it and would report another - see `watching`. */
+function saving(vite: ViteDevServer) {
+  const told = new Map<string, number>();
+
+  vite.watcher.on('all', (_, file) => told.set(file, Date.now()));
+
+  return async (file: string, text: string) => {
+    await until(async () => Date.now() - (told.get(file) ?? 0) > 100).catch(() => {
+      throw new Error(`the watcher never reported the last edit to ${file}`);
+    });
+    told.set(file, Infinity);
+    await Bun.write(file, text);
+  };
+}
+
 const sleep = (ms: number) => Bun.sleep(ms);
 
 let stalled = 0;
@@ -667,6 +682,7 @@ async function run(mode: Mode) {
   });
 
   const { server, base } = await serve(mode, dir);
+  const save = saving(server);
   const browser = new Browser();
   const results: [string, boolean, string?][] = [];
 
@@ -686,7 +702,7 @@ async function run(mode: Mode) {
       text = text.replace(pairs[i], pairs[i + 1]);
     }
 
-    await Bun.write(path, text);
+    await save(path, text);
   };
 
   const hot = async (since: number) => {
@@ -898,11 +914,8 @@ async function run(mode: Mode) {
       await relay('set', 'Page.visits', 6);
       await see('#page', 'viewed 6');
 
-      for (const [from, to] of [['viewed {', 'one {'], ['one {', 'two {'], ['two {', 'three {']]) {
+      for (const [from, to] of [['viewed {', 'one {'], ['one {', 'two {'], ['two {', 'three {']])
         await edit('page.tsx', from, to);
-        // chokidar drops a change to the same file within 50ms of the last, with no trailing event
-        await sleep(100);
-      }
 
       await see('#page', 'three 6');
       await sleep(500);
@@ -1782,6 +1795,8 @@ export default class Counter extends Route {
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const save = saving(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1798,18 +1813,18 @@ export default class Counter extends Route {
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await count('count 2');
-    await Bun.write(file, page('count', 'new', 1, '0'));
+    await save(file, page('count', 'new', 1, '0'));
     await until(async () => (await browser.text('h1')) == 'new');
     await count('count 2');
-    await Bun.write(file, page('total', 'new', 1, '0'));
+    await save(file, page('total', 'new', 1, '0'));
     await count('total 2');
     await alive(true, 'render');
-    await Bun.write(file, page('total', 'new', 3, '0'));
+    await save(file, page('total', 'new', 3, '0'));
     await count('total 3');
     await alive(true, 'new()');
     await browser.eval(`document.getElementById('count').click()`);
     await count('total 4');
-    await Bun.write(file, page('total', 'new', 3, '5'));
+    await save(file, page('total', 'new', 3, '5'));
     await count('total 3');
     await alive(false, 'field');
     ok = true;
@@ -1924,6 +1939,8 @@ export default class Counter extends Route {
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const save = saving(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1937,14 +1954,14 @@ export default class Counter extends Route {
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await count('tries 1');
-    await Bun.write(file, page('attempts'));
+    await save(file, page('attempts'));
     await count('attempts 1');
-    await Bun.write(file, page('attempts', 'edited'));
+    await save(file, page('attempts', 'edited'));
     await until(async () => (await browser.text('h1')) == 'edited');
     await count('attempts 1');
     await browser.eval(`history.pushState(null, '', '/counter/nope'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('#lost')) == 'no nope 1');
-    await Bun.write(file, page('attempts', 'edited', 'nothing at'));
+    await save(file, page('attempts', 'edited', 'nothing at'));
     await until(async () => (await browser.text('#lost')) == 'nothing at nope 1');
     await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('aside #log')) == 'log');
@@ -1995,6 +2012,8 @@ ${extra}}
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const save = saving(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -2008,13 +2027,14 @@ ${extra}}
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await shows('#count', 'tries 1');
-    await Bun.write(page, `After\n\n<Tries />\n`);
+    await save(page, `After\n\n<Tries />\n`);
     await shows('p', 'After');
     await shows('#count', 'tries 1');
-    await Bun.write(section, docs('attempts'));
+    await save(section, docs('attempts'));
     await shows('#count', 'attempts 1');
-    await Bun.write(section, docs('attempts', `\n  protected Note() {\n    return <aside>noted {this.count}</aside>;\n  }\n`));
-    await Bun.write(page, `After\n\n<Tries />\n\n<Note />\n`);
+    await save(section, docs('goes', `\n  protected Note() {\n    return <aside>noted {this.count}</aside>;\n  }\n`));
+    await shows('#count', 'goes 1');
+    await save(page, `After\n\n<Tries />\n\n<Note />\n`);
     await shows('aside', 'noted 1');
 
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('an edit reloaded the page');
