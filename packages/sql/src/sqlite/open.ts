@@ -1,4 +1,5 @@
 import { createEngine, type Engine } from './engine';
+import { optional } from './load';
 
 export declare namespace sqlite {
   /** What `sqlite` applies once the file is open. */
@@ -27,8 +28,8 @@ export async function sqlite(file = ":memory:", { migrations, seed }: sqlite.Opt
   if (!migrations && !seed)
     return engine;
 
-  const { readFile, readdir } = await import('node:fs/promises');
-  const { join } = await import('node:path');
+  const { readFile, readdir } = await optional('node:fs/promises');
+  const { join } = await optional('node:path');
   const { tables } = await engine.get("SELECT count(*) AS tables FROM sqlite_master WHERE type = 'table'");
 
   await engine.exec("BEGIN");
@@ -38,7 +39,7 @@ export async function sqlite(file = ":memory:", { migrations, seed }: sqlite.Opt
       await engine.exec("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY)");
 
       const done = new Set((await engine.all("SELECT name FROM _migrations")).map(row => row.name));
-      const pending = (await readdir(migrations)).filter(name => name.endsWith(".sql") && !done.has(name)).sort();
+      const pending = (await readdir(migrations) as string[]).filter(name => name.endsWith(".sql") && !done.has(name)).sort();
 
       for (const name of pending) {
         await engine.exec(await readFile(join(migrations, name), "utf8"));
