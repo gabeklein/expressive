@@ -23,7 +23,7 @@ import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import { scanExports } from "./scan";
-import { apiErrors, descend, entriesOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
+import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
 
 const MAIN = "main.tsx";
@@ -255,7 +255,93 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
   const record = (file: string, from: string, names: string[] | "*") => {
     if (!imports.has(file)) imports.set(file, new Map());
-    imports.get(file)!.set(from, names);
+
+    const had = imports.get(file)!.get(from) ?? [];
+
+    imports.get(file)!.set(from, had === "*" || names === "*" ? "*" : [...had, ...names]);
+  };
+
+  type Taken = [route: ApiFile, names: string[] | "*"];
+
+  const forwardedBy = async (context: Pick<Rollup.PluginContext, "resolve">, { file }: ApiFile) =>
+    Promise.all(
+      forwardsOf(file, readFileSync(file, "utf8")).map(async forward => {
+        const target = await sourcing(context).resolve(forward.from, file);
+        const route = target ? apiRoute(target) : undefined;
+
+        return { ...forward, route: route?.kind === "call" ? route : undefined };
+      }),
+    );
+
+  /** Where `name` of the plain module `route` is declared, through re-exports - `undefined` for nothing the client may take. */
+  const declaredIn = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, name: string, seen = new Set<string>()): Promise<Taken | undefined> => {
+    const key = `${route.file}#${name}`;
+
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    const { calls, errors, named } = await scanOf(context, route);
+
+    if (calls.includes(name) || errors.some(error => error.name === name) || named?.[name]) return [route, [name]];
+
+    const forwards = await forwardedBy(context, route);
+    const own = forwards.find(forward => forward.name === name);
+
+    if (own) return own.route && (own.take === "*" ? [own.route, "*"] : declaredIn(context, own.route, own.take, seen));
+
+    for (const star of forwards) {
+      const found = star.name === undefined && star.route && (await declaredIn(context, star.route, name, seen));
+
+      if (found) return found;
+    }
+  };
+
+  /** What `names` of the plain module `route` comes to, by the module declaring each - a name none declares is left to `route`. */
+  const traced = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, names: string[] | "*", seen = new Set<string>()): Promise<Taken[]> => {
+    if (names !== "*") {
+      const found = await Promise.all(names.map(async name => (await declaredIn(context, route, name)) ?? ([route, [name]] as Taken)));
+
+      const own = new Map<ApiFile, string[]>();
+
+      for (const [to, taken] of found) if (taken !== "*") own.set(to, [...(own.get(to) ?? []), ...taken]);
+
+      const whole = await Promise.all(found.map(([to, taken]) => (taken === "*" ? traced(context, to, "*", seen) : [])));
+
+      return [...own, ...whole.flat()];
+    }
+
+    if (seen.has(route.file)) return [];
+    seen.add(route.file);
+
+    const through = await Promise.all(
+      (await forwardedBy(context, route)).map(async ({ name, take, route: next }) => {
+        const found = next && (take === "*" ? ([next, "*"] as Taken) : await declaredIn(context, route, name!));
+
+        return !found ? [] : found[1] === "*" ? traced(context, found[0], "*", seen) : [found];
+      }),
+    );
+
+    return [[route, "*"], ...through.flat()];
+  };
+
+  /** The modules whose stubs re-export others' calls - stale, as what their importers took is, once any of `api/` changes. */
+  const forwarding = new Set<string>();
+
+  /** The stub's lines for what the plain module `route` re-exports of other modules' calls and error classes. */
+  const forwardLines = async (context: Rollup.PluginContext, route: ApiFile) => {
+    const lines: string[] = [];
+
+    for (const { name, take, route: next } of await forwardedBy(context, route)) {
+      forwarding.add(normalizePath(route.file));
+      if (!next || (take !== "*" && !(await declaredIn(context, next, take)))) continue;
+
+      const from = JSON.stringify(importRel(dirname(route.file), next.file));
+      const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
+
+      lines.push(take === "*" ? `export *${as} from ${from};\n` : `export { ${JSON.stringify(take)}${as} } from ${from};\n`);
+    }
+
+    return lines.join("");
   };
 
   /**
@@ -289,12 +375,15 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       if (route?.kind !== "call") continue;
 
       const { routes } = apiScanned();
-      const near = [...new Map(routes.filter(other => other.kind !== "call" && other.path.join("/") === route.path.join("/")).map(other => [other.file, other])).values()];
-      const beside = await Promise.all(near.map(async other => [other, (await scanOf(context, other)).errors.map(({ name }) => name)] as [ApiFile, string[]]));
-      const wrong = importErrors(route, names, await scanOf(context, route), routes, beside);
 
-      if (wrong.length) context.error(`${relative(root, from)} imports ${route.name} - ${wrong.join(" ")}`);
-      record(route.file, from, names);
+      for (const [to, taken] of await traced(context, route, names)) {
+        const near = routes.filter(other => other.kind !== "gate" && other.file !== to.file && other.path.join("/") === to.path.join("/"));
+        const beside = await Promise.all(near.map(async other => [other, await scanOf(context, other).then(({ calls, errors }) => [...calls, ...errors.map(({ name }) => name)])] as [ApiFile, string[]]));
+        const wrong = importErrors(to, taken, await scanOf(context, to), routes, beside);
+
+        if (wrong.length) context.error(`${relative(root, from)} imports ${to.name} - ${wrong.join(" ")}`);
+        record(to.file, from, taken);
+      }
     }
   };
 
@@ -591,8 +680,8 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         if (!kind) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (inApi(importer)) return resolved;
 
-        if (kind === "call" && types.has(extname(importer.split("?")[0]))) record(file, importer.split("?")[0], "*");
-        if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${serverOnly(kind)}`);
+        if (kind === "call" && types.has(extname(importer.split("?")[0]))) for (const [to] of await traced(this, apiRoute(file)!, "*")) record(to.file, importer.split("?")[0], "*");
+        if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${SERVER_ONLY}`);
 
         return resolved;
       }
@@ -631,7 +720,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         exposure.api.set(file, exposed);
         stubbedIds.add(id);
 
-        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") });
+        return exposure.stub(exposed, located, { from: `/${GENERATED}/${CALL}`, at: [apiPrefix, ...route.path].join("/") }) + (await forwardLines(this, route));
       }
 
       switch (id) {
@@ -652,7 +741,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         case serverId:
           return serverEntry(project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
         case appId: {
-          const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...exposure.idsOf(route.file) })) };
+          const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...(route.kind !== "gate" && exposure.idsOf(route.file)) })) };
           const list = project.appDir ? await serverList() : [];
           const served = list.flatMap(module => [{ ...serverFile(module), ...exposure.idsOf(normalizePath(module.file)) }, ...(module.gate ? [{ ...serverFile(module), kind: "gate" as const }] : [])]);
 
@@ -806,10 +895,19 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       const tableOf = async (routes: ApiFile[]): Promise<ApiRoute[]> => {
         const scanned = new Exposure();
 
-        await Promise.all(routes.map(route => scan(route, scanned)));
+        await Promise.all(routes.map(route => route.kind !== "gate" && scan(route, scanned)));
 
-        return routes.map(({ file, ...route }) => ({
+        const loading = ({ file, ...route }: ApiFile) => ({
           ...route,
+          async load() {
+            const exports = await host.import(file);
+            verifyApi(route, exports);
+            return exports;
+          },
+        });
+
+        return routes.map(({ file, ...route }) => route.kind === "gate" ? loading({ file, ...route }) : ({
+          ...loading({ file, ...route }),
           get calls() {
             return openOf(file, scanned.idsOf(file).calls);
           },
@@ -818,11 +916,6 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
 
             return Object.fromEntries(names.map(name => [exposure.classId(apiAt(file), name), name]));
-          },
-          async load() {
-            const exports = await host.import(file);
-            verifyApi(route, exports);
-            return exports;
           },
         }));
       };
@@ -932,7 +1025,15 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         }
       };
 
-      const moved = (file: string) => inApi(file) && (table = apiScan = undefined);
+      const moved = (file: string) => {
+        if (!inApi(file)) return;
+
+        table = apiScan = undefined;
+
+        const { moduleGraph } = server.environments.client;
+
+        for (const mod of moduleGraph.idToModuleMap.values()) if (forwarding.has(mod.file!)) for (const one of [mod, ...mod.importers]) moduleGraph.invalidateModule(one);
+      };
 
       const stale = (file: string) => server.environments.ssr.moduleGraph.onFileChange(normalizePath(file));
 
@@ -1125,7 +1226,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   return self;
 }
 
-const serverOnly = (kind: "gate" | "route") => `${kind === "gate" ? "an index gates its folder" : "a (name) route serves HTTP"} on the server, so the client imports nothing from it; import calls from a plain module.`;
+const SERVER_ONLY = "a (name) route serves HTTP on the server, so the client imports nothing from it; import calls from a plain module.";
 
 function watchRoutes(server: ViteDevServer, project: Project, routesId: string, stale: () => Promise<boolean>, changed: () => void) {
   const { appDir } = project;
