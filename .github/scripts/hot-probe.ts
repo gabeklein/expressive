@@ -920,6 +920,10 @@ async function run(mode: Mode) {
       await see('#page', 'three 6');
       await sleep(500);
       check((await browser.text('#page')) == 'three 6', `settled on ${await browser.text('#page')}`);
+
+      const since = await relay('journal.seq');
+      await browser.eval(`import('/page.tsx?t=1000000000000').then(() => true)`);
+      check(!(await hot(since)).patched('Page'), 'an older version, run last, patched the class');
       check(await alive(), 'page reloaded');
     });
 
