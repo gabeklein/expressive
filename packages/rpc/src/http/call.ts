@@ -117,6 +117,9 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
   if (!fn) return fail(new NotFound("Not found."));
 
   const reach: Reach = async (type, run) => {
+    const beside = Object.values((await found!.endpoint.exports()).calls);
+
+    if (beside.some(call => heldBy(call as Function)?.type === type)) return run();
     if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
 
     const { pattern } = found!.endpoint;
@@ -126,7 +129,6 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
     const other = folder.includes(undefined) ? undefined : await locate(list, folder as string[], address.at(-1) ?? "");
 
     if (!other?.fn || heldBy(other.fn)?.type !== type) throw unreached(type);
-    if (other.found!.endpoint === found!.endpoint) return run();
 
     return gated(request, type, run, inside => inFolder({ request, found: other.found, seats }, inside, error => { throw error; }));
   };

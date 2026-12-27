@@ -11,7 +11,9 @@ export interface Link {
 /**
  * Given to a class's static `serve` - runs `run` inside the gates of another class the request names.
  *
- * Rejects when no one call serves `type`, or its gates answer the request themselves. A class behind the gates of the call being answered runs at once. What the other gates add to the reply is dropped.
+ * Rejects when `type` is not served at one address, a path param of its folder is not the request's own, or its gates answer the request themselves.
+ * A class behind the gates of the call being answered runs at once.
+ * What the other gates add to the reply is dropped, as is what the call adds meanwhile - await each reach before the next.
  */
 export type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
 

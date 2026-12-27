@@ -278,7 +278,10 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
 
   const whole = query(made => made);
 
-  return Object.setPrototypeOf(Object.assign((...args: unknown[]) => query(made => made(...args)), whole), Object.getPrototypeOf(whole));
+  const { call, apply, bind } = Function.prototype;
+  const callable = Object.assign(Object.create(Object.getPrototypeOf(whole)), { call, apply, bind });
+
+  return Object.setPrototypeOf(Object.assign((...args: unknown[]) => query(made => made(...args)), whole), callable);
 }
 
 function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){

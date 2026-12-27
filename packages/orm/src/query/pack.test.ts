@@ -66,6 +66,19 @@ describe("client query", () => {
     await expect(waiting.finally(done)).resolves.toHaveLength(3);
     await expect(waiting.catch(done)).resolves.toHaveLength(3);
     expect(done).toHaveBeenCalledTimes(1);
+
+    const { authors } = await seeded();
+    const template: Any = Query((where: Any) => (name: Any) => {
+      const author = where(authors);
+
+      where(author.name).equal(name);
+
+      return author.org;
+    });
+
+    expect(template).toBeInstanceOf(Query);
+    await expect(template.call(null, "Ben")).resolves.toEqual([2]);
+    await expect(template.apply(null, ["Ann"])).resolves.toEqual([1]);
   })
 
   it("will select columns of a class from a server module", async () => {

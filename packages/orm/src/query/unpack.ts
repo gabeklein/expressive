@@ -47,6 +47,7 @@ const index = (value: unknown, below: number) => Number.isInteger(value) && (val
 
 async function query(root: Entity, input: unknown, args: unknown, reach?: Reach): Promise<unknown> {
   let nodes = 0;
+  let listed = 0;
 
   const fail = (): never => {
     throw new RemoteError("malformed", "Malformed request.");
@@ -130,7 +131,10 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     if (!COMPARE.has(input.o))
       return fail();
 
-    const right = many ? list(input.r, LISTED).map(item => operand(item, left, true)) : operand(input.r, left);
+    if (many && (listed += list(input.r, LISTED).length) > LISTED)
+      return fail();
+
+    const right = many ? (input.r as unknown[]).map(item => operand(item, left, true)) : operand(input.r, left);
     const invalid = right === null && (!left.nullable || input.o != "=" && input.o != "<>") || many && (right as unknown[]).includes(null);
 
     if (invalid)
@@ -266,15 +270,27 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
   else if (tree.returns !== undefined)
     return fail();
 
+  const linked = new Set(tables().slice(0, 1));
+
+  for (let grew = true; grew;) {
+    grew = false;
+
+    for (const table of tables())
+      for (const { op, right } of table.joins) {
+        const other = op == "=" && right instanceof Field && right.table!;
+
+        if (other && linked.has(table) != linked.has(other))
+          grew = !!linked.add(table).add(other);
+      }
+  }
+
   for (const [i, table] of tables().entries()) {
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-    const joined = table.joins.some(cond => cond.op == "=" && cond.right instanceof Field);
-
-    if (i ? !joined : table.joins.length)
+    if (i ? !linked.has(table) : table.joins.length)
       throw new RemoteError("invalid", i
-        ? `${type.name} needs its own column equal to another table's.`
+        ? `${type.name} needs its own column equal to a column of a table joined to ${root.name}.`
         : `A condition between two columns starts with the joined table's.`);
 
     for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {

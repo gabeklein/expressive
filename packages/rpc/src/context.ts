@@ -536,10 +536,16 @@ export function outgoingOf(request = frame().exchange.origin): Outgoing {
   return out;
 }
 
-/** Run `run` with what it adds to `request`'s reply dropped - headers and cookies pending before it stay pending. */
+const APART = new WeakSet<Request>();
+
+/** Run `run` with what it adds to `request`'s reply dropped - headers and cookies pending before it stay pending. Throws while another runs for the request. */
 export async function apart<T>(request: Request, run: () => Promise<T>): Promise<T> {
+  if (APART.has(request)) throw new Error("A request reaches one class at a time - await a reach before the next.");
+
   const out = outgoingOf(request);
   const kept = out.headers;
+
+  APART.add(request);
 
   out.flush.forEach(flush => flush(kept));
   out.headers = new Headers();
@@ -549,6 +555,7 @@ export async function apart<T>(request: Request, run: () => Promise<T>): Promise
   } finally {
     out.flush.forEach(flush => flush(new Headers()));
     out.headers = kept;
+    APART.delete(request);
   }
 }
 

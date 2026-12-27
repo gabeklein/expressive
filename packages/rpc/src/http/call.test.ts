@@ -524,6 +524,7 @@ describe("a class a call serves", () => {
     class Closed extends Base {}
     class Loud extends Base {}
     class Twice extends Base {}
+    class Thrower extends Base {}
 
     class Root {
       static async serve(this: typeof Root, _body: unknown, reach: (type: Function, run: () => unknown) => Promise<unknown>) {
@@ -532,16 +533,26 @@ describe("a class a call serves", () => {
 
         const tried = [];
 
-        for (const type of [Closed, Loud, Twice]) tried.push(await reach(type, () => true).catch(() => false));
+        for (const type of [Closed, Loud, Thrower, Twice]) tried.push(await reach(type, () => true).catch(() => false));
 
-        return tried;
+        const [, twice] = await Promise.allSettled([reach(Loud, () => true), reach(Loud, () => true)]);
+
+        Current.get().setHeader("x-after", "1");
+
+        return [...tried, (twice as PromiseRejectedResult).reason.message];
       }
     }
 
-    const held = serve({ "/Root": Root, "/closed/Closed": Closed, "/loud/Loud": Loud, "/a/Twice": Twice, "/b/Twice": Twice });
+    const held = serve({ "/Root": Root, "/closed/Closed": Closed, "/loud/Loud": Loud, "/thrower/Thrower": Thrower, "/a/Twice": Twice, "/b/Twice": Twice });
     const handle = handler({
       Root: held["/Root"],
-      closed: route(() => new Response("shut", { status: 401 }), { Closed: held["/closed/Closed"] }),
+      closed: route(() => new Response("shut", { status: 401, headers: { "x-closed": "1", "set-cookie": "closed=1" } }), { Closed: held["/closed/Closed"] }),
+      thrower: route(() => {
+        Jar.set({ flash: "thrown" });
+        Current.get().setHeader("x-thrower", "1");
+
+        throw new Forbidden("No.");
+      }, { Thrower: held["/thrower/Thrower"] }),
       loud: route(() => {
         Jar.set({ flash: "seen" });
         Current.get().setHeader("x-loud", "1");
@@ -553,9 +564,10 @@ describe("a class a call serves", () => {
     it("will keep what the call adds to the reply, and drop what the other gates add", async () => {
       const response = await handle(fetched(request("/", "Root", "[{}]")));
 
-      expect(await response!.json()).toEqual([false, true, false]);
+      expect(await response!.json()).toEqual([false, true, false, false, "A request reaches one class at a time - await a reach before the next."]);
       expect(response!.headers.get("x-root")).toBe("1");
-      expect(response!.headers.get("x-loud")).toBeNull();
+      expect(response!.headers.get("x-after")).toBe("1");
+      expect(["x-loud", "x-closed", "x-thrower"].map(name => response!.headers.get(name))).toEqual([null, null, null]);
       expect(response!.headers.getSetCookie()).toEqual(["sid=rotated; Path=/; HttpOnly; SameSite=Lax"]);
     });
   });
@@ -570,18 +582,19 @@ describe("a class a call serves", () => {
     class File extends Base {}
 
     class Unit extends Base {}
+    class Leaf extends Base {}
 
     const others: Record<string, Function> = { Mate, Boss, Shed, Late, Team, File, Stray, Unit };
 
     const seen = vi.fn();
-    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit });
+    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit });
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
       at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
       at(["org", ":org", "people"], { Boss: held["/api/org/:org/people/Boss"] }),
       at(["team", ":team"], { Team: held["/api/team/:team/Team"] }),
       at(["unit", ":org"], { Unit: held["/api/unit/:org/Unit"] }),
-      at(["files", "*"], { File: held["/api/files/*/File"] }),
+      at(["files", "*"], { File: held["/api/files/*/File"], Leaf: held["/api/files/*/Leaf"] }),
       at(["shut"], { Shed: held["/api/shut/Shed"] }),
       { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serve({ "/api/late/Late": Late }) && { Late: serve({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
       { pattern: ["broken"], signatures: { Gone: [] }, exports: async () => { throw new Error("No module."); } },
@@ -591,7 +604,7 @@ describe("a class a call serves", () => {
       const folder = pattern.join("/");
 
       if (folder === "shut") return () => new Response("shut");
-      if (folder === "org/:org/people") return () => void (seen(Current.get().params), Role.new());
+      if (folder === "org/:org/people") return () => void (seen(Current.get().params), Current.get().setHeader("x-people", "1"), Role.new());
     };
 
     const ask = async (to?: string, role?: string) => {
@@ -614,6 +627,21 @@ describe("a class a call serves", () => {
       expect(await ask("Boss", "root")).toEqual({ status: 200, body: "Note > Boss as root" });
       expect(seen).toHaveBeenCalledExactlyOnceWith({ org: "a b" });
       expect(await ask("Boss")).toEqual({ status: 403, body: { type: "http:Forbidden", detail: "Sign in.", status: 403 } });
+    });
+
+    it("will reach a class beside it behind a rest path, and drop what another's gates add to the reply", async () => {
+      Base.others = { Leaf };
+
+      const beside = await dispatch(fetched(request("/api/files/a/b", "File", body("Leaf"))), () => endpoints, false, seats, 1);
+
+      expect(await beside.json()).toBe("File > Leaf as anyone");
+
+      Base.others = others;
+
+      const other = await dispatch(fetched(request("/api/org/acme/notes", "Note", body("Boss"), "application/json", { role: "root" })), () => endpoints, false, seats, 1);
+
+      expect(await other.json()).toBe("Note > Boss as root");
+      expect(other.headers.get("x-people")).toBeNull();
     });
 
     it("will find a class in a module not loaded yet", async () => {
