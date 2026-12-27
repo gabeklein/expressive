@@ -5,9 +5,10 @@ import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
 import { build, type InlineConfig } from "vite";
 
-import { nodeMode, viteConfigFile } from "./config";
+import { nodeMode, pickup, viteConfigFile } from "./config";
+import type { Kept } from "./modules";
 import { host as app } from "./plugin";
-import { PRERENDER_ENTRY } from "./project";
+import { web } from "../web";
 
 export interface BuildOptions {
   /** Unminified client output with stable filenames and no sourcemaps. */
@@ -20,16 +21,17 @@ export interface BuildOptions {
   env?: boolean;
 }
 
-const host = ({ env: dotenv = true }: BuildOptions) => [app(dotenv), env()];
+/** The host and what a project adds to it, for one build. */
+export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept) => [app(dotenv, kept), env(), pickup(root)];
 
-export function clientBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { pretty = false, write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: plugins(root, options, kept),
     build: {
       write,
       outDir: "dist/client",
@@ -42,14 +44,14 @@ export function clientBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function serverBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: plugins(root, options, kept),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
@@ -60,42 +62,13 @@ export function serverBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}): InlineConfig {
-  const { pretty = false } = options;
-
-  return {
-    root,
-    mode: nodeMode(),
-    configFile: viteConfigFile(root),
-    plugins: host(options),
-    logLevel: "warn",
-    build: {
-      outDir,
-      emptyOutDir: true,
-      minify: false,
-      copyPublicDir: false,
-      modulePreload: false,
-      rollupOptions: {
-        input: PRERENDER_ENTRY,
-        preserveEntrySignatures: "strict",
-        output: { format: "es", entryFileNames: "prerender.js", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
-      },
-    },
-  };
-}
-
 /** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
 export async function runBuild(root = process.cwd(), options: BuildOptions = {}): Promise<void> {
   if (options.env !== false) register();
 
-  await build(clientBuild(root, options));
-  await build(serverBuild(root, options));
+  const kept: Kept = [];
 
-  if (options.html === false || options.write === false) return;
-
-  try {
-    await (await import("./prerender")).prerender(root, options);
-  } catch (error) {
-    console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-  }
+  await build(clientBuild(root, options, kept));
+  await build(serverBuild(root, options, kept));
+  await web.finish(root, options, kept);
 }

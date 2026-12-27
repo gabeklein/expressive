@@ -1,5 +1,4 @@
 const COPIES = Symbol.for('@expressive/jsx');
-const HERE = import.meta.url.split('?')[0];
 let announced = false;
 
 function announce() {
@@ -7,11 +6,14 @@ function announce() {
 
   const copies = ((globalThis as { [COPIES]?: string[] })[COPIES] ||= []);
 
+  // Not `import.meta`, a syntax error where a bundler evaluates packages as scripts.
+  const here = String(String(Error().stack).match(/\S+?(?=(\?\S*)?:\d+:\d+)/)?.[0]);
+
   announced = true;
 
-  if (copies.includes(HERE)) return;
+  if (copies.includes(here)) return;
 
-  copies.push(HERE);
+  copies.push(here);
 
   if (copies.length == 2)
     console.error(

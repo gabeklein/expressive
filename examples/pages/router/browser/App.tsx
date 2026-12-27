@@ -1,7 +1,7 @@
 import './App.css';
 import type { Component } from '@expressive/mvc';
 
-import { BrowserRouter, Link, Route } from '@expressive/router';
+import { BrowserRouter, Link, Route } from '@expressive/url';
 
 export default () => (
   <div className="container">

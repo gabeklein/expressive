@@ -398,7 +398,8 @@ class Dashboard extends Component {
 - Each usage subscribes to the parent and accepts props like any component.
 - **Overridable by subclasses.** `protected` by default - a seam for subclasses, not a second public surface. Public only when an FC outside the class is meant to place `<dashboard.Sidebar />` from context.
 - **Styled per defining class.** A styling host (expressive-dom/SKILL.md) applies a piece's styles only from the class that defines the method - an override starts unstyled; a subclass that does not override cannot restyle it.
-- Methods only. A PascalCase field holding a function is a plain FC slot - unbound, it reads its owner with `Dashboard.get()` and styles itself.
+- Methods only. A PascalCase field holding a function is a plain FC slot - unbound, it reads its owner with `Dashboard.get()` and styles itself. An arrow field (`Header = () => …`) sees `this` but does not subscribe, a subclass method cannot override it, and `super.Header` is undefined.
+- Annotate the return as `Component.Node` where the base returns only `null` - inferred, an override cannot return JSX.
 - Declared after `render()` - read the assembly, then the pieces it names.
 - Destructure what the body reads from `this` at the top, as in `render()`.
 - A PascalCase field holding a class keeps it as-is - a `Component` class renders as its own instance, props from the call site.

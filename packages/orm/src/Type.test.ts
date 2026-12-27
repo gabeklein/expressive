@@ -2898,8 +2898,10 @@ describe("live rows", () => {
     }
 
     const user = await User.new({ name: "Gabe" });
+    const db = User.connection as Memory;
 
-    await User.connection.insert(User.ref, { id: user.id, name: "Copy" });
+    db._table(User.ref).rows = [];
+    await db.insert(User.ref, { id: user.id, name: "Copy" });
     await settled();
 
     expect(user.name).toBe("Gabe");
@@ -4121,6 +4123,37 @@ it("will not write for an empty patch", async () => {
   expect(update).not.toHaveBeenCalled();
 })
 
+it("will keep rules from outside code unless a class declares them", () => {
+  class Note extends Type {
+    text = str();
+
+    protected static read(){
+      return true;
+    }
+  }
+
+  class Shared extends Type {
+    text = str();
+
+    static read?(): Type.Rule<Shared>;
+  }
+
+  class Plain extends Type {
+    text = str();
+  }
+
+  // @ts-expect-error
+  expect(Note.read()).toBe(true);
+  // @ts-expect-error
+  Plain.read = () => true;
+  expect("read" in Shared).toBe(false);
+
+  Shared.read = () => ({ text: "a" });
+
+  // @ts-expect-error
+  Shared.read = () => ({ txt: "a" });
+});
+
 describe("on", () => {
   it("will pass a setup handler to Model", async () => {
     class Note extends Type {
@@ -4162,6 +4195,9 @@ describe("on", () => {
         return id;
       }
     })();
+
+    // @ts-expect-error
+    Note.on({ read: () => true })();
 
     Memory.new({ Note });
     await Note.new({ text: "a" });

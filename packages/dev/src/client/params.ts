@@ -1,4 +1,4 @@
-import type { Route } from "@expressive/router";
+import type { Route } from "@expressive/url";
 
 import { NUMBER } from "../number";
 import type { Key } from "../vite/params";
@@ -37,9 +37,8 @@ const decode = (segment: string) => {
   }
 };
 
-/** Whether a matched route's segment converts - a number key holds a number, and no static name beside it is taken. */
-export function valid(route: Route, { level: { key }, taken }: Bound): boolean {
-  const { match } = route;
+/** Whether a match's segment converts - a number key holds a number, and no static name beside it is taken. */
+export function valid(match: Route["match"], { level: { key }, taken }: Bound): boolean {
   const raw = match && key && rawOf(match, key);
   const value = raw === undefined ? undefined : decode(raw);
 
