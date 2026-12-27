@@ -238,7 +238,16 @@ describe("vite host", () => {
 
     expect(client).toBe("");
     expect(server).toContain('"health"');
-    expect(server).toMatch(/patterns"?: \[\]/);
+    expect(server).toMatch(/patterns"?: (false|!1)/);
+  });
+
+  it("will keep files a plugin emits into the client of api/ alone", async () => {
+    const root = project({ "api/(health).ts": "export const GET = () => ({ ok: true });" });
+    const config = clientBuild(root, { write: false });
+    const emits: Plugin = { name: "emits", generateBundle() { this.emitFile({ type: "asset", fileName: "note.txt", source: "hi" }); } };
+    const out: any = await build({ ...config, configFile: false, logLevel: "silent", resolve: SOURCES, plugins: [emits, ...config.plugins!] });
+
+    expect(out.output.map((file: any) => file.fileName)).toEqual(["note.txt"]);
   });
 
   it("will load route modules once for the client and server builds", async () => {

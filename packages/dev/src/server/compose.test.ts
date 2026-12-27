@@ -159,8 +159,8 @@ describe("pages", () => {
     expect(await text(await app(page("/blog/a"), { assets: host({}) }))).toBe("404 missing");
   });
 
-  it("will not serve a page to any path with no patterns", async () => {
-    const app = compose({}, { pages: { patterns: [] } });
+  it("will not serve a page to any path without an app", async () => {
+    const app = compose({}, { pages: { patterns: false } });
     const assets = { fetch: async (request: Request) => (new URL(request.url).pathname === "/index.html" ? new Response("landing") : new Response("Not found", { status: 404 })) };
     const reply = await app(new Request("http://x/nope", { headers: { accept: "text/html" } }), { assets });
 

@@ -136,7 +136,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
   const patterns = () => {
-    if (!hasPages(project)) return [];
+    if (!hasPages(project)) return false;
     if (project.appDir) return (scanned ??= pagePatterns(project.appDir, modules()).catch(error => ((scanned = undefined), Promise.reject(error))));
   };
   const pages = async (): Promise<Pages> => ({ patterns: await patterns(), assetsDir });
@@ -476,7 +476,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       privacy = project.appDir ? canonical(project.appDir, types) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
 
-      if (!hasPages(project) && build !== "server") config.logger.info("No app/ or app.tsx - serving api/ alone.");
+      if (!hasPages(project) && build !== "server") config.logger.info("No app/ or app.tsx - api/ alone.");
 
       if (config.command === "build")
         for (const options of [config.build, ...Object.values(config.environments).filter(environment => environment.consumer === "client").map(environment => environment.build)])
@@ -711,7 +711,12 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
           for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
           rendered.clear();
 
-          if (!hasPages(project)) for (const name of Object.keys(bundle)) delete bundle[name];
+          if (!hasPages(project))
+            for (const [name, { type }] of Object.entries(bundle))
+              if (type === "chunk") {
+                delete bundle[name];
+                delete bundle[`${name}.map`];
+              }
         }
 
         const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
