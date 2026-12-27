@@ -4138,8 +4138,14 @@ it("will keep rules from outside code unless a class declares them", () => {
     static read?(): Type.Rule<Shared>;
   }
 
+  class Plain extends Type {
+    text = str();
+  }
+
   // @ts-expect-error
   expect(Note.read()).toBe(true);
+  // @ts-expect-error
+  Plain.read = () => true;
   expect("read" in Shared).toBe(false);
 
   Shared.read = () => ({ text: "a" });

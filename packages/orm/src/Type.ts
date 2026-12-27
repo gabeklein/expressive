@@ -683,7 +683,7 @@ abstract class Type extends Model {
    * A subclass inherits it, and one it declares replaces its parent's, as any static - `super.read()` reaches it.
    * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
    * Return `Type.Rule` of the class for its properties to be checked.
-   * To assign one from outside the class, redeclare it there without a body - `static read?(): Type.Rule<Note>`.
+   * To assign one from outside the class, redeclare it there without a body, where no parent gives it one - `static read?(): Type.Rule<Note>`.
    *
    * @example
    * class Note extends Type {
@@ -699,7 +699,7 @@ abstract class Type extends Model {
   /**
    * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
    *
-   * Undeclared, writes are refused. Inheritance, timing and typing are as for `read`.
+   * Undeclared, writes are refused. Inheritance, timing, typing and assigning are as for `read`.
    * An insert is refused unless the row it would write matches the filter - nothing is filled.
    * An update may write a property the filter names only with a value matching it.
    * An upsert that updates on conflict is asked for `"update"` as well.
