@@ -1,8 +1,7 @@
 import { Route } from "@expressive/dev";
 import { Query, asc, type Type } from "@expressive/orm";
 
-import { Author } from "../../api/admin/authors";
-import { Entry, Sealed, byline } from "../../api/journal";
+import { Entry, byline } from "../../api/journal";
 
 class Shown extends Entry {
   get label() {
@@ -44,6 +43,8 @@ export default class Journal extends Route {
   }
 
   async sealed() {
+    const { Sealed } = await import("../../api/sealed");
+
     try {
       await Sealed.load();
       this.shown = "Sealed was read";
@@ -71,6 +72,7 @@ export default class Journal extends Route {
 
   async bylines() {
     const { tag } = this;
+    const { Author } = await import("../../api/admin/authors");
 
     try {
       const rows = await Query(where => {

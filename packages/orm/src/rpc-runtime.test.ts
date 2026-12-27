@@ -91,7 +91,7 @@ describe("schema", () => {
     });
   });
 
-  it("will report a refusal as the class is imported by a page, and no failure to reach the server", async () => {
+  it("will report a refusal as the class is imported by a page, and no failure to reach the server or class it does not serve", async () => {
     const reported = vi.fn();
     const make = async (cause: Error) => {
       Thin["client"]({ address: "/api/note", name: "Note" }, () => Promise.reject(cause));
@@ -105,6 +105,7 @@ describe("schema", () => {
 
     vi.stubGlobal("document", {});
     await make(new TypeError("Failed to fetch"));
+    await make(Object.assign(new Error("Not found."), { status: 404 }));
     expect(reported).not.toHaveBeenCalled();
 
     await make(cause);

@@ -56,10 +56,10 @@ function schema(type: object): Promise<Schema> {
   );
 }
 
-function refused(name: string, cause: Error){
+function refused(name: string, cause: Error & { status?: number }){
   const { document, reportError } = globalThis as { document?: unknown; reportError?(error: Error): void };
 
-  if (document && reportError && !(cause instanceof TypeError))
+  if (document && reportError && !(cause instanceof TypeError) && cause.status != 404)
     reportError(new Error(`${name} was refused by its server as it was imported: ${cause.message}`, { cause }));
 }
 

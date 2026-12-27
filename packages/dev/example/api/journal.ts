@@ -21,11 +21,11 @@ export class Entry extends Type {
   }
 }
 
-export class Sealed extends Type {
+export class Draft extends Type {
   text = str();
 }
 
-Memory.new({ Author, Entry, Sealed });
+Memory.new({ Author, Entry, Draft });
 
 export async function byline() {
   const author = await Author.one({ name: "Ann" }, false) ?? await Author.insert({ name: "Ann" });

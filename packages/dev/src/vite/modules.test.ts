@@ -269,7 +269,7 @@ it("will import a route module building a Query on a server module's class at mo
   });
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
-  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function", true, "{}"]);
+  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's schema.", "function", true, "{}"]);
   expect(Object.keys((eager as { error: Error }).error)).toEqual([]);
   expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read at generation.*await a Query on the class, from a method\.$/);
 });

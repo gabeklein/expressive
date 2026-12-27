@@ -38,43 +38,39 @@ test("inserts, lists, edits and deletes rows of a server module's entity class",
   await expect(output).toHaveText("Entry: Dune");
 });
 
-test("refuses a class no rule covers", async ({ page, open }) => {
-  await open("/journal");
-  await page.getByRole("button", { name: "Sealed" }).click();
+test.describe("a class no rule covers", () => {
+  test.use({ thrown: ["Sealed was refused by its server as it was imported: Type Sealed is not served by this connection."] });
 
-  await expect(page.locator("output")).toHaveText("Refused: Type Sealed is not served by this connection.");
+  test("is refused, and reported as its module loads", async ({ page, open }) => {
+    await open("/journal");
+    await page.getByRole("button", { name: "Sealed" }).click();
+
+    await expect(page.locator("output")).toHaveText("Refused: Type Sealed is not served by this connection.");
+  });
 });
 
-test("reports a class its server refuses as the page importing it loads", async ({ page, open }) => {
-  const errors: string[] = [];
+test.describe("a class behind a gate", () => {
+  test.use({ thrown: ["Author was refused by its server as it was imported: Admins only."] });
 
-  page.on("pageerror", error => errors.push(error.message));
-  await open("/journal");
+  test("is joined by a page's Query only through its own gates, and reported where its module loads outside them", async ({ page, open, context, baseURL }) => {
+    const output = page.locator("output");
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
 
-  await expect.poll(() => errors.sort()).toEqual([
-    "Author was refused by its server as it was imported: Admins only.",
-    "Sealed was refused by its server as it was imported: Type Sealed is not served by this connection.",
-  ]);
-});
+    await open("/journal");
+    await click("Add");
+    await expect(output).toHaveText(/^Entry: Dune/);
+    await click("Edit");
+    await click("Add");
+    await click("Count");
+    await expect(output).toHaveText("Counted Dune, Emma");
 
-test("runs a Query written on the page, joining a class only through its own gates", async ({ page, open, context, baseURL }) => {
-  const output = page.locator("output");
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await click("Bylines");
+    await expect(output).toHaveText("Refused: Admins only.");
 
-  await open("/journal");
-  await click("Add");
-  await expect(output).toHaveText(/^Entry: Dune/);
-  await click("Edit");
-  await click("Add");
-  await click("Count");
-  await expect(output).toHaveText("Counted Dune, Emma");
-
-  await click("Bylines");
-  await expect(output).toHaveText("Refused: Admins only.");
-
-  await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
-  await click("Bylines");
-  await expect(output).toHaveText("Emma by Ann; Dune by Ann (1 on file)");
+    await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
+    await click("Bylines");
+    await expect(output).toHaveText("Emma by Ann; Dune by Ann (1 on file)");
+  });
 });
 
 test("keeps the class on the server", async ({ page, open, request }) => {
