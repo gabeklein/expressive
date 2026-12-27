@@ -4,7 +4,7 @@ import {
   isElement,
   propsOf,
   typeOf
-} from '@expressive/dev/jsx-runtime';
+} from '@expressive/web/jsx-runtime';
 
 import { Jump } from './elements';
 import { style } from './theme';

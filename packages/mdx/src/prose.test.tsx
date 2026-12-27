@@ -1,6 +1,6 @@
 import { Component } from '@expressive/mvc';
 import { renderToString } from '@expressive/dom/server';
-import { Route } from '@expressive/dev';
+import { Route } from '@expressive/web';
 import { Router } from '@expressive/router';
 import { expect, it } from 'vitest';
 

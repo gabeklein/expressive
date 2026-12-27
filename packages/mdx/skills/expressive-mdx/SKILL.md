@@ -6,7 +6,7 @@ description: MDX pages for an @expressive/dev app (@expressive/mdx) - .mdx files
 # @expressive/mdx
 
 ```bash
-npm install @expressive/mdx    # beside @expressive/dev, @expressive/mvc and vite
+npm install @expressive/mdx    # beside @expressive/dev, @expressive/web, @expressive/mvc and vite
 ```
 
 With no `vite.config.ts`, `expressive dev` adds the plugin itself. With one, add it:
@@ -125,7 +125,7 @@ Content under each heading like the first is a step.
 
 ```tsx
 // app/(blog)/index.tsx - index.mdx beside it is /blog
-import { Link, NavLinks } from "@expressive/dev";
+import { Link, NavLinks } from "@expressive/web";
 import { Prose } from "@expressive/mdx";
 import { style } from "../style";
 

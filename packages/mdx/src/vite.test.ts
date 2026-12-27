@@ -22,7 +22,7 @@ async function transform(plugin: ReturnType<typeof mdx>, source = SOURCE) {
 it("will compile to the app's JSX runtime and Mdx's components", async () => {
   const code = await transform(mdx());
 
-  expect(code).toContain(`from "@expressive/dev/jsx-runtime"`);
+  expect(code).toContain(`from "@expressive/web/jsx-runtime"`);
   expect(code).toContain(`from "@expressive/mdx"`);
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);
@@ -234,7 +234,10 @@ it("will serve what the app's pages say", () => {
   plugin.configResolved({ command: 'build', root });
 
   expect(plugin.config({}, { mode: 'production' })).toMatchObject({
-    optimizeDeps: { exclude: ['@expressive/mdx'] },
+    optimizeDeps: {
+      exclude: ['@expressive/mdx'],
+      include: expect.arrayContaining(['@expressive/web'])
+    },
     build: { cssTarget: expect.arrayContaining(['safari17.5']) }
   });
   expect(plugin.config({ build: { target: 'es2022' } }, {}).build).toEqual({

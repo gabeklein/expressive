@@ -4,9 +4,9 @@ import { evaluate } from '@mdx-js/mdx';
 import { Component, Model } from '@expressive/mvc';
 import { render } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
-import { NotFound, Route } from '@expressive/dev';
+import { NotFound, Route } from '@expressive/web';
 import { Router } from '@expressive/router';
-import * as runtime from '@expressive/dev/jsx-runtime';
+import * as runtime from '@expressive/web/jsx-runtime';
 import { describe, expect, it } from 'vitest';
 
 import { Compiled, Mdx, useMDXComponents } from './mdx';

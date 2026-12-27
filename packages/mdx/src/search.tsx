@@ -1,5 +1,5 @@
 import { Component, ref } from '@expressive/mvc';
-import { Link } from '@expressive/dev';
+import { Link } from '@expressive/web';
 
 import type { Document } from './documents';
 import { pages, type Page } from './pages';

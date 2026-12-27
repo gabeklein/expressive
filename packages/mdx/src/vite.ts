@@ -110,6 +110,12 @@ function highlighting(
 /** Browsers with `light-dark()`, which Vite would otherwise rewrite to follow the system alone. */
 const CSS_TARGET = ['chrome123', 'edge123', 'firefox120', 'safari17.5'];
 
+const WEB = [
+  '@expressive/web',
+  '@expressive/web/jsx-runtime',
+  '@expressive/web/jsx-dev-runtime'
+];
+
 const DOCUMENTS = 'virtual:expressive-mdx/documents';
 const CONTENT = 'export default function MDXContent(';
 
@@ -123,7 +129,7 @@ function publish(code: string, file: string) {
     code.replace(CONTENT, 'function MDXContent(') +
     [
       `import { Compiled as _Compiled } from "@expressive/mdx";`,
-      `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
+      `import { jsx as _contentJsx } from "@expressive/web/jsx-runtime";`,
       `export default function MDXPage(props) {`,
       `  return _contentJsx(_Compiled, { toc, file: ${JSON.stringify(file)}, children: _contentJsx(MDXContent, props) });`,
       `}`
@@ -136,7 +142,7 @@ const EXPORT =
 
 /** Refresh the page where it is mounted; changed frontmatter, or a module with exports of its own, updates its importers. */
 const refresh = (id: string) => `
-import { hot as _hot } from "@expressive/dev/jsx-dev-runtime";
+import { hot as _hot } from "@expressive/web/jsx-dev-runtime";
 if (import.meta.hot) {
   _hot(${JSON.stringify(id)}, { MDXPage, MDXContent });
   import.meta.hot.accept(next => {
@@ -188,7 +194,7 @@ export default function mdx({
   const base = rollup({
     mdExtensions: [],
     ...options,
-    jsxImportSource: '@expressive/dev',
+    jsxImportSource: '@expressive/web',
     providerImportSource: '@expressive/mdx',
     remarkPlugins: remark,
     rehypePlugins: rehype
@@ -212,7 +218,10 @@ export default function mdx({
       const { cssTarget = user.build?.target ?? CSS_TARGET } = user.build ?? {};
 
       return {
-        optimizeDeps: { exclude: ['@expressive/mdx'] },
+        optimizeDeps: {
+          exclude: ['@expressive/mdx'],
+          include: WEB
+        },
         build: { cssTarget }
       };
     },

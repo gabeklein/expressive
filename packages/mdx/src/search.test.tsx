@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { render } from '@expressive/dom';
-import { Route } from '@expressive/dev';
+import { Route } from '@expressive/web';
 import { Router } from '@expressive/router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
