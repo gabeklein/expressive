@@ -1165,11 +1165,12 @@ describe("rules", () => {
 
   it("will inherit a parent's rule, or replace it", async () => {
     class Owned extends Type {
+      static user = 1;
       owner = num();
       text = str();
 
-      static read(): Type.Rule<any> {
-        return { owner: 1 };
+      static read(): Type.Rule<Owned> {
+        return { owner: this.user };
       }
     }
 
@@ -1178,8 +1179,10 @@ describe("rules", () => {
     class Draft extends Owned {
       stage = num();
 
-      static read(): Type.Rule<any> {
-        return { ...super.read() as {}, stage: 1 };
+      static read(): Type.Rule<Draft> {
+        const rule: Type.Rule<Draft> = super.read();
+
+        return typeof rule == "object" ? { ...rule, stage: 1 } : rule;
       }
     }
 
@@ -1210,9 +1213,10 @@ describe("rules", () => {
   it("will not serve by a rule that is not a function", async () => {
     const { serve, Note } = notes();
 
-    Object.assign(Note, { read: true, write: mine });
+    for (const [request, key, value] of [[{ op: "select", where: [] }, "read", true], [{ op: "select", where: [] }, "read", false], [{ op: "remove", id: 1 }, "write", mine]] as const) {
+      Note.write = () => true;
+      Object.assign(Note, { [key]: value });
 
-    for (const [request, key] of [[{ op: "select", where: [] }, "read"], [{ op: "remove", id: 1 }, "write"]] as const) {
       const error = await serve({ v: 1, type: "Note", ...request }).catch(e => e) as Remote.Error;
 
       expect(error.code).toBe("failed");
