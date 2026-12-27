@@ -14,8 +14,10 @@ const travelTo = (path: string) => {
   dispatchEvent(new PopStateEvent('popstate'));
 };
 
-const settle = (time = 40) =>
+const settle = (time = 40) => vi.advanceTimersByTimeAsync(time);
+const after = (time: number) =>
   new Promise((resolve) => setTimeout(resolve, time));
+
 const page = (id: string) => () => (
   <Compiled toc={[{ depth: 2, id, title: id }]}>
     <p>{id}</p>
@@ -47,7 +49,7 @@ function lazy(id: string) {
 
     render() {
       if (!loaded)
-        throw (loading ??= settle(10).then(() => {
+        throw (loading ??= after(10).then(() => {
           loaded = true;
         }));
 
@@ -76,11 +78,12 @@ let router: BrowserRouter;
 let unmount: () => void;
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   Object.assign(document, {
     startViewTransition(update: () => Promise<void>) {
       started++;
 
-      const done = settle(5).then(() => {
+      const done = after(5).then(() => {
         log.push('from ' + text());
         contents = ids();
         styled = !!moving();
@@ -123,8 +126,10 @@ beforeEach(async () => {
   await settle();
 });
 
-afterEach(() => {
+afterEach(async () => {
   unmount();
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
   log.length = 0;
   ways.length = 0;
   started = 0;
@@ -267,7 +272,14 @@ it('will move on when another page is asked for before one shows', async () => {
 });
 
 it('will not animate a link within the page, nor for a reader who asks for less motion', async () => {
+  /** happy-dom sends one for `pushState`, on the real clock. */
+  const told = new Promise((resolve) =>
+    addEventListener('hashchange', resolve, { once: true })
+  );
+
   router.go('/docs/a#there');
+  await settle();
+  await told;
   await settle();
   expect(started).toBe(0);
 
