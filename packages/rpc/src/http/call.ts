@@ -1,9 +1,9 @@
 import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
-import { apart, ensureInstalled, pass, within } from "../context";
-import { ERRORS, Forbidden, MethodNotAllowed, NotFound } from "../errors";
-import { heldBy, servedAt, type Reach } from "../remote";
+import { ensureInstalled, pass, within } from "../context";
+import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
+import { heldBy, servedAt, type Passed } from "../remote";
 import { reserved, walk, type Tree } from "../route";
 
 export interface HandlerOptions {
@@ -49,42 +49,26 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const key = path.join("/");
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
-    const reach: Reach = async (type, run) => {
+    const passed: Passed = async type => {
       const address = servedAt(type)?.split("/").filter(Boolean).slice(prefix.length) ?? [];
       const other = walk(tree, address.slice(0, -1), address.at(-1) ?? "");
+      const shared = (depth: number) => address.slice(0, depth).join("/") === path.slice(0, -1).slice(0, depth).join("/");
 
-      if (!other || heldBy(other.fn)?.type !== type) throw unreached(type);
-      if (address.slice(0, -1).join("/") === path.slice(0, -1).join("/")) return run();
-
-      return gated(request, type, run, inside => within(request, address.slice(0, -1), inside, other.seats));
+      return !!other && heldBy(other.fn)?.type === type && other.seats.every((seat, depth) => !seat || shared(depth));
     };
 
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), async () => respond(await attempt(() => invoke(found.fn, args, reach), [], dev, table)), found.seats, fail));
+      within(request, path.slice(0, -1), async () => respond(await attempt(() => invoke(found.fn, args, passed), [], dev, table)), found.seats, fail));
   };
 }
 
 type Fail = (error: unknown, headers?: Record<string, string>) => Promise<Response>;
 
-const unreached = (type: Function) => new Forbidden(`${type.name} can't be reached by this request.`);
-
-const invoke = (fn: (...args: any[]) => unknown, args: unknown[], reach: Reach) => {
+const invoke = (fn: (...args: any[]) => unknown, args: unknown[], passed: Passed) => {
   const held = heldBy(fn);
 
-  return held ? held.answer(args[0], reach) : fn(...args);
+  return held ? held.answer(args[0], passed) : fn(...args);
 };
-
-async function gated<T>(request: Request, type: Function, run: () => T | Promise<T>, enter: (inside: () => Promise<void>) => Promise<unknown>): Promise<T> {
-  let passed: { value: T } | undefined;
-
-  await apart(request, () => enter(async () => {
-    passed = { value: await run() };
-  }));
-
-  if (!passed) throw unreached(type);
-
-  return passed.value;
-}
 
 async function answer(request: Request, signature: Signature | undefined, sites: boolean, fail: Fail, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
   const refused = refusal(request, sites);
@@ -116,25 +100,25 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
 
   if (!fn) return fail(new NotFound("Not found."));
 
-  const reach: Reach = async (type, run) => {
-    const beside = Object.values((await found!.endpoint.exports()).calls);
+  const passed: Passed = async type => {
+    const holds = async ({ exports }: Endpoint) => Object.values((await exports()).calls).some(call => heldBy(call as Function)?.type === type);
 
-    if (beside.some(call => heldBy(call as Function)?.type === type)) return run();
+    if (await holds(found!.endpoint)) return true;
     if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
 
     const { pattern } = found!.endpoint;
-    const address = servedAt(type)?.split("/").filter(Boolean).slice(skip) ?? [];
-    const shared = address.findIndex((part, i) => part !== pattern[i] || part === "*");
-    const folder = address.slice(0, -1).map((part, i) => (part.startsWith(":") || part === "*" ? i < shared ? found!.segments[i] : undefined : part));
-    const other = folder.includes(undefined) ? undefined : await locate(list, folder as string[], address.at(-1) ?? "");
+    const folder = servedAt(type)?.split("/").filter(Boolean).slice(skip, -1) ?? [];
+    const other = list.find(endpoint => endpoint.pattern.join("/") === folder.join("/"));
 
-    if (!other?.fn || heldBy(other.fn)?.type !== type) throw unreached(type);
+    if (!other || !await holds(other)) return false;
 
-    return gated(request, type, run, inside => inFolder({ request, found: other.found, seats }, inside, error => { throw error; }));
+    const gates = await Promise.all(folder.concat("").map((_, depth) => seats(folder.slice(0, depth))));
+
+    return gates.every((gate, depth) => !gate || folder.slice(0, depth).join("/") === pattern.slice(0, depth).join("/"));
   };
 
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, async () => respond(await attempt(() => invoke(fn, args, reach), list, dev, ERRORS)), fail).catch(fail));
+    inFolder({ request, found, seats }, async () => respond(await attempt(() => invoke(fn, args, passed), list, dev, ERRORS)), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;

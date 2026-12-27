@@ -9,17 +9,16 @@ export interface Link {
 }
 
 /**
- * Given to a class's static `serve` - runs `run` inside the gates of another class the request names.
+ * Given to a class's static `serve` - whether the request already passed every gate before another served class.
  *
- * Rejects when `type` is not served at one address, a path param of its folder is not the request's own, or its gates answer the request themselves.
- * A class behind the gates of the call being answered runs at once.
- * What the other gates add to the reply is dropped, as is what the call adds meanwhile - await each reach before the next.
+ * False for a class not served at one address, and for one behind a gate the call being answered is not behind.
+ * Runs no gate.
  */
-export type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
+export type Passed = (type: Function) => Promise<boolean>;
 
 interface Held {
   type: Function;
-  answer(body: unknown, reach?: Reach): unknown;
+  answer(body: unknown, passed?: Passed): unknown;
 }
 
 const HELD = new WeakMap<Function, Held>();
@@ -34,7 +33,7 @@ export const servedAt = (type: Function) => ADDRESS.get(type);
 /**
  * The call answering each remote class's stand-in, by the address the class is served at.
  *
- * Each `send` of a stand-in reaches its class's static `serve(body, reach)`, called on that class.
+ * Each `send` of a stand-in reaches its class's static `serve(body, passed)`, called on that class.
  * Throws if a class has no static `serve`.
  */
 export function serve(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
@@ -47,7 +46,7 @@ export function serve(classes: Record<string, unknown>): Record<string, (body: u
       throw new Error(`${address}: ${address.slice(address.lastIndexOf("/") + 1)} has no static serve() - the package its base is from must define one to answer its rpc-runtime.`);
 
     const type = cls as Function;
-    const answer = (body: unknown, reach?: Reach) => serve.call(type, body, reach);
+    const answer = (body: unknown, passed?: Passed) => serve.call(type, body, passed);
     const call = (body: unknown) => answer(body);
 
     HELD.set(call, { type, answer });

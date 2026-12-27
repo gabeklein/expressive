@@ -536,32 +536,6 @@ export function outgoingOf(request = frame().exchange.origin): Outgoing {
   return out;
 }
 
-const APART = new WeakSet<Request>();
-
-/** Run `run` with what it adds to `request`'s reply dropped - headers and cookies pending before it stay pending. Throws while another runs for the request. */
-export async function apart<T>(request: Request, run: () => Promise<T>): Promise<T> {
-  if (APART.has(request)) throw new Error("A request reaches one class at a time - await a reach before the next.");
-
-  const out = outgoingOf(request);
-  const kept = out.headers;
-
-  APART.add(request);
-
-  try {
-    out.flush.forEach(flush => flush(kept));
-    out.headers = new Headers();
-
-    return await run();
-  } finally {
-    try {
-      out.flush.forEach(flush => flush(new Headers()));
-    } finally {
-      out.headers = kept;
-      APART.delete(request);
-    }
-  }
-}
-
 /** What the calls on `request` asked to add to its reply since last taken. */
 export function headersOf(request: Request): Headers | undefined {
   const out = outgoing.get(request);
