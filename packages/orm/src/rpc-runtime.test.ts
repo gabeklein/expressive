@@ -310,9 +310,12 @@ describe("update", () => {
 
     const at = made.at;
 
-    await type.update("1", { text: "c" });
+    await type.update(1, { text: "c" });
+    await expect(type.update("1", { text: "d" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(type.delete("1")).rejects.toMatchObject({ code: "invalid" });
 
     expect(made.get()).toEqual({ id: 1, text: "c", at });
+    await expect(Stamp.query()).resolves.toMatchObject([{ id: 1, text: "c" }]);
   });
 
   it("will write an entity made before the shape is known", async () => {

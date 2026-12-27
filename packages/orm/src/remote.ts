@@ -337,6 +337,10 @@ async function answer(
     }
   };
 
+  if ("id" in request)
+    for (const part of parts.length ? parts : [primary])
+      await invalid(() => part.set(parts.length ? (request.id as Remote.Values)[part.key] : request.id, true));
+
   if (request.op == "select")
     for (const [name, op, value] of request.where) {
       const target = type.fields.get(name);

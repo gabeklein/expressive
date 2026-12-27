@@ -129,12 +129,9 @@ function slot(type: Class, row: Values){
 }
 
 function at(type: Class, id: unknown){
-  const { key, fields } = served(type).shape!;
-  const cast = (name: string, value: unknown) => (
-    fields[name].type == "num" && typeof value == "string" ? Number(value) : value
-  );
+  const names = key(type);
 
-  return JSON.stringify(key.map(name => cast(name, key.length > 1 ? (id as Values)[name] : id)));
+  return JSON.stringify(names.length > 1 ? names.map(name => (id as Values)[name]) : [id]);
 }
 
 async function keyed(type: Class, id: unknown, method: string){
