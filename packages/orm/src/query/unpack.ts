@@ -1,4 +1,4 @@
-import type { Field } from '../Field';
+import { Field } from '../Field';
 import { allowed, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
 import { Builder } from './Builder';
@@ -36,6 +36,7 @@ type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
 
 const TABLES = 8;
 const NODES = 500;
+const LISTED = 1000;
 const COMPARE = new Set(["=", "<>", "<", "<=", ">", ">=", "IN"]);
 const BINARY: Record<string, number> = { "+": 4, "-": 4, "*": 5, "/": 5, "%": 5, "<<": 3, ">>": 3, "&": 2, "|": 0, "^": 1 };
 const UNARY: Record<string, number> = { "-": 7, "+": 7, "~": 6 };
@@ -92,8 +93,8 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     return param;
   };
 
-  const operand = (input: unknown, left?: Field): unknown => {
-    count();
+  const operand = (input: unknown, left?: Field, listed?: boolean): unknown => {
+    listed || count();
 
     if (!object(input))
       return fail();
@@ -106,7 +107,8 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
 
     if ("x" in input) {
       const [op, a, b] = list(input.x, 3);
-      const rank = (b === undefined ? UNARY : BINARY)[op];
+      const ranks = b === undefined ? UNARY : BINARY;
+      const rank = typeof op == "string" && Object.hasOwn(ranks, op) ? ranks[op] : undefined;
 
       return rank === undefined ? fail() : new Computed(op, operand(a), b === undefined ? undefined : operand(b), rank);
     }
@@ -128,7 +130,7 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     if (!COMPARE.has(input.o))
       return fail();
 
-    const right = many ? list(input.r, 1000).map(item => operand(item, left)) : operand(input.r, left);
+    const right = many ? list(input.r, LISTED).map(item => operand(item, left, true)) : operand(input.r, left);
     const invalid = right === null && (!left.nullable || input.o != "=" && input.o != "<>") || many && (right as unknown[]).includes(null);
 
     if (invalid)
@@ -148,6 +150,9 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
 
     const children = list(input.g, NODES).map(item => expression(item, depth + 1));
 
+    if (!children.length)
+      return fail();
+
     if (children.some(child => child instanceof Cond && child.restricted))
       throw new RemoteError("invalid", "A condition between two columns can't be in a group.");
 
@@ -163,7 +168,9 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     if (type !== root && !reach)
       throw new RemoteError("unknown", `Type ${type.name} is not served by this connection.`);
 
-    scopes.set(type, type === root ? rules() : await reach!(type, rules));
+    scopes.set(type, type === root ? rules() : await reach!(type, rules).catch(error => {
+      throw error instanceof RemoteError ? error : new RemoteError("unknown", `Type ${type.name} is not served by this connection.`, error);
+    }));
   };
 
   list(tree.tables, TABLES).length || fail();
@@ -263,8 +270,12 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-    if (i && !table.joins.length)
-      throw new RemoteError("invalid", `${type.name} needs a condition against another table.`);
+    const joined = table.joins.some(cond => cond.op == "=" && cond.right instanceof Field);
+
+    if (i ? !joined : table.joins.length)
+      throw new RemoteError("invalid", i
+        ? `${type.name} needs its own column equal to another table's.`
+        : `A condition between two columns starts with the joined table's.`);
 
     for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {
       const left = table.fields.get(name)!;
@@ -279,9 +290,13 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
   }
 
   const limit = tree.limit === undefined ? undefined : index(tree.limit, Infinity) ? tree.limit : fail();
+  const offset = tree.offset === undefined ? undefined : index(tree.offset, Infinity) ? tree.offset : fail();
 
-  builder.offset = tree.offset === undefined ? undefined : index(tree.offset, Infinity) ? tree.offset : fail();
-  builder.limit = returns === undefined ? limit : Math.min(limit || Infinity, MOST + 1);
+  if (returns === undefined && (limit || offset))
+    throw new RemoteError("invalid", "A count takes no limit or offset.");
+
+  builder.offset = offset;
+  builder.limit = returns === undefined ? undefined : Math.min(limit || Infinity, MOST + 1);
   builder.commit(returns);
 
   try {

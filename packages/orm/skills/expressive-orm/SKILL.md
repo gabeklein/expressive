@@ -134,7 +134,7 @@ Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity 
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - Throws, naming the method: `get(id)`, `new`, `where`, `count`, writes by filter, insert options. A relation reads as its id.
-- `Query(where => { const post = where(Post); ... })` with the package's own `Query` runs on the server, reads only - selections, counts, relations, joins, groups, order, limit, templates, math. Writes, raw SQL and in-memory tables throw on the page. Each table is scoped by its class's `read` rule and subset; 8 tables at most.
+- `Query(where => { const post = where(Post); ... })` with the package's own `Query` runs on the server, reads only - selections, counts, relations, joins, groups, order, limit, templates, math. Writes, raw SQL and in-memory tables throw on the page. Each table is scoped by its class's `read` rule and subset. A joined table needs its own column equal to another's, written first. 8 tables, 1000 values in a list, 1000 rows; a count takes no limit.
 - A relation or join reaches only a class client code imports from a server module; its own gates run for the request, and failing them throws - the next query asks again.
 - The class's shape - key, properties and their kinds - is asked from the server once, as its module loads.
 - A read sends 1000 rows at most - one matching more is `invalid`; give a limit and offset.

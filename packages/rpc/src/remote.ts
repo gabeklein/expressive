@@ -11,7 +11,7 @@ export interface Link {
 /**
  * Given to a class's static `serve` - runs `run` inside the gates of another class the request names.
  *
- * Rejects when no call serves `type`, or its gates answer the request themselves. A class in the module being called runs at once, its gates already passed.
+ * Rejects when no one call serves `type`, or its gates answer the request themselves. A class behind the gates of the call being answered runs at once. What the other gates add to the reply is dropped.
  */
 export type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
 
@@ -21,12 +21,12 @@ interface Held {
 }
 
 const HELD = new WeakMap<Function, Held>();
-const ADDRESS = new WeakMap<Function, string>();
+const ADDRESS = new WeakMap<Function, string | undefined>();
 
 /** The class a call from `serve` answers for, and its answer given a `reach`. */
 export const heldBy = (call: Function) => HELD.get(call);
 
-/** The address `type` was last served at. */
+/** The one address `type` is served at - none for a class served at two. */
 export const servedAt = (type: Function) => ADDRESS.get(type);
 
 /**
@@ -50,7 +50,7 @@ export function serve(classes: Record<string, unknown>): Record<string, (body: u
 
     HELD.set(call, { type, answer });
 
-    ADDRESS.set(type, address);
+    ADDRESS.set(type, ADDRESS.has(type) && ADDRESS.get(type) !== address ? undefined : address);
 
     served[address] = call;
   }

@@ -56,6 +56,18 @@ async function seeded(){
 }
 
 describe("client query", () => {
+  it("will be a Query while it waits on a shape", async () => {
+    const { posts } = await seeded();
+    const waiting: Any = Query((where: Any) => where(posts).title);
+    const done = vi.fn();
+
+    expect(waiting).toBeInstanceOf(Query);
+    expect(String(waiting)).toBe("Query waiting on a class's shape.");
+    await expect(waiting.finally(done)).resolves.toHaveLength(3);
+    await expect(waiting.catch(done)).resolves.toHaveLength(3);
+    expect(done).toHaveBeenCalledTimes(1);
+  })
+
   it("will select columns of a class from a server module", async () => {
     const { posts } = await seeded();
 

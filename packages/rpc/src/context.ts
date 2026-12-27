@@ -536,6 +536,22 @@ export function outgoingOf(request = frame().exchange.origin): Outgoing {
   return out;
 }
 
+/** Run `run` with what it adds to `request`'s reply dropped - headers and cookies pending before it stay pending. */
+export async function apart<T>(request: Request, run: () => Promise<T>): Promise<T> {
+  const out = outgoingOf(request);
+  const kept = out.headers;
+
+  out.flush.forEach(flush => flush(kept));
+  out.headers = new Headers();
+
+  try {
+    return await run();
+  } finally {
+    out.flush.forEach(flush => flush(new Headers()));
+    out.headers = kept;
+  }
+}
+
 /** What the calls on `request` asked to add to its reply since last taken. */
 export function headersOf(request: Request): Headers | undefined {
   const out = outgoing.get(request);

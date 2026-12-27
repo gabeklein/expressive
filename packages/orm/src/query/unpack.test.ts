@@ -61,7 +61,9 @@ describe("query", () => {
 
     await expect(ask({ returns: title, order: [[[0, "id"], "desc"]] })).resolves.toEqual({ data: ["Two", "One"] });
     await expect(ask({})).resolves.toEqual({ data: 2 });
-    await expect(ask({ limit: 1, offset: 1 })).resolves.toEqual({ data: 1 });
+    await expect(ask({ limit: 1 })).resolves.toEqual({ error: { code: "invalid", message: "A count takes no limit or offset." } });
+    await expect(ask({ offset: 1 })).resolves.toMatchObject({ error: { code: "invalid" } });
+    await expect(ask({ where: [{ l: [0, "views"], o: "IN", r: Array(1000).fill({ v: 1 }) }] })).resolves.toEqual({ data: expect.any(Number) });
     await expect(ask({ where: [{ l: [0, "title"], o: "=", r: { p: 0 } }], returns: title }, ["Two"])).resolves.toEqual({ data: ["Two"] });
     await expect(ask({ where: [{ l: [0, "title"], o: "=", r: { v: "x' OR '1'='1" } }], returns: title })).resolves.toEqual({ data: [] });
 
@@ -115,7 +117,11 @@ describe("query", () => {
       [where({ x: ["+", { now: true }, { v: 1 }] })],
       [where({ v: NaN })],
       [where({ v: 1 }, "=", [0])],
-      [where(Array(501).fill({ v: 1 }), "IN")],
+      [where({ x: [["+"], { v: 1 }, { v: 2 }] })],
+      [where({ x: ["constructor", { v: 1 }, { v: 2 }] })],
+      [where({ x: ["toString", { v: 1 }] })],
+      [{ where: [{ g: [] }] }],
+      [{ where: Array(300).fill({ l: [0, "views"], o: "=", r: { v: 1 } }) }],
       [where(Array(1001).fill({ v: 1 }), "IN")],
       [{ order: {} }],
       [{ order: [[[0, "id"]]] }],
@@ -182,7 +188,9 @@ describe("query", () => {
     await expect(views("IN", [{ v: 5 }, { v: true }])).resolves.toMatchObject({ error: { code: "invalid" } });
     await expect(views("IN", [{ v: 5 }, { x: ["-", { v: 9 }] }])).resolves.toEqual({ data: 1 });
     await expect(ask({ where: [{ g: [{ l: [0, "views"], o: "=", r: { f: [0, "id"] } }] }] })).resolves.toEqual(invalid("A condition between two columns can't be in a group."));
-    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] })).resolves.toEqual(invalid("Author needs a condition against another table."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] })).resolves.toEqual(invalid("Author needs its own column equal to another table's."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }] })).resolves.toEqual(invalid("Author needs its own column equal to another table's."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }, { l: [0, "views"], o: "=", r: { f: [1, "id"] } }] })).resolves.toEqual(invalid("A condition between two columns starts with the joined table's."));
   })
 
   it("will send a thousand rows at most", async () => {
@@ -246,7 +254,7 @@ describe("query", () => {
       return run();
     });
 
-    await expect(ask(joined, [], gate)).rejects.toThrow("Sign in.");
+    await expect(ask(joined, [], gate)).resolves.toEqual({ error: { code: "unknown", message: "Type Author is not served by this connection." } });
     expect(gate).toHaveBeenCalledTimes(1);
 
     const open = vi.fn(async (_type: Function, run: () => unknown) => run());

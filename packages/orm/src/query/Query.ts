@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder } from './Builder';
+import { Builder, thenable } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -269,15 +269,16 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
     throw error;
   });
 
-  const query = (run: (made: any) => any) => ({
-    then: (resolve?: (value: any) => unknown, reject?: (reason: unknown) => unknown) => ready().then(({ made }) => run(made)).then(resolve, reject),
+  const query = (run: (made: any) => any) => thenable(() => ready().then(({ made }) => run(made)), {
     get: () => ready().then(({ made }) => run(made).get()),
     one: (orFail?: boolean) => ready().then(({ made }) => run(made).one(orFail)),
     toString: () => "Query waiting on a class's shape.",
     params: [] as unknown[]
   });
 
-  return Object.assign((...args: unknown[]) => query(made => made(...args)), query(made => made));
+  const whole = query(made => made);
+
+  return Object.setPrototypeOf(Object.assign((...args: unknown[]) => query(made => made(...args)), whole), Object.getPrototypeOf(whole));
 }
 
 function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){

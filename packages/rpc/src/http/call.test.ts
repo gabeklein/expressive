@@ -515,6 +515,51 @@ describe("a class a call serves", () => {
     });
   });
 
+  describe("reaching past its own gates", () => {
+    class Jar extends Cookies {
+      sid?: string = undefined;
+      flash?: string = undefined;
+    }
+
+    class Closed extends Base {}
+    class Loud extends Base {}
+    class Twice extends Base {}
+
+    class Root {
+      static async serve(this: typeof Root, _body: unknown, reach: (type: Function, run: () => unknown) => Promise<unknown>) {
+        Jar.set({ sid: "rotated" });
+        Current.get().setHeader("x-root", "1");
+
+        const tried = [];
+
+        for (const type of [Closed, Loud, Twice]) tried.push(await reach(type, () => true).catch(() => false));
+
+        return tried;
+      }
+    }
+
+    const held = serve({ "/Root": Root, "/closed/Closed": Closed, "/loud/Loud": Loud, "/a/Twice": Twice, "/b/Twice": Twice });
+    const handle = handler({
+      Root: held["/Root"],
+      closed: route(() => new Response("shut", { status: 401 }), { Closed: held["/closed/Closed"] }),
+      loud: route(() => {
+        Jar.set({ flash: "seen" });
+        Current.get().setHeader("x-loud", "1");
+      }, { Loud: held["/loud/Loud"] }),
+      a: { Twice: held["/a/Twice"] },
+      b: { Twice: held["/b/Twice"] },
+    });
+
+    it("will keep what the call adds to the reply, and drop what the other gates add", async () => {
+      const response = await handle(fetched(request("/", "Root", "[{}]")));
+
+      expect(await response!.json()).toEqual([false, true, false]);
+      expect(response!.headers.get("x-root")).toBe("1");
+      expect(response!.headers.get("x-loud")).toBeNull();
+      expect(response!.headers.getSetCookie()).toEqual(["sid=rotated; Path=/; HttpOnly; SameSite=Lax"]);
+    });
+  });
+
   describe("among endpoints", () => {
     class Note extends Base {}
     class Mate extends Base {}
@@ -524,15 +569,18 @@ describe("a class a call serves", () => {
     class Team extends Base {}
     class File extends Base {}
 
-    const others: Record<string, Function> = { Mate, Boss, Shed, Late, Team, File, Stray };
+    class Unit extends Base {}
+
+    const others: Record<string, Function> = { Mate, Boss, Shed, Late, Team, File, Stray, Unit };
 
     const seen = vi.fn();
-    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/shut/Shed": Shed });
+    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit });
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
       at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
       at(["org", ":org", "people"], { Boss: held["/api/org/:org/people/Boss"] }),
       at(["team", ":team"], { Team: held["/api/team/:team/Team"] }),
+      at(["unit", ":org"], { Unit: held["/api/unit/:org/Unit"] }),
       at(["files", "*"], { File: held["/api/files/*/File"] }),
       at(["shut"], { Shed: held["/api/shut/Shed"] }),
       { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serve({ "/api/late/Late": Late }) && { Late: serve({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
@@ -572,8 +620,9 @@ describe("a class a call serves", () => {
       expect(await ask("Late")).toEqual({ status: 200, body: "Note > Late as anyone" });
     });
 
-    it("will not reach a class behind a param the request lacks, a rest path, a gate's answer or no call", async () => {
+    it("will not reach a class behind a param the request lacks or holds elsewhere, a rest path, a gate's answer or no call", async () => {
       expect(await ask("Team")).toEqual(refused("Team"));
+      expect(await ask("Unit")).toEqual(refused("Unit"));
       expect(await ask("File")).toEqual(refused("File"));
       expect(await ask("Shed")).toEqual(refused("Shed"));
       expect(await ask("Stray")).toEqual(refused("Stray"));

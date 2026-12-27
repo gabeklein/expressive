@@ -135,7 +135,6 @@ function pack(builder: Builder): Tree {
   };
 }
 
-/** Give `type` - a class standing in for a server's - the fields and connection a `Query` builds on, from its shape. `stale` runs when the shape lacks a class a query needs. */
 function equip(type: Table, shape: Shape, ask: Ask, stale: () => void){
   const classes = new Map<string, Table>();
   const shapes: [Table, Shape][] = [[type, shape]];

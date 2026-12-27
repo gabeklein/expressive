@@ -1,7 +1,7 @@
-import { argsOf, attempt, fault, inFolder, locate, paramsOf, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
-import { ensureInstalled, pass, within } from "../context";
+import { apart, ensureInstalled, pass, within } from "../context";
 import { ERRORS, Forbidden, MethodNotAllowed, NotFound } from "../errors";
 import { heldBy, servedAt, type Reach } from "../remote";
 import { reserved, walk, type Tree } from "../route";
@@ -56,7 +56,7 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
       if (!other || heldBy(other.fn)?.type !== type) throw unreached(type);
       if (address.slice(0, -1).join("/") === path.slice(0, -1).join("/")) return run();
 
-      return gated(type, run, inside => within(request, address.slice(0, -1), inside, other.seats));
+      return gated(request, type, run, inside => within(request, address.slice(0, -1), inside, other.seats));
     };
 
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
@@ -74,12 +74,12 @@ const invoke = (fn: (...args: any[]) => unknown, args: unknown[], reach: Reach) 
   return held ? held.answer(args[0], reach) : fn(...args);
 };
 
-async function gated<T>(type: Function, run: () => T | Promise<T>, enter: (inside: () => Promise<void>) => Promise<unknown>): Promise<T> {
+async function gated<T>(request: Request, type: Function, run: () => T | Promise<T>, enter: (inside: () => Promise<void>) => Promise<unknown>): Promise<T> {
   let passed: { value: T } | undefined;
 
-  await enter(async () => {
+  await apart(request, () => enter(async () => {
     passed = { value: await run() };
-  });
+  }));
 
   if (!passed) throw unreached(type);
 
@@ -119,15 +119,16 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
   const reach: Reach = async (type, run) => {
     if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
 
-    const params = paramsOf(found!.endpoint.pattern, found!.segments);
+    const { pattern } = found!.endpoint;
     const address = servedAt(type)?.split("/").filter(Boolean).slice(skip) ?? [];
-    const folder = address.slice(0, -1).map(part => (part === "*" ? undefined : part.startsWith(":") ? params[part.slice(1)] && encodeURIComponent(params[part.slice(1)]) : part));
+    const shared = address.findIndex((part, i) => part !== pattern[i] || part === "*");
+    const folder = address.slice(0, -1).map((part, i) => (part.startsWith(":") || part === "*" ? i < shared ? found!.segments[i] : undefined : part));
     const other = folder.includes(undefined) ? undefined : await locate(list, folder as string[], address.at(-1) ?? "");
 
     if (!other?.fn || heldBy(other.fn)?.type !== type) throw unreached(type);
     if (other.found!.endpoint === found!.endpoint) return run();
 
-    return gated(type, run, inside => inFolder({ request, found: other.found, seats }, inside, error => { throw error; }));
+    return gated(request, type, run, inside => inFolder({ request, found: other.found, seats }, inside, error => { throw error; }));
   };
 
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>

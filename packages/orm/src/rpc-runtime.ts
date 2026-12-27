@@ -233,15 +233,25 @@ class Type extends Model {
     return type as typeof Type;
   }
 
-  /** What a `Query` builds on. Until the class's shape arrives, reading one throws a promise of it - `Query` waits and builds again. */
+  /**
+   * The properties a `Query` builds on, from the class's shape.
+   *
+   * Until the shape arrives, reading it throws a promise of it - `Query` waits and builds again.
+   */
   static get fields(){
     return equipped(this).fields;
   }
 
+  /** The name a `Query` prints for the class. */
   static get table(){
     return this.name;
   }
 
+  /**
+   * What sends a `Query` to the class's server.
+   *
+   * Until the shape arrives, reading it throws a promise of it.
+   */
   static get connection(){
     return equipped(this).connection;
   }
