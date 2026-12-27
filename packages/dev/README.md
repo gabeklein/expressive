@@ -664,7 +664,8 @@ import { rename, Taken } from "../api/account";
 - A class extending one a package's `rpc-runtime` exports is imported too: the page gets the
   package's client class, and each use is one call to the server's class, under the folder's gates.
   Only a class the client imports by name is served - in dev, a page of a plugin's file type, `.mdx`
-  say, takes every one of a module it imports directly. It lives in a plain module, an `index.ts` or a
+  say, takes every one of a module it imports directly. An import nothing uses counts, so take a class used
+  only as a type with `import type`. It lives in a plain module, an `index.ts` or a
   `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
   contract is `@expressive/rpc`'s, under "Classes from a package".
 
