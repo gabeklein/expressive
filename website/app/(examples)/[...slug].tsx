@@ -1,6 +1,7 @@
 import { Redirect, Route } from '@expressive/dev';
 import { set } from '@expressive/mvc';
 
+import { Actions, Split } from '../actions';
 import { CodeLabel } from '../code-label';
 import { LABELS, LANDING, MOVED, plainly } from '../examples';
 import { Frame } from '../frame';
@@ -42,14 +43,8 @@ export default class Example extends Route {
     return this.slug.join('/');
   }
 
-  async sandbox() {
-    const { openSandbox } = await import('../sandbox');
-
-    await openSandbox(this.name);
-  }
-
   protected Index() {
-    const { files, mode, name, runs, stacked } = this;
+    const { files, is, mode, name, runs, stacked } = this;
     const title = plainly(LABELS[name]);
 
     return (
@@ -65,7 +60,8 @@ export default class Example extends Route {
             <Source />
             <div _preview _away={mode == 'code'}>
               <Frame key={runs} of={name} label={title} />
-              <Actions />
+              <Actions of={name} restart={() => is.runs++} />
+              <Split stacked={stacked} toggle={() => (is.stacked = !stacked)} />
             </div>
           </Panes>
         </article>
@@ -238,73 +234,5 @@ style(Source, ($) => ({
     fontSize: '13px',
     lineHeight: '24px',
     background: 'none'
-  }
-}));
-
-function Actions() {
-  const { is, sandbox, stacked } = Example.get();
-  const split = `Split panels ${stacked ? 'vertically' : 'horizontally'}`;
-
-  return (
-    <>
-      <div _actions>
-        <button
-          _action
-          type="button"
-          aria-label="Restart example"
-          title="Restart example"
-          onClick={() => is.runs++}>
-          <Icon of="restart" />
-        </button>
-        <button
-          _action
-          type="button"
-          aria-label="Open in CodeSandbox"
-          title="Open in CodeSandbox"
-          onClick={sandbox}>
-          <Icon of="external" />
-        </button>
-      </div>
-      <button
-        _action
-        _split
-        type="button"
-        aria-label={split}
-        title={split}
-        onClick={() => (is.stacked = !stacked)}>
-        <Icon of={stacked ? 'columns' : 'rows'} />
-      </button>
-    </>
-  );
-}
-
-style(Actions, ($) => ({
-  _actions: {
-    display: 'flex',
-    gap: 4,
-    position: 'absolute',
-    right: 8,
-    bottom: 8
-  },
-  _action: {
-    display: 'grid',
-    placeItems: 'center',
-    width: 32,
-    height: 32,
-    color: $.soft,
-    background: $.paper,
-    edge: true,
-    borderRadius: 6,
-    boxShadow: '0 1px 2px rgb(0 0 0 / 0.05)',
-    ':hover': { color: $.ink }
-  },
-  _split: {
-    display: 'none',
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 42,
-    height: 42,
-    $sm: { display: 'grid' }
   }
 }));

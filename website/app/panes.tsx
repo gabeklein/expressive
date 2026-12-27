@@ -10,8 +10,8 @@ export class Panes extends Layout {
 }
 
 function Root({ children }: { children?: Component.Node }) {
-  const { ref, style } = Panes.get().rootProps;
-  const { gridTemplateColumns = 'none', gridTemplateRows = 'none' } = style;
+  const { ref, style: tracks } = Panes.get().rootProps;
+  const { gridTemplateColumns = 'none', gridTemplateRows = 'none' } = tracks;
 
   return (
     <div

@@ -30,8 +30,16 @@ export default class Examples extends Route {
         if (key == 'Escape') this.drawn = false;
       };
 
+      const wide = matchMedia('(min-width: 1280px)');
+      const dock = () => (this.drawn = false);
+
       addEventListener('keydown', close);
-      return () => removeEventListener('keydown', close);
+      wide.addEventListener('change', dock);
+
+      return () => {
+        removeEventListener('keydown', close);
+        wide.removeEventListener('change', dock);
+      };
     });
   }
 
@@ -194,7 +202,12 @@ function Group({ slug }: { slug: string }) {
             const to = `/examples/${example.path}`;
 
             return (
-              <Link _link _here={path == to} key={example.slug} to={to}>
+              <Link
+                _link
+                _here={path == to}
+                aria-current={path == to ? 'page' : undefined}
+                key={example.slug}
+                to={to}>
                 <CodeLabel>{example.label}</CodeLabel>
               </Link>
             );
