@@ -222,6 +222,8 @@ describe("vite host", () => {
     const root = project({ "app/index.tsx": `globalThis.routeReads = (globalThis.routeReads ?? 0) + 1; ${PAGE}` });
     const kept: Kept = [];
 
+    delete (globalThis as { routeReads?: number }).routeReads;
+
     for (const config of [clientBuild(root, { write: false }, kept), serverBuild(root, { write: false }, kept)])
       await build({ ...config, configFile: false, logLevel: "silent", resolve: SOURCES });
 

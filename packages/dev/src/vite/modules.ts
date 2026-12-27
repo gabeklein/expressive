@@ -85,24 +85,24 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
   }, types);
 }
 
-/** One load of route modules: what it ran under, when it began, and the files it read. */
+/** One load of route modules: what it ran under, when it began, and the files it evaluated. */
 interface Batch {
   under: unknown;
   at: number;
   loaded: Map<string, Loaded>;
-  files: string[];
+  evaluated: string[];
 }
 
-/** Loads a build's later reads of the same routes can use. */
+/** Loads the later reads of one build can use. */
 export type Kept = Batch[];
 
-const unchanged = ({ at, files }: Batch) => files.every(file => existsSync(file) && statSync(file).ctimeMs < at);
+const unchanged = ({ at, evaluated }: Batch) => evaluated.every(file => (statSync(file, { throwIfNoEntry: false })?.ctimeMs ?? Infinity) < at);
 
 /**
  * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
  * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
  *
- * A load in `kept` serves again until a file it read changes. One where a module failed isn't kept.
+ * A load in `kept` serves again until a file it evaluated changes. One where a module failed isn't kept.
  */
 export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = []): Modules {
   const stubs = stubbed(root, types);
@@ -153,7 +153,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
     if (missing.length) {
       const at = Date.now();
       const { module, dependencies } = await load(missing);
-      const batch = { under, at, loaded: new Map(missing.map((file, i) => [file, module.default[i]])), files: dependencies.filter(file => existsSync(file)) };
+      const batch = { under, at, loaded: new Map(missing.map((file, i) => [file, module.default[i]])), evaluated: dependencies.filter(file => existsSync(file)) };
 
       if (!module.default.some(each => "error" in each)) kept.push(batch);
       for (const [file, each] of batch.loaded) loaded.set(file, each);

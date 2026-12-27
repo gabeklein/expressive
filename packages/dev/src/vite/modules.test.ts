@@ -65,7 +65,7 @@ it("will import route modules in Node with the app's aliases, api/ and the built
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
 });
 
-it("will load a route module once for reads that share loads, until a file it read changes", async () => {
+it("will load a route module once for reads that share loads, until a file it evaluated changes", async () => {
   const root = project({
     "lib/shared.ts": "export const shared = 'first';",
     "app/(room).tsx": `import { shared } from "~/shared"; export default () => null; export const label = shared;`,
@@ -81,23 +81,34 @@ it("will load a route module once for reads that share loads, until a file it re
 
   expect(login).toMatchObject({ module: { label: "login" } });
   expect(again).toBe(room);
-  expect((await read(["room"], "staging"))[0]).not.toBe(room);
-
   writeFileSync(join(root, "lib/shared.ts"), "export const shared = 'second';");
 
-  expect((await read(["room"]))[0]).toMatchObject({ module: { label: "second" } });
+  const [second] = await read(["room"]);
+
+  expect(second).toMatchObject({ module: { label: "second" } });
+  expect((await read(["room"], "staging"))[0]).not.toBe(second);
+
+  const [staged] = await read(["room"], "staging");
+
+  rmSync(join(root, "lib/shared.ts"));
+
+  expect(staged).toHaveProperty("module");
+  expect((await read(["room"], "staging"))[0]).toHaveProperty("error");
 });
 
 it("will load again for a read after one that failed", async () => {
   const root = project({ "app/(broke).tsx": "throw new Error('broke');" });
-  const kept: Kept = [];
+  const { load } = routeModules(root, {}, undefined, []);
+  const broke = join(root, "app/(broke).tsx");
 
   await new Promise(done => setTimeout(done, 20));
 
-  const [broke] = await routeModules(root, {}, undefined, kept).load([join(root, "app/(broke).tsx")]);
+  const [first] = await load([broke]);
+  const [second] = await load([broke]);
 
-  expect(broke).toHaveProperty("error");
-  expect(kept).toEqual([]);
+  expect(first).toHaveProperty("error");
+  expect(second).toHaveProperty("error");
+  expect(second).not.toBe(first);
 });
 
 it("will leave api/ empty where an app plugin resolves to it directly", async () => {

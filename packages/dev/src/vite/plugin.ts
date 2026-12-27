@@ -96,7 +96,7 @@ export function expressive(): Plugin<Host> {
   return host(true);
 }
 
-export function host(dotenv: boolean, kept: Kept = []): Plugin<Host> {
+export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
