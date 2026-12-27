@@ -80,7 +80,7 @@ async function query(root: Entity, input: unknown, args: unknown, passed?: Passe
     const field = type.fields.get(ref[1]);
 
     if (!field || field.absent || !inside(type)(field) && !field.write || !relation == "entity" in field)
-      throw new RemoteError("unknown", `${type.name} has no property ${ref[1]}.`);
+      throw new RemoteError("unknown", `${type.name}.${ref[1]} isn't available to clients - it is internal, or not a stored property.`);
 
     if (!inside(type)(field))
       throw new RemoteError("denied", `${type.name}.${ref[1]} can't be read.`);

@@ -193,14 +193,14 @@ describe("query", () => {
 
     Memory.new({ Loner });
 
-    await expect(ask({ where: [{ l: [0, "note"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post has no property note."));
-    await expect(ask({ where: [{ l: [0, "nope"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post has no property nope."));
-    await expect(ask({ where: [{ l: [0, "author"], o: "=", r: { v: 1 } }] })).resolves.toEqual(unknown("Post has no property author."));
-    await expect(ask({ order: [[[0, "note"], "asc"]] })).resolves.toEqual(unknown("Post has no property note."));
-    await expect(ask({ returns: { o: { f: [0, "note"] } } })).resolves.toEqual(unknown("Post has no property note."));
-    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "ghost"] }] })).resolves.toEqual(unknown("Post has no property ghost."));
-    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "title"] }] })).resolves.toEqual(unknown("Post has no property title."));
-    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "editor"] }], returns: { o: { f: [1, "hash"] } } })).resolves.toEqual(unknown("Author has no property hash."));
+    await expect(ask({ where: [{ l: [0, "note"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post.note isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ where: [{ l: [0, "nope"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post.nope isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ where: [{ l: [0, "author"], o: "=", r: { v: 1 } }] })).resolves.toEqual(unknown("Post.author isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ order: [[[0, "note"], "asc"]] })).resolves.toEqual(unknown("Post.note isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ returns: { o: { f: [0, "note"] } } })).resolves.toEqual(unknown("Post.note isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "ghost"] }] })).resolves.toEqual(unknown("Post.ghost isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "title"] }] })).resolves.toEqual(unknown("Post.title isn't available to clients - it is internal, or not a stored property."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "editor"] }], returns: { o: { f: [1, "hash"] } } })).resolves.toEqual(unknown("Author.hash isn't available to clients - it is internal, or not a stored property."));
     await expect(ask({ tables: [{ type: "Post" }, { type: "Loner" }] })).resolves.toEqual(unknown("Type Loner is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { type: 5 }] })).resolves.toEqual(unknown("Type 5 is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
