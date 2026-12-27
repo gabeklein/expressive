@@ -3082,18 +3082,33 @@ describe("vite host", () => {
       expect(await Promise.all(paths.map(async path => (await app.fetch(new Request(`http://localhost/api/${path}`, sent([{}])), {}, {})).status))).toEqual([200, 404, 404, 200, 404]);
     });
 
+    it("will serve a remote class a page imports and only its relations use, in a build", async () => {
+      const { default: app } = await built(project({
+        ...STORE,
+        "index.ts": `export default { target: "fetch" };`,
+        "app/index.tsx": "import { Pen } from '../api/pens'; import { Ink } from '../api/ink'; export default () => <h1>{Pen.name}</h1>;",
+        "api/pens.ts": "import { Table } from 'store'; export class Pen extends Table {}",
+        "api/ink.ts": "import { Table } from 'store'; export class Ink extends Table {} export class Dry extends Table {}",
+      }), { env: false });
+      const status = async (path: string) => (await app.fetch(new Request(`http://localhost/api/${path}`, sent([{}])), {}, {})).status;
+
+      expect(await Promise.all(["pens/Pen", "ink/Ink", "ink/Dry"].map(status))).toEqual([200, 200, 404]);
+    });
+
     it("will take a name through export * only where no local export shadows it and one module has it", async () => {
       const files = {
         ...STORE,
         "app/index.tsx": PAGE,
         "api/a.ts": "import { Table } from 'store'; export class Note extends Table {} export class Only extends Table {}",
-        "api/b.ts": "import { Table } from 'store'; export class Note extends Table {}",
-        "api/shadow.ts": "export const Note = 1; export * from './a';",
+        "api/b.ts": "import { Table } from 'store'; export class Note extends Table {} export * as back from './shadow';",
+        "api/shadow.ts": "export const Note = 1; export * from './a'; export * from './shadow'; export * from '../lib/plain'; export * as own from './b';",
+        "lib/plain.ts": "export const plain = 1;",
         "api/both.ts": "export * from './a'; export * from './b';",
         "api/same.ts": "export * from './a'; export * from './again';",
         "api/again.ts": "export * from './a';",
         "lib/shadow.ts": "import { Note } from '../api/shadow'; export const x = Note;",
         "lib/both.ts": "import { Note } from '../api/both'; export const x = Note;",
+        "lib/whole.ts": "import * as all from '../api/shadow'; export const x = all;",
         "lib/same.ts": "import { Note, Only } from '../api/same'; export const x = [Note, Only];",
       };
       const server = await serve(project(files));
@@ -3101,9 +3116,14 @@ describe("vite host", () => {
       await expect(server.transformRequest("/lib/shadow.ts")).rejects.toThrow("lib/shadow.ts imports api/shadow.ts - `Note` is not a call");
       await expect(server.transformRequest("/lib/both.ts")).rejects.toThrow("lib/both.ts imports api/both.ts - `Note` is not a call");
       await expect(server.transformRequest("/lib/same.ts")).resolves.toBeTruthy();
+
+      const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "app/index.tsx": "import { x } from '../lib/whole'; export default () => <h1>{String(x)}</h1>;" }), { env: false });
+      const status = async (name: string) => (await app.fetch(new Request(`http://localhost/api/${name}`, sent([{}])), {}, {})).status;
+
+      expect([await status("a/Note"), await status("a/Only"), await status("b/Note")]).toEqual([404, 200, 200]);
     });
 
-    it("will stop serving what a page took once its index drops it or the page is gone, in dev", async () => {
+    it("will serve what a page's index gives it as it changes, and nothing once the page is gone, in dev", async () => {
       const root = realpathSync(project({
         ...STORE,
         "app/index.tsx": "import { Note } from '../api'; import { Pen } from '../api/pens'; export default () => <h1>{[Note.name, Pen.name]}</h1>;",
@@ -3127,11 +3147,14 @@ describe("vite host", () => {
       server.watcher.emit("change", join(root, "api/pens.ts"));
       expect(await statuses()).toEqual([200, 200]);
 
+      writeFileSync(join(root, "api/hub.ts"), "export { Note } from './notes'; export * from './index'; export async function more() {}");
       server.watcher.emit("change", join(root, "api/hub.ts"));
-      expect(await statuses()).toEqual([404, 404]);
+      await vi.waitFor(async () => expect(await statuses()).toEqual([200, 200]));
 
-      await open();
-      expect(await statuses()).toEqual([200, 200]);
+      writeFileSync(join(root, "api/hub.ts"), "export { Jot as Note } from './notes';");
+      writeFileSync(join(root, "api/notes.ts"), "import { Table } from 'store'; export class Note extends Table {} export class Jot extends Table {}");
+      server.watcher.emit("change", join(root, "api/hub.ts"));
+      await vi.waitFor(async () => expect(await statuses()).toEqual([404, 200]));
 
       server.watcher.emit("unlink", join(root, "app/index.tsx"));
       expect(await statuses()).toEqual([404, 404]);
