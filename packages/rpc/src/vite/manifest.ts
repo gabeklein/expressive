@@ -1,9 +1,9 @@
 import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
-import { serve } from "../remote";
+import { serverOf } from "../remote";
 import { RESERVED, type Tree as CallTree } from "../route";
-import type { ErrorClass, Parent, RemoteClass } from "./scan";
+import type { ErrorClass, Parent, ClientClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
 
 export const SCRIPT = /\.[cm]?[jt]sx?$/;
@@ -19,7 +19,7 @@ export interface Exposed extends Located {
   signatures: Record<string, Signature>;
   errors: ErrorClass[];
   /** The exported remote classes, each served as a call under its own name at `address`. */
-  remotes?: (RemoteClass & { address: string })[];
+  remotes?: (ClientClass & { address: string })[];
 }
 
 /**
@@ -91,7 +91,7 @@ export class Manifest<E extends Exposed = Exposed> {
     const json = JSON.stringify;
     const local = localsOf(exposed);
     const remotes = remoteLines(exposed, local);
-    const imported = ["call", "define", ...(exposed.remotes?.length ? ["remote"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
+    const imported = ["call", "define", ...(exposed.remotes?.length ? ["clientOf"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
 
     return [
       `import { ${imported.join(", ")} } from ${json(from)};`,
@@ -137,7 +137,7 @@ function remoteLines({ remotes = [] }: Exposed, local: (name: string) => string)
       imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(from)};`);
     }
 
-    return `export const ${name} = /* @__PURE__ */ ${local("remote")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
+    return `export const ${name} = /* @__PURE__ */ ${local("clientOf")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
   });
 
   return { imports, lines };
@@ -289,14 +289,14 @@ export class Calls extends Manifest {
     const remotes = modules.flatMap(exposed => (exposed.remotes ?? []).map(({ name, address }) => `${json(address)}: ${alias(exposed.file)}.${name}`));
 
     return [
-      `import { install, ${remotes.length ? "serve, " : ""}verify } from "@expressive/rpc/protocol";`,
+      `import { install, ${remotes.length ? "serverOf, " : ""}verify } from "@expressive/rpc/protocol";`,
       `import { handler, route } from "@expressive/rpc/http";`,
       ...files.map(file => `import * as ${alias(file)} from ${json(file)};`),
       "",
       "install();",
       "",
       ...errors.map(exposed => `verify(${json(labelOf(exposed))}, { calls: {}, classes: { ${exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`).join(", ")} } });`),
-      ...(remotes.length ? [`const held = serve({ ${remotes.join(", ")} });`] : []),
+      ...(remotes.length ? [`const held = serverOf({ ${remotes.join(", ")} });`] : []),
       `const errors = { ${errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)).join(", ")} };`,
       "",
       `const api = ${render(layout, "")};`,
@@ -314,7 +314,7 @@ export class Calls extends Manifest {
     for (const exposed of this.modules.values())
       for (const { name, address } of exposed.remotes ?? []) classes[address] = (await load(exposed.file))[name];
 
-    const held = serve(classes);
+    const held = serverOf(classes);
 
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};

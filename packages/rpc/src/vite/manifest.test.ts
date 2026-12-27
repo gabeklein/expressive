@@ -240,13 +240,13 @@ describe("remote classes", () => {
     const stub = calls().stub(exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Tag" }, { ...note, name: "Late", base: "Fault" }] }), at, { at: "/api/admin/notes" });
 
     expect(stub).toBe([
-      `import { call, define, remote } from "@expressive/rpc";`,
+      `import { call, define, clientOf } from "@expressive/rpc";`,
       `import { Type as r0 } from "vendor/rpc-runtime";`,
       `import { Fault as r1 } from "vendor/rpc-runtime";`,
       `const at = "/api/admin/notes";`,
-      `export const Note = /* @__PURE__ */ remote(r0, at, "Note");`,
-      `export const Tag = /* @__PURE__ */ remote(r0, at, "Tag");`,
-      `export const Late = /* @__PURE__ */ remote(r1, at, "Late");`,
+      `export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`,
+      `export const Tag = /* @__PURE__ */ clientOf(r0, at, "Tag");`,
+      `export const Late = /* @__PURE__ */ clientOf(r1, at, "Late");`,
       "",
     ].join("\n"));
   });
@@ -255,40 +255,40 @@ describe("remote classes", () => {
     const stub = calls().stub(exposed("/app/api/a.ts", { calls: ["Tag"], signatures: { Tag: [] }, remotes: [{ ...note, parent: "Tag" }, { ...note, name: "Late", parent: "Note" }] }), at);
 
     expect(stub).toBe([
-      `import { call, define, remote } from "@expressive/rpc";`,
+      `import { call, define, clientOf } from "@expressive/rpc";`,
       `const at = "/a";`,
       `export const Tag = () => call(at, "Tag");`,
-      `export const Note = /* @__PURE__ */ remote(Tag, at, "Note");`,
-      `export const Late = /* @__PURE__ */ remote(Note, at, "Late");`,
+      `export const Note = /* @__PURE__ */ clientOf(Tag, at, "Note");`,
+      `export const Late = /* @__PURE__ */ clientOf(Note, at, "Late");`,
       "",
     ].join("\n"));
   });
 
   it("will name the stub's own bindings apart from the module's exports", () => {
     const stub = calls().stub(exposed("/app/api/a.ts", {
-      calls: ["r0", "remote", "at", "call"],
-      signatures: { r0: [], remote: ["id"], at: null, call: "=" },
+      calls: ["r0", "clientOf", "at", "call"],
+      signatures: { r0: [], clientOf: ["id"], at: null, call: "=" },
       errors: [{ name: "define" }],
       remotes: [{ ...note, address: "/a/Note" }],
     }), at);
 
     expect(stub).toBe([
-      `import { call as _call, define as _define, remote as _remote } from "@expressive/rpc";`,
+      `import { call as _call, define as _define, clientOf as _clientOf } from "@expressive/rpc";`,
       `import { Type as _r0 } from "vendor/rpc-runtime";`,
       `const _at = "/a";`,
       `export const r0 = () => _call(_at, "r0");`,
-      `export const remote = (a0) => _call(_at, "remote", { "id": a0 });`,
+      `export const clientOf = (a0) => _call(_at, "clientOf", { "id": a0 });`,
       `export const at = (a0) => _call(_at, "at", a0);`,
       `export const call = (a0 = undefined) => _call(_at, "call", a0);`,
       `export const define = _define("define", "define");`,
-      `export const Note = /* @__PURE__ */ _remote(_r0, _at, "Note");`,
+      `export const Note = /* @__PURE__ */ _clientOf(_r0, _at, "Note");`,
       "",
     ].join("\n"));
   });
 
-  it("will serve a class as a call under its name, through its static serve, and no error class beside it", async () => {
+  it("will serve a class as a call under its name, through its static server, and no error class beside it", async () => {
     class Note {
-      static serve = (body: unknown) => ["noted", body];
+      static server = () => (body: unknown) => ["noted", body];
     }
 
     class Gone extends Error {}
@@ -297,16 +297,16 @@ describe("remote classes", () => {
     const entry = calls(both).source([], "/api");
     const { tree, errors } = await calls(both).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
 
-    expect(entry).toContain(`import { install, serve, verify } from "@expressive/rpc/protocol";`);
-    expect(entry).toContain(`const held = serve({ "/api/admin/notes/Note": m0.Note });\nconst errors = { "Gone": m0.Gone };`);
+    expect(entry).toContain(`import { install, serverOf, verify } from "@expressive/rpc/protocol";`);
+    expect(entry).toContain(`const held = serverOf({ "/api/admin/notes/Note": m0.Note });\nconst errors = { "Gone": m0.Gone };`);
     expect(entry).toContain(`      "Note": held["/api/admin/notes/Note"],\n`);
     expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
     expect(Object.keys((tree as any).admin.notes)).toEqual(["Note"]);
     expect(errors).toEqual({ Gone });
   });
 
-  it("will throw if a served class has no static serve", async () => {
-    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/Note: Note has no static serve()");
+  it("will throw if a served class has no static server", async () => {
+    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/Note: Note has no static server()");
   });
 
   it("will throw if a remote class takes a reserved name, or a path's", () => {
