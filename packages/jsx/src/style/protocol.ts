@@ -34,6 +34,12 @@ interface Styles {
   open(): void;
   /** False once the opened sheet is gone. Not consulted before the first `open`. */
   live(): boolean;
+  /**
+   * Whether the sheet already holds a rule, by its text before the declarations - `@media print{.name`.
+   *
+   * A held rule is neither serialized nor inserted. Omit for a sheet that always opens empty.
+   */
+  has?(prelude: string): boolean;
   insert(rule: string, index: number): void;
   /** Write a pack's root rules (custom property defaults). */
   root(key: object, css: string): void;
