@@ -168,16 +168,15 @@ function idle(route: Route) {
   console.warn(`${type.name}: ${used.join(", ")} on a Route rendered in code - nothing shows there, only on the Route a file exports. Use render(), with <Route as={X} /> for an index and <Route none as={X} /> for the rest.`);
 }
 
-/** What a file route shows - its hooks around the routes below, unless its class renders itself. */
+/** What a file route shows - its hooks around the routes below, unless its class renders itself. Unmatched, it mounts none of them, as a scope the router sees through would. */
 function compose(route: Route, frame: () => Component.Node): Component.Node {
-  const { Layout, Index, Fallback } = route;
-
+  const { Layout, Index, Fallback, matched } = route;
   const hooked = (Layout || Index || Fallback) && !declared(route, "render");
-  const children = childrenOfRoute(route);
-  const given = children || !hooked ? children : EMPTY;
+  const children = matched ? childrenOfRoute(route) : null;
+  const given = matched && hooked ? children || EMPTY : children;
   const out = frame.call(given === declaredChildren(route) ? route : Object.create(route, { children: { value: given } }));
 
-  if (!hooked || !isElement(out) || !route.matched) return out;
+  if (!hooked || !isElement(out)) return out;
 
   let content: Component.Node = Index && <Index />;
 

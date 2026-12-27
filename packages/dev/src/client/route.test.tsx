@@ -208,3 +208,21 @@ it("will serve the pages a Route keeps as it is built, and a 404 for one it with
   expect((await serve("/docs/a")).html.replace(/<!--.*?-->/g, "")).toContain("<main><h1>a</h1></main>");
   await expect(serve("/docs/admin")).rejects.toBeInstanceOf(NotFound);
 });
+
+it("will not mount the routes of a folder the path is not in", async () => {
+  const mounted: unknown[] = [];
+  const stop = Route.on({ setup(self) { mounted.push(self.props.to); } });
+
+  await renderToString(
+    <Router path="/a">
+      {files(
+        <Route>
+          <Route to="a" as={() => <p>a</p>} />
+          <Route to="b"><Route to=":id" as={() => <p>b</p>} /></Route>
+        </Route>
+      )}
+    </Router>
+  ).finally(stop);
+
+  expect(mounted).toEqual([undefined, "a", "b"]);
+});
