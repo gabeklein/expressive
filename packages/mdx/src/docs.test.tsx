@@ -76,18 +76,20 @@ it('will title the page and frame it with its pages and contents', async () => {
   expect(text(`[aria-label="On this page"] a`)).toEqual(['One', 'One']);
 
   router.go('/docs');
-  await settle();
-  expect(document.title).toBe('Site');
-  expect(text(`[aria-label="On this page"]`)).toEqual([]);
+  await vi.waitFor(() => {
+    expect(document.title).toBe('Site');
+    expect(text(`[aria-label="On this page"]`)).toEqual([]);
+  });
 
   router.go('/docs/bare');
   await settle();
   expect(document.title).toBe('Site');
 
   router.go('/docs/nowhere');
-  await settle();
-  expect(document.title).toBe('Not found - Site');
-  expect(text('article')[0]).toContain('Page not found');
+  await vi.waitFor(() => {
+    expect(document.title).toBe('Not found - Site');
+    expect(text('article')[0]).toContain('Page not found');
+  });
   unmount();
 });
 
