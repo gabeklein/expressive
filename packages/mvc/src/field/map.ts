@@ -1,5 +1,5 @@
 import { join } from '../context';
-import { def } from './def';
+import { def, fixed } from './def';
 import { element } from '../element';
 import { event, listener, touch } from '../observable';
 import { Model, parent } from '../model';
@@ -86,7 +86,7 @@ function map(
       for (const [key, entry] of arg) value.set(key, entry);
 
     return { set: false, value };
-  });
+  }, { overridden: fixed });
 }
 
 /**
