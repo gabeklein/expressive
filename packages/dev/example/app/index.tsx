@@ -2,7 +2,7 @@ import { Component } from "@expressive/mvc";
 import { Link, Route } from "@expressive/dev";
 
 export default class App extends Route {
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     return (
       <main>
         <nav>
@@ -25,19 +25,19 @@ export default class App extends Route {
     );
   }
 
-  protected Index() {
+  Index() {
     return <Home />;
   }
 
-  protected Default() {
+  Default() {
     return <h1>404</h1>;
   }
 
-  protected Fallback() {
+  Fallback() {
     return <p>Loading…</p>;
   }
 
-  protected Catch({ error }: { error: Error }) {
+  Catch({ error }: { error: Error }) {
     return (
       <p role="alert">
         Something broke: {error.message} <button onClick={() => this.reset()}>Retry</button>

@@ -9,7 +9,7 @@ import { isClass, moduleOf } from "@expressive/rpc/vite";
 import { pickup, viteConfigFile } from "./config";
 import { forwardsOf } from "./api";
 import { canonical, STYLE } from "./private";
-import type { Loaded, Modules, RouteTypes } from "./routes";
+import { extendsRoute, MEMBERS, type Loaded, type Modules, type RouteTypes } from "./routes";
 import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
@@ -20,6 +20,7 @@ const CALLS = "\0expressive:call:";
 const BUILT = /^@expressive\/dev\/(fetch|node)$/;
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
+const ROUTE = "expressive:route";
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 const BLANK = `const Blank = new Proxy(Error, {
@@ -45,7 +46,7 @@ export function stubbed(root: string, types?: RouteTypes) {
 
   return {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
-      if (id === COMPONENT) return "\0" + COMPONENT;
+      if (id === COMPONENT || id === ROUTE) return "\0" + id;
       if (BUILT.test(id)) return CALLS + id;
       if (STYLE.test(id.split("?")[0])) return SHEET;
 
@@ -62,6 +63,7 @@ export function stubbed(root: string, types?: RouteTypes) {
       };
 
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
+      if (id === "\0" + ROUTE) return 'export { Route } from "@expressive/dev";\n';
       if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${await blanks(id, served)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
@@ -102,9 +104,17 @@ const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
 export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
-    const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
+    const read = (id: string, name: string) => runner.import(id).then(found => found[name], () => undefined);
+    const Component = await read(COMPONENT, "Component");
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
     const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
+    const routes = loaded.filter(each => "module" in each && extendsRoute(each.module.default));
+
+    if (routes.length) {
+      const route = await read(ROUTE, "Route");
+
+      for (const each of routes) Object.assign(each, { route });
+    }
 
     if (loaded.some(each => "error" in each)) {
       runner.clearCache();
@@ -151,7 +161,11 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
         return [
           'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
           "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
-          `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          `const loaded = await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          `const routes = loaded.filter(({ module }) => typeof module?.default == "function" && ${JSON.stringify(MEMBERS)}.every(key => key in (module.default.prototype ?? {})));`,
+          'const route = routes.length ? await import("@expressive/dev").then(dev => dev.Route, () => undefined) : undefined;',
+          "for (const each of routes) each.route = route;",
+          "export default loaded;",
           "",
         ].join("\n");
       },

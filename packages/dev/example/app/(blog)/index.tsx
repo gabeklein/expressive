@@ -12,11 +12,11 @@ export default class Blog extends Route {
     if (typeof document != "undefined") document.title = "Blog";
   }
 
-  protected Index() {
+  Index() {
     return <Posts />;
   }
 
-  protected Default() {
+  Default() {
     return (
       <section role="alert">
         <h1>Blog post not found</h1>
@@ -25,7 +25,7 @@ export default class Blog extends Route {
     );
   }
 
-  protected Catch({ error }: { error: Error }) {
+  Catch({ error }: { error: Error }) {
     return (
       <section role="alert">
         <h1>{error.message}</h1>
