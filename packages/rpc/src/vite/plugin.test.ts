@@ -1121,13 +1121,17 @@ describe("remote classes", () => {
 
     expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
 
-    await new Promise(ready => setTimeout(ready, 300));
+    const settled = () => new Promise(ready => setTimeout(ready, 300));
+
+    await settled();
     writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
     await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`), { timeout: 5000 });
 
+    await settled();
     writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
     await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = define("Note", "Note");`), { timeout: 5000 });
 
+    await settled();
     writeFileSync(join(root, "linked/tally/rpc-runtime.js"), `export class Other {}`);
     writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
     await new Promise(ready => setTimeout(ready, 600));
