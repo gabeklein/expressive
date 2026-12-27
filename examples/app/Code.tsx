@@ -25,6 +25,7 @@ class Panes extends Layout {
     const fit = () => {
       this.direction = narrow.matches ? 'column' : 'row';
       this.hidden = narrow.matches;
+      this.weights = [];
     };
 
     fit();

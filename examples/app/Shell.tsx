@@ -1,4 +1,3 @@
-import { render } from '@expressive/dom';
 import { Component, get, Model, ref } from '@expressive/mvc';
 import {
   BrowserRouter,
@@ -29,6 +28,8 @@ const Shell = () => (
     </Route>
   </Component>
 );
+
+export default Shell;
 
 const renderDirectory = (d: Directory): Component.Node =>
   d.children ? (
@@ -312,5 +313,3 @@ function NotFound() {
 }
 
 style(NotFound, { padding: '4rem 2rem', textAlign: 'center' });
-
-render(<Shell />, document.getElementById('root')!);

@@ -5,8 +5,12 @@ const HOST = import.meta.env.MODE == 'dom' ? 'dom' : 'react';
 
 const alone = new URLSearchParams(location.search).has('page');
 
-if (window == window.top && !alone) await import('./Shell');
-else {
+if (window == window.top && !alone) {
+  const { createElement, render } = await import('@expressive/dom');
+  const { default: Shell } = await import('./Shell');
+
+  render(createElement(Shell, null), document.getElementById('root')!);
+} else {
   // Centers example content; the shell opts out, and sets the frame's theme itself.
   document.body.classList.add('example');
 

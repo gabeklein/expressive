@@ -11,8 +11,13 @@ import reactHot from '../packages/react/src/vite';
 const src = (pkg: string) =>
   fileURLToPath(new URL(`../packages/${pkg}/src`, import.meta.url));
 
-// The shell and router, on the neutral JSX runtime whatever the frames run on.
-const OWN = /\/(examples\/app|packages\/router\/src)\/(?!frame\.react)/;
+const escape = (path: string) => path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+const app = fileURLToPath(new URL('./app', import.meta.url));
+
+// The shell and router, on the neutral JSX runtime while pages are on React's.
+const OWN = new RegExp(
+  `^(${escape(app)}|${escape(src('router'))})/(?!frame\\.react)`
+);
 
 type Hot = ReturnType<typeof domHot>;
 
