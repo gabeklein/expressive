@@ -159,6 +159,15 @@ describe("pages", () => {
     expect(await text(await app(page("/blog/a"), { assets: host({}) }))).toBe("404 missing");
   });
 
+  it("will not serve a page to any path without an app", async () => {
+    const app = compose({}, { pages: { patterns: false } });
+    const assets = { fetch: async (request: Request) => (new URL(request.url).pathname === "/index.html" ? new Response("landing") : new Response("Not found", { status: 404 })) };
+    const reply = await app(new Request("http://x/nope", { headers: { accept: "text/html" } }), { assets });
+
+    expect(reply.status).toBe(404);
+    expect(await reply.text()).toBe("Not found");
+  });
+
   it("will serve the shell to every navigation, and only to one, without patterns", async () => {
     const assets = host({ "/200.html": () => new Response("shell") });
     const app = compose({}, { pages: {} });

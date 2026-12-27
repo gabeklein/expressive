@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { bootstrap, ensureBootstrap, prerenderEntry, resolveProject } from "./project";
+import { bootstrap, ensureBootstrap, prerenderEntry, hasPages, resolveProject } from "./project";
 
 function project(files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), "project-"));
@@ -40,6 +40,17 @@ describe("resolveProject", () => {
 
   it("will throw if there is no app", () => {
     expect(() => resolveProject(project({}))).toThrow("Missing app.tsx");
+  });
+
+  it("will take api/ alone, without pages", () => {
+    const found = resolveProject(project({ "api/(health).ts": "" }));
+
+    expect(found.appPath).toBeUndefined();
+    expect(hasPages(found)).toBe(false);
+  });
+
+  it("will throw if index.html has no app", () => {
+    expect(() => resolveProject(project({ "api/(health).ts": "", "index.html": "" }))).toThrow("Found index.html but no app");
   });
 });
 

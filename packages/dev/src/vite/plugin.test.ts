@@ -218,6 +218,38 @@ describe("vite host", () => {
     return { client, server, boot };
   }
 
+  it("will serve api/ alone, with public/ and no page", async () => {
+    const files = { "api/(health).ts": "export const GET = () => ({ ok: true });", "public/robots.txt": "hi" };
+
+    for (const settings of ["{}", "{ handle: () => {} }"]) {
+      const server = await serve(project({ ...files, "index.ts": `export default ${settings};` }));
+      await server.listen(0);
+
+      const get = (path: string) => fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } });
+
+      expect(await (await get("/api/health")).json()).toEqual({ ok: true });
+      expect(await (await get("/robots.txt")).text()).toBe("hi");
+      expect((await get("/")).status).toBe(404);
+    }
+  });
+
+  it("will build api/ alone, with no client code", async () => {
+    const { client, server } = await buildBoth({ "api/(health).ts": "export const GET = () => ({ ok: true });" });
+
+    expect(client).toBe("");
+    expect(server).toContain('"health"');
+    expect(server).toMatch(/patterns"?: (false|!1)/);
+  });
+
+  it("will keep files a plugin emits into the client of api/ alone", async () => {
+    const root = project({ "api/(health).ts": "export const GET = () => ({ ok: true });" });
+    const config = clientBuild(root, { write: false });
+    const emits: Plugin = { name: "emits", generateBundle() { this.emitFile({ type: "asset", fileName: "note.txt", source: "hi" }); } };
+    const out: any = await build({ ...config, configFile: false, logLevel: "silent", resolve: SOURCES, plugins: [emits, ...config.plugins!] });
+
+    expect(out.output.map((file: any) => file.fileName)).toEqual(["note.txt"]);
+  });
+
   it("will load route modules once for the client and server builds", async () => {
     const root = project({ "app/index.tsx": `globalThis.routeReads = (globalThis.routeReads ?? 0) + 1; ${PAGE}` });
     const kept: Kept = [];

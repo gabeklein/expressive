@@ -32,7 +32,7 @@ app/                      file-based routes - frontend only; (name) routes, the 
   (admin)/_report.ts      POST /admin/report/<call>  named server module
   format.ts               -               plain - code, never a route
   ui/                     -               plain - code, never routed
-app.tsx | src/app.tsx     single root component instead of app/ (default export)
+app.tsx | src/app.tsx     single root component instead of app/ (default export); neither - api/ alone
 api/                      optional server code under /api: HTTP routes, calls, folder gates - see api/ routes
 index.ts                  optional server settings: export default config({ port, handle, target }) - see Settings
 server.ts                 optional server entry over the built app, /fetch or /node (server.ts, below)
@@ -43,6 +43,7 @@ vite.config.ts            optional, merged under the host's
 ```
 
 - `*.test.*`, `*.spec.*`, `*.d.ts` - never routes.
+- `api/` with no `app/` or `app.tsx`: a server alone - routes, gates, `handle`, `public/`; other paths 404, `dist/client` holds only `public/`'s files. No client imports a call, so none is served - write `(name).ts` routes. On the fetch target without `public/`, leave `assets` out of `wrangler.jsonc`.
 - `app/`: `(name).tsx` is a route (a file type a plugin declares routes by its plain name - see Route modules), `(name)/` a routed folder with `index.tsx` as its own module; the segment is `name`. Plain files and folders are code - never routed. A script's name starting with one `_` is server code private to its folder - see `_` modules; `(_x)` fails generation; `__name` (`__snapshots__`, `__mocks__`) is left to tools. A `(name)` below a plain folder fails generation (unreachable).
 - House style: a route module holds its own page or Route class, never a re-export; support files beside it import the route from `"."`.
 - `app/`: a `(name)` leaf exports `default`, else generation fails. `(name).tsx` beside a `(name)/` folder that routes anything fails generation - the folder's page is its `index`. `[name]` and `[...name]` are params (see Params).
