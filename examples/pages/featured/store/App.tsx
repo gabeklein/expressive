@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Component } from '@expressive/mvc';
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/url';
 
 import { CartPage } from './Cart';
 import { ProductPage } from './Product';

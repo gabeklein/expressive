@@ -194,7 +194,9 @@ function attempt(fiber: Fiber, passive: boolean, render: () => RenderNode): true
       fiber.retried = undefined;
       return true;
     } catch (thrown) {
-      return suspend(fiber, thrown, passive, empty || !fiber.ownBoundary && !!fiber.parked);
+      const shown = fiber.parked && fiber.ownBoundary?.fallback!();
+
+      return suspend(fiber, thrown, passive && !shown, empty || !!fiber.parked);
     } finally {
       rendering = parent;
     }
