@@ -133,8 +133,10 @@ Requests carry the class's key and field properties - `{ op, type: "Post", where
 Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property of a class a rule covers but those marked `internal`, nothing of one no rule covers. So register `Class.on({ read, write })` beside the class.
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
-- Throws, naming the method: `get(id)`, `new`, `where`, `count`, `Query`, writes by filter, insert options. A relation reads as its id.
-- The class's shape - key, properties and their kinds - is asked from the server once, before the first request.
+- Throws, naming the method: `get(id)`, `new`, `where`, `count`, writes by filter, insert options. A relation reads as its id.
+- `Query(where => { const post = where(Post); ... })` with the package's own `Query` runs on the server, reads only - selections, counts, relations, joins, groups, order, limit, templates, math. Writes, raw SQL and in-memory tables throw on the page. Each table is scoped by its class's `read` rule and subset; 8 tables at most.
+- A relation or join reaches only a class client code imports from a server module; its own gates run for the request, and failing them throws - the next query asks again.
+- The class's shape - key, properties and their kinds - is asked from the server once, as its module loads.
 - A read sends 1000 rows at most - one matching more is `invalid`; give a limit and offset.
 - A refusal throws an `Error` named `RemoteError` with `code`.
 - Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.

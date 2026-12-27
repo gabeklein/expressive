@@ -4,8 +4,6 @@ import { Query, asc, type Type } from "@expressive/orm";
 import { Author } from "../../api/admin/authors";
 import { Entry, Sealed, byline } from "../../api/journal";
 
-void Author;
-
 class Shown extends Entry {
   get label() {
     return `Entry: ${this.text}`;
@@ -84,7 +82,9 @@ export default class Journal extends Route {
         return { text: entry.text, by: entry.author.name };
       });
 
-      this.shown = rows.map(row => `${row.text} by ${row.by}`).join("; ");
+      const authors = await Author.query();
+
+      this.shown = `${rows.map(row => `${row.text} by ${row.by}`).join("; ")} (${authors.length} on file)`;
     }
     catch (error) {
       this.shown = `Refused: ${(error as Error).message}`;

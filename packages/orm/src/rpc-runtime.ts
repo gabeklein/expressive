@@ -59,7 +59,9 @@ function equipped(type: object){
     return from.query;
 
   throw from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
-    ([{ equip }, shape]) => from.query = equip(type as Function, shape, body => ask(type, body)),
+    ([{ equip }, shape]) => from.query = equip(type as Function, shape, body => ask(type, body), () => {
+      from.asked = from.equipped = from.query = undefined;
+    }),
     (error: unknown) => {
       from.equipped = undefined;
       throw error;

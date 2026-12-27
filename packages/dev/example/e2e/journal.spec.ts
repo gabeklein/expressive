@@ -58,13 +58,11 @@ test("runs a Query written on the page, joining a class only inside its gates", 
   await expect(output).toHaveText("Counted Dune, Emma");
 
   await click("Bylines");
-  await expect(output).toHaveText(/^Refused: Author isn't served to this client/);
+  await expect(output).toHaveText("Refused: Author isn't served to this request, so author can't be queried through.");
 
   await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
-  await open("/journal");
-  await click("Add");
   await click("Bylines");
-  await expect(output).toHaveText("Dune by Ann");
+  await expect(output).toHaveText("Emma by Ann; Dune by Ann (1 on file)");
 });
 
 test("keeps the class on the server", async ({ page, open, request }) => {

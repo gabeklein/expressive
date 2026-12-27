@@ -22,12 +22,15 @@ const NAMES = new WeakMap<Table, string>();
 class Relation extends Field {
   declare to: string;
   declare entity?: Table;
+  declare stale: () => void;
 
   use(query: Builder){
     const from = this.table!;
 
-    if (!this.entity)
-      throw new Error(`${this.to} isn't served to this client, so ${this.key} can't be queried through - import ${this.to} from its server module, and pass its gates.`);
+    if (!this.entity) {
+      this.stale();
+      throw new Error(`${this.to} isn't served to this request, so ${this.key} can't be queried through.`);
+    }
 
     const tables = () => [...query.tables.values()];
     const at = tables().indexOf(from);
@@ -132,8 +135,8 @@ function pack(builder: Builder): Tree {
   };
 }
 
-/** Give `type` - a class standing in for a server's - the fields and connection a `Query` builds on, from its shape. */
-function equip(type: Table, shape: Shape, ask: Ask){
+/** Give `type` - a class standing in for a server's - the fields and connection a `Query` builds on, from its shape. `stale` runs when the shape lacks a class a query needs. */
+function equip(type: Table, shape: Shape, ask: Ask, stale: () => void){
   const classes = new Map<string, Table>();
   const shapes: [Table, Shape][] = [[type, shape]];
 
@@ -154,7 +157,7 @@ function equip(type: Table, shape: Shape, ask: Ask){
     for (const [key, { to, nullable, optional }] of Object.entries(fields)) {
       const options = { column: key, nullable: !!nullable, optional: !!optional };
 
-      built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to) } as {}));
+      built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to), stale } as {}));
     }
 
     ASKS.set(made, ask);

@@ -359,14 +359,44 @@ await note.delete();
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules-and-hooks), hooks - sharing every stored property of a class a rule covers but those marked `internal`, and nothing of one no rule covers.
 
-- The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
+- The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, when its module loads.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
-- A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
+- A relation reads as its id. `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
+- A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
 - Mark a property the client must not see `internal` - `hash = str(null, internal)`. A request naming it is refused as `unknown`, and rows never order by it.
 - A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
 - A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
 - The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
+
+#### A Query on a page
+
+`Query` imported from the package as usual takes a class from a server module as a table:
+
+```ts
+import { Query } from "@expressive/orm";
+import { Author } from "../api/authors";
+import { Post } from "../api/posts";
+
+const rows = await Query(where => {
+  const post = where(Post);
+
+  where(post.author.name).equal("Ann");
+  where(post.views).over(10);
+  where(post.title).asc();
+
+  return { title: post.title, by: post.author.name };
+});
+```
+
+The page builds the query and sends its outline to the first table's class; the server checks every part against its own classes and builds its own.
+
+- Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
+- Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
+- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. `internal` properties are unknown; a table selected whole leaves them out.
+- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else. The server runs that class's own gates for the request, so one behind a gate the caller fails can't be queried through - the query throws, and the next one asks again.
+- A select sends 1000 rows at most; a count is not capped. A query names 8 tables at most.
+- Until a class's shape has arrived the query waits, then builds - `String(query)` says so meanwhile.
 
 ### Command line
 

@@ -338,10 +338,16 @@ describe("client query", () => {
     const { Post, Author } = world();
 
     Post.on({ read: () => true });
-    Author.on({ read: () => false });
+    let open = false;
+
+    Author.on({ read: () => open });
 
     const posts: Any = Thin.remote({ address: "", name: "Post", send: async (body: unknown) => structuredClone(await Post.serve(structuredClone(body), async (_type: Function, run: () => Any) => run())) });
 
-    await expect(Query((where: Any) => where(posts).author.name)).rejects.toThrow("Author isn't served to this client, so author can't be queried through - import Author from its server module, and pass its gates.");
+    await expect(Query((where: Any) => where(posts).author.name)).rejects.toThrow("Author isn't served to this request, so author can't be queried through.");
+
+    open = true;
+
+    expect(await Query((where: Any) => where(posts).author.name)).toEqual(expect.any(Array));
   })
 })
