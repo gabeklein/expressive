@@ -2361,21 +2361,31 @@ describe("pages", () => {
     expect(docs()).not.toBe(first);
   });
 
-  it("will not build a page withheld as its Route is built, in the browser or on the server", async () => {
+  it("will keep the frame and the page shown as a sibling is withheld", async () => {
     const built = vi.fn();
     (globalThis as any).built = built;
-    const { view, module } = await app({
+    const { view } = await app({
+      "(docs)/index.tsx": `import { Component } from "@expressive/mvc"; import { NavLinks, Route } from "@expressive/dev"; class Side extends Component { new() { globalThis.built("side"); } render() { return <i />; } } export default class Docs extends Route { pages = ["a", "b"]; new() { globalThis.docs = this.is; } Layout({ children }) { return <main><Side /><nav><NavLinks /></nav>{children}</main>; } }`,
+      "(docs)/a.tsx": `import { Component } from "@expressive/mvc"; export default class A extends Component { new() { globalThis.built("a"); } render() { return <h1>a</h1>; } }`,
+      "(docs)/b.tsx": PAGE,
+    }, "/docs/a");
+
+    await shows(() => view.querySelectorAll('a[href="/docs/b"]').length, 1);
+    (globalThis as any).docs.pages = ["a"];
+    await shows(() => view.querySelectorAll('a[href="/docs/b"]').length, 0);
+    expect(built.mock.calls.flat().sort()).toEqual(["a", "side"]);
+  });
+
+  it("will not build a page withheld as its Route is built", async () => {
+    const built = vi.fn();
+    (globalThis as any).built = built;
+    const { view } = await app({
       "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { pages = ["a", "admin"]; new() { this.pages = ["a"]; } Layout({ children }) { return <main>{children}</main>; } Default() { return <p>none</p>; } }`,
       "(docs)/a.tsx": PAGE,
       "(docs)/admin.tsx": `${ROUTE} export default class Admin extends Route { new() { globalThis.built(); } Index() { return <h1>secret</h1>; } }`,
     }, "/docs/admin");
 
     await shows(() => view.textContent, "none");
-
-    const { renderToString } = await import("@expressive/dom/server");
-    const served = await renderToString(<module.default path="/docs/admin" />).then(({ html }) => html, String);
-
-    expect(served).not.toContain("secret");
     expect(built).not.toHaveBeenCalled();
   });
 

@@ -74,7 +74,9 @@ const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
 export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
-    const [Component, route] = await Promise.all(Object.entries({ Component: COMPONENT, Route: ROUTE }).map(([name, id]) => runner.import(id).then(found => found[name], () => undefined)));
+    const read = (id: string, name: string) => runner.import(id).then(found => found[name], () => undefined);
+    const Component = await read(COMPONENT, "Component");
+    const route = await read(ROUTE, "Route");
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
     const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, route, component: component(module.default) }), error => ({ error }))));
 

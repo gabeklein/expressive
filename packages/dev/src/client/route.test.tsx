@@ -2,6 +2,7 @@
 
 import { renderToString } from "@expressive/dom/server";
 import { Route, Redirect as RouterRedirect } from "@expressive/url";
+import type { Component } from "@expressive/mvc";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { NotFound, Redirect } from "@expressive/rpc";
@@ -175,4 +176,35 @@ it("will export the router's own Route, and change it only once routes are gener
   (dev.Router as unknown as Record<symbol, (tree: unknown) => void>)[Symbol.for("@expressive/dev#files")](null);
 
   expect(Object.getOwnPropertyNames(url.Route.prototype)).toEqual([...members, "reset"]);
+});
+
+it("will serve the pages a Route keeps as it is built, and a 404 for one it withholds", async () => {
+  class Docs extends Route {
+    pages?: string[] = ["a", "admin"];
+
+    protected new() {
+      this.pages = ["a"];
+    }
+
+    Layout(props: { children?: Component.Node }) {
+      return <main>{props.children}</main>;
+    }
+  }
+
+  const serve = (path: string) => renderToString(
+    <Router path={path}>
+      {files(
+        <Route>
+          <Route to="docs" as={load({ default: Docs }, "app/(docs)/index.tsx")}>
+            <Route to="a" as={() => <h1>a</h1>} />
+            <Route to="admin" as={() => <h1>secret</h1>} />
+            <Route none as={() => { throw new NotFound(); }} />
+          </Route>
+        </Route>
+      )}
+    </Router>
+  );
+
+  expect((await serve("/docs/a")).html.replace(/<!--.*?-->/g, "")).toContain("<main><h1>a</h1></main>");
+  await expect(serve("/docs/admin")).rejects.toBeInstanceOf(NotFound);
 });

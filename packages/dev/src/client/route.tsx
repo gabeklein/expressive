@@ -105,8 +105,6 @@ function prefix(route: Route) {
   return params;
 }
 
-const childrenOfRoute = (route: Route) => (route as unknown as { children: Component.Node }).children;
-
 /** The name `pages` has a route below by - none for an index or a 404 claim. */
 const listing = (node: unknown) => {
   const { to, none } = propsOf(node);
@@ -114,6 +112,18 @@ const listing = (node: unknown) => {
 
   return none || to === undefined ? undefined : String(key ?? to);
 };
+
+const declaredChildren = (route: Route) => (route as unknown as { children: Component.Node }).children;
+
+/** The routes below a route, but for any its `pages` leaves out - which its page loader drops only on its next render. */
+function childrenOfRoute(route: Route): Component.Node {
+  const { pages } = route;
+  const children = declaredChildren(route);
+  const nodes = pages ? childrenOf(children) : [];
+  const kept = nodes.filter(node => listing(node) === undefined || pages!.includes(listing(node)!));
+
+  return kept.length < nodes.length ? kept : children;
+}
 
 /** The routes `pages` lists, in its order - params after the rest, as they match last. */
 function listed(route: Route, pages: string[], children: Component.Node): Component.Node {
@@ -158,23 +168,16 @@ function idle(route: Route) {
   console.warn(`${type.name}: ${used.join(", ")} on a Route rendered in code - nothing shows there, only on the Route a file exports. Use render(), with <Route as={X} /> for an index and <Route none as={X} /> for the rest.`);
 }
 
-/** Whether a route still has a page its `pages` leaves out - set as it was built, and not applied yet. */
-const withholds = (route: Route) => !!route.pages && childrenOf(route.props.children).some(node => {
-  const name = listing(node);
-
-  return name !== undefined && !route.pages!.includes(name);
-});
-
 /** What a file route shows - its hooks around the routes below, unless its class renders itself. */
 function compose(route: Route, frame: () => Component.Node): Component.Node {
   const { Layout, Index, Fallback } = route;
 
-  if ((!Layout && !Index && !Fallback) || declared(route, "render")) return frame.call(route);
-
+  const hooked = (Layout || Index || Fallback) && !declared(route, "render");
   const children = childrenOfRoute(route);
-  const out = frame.call(children ? route : Object.create(route, { children: { value: EMPTY } }));
+  const given = children || !hooked ? children : EMPTY;
+  const out = frame.call(given === declaredChildren(route) ? route : Object.create(route, { children: { value: given } }));
 
-  if (!isElement(out) || !route.matched) return out;
+  if (!hooked || !isElement(out) || !route.matched) return out;
 
   let content: Component.Node = Index && <Index />;
 
@@ -194,7 +197,7 @@ function extend(self: Route) {
   const put = (key: string, value: unknown) => Object.defineProperty(self, key, { configurable: true, writable: true, value });
   const { Fallback, render: frame } = self;
 
-  put("render", function (this: Route) { return withholds(this) ? null : place(this, compose(this, frame), "render"); });
+  put("render", function (this: Route) { return place(this, compose(this, frame), "render"); });
   put("catch", guarded);
   put("go", (to: unknown, replace?: boolean) => {
     const at = HOSTS.get(self) ?? self;
