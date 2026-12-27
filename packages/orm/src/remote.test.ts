@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { bool, date, key, num, str } from './fields';
+import { bool, date, key, num, str, unique } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
 import { Remote } from './remote';
@@ -531,7 +531,7 @@ describe("handle", () => {
 
   it("will stamp inserts and upserts on the server", async () => {
     class Note extends Type {
-      email = str();
+      email = str(unique);
       text = str();
       made = date.created();
       at = date.updated();
@@ -1024,11 +1024,11 @@ describe("rules", () => {
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "new" }, { id: 2, owner: 2, text: "theirs" }]);
   })
 
-  it("will check an upsert against every row its keys reach", async () => {
+  it("will check an upsert against the row its key reaches", async () => {
     class Page extends Type {
       owner = num();
-      slug = str({ fallback: "home" });
-      alias = str(null);
+      slug = str(unique, { fallback: "home" });
+      alias = str(unique, null);
       text = str();
     }
 
@@ -1044,13 +1044,40 @@ describe("rules", () => {
     await upsert({ text: "mine", slug: "b", alias: null }, "alias");
     await upsert({ text: "mine", slug: "c" }, "alias");
 
-    await expect(upsert({ text: "x" }, "text")).resolves.toBeUndefined();
-    await expect(upsert({ text: "theirs" }, "text")).rejects.toThrow("Page can't take a row outside its rule.");
+    await expect(db.select("page", [])).resolves.toMatchObject([{ text: "theirs" }, { slug: "b" }, { slug: "c" }]);
+  })
 
-    await db.insert("page", { owner: 2, slug: "d", text: "mine" });
+  it("will refuse an upsert on anything but the id or one unique property", async () => {
+    class Page extends Type {
+      owner = num();
+      slug = str(unique);
+      alias = str(unique);
+      text = str();
+    }
 
-    await expect(upsert({ text: "mine" }, "text")).rejects.toThrow("Page can't take a row outside its rule.");
-    await expect(db.select("page", [])).resolves.toMatchObject([{ text: "theirs" }, { slug: "b" }, { slug: "c" }, { slug: "home", owner: 1 }, { slug: "d" }]);
+    class Part extends Type {
+      id = key(() => [this.page, this.slug]);
+      page = num();
+      slug = str();
+    }
+
+    const db = Memory.new({ Page, Part });
+    const serve = Remote.handle(db);
+    const refused = { code: "invalid", message: "Page can only upsert on its id or one unique property." };
+    const upsert = (on: string[]) => serve({ v: 1, op: "insert", type: "Page", data: { owner: 1, slug: "a", alias: "a", text: "theirs" }, conflict: { on } });
+    const part = (on: string[]) => serve({ v: 1, op: "insert", type: "Part", data: { page: 1, slug: "a" }, conflict: { on } });
+
+    await db.insert("page", { owner: 2, slug: "b", alias: "b", text: "theirs" });
+    Page.on({ write: () => ({ owner: 1 }) });
+    Part.on({ write: () => true });
+
+    await expect(upsert(["text"])).rejects.toMatchObject(refused);
+    await expect(upsert(["slug", "alias"])).rejects.toMatchObject(refused);
+    await expect(upsert(["id", "id"])).rejects.toMatchObject(refused);
+    await expect(part(["page"])).rejects.toMatchObject({ code: "invalid" });
+    await expect(part(["page", "page"])).rejects.toMatchObject({ code: "invalid" });
+
+    await expect(db.select("page", [])).resolves.toHaveLength(1);
   })
 
   it("will compare dates and relations by value", async () => {

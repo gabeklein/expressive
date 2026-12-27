@@ -245,7 +245,14 @@ class Remote extends Connection {
       if (request.op == "insert" && request.conflict) {
         const { on, update } = request.conflict;
 
-        on.forEach(field);
+        const targets = on.map(field);
+        const [single] = targets;
+        const composite = parts.length == on.length && parts.every(part => targets.includes(part));
+        const distinct = composite || on.length == 1 && (single === primary || single.unique);
+
+        if (!distinct)
+          throw new RemoteError("invalid", `${type.name} can only upsert on its id or one unique property.`);
+
         request.conflict = { on, update: update && update.filter(name => !hidden(name)) };
         request.conflict.update?.forEach(field);
       }
