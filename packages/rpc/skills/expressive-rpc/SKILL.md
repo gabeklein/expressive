@@ -154,7 +154,7 @@ await Note.add({ text: "Hello" });   // whatever the package's client class offe
 The base carries one static per side:
 
 - In `rpc-runtime`: `static client({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what the server's function returned.
-- In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, as the server starts - before any request, so read `Current` and use a connection inside the function, not before it. What it closes over is shared by every user.
+- In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there, so read it, and use a connection, in the function. What it closes over is shared by every user.
 
 ```ts
 // rpc-runtime.js
@@ -174,10 +174,10 @@ rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is mi
 
 - Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
 - `rpc-runtime` runs in a browser: ESM, nothing server-only.
-- A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `remote` returns `class extends this`. A parent exported from another module is skipped for the package's base.
+- A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `client` returns `class extends this`. A parent exported from another module is skipped for the package's base.
 - Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target is a file, or conditions read in order among `browser`, `module`, `import` and `default` - `development`/`production` are not, so keep the same exports under both; one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
 - A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
-- `send` carries values, not the package's own error classes - an error `serve` throws arrives as a plain failure unless the app exports its class.
+- `send` carries values, not the package's own error classes - an error the server's function throws arrives as a plain failure unless the app exports its class.
 - A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
