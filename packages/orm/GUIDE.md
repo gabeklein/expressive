@@ -357,6 +357,8 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets. Nothing else does: with no gate anyone can call it, with `read: () => true` anyone who can call it reads every row, and the page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules-and-hooks), hooks - sharing every stored property of a class a rule covers but those marked `internal`, and nothing of one no rule covers.
 
 - The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, when its module loads.
@@ -371,7 +373,7 @@ The client gets a stand-in made by the package's `rpc-runtime`: the class body, 
 
 #### A Query on a page
 
-`Query` imported from the package as usual takes a class from a server module as a table:
+`Query` takes a class from a server module as a table. Import it from `@expressive/orm`, whichever package the class is built on - on a page, `@expressive/postgres` brings `pg` and PGlite into the client build:
 
 ```ts
 import { Query } from "@expressive/orm";
@@ -393,7 +395,7 @@ The page builds the query and sends its outline as one request, to the class dee
 
 - Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
 - Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
-- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. `internal` properties are unknown; a table selected whole leaves them out.
+- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. A property the client doesn't have - `internal`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves `internal` ones out.
 - A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else.
 - The request passes one class's gates, once, and no gate runs for another. A query names only classes behind gates that request passed - a class behind another gate is unknown to it, so `admin/` and `billing/` classes, each behind its own gate, join in a server function instead. Keep a class under a gate deeper in `api/` than the classes it joins; among classes equally deep the request goes to the first one named.
 - A relation to a class behind a gate its own class is not behind is followed only when the page imports that class too, under its own name.

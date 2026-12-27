@@ -1,5 +1,5 @@
 import { Field } from '../Field';
-import { type Builder, NESTED } from './Builder';
+import { type Builder, MISSING, NESTED } from './Builder';
 import { Computed } from './Computed';
 import type { Expr, Operand, Ref, Selection, Tree } from './unpack';
 import { Cond, type Expression, now, Parameter, Value } from './Value';
@@ -164,7 +164,13 @@ function pack(builder: Builder): Tree {
   };
 }
 
+function missing(type: Function, key: string): never {
+  throw new Error(`${type.name}.${key} can't be used in a Query on a client - it is internal, or not a stored property.`);
+}
+
 function equip(type: Table, shape: Shape, sender: Sender){
+  MISSING.set(connection, missing);
+
   const classes = new Map<string, Table>();
   const shapes: [Table, Shape][] = [[type, shape]];
 

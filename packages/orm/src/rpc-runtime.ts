@@ -61,7 +61,7 @@ function equipped(type: object){
   if (from.query)
     return from.query;
 
-  throw from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
+  const waiting = from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
     ([{ equip }, shape]) => from.query = equip(from.type, shape, {
       depth: from.depth,
       ask: body => ask(type, body),
@@ -77,6 +77,10 @@ function equipped(type: object){
       throw error;
     }
   );
+
+  waiting.catch(() => {});
+
+  throw waiting;
 }
 
 function key(type: object){

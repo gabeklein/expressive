@@ -150,6 +150,34 @@ describe("client query", () => {
     expect(JSON.stringify(nested)).not.toMatch(/hash|note/);
   })
 
+  it("will throw for a property its server doesn't share, wherever it is read", async () => {
+    const { posts } = await seeded();
+    const refused = (name: string) => `${name} can't be used in a Query on a client - it is internal, or not a stored property.`;
+
+    await expect(Query((where: Any) => where(posts).note)).rejects.toThrow(refused("Post.note"));
+
+    expect(() => Query((where: Any) => ({ nope: where(posts).nope }))).toThrow(refused("Post.nope"));
+    expect(() => Query((where: Any) => { where(where(posts).note).equal("x") })).toThrow(refused("Post.note"));
+    expect(() => Query((where: Any) => where(posts).author.hash)).toThrow(refused("Author.hash"));
+    expect(() => Query((where: Any) => { where(String(where(posts))) })).not.toThrow(/can't be used/);
+  })
+
+  it("will not reject unhandled where a refused Query is never awaited", async () => {
+    const { posts } = world();
+    const unhandled = vi.fn();
+
+    process.on("unhandledRejection", unhandled);
+
+    try {
+      String(Query((where: Any) => where(posts).title));
+      await new Promise(done => setTimeout(done, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    }
+    finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  })
+
   it("will select one column, a missing value as undefined", async () => {
     const { posts } = await seeded();
 
