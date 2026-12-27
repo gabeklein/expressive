@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { LOADED, PRERENDERED } from "./project";
+import { LOADED, PRERENDERED, hasPages, resolveProject } from "./project";
 import type { BuildOptions } from "./build";
 import type { Kept } from "./modules";
 import { launch, type Page } from "./render";
@@ -14,6 +14,8 @@ const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
 export async function prerender(root: string, options: BuildOptions = {}, kept?: Kept): Promise<string[]> {
+  if (!hasPages(resolveProject(root))) return [];
+
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
   const written: string[] = [];

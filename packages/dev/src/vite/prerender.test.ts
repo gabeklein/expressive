@@ -59,6 +59,11 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
 }
 
 describe("prerender", () => {
+  it("will write nothing without an app", async () => {
+    expect(await prerender(built({ "api/(health).ts": "" }))).toEqual([]);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
   it("will write each static page and keep the shell as 200.html", async () => {
     const root = built({ "app/index.tsx": PAGE });
     const { close } = renderer(() => ({}), ["/", "/about", "/docs/intro", "/blog/hello/", "/about"]);

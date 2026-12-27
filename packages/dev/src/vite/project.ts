@@ -52,10 +52,17 @@ function appEntry(root: string): Pick<Project, "appDir" | "appPath"> {
   }
 
   if (files.length > 1) throw new Error("Found both ./app.tsx and ./src/app.tsx - pick one.");
-  if (!files.length) throw new Error("Missing app.tsx at project root or under src/ (or an app/ directory).");
+
+  if (!files.length) {
+    if (existsSync(join(root, "index.html"))) throw new Error("Found index.html but no app for it - add app.tsx at project root or under src/ (or an app/ directory).");
+    if (!existsSync(join(root, "api"))) throw new Error("Missing app.tsx at project root or under src/ (or an app/ directory), or an api/ directory to serve alone.");
+  }
 
   return { appPath: files[0] };
 }
+
+/** Whether `project` has pages - without `app/` or `app.tsx` it is `api/` alone. */
+export const hasPages = ({ appDir, appPath }: Project): boolean => !!(appDir ?? appPath);
 
 export const PRERENDERED = "data-prerender";
 export const LOADED = "data-prerender-load";

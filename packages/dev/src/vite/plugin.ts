@@ -14,7 +14,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
+import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
@@ -135,7 +135,10 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
   let assetsDir: string;
   let scanned: Promise<string[]> | undefined;
-  const patterns = () => (project.appDir ? (scanned ??= pagePatterns(project.appDir, modules()).catch(error => ((scanned = undefined), Promise.reject(error)))) : undefined);
+  const patterns = () => {
+    if (!hasPages(project)) return [];
+    if (project.appDir) return (scanned ??= pagePatterns(project.appDir, modules()).catch(error => ((scanned = undefined), Promise.reject(error))));
+  };
   const pages = async (): Promise<Pages> => ({ patterns: await patterns(), assetsDir });
   const pageStatus = async (pathname: string) => {
     const known = await patterns();
@@ -432,17 +435,19 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
       if (reserved.length) throw new Error(reserved.join("\n"));
 
-      const entries = project.appDir ? clientEntries(root, project.appDir) : [importRel(root, project.appPath!)];
+      const paged = hasPages(project);
+      const entries = project.appDir ? clientEntries(root, project.appDir) : paged ? [importRel(root, project.appPath!)] : [];
+      const input = paged ? project.htmlPath ?? join(root, "index.html") : `/${GENERATED}/${MAIN}`;
 
       return {
         root,
         appType: "custom",
         oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
-        optimizeDeps: { entries, include: DEPS },
+        optimizeDeps: paged ? { entries, include: DEPS } : { noDiscovery: true },
         resolve: { alias: hosted() },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: SHARED } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: SHARED }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
-        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input: project.htmlPath ?? join(root, "index.html") } },
+        build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input } },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
     },
@@ -470,6 +475,8 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       apiPrefix = `${base}api`;
       privacy = project.appDir ? canonical(project.appDir, types) : undefined;
       assetsDir = config.build.assetsDir.replace(/\/+$/, "");
+
+      if (!hasPages(project) && build !== "server") config.logger.info("No app/ or app.tsx - serving api/ alone.");
 
       if (config.command === "build")
         for (const options of [config.build, ...Object.values(config.environments).filter(environment => environment.consumer === "client").map(environment => environment.build)])
@@ -633,6 +640,8 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
           return project.appDir ? CALLER : PLAIN_CALL;
         case mainId:
+          if (!hasPages(project)) return "";
+
           return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
         case routesId:
           failed = true;
@@ -701,6 +710,8 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
           for (const [file, exposed] of exposure.api) exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
           rendered.clear();
+
+          if (!hasPages(project)) for (const name of Object.keys(bundle)) delete bundle[name];
         }
 
         const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
@@ -1028,7 +1039,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             async fetch(forward: Request) {
               const { pathname, search } = new URL(forward.url);
               const file = server.config.publicDir && staticFile(server.config.publicDir, pathname);
-              const navigation = (forward.method === "GET" || forward.method === "HEAD") && !!forward.headers.get("accept")?.includes("text/html");
+              const navigation = hasPages(project) && (forward.method === "GET" || forward.method === "HEAD") && !!forward.headers.get("accept")?.includes("text/html");
 
               if (file) return file;
 
@@ -1076,7 +1087,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
           const read = req.method === "GET" || req.method === "HEAD";
           const file = read && server.config.publicDir && staticFile(server.config.publicDir, new URL(req.url!, "http://x").pathname);
 
-          if (!file && (req.method !== "GET" || !req.headers.accept?.includes("text/html"))) return next();
+          if (!file && (!hasPages(project) || req.method !== "GET" || !req.headers.accept?.includes("text/html"))) return next();
 
           try {
             if (file) return await send(res, file);

@@ -18,7 +18,7 @@ export interface Parts {
  * A build's page routes, for the shell fallback.
  *
  * With it, other methods than GET and HEAD skip `assets` for a bare 404.
- * Without `patterns` (a single-file app), every navigation is a page.
+ * Without `patterns` (a single-file app), every navigation is a page; with none in it (no app), no path is.
  * Dev and the public `compose` leave it out.
  */
 export interface Pages {
@@ -164,7 +164,7 @@ async function page(request: Request, assets: Assets, { patterns, assetsDir = "a
   const reply = await assets.fetch(request);
   const { pathname } = new URL(request.url);
 
-  if (reply.status !== 404 || pathname.startsWith(`/${assetsDir}/`)) return reply;
+  if (reply.status !== 404 || patterns?.length === 0 || pathname.startsWith(`/${assetsDir}/`)) return reply;
   if (patterns && routed(patterns, pathname, false)) return (await shell(request, assets, 200, reply)) ?? reply;
 
   const navigation = request.headers.get("accept")?.includes("text/html");

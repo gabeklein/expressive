@@ -21,7 +21,7 @@ app/                      file-based routes - frontend only; (name) routes, the 
   (admin)/_report.ts      POST /admin/report/<call>  a named server module
   format.ts               -               plain - code, never a route
   ui/                     -               plain - code, never routed
-app.tsx | src/app.tsx     single root component instead of app/ (default export)
+app.tsx | src/app.tsx     single root component instead of app/ (default export); with neither, api/ is served alone
 api/                      optional server code under /api (api/, below)
   (hello).ts              /api/hello      an HTTP route
   photo/[id].ts           /api/photo/:id  a param, on this in the handler
@@ -360,6 +360,11 @@ export default config({
 ```
 
 ## Server
+
+A project with `api/` and no `app/` or `app.tsx` is a server alone. Its [routes](#api-routes), gates,
+`handle` and `public/` files work as they do beside pages, and any other path is a 404. The build writes no
+client code. Only [calls](#calls) need pages: a function is served because the client imports it, so
+without a client, write an HTTP route.
 
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
 `dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and the shell
