@@ -610,8 +610,8 @@ async function serve(mode: Mode, dir: string) {
 }
 
 /**
- * `until` for an edit: waits as well for the watcher to tell of it, then go quiet. Chokidar drops a second change to a
- * file within 50ms of the last and holds an unlink for 100ms, so an edit made sooner may never reach the server.
+ * `until` for an edit: also waits for the watcher to report it, then stay quiet. Without fsevents, chokidar drops a second
+ * change to a file within 50ms of the last and holds an unlink for 100ms, so an edit made sooner may never reach the server.
  */
 function watching(vite: ViteDevServer) {
   let told = 0;
@@ -621,7 +621,9 @@ function watching(vite: ViteDevServer) {
 
   return async (check: () => Promise<boolean>) => {
     await until(check);
-    await until(async () => told && Date.now() - told > 150);
+    await until(async () => told && Date.now() - told > 150).catch(() => {
+      throw new Error(told ? 'the watcher never went quiet' : 'the watcher never reported the edit');
+    });
     told = 0;
   };
 }
@@ -1190,6 +1192,7 @@ export class Session extends Base {
     server: { middlewareMode: true }
   });
 
+  const landed = watching(vite);
   const runner = createServerModuleRunner(vite.environments.ssr, { hmr: { logger: false } });
   const hot = await runner.import('@expressive/mvc/hot');
   const sessions = new Map<string, any>();
@@ -1235,7 +1238,7 @@ export class Session extends Base {
 
     await scenario('method edit patches a long-lived session in place', async () => {
       await edit('base.ts', "return 'old';", "return 'new';");
-      await until(async () => (await session('u1')).greet() == 'hi new');
+      await landed(async () => (await session('u1')).greet() == 'hi new');
       check((await session('u1')) === first, 'session was rebuilt');
       check(first.a == 5, `state lost: a = ${first.a}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
@@ -1251,7 +1254,7 @@ export class Session extends Base {
           .replace("import { limit }", "import { label } from './label';\nimport { limit }")
           .replace("return 'none';", 'return label;')
       );
-      await until(async () => store.name() == 'store');
+      await landed(async () => store.name() == 'store');
       check((await runner.import('/store.ts')).Store === store.constructor, 'class was replaced');
       check(store.count == 7 && store.max == 6, `state lost: count = ${store.count}, max = ${store.max}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
@@ -1262,18 +1265,18 @@ export class Session extends Base {
 
       await job.run();
       await edit('job.ts', "'old'", "'new'");
-      await until(async () => (await job.run(), job.log.at(-1) == 'new'));
+      await landed(async () => (await job.run(), job.log.at(-1) == 'new'));
       check((await runner.import('/job.ts')).Job === job.constructor, 'class was replaced');
 
       await edit('job.ts', 'this.a();\n  }', "this.a();\n    this.b();\n  }\n\n  protected async b() {\n    this.log = [...this.log, 'b'];\n  }");
-      await until(async () => (await job.run(), job.log.at(-1) == 'b'));
+      await landed(async () => (await job.run(), job.log.at(-1) == 'b'));
       check(job.then.status == 'idle', `status: ${job.then.status}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
     });
 
     await scenario('field edit on a base retires sessions through hot.replaced', async () => {
       await edit('base.ts', 'a = 1;', 'a = 1;\n  b = 2;');
-      await until(async () => replaced.includes('Base'));
+      await landed(async () => replaced.includes('Base'));
       check(!sessions.has('u1'), 'session not retired');
     });
 
