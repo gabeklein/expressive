@@ -189,7 +189,7 @@ declare namespace Type {
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
   type Filter<T extends {}> = {
-    [K in keyof T]?: Conds<Matches<T[K]>>;
+    [K in Exclude<keyof T, Exclude<keyof Type, "id">>]?: Conds<Matches<T[K]>>;
   };
 
   /**
@@ -206,7 +206,14 @@ declare namespace Type {
   /** A connection once awaited - `Connection` without `then`. */
   type Connection = import('./Connection').Connection.Ready;
 
-  /** Model's lifecycle stages, with hooks around a class's writes - registered with `on`. */
+  /**
+   * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
+   *
+   * A filter with no condition, or holding an `undefined` value, is for none. A relation matched by an object without an id fails the request.
+   */
+  type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
+
+  /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
     /**
      * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
@@ -252,6 +259,7 @@ declare namespace Type {
     List,
     On,
     Query,
+    Rule,
     Update
   }
 }
@@ -666,6 +674,37 @@ abstract class Type extends Model {
   static set table(value: string) {
     Object.defineProperty(this, 'table', { value, writable: true });
   }
+
+  /**
+   * Rows a `Remote.handle` request may read - called per request, returning a rule.
+   *
+   * Your own server code never passes through it.
+   * Undeclared, reads are refused; a class with neither `read` nor `write` is not served.
+   * A subclass inherits it, and one it declares replaces its parent's, as any static - `super.read()` reaches it.
+   * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
+   * Return `Type.Rule` of the class for its properties to be checked.
+   * To assign one from outside the class, redeclare it there without a body, where no parent gives it one - `static read?(): Type.Rule<Note>`.
+   *
+   * @example
+   * class Note extends Type {
+   *   owner = num();
+   *
+   *   protected static read(): Type.Rule<Note> {
+   *     return { owner: session.user };
+   *   }
+   * }
+   */
+  protected static read?(): Type.Rule<any>;
+
+  /**
+   * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
+   *
+   * Undeclared, writes are refused. Inheritance, timing, typing and assigning are as for `read`.
+   * An insert is refused unless the row it would write matches the filter - nothing is filled.
+   * An update may write a property the filter names only with a value matching it.
+   * An upsert that updates on conflict is asked for `"update"` as well.
+   */
+  protected static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
 
   /** Model's `on` - register a setup handler for every instance of this class and its subclasses. */
   static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
@@ -1717,6 +1756,7 @@ function buildConstraints(where: Type.Filter<any>) {
 
 export {
   adopt,
+  buildConstraints,
   narrow,
   newest,
   select,

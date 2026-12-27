@@ -1,13 +1,14 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
 
 import { isClass, moduleOf } from "@expressive/rpc/vite";
 
-import { viteConfigFile } from "./config";
+import { pickup, viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
-import type { Loaded, Modules } from "./routes";
+import type { Loaded, Modules, RouteTypes } from "./routes";
 import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
@@ -25,9 +26,9 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
  * but for a blank class per class one exports by name, which a route may extend,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function stubbed(root: string) {
+export function stubbed(root: string, types?: RouteTypes) {
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
-  const app = canonical(join(root, "app"));
+  const app = canonical(join(root, "app"), types);
   const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);
 
   return {
@@ -62,13 +63,14 @@ function blanks(id: string) {
   return classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Error {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
-const modules = (load: Modules["load"]): Modules => ({
+const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
+  types,
   exports: async (source, path) => (await scanExports(source, path)).exports,
   load,
 });
 
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
-export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">): Modules {
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
     const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
@@ -80,17 +82,33 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
     }
 
     return loaded;
-  });
+  }, types);
 }
+
+/** One load of route modules: what it ran under, when it began, and the files it evaluated. */
+interface Batch {
+  under: unknown;
+  at: number;
+  loaded: Map<string, Loaded>;
+  evaluated: string[];
+}
+
+/** Loads the later reads of one build can use. */
+export type Kept = Batch[];
+
+const unchanged = ({ at, evaluated }: Batch) => evaluated.every(file => (statSync(file, { throwIfNoEntry: false })?.ctimeMs ?? Infinity) < at);
 
 /**
  * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
  * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
+ *
+ * A load in `kept` serves again until a file it evaluated changes. One where a module failed isn't kept.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}): Modules {
-  const stubs = stubbed(root);
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = []): Modules {
+  const stubs = stubbed(root, types);
+  const under = { root, resolve, mode, types: [...(types?.keys() ?? [])] };
 
-  return modules(async files => {
+  const load = async (files: string[]) => {
     const plugin: Plugin = {
       name: "expressive:route-modules",
       enforce: "pre",
@@ -122,8 +140,27 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
       plugins: [plugin],
     } satisfies InlineConfig);
 
-    return (await runnerImport<{ default: Loaded[] }>(ENTRY, config)).module.default;
-  });
+    return runnerImport<{ default: Loaded[] }>(ENTRY, config);
+  };
+
+  return modules(async files => {
+    const usable = kept.filter(batch => isDeepStrictEqual(batch.under, under) && unchanged(batch));
+    const loaded = new Map(usable.flatMap(batch => [...batch.loaded]));
+    const missing = files.filter(file => !loaded.has(file));
+
+    kept.splice(0, kept.length, ...usable);
+
+    if (missing.length) {
+      const at = Date.now();
+      const { module, dependencies } = await load(missing);
+      const batch = { under, at, loaded: new Map(missing.map((file, i) => [file, module.default[i]])), evaluated: dependencies.filter(file => existsSync(file)) };
+
+      if (!module.default.some(each => "error" in each)) kept.push(batch);
+      for (const [file, each] of batch.loaded) loaded.set(file, each);
+    }
+
+    return files.map(file => loaded.get(file)!);
+  }, types);
 }
 
 /** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
@@ -132,7 +169,7 @@ async function appConfig(root: string, mode = "production"): Promise<UserConfig>
   const env = { command: "build", mode, isSsrBuild: false, isPreview: false } as const;
   const loaded = file && (await loadConfigFromFile(env, file, root, "silent"));
 
-  if (!loaded) return {};
+  if (!loaded) return { plugins: await pickup(root) };
 
   const { config } = loaded;
   const applies = ({ name, apply }: Plugin) => name !== "expressive" && (typeof apply == "function" ? apply(config, env) : apply !== "serve");

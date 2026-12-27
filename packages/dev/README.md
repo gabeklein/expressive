@@ -1,7 +1,7 @@
 # @expressive/dev
 
 `expressive dev` and `expressive dev build` for an Expressive app: Vite underneath, `@expressive/dom`
-as the renderer, `@expressive/router` for the tree that `app/` generates, and `@expressive/inspect`
+as the renderer, `@expressive/url` for the tree that `app/` generates, and `@expressive/inspect`
 on the dev server.
 
 ## Project layout
@@ -21,12 +21,12 @@ app/                      file-based routes - frontend only; (name) routes, the 
   (admin)/_report.ts      POST /admin/report/<call>  a named server module
   format.ts               -               plain - code, never a route
   ui/                     -               plain - code, never routed
-app.tsx | src/app.tsx     single root component instead of app/ (default export)
+app.tsx | src/app.tsx     single root component instead of app/ (default export); with neither, api/ is served alone
 api/                      optional server code under /api (api/, below)
   (hello).ts              /api/hello      an HTTP route
   photo/[id].ts           /api/photo/:id  a param, on this in the handler
   account.ts              -               plain code - what the app imports is called at /api/account/<name>
-  account/index.ts        -               the gate for account/ and what is named account
+  account/index.ts        -               default: the gate for account/ and what is named account; the rest plain code
   store.ts                -               plain code the app doesn't import, never served
 index.ts                  optional server settings: export default config({ port, handle, target })
 server.ts                 optional server entry over the built app from @expressive/dev/fetch or /node (Server entry, below)
@@ -51,6 +51,44 @@ A param without a name (`[]`, `[...]`), one that isn't an identifier, one named 
 route owns (`[children]`, `[path]`, `[Index]`…), and `:x` or `*x` names fail generation. Until a `(name)`
 route exists, a plain file exporting `Page`, `Layout`, `Loading`, `Catch` or `Params` fails with its
 rename to `(name)`.
+
+A Vite plugin can make a file type it compiles into pages, declaring it in its `api`:
+
+```ts
+api: { expressiveRoutes: { extensions: [".mdx"], describe: module => ({ label, meta }) } }
+```
+
+`RouteType` from `@expressive/dev/vite` types the object. Files of a declared type follow these rules:
+
+- In a route folder each is a page by its plain name, its `default` export the page: `(docs)/guide.mdx` serves
+  `/docs/guide`. Parentheses fail generation; `[name]` is a param.
+- Folders still take parentheses: a page in a plain folder fails generation.
+- A name starting with `_` is a partial: importable, never a page.
+- An `index` is its folder's page, shown inside the Route of an `index.tsx` beside it. Two files serving one path,
+  that Route's own `Index` included, fail generation.
+- `describe` gives the route its `label` and `meta`, plain JSON, from the loaded module.
+
+Sibling routes of any type sort by a numeric `meta.order` - on a Route class, `meta = { order: 1 }` - those without one last.
+
+To choose the routes in a folder yourself, list them in `pages` on its Route:
+
+```tsx
+// app/(docs)/index.tsx
+export default class Docs extends Route {
+  pages = ["setup", "guides", "[id]"];
+}
+```
+
+- Each name is a file or folder there, plain or in parentheses: `"setup"` is `setup.tsx`, `setup.mdx` or `setup/`.
+- The list is complete. A name without a page fails generation, and so does an `.mdx` page, a `(name)` or a param
+  left out of it. The folder's own `index` is shown without being listed.
+- It can change while the app runs, to reorder pages or withhold them. It can't add one the initial list didn't have.
+
+`index.json` states the same without a class: `{ "label": "Guides", "pages": ["b", "a"] }`. It takes `label`, `meta`
+and `pages`, in place of an `index.tsx`. The folder's own path is then a 404, unless there is an `index.mdx` too.
+
+A project with no Vite config gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
+`@expressive/mdx/vite` to it.
 
 JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set
 `"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
@@ -323,6 +361,11 @@ export default config({
 
 ## Server
 
+A project with `api/` and no `app/` or `app.tsx` is a server alone. Its [routes](#api-routes), gates,
+`handle` and `public/` files work as they do beside pages, and any other path is a 404. The build writes no
+client code. Only [calls](#calls) need pages: a function is served because the client imports it, so
+without a client, write an HTTP route.
+
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
 `dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and the shell
 for client routes, as [handle](#handle) details. Its default export is `config({ ... })` from `@expressive/dev`,
@@ -486,16 +529,16 @@ api/photo/[id].ts     /api/photo/:id - a param
 api/docs/[...path].ts /api/docs/* - a rest param
 api/(auth).ts         /api/auth and everything below it, with a default
 api/account.ts        plain code - the calls the app imports, at /api/account/<name>
-api/account/index.ts  the gate for account/, (account).ts and account.ts
+api/account/index.ts  default: the gate for account/, (account).ts and account.ts; the rest plain code
 api/store.ts          plain code - a helper, never served
 ```
 
-`(name).ts` is an HTTP route and the only module in the URL tree. `index.ts` is its folder's gate.
-Either may export anything beside what it serves - a gate's authorization helpers, say, which other
-server modules import - but nothing more of it is served, and the client imports only its types.
-An export differing from a served name only by case (`post`), or `HEAD`, fails.
+`(name).ts` is an HTTP route and the only module in the URL tree. It may export helpers for other
+server modules, but the client imports only its types, and an export differing from a served name
+only by case (`post`), or `HEAD`, fails.
 Any other file is plain code that exports anything; only the async functions the app imports from
-it are served, as calls. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
+it are served, as calls. An `index.ts` is plain code too, except that its `default` is its folder's gate -
+`api/account/index.ts`'s calls are at `/api/account/<name>`, as `account.ts`'s are. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
 the route at `/api/account` is `api/(account).ts` beside the folder. `*.test.*`,
 `*.spec.*` and `.d.ts` files are skipped. Routes take no parameters - they read the request from
 `Current`, and URL params on `this`:
@@ -543,7 +586,9 @@ export async function POST() {
   `{ message }`, anything else a logged 500); return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
-  params; a route sees the full match's. An `index.ts` only gates - verbs or calls there fail.
+  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
+  misspells `default` - dev refuses its folder's requests until it is fixed. One exporting anything
+  else is taken to have no gate.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.
 - Matching is exact and case-sensitive, on decoded segments. A fixed name beats a param, which beats
   a rest param or a `default`, and a segment never backtracks. A malformed `%` escape is a 400. An
@@ -611,11 +656,15 @@ import { rename, Taken } from "../api/account";
 - A plain module's calls sit on static paths: importing a call below a `[name]` folder fails dev and
   the build. A `_` module's calls may take params - see below.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
-  name fails - and only types from a route or gate.
+  name fails - and only types from a route.
+- A module may re-export calls and classes of other `api/` modules, an `index.ts` collecting
+  them for the app say: `export * as orders from "./orders"`, `export { search } from "./catalog"`
+  or `export *`. Each is served where it is declared, under that module's gates, and only once the
+  client imports it.
 - A class extending one a package's `rpc-runtime` exports is imported too: the page gets the
   package's client class, and each use is one call to the server's class, under the folder's gates.
-  Only a class the client imports by name is served. It lives in a plain module or a `_` module - one in an
-  `index.ts` or a route stays on the server - and, in `api/`, on a static path. The
+  Only a class the client imports by name is served. It lives in a plain module, an `index.ts` or a
+  `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
   contract is `@expressive/rpc`'s, under "Classes from a package".
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
@@ -638,10 +687,10 @@ The dev server and the build fail on:
 - one error class name exported by a gate and a route on one path - the build fails; dev logs it on
   save;
 - `app/(api)/`, `app/(api).tsx` or `public/api/` beside `api/`, in any case;
-- a client module importing, through an alias too, anything but types from a route or a gate, or
+- a client module importing, through an alias too, anything but types from a route, or
   from a plain module a name that isn't an async function or `Error` class, a call below a `[name]`
-  folder, a call named like a route in its folder, or an error class a gate or route on its
-  path exports too.
+  folder, a call named like a route in its folder, or an error class or call another module on
+  its path exports too.
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. `api/`
@@ -922,7 +971,7 @@ const db = connect(env.DATABASE_URL);
 | a folder `Catch` handling `NotFound` | `Default({ path })` on the folder's Route |
 | a root `Router` export | gone - the root renders dev's `Router` |
 | `api/hello.ts` with verbs | `api/(hello).ts` |
-| `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; `index.ts` only gates |
+| `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; an `index.ts` serves no verbs |
 | `api/account.ts` with calls | unchanged |
 | `export const Params = { id: "" }` in `api/` | `api/photo/[id].ts`, read as `this.id` in `GET(this: { id: string })` - always a string |
 | `api/_store.ts` - private; a client import of it fails | `_` means nothing; a client import of an async function from it opens a call |

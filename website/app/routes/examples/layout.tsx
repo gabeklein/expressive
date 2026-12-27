@@ -93,7 +93,7 @@ export default function ExamplesLayout() {
       <div className="relative flex min-h-0 w-full max-w-[1400px] flex-1 gap-6 p-6 mx-auto">
         <button
           aria-label="Close examples navigation"
-          className={`${navigationOpen ? 'pointer-events-auto bg-black/45' : 'pointer-events-none bg-black/0'} absolute inset-6 z-40 transition-colors duration-150 ease-out motion-reduce:transition-none xl:hidden`}
+          className={`${navigationOpen ? 'pointer-events-auto bg-black/15 dark:bg-black/50' : 'pointer-events-none bg-black/0'} absolute inset-6 z-40 rounded-lg transition-colors duration-150 ease-out motion-reduce:transition-none xl:hidden`}
           onClick={() => setNavigationOpen(false)}
           tabIndex={navigationOpen ? 0 : -1}
         />
@@ -134,7 +134,7 @@ function Navigation({ open, onClose }: { open: boolean; onClose: () => void }) {
     <aside
       aria-hidden={!open}
       inert={!open}
-      className={`${open ? 'translate-x-0 xl:flex' : 'pointer-events-none -translate-x-[calc(100%+1.5rem)] xl:hidden'} absolute inset-y-4 left-6 z-50 flex w-64 flex-col overflow-hidden rounded-lg border border-fd-border bg-fd-background/75 p-5 shadow-2xl backdrop-blur-2xl backdrop-saturate-150 transition-transform duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform supports-[backdrop-filter:blur(0)]:bg-fd-background/45 motion-reduce:transition-none xl:static xl:z-auto xl:w-40 xl:shrink-0 xl:translate-x-0 xl:self-stretch xl:overflow-visible xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:backdrop-blur-none xl:backdrop-saturate-100 xl:transition-none`}>
+      className={`${open ? 'translate-x-0 xl:flex' : 'pointer-events-none -translate-x-[calc(100%+1.5rem)] xl:hidden'} absolute inset-y-6 left-6 z-50 flex w-64 flex-col overflow-hidden rounded-lg border border-fd-border bg-fd-background p-5 shadow-2xl transition-transform duration-[220ms] ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform motion-reduce:transition-none xl:static xl:z-auto xl:w-40 xl:shrink-0 xl:translate-x-0 xl:self-stretch xl:overflow-visible xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none xl:transition-none`}>
       <div className="mb-4 hidden items-center justify-between xl:flex">
         <span className="text-sm font-semibold">Examples</span>
         <button

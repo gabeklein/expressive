@@ -39,7 +39,7 @@ function Handle(props: HandleProps) {
           style={{ right: -(width || 0), bottom: 0 }}
         />
       )}
-      {/* Covers the whole window (incl. the Sandpack iframe) during a drag so
+      {/* Covers the whole window (incl. any iframe) during a drag so
           the pointer keeps feeding mousemove to this document. */}
       {active && (
         <div

@@ -37,11 +37,10 @@ export function Playground(props: { of: string; height?: number }) {
     <div
       style={{ height: props.height ?? 480 }}
       className="my-6 flex items-center justify-center rounded-xl border border-fd-border text-fd-muted-foreground">
-      Loading sandbox...
+      Loading example...
     </div>
   );
 
-  // Sandpack is client-only; prerender emits the placeholder.
   if (!ready) return placeholder;
 
   return (

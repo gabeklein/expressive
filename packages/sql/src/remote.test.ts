@@ -5,6 +5,11 @@ import { Connection, Remote, Type } from '@expressive/orm';
 import { SQLiteConnection } from './sqlite/SQLiteConnection';
 import { schema } from './tests/schema';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 const wire = {
   encode: (value: unknown) => JSON.stringify(value, function(key, item){
     const raw = (this as Record<string, unknown>)[key];
@@ -30,6 +35,12 @@ async function setup(zone?: string){
   const server = schema();
   const client = schema();
   const host = await SQLiteConnection.new(server.types);
+
+  for (const type of host.using) {
+    (type as typeof Ruled).read = () => true;
+    (type as typeof Ruled).write = () => true;
+  }
+
   const sent = vi.fn();
   const received = vi.fn();
 
@@ -240,6 +251,12 @@ describe("remote", () => {
     const server = schema();
     const client = schema();
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
+
+    for (const type of host.using) {
+      (type as typeof Ruled).read = () => true;
+      (type as typeof Ruled).write = () => true;
+    }
+
     const serve = Remote.handle(host);
     const sent = vi.fn();
 
@@ -274,6 +291,12 @@ describe("remote", () => {
   it("will serve a SQL connection without leaking it", async () => {
     const server = schema();
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
+
+    for (const type of host.using) {
+      (type as typeof Ruled).read = () => true;
+      (type as typeof Ruled).write = () => true;
+    }
+
     const serve = Remote.handle(host);
 
     await expect(serve({ v: 1, op: "insert", type: "Attorney", data: { name: "Lee", email: "lee@example.com" } })).resolves.toBeUndefined();
