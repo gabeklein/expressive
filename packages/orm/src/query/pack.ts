@@ -12,27 +12,37 @@ interface Shape {
 }
 
 type Ask = (body: {}) => Promise<any>;
+
+interface Sender {
+  ask: Ask;
+  depth: number;
+  stale(): void;
+  named(name: string): Table | undefined;
+}
+
 type Table = Function & { fields?: Map<string, Field>; table?: string; connection?: unknown };
 
 const VIA = new WeakMap<Builder.ITable, [from: Builder.ITable, key: string]>();
 const JOINED = new WeakSet<Cond>();
-const ASKS = new WeakMap<Table, Ask>();
+const SENDERS = new WeakMap<Table, Sender>();
 const NAMES = new WeakMap<Table, string>();
 
 class Relation extends Field {
   declare to: string;
   declare entity?: Table;
-  declare stale: () => void;
+  declare sender: Sender;
 
   use(query: Builder){
     const from = this.table!;
 
-    if (!this.entity) {
-      this.stale();
+    const entity = this.entity || this.sender.named(this.to);
+
+    if (!entity) {
+      this.sender.stale();
       throw new Error(`${this.to} isn't served to this request, so ${this.key} can't be queried through.`);
     }
 
-    const table = query.use(this.entity as never, this.nullable) as Record<string, Field>;
+    const table = query.use(entity as never, this.nullable) as Record<string, Field>;
 
     VIA.set([...query.tables.values()].at(-1)!, [from, this.key]);
     JOINED.add(query.where(table.id, "=", this) as Cond);
@@ -48,8 +58,9 @@ const connection = {
       throw new Error("A Query on a client only reads - writes and raw SQL run on the server.");
 
     const tree = pack(builder);
-    const [root] = builder.tables.values();
-    const send = (args?: unknown[]) => ASKS.get(root.type!)!({ op: "query", tree, args });
+    const [first, ...rest] = Array.from(builder.tables.values(), table => SENDERS.get(table.type!)!);
+    const { ask } = rest.reduce((deepest, next) => next.depth > deepest.depth ? next : deepest, first);
+    const send = (args?: unknown[]) => ask({ op: "query", tree, args });
 
     builder.parse = async row => row;
 
@@ -151,7 +162,7 @@ function pack(builder: Builder): Tree {
   };
 }
 
-function equip(type: Table, shape: Shape, ask: Ask, stale: () => void){
+function equip(type: Table, shape: Shape, sender: Sender){
   const classes = new Map<string, Table>();
   const shapes: [Table, Shape][] = [[type, shape]];
 
@@ -172,10 +183,10 @@ function equip(type: Table, shape: Shape, ask: Ask, stale: () => void){
     for (const [key, { to, nullable, optional }] of Object.entries(fields)) {
       const options = { column: key, nullable: !!nullable, optional: !!optional };
 
-      built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to), stale } as {}));
+      built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to), sender } as {}));
     }
 
-    ASKS.set(made, ask);
+    SENDERS.set(made, sender);
     NAMES.set(made, name);
 
     if (made === type)

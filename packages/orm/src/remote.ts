@@ -5,7 +5,7 @@ import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { buildConstraints, ordering, select, type Type } from './Type';
-import { query, type Reach } from './query/unpack';
+import { query, type Passed } from './query/unpack';
 import { Where } from './where';
 
 declare namespace Remote {
@@ -473,21 +473,22 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-async function shape(type: Entity, reach?: Reach){
+async function shape(type: Entity, passed?: Passed){
   const related: Record<string, unknown> = {};
   const seen = new Set([type]);
   const found = described(type);
 
   for (const next of found.to)
-    if (reach && !seen.has(next) && seen.size < 32) {
+    if (!seen.has(next) && seen.size < 32 && await passed?.(next)) {
       seen.add(next);
 
-      const other = await reach(next, () => described(next)).catch(() => undefined);
+      try {
+        const other = described(next);
 
-      if (other) {
         related[next.name] = other.shape;
         found.to.push(...other.to);
       }
+      catch {}
     }
 
   return { ...found.shape, related };
@@ -521,7 +522,7 @@ function described(type: Entity){
   return { to, shape: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
 }
 
-async function serve(type: typeof Type, body: unknown, reach?: Reach){
+async function serve(type: typeof Type, body: unknown, passed?: Passed){
   try {
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
@@ -530,8 +531,8 @@ async function serve(type: typeof Type, body: unknown, reach?: Reach){
       valid({ ...request as object, op: "select", where: [] });
 
     return {
-      data: op == "shape" ? await shape(type as Entity, reach)
-        : op == "query" ? await query(type as Entity, tree, args, reach)
+      data: op == "shape" ? await shape(type as Entity, passed)
+        : op == "query" ? await query(type as Entity, tree, args, passed)
         : await answer(type as Entity, valid(request), undefined, undefined, true)
     };
   }

@@ -20,6 +20,7 @@ interface Shape {
 
 interface Served {
   send: Link["send"];
+  depth: number;
   shape?: Shape;
   asked?: Promise<Shape>;
   equipped?: Promise<unknown>;
@@ -27,6 +28,7 @@ interface Served {
 }
 
 const SERVED = new WeakMap<object, Served>();
+const NAMED = new Map<string, Map<string, Function>>();
 const LOADED = new WeakMap<object, Map<string, Type>>();
 
 function served(type: object): Served {
@@ -59,8 +61,15 @@ function equipped(type: object){
     return from.query;
 
   throw from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
-    ([{ equip }, shape]) => from.query = equip(type as Function, shape, body => ask(type, body), () => {
-      from.asked = from.equipped = from.query = undefined;
+    ([{ equip }, shape]) => from.query = equip(type as Function, shape, {
+      depth: from.depth,
+      ask: body => ask(type, body),
+      stale: () => from.asked = from.equipped = from.query = undefined,
+      named(name){
+        const [found, other] = NAMED.get(name)?.values() || [];
+
+        return other ? undefined : found;
+      }
     }),
     (error: unknown) => {
       from.equipped = undefined;
@@ -224,10 +233,11 @@ class Type extends Model {
     Object.assign(this, row);
   }
 
-  static remote(this: typeof Type, { name, send }: Link): typeof Type {
+  static remote(this: typeof Type, { address, name, send }: Link): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
-    SERVED.set(type, { send });
+    SERVED.set(type, { send, depth: address.split("/").length });
+    NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
     shape(type).catch(() => {});
 
     return type as typeof Type;

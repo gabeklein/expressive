@@ -45,7 +45,7 @@ test("refuses a class no rule covers", async ({ page, open }) => {
   await expect(page.locator("output")).toHaveText("Refused: Type Sealed is not served by this connection.");
 });
 
-test("runs a Query written on the page, joining a class only inside its gates", async ({ page, open, context, baseURL }) => {
+test("runs a Query written on the page, joining a class only through its own gates", async ({ page, open, context, baseURL }) => {
   const output = page.locator("output");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
 
@@ -58,7 +58,7 @@ test("runs a Query written on the page, joining a class only inside its gates", 
   await expect(output).toHaveText("Counted Dune, Emma");
 
   await click("Bylines");
-  await expect(output).toHaveText("Refused: Author isn't served to this request, so author can't be queried through.");
+  await expect(output).toHaveText("Refused: Admins only.");
 
   await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
   await click("Bylines");

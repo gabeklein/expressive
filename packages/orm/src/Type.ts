@@ -1037,10 +1037,10 @@ abstract class Type extends Model {
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    *
-   * @param reach Runs `run` inside the gates of another class the request names - a relation's or a joined one's. Without it only this class is reached.
+   * @param passed Whether the request already passed every gate before another class it names - a relation's or a joined one's. Without it only this class is served.
    */
-  static async serve(this: Type.Class, body: unknown, reach?: <T>(type: Function, run: () => T | Promise<T>) => Promise<T>): Promise<unknown> {
-    return (await import('./remote')).serve(this as unknown as typeof Type, body, reach);
+  static async serve(this: Type.Class, body: unknown, passed?: (type: Function) => Promise<boolean>): Promise<unknown> {
+    return (await import('./remote')).serve(this as unknown as typeof Type, body, passed);
   }
 
   /** Select and decode rows - the path under `query`. */

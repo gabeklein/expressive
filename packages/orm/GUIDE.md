@@ -389,12 +389,14 @@ const rows = await Query(where => {
 });
 ```
 
-The page builds the query and sends its outline to the first table's class; the server checks every part against its own classes and builds its own.
+The page builds the query and sends its outline as one request, to the class deepest in the server's folders among those it names; the server checks every part against its own classes and builds its own.
 
 - Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
 - Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
 - Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. `internal` properties are unknown; a table selected whole leaves them out.
-- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else. The server runs that class's own gates for the request, so one behind a gate the caller fails can't be queried through - the query throws, and the next one asks again. What those gates add to the reply is dropped.
+- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else.
+- The request passes one class's gates, once, and no gate runs for another. A query names only classes behind gates that request passed - a class behind another gate is unknown to it, so `admin/` and `billing/` classes, each behind its own gate, join in a server function instead. Keep a class under a gate deeper in `api/` than the classes it joins.
+- A relation to a class behind a gate its own class is not behind is followed only when the page imports that class too, under its own name.
 - A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
 - A select sends 1000 rows at most; a count is not capped and takes no limit or offset. A query names 8 tables at most, lists 1000 values in all.
 - The join is the only bound on a query's cost - give the database a statement timeout.

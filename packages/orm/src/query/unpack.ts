@@ -32,7 +32,7 @@ interface Tree {
   offset?: number;
 }
 
-type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
+type Passed = (type: Function) => Promise<boolean>;
 
 const TABLES = 8;
 const NODES = 500;
@@ -45,7 +45,7 @@ const NAME = /^[A-Za-z_$][\w$]*$/;
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value == "object" && !Array.isArray(value);
 const index = (value: unknown, below: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) < below;
 
-async function query(root: Entity, input: unknown, args: unknown, reach?: Reach): Promise<unknown> {
+async function query(root: Entity, input: unknown, args: unknown, passed?: Passed): Promise<unknown> {
   let nodes = 0;
   let listed = 0;
 
@@ -167,14 +167,10 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
     if (scopes.has(type))
       return;
 
-    const rules = () => allowed(type, "select");
-
-    if (type !== root && !reach)
+    if (type !== root && !await passed?.(type))
       throw new RemoteError("unknown", `Type ${type.name} is not served by this connection.`);
 
-    scopes.set(type, type === root ? rules() : await reach!(type, rules).catch(error => {
-      throw error instanceof RemoteError ? error : new RemoteError("unknown", `Type ${type.name} is not served by this connection.`, error);
-    }));
+    scopes.set(type, allowed(type, "select"));
   };
 
   list(tree.tables, TABLES).length || fail();
@@ -191,14 +187,15 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
       proxies.push(proxies[table.from[0]][table.from[1]] as Record<string, unknown>);
     }
     else {
-      const found = i ? [...root.connection.using].filter(type => type.name === table.type) as Entity[] : [root];
+      const named = [...root.connection.using].filter(type => type.name === table.type) as Entity[];
+      const found = named.includes(root) ? root : named.length == 1 ? named[0] : undefined;
 
-      if (found.length != 1)
+      if (!found)
         throw new RemoteError("unknown", `Type ${String(table.type)} is not served by this connection.`);
 
-      await admit(found[0]);
-      types.push(found[0]);
-      proxies.push(builder.use(found[0], !!i && table.optional === true) as Record<string, unknown>);
+      await admit(found);
+      types.push(found);
+      proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
     }
 
     if (builder.tables.size != i + 1)
@@ -364,4 +361,4 @@ function strip(row: unknown, masks: [path: string[], type: Entity][]){
 }
 
 export { query };
-export type { Tree, Ref, Operand, Expr, Selection, Reach };
+export type { Tree, Ref, Operand, Expr, Selection, Passed };

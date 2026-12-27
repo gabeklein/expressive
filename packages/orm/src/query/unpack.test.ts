@@ -26,16 +26,16 @@ function world(){
   }
 
   const db = Memory.new({ Author, Post });
-  const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
+  const passed = vi.fn(async (_type: Function) => true);
 
-  const ask = (tree: Any, args: Any = [], through: Any = reach) => Post.serve({
+  const ask = (tree: Any, args: Any = [], through: Any = passed) => Post.serve({
     v: 1,
     op: "query",
     args,
     tree: tree && typeof tree == "object" && !Array.isArray(tree) ? { tables: [{ type: "Post" }], where: [], order: [], ...tree } : tree
   }, through) as Promise<Any>;
 
-  return { db, reach, ask, Author, Post };
+  return { db, passed, ask, Author, Post };
 }
 
 async function seeded(){
@@ -172,7 +172,7 @@ describe("query", () => {
     await expect(ask({ tables: [{ type: "Post" }, { type: 5 }] })).resolves.toEqual(unknown("Type 5 is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { from: [0, "author"] }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
-    await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title }, [], null)).resolves.toEqual({ data: ["One", "Two"] });
+    await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title }, [], null)).resolves.toEqual(unknown("Type Elsewhere is not served by this connection."));
     await expect(Post.serve({ v: 2, op: "query" })).resolves.toMatchObject({ error: { code: "version" } });
   })
 
@@ -259,23 +259,33 @@ describe("query", () => {
     await expect(editors()).resolves.toEqual({ error: { code: "denied", message: "Author can't be read." } });
   })
 
-  it("will reach another class through its gates", async () => {
-    const { ask, Author } = await seeded();
+  it("will name another class only behind gates the request passed", async () => {
+    const { ask, Author, Post } = await seeded();
     const joined = { tables: [{ type: "Post" }, { from: [0, "author"] }, { from: [0, "editor"] }], returns: { o: { f: [1, "name"] } } };
-    const gate = vi.fn(async (type: Function, run: () => unknown) => {
-      if (type === Author)
-        throw new Error("Sign in.");
+    const refused = { error: { code: "unknown", message: "Type Author is not served by this connection." } };
+    const shut = vi.fn(async (type: Function) => type !== Author);
 
-      return run();
-    });
+    await expect(ask(joined, [], shut)).resolves.toEqual(refused);
+    expect(shut).toHaveBeenCalledExactlyOnceWith(Author);
 
-    await expect(ask(joined, [], gate)).resolves.toEqual({ error: { code: "unknown", message: "Type Author is not served by this connection." } });
-    expect(gate).toHaveBeenCalledTimes(1);
-
-    const open = vi.fn(async (_type: Function, run: () => unknown) => run());
+    const open = vi.fn(async () => true);
 
     await expect(ask(joined, [], open)).resolves.toEqual({ data: ["Ann", "Ben"] });
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledExactlyOnceWith(Author);
+
+    const alone = { v: 1, op: "query", args: [], tree: { ...joined, where: [], order: [] } };
+
+    await expect(Post.serve(alone)).resolves.toEqual(refused);
+  })
+
+  it("will answer for a class it is not the first table of", async () => {
+    const { ask, Post } = await seeded();
+    const tree = { tables: [{ type: "Author" }, { type: "Post" }], where: [{ l: [1, "views"], o: "=", r: { f: [0, "org"] } }], order: [[[1, "id"], "asc"]], returns: { o: { f: [1, "title"] } } };
+    const passed = vi.fn(async () => true);
+
+    await expect(ask(tree, [], passed)).resolves.toEqual({ data: expect.any(Array) });
+    expect(passed).not.toHaveBeenCalledWith(Post);
+    await expect(ask({ tables: [{ type: "Nope" }] })).resolves.toEqual({ error: { code: "unknown", message: "Type Nope is not served by this connection." } });
   })
 
   it("will throw a failure past validation", async () => {
@@ -290,7 +300,7 @@ describe("query", () => {
     Disk.new({ Thing });
     Thing.on({ read: () => true });
 
-    await expect(Thing.serve({ v: 1, op: "query", args: [], tree: { tables: [{}], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
+    await expect(Thing.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Thing" }], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
   })
 })
 
@@ -308,25 +318,29 @@ describe("shape", () => {
       head = one(Person, null);
     }
 
+    class Den extends Type {}
+
     class Person extends Type {
+      den = one(Den, null);
       org = one(Org);
       boss = one(Person, null);
       secret = one(Org, null, internal);
     }
 
-    Memory.new({ Team, Org, Person });
+    Memory.new({ Team, Den, Org, Person });
     Org.on({ read: () => true });
     Person.on({ read: () => true });
 
-    const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
-    const { data } = await Person.serve({ v: 1, op: "shape" }, reach as Any) as Any;
+    const passed = vi.fn(async () => true);
+    const { data } = await Person.serve({ v: 1, op: "shape" }, passed) as Any;
 
     expect(data).toMatchObject({ name: "Person", fields: { org: { to: "Org" }, boss: { to: "Person" } }, related: { Org: { name: "Org", key: ["id"], fields: { head: { to: "Person" } } } } });
     expect(Object.keys(data.related)).toEqual(["Org"]);
-    expect(reach).toHaveBeenCalledTimes(1);
+    expect(passed.mock.calls).toEqual([[Den], [Org]]);
+    expect(data.fields.den).toMatchObject({ to: "Den" });
 
     await expect(Person.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { related: {} } });
-    await expect(Person.serve({ v: 1, op: "shape" }, async () => { throw new Error("Sign in.") })).resolves.toMatchObject({ data: { related: {} } });
+    await expect(Person.serve({ v: 1, op: "shape" }, async () => false)).resolves.toMatchObject({ data: { related: {} } });
   })
 
   it("will describe thirty-two classes at most", async () => {
@@ -341,7 +355,7 @@ describe("shape", () => {
     Memory.new(classes);
     classes.forEach(type => type.on({ read: () => true }));
 
-    const { data } = await classes[0].serve({ v: 1, op: "shape" }, async (_type: Function, run: () => unknown) => run());
+    const { data } = await classes[0].serve({ v: 1, op: "shape" }, async () => true);
 
     expect(Object.keys(data.related)).toHaveLength(31);
   })

@@ -28,15 +28,20 @@ function world(){
   }
 
   const db = Memory.new({ Author, Post });
-  const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
+  const passed = vi.fn(async (_type: Function) => true);
+  const sent = vi.fn();
 
-  const stand = (served: typeof Type): Any => Thin.remote({
-    address: "",
-    name: served.name,
-    send: async (body: unknown) => structuredClone(await served.serve(structuredClone(body), reach as Any))
+  const stand = (served: typeof Type, address = "", name = served.name): Any => Thin.remote({
+    address,
+    name,
+    send: async (body: Any) => {
+      sent(served, body.op);
+
+      return structuredClone(await served.serve(structuredClone(body), passed));
+    }
   });
 
-  return { db, reach, Author, Post, authors: stand(Author), posts: stand(Post) };
+  return { db, passed, sent, stand, Author, Post, authors: stand(Author), posts: stand(Post) };
 }
 
 async function seeded(){
@@ -98,7 +103,7 @@ describe("client query", () => {
   })
 
   it("will join through a relation", async () => {
-    const { posts, reach, Author } = await seeded();
+    const { posts, passed, Author } = await seeded();
 
     const rows = await Query((where: Any) => {
       const post = where(posts);
@@ -113,7 +118,7 @@ describe("client query", () => {
       { title: "One", by: "Ann", editor: { id: 2, name: "Ben", org: 2 } },
       { title: "Three", by: "Ann" }
     ]);
-    expect(reach).toHaveBeenCalledWith(Author, expect.any(Function));
+    expect(passed).toHaveBeenCalledWith(Author);
   })
 
   it("will select a table whole, without what is internal", async () => {
@@ -401,19 +406,92 @@ describe("client query", () => {
   })
 
   it("will not query through a relation its server doesn't share", async () => {
-    const { Post, Author } = world();
+    class Bard extends Type {
+      name = str();
+    }
 
-    Post.on({ read: () => true });
+    class Tale extends Type {
+      bard = one(Bard);
+    }
+
+    Memory.new({ Bard, Tale });
+    Tale.on({ read: () => true });
     let open = false;
 
-    Author.on({ read: () => open });
+    Bard.on({ read: () => open });
 
-    const posts: Any = Thin.remote({ address: "", name: "Post", send: async (body: unknown) => structuredClone(await Post.serve(structuredClone(body), async (_type: Function, run: () => Any) => run())) });
+    const tales: Any = Thin.remote({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await Tale.serve(structuredClone(body), async () => true)) });
 
-    await expect(Query((where: Any) => where(posts).author.name)).rejects.toThrow("Author isn't served to this request, so author can't be queried through.");
+    await expect(Query((where: Any) => where(tales).bard.name)).rejects.toThrow("Bard isn't served to this request, so bard can't be queried through.");
 
     open = true;
 
-    expect(await Query((where: Any) => where(posts).author.name)).toEqual(expect.any(Array));
+    expect(await Query((where: Any) => where(tales).bard.name)).toEqual(expect.any(Array));
+  })
+
+  it("will send through the class deepest in its server's folders, the first among equals", async () => {
+    const { stand, sent, Author, Post } = await seeded();
+    const posts = stand(Post, "/api/Post");
+    const authors = stand(Author, "/api/admin/Author");
+    const peers = stand(Author, "/api/Author");
+
+    const joined = (first: Any, second: Any) => Query((where: Any) => {
+      const a = where(first);
+      const b = where(second);
+
+      where(b.id).equal(a.id);
+    });
+
+    const asked = async (first: Any, second: Any) => {
+      await joined(first, second);
+
+      return sent.mock.calls.filter(([, op]) => op == "query").at(-1)![0];
+    };
+
+    expect(await asked(posts, authors)).toBe(Author);
+    expect(await asked(authors, posts)).toBe(Author);
+    expect(await asked(posts, peers)).toBe(Post);
+  })
+
+  it("will query through a relation to a class imported beside it, unless two share its name", async () => {
+    class Poet extends Type {
+      name = str();
+    }
+
+    class Poem extends Type {
+      poet = one(Poet);
+    }
+
+    const db = Memory.new({ Poet, Poem });
+    const sent = vi.fn();
+
+    Poet.on({ read: () => true });
+    Poem.on({ read: () => true });
+    await db.insert("poet", { name: "Ann" });
+    await db.insert("poem", { poet_id: 1 });
+
+    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin.remote({
+      address,
+      name,
+      send: async (body: Any) => {
+        sent(served, body.op);
+
+        return structuredClone(await served.serve(structuredClone(body), async type => type !== Poet));
+      }
+    });
+
+    const poems = stand(Poem, "/api/Poem");
+    const names = () => Query((where: Any) => where(poems).poet.name);
+    const refused = "Poet isn't served to this request, so poet can't be queried through.";
+
+    stand(Poet, "/api/admin/Poet", "Bard");
+    await expect(names()).rejects.toThrow(refused);
+
+    stand(Poet, "/api/admin/Poet");
+    expect(await names()).toEqual(["Ann"]);
+    expect(sent.mock.calls.at(-1)).toEqual([Poet, "query"]);
+
+    stand(Poet, "/api/staff/Poet");
+    expect(names).toThrow(refused);
   })
 })
