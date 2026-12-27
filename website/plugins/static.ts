@@ -48,7 +48,9 @@ async function sitemap() {
   const paths = ['/', '/examples'];
 
   for await (const file of glob('**/*.mdx', { cwd: at('app/(docs)') }))
-    paths.push(`/docs/${file.replace(/(^|\/)(index)?\.mdx$|\.mdx$/, '')}`);
+    paths.push(
+      `/docs/${file.replace(/\.mdx$/, '').replace(/(^|\/)index$/, '')}`
+    );
 
   for await (const file of glob('**/App.tsx', { cwd: at('../examples/pages') }))
     paths.push(`/examples/${dirname(file)}`);

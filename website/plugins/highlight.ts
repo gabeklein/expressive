@@ -18,7 +18,9 @@ async function highlight(
     decorations
   });
 
-  return html.slice(html.indexOf('<code>') + 6, html.lastIndexOf('</code>'));
+  return html
+    .slice(html.indexOf('<code>') + 6, html.lastIndexOf('</code>'))
+    .replace(/;--shiki-[\w-]+:[^;"]+/g, '');
 }
 
 /** Takes `/*<name>*\/` and `/*</>*\/` out of a source, for what they surround to be found by name. */
@@ -37,7 +39,11 @@ function marked(source: string) {
       continue;
     }
 
-    const { name, start } = open.pop()!;
+    const last = open.pop();
+
+    if (!last) throw new Error('A snippet closes a mark it never opened.');
+
+    const { name, start } = last;
 
     decorations.push({
       start,

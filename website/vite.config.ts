@@ -25,7 +25,8 @@ const versions = Object.fromEntries(
 function countTests(): number {
   return readdirSync(PACKAGES, { recursive: true, encoding: 'utf8' })
     .filter(
-      (path) => /\.test\.tsx?$/.test(path) && !/node_modules|dist/.test(path)
+      (path) =>
+        /\.test\.tsx?$/.test(path) && !/(^|\/)(node_modules|dist)\//.test(path)
     )
     .map((path) => readFileSync(join(PACKAGES, path), 'utf8'))
     .reduce(
