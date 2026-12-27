@@ -466,10 +466,16 @@ describe("api calls", () => {
 
     class Bare {}
 
+    class Broken {
+      static server() {
+        throw new Error("No table.");
+      }
+    }
+
     const shut = { shut: false };
     const fetch = serve([
       route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
-      callable(["shop", "books"], { Book, Bare, async count() { return Book.rows.length; } }, { Book: ["body"], Bare: ["body"], count: [] }),
+      callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { Book: ["body"], Bare: ["body"], Broken: ["body"], count: [] }),
       callable(["shop", ":id", "bare"], { Bare }, { Bare: ["body"] }),
     ]);
 
@@ -484,6 +490,10 @@ describe("api calls", () => {
     const bare = await fetch("/api/shop/7/bare/Bare", call([{}]));
 
     expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/Bare: Bare has no static server() - the package its base is from must define one to answer its rpc-runtime."]);
+
+    const broken = await fetch("/api/shop/books/Broken", call([{}]));
+
+    expect([broken.status, (await broken.json()).detail]).toEqual([500, "/api/shop/books/Broken: Broken's static server() threw - No table."]);
 
     shut.shut = true;
 
