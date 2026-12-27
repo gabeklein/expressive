@@ -8,7 +8,7 @@ import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import { pickup, viteConfigFile } from "./config";
 import { canonical, STYLE } from "./private";
-import type { Loaded, Modules, RouteTypes } from "./routes";
+import { extendsRoute, MEMBERS, type Loaded, type Modules, type RouteTypes } from "./routes";
 import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
@@ -76,9 +76,15 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
   return modules(async files => {
     const read = (id: string, name: string) => runner.import(id).then(found => found[name], () => undefined);
     const Component = await read(COMPONENT, "Component");
-    const route = await read(ROUTE, "Route");
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
-    const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, route, component: component(module.default) }), error => ({ error }))));
+    const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
+    const routes = loaded.filter(each => "module" in each && extendsRoute(each.module.default));
+
+    if (routes.length) {
+      const route = await read(ROUTE, "Route");
+
+      for (const each of routes) Object.assign(each, { route });
+    }
 
     if (loaded.some(each => "error" in each)) {
       runner.clearCache();
@@ -124,9 +130,12 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
 
         return [
           'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
-          'const route = await import("@expressive/dev").then(dev => dev.Route, () => undefined);',
           "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
-          `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, route, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          `const loaded = await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          `const routes = loaded.filter(({ module }) => typeof module?.default == "function" && ${JSON.stringify(MEMBERS)}.every(key => key in (module.default.prototype ?? {})));`,
+          'const route = routes.length ? await import("@expressive/dev").then(dev => dev.Route, () => undefined) : undefined;',
+          "for (const each of routes) each.route = route;",
+          "export default loaded;",
           "",
         ].join("\n");
       },

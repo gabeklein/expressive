@@ -410,13 +410,10 @@ function listOf(loaded?: Loaded): string[] | undefined {
 /** Whether a value is a class extending `route` - the `Route` loaded beside it. */
 const routing = (type: unknown, route?: Function): boolean => !!route && typeof type == "function" && (type === route || type.prototype instanceof route);
 
-/** Whether a class extends a `Route`, of any copy of `@expressive/url` - told by its own members. */
-function routes(type: Function): boolean {
-  for (let proto = type.prototype; proto; proto = Object.getPrototypeOf(proto))
-    if (["anchor", "matched", "matches"].every(key => Object.prototype.hasOwnProperty.call(proto, key))) return true;
+/** The getters that tell a class extending any copy of `Route`, without loading one to compare. */
+export const MEMBERS = ["anchor", "matched", "matches"];
 
-  return false;
-}
+export const extendsRoute = (type: unknown): boolean => typeof type == "function" && MEMBERS.every(key => key in (type.prototype ?? {}));
 
 /** What is wrong with a `pages` value. */
 function unlistable(pages: unknown): string | undefined {
@@ -678,8 +675,8 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from @expressive/dev.`);
   if (!/^class\b/.test(Function.prototype.toString.call(value))) return { kind: "function" };
   if (!routing(value, loaded.route)) {
-    if (routes(value) && !loaded.route) throw new Error(`${name}: ${value.name} extends Route, but @expressive/dev didn't load to check it against - install it in the app.`);
-    if (routes(value)) throw new Error(`${name}: ${value.name} extends Route from another copy of @expressive/url than the one @expressive/dev uses, so it isn't a file route - import Route from @expressive/dev, or install one version of @expressive/url.`);
+    if (extendsRoute(value) && !loaded.route) throw new Error(`${name}: ${value.name} extends Route, but @expressive/dev didn't load to check it against - install it in the app.`);
+    if (extendsRoute(value)) throw new Error(`${name}: ${value.name} extends Route from another copy of @expressive/url than the one @expressive/dev uses, so it isn't a file route - import Route from @expressive/dev, or install one version of @expressive/url.`);
     if (loaded.component) return { kind: "function" };
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
