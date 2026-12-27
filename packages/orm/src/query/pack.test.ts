@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { date, internal, key, num, str } from '../fields';
+import { bool, date, internal, key, num, str } from '../fields';
 import { Memory } from '../memory';
 import { one } from '../one';
 import { Type as Thin } from '../rpc-runtime';
@@ -155,9 +155,35 @@ describe("client query", () => {
     expect(JSON.stringify(nested)).not.toMatch(/hash|note/);
   })
 
+  it("will read a read-only property and leave out a write-only one", async () => {
+    const { stand } = world();
+
+    class User extends Ruled {
+      admin = bool({ write: false, fallback: false });
+      pin = str({ read: false });
+    }
+
+    Memory.new({ User });
+    User.read = () => true;
+
+    const users = stand(User);
+
+    await User.insert({ pin: "1234", admin: true });
+
+    await expect(Query((where: Any) => where(users))).resolves.toEqual([{ id: 1, admin: true }]);
+    await expect(Query((where: Any) => {
+      const user = where(users);
+
+      where(user.admin).equal(true);
+
+      return user.id;
+    })).resolves.toEqual([1]);
+    expect(() => Query((where: Any) => where(users).pin)).toThrow("User.pin can't be used in a Query on a client - the server doesn't send it, or it is not a stored property.");
+  })
+
   it("will throw for a property its server doesn't share, wherever it is read", async () => {
     const { posts, stand } = await seeded();
-    const refused = (name: string) => `${name} can't be used in a Query on a client - it is internal, or not a stored property.`;
+    const refused = (name: string) => `${name} can't be used in a Query on a client - the server doesn't send it, or it is not a stored property.`;
 
     await expect(Query((where: Any) => where(posts).note)).rejects.toThrow(refused("Post.note"));
 

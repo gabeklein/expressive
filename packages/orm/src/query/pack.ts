@@ -7,7 +7,7 @@ import { Cond, type Expression, now, Parameter, Value } from './Value';
 interface Shape {
   name: string;
   key: string[];
-  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true }>;
+  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; read?: false }>;
   related: Record<string, Shape>;
 }
 
@@ -168,7 +168,7 @@ function pack(builder: Builder): Tree {
 }
 
 function missing(type: Function, key: string): never {
-  throw new Error(`${type.name}.${key} can't be used in a Query on a client - ${key == "id" ? "its key is composite, so name the parts" : "it is internal, or not a stored property"}.`);
+  throw new Error(`${type.name}.${key} can't be used in a Query on a client - ${key == "id" ? "its key is composite, so name the parts" : "the server doesn't send it, or it is not a stored property"}.`);
 }
 
 function equip(type: Table, shape: Shape, sender: Sender){
@@ -191,7 +191,10 @@ function equip(type: Table, shape: Shape, sender: Sender){
   for (const [made, { name, fields }] of shapes) {
     const built = new Map<string, Field>();
 
-    for (const [key, { to, nullable, optional }] of Object.entries(fields)) {
+    for (const [key, { to, nullable, optional, read }] of Object.entries(fields)) {
+      if (read === false)
+        continue;
+
       const options = { column: key, nullable: !!nullable, optional: !!optional };
 
       built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to), sender } as {}));

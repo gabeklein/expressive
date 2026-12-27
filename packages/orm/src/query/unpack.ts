@@ -69,7 +69,7 @@ async function query(root: Entity, input: unknown, args: unknown, passed?: Passe
 
   const inside = (type: Entity) => {
     const primary = type.fields.get("id")!;
-    return (field: Field) => field === primary || !!primary.parts?.includes(field) || !field.internal;
+    return (field: Field) => field === primary || !!primary.parts?.includes(field) || field.read;
   };
 
   const column = (ref: unknown, relation?: boolean) => {
@@ -353,7 +353,7 @@ function strip(row: unknown, masks: [path: string[], type: Entity][]){
 
     if (object(target))
       for (const field of type.fields.values())
-        if (field.internal && !field.primary && !parts?.includes(field))
+        if (!field.read && !field.primary && !parts?.includes(field))
           delete target[field.key];
   }
 
