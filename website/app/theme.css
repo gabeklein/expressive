@@ -22,7 +22,8 @@ body {
   background: var(--mdx-paper);
 }
 
-a {
+/* A page's own links are for `/mdx` to style. */
+a:not(article *) {
   color: inherit;
   text-decoration: none;
 }
