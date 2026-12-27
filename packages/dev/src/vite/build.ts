@@ -6,6 +6,7 @@ import { env } from "@expressive/env/vite";
 import { build, type InlineConfig } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
+import type { Kept } from "./modules";
 import { host as app } from "./plugin";
 import { PRERENDER_ENTRY } from "./project";
 
@@ -20,16 +21,16 @@ export interface BuildOptions {
   env?: boolean;
 }
 
-const host = (root: string, { env: dotenv = true }: BuildOptions) => [app(dotenv), env(), pickup(root)];
+const host = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept) => [app(dotenv, kept), env(), pickup(root)];
 
-export function clientBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { pretty = false, write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(root, options),
+    plugins: host(root, options, kept),
     build: {
       write,
       outDir: "dist/client",
@@ -42,14 +43,14 @@ export function clientBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function serverBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(root, options),
+    plugins: host(root, options, kept),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
@@ -60,14 +61,14 @@ export function serverBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}): InlineConfig {
+export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { pretty = false } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(root, options),
+    plugins: host(root, options, kept),
     logLevel: "warn",
     build: {
       outDir,
@@ -88,13 +89,15 @@ export function prerenderBuild(root: string, outDir: string, options: BuildOptio
 export async function runBuild(root = process.cwd(), options: BuildOptions = {}): Promise<void> {
   if (options.env !== false) register();
 
-  await build(clientBuild(root, options));
-  await build(serverBuild(root, options));
+  const kept: Kept = [];
+
+  await build(clientBuild(root, options, kept));
+  await build(serverBuild(root, options, kept));
 
   if (options.html === false || options.write === false) return;
 
   try {
-    await (await import("./prerender")).prerender(root, options);
+    await (await import("./prerender")).prerender(root, options, kept);
   } catch (error) {
     console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
   }

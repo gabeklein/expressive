@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "vite";
 
 import { prerenderBuild, type BuildOptions } from "./build";
+import type { Kept } from "./modules";
 
 export interface Page {
   html: string;
@@ -23,12 +24,12 @@ export interface Renderer {
 const COPIES = Symbol.for("@expressive/jsx");
 
 /** Bundle the app for Node with client transforms - remote modules stay call stubs - and render pages from it. */
-export async function launch(root: string, options: BuildOptions = {}): Promise<Renderer> {
+export async function launch(root: string, options: BuildOptions = {}, kept?: Kept): Promise<Renderer> {
   const outDir = join(root, "dist", ".prerender");
   const close = () => rmSync(outDir, { recursive: true, force: true });
 
   try {
-    await build(prerenderBuild(root, outDir, options));
+    await build(prerenderBuild(root, outDir, options, kept));
 
     const url = pathToFileURL(join(outDir, "prerender.js"));
     url.search = String(Date.now());

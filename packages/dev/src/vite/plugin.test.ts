@@ -11,6 +11,7 @@ import { build, createServer, createServerModuleRunner, optimizeDeps, resolveCon
 import { Current } from "@expressive/rpc";
 
 import { clientBuild, serverBuild } from "./build";
+import type { Kept } from "./modules";
 import { expressive, runtime } from "./plugin";
 
 const PAGE = "export default function Page(){ return <h1>hi</h1> }";
@@ -216,6 +217,18 @@ describe("vite host", () => {
 
     return { client, server, boot };
   }
+
+  it("will load route modules once for the client and server builds", async () => {
+    const root = project({ "app/index.tsx": `globalThis.routeReads = (globalThis.routeReads ?? 0) + 1; ${PAGE}` });
+    const kept: Kept = [];
+
+    delete (globalThis as { routeReads?: number }).routeReads;
+
+    for (const config of [clientBuild(root, { write: false }, kept), serverBuild(root, { write: false }, kept)])
+      await build({ ...config, configFile: false, logLevel: "silent", resolve: SOURCES });
+
+    expect((globalThis as { routeReads?: number }).routeReads).toBe(1);
+  });
 
   it("will boot the node service in production mode with .env registered", async () => {
     const { boot } = await buildBoth({ "app/index.tsx": PAGE });

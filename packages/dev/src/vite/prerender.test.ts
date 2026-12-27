@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Kept } from "./modules";
 import type { Page } from "./render";
 
 const launch = vi.hoisted(() => vi.fn());
@@ -64,13 +65,15 @@ describe("prerender", () => {
     const client = join(root, "dist", "client");
     const page = (path: string) => readFileSync(join(client, path, "index.html"), "utf8");
 
-    expect(await prerender(root)).toEqual(["/", "/about", "/docs/intro", "/blog/hello"]);
+    const kept: Kept = [];
+
+    expect(await prerender(root, {}, kept)).toEqual(["/", "/about", "/docs/intro", "/blog/hello"]);
     expect(readFileSync(join(client, "200.html"), "utf8")).toBe(SHELL);
     expect(page("blog/hello")).toContain(`<div id="root" data-prerender="/blog/hello">/blog/hello</div>`);
     expect(page("")).toContain(`<div id="root" data-prerender="/">/</div>`);
     expect(page("docs/intro")).toContain(">/docs/intro</div>");
     expect(close).toHaveBeenCalled();
-    expect(launch).toHaveBeenCalledWith(root, {});
+    expect(launch).toHaveBeenCalledWith(root, {}, kept);
     expect(log).toHaveBeenCalledWith("Prerendered 4 pages.");
   });
 
@@ -139,7 +142,7 @@ describe("prerender", () => {
     expect(render.mock.calls.map(([path]) => path)).toEqual(["/blog/a%20b", "/blog/caf%C3%A9"]);
     expect(readFileSync(join(root, "dist", "client", "blog", "a b", "index.html"), "utf8")).toContain(`data-prerender="/blog/a%20b"`);
     expect(readFileSync(join(root, "dist", "client", "blog", "café", "index.html"), "utf8")).toContain(">/blog/caf%C3%A9</div>");
-    expect(launch).toHaveBeenCalledWith(root, { pretty: true });
+    expect(launch).toHaveBeenCalledWith(root, { pretty: true }, undefined);
   });
 
   it("will summarize one route decision", async () => {
