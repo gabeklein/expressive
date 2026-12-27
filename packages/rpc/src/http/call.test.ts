@@ -542,6 +542,8 @@ describe("a class a call serves", () => {
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
       at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
+      at(["org", ":org", "desk"], {}),
+      { pattern: ["org", ":org", "desk"], signatures: {}, exports: async () => { throw new Error("No module."); } },
       at(["org", ":org", "desk"], { Desk: held["/api/org/:org/desk/Desk"] }),
       at(["org", ":org", "people"], { Boss: held["/api/org/:org/people/Boss"] }),
       at(["team", ":team"], { Team: held["/api/team/:team/Team"] }),

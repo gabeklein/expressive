@@ -114,9 +114,9 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
     if (!address) return false;
 
     const folder = address.split("/").filter(Boolean).slice(skip, -1);
-    const other = list.find(endpoint => endpoint.pattern.join("/") === folder.join("/"));
+    const others = list.filter(endpoint => endpoint.pattern.join("/") === folder.join("/"));
 
-    if (!other || !await holds(other)) return false;
+    if (!(await Promise.all(others.map(endpoint => holds(endpoint).catch(() => false)))).some(Boolean)) return false;
 
     const differs = folder.findIndex((part, i) => !alike(part, pattern[i]));
     const shared = differs < 0 ? folder.length : differs;
