@@ -5,6 +5,14 @@ export class Entry extends Type {
   text = str();
   written = date({ fallback: now });
 
+  static read() {
+    return true;
+  }
+
+  static write() {
+    return true;
+  }
+
   get secret() {
     return `kept on the server: ${this.text}`;
   }
@@ -15,4 +23,3 @@ export class Sealed extends Type {
 }
 
 Memory.new({ Entry, Sealed });
-Entry.on({ read: () => true, write: () => true });

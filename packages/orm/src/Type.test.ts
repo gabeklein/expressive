@@ -4139,14 +4139,14 @@ describe("on", () => {
     expect(stop()).toBe(true);
   })
 
-  it("will keep lifecycle stages beside rules and hooks", async () => {
+  it("will keep lifecycle stages beside hooks", async () => {
     class Note extends Type {
       text = str();
     }
 
     const setup = vi.fn();
     const insert = vi.fn();
-    const stop = Note.on({ setup, insert, read: () => ({ text: "a" }) });
+    const stop = Note.on({ setup, insert });
 
     // @ts-expect-error
     Note.on({ insert: (row: { txt: string }) => {} })();
@@ -4166,10 +4166,7 @@ describe("on", () => {
     })();
 
     // @ts-expect-error
-    Note.on({ read: () => ({ txt: "a" }) });
-
-    // @ts-expect-error
-    expect(() => Note.on({ read: true })).toThrow("Note.on takes read as a function returning a rule.");
+    Note.on({ read: () => true })();
 
     Memory.new({ Note });
     await Note.new({ text: "a" });

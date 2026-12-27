@@ -36,8 +36,10 @@ function notes(){
   }
 
   Memory.new({ Author, Note });
-  Author.on({ read: () => true, write: () => true });
-  Note.on({ read: () => true, write: () => true });
+  Author.read = () => true;
+  Author.write = () => true;
+  Note.read = () => true;
+  Note.write = () => true;
 
   return { Author, ...stand(Note), authors: stand(Author).type };
 }
@@ -94,12 +96,12 @@ describe("shape", () => {
     await expect(type.query()).rejects.toMatchObject({ name: "RemoteError", code: "unknown" });
     expect(send).toHaveBeenCalledTimes(1);
 
-    const stop = Kept.on({ read: () => false });
+    Kept.read = () => false;
 
     await expect(type.query()).rejects.toMatchObject({ code: "denied", message: "Kept can't be read." });
 
-    stop();
-    Kept.on({ write: op => op == "delete" });
+    Kept.read = undefined;
+    Kept.write = op => op == "delete";
 
     await expect(type.delete(1)).resolves.toBeUndefined();
     await expect(type.query()).rejects.toMatchObject({ code: "denied" });
@@ -235,7 +237,8 @@ describe("load", () => {
     }
 
     Memory.new({ Pick });
-    Pick.on({ read: () => true, write: () => true });
+    Pick.read = () => true;
+    Pick.write = () => true;
 
     const { type } = stand(Pick);
 
@@ -297,7 +300,8 @@ describe("update", () => {
 
     Memory.new({ Stamp });
 
-    const stop = Stamp.on({ read: () => true, write: () => true });
+    Stamp.read = () => true;
+    Stamp.write = () => true;
     const { type } = stand(Stamp);
     const made = await type.insert({ text: "a", at: new Date(5) });
 
@@ -305,8 +309,7 @@ describe("update", () => {
 
     expect(made.at > new Date(5)).toBe(true);
 
-    stop();
-    Stamp.on({ write: () => true });
+    Stamp.read = undefined;
 
     const at = made.at;
 
@@ -324,7 +327,8 @@ describe("update", () => {
     }
 
     Memory.new({ Memo });
-    Memo.on({ read: () => true, write: () => true });
+    Memo.read = () => true;
+    Memo.write = () => true;
 
     await Memo.insert({ text: "a" });
     await Memo.insert({ text: "b" });

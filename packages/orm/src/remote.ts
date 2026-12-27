@@ -1,4 +1,4 @@
-import { Connection, LISTED, NAMED, REGISTERED } from './Connection';
+import { Connection, LISTED, NAMED } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
@@ -147,11 +147,13 @@ class Remote extends Connection {
    * to `now` take this side's clock. Hooks run. A refusal is a `Remote.Error` whose `code` says why - see
    * `Remote.Code`; a failure past validation is `Request failed.` with the original as `cause`, so storage
    * details stay here. Errors thrown by `check` or a rule function pass through as they are.
-   * A class is served only where a rule registered with its `on` covers it - its `read` for selects, its `write` for the rest.
+   * A class is served only where it has a static `read`, for selects, or `write`, for the rest.
    * With `expose`, only the classes it names are served.
    *
    * @example
-   * User.on({ read(){ return true } });
+   * class User extends Entity {
+   *   static read(){ return true }
+   * }
    *
    * const serve = Remote.handle(db, { expose: { User: ["name"] } });
    * const database = (request: unknown) => serve(request);
@@ -534,22 +536,10 @@ const WRITES = { insert: "insert", update: "update", remove: "delete" } as const
 function allowed(type: Entity, op: Remote.Request["op"]): Type.Constraint[];
 function allowed(type: Entity, op: Remote.Request["op"], quiet: true): Type.Constraint[] | undefined;
 function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
-  const rules: unknown[] = [];
   const scope: Type.Constraint[] = [];
-  let served = false;
+  const key = op == "select" ? "read" : "write";
 
-  for (const { type: on, handler } of REGISTERED)
-    if (on === type || on.isPrototypeOf(type)) {
-      const rule = op == "select" ? handler.read : handler.write;
-
-      if (handler.read !== undefined || handler.write !== undefined)
-        served = true;
-
-      if (rule !== undefined)
-        rules.push(rule(WRITES[op as keyof typeof WRITES]));
-    }
-
-  if (!served)
+  if (!type.read && !type.write)
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
 
   const refuse = () => op == "select"
@@ -560,44 +550,45 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     value === undefined || value instanceof Where && value.skip
   ));
 
-  if (!rules.length || rules.some(rule => !rule || typeof rule == "object" && open(rule))) {
+  if (type[key] && typeof type[key] != "function")
+    throw new RemoteError("failed", "Request failed.", new Error(`${type.name}.${key} must be a function returning a rule.`));
+
+  const rule: unknown = key == "read" ? type.read?.() : type.write?.(WRITES[op as keyof typeof WRITES]);
+
+  if (rule === true)
+    return scope;
+
+  if (!rule || typeof rule == "object" && open(rule)) {
     if (quiet)
       return;
 
     throw refuse();
   }
 
-  for (const rule of rules) {
-    if (rule === true)
-      continue;
+  const promised = typeof Object(rule).then == "function";
+  const kind = Object.getPrototypeOf(Object(rule));
 
-    const promised = typeof Object(rule).then == "function";
-    const kind = Object.getPrototypeOf(Object(rule));
+  if (promised || kind && kind !== Object.prototype)
+    throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} returned ${promised ? "a promise" : show(rule)} - return true, false or a filter.`));
 
-    if (promised || kind && kind !== Object.prototype)
-      throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} returned ${promised ? "a promise" : show(rule)} - return true, false or a filter.`));
+  for (const constraint of buildConstraints(rule as Type.Filter<any>)) {
+    const field = type.fields.get(constraint[0]);
 
-    const before = scope.length;
+    if (!field || field.absent)
+      throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} names ${constraint[0]}, which it does not have.`));
 
-    for (const constraint of buildConstraints(rule as Type.Filter<any>)) {
-      const field = type.fields.get(constraint[0]);
+    if ("entity" in field && [constraint[2]].flat().some(loose))
+      throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} can't match ${constraint[0]} by an object without an id - give an entity or an id.`));
 
-      if (!field || field.absent)
-        throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} names ${constraint[0]}, which it does not have.`));
+    if (!/^(asc|desc)$/.test(constraint[1]))
+      scope.push(constraint);
+  }
 
-      if ("entity" in field && [constraint[2]].flat().some(loose))
-        throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} can't match ${constraint[0]} by an object without an id - give an entity or an id.`));
+  if (!scope.length) {
+    if (quiet)
+      return;
 
-      if (!/^(asc|desc)$/.test(constraint[1]))
-        scope.push(constraint);
-    }
-
-    if (scope.length == before) {
-      if (quiet)
-        return;
-
-      throw refuse();
-    }
+    throw refuse();
   }
 
   return scope;
