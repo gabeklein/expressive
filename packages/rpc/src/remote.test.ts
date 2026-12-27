@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { Current, install, within } from "./context";
@@ -57,15 +59,31 @@ describe("serverOf", () => {
         return "none";
       }
     };
+    const callers = new AsyncLocalStorage<string>();
     const Eager = {
       server() {
-        const first = read();
-        return () => [first, read()];
+        const first = [read(), callers.getStore()];
+        return () => [...first, read(), callers.getStore()];
       },
     };
-    const ask = (path: string) => within(new Request(`http://localhost${path}`), [], () => serverOf({ "/Eager": Eager })["/Eager"](0));
+    const ask = (path: string, caller: string) => callers.run(caller, () => within(new Request(`http://localhost${path}`), [], () => serverOf({ "/Eager": Eager })["/Eager"](0)));
 
-    expect([await ask("/a"), await ask("/b")]).toEqual([["none", "/a"], ["none", "/b"]]);
+    expect([await ask("/a", "ann"), await ask("/b", "bob")]).toEqual([["none", undefined, "/a", "ann"], ["none", undefined, "/b", "bob"]]);
+  });
+
+  it("will throw naming a class whose static server throws or is async, leaving no rejection behind", async () => {
+    const lost = vi.fn();
+    const fail = new Error("No table.");
+
+    process.on("unhandledRejection", lost);
+
+    expect(() => serverOf({ "/a/Bad": { server: () => { throw fail; } } })).toThrow(expect.objectContaining({ message: "/a/Bad: Bad's static server() threw - No table.", cause: fail }));
+    expect(() => serverOf({ "/a/Odd": { server: () => { throw "odd"; } } })).toThrow("/a/Odd: Odd's static server() threw - odd");
+    expect(() => serverOf({ "/a/Late": { server: async () => { throw fail; } } })).toThrow("/a/Late: Late's static server() is async - return the function itself, and await inside it.");
+
+    await new Promise(done => setTimeout(done, 10));
+    process.off("unhandledRejection", lost);
+    expect(lost).not.toHaveBeenCalled();
   });
 
   it("will throw if a class has no static server, or one returning no function", () => {

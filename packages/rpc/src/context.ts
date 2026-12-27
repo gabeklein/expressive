@@ -58,10 +58,10 @@ export type Gate = () => unknown;
 
 let installed = false;
 
-const store = new AsyncLocalStorage<Frame | undefined>();
+const store = new AsyncLocalStorage<Frame>();
 
-/** Run `run` in no request - `Current` throws in it, whichever request it is called from. */
-export const outside = <T>(run: () => T): T => store.run(undefined, run);
+/** Run a function in no request, whichever it is called from - `Current` throws, and any other `AsyncLocalStorage` reads as it did when this module loaded. */
+export const outside: <T>(run: () => T) => T = AsyncLocalStorage.snapshot();
 const SEATED = new WeakSet<Model.Type>();
 const GATED = new WeakSet<Model>();
 const FAILED = new WeakMap<Model, unknown>();

@@ -14,11 +14,27 @@ type Server = (link: Omit<Link, "send">) => unknown;
 
 const KEPT = new WeakMap<object, Map<string, { server: Server; call: (body: unknown) => unknown }>>();
 
+function setup(run: () => unknown, label: string): (...args: unknown[]) => unknown {
+  let answer: unknown;
+
+  try {
+    answer = outside(run);
+  } catch (cause) {
+    throw new Error(`${label} threw - ${cause instanceof Error ? cause.message : cause}`, { cause });
+  }
+
+  if (typeof answer == "function") return answer as () => unknown;
+  if (!(answer instanceof Promise)) throw new Error(`${label} must return the function answering its requests.`);
+
+  answer.catch(() => {});
+  throw new Error(`${label} is async - return the function itself, and await inside it.`);
+}
+
 /**
  * The call answering each remote class's stand-in, by the address the class is served at.
  *
  * Calls a class's static `server({ address, name })` once an address, on that class and in no request - the function it returns answers every `send`.
- * Throws if a class has no static `server`, or one returning no function.
+ * Throws if a class has no static `server`, or one that throws or returns no function.
  */
 export function serverOf(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
   const served: Record<string, (body: unknown) => unknown> = {};
@@ -38,9 +54,7 @@ export function serverOf(classes: Record<string, unknown>): Record<string, (body
       continue;
     }
 
-    const answer = outside(() => server.call(type, { address, name }));
-
-    if (typeof answer != "function") throw new Error(`${address}: ${name}'s static server() must return the function answering its requests.`);
+    const answer = setup(() => server.call(type, { address, name }), `${address}: ${name}'s static server()`);
 
     const call = (body: unknown) => answer(body);
 
