@@ -53,25 +53,16 @@ export default class Example extends Component {
 
     return (
       <div className="h-full min-h-0 max-sm:*:flex! max-sm:*:flex-col max-sm:*:gap-2 max-sm:[&_[role=separator]]:hidden [--ui-accent:var(--accent)] [--ui-highlight:var(--accent-light)]">
-        <Split direction={stacked ? 'column' : 'row'}>
+        <Layout min={120} direction={stacked ? 'column' : 'row'}>
           <SourcePanel />
           <div className={`${PANEL} flex-1`} style={{ display: showPreview ? undefined : 'none' }}>
             <Frame key={runs} name={name} />
             <Actions />
             {!narrow && <SplitSwitcher />}
           </div>
-        </Split>
+        </Layout>
       </div>
     );
-  }
-}
-
-class Split extends Layout {
-  min = 120;
-
-  // React's JSX types reject a required `render` argument, as `Layout` has.
-  render(props: { children?: ReactNode } = {}) {
-    return super.render(props);
   }
 }
 

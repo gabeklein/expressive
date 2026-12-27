@@ -360,7 +360,7 @@
       "dependencies": {
         "@expressive/mvc": "workspace:*",
         "@expressive/react": "workspace:*",
-        "@expressive/ui": "^0.11.0",
+        "@expressive/ui": "^0.12.0",
         "@orama/orama": "^3.1.18",
         "@react-router/node": "^8.3.0",
         "fumadocs-core": "16.11.0",
@@ -623,7 +623,7 @@
 
     "@expressive/steps": ["@expressive/steps@workspace:packages/steps"],
 
-    "@expressive/ui": ["@expressive/ui@0.11.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-z7TRtKvK/NDEmdNZKCZGCjLWgtkll8uRAzNP3L4D4pcz4tC2zEZzn1YyrjzXJQ7n16pimsD1WRzepzevfKLsCw=="],
+    "@expressive/ui": ["@expressive/ui@0.12.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-N7zXdaqI6b+5QY8YUYgboK7FDS4PnSLPbpdGbMP/lW15CLspvSeaf3iBxd1jKS8uL7oEnxs0D57xu3+KMfdp9g=="],
 
     "@floating-ui/core": ["@floating-ui/core@1.7.5", "", { "dependencies": { "@floating-ui/utils": "^0.2.11" } }, "sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ=="],
 
