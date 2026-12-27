@@ -229,7 +229,17 @@ export default function mdx({
       hot = config.command == 'serve';
       root = config.root;
     },
-    resolveId: (id) => (id == DOCUMENTS ? '\0' + DOCUMENTS : undefined),
+    resolveId(id, importer) {
+      if (id == DOCUMENTS) return '\0' + DOCUMENTS;
+      if (WEB.includes(id))
+        return this.resolve(id, importer).then(
+          (found) =>
+            found ??
+            this.error(
+              '@expressive/mdx needs @expressive/web - install it in this app.'
+            )
+        );
+    },
     load(id) {
       if (id != '\0' + DOCUMENTS) return;
 

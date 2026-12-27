@@ -222,6 +222,22 @@ it("will mark GitHub's alerts, their own line taken out", async () => {
     );
 });
 
+it('will name @expressive/web when an app lacks it', async () => {
+  const { resolveId } = mdx() as any;
+  const error = (message: string) => {
+    throw new Error(message);
+  };
+  const find = (found: unknown) =>
+    resolveId.call(
+      { resolve: async () => found, error },
+      '@expressive/web/jsx-runtime',
+      'guide.mdx'
+    );
+
+  await expect(find({ id: 'web.js' })).resolves.toEqual({ id: 'web.js' });
+  await expect(find(null)).rejects.toThrow('needs @expressive/web - install it');
+});
+
 it("will serve what the app's pages say", () => {
   const root = mkdtempSync(join(tmpdir(), 'mdx-'));
   const id = 'virtual:expressive-mdx/documents';
@@ -236,7 +252,11 @@ it("will serve what the app's pages say", () => {
   expect(plugin.config({}, { mode: 'production' })).toMatchObject({
     optimizeDeps: {
       exclude: ['@expressive/mdx'],
-      include: expect.arrayContaining(['@expressive/web'])
+      include: [
+        '@expressive/web',
+        '@expressive/web/jsx-runtime',
+        '@expressive/web/jsx-dev-runtime'
+      ]
     },
     build: { cssTarget: expect.arrayContaining(['safari17.5']) }
   });

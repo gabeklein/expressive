@@ -28,12 +28,13 @@ The errors are the same classes from either package: a `NotFound` thrown on the 
 
 ```tsx
 // app/(admin)/index.tsx
+import { get } from "@expressive/mvc";
 import { Link, Redirect, Route } from "@expressive/web";
 
 import { Session } from "../session";
 
 export default class Admin extends Route {
-  session = Session.get();
+  session = get(Session);
 
   new() {
     if (!this.session.user) throw new Redirect("/login");
