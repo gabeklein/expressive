@@ -27,7 +27,7 @@ export default class Journal extends Route {
     const { tag, first } = this;
     const entries = await Shown.load({ tag, id: asc() });
 
-    this.shown = `${entries.map(entry => entry.label).join("; ")}${entries[0] === first ? " (same first)" : ""}`;
+    this.shown = `${entries.map(entry => entry.label).join("; ")}${first && entries[0] === first ? " (same first)" : ""}`;
   }
 
   async edit() {
