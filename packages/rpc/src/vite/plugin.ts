@@ -4,6 +4,7 @@ import { join, relative, resolve as resolvePath, sep } from "node:path";
 import type { Plugin, RunnableDevEnvironment, ViteDevServer } from "vite";
 
 import { toNode } from "../http/node";
+import { kebab } from "../kebab";
 import { guardScript } from "./guard";
 import { Calls, SCRIPT, addressOf, groupLines, localsOf, locate, type Located } from "./manifest";
 import { scanModule, type Sources } from "./scan";
@@ -100,7 +101,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
 
     fail(at.file, problems);
 
-    return { calls, signatures, errors, gate, remotes: found.map(remote => ({ ...remote, address: `${base}/${[...addressOf(at), remote.name].join("/")}` })) };
+    return { calls, signatures, errors, gate, remotes: found.map(remote => ({ ...remote, address: `${base}/${[...addressOf(at), kebab(remote.name)].join("/")}` })) };
   }
 
   async function surfaced(at: Located, resolve: Resolve, watch: (file: string) => void) {

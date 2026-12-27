@@ -1,9 +1,10 @@
 import { parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
-import type { Link } from "./remote";
+import { kebab } from "./kebab";
+import type { Link, Send } from "./remote";
 
-export type { Link };
+export type { Link, Send };
 
 export {
   BadRequest,
@@ -99,14 +100,17 @@ export function client<T = any>(initial: ClientOptions = {}) {
   /**
    * The client's class for the server's class `name` under `path`, made by `Base`.
    *
-   * `Base.client({ address, name, send })` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
+   * `through` sends its calls - `call`, unless given.
+   * `Base.client({ address, name }, send)` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
    */
-  function clientOf(Base: unknown, path: string, name: string): unknown {
-    const base = Base as { name?: string; client?: (link: Link) => unknown } | undefined;
+  function clientFor(Base: unknown, path: string, name: string, through: (path: string, name: string, body: unknown[]) => Promise<unknown> = call): unknown {
+    const base = Base as { name?: string; client?: (link: Link, send: Send) => unknown } | undefined;
 
     if (typeof base?.client != "function") throw new Error(`${name}: its base${base?.name ? ` ${base.name}` : ""} has no static client().`);
 
-    return base.client({ address: `${path.replace(/\/$/, "")}/${name}`, name, send: body => call(path, name, [body]) });
+    const id = kebab(name);
+
+    return base.client({ address: `${path.replace(/\/$/, "")}/${id}`, name }, body => through(path, id, [body]));
   }
 
   function node(path: string[], scope: CallOptions): any {
@@ -130,7 +134,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
   const api: Remote<T> = node([], {});
 
-  return { api, call, configure, define, clientOf };
+  return { api, call, configure, define, clientFor };
 }
 
-export const { api, call, configure, define, clientOf } = client();
+export const { api, call, configure, define, clientFor } = client();

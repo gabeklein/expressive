@@ -153,12 +153,12 @@ await Note.add({ text: "Hello" });   // whatever the package's client class offe
 
 The base carries one static per side:
 
-- In `rpc-runtime`: `static client({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what the server's function returned.
+- In `rpc-runtime`: `static client({ address, name }, send)` returns the client's class. `send(body)` is one call to `address` - through the folder's gates, [values](#values) both ways, resolving what the server's function returned.
 - In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there and any `AsyncLocalStorage` is empty, so read the caller, and use a connection, in the function. What it closes over is shared by every user.
 
 ```ts
 // rpc-runtime.js
-static client({ send }) {
+static client({ name }, send) {
   return class extends this {
     static find(where) { return send(where); }
   };
@@ -170,7 +170,9 @@ static server() {
 }
 ```
 
-rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is missing or not an ES module fails the build, as does a target outside the package; a base without `client` throws when the stub loads, one without `server`, or whose `server` throws, is async or returns no function, when the server starts - under `@expressive/dev`, at the class's first request.
+A class is served at its module's path and its name in kebab case - `UserProfile` of `api/types.ts` at `POST /types/user-profile`, in that spelling alone. Two exports of one address fail the build, as does a class beside a module of its name.
+
+rpc carries `body` and the answer and reads neither - an operation goes in `body`. An `rpc-runtime` that is missing or not an ES module fails the build, as does a target outside the package; a base without `client` throws when the stub loads, one without `server`, or whose `server` throws, is async or returns no function, when the server starts - under `@expressive/dev`, at the class's first request.
 
 - Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
 - `rpc-runtime` runs in a browser: ESM, nothing server-only.
