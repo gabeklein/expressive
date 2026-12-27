@@ -7,10 +7,15 @@ import { Remote } from './remote';
 import { Type } from './Type';
 import { asc, equal, greaterThan, isIn, notEqual, notNull } from './where';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 function open<T extends Memory>(db: T){
   for (const type of db.using) {
-    (type as typeof Type).read = () => true;
-    (type as typeof Type).write = () => true;
+    (type as typeof Ruled).read = () => true;
+    (type as typeof Ruled).write = () => true;
   }
 
   return db;
@@ -23,7 +28,7 @@ function pair(options?: Remote.Options){
     hash = str(null);
   }
 
-  class Post extends Type {
+  class Post extends Ruled {
     static table = "articles";
     author = one(Author);
     title = str();
@@ -348,7 +353,7 @@ describe("handle", () => {
   })
 
   it("will not let a request write a fixed field", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       text = str();
       by = str({ fixed: true } as any);
     }
@@ -370,7 +375,7 @@ describe("handle", () => {
   })
 
   it("will keep a fixed field on upsert", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       text = str();
       by = str({ fixed: true } as any);
     }
@@ -385,7 +390,7 @@ describe("handle", () => {
   })
 
   it("will set update fields on the server", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       text = str();
       at = date.updated();
     }
@@ -532,7 +537,7 @@ describe("handle", () => {
   })
 
   it("will stamp inserts and upserts on the server", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       email = str(unique);
       text = str();
       made = date.created();
@@ -746,7 +751,7 @@ describe("handle", () => {
 
 describe("rules", () => {
   function notes(){
-    class Note extends Type {
+    class Note extends Ruled {
       owner = num();
       text = str();
     }
@@ -849,7 +854,7 @@ describe("rules", () => {
   })
 
   it("will check the row an insert would write against a filter", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       level = num({ fallback: 1 });
       at = date();
     }
@@ -890,7 +895,7 @@ describe("rules", () => {
   })
 
   it("will refuse an insert its subset and rule disagree on", async () => {
-    class Note extends Type {
+    class Note extends Ruled {
       static subset = { kind: "a" };
       kind = str();
       owner = num();
@@ -912,7 +917,7 @@ describe("rules", () => {
       email = str();
     }
 
-    class Post extends Type {
+    class Post extends Ruled {
       author = one(User);
     }
 
@@ -988,7 +993,7 @@ describe("rules", () => {
   })
 
   it("will hold the row an upsert reaches to the rule", async () => {
-    class Page extends Type {
+    class Page extends Ruled {
       id = key(() => [this.owner, this.slug]);
       owner = num();
       slug = str();
@@ -1028,7 +1033,7 @@ describe("rules", () => {
   })
 
   it("will check an upsert against the row its key reaches", async () => {
-    class Page extends Type {
+    class Page extends Ruled {
       owner = num();
       slug = str(unique, { fallback: "home" });
       alias = str(unique, null);
@@ -1051,14 +1056,14 @@ describe("rules", () => {
   })
 
   it("will refuse an upsert on anything but the id or one unique property", async () => {
-    class Page extends Type {
+    class Page extends Ruled {
       owner = num();
       slug = str(unique);
       alias = str(unique);
       text = str();
     }
 
-    class Part extends Type {
+    class Part extends Ruled {
       id = key(() => [this.page, this.slug]);
       page = num();
       slug = str();
@@ -1088,7 +1093,7 @@ describe("rules", () => {
       name = str();
     }
 
-    class Post extends Type {
+    class Post extends Ruled {
       static subset = { day: new Date("2020-01-01") };
       day = date();
       author = one(User);

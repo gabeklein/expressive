@@ -315,7 +315,7 @@ A refusal is a `Remote.Error` with a `code`:
 
 Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.
 
-`Remote.handle` serves a class only by the rules it has: a static `read` and `write`, see [Rules](#rules). One with neither isn't served. These classes load in the browser too, so server code assigns the rules rather than the class body. `expose` narrows further, naming the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
+`Remote.handle` serves a class only by the rules it has: a static `read` and `write`, see [Rules](#rules). One with neither isn't served. These classes load in the browser too, so server code assigns the rules rather than the class body - each class declares them without one, `static read?(): Type.Rule<Post>`, which compiles to nothing. `expose` narrows further, naming the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
 
 Reads, inserts and writes by id travel, with relations and instance writes. `count`, writes by filter, `Query`, `transaction` and live rows don't. Values must survive your transport: send `Date` with a codec that keeps it.
 
@@ -723,11 +723,11 @@ class Upload extends Type {
   owner = num();
   path = str();
 
-  static read(): Type.Rule<Upload> {
+  protected static read(): Type.Rule<Upload> {
     return caller().staff || { owner: caller().user };
   }
 
-  static write(op: string): Type.Rule<Upload> {
+  protected static write(op: string): Type.Rule<Upload> {
     return op != "delete" && { owner: caller().user };
   }
 }
@@ -749,7 +749,7 @@ Anything else - a promise, an array, an entity - fails the request. So does a fi
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.
 - They are ordinary statics: a subclass inherits its parent's, one it declares replaces it, and `super.read()` reaches it - so a base class can carry one rule for many. Annotate a base's rule too, `Type.Rule<Base>`: TypeScript holds a subclass to the type it infers from a bare `return true`.
-- In a class the browser also loads, a rule in the body ships there - assign it from server code instead: `Upload.read = () => true`.
+- In a class the browser also loads, a rule in the body ships there - declare it there without a body, `static read?(): Type.Rule<Upload>`, and assign it from server code: `Upload.read = () => true`. The bare declaration is what makes it assignable - both are `protected` on `Type`.
 - A rule runs synchronously - resolve who is calling before the request reaches the handler. What it throws reaches the caller as thrown, so it can refuse with your own error.
 
 A rule takes no argument: it reads who is calling from wherever your server keeps that for the request. `caller()` above is yours to supply - a framework's session lookup, or `AsyncLocalStorage` where nothing provides one:

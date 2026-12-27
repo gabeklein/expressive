@@ -4123,6 +4123,31 @@ it("will not write for an empty patch", async () => {
   expect(update).not.toHaveBeenCalled();
 })
 
+it("will keep rules from outside code unless a class declares them", () => {
+  class Note extends Type {
+    text = str();
+
+    protected static read(){
+      return true;
+    }
+  }
+
+  class Shared extends Type {
+    text = str();
+
+    static read?(): Type.Rule<Shared>;
+  }
+
+  // @ts-expect-error
+  expect(Note.read()).toBe(true);
+  expect("read" in Shared).toBe(false);
+
+  Shared.read = () => ({ text: "a" });
+
+  // @ts-expect-error
+  Shared.read = () => ({ txt: "a" });
+});
+
 describe("on", () => {
   it("will pass a setup handler to Model", async () => {
     class Note extends Type {
