@@ -331,6 +331,40 @@ Errors thrown by `check` or by a rule function pass through untouched, so your o
 
 Reads, inserts and writes by id travel, with relations and instance writes. `count`, writes by filter, `Query`, `transaction` and live rows don't. Values must survive your transport: send `Date` with a codec that keeps it.
 
+### From a server module
+
+With `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module and uses it - no `Remote` to wire:
+
+```ts
+// api/notes.ts
+import { Type, str, num } from "@expressive/orm";
+
+export class Note extends Type {
+  owner = num();
+  text = str();
+}
+
+Note.on({ read: () => ({ owner: caller().user }), write: () => ({ owner: caller().user }) });
+
+// a page
+import { Note } from "../api/notes";
+
+const note = await Note.insert({ owner, text: "Hello" });
+const mine = await Note.load({ text: isLike("H%") });
+
+await note.set({ text: "Hi" });
+await note.delete();
+```
+
+The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules-and-hooks), hooks - sharing every stored property of a class a rule covers, and nothing of one no rule covers.
+
+- The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
+- `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members.
+- A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
+- A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
+- A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
+- The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
+
 ### Command line
 
 ```sh

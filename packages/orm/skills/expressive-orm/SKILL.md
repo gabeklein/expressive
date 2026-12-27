@@ -127,6 +127,16 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 
 Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied` (its rules refuse this caller) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. A class is served only where a rule covers it - `Class.on({ read, write })`, see Rules and hooks: none, and it is `unknown`; a read or write its rules refuse is `denied`. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
+### From a server module
+
+Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property of a class a rule covers, nothing of one no rule covers. So register `Class.on({ read, write })` beside the class.
+
+- Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
+- Throws, naming the method: `get(id)`, `new`, `where`, `count`, `Query`, writes by filter, insert options. A relation reads as its id.
+- The class's shape - key, properties and their kinds - is asked from the server once, before the first request.
+- A refusal throws an `Error` named `RemoteError` with `code`.
+- Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.
+
 ## Read and write
 
 ```ts
