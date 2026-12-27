@@ -8,16 +8,21 @@ import { Type } from '../Type';
 import { Query } from './Query';
 import { now } from './Value';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 type Any = any;
 
 function world(){
-  class Author extends Type {
+  class Author extends Ruled {
     name = str();
     org = num();
     hash = str(null, internal);
   }
 
-  class Post extends Type {
+  class Post extends Ruled {
     author = one(Author);
     editor = one(Author, null);
     title = str();
@@ -162,13 +167,13 @@ describe("client query", () => {
     expect(() => Query((where: Any) => { where(String(where(posts))) })).not.toThrow(/can't be used/);
     expect(() => Query((where: Any) => { JSON.stringify(where(posts)); Promise.resolve(where(posts)); expect(where(posts).then).toBe(undefined) })).not.toThrow();
 
-    class Pick extends Type {
+    class Pick extends Ruled {
       id: Any = key(() => [this.a, this.b]);
       a = num();
       b = num();
     }
 
-    class Holder extends Type {
+    class Holder extends Ruled {
       pick = one(Pick);
     }
 
@@ -348,7 +353,7 @@ describe("client query", () => {
   it("will scope each table by its class's rule and subset", async () => {
     const { db, Author, Post, posts } = world();
 
-    class Mine extends Type {
+    class Mine extends Ruled {
       static table = "post";
       static subset = { views: 5 };
       title = str();
@@ -458,11 +463,11 @@ describe("client query", () => {
   })
 
   it("will not query through a relation its server doesn't share", async () => {
-    class Bard extends Type {
+    class Bard extends Ruled {
       name = str();
     }
 
-    class Tale extends Type {
+    class Tale extends Ruled {
       bard = one(Bard);
     }
 
@@ -520,11 +525,11 @@ describe("client query", () => {
   })
 
   it("will query through a relation to a class imported beside it, unless two share its name", async () => {
-    class Poet extends Type {
+    class Poet extends Ruled {
       name = str();
     }
 
-    class Poem extends Type {
+    class Poem extends Ruled {
       poet = one(Poet);
     }
 

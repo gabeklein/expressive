@@ -6,16 +6,21 @@ import { one } from '../one';
 import { Type } from '../Type';
 import { isIn, notNull } from '../where';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 type Any = any;
 
 function world(){
-  class Author extends Type {
+  class Author extends Ruled {
     name = str();
     org = num(null);
     hash = str(null, internal);
   }
 
-  class Post extends Type {
+  class Post extends Ruled {
     author = one(Author);
     editor = one(Author, null);
     ghost = one(Author, null, internal);
@@ -285,7 +290,7 @@ describe("query", () => {
 
     await expect(ask(tree, [], passed)).resolves.toEqual({ data: expect.any(Array) });
     expect(passed).not.toHaveBeenCalledWith(Post);
-    class Twin extends Type {}
+    class Twin extends Ruled {}
     class Other extends Type {}
 
     const twin = { Post: class extends Type {} }.Post;
@@ -305,7 +310,7 @@ describe("query", () => {
       }
     }
 
-    class Thing extends Type {}
+    class Thing extends Ruled {}
 
     Disk.new({ Thing });
     Thing.read = () => true;
@@ -322,7 +327,7 @@ describe("shape", () => {
       b = num();
     }
 
-    class Org extends Type {
+    class Org extends Ruled {
       // @ts-ignore
       name = str();
       head = one(Person, null);
@@ -330,7 +335,7 @@ describe("shape", () => {
 
     class Den extends Type {}
 
-    class Person extends Type {
+    class Person extends Ruled {
       den = one(Den, null);
       org = one(Org);
       boss = one(Person, null);
