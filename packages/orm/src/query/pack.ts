@@ -44,6 +44,9 @@ class Relation extends Field {
       throw new Error(`${this.to} isn't served to this request, so ${this.key} can't be queried through.`);
     }
 
+    if (!entity.fields!.has("id"))
+      throw new Error(`${this.key} can't be followed in a Query on a client - ${this.to} has a composite key.`);
+
     const table = query.use(entity as never, this.nullable) as Record<string, Field>;
 
     VIA.set([...query.tables.values()].at(-1)!, [from, this.key]);

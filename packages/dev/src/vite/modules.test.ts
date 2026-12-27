@@ -210,7 +210,7 @@ it("will import a route module building a Query on a server module's class at mo
 
       export const all = Query(where => where(Note).id);
       export const one = Query(where => id => { where(where(Shown).id).equal(id); });
-      export const found = [String(all), typeof one(1).then, await Promise.resolve(Shown) === Shown];
+      export const found = [String(all), typeof one(1).then, await Promise.resolve(Shown) === Shown, JSON.stringify({ Shown })];
       export default () => null;
     `,
     "app/(eager).tsx": `
@@ -223,7 +223,8 @@ it("will import a route module building a Query on a server module's class at mo
   });
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
-  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function", true]);
+  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function", true, "{}"]);
+  expect(Object.keys((eager as { error: Error }).error)).toEqual([]);
   expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read at generation.*await a Query on the class, from a method\.$/);
 });
 

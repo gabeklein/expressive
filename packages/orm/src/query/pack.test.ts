@@ -160,7 +160,7 @@ describe("client query", () => {
     expect(() => Query((where: Any) => { where(where(posts).note).equal("x") })).toThrow(refused("Post.note"));
     expect(() => Query((where: Any) => where(posts).author.hash)).toThrow(refused("Author.hash"));
     expect(() => Query((where: Any) => { where(String(where(posts))) })).not.toThrow(/can't be used/);
-    expect(() => Query((where: Any) => { JSON.stringify(where(posts)) })).not.toThrow();
+    expect(() => Query((where: Any) => { JSON.stringify(where(posts)); Promise.resolve(where(posts)); expect(where(posts).then).toBe(undefined) })).not.toThrow();
 
     class Pick extends Type {
       id: Any = key(() => [this.a, this.b]);
@@ -168,8 +168,17 @@ describe("client query", () => {
       b = num();
     }
 
-    Memory.new({ Pick });
+    class Holder extends Type {
+      pick = one(Pick);
+    }
+
+    Memory.new({ Pick, Holder });
     Pick.on({ read: () => true });
+    Holder.on({ read: () => true });
+
+    const holders = stand(Holder);
+
+    await expect(Query((where: Any) => where(holders).pick.a)).rejects.toThrow("pick can't be followed in a Query on a client - Pick has a composite key.");
 
     const picks = stand(Pick);
 
