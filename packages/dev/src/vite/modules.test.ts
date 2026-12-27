@@ -196,7 +196,35 @@ it("will import a route module that extends a server module's remote class or ca
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
   expect((page as { error?: unknown }).error).toBeUndefined();
-  expect((eager as { error: Error }).error.message).toMatch(/Note\.all is not a function$/);
+  expect((eager as { error: Error }).error.message).toBe("Note.all is read as a route module loads, where a server module's class is blank - read it from a method.");
+});
+
+it("will import a route module building a Query on a server module's class at module scope, and fail one awaiting it there", async () => {
+  const root = project({
+    "api/notes.ts": "import { Type } from '@expressive/orm'; export class Note extends Type {}",
+    "app/index.tsx": `
+      import { Query } from "@expressive/orm";
+      import { Note } from "../api/notes";
+
+      class Shown extends Note {}
+
+      export const all = Query(where => where(Note).id);
+      export const one = Query(where => id => { where(where(Shown).id).equal(id); });
+      export const found = [String(all), typeof one(1).then];
+      export default () => null;
+    `,
+    "app/(eager).tsx": `
+      import { Query } from "@expressive/orm";
+      import { Note } from "../api/notes";
+
+      export const rows = await Query(where => where(Note).id);
+      export default () => null;
+    `,
+  });
+  const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
+
+  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function"]);
+  expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read as a route module loads/);
 });
 
 it("will load a server module with no file behind it empty", () => {
