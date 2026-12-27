@@ -16,7 +16,7 @@ type Declared = {
 export type Page = { path: string; label: string; about?: string };
 
 /** Each page a route tree declares, first to last - those `NavLinks` lists. */
-function pagesOf(
+export function pagesOf(
   children: Component.Node,
   base: string,
   section?: string

@@ -30,7 +30,9 @@ export class Sidebar extends NavLinks {
   list = ref<HTMLUListElement>();
 
   protected new() {
-    this.get(() => {
+    this.get(({ route }) => {
+      if (route.router.navigating) return;
+
       const frame = requestAnimationFrame(() =>
         this.list.current
           ?.querySelector('[aria-current]')
@@ -91,7 +93,15 @@ style(Sidebar, ($) => ({
     },
     _here: {
       current: true,
-      background: `color-mix(in oklab, ${$.accent} 12%, transparent)`
+      position: 'relative',
+      '::before': {
+        content: "''",
+        position: 'absolute',
+        inset: 0,
+        borderRadius: 7,
+        background: `color-mix(in oklab, ${$.accent} 12%, transparent)`,
+        viewTransitionName: 'mdx-here'
+      }
     },
     _other: { ':hover': { color: $.ink, background: $.fill } }
   },

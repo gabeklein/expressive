@@ -22,6 +22,7 @@ import {
 import { Mdx } from './mdx';
 import { scrolls } from './scroll';
 import { style } from './theme';
+import { transitions } from './transition';
 
 /**
  * An `Mdx` with a neutral look for reading - a blog, a changelog, a policy.
@@ -59,7 +60,7 @@ export class Prose extends Mdx {
   Steps: Mdx.Element = Steps;
 
   constructor(props?: any, ...rest: any[]) {
-    super(props, ...rest, scrolls);
+    super(props, ...rest, scrolls, transitions);
   }
 
   /** The page, under its frontmatter's `title` and `description`. */
