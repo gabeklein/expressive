@@ -4,7 +4,7 @@ import { type Field, identify, plain, present, row } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { buildConstraints, select, type Type } from './Type';
+import { buildConstraints, ordering, select, type Type } from './Type';
 import { Where } from './where';
 
 declare namespace Remote {
@@ -170,226 +170,7 @@ class Remote extends Connection {
       if (!type || expose && !(request.type in expose))
         throw new RemoteError("unknown", `Type ${request.type} is not served by this connection.`);
 
-      const scope = allowed(type, request.op);
-      const shared = expose?.[request.type];
-      const primary = type.fields.get("id")!;
-      const parts = primary.parts || [];
-      const visible = (field: Field) => !shared || field === primary || parts.includes(field) || shared.includes(field.key);
-      const filled = (field: Field) => field.fallback !== undefined || field.update !== undefined;
-
-      const field = (name: string) => {
-        const field = type.fields.get(name);
-
-        if (!field || field.absent || !visible(field))
-          throw new RemoteError("unknown", `${type.name} has no property ${name}.`);
-
-        return field;
-      };
-
-      const scalar = (field: Field, value: unknown) => {
-        const ok = value === null || typeof value == "string" || typeof value == "number" || (
-          !("entity" in field) && (typeof value == "boolean" || value instanceof Date || field.datatype == "json")
-        );
-
-        if (!ok)
-          throw new RemoteError("malformed", `${type.name}.${field.key} can't take ${show(value)}.`);
-      };
-
-      const hidden = (name: string) => {
-        const field = type.fields.get(name);
-        return !!field && !field.absent && !visible(field) && filled(field);
-      };
-
-      const out = (raw: Record<string, unknown>) => {
-        const values: Remote.Values = {};
-
-        for (const field of type.fields.values())
-          if (!field.absent && field.column in raw && visible(field))
-            values[field.key] = raw[field.column];
-
-        return values;
-      };
-
-      if (request.op == "select")
-        for (const [name, op, value] of request.where) {
-          const recent = type.fields.get(name);
-
-          if ((op == "asc" || op == "desc") && recent && RECENT in recent)
-            continue;
-
-          const target = field(name);
-
-          if (!BARE.has(op))
-            for (const item of Array.isArray(value) ? value : [value])
-              scalar(target, item);
-        }
-
-      if ("data" in request) {
-        const data: Remote.Values = {};
-
-        for (const name in request.data) {
-          if (hidden(name))
-            continue;
-
-          const target = field(name);
-
-          if (request.op == "update" && (target === primary || parts.includes(target)))
-            throw new RemoteError("invalid", `${type.name}.${name} is part of its key and can't be updated.`);
-
-          scalar(target, data[name] = request.data[name]);
-        }
-
-        request.data = data;
-      }
-
-      if (request.op == "insert" && request.conflict) {
-        const { on, update } = request.conflict;
-
-        const targets = on.map(field);
-        const [single] = targets;
-        const composite = parts.length == on.length && parts.every(part => targets.includes(part));
-        const distinct = composite || on.length == 1 && (single === primary || single.unique);
-
-        if (!distinct)
-          throw new RemoteError("invalid", `${type.name} can only upsert on its id or one unique property.`);
-
-        request.conflict = { on, update: update && update.filter(name => !hidden(name)) };
-        request.conflict.update?.forEach(field);
-      }
-
-      const key = "id" in request ? locate(type, request.id) : undefined;
-
-      if (parts.length && "id" in request)
-        for (const part of parts)
-          scalar(part, (request.id as Remote.Values)[part.key]);
-
-      const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
-
-      if (request.op == "update")
-        for (const [name] of subset)
-          if (name in request.data)
-            throw new RemoteError("invalid", `${type.name}.${name} is fixed by its subset.`);
-
-      const within = [...subset, ...scope];
-      const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
-
-      const merges = request.op == "insert" && request.conflict?.update || [];
-      const takeover = merges.length ? allowed(type, "update") : [];
-      const readable = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
-
-      await check?.(request, context as C);
-
-      const invalid = async <T>(run: () => T | Promise<T>) => {
-        try {
-          return await run();
-        }
-        catch (error) {
-          throw new RemoteError("invalid", (error as Error).message);
-        }
-      };
-
-      if (request.op == "select")
-        for (const [name, op, value] of request.where) {
-          const target = type.fields.get(name);
-
-          if (!target || target.absent)
-            throw new RemoteError("failed", "Request failed.", new Error(`check added a condition on ${type.name}.${name}, which it does not have.`));
-
-          if (!BARE.has(op) && op != "LIKE")
-            for (const item of Array.isArray(value) ? value : [value])
-              await invalid(() => target.set(present(item), true));
-        }
-
-      const own = (data: Remote.Values, insert?: boolean) => {
-        const values: Remote.Values = {};
-
-        for (const name in data) {
-          const { update, fallback } = type.fields.get(name)!;
-
-          if (insert ? fallback !== now && update !== now : update === undefined)
-            values[name] = data[name];
-        }
-
-        return values;
-      };
-
-      const prepared = request.op == "insert"
-        ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
-        : undefined;
-
-      const patch: Remote.Values = {};
-
-      if (request.op == "update")
-        for (const [name, value] of Object.entries(own(request.data))) {
-          const target = type.fields.get(name)!;
-
-          if (target.fixed)
-            throw new RemoteError("invalid", `${name} is fixed and can't be updated.`);
-
-          patch[target.column] = await invalid(() => target.set(value));
-        }
-
-      const values = request.op == "select" || request.op == "remove" ? {} : await row(type.fields, prepared || patch);
-
-      const fits = ([name, op, value]: Type.Constraint) => {
-        const target = type.fields.get(name)!;
-
-        return op in NULL ? NULL[op](values[name]) : match(op, values[name], plain(target, value));
-      };
-
-      if (prepared && !scope.every(fits))
-        throw outside();
-
-      const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
-
-      for (const constraint of request.op == "update" ? scope : takeover)
-        if (written.includes(constraint[0]) && !fits(constraint))
-          throw new RemoteError("denied", `${type.name}.${constraint[0]} is fixed by its rule.`);
-
-      try {
-        switch (request.op) {
-          case "select": {
-            const rows = await select(type, [...request.where, ...within] as Type.Constraint[], request.limit ?? undefined, request.offset ?? undefined);
-            return rows.map(out);
-          }
-
-          case "insert": {
-            const { conflict } = request;
-            const existing = conflict?.on.map(name => [name, "=", values[name]] as Type.Constraint) || [];
-            const keyed = !!conflict && existing.every(([, , value]) => value != null);
-            const found = async (inside: Type.Constraint[]) => (await select(type, [...existing, ...inside])).length;
-
-            if (keyed && within.length + takeover.length && await found([]) != await found([...within, ...takeover]))
-              throw new RemoteError(scope.length + takeover.length ? "denied" : "invalid", `${type.name} can't take a row outside its ${scope.length + takeover.length ? "rule" : "subset"}.`);
-
-            const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
-
-            if (!request.returns || !inserted || !readable)
-              return;
-
-            if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...readable], 1)).length)
-              return;
-
-            return out(inserted);
-          }
-
-          case "update":
-          case "remove": {
-            if (within.length && !(await select(type, [["id", "=", key], ...within], 1)).length)
-              return;
-
-            if (request.op == "update")
-              await type.update(key as any, own(request.data) as any);
-            else
-              await type.delete(key as any);
-
-            return;
-          }
-        }
-      }
-      catch (error) {
-        throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
-      }
+      return answer(type, request, expose?.[request.type], check && (request => check(request, context as C)));
     };
   }
 
@@ -427,6 +208,278 @@ class Remote extends Connection {
   async remove(table: string, id: Connection.Key){
     const [type, map] = target(this, table);
     await send(this, { v: 1, op: "remove", type, id: map.id(id) });
+  }
+}
+
+async function answer(
+  type: Entity,
+  request: Remote.Request,
+  shared?: readonly string[],
+  check?: (request: Remote.Request) => unknown,
+  decoded?: boolean
+): Promise<unknown> {
+  const scope = allowed(type, request.op);
+  const primary = type.fields.get("id")!;
+  const parts = primary.parts || [];
+  const visible = (field: Field) => !shared || field === primary || parts.includes(field) || shared.includes(field.key);
+  const filled = (field: Field) => field.fallback !== undefined || field.update !== undefined;
+
+  const field = (name: string) => {
+    const field = type.fields.get(name);
+
+    if (!field || field.absent || !visible(field))
+      throw new RemoteError("unknown", `${type.name} has no property ${name}.`);
+
+    return field;
+  };
+
+  const scalar = (field: Field, value: unknown) => {
+    const ok = value === null || typeof value == "string" || typeof value == "number" || (
+      !("entity" in field) && (typeof value == "boolean" || value instanceof Date || field.datatype == "json")
+    );
+
+    if (!ok)
+      throw new RemoteError("malformed", `${type.name}.${field.key} can't take ${show(value)}.`);
+  };
+
+  const hidden = (name: string) => {
+    const field = type.fields.get(name);
+    return !!field && !field.absent && !visible(field) && filled(field);
+  };
+
+  const out = async (raw: Record<string, unknown>) => {
+    const read = decoded && await row(type.fields, raw);
+    const values: Remote.Values = {};
+
+    for (const field of type.fields.values())
+      if (!field.absent && (read || field.column in raw) && visible(field))
+        values[field.key] = read ? read[field.key] ?? null : raw[field.column];
+
+    return values;
+  };
+
+  if (request.op == "select")
+    for (const [name, op, value] of request.where) {
+      const recent = type.fields.get(name);
+
+      if ((op == "asc" || op == "desc") && recent && RECENT in recent)
+        continue;
+
+      const target = field(name);
+
+      if (!BARE.has(op))
+        for (const item of Array.isArray(value) ? value : [value])
+          scalar(target, item);
+    }
+
+  if ("data" in request) {
+    const data: Remote.Values = {};
+
+    for (const name in request.data) {
+      if (hidden(name))
+        continue;
+
+      const target = field(name);
+
+      if (request.op == "update" && (target === primary || parts.includes(target)))
+        throw new RemoteError("invalid", `${type.name}.${name} is part of its key and can't be updated.`);
+
+      scalar(target, data[name] = request.data[name]);
+    }
+
+    request.data = data;
+  }
+
+  if (request.op == "insert" && request.conflict) {
+    const { on, update } = request.conflict;
+
+    const targets = on.map(field);
+    const [single] = targets;
+    const composite = parts.length == on.length && parts.every(part => targets.includes(part));
+    const distinct = composite || on.length == 1 && (single === primary || single.unique);
+
+    if (!distinct)
+      throw new RemoteError("invalid", `${type.name} can only upsert on its id or one unique property.`);
+
+    request.conflict = { on, update: update && update.filter(name => !hidden(name)) };
+    request.conflict.update?.forEach(field);
+  }
+
+  const key = "id" in request ? locate(type, request.id) : undefined;
+
+  if (parts.length && "id" in request)
+    for (const part of parts)
+      scalar(part, (request.id as Remote.Values)[part.key]);
+
+  const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
+
+  if (request.op == "update")
+    for (const [name] of subset)
+      if (name in request.data)
+        throw new RemoteError("invalid", `${type.name}.${name} is fixed by its subset.`);
+
+  const within = [...subset, ...scope];
+  const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
+
+  const merges = request.op == "insert" && request.conflict?.update || [];
+  const takeover = merges.length ? allowed(type, "update") : [];
+  const readable = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
+
+  await check?.(request);
+
+  const invalid = async <T>(run: () => T | Promise<T>) => {
+    try {
+      return await run();
+    }
+    catch (error) {
+      throw new RemoteError("invalid", (error as Error).message);
+    }
+  };
+
+  if (request.op == "select")
+    for (const [name, op, value] of request.where) {
+      const target = type.fields.get(name);
+
+      if (!target || target.absent)
+        throw new RemoteError("failed", "Request failed.", new Error(`check added a condition on ${type.name}.${name}, which it does not have.`));
+
+      if (!BARE.has(op) && op != "LIKE")
+        for (const item of Array.isArray(value) ? value : [value])
+          await invalid(() => target.set(present(item), true));
+    }
+
+  const own = (data: Remote.Values, insert?: boolean) => {
+    const values: Remote.Values = {};
+
+    for (const name in data) {
+      const { update, fallback } = type.fields.get(name)!;
+
+      if (insert ? fallback !== now && update !== now : update === undefined)
+        values[name] = data[name];
+    }
+
+    return values;
+  };
+
+  const prepared = request.op == "insert"
+    ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
+    : undefined;
+
+  const patch: Remote.Values = {};
+
+  if (request.op == "update")
+    for (const [name, value] of Object.entries(own(request.data))) {
+      const target = type.fields.get(name)!;
+
+      if (target.fixed)
+        throw new RemoteError("invalid", `${name} is fixed and can't be updated.`);
+
+      patch[target.column] = await invalid(() => target.set(value));
+    }
+
+  const values = request.op == "select" || request.op == "remove" ? {} : await row(type.fields, prepared || patch);
+
+  const fits = ([name, op, value]: Type.Constraint) => {
+    const target = type.fields.get(name)!;
+
+    return op in NULL ? NULL[op](values[name]) : match(op, values[name], plain(target, value));
+  };
+
+  if (prepared && !scope.every(fits))
+    throw outside();
+
+  const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
+
+  for (const constraint of request.op == "update" ? scope : takeover)
+    if (written.includes(constraint[0]) && !fits(constraint))
+      throw new RemoteError("denied", `${type.name}.${constraint[0]} is fixed by its rule.`);
+
+  try {
+    switch (request.op) {
+      case "select": {
+        const where = [...request.where, ...within] as Type.Constraint[];
+        const order = decoded && !request.limit ? ordering(type, where) : [];
+        const rows = await select(type, [...where, ...order], request.limit ?? undefined, request.offset ?? undefined);
+
+        return Promise.all(rows.map(out));
+      }
+
+      case "insert": {
+        const { conflict } = request;
+        const existing = conflict?.on.map(name => [name, "=", values[name]] as Type.Constraint) || [];
+        const keyed = !!conflict && existing.every(([, , value]) => value != null);
+        const found = async (inside: Type.Constraint[]) => (await select(type, [...existing, ...inside])).length;
+
+        if (keyed && within.length + takeover.length && await found([]) != await found([...within, ...takeover]))
+          throw new RemoteError(scope.length + takeover.length ? "denied" : "invalid", `${type.name} can't take a row outside its ${scope.length + takeover.length ? "rule" : "subset"}.`);
+
+        const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
+
+        if (!request.returns || !inserted || !readable)
+          return;
+
+        if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...readable], 1)).length)
+          return;
+
+        return out(inserted);
+      }
+
+      case "update":
+      case "remove": {
+        if (within.length && !(await select(type, [["id", "=", key], ...within], 1)).length)
+          return;
+
+        if (request.op == "update")
+          await type.update(key as any, own(request.data) as any);
+        else
+          await type.delete(key as any);
+
+        return;
+      }
+    }
+  }
+  catch (error) {
+    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+  }
+}
+
+const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
+
+function shape(type: Entity){
+  if (!(["select", "insert", "update", "remove"] as const).some(op => allowed(type, op, true)))
+    throw new RemoteError("denied", `${type.name} can't be read.`);
+
+  const { parts } = type.fields.get("id")!;
+  const fields: Record<string, Record<string, unknown>> = {};
+
+  for (const field of type.fields.values())
+    if (!field.absent)
+      fields[field.key] = {
+        type: "entity" in field ? "one" : KINDS.get(field.kind),
+        to: "entity" in field ? (field.entity as Entity).name : undefined,
+        nullable: field.nullable || undefined,
+        optional: field.optional || field.increment || field.fallback !== undefined || undefined,
+        unique: field.unique || undefined,
+        fixed: field.fixed || undefined
+      };
+
+  return { key: parts ? parts.map(part => part.key) : ["id"], fields };
+}
+
+async function serve(type: typeof Type, body: unknown){
+  try {
+    if (Object(body) === body && (body as { op?: unknown }).op == "shape")
+      return { data: shape(type as Entity) };
+
+    const request = Object(body) === body ? { ...body as object, type: type.name } : body;
+
+    return { data: await answer(type as Entity, valid(request), undefined, undefined, true) };
+  }
+  catch (error) {
+    if (!(error instanceof RemoteError) || error.code == "failed")
+      throw error;
+
+    return { error: { code: error.code, message: error.message } };
   }
 }
 
@@ -468,7 +521,7 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     }
 
   if (!served)
-    throw new RemoteError("unknown", `Type ${NAMED.get(type)} is not served by this connection.`);
+    throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
 
   const refuse = () => op == "select"
     ? new RemoteError("denied", `${type.name} can't be read.`)
@@ -694,4 +747,4 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { Remote };
+export { Remote, serve };

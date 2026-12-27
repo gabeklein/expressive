@@ -1201,3 +1201,64 @@ describe("rules", () => {
     expect(await cause({ author: 1 })).toEqual(["failed", "A rule for Note names author, which it does not have."]);
   })
 })
+
+describe("serve", () => {
+  function notes(){
+    class Note extends Type {
+      owner = num();
+      text = str();
+      at = date({ fallback: new Date(5) });
+    }
+
+    const db = Memory.new({ Note });
+
+    return { db, Note };
+  }
+
+  it("will answer a request by property, decoded", async () => {
+    const { Note } = notes();
+
+    Note.on({ read: () => ({ owner: 1 }), write: () => true });
+
+    await expect(Note.serve({ v: 1, op: "insert", data: { owner: 1, text: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, owner: 1, text: "a", at: new Date(5) } });
+    await Note.serve({ v: 1, op: "insert", data: { owner: 2, text: "b" } });
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, owner: 1, text: "a", at: new Date(5) }] });
+    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 1, type: "Other" })).resolves.toMatchObject({ data: [{ id: 1 }] });
+  })
+
+  it("will answer a refusal as a value", async () => {
+    const { Note } = notes();
+
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
+    await expect(Note.serve({ op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
+
+    class Loose extends Type {}
+
+    await expect(Loose.serve({ op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Loose is not served by this connection." } });
+
+    Note.on({ read: () => false });
+
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
+    await expect(Note.serve({ op: "shape" })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
+    await expect(Note.serve("select")).resolves.toEqual({ error: { code: "malformed", message: "Malformed request." } });
+    await expect(Note.serve({ v: 2, op: "select", where: [] })).resolves.toMatchObject({ error: { code: "version" } });
+  })
+
+  it("will throw a failure and what a rule throws", async () => {
+    const { db, Note } = notes();
+    const stop = Note.on({
+      write: () => true,
+      delete(){
+        throw new Error("disk");
+      }
+    });
+
+    await db.insert("note", { owner: 1, text: "a" });
+    await expect(Note.serve({ v: 1, op: "remove", id: 1 })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
+
+    stop();
+    Note.on({ read(){ throw new Error("Sign in.") } });
+
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).rejects.toThrow("Sign in.");
+  })
+})

@@ -1026,6 +1026,18 @@ abstract class Type extends Model {
     });
   }
 
+  /**
+   * Answer one request from this class's stand-in in a client build, on the class's own connection.
+   *
+   * Called by `@expressive/rpc` for a class a client module imports from a server module.
+   * Runs as `Remote.handle` does - validation, rules, hooks. A class no rule covers is refused; one a rule covers shares every stored property.
+   * Rows answer by property - a relation as its id, a missing value as `null`.
+   * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here.
+   */
+  static async serve(this: Type.Class, body: unknown): Promise<unknown> {
+    return (await import('./remote')).serve(this as unknown as typeof Type, body);
+  }
+
   /** Select and decode rows - the path under `query`. */
   protected static async fetch<T extends Type>(
     this: Type.Class<T>,
@@ -1754,6 +1766,7 @@ function buildConstraints(where: Type.Filter<any>) {
 export {
   adopt,
   buildConstraints,
+  ordering,
   narrow,
   newest,
   select,

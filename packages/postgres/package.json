@@ -38,6 +38,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./rpc-runtime": {
+      "types": "./dist/rpc-runtime.d.ts",
+      "default": "./dist/rpc-runtime.js"
     }
   },
   "files": [
