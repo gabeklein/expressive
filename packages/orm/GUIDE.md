@@ -355,7 +355,7 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
+The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
 - The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
