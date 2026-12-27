@@ -25,14 +25,14 @@ export class Compare extends Component {
         <div _switch>
           <Segments labels={['Expressive', ...others]} at={shown} pick={show} />
         </div>
-        <div _column _off={shown > 0}>
+        <div _off={shown > 0}>
           <div _head>
             <strong>{label}</strong>
             <small>Expressive</small>
           </div>
           {first}
         </div>
-        <div _column _off={!shown}>
+        <div _off={!shown}>
           <div _head>
             {others.length > 1 ? (
               others.map((each, i) => (

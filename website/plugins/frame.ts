@@ -33,20 +33,13 @@ export function frame(): Plugin {
       client = isClient(config);
     },
     configureServer(server) {
-      server.middlewares.use('/frame', async (_req, res, next) => {
-        try {
-          const html = `${page('', '/frame.ts')}`;
+      server.middlewares.use(({ url }, res, next) => {
+        if (!/^\/frame\/?(\?|$)/.test(url!)) return next();
 
-          res.setHeader('Content-Type', 'text/html');
-          res.end(
-            html.replace(
-              '<head>',
-              '<head>\n<script type="module" src="/@vite/client"></script>'
-            )
-          );
-        } catch (error) {
-          next(error);
-        }
+        const client = '<script type="module" src="/@vite/client"></script>';
+
+        res.setHeader('Content-Type', 'text/html');
+        res.end(page(client, '/frame.ts'));
       });
     },
     buildStart() {
