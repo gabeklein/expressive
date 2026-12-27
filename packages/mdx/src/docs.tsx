@@ -2,7 +2,7 @@ import type { Component } from '@expressive/mvc';
 
 import { Permalink } from './elements';
 import { sourceOf, type Mdx } from './mdx';
-import { Collapse, Fold, Pager, Sidebar, Toc } from './nav';
+import { Bar, Collapse, Pager, Sidebar, Toc } from './nav';
 import { Prose } from './prose';
 import { ThemeToggle } from './scheme';
 import { Search } from './search';
@@ -59,22 +59,7 @@ style(Section, ($) => ({
     _h2: {
       marginInline: -16,
       paddingInline: 16,
-      '::before': {
-        content: "''",
-        position: 'absolute',
-        inset: ['100%', 0, 'auto'],
-        height: 28,
-        background: `linear-gradient(${$.paper} 8px, transparent)`,
-        pointerEvents: 'none'
-      },
-      '::after': {
-        content: "''",
-        position: 'absolute',
-        inset: ['auto', 10, 0],
-        height: 2,
-        borderRadius: 2,
-        background: $.line
-      }
+      shelf: true
     }
   }
 }));
@@ -148,7 +133,7 @@ export class Docs extends Prose {
     return null;
   }
 
-  /** The page's headings - beside it, or `over` it on a screen without room. */
+  /** The page's headings - beside it, or `over` it on a screen without room, folded under the name of the section being read. */
   protected Contents({ over }: { over?: boolean }) {
     const { toc } = this;
 
@@ -157,13 +142,13 @@ export class Docs extends Prose {
     return (
       <nav aria-label="On this page">
         {over ? (
-          <Fold label="On this page">
-            <Toc entries={toc} />
-          </Fold>
+          <Bar entries={toc} />
         ) : (
           <>
             <strong>On this page</strong>
-            <Toc entries={toc} />
+            <div _entries>
+              <Toc entries={toc} />
+            </div>
           </>
         )}
       </nav>
@@ -265,7 +250,8 @@ export class Docs extends Prose {
 
 style(Docs, ($) => ({
   _Contents: {
-    _strong: { display: 'block', marginBottom: 8, fontWeight: 600 }
+    _strong: { display: 'block', marginBottom: 8, fontWeight: 600 },
+    _entries: { viewTransitionName: 'mdx-entries' }
   },
   _Links: { _tools: { row: 8 } },
   _Layout: {
@@ -279,7 +265,7 @@ style(Docs, ($) => ({
       color: $.ink,
       background: $.paper,
       $medium: {
-        $offset: '124px',
+        $offset: '64px',
         gridTemplateColumns: 'var(--mdx-side) minmax(0, 1fr)'
       },
       $narrow: { $offset: '120px', display: 'block' },
@@ -296,6 +282,7 @@ style(Docs, ($) => ({
     },
     _header: {
       display: 'none',
+      viewTransitionName: 'mdx-header',
       $narrow: {
         row: true,
         justifyContent: 'space-between',
@@ -321,6 +308,7 @@ style(Docs, ($) => ({
       }
     },
     _side: {
+      viewTransitionName: 'mdx-side',
       position: 'sticky',
       top: 0,
       height: '100vh',
@@ -374,6 +362,7 @@ style(Docs, ($) => ({
     },
     _over: {
       display: 'none',
+      viewTransitionName: 'mdx-over',
       order: -1,
       position: 'sticky',
       top: 0,
@@ -383,6 +372,7 @@ style(Docs, ($) => ({
       $narrow: { top: 56 }
     },
     _beside: {
+      viewTransitionName: 'mdx-toc',
       gridColumn: 3,
       position: 'sticky',
       top: 0,

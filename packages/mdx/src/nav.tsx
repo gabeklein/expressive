@@ -30,7 +30,9 @@ export class Sidebar extends NavLinks {
   list = ref<HTMLUListElement>();
 
   protected new() {
-    this.get(() => {
+    this.get(({ route }) => {
+      if (route.router.navigating) return;
+
       const frame = requestAnimationFrame(() =>
         this.list.current
           ?.querySelector('[aria-current]')
@@ -91,7 +93,15 @@ style(Sidebar, ($) => ({
     },
     _here: {
       current: true,
-      background: `color-mix(in oklab, ${$.accent} 12%, transparent)`
+      position: 'relative',
+      '::before': {
+        content: "''",
+        position: 'absolute',
+        inset: 0,
+        borderRadius: 7,
+        background: `color-mix(in oklab, ${$.accent} 12%, transparent)`,
+        viewTransitionName: 'mdx-here'
+      }
     },
     _other: { ':hover': { color: $.ink, background: $.fill } }
   },
@@ -177,103 +187,173 @@ export class Toc extends Component {
   protected new() {
     this.get(({ entries }) => {
       const mark = () => {
-        const past = entries.filter(({ id }) => {
-          const { top = Infinity } =
-            document.getElementById(id)?.getBoundingClientRect() ?? {};
-          return top < 140;
-        });
+        const line = this.line();
+        const { scrollHeight } = document.documentElement;
+        const ended = scrollY + innerHeight > scrollHeight - 2;
+        const above = (limit: number) =>
+          entries.filter(({ id }) => {
+            const { top = Infinity } =
+              document.getElementById(id)?.getBoundingClientRect() ?? {};
+            return top < limit;
+          });
 
-        this.reading = (past.at(-1) ?? entries[0])?.id;
+        const followed =
+          ended &&
+          above(innerHeight).find(
+            ({ id }) => id == decodeURIComponent(location.hash.slice(1))
+          );
+
+        this.reading = (followed || above(line).at(-1))?.id ?? '';
       };
 
       const frame = requestAnimationFrame(mark);
 
       addEventListener('scroll', mark, { passive: true });
+      addEventListener('hashchange', mark);
       return () => {
         cancelAnimationFrame(frame);
+        removeEventListener('hashchange', mark);
         removeEventListener('scroll', mark);
       };
     });
   }
 
-  render() {
+  /** How far down the screen a heading is being read. */
+  protected line() {
+    return 140;
+  }
+
+  protected List() {
     const { entries, reading } = this;
+    const here = reading || entries[0]?.id;
 
     return entries.map(({ id, title, depth }) => (
       <a
         _deep={depth > 2}
-        _here={id == reading}
+        _here={id == here}
         key={id}
         href={`#${id}`}
-        aria-current={id == reading ? 'true' : undefined}>
+        aria-current={id == here ? 'true' : undefined}>
         {title}
       </a>
     ));
   }
+
+  render(): Component.Node {
+    const { List } = this;
+
+    return <List />;
+  }
 }
 
 style(Toc, ($) => ({
-  _a: {
-    display: 'block',
-    padding: [4, 0],
-    color: $.soft,
-    textDecoration: 'none',
-    overflowWrap: 'anywhere',
-    ':hover': { color: $.ink }
-  },
-  _deep: { paddingInlineStart: 14 },
-  _here: { current: true }
+  _List: {
+    _a: {
+      display: 'block',
+      padding: [4, 0],
+      color: $.soft,
+      textDecoration: 'none',
+      overflowWrap: 'anywhere',
+      ':hover': { color: $.ink }
+    },
+    _deep: { paddingInlineStart: 14 },
+    _here: { current: true }
+  }
 }));
 
-/** What a `details` folds open, closed by following a link in it. */
-export function Fold({
-  label,
-  children
-}: {
-  label: string;
-  children?: Component.Node;
-}) {
-  const follow = ({
-    currentTarget,
-    target
-  }: {
-    currentTarget: HTMLElement;
-    target: EventTarget | null;
-  }) => {
-    if ((target as Element).closest('a'))
-      currentTarget.closest('details')!.open = false;
-  };
+/** Stands in for the heading of the section being read, as it passes under - and folds open to all of them. */
+export class Bar extends Toc {
+  fold = ref<HTMLDetailsElement>((details) => {
+    const press = ({ target }: Event) => {
+      if (!details.contains(target as Node)) details.open = false;
+    };
+    const escape = ({ key }: KeyboardEvent) => {
+      if (key != 'Escape' || !details.open) return;
+      if (details.contains(document.activeElement))
+        details.querySelector('summary')!.focus();
 
-  return (
-    <details>
-      <summary>
-        {label}
-        <Chevron _arrow />
-      </summary>
-      <div _body onClick={follow}>
-        {children}
-      </div>
-    </details>
-  );
+      details.open = false;
+    };
+    const leave = ({ relatedTarget: to }: FocusEvent) => {
+      if (to && !details.contains(to as Node)) details.open = false;
+    };
+
+    details.addEventListener('focusout', leave);
+    addEventListener('pointerdown', press);
+    addEventListener('keydown', escape);
+    return () => {
+      removeEventListener('pointerdown', press);
+      removeEventListener('keydown', escape);
+    };
+  });
+
+  /** Where a link leaves its heading, just below. */
+  protected line() {
+    const { current } = this.fold;
+
+    return current ? current.getBoundingClientRect().bottom + 28 : 0;
+  }
+
+  render() {
+    const { List, entries, reading } = this;
+    const at = entries.findIndex(({ id }) => id == reading);
+    const section = entries
+      .slice(0, at + 1)
+      .findLast(({ depth }) => depth == 2)?.title;
+
+    const follow = ({ target }: { target: EventTarget | null }) => {
+      if ((target as Element).closest('a')) this.fold.current!.open = false;
+    };
+
+    return (
+      <details ref={this.fold}>
+        <summary aria-label={section ? `On this page: ${section}` : undefined}>
+          <span _label _section={!!section}>
+            {section || 'On this page'}
+          </span>
+          <Chevron _arrow />
+        </summary>
+        <div _body onClick={follow}>
+          <List />
+        </div>
+      </details>
+    );
+  }
 }
 
-style(Fold, ($) => ({
-  background: $.paper,
-  edge: 'Bottom',
-  ':is([open])': { _arrow: { transform: 'rotate(180deg)' } },
+style(Bar, ($) => ({
+  _details: {
+    position: 'relative',
+    shelf: true,
+    ':is([open])': { _arrow: { transform: 'rotate(180deg)' } }
+  },
   _summary: {
-    row: 6,
+    row: 12,
+    justifyContent: 'space-between',
+    boxSizing: 'border-box',
     height: 40,
-    padding: [0, 24],
+    paddingInline: 'max(32px, calc(50% - 418px))',
     color: $.soft,
     $narrow: { paddingInline: 16 }
   },
-  _arrow: { transition: { transform: 150 } },
+  _label: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap'
+  },
+  _section: { color: $.ink, fontWeight: 600 },
+  _arrow: { flex: 'none', transition: { transform: 150 } },
   _body: {
-    maxHeight: '50vh',
+    position: 'absolute',
+    inset: ['100%', 0, 'auto'],
+    zIndex: 1,
+    maxHeight: '60vh',
     overflowY: 'auto',
     overscrollBehavior: 'contain',
-    padding: [4, 24, 16],
+    padding: [8, 'max(32px, calc(50% - 418px))', 16],
+    background: $.paper,
+    edge: 'Bottom',
+    boxShadow: '0 16px 24px -16px rgb(0 0 0 / 0.25)',
     $narrow: { paddingInline: 16 }
   }
 }));

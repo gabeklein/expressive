@@ -79,7 +79,7 @@ function Heading(props: any) {
 
 ## Prose
 
-`Mdx` with a look for reading - articles, changelogs, policies. `Article` puts the frontmatter's `title` and `description` above the content, so a page starts at `##`. Pages open at their top or hash.
+`Mdx` with a look for reading - articles, changelogs, policies. `Article` puts the frontmatter's `title` and `description` above the content, so a page starts at `##`. Pages open at their top or hash, sliding sideways in the order the section lists them, where the browser has view transitions and the reader hasn't asked for less motion. A page outside the section, or a `.tsx` one, just swaps. A page that keeps waiting on data once loaded swaps too. Back and Forward animate where the browser has the Navigation API, to pages left since the section opened. Tune it with global CSS on `::view-transition-old(root)` and `::view-transition-new(root)` - `--mdx-way` is `1` toward a later page, `-1` toward an earlier one - or turn the motion off: `::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none }`.
 
 Pages use these without importing; other code imports them from `@expressive/mdx`:
 
@@ -183,7 +183,7 @@ export default class Guide extends Docs {
 | `Links()` | Below it - `Search` and `ThemeToggle` unless replaced |
 | `Nav()` | The section's pages |
 | `Foot()` | The sidebar's end - empty |
-| `Contents({ over })` | The page's headings; `over` on a narrow screen |
+| `Contents({ over })` | The page's headings; `over` in a bar naming the section being read, on a screen without room beside |
 | `Pager()` | Previous and next |
 | `Article({ children })` | The page |
 | `Default()` | The page for an unknown path below the section |
