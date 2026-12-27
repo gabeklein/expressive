@@ -11,7 +11,7 @@ export interface Link {
 /**
  * Given to a class's static `serve` - whether the request already passed every gate before another served class.
  *
- * False for a class not served at one address, and for one behind a gate the call being answered is not behind.
+ * True for a class beside the call in its module. Otherwise false for a class not served at one address, one behind a gate the call is not behind, and one below a path param the call's folder does not share.
  * Runs no gate.
  */
 export type Passed = (type: Function) => Promise<boolean>;
@@ -24,7 +24,7 @@ interface Held {
 const HELD = new WeakMap<Function, Held>();
 const ADDRESS = new WeakMap<Function, string | undefined>();
 
-/** The class a call from `serve` answers for, and its answer given a `reach`. */
+/** The class a call from `serve` answers for, and its answer given a `passed`. */
 export const heldBy = (call: Function) => HELD.get(call);
 
 /** The one address `type` is served at - none for a class served at two. */

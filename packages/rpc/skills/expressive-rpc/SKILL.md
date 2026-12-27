@@ -154,7 +154,7 @@ await Note.add({ text: "Hello" });   // whatever the package's client class offe
 The base carries one static per side:
 
 - In `rpc-runtime`: `static remote({ address, name, send })` returns the client's class. `send(body)` is one call named after the class, at `address` - through the folder's gates, [values](#values) both ways, resolving what `serve` returned.
-- In the entry the server imports: `static serve(body, passed)` answers it, called on the app's own class. `await passed(Other)` is whether the request already passed every gate before another class a call serves - for a request naming more than its own class. False when `Other` is not served at one address or sits behind a gate the call is not behind. It runs no gate.
+- In the entry the server imports: `static serve(body, passed)` answers it, called on the app's own class. `await passed(Other)` is whether the request already passed every gate before another class a call serves - for a request naming more than its own class. True for a class beside the call in its module; otherwise false when `Other` is not served at one address, sits behind a gate the call is not behind, or below a path param the call's folder does not share. It runs no gate.
 
 rpc carries `body` and the answer and reads neither. An `rpc-runtime` that is missing or not an ES module fails the build, as does a target outside the package; a base without `remote` throws when the stub loads, one without `serve` when the server starts.
 

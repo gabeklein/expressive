@@ -443,6 +443,60 @@ describe("api calls", () => {
     expect((await fetch("/base/api", call())).status).toBe(404);
   });
 
+  it("will tell a class's serve which other classes sit behind only gates the request passed", async () => {
+    const types: Record<string, Function> = {};
+
+    class Asks {
+      static serve(this: typeof Asks, body: { to: string }, passed: (type: Function) => Promise<boolean>) {
+        return passed(types[body.to]);
+      }
+    }
+
+    const made = (name: string) => (types[name] = { [name]: class extends Asks {} }[name]);
+    const held = (path: string[], name: string) => callable(path, { [name]: made(name) }, { [name]: ["body"] });
+    const gate = vi.fn();
+
+    const fetch = serve([
+      route(["shop"], { default: () => gate("shop") }, "gate"),
+      route(["admin"], { default: () => gate("admin") }, "gate"),
+      route(["café"], { default: () => gate("café") }, "gate"),
+      route(["org", ":id"], { default: () => gate("org") }, "gate"),
+      held(["open"], "Open"),
+      held(["shop"], "Shop"),
+      held(["shop", "books"], "Book"),
+      held(["shop", "pens"], "Pen"),
+      held(["admin", "staff"], "Staff"),
+      held(["café", "notes"], "Brew"),
+      held(["café", "desk"], "Bean"),
+      held(["org", ":id", "notes"], "Note"),
+      held(["org", ":id", "desk"], "Desk"),
+    ]);
+
+    const passed = async (path: string, to: string) => (await fetch(path, call([{ to }]))).json();
+
+    for (const path of ["/api/shop/books/Book", "/api/caf%C3%A9/notes/Brew", "/api/org/7/notes/Note", "/api/open/Open", "/api/admin/staff/Staff"])
+      await fetch(path, call([{ to: "Open" }]));
+
+    gate.mockClear();
+
+    expect(await passed("/api/shop/books/Book", "Pen")).toBe(true);
+    expect(await passed("/api/shop/books/Book", "Shop")).toBe(true);
+    expect(await passed("/api/shop/books/Book", "Open")).toBe(true);
+    expect(await passed("/api/caf%C3%A9/notes/Brew", "Bean")).toBe(true);
+    expect(await passed("/api/org/7/notes/Note", "Desk")).toBe(true);
+    expect(gate.mock.calls).toEqual([["shop"], ["shop"], ["shop"], ["café"], ["org"]]);
+
+    gate.mockClear();
+
+    expect(await passed("/api/shop/books/Book", "Staff")).toBe(false);
+    expect(await passed("/api/admin/staff/Staff", "Book")).toBe(false);
+
+    for (const to of ["Shop", "Book", "Staff", "Bean", "Desk"])
+      expect(await passed("/api/open/Open", to)).toBe(false);
+
+    expect(gate.mock.calls).toEqual([["shop"], ["admin"]]);
+  });
+
   it("will answer a call that is a class through its static serve, called on the class beside the module's functions, under the folder's gate", async () => {
     class Table {
       static rows: string[] = [];

@@ -1,4 +1,4 @@
-import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, attempt, decode, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
 import { ensureInstalled, pass, within } from "../context";
@@ -89,6 +89,8 @@ async function answer(request: Request, signature: Signature | undefined, sites:
 }
 
 const unseated: Seats = async () => undefined;
+const param = (part: string) => part === "*" || part.startsWith(":");
+const alike = (part: string, own = "") => part === own || !param(part) && !param(own) && part === decode(own);
 
 /** Answer a call to one of `endpoints`, found by its path: the endpoint's, then the call's name. */
 export async function dispatch(request: Request, endpoints: () => Endpoint[], dev: boolean, seats = unseated, skip = 0): Promise<Response> {
@@ -112,9 +114,11 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
 
     if (!other || !await holds(other)) return false;
 
+    const differs = folder.findIndex((part, i) => !alike(part, pattern[i]));
+    const shared = differs < 0 ? folder.length : differs;
     const gates = await Promise.all(folder.concat("").map((_, depth) => seats(folder.slice(0, depth))));
 
-    return gates.every((gate, depth) => !gate || folder.slice(0, depth).join("/") === pattern.slice(0, depth).join("/"));
+    return !folder.slice(shared).some(param) && !gates.slice(shared + 1).some(Boolean);
   };
 
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>

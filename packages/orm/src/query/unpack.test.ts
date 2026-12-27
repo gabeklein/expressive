@@ -285,6 +285,16 @@ describe("query", () => {
 
     await expect(ask(tree, [], passed)).resolves.toEqual({ data: expect.any(Array) });
     expect(passed).not.toHaveBeenCalledWith(Post);
+    class Twin extends Type {}
+    class Other extends Type {}
+
+    const twin = { Post: class extends Type {} }.Post;
+
+    Memory.new({ Twin, Other, twin });
+    Twin.on({ read: () => true });
+    Object.defineProperty(Other, "name", { value: "Twin" });
+
+    await expect(Twin.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Twin" }], where: [], order: [] } })).resolves.toEqual({ data: 0 });
     await expect(ask({ tables: [{ type: "Nope" }] })).resolves.toEqual({ error: { code: "unknown", message: "Type Nope is not served by this connection." } });
   })
 

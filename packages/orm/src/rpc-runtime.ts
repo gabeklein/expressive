@@ -20,6 +20,7 @@ interface Shape {
 
 interface Served {
   send: Link["send"];
+  type: Function;
   depth: number;
   shape?: Shape;
   asked?: Promise<Shape>;
@@ -61,7 +62,7 @@ function equipped(type: object){
     return from.query;
 
   throw from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
-    ([{ equip }, shape]) => from.query = equip(type as Function, shape, {
+    ([{ equip }, shape]) => from.query = equip(from.type, shape, {
       depth: from.depth,
       ask: body => ask(type, body),
       stale: () => from.asked = from.equipped = from.query = undefined,
@@ -236,7 +237,7 @@ class Type extends Model {
   static remote(this: typeof Type, { address, name, send }: Link): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
-    SERVED.set(type, { send, depth: address.split("/").length });
+    SERVED.set(type, { send, type, depth: address.split("/").length });
     NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
     shape(type).catch(() => {});
 

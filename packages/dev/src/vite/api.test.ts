@@ -153,6 +153,15 @@ describe("scanApi", () => {
     ]);
   });
 
+  it("will refuse a name that would break its path", () => {
+    const { problems } = scanApi(project({ "api/a%41/index.ts": GATE, "api/b#.ts": GET, "api/c/ok.ts": GET }));
+
+    expect(problems).toEqual([
+      "api/a%41: a name in api/ can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+      "api/b#.ts: a name in api/ can't hold \", :, *, #, ?, % or \\ - they would break its path; rename it.",
+    ]);
+  });
+
   it("will refuse a param it can't name, a rest folder, one named twice on a path, and two in a folder", () => {
     const { routes, problems } = scanApi(project({
       "api/a/[].ts": GET,

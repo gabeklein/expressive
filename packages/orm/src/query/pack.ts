@@ -27,6 +27,8 @@ const JOINED = new WeakSet<Cond>();
 const SENDERS = new WeakMap<Table, Sender>();
 const NAMES = new WeakMap<Table, string>();
 
+const held = <T>(map: WeakMap<Table, T>, type?: Table): T | undefined => type && (map.get(type) ?? held(map, Object.getPrototypeOf(type)));
+
 class Relation extends Field {
   declare to: string;
   declare entity?: Table;
@@ -58,7 +60,7 @@ const connection = {
       throw new Error("A Query on a client only reads - writes and raw SQL run on the server.");
 
     const tree = pack(builder);
-    const [first, ...rest] = Array.from(builder.tables.values(), table => SENDERS.get(table.type!)!);
+    const [first, ...rest] = Array.from(builder.tables.values(), table => held(SENDERS, table.type)!);
     const { ask } = rest.reduce((deepest, next) => next.depth > deepest.depth ? next : deepest, first);
     const send = (args?: unknown[]) => ask({ op: "query", tree, args });
 
@@ -149,7 +151,7 @@ function pack(builder: Builder): Tree {
     tables: tables.map(table => {
       const from = VIA.get(table);
 
-      return from ? { from: [tables.indexOf(from[0]), from[1]] } : { type: NAMES.get(table.type!)!, optional: table.optional || undefined };
+      return from ? { from: [tables.indexOf(from[0]), from[1]] } : { type: held(NAMES, table.type)!, optional: table.optional || undefined };
     }),
     where: [
       ...tables.flatMap(table => table.joins.filter(cond => !JOINED.has(cond))),

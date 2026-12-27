@@ -429,6 +429,20 @@ describe("client query", () => {
     expect(await Query((where: Any) => where(tales).bard.name)).toEqual(expect.any(Array));
   })
 
+  it("will query a class extending one from a server, whichever is used first", async () => {
+    const { stand, Author } = await seeded();
+    const first = stand(Author);
+    const second = stand(Author);
+
+    class Mine extends first {}
+    class Yours extends second {}
+
+    expect(await Query((where: Any) => where(Mine).name)).toEqual(["Ann", "Ben"]);
+    expect(await Query((where: Any) => where(first).name)).toEqual(["Ann", "Ben"]);
+    expect(await Query((where: Any) => where(second).name)).toEqual(["Ann", "Ben"]);
+    expect(await Query((where: Any) => where(Yours).name)).toEqual(["Ann", "Ben"]);
+  })
+
   it("will send through the class deepest in its server's folders, the first among equals", async () => {
     const { stand, sent, Author, Post } = await seeded();
     const posts = stand(Post, "/api/Post");
