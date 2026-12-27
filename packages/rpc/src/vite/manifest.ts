@@ -1,7 +1,8 @@
 import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
-import { serverOf } from "../remote";
+import { kebab } from "../kebab";
+import { serverFor } from "../remote";
 import { RESERVED, type Tree as CallTree } from "../route";
 import type { ErrorClass, Parent, ClientClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
@@ -91,7 +92,7 @@ export class Manifest<E extends Exposed = Exposed> {
     const json = JSON.stringify;
     const local = localsOf(exposed);
     const remotes = remoteLines(exposed, local);
-    const imported = ["call", "define", ...(exposed.remotes?.length ? ["clientOf"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
+    const imported = ["call", "define", ...(exposed.remotes?.length ? ["clientFor"] : [])].map(name => (local(name) === name ? name : `${name} as ${local(name)}`));
 
     return [
       `import { ${imported.join(", ")} } from ${json(from)};`,
@@ -137,7 +138,7 @@ function remoteLines({ remotes = [] }: Exposed, local: (name: string) => string)
       imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(from)};`);
     }
 
-    return `export const ${name} = /* @__PURE__ */ ${local("clientOf")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
+    return `export const ${name} = /* @__PURE__ */ ${local("clientFor")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
   });
 
   return { imports, lines };
@@ -209,7 +210,7 @@ export class Calls extends Manifest {
   }
 
   check(exposed: Exposed) {
-    const taken = [...addressOf(exposed), ...exposed.calls, ...(exposed.remotes ?? []).map(({ name }) => name)].find(name => RESERVED.has(name));
+    const taken = [...addressOf(exposed), ...exposed.calls, ...(exposed.remotes ?? []).map(({ name }) => kebab(name))].find(name => RESERVED.has(name));
 
     if (taken) throw new Error(`${labelOf(exposed)}: "${taken}" is reserved for the client - name it otherwise.`);
 
@@ -249,7 +250,15 @@ export class Calls extends Manifest {
       if (exposed.module) layer = child(layer, exposed.module, addressOf(exposed), exposed);
 
       for (const name of exposed.calls) layer.calls.set(name, { exposed, name });
-      for (const { name, address } of exposed.remotes ?? []) layer.calls.set(name, { exposed, name, remote: address });
+
+      for (const { name, address } of exposed.remotes ?? []) {
+        const id = kebab(name);
+        const other = layer.calls.get(id);
+
+        if (other) throw new Error(`${labelOf(exposed)}: ${other.name} and ${name} are both served at /${[...addressOf(exposed), id].join("/")} - rename one.`);
+
+        layer.calls.set(id, { exposed, name, remote: address });
+      }
     }
 
     const clashes = (layer: Layer<G>, path: string[]) => {
@@ -286,17 +295,17 @@ export class Calls extends Manifest {
     };
 
     const errors = modules.filter(exposed => exposed.errors.length);
-    const remotes = modules.flatMap(exposed => (exposed.remotes ?? []).map(({ name, address }) => `${json(address)}: ${alias(exposed.file)}.${name}`));
+    const remotes = modules.flatMap(exposed => (exposed.remotes ?? []).map(({ name, address }) => `${json(address)}: { ${name}: ${alias(exposed.file)}.${name} }`));
 
     return [
-      `import { install, ${remotes.length ? "serverOf, " : ""}verify } from "@expressive/rpc/protocol";`,
+      `import { install, ${remotes.length ? "serverFor, " : ""}verify } from "@expressive/rpc/protocol";`,
       `import { handler, route } from "@expressive/rpc/http";`,
       ...files.map(file => `import * as ${alias(file)} from ${json(file)};`),
       "",
       "install();",
       "",
       ...errors.map(exposed => `verify(${json(labelOf(exposed))}, { calls: {}, classes: { ${exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`).join(", ")} } });`),
-      ...(remotes.length ? [`const held = serverOf({ ${remotes.join(", ")} });`] : []),
+      ...(remotes.length ? [`const held = serverFor({ ${remotes.join(", ")} });`] : []),
       `const errors = { ${errors.flatMap(exposed => exposed.errors.map(({ name }) => `${json(name)}: ${alias(exposed.file)}.${name}`)).join(", ")} };`,
       "",
       `const api = ${render(layout, "")};`,
@@ -309,12 +318,12 @@ export class Calls extends Manifest {
   async build(gates: Map<string, () => Promise<unknown>>, load: Load, route: Route, verify: (file: string, exports: Exports) => void) {
     const layout = this.layout(gates);
     const errors: Record<string, unknown> = {};
-    const classes: Record<string, unknown> = {};
+    const classes: Record<string, Record<string, unknown>> = {};
 
     for (const exposed of this.modules.values())
-      for (const { name, address } of exposed.remotes ?? []) classes[address] = (await load(exposed.file))[name];
+      for (const { name, address } of exposed.remotes ?? []) classes[address] = { [name]: (await load(exposed.file))[name] };
 
-    const held = serverOf(classes);
+    const held = serverFor(classes);
 
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};

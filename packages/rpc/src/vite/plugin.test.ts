@@ -1053,9 +1053,9 @@ describe("remote classes", () => {
     const server = await serve(project(REMOTE));
     const stub = (await server.transformRequest("/api/admin/notes.ts"))!.code;
 
-    expect(stub).toMatch(/clientOf \} from ".*rpc\/src\/index\.ts"/);
+    expect(stub).toMatch(/clientFor \} from ".*rpc\/src\/index\.ts"/);
     expect(stub).toMatch(/import \{ Table as r0 \} from "\/node_modules\/tally\/rpc-runtime\.js/);
-    expect(stub).toContain(`export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`);
+    expect(stub).toContain(`export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`);
     expect(stub).toContain(`export const Invalid = define("Invalid", "Invalid");\nexport const Full = define("Full", "Full");`);
     expect(stub.match(/tally/g)).toHaveLength(1);
     expect(stub).not.toContain("faults");
@@ -1067,9 +1067,9 @@ describe("remote classes", () => {
 
     await server.transformRequest("/api/admin/notes.ts");
 
-    expect(await post("/admin/notes", "Note", [{ add: { text: "hi" } }], "user")).toMatchObject({ status: 403 });
-    expect(await post("/admin/notes", "Note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { id: 1, text: "hi" } });
-    expect(await post("/admin/notes", "Note", [{}], "admin")).toMatchObject({ status: 200, body: [{ id: 1, text: "hi" }] });
+    expect(await post("/admin/notes", "note", [{ add: { text: "hi" } }], "user")).toMatchObject({ status: 403 });
+    expect(await post("/admin/notes", "note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { id: 1, text: "hi" } });
+    expect(await post("/admin/notes", "note", [{}], "admin")).toMatchObject({ status: 200, body: [{ id: 1, text: "hi" }] });
     expect(await post("/admin/notes", "fail", [], "admin")).toMatchObject({ status: 500, body: { type: "Invalid", detail: "Bad note." } });
     expect(await post("/admin/notes", "fill", [], "admin")).toMatchObject({ status: 500, body: { type: "Full", detail: "No room." } });
     expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
@@ -1099,10 +1099,10 @@ describe("remote classes", () => {
     const { server, post } = await listen(project({ ...REMOTE, "api/kinds.ts": `import { Table } from "tally"; export class Kind extends Table {} export class Sub extends Kind {}` }));
     const stub = (await server.transformRequest("/api/kinds.ts"))!.code;
 
-    expect(stub).toContain(`export const Kind = /* @__PURE__ */ clientOf(r0, at, "Kind");\nexport const Sub = /* @__PURE__ */ clientOf(Kind, at, "Sub");`);
-    expect(await post("/kinds", "Sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { id: 1, text: "sub" } });
-    expect(await post("/kinds", "Kind", [{}], "user")).toEqual({ status: 200, body: [] });
-    expect(await post("/kinds", "Sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
+    expect(stub).toContain(`export const Kind = /* @__PURE__ */ clientFor(r0, at, "Kind");\nexport const Sub = /* @__PURE__ */ clientFor(Kind, at, "Sub");`);
+    expect(await post("/kinds", "sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { id: 1, text: "sub" } });
+    expect(await post("/kinds", "kind", [{}], "user")).toEqual({ status: 200, body: [] });
+    expect(await post("/kinds", "sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
   });
 
   it("will stub a class again once its linked package gains or loses its rpc-runtime", async () => {
@@ -1125,7 +1125,7 @@ describe("remote classes", () => {
 
     await settled();
     writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`), { timeout: 5000 });
 
     await settled();
     writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
@@ -1138,7 +1138,7 @@ describe("remote classes", () => {
     expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
 
     writeFileSync(join(root, "linked/tally/rpc-runtime.js"), vendor("rpc-runtime.js"));
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`), { timeout: 5000 });
   }, 15_000);
 
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
@@ -1159,9 +1159,9 @@ describe("remote classes", () => {
 
     const stub = (await server.transformRequest("/api/notes.ts?rpc"))!.code;
 
-    expect(stub).toContain(`export const Note = /* @__PURE__ */ clientOf(`);
+    expect(stub).toContain(`export const Note = /* @__PURE__ */ clientFor(`);
     expect(stub).not.toContain("Secret");
-    expect(await post("/notes", "Note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { id: 1, text: "hi" } });
+    expect(await post("/notes", "note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { id: 1, text: "hi" } });
     expect(await post("/notes", "hidden")).toMatchObject({ status: 404 });
     expect(await post("/notes", "Secret", [{}])).toMatchObject({ status: 404 });
 
@@ -1169,7 +1169,7 @@ describe("remote classes", () => {
     server.environments.client.moduleGraph.invalidateAll();
     await server.transformRequest("/api/index.ts");
 
-    expect(await post("/notes", "Note", [{}])).toMatchObject({ status: 404 });
+    expect(await post("/notes", "note", [{}])).toMatchObject({ status: 404 });
     expect(await post("/notes", "list")).toEqual({ status: 200, body: [] });
   });
 
@@ -1195,8 +1195,8 @@ describe("remote classes", () => {
     expect(entry).not.toContain("server only");
     expect(entry).not.toContain("the faults package");
     expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
-    expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "user")).toMatchObject({ status: 403 });
-    expect(await post("/api/admin/notes/Note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { id: 1, text: "built" } });
+    expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "user")).toMatchObject({ status: 403 });
+    expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { id: 1, text: "built" } });
     expect(await post("/api/admin/notes/fail", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Invalid" } });
     expect(await post("/api/admin/notes/fill", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Full" } });
   });
