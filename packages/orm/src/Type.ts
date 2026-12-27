@@ -1036,9 +1036,9 @@ abstract class Type extends Model {
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
-   *
-   * @param passed Whether the request already passed every gate before another class it names - a relation's or a joined one's. Without it only this class is served.
    */
+  static serve(this: Type.Class, body: unknown): Promise<unknown>;
+
   static async serve(this: Type.Class, body: unknown, passed?: (type: Function) => Promise<boolean>): Promise<unknown> {
     return (await import('./remote')).serve(this as unknown as typeof Type, body, passed);
   }

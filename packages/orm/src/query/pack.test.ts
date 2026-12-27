@@ -37,7 +37,7 @@ function world(){
     send: async (body: Any) => {
       sent(served, body.op);
 
-      return structuredClone(await served.serve(structuredClone(body), passed));
+      return structuredClone(await (served as Any).serve(structuredClone(body), passed));
     }
   });
 
@@ -463,7 +463,7 @@ describe("client query", () => {
 
     Bard.on({ read: () => open });
 
-    const tales: Any = Thin.remote({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await Tale.serve(structuredClone(body), async () => true)) });
+    const tales: Any = Thin.remote({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await (Tale as Any).serve(structuredClone(body), async () => true)) });
 
     await expect(Query((where: Any) => where(tales).bard.name)).rejects.toThrow("Bard isn't served to this request, so bard can't be queried through.");
 
@@ -533,7 +533,7 @@ describe("client query", () => {
       send: async (body: Any) => {
         sent(served, body.op);
 
-        return structuredClone(await served.serve(structuredClone(body), async type => type !== Poet));
+        return structuredClone(await (served as Any).serve(structuredClone(body), async (type: Function) => type !== Poet));
       }
     });
 

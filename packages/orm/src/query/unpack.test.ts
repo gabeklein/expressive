@@ -28,7 +28,7 @@ function world(){
   const db = Memory.new({ Author, Post });
   const passed = vi.fn(async (_type: Function) => true);
 
-  const ask = (tree: Any, args: Any = [], through: Any = passed) => Post.serve({
+  const ask = (tree: Any, args: Any = [], through: Any = passed) => (Post as Any).serve({
     v: 1,
     op: "query",
     args,
@@ -342,7 +342,7 @@ describe("shape", () => {
     Person.on({ read: () => true });
 
     const passed = vi.fn(async () => true);
-    const { data } = await Person.serve({ v: 1, op: "shape" }, passed) as Any;
+    const { data } = await (Person as Any).serve({ v: 1, op: "shape" }, passed) as Any;
 
     expect(data).toMatchObject({ name: "Person", fields: { org: { to: "Org" }, boss: { to: "Person" } }, related: { Org: { name: "Org", key: ["id"], fields: { head: { to: "Person" } } } } });
     expect(Object.keys(data.related)).toEqual(["Org"]);
@@ -350,7 +350,7 @@ describe("shape", () => {
     expect(data.fields.den).toMatchObject({ to: "Den" });
 
     await expect(Person.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { related: {} } });
-    await expect(Person.serve({ v: 1, op: "shape" }, async () => false)).resolves.toMatchObject({ data: { related: {} } });
+    await expect((Person as Any).serve({ v: 1, op: "shape" }, async () => false)).resolves.toMatchObject({ data: { related: {} } });
   })
 
   it("will describe thirty-two classes at most", async () => {

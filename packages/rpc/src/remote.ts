@@ -9,7 +9,7 @@ export interface Link {
 }
 
 /**
- * Given to a class's static `serve` - whether the request already passed every gate before another served class.
+ * Given to a class's static `serve` after its body, for this repo's own packages - whether the request already passed every gate before another served class.
  *
  * True for a class beside the call in its module. Otherwise false for a class not served at one address, one behind a gate the call is not behind, and one below a path param the call's folder does not share.
  * Runs no gate.
@@ -33,7 +33,7 @@ export const servedAt = (type: Function) => ADDRESS.get(type);
 /**
  * The call answering each remote class's stand-in, by the address the class is served at.
  *
- * Each `send` of a stand-in reaches its class's static `serve(body, passed)`, called on that class.
+ * Each `send` of a stand-in reaches its class's static `serve(body)`, called on that class.
  * Throws if a class has no static `serve`.
  */
 export function serve(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
