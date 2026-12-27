@@ -6,7 +6,7 @@ import { Route } from '@expressive/dev';
 import { Router } from '@expressive/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Fold, Pager, Sidebar, Toc } from './nav';
+import { Bar, Pager, Sidebar, Toc } from './nav';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 const Body = () => <p>body</p>;
@@ -134,20 +134,98 @@ it('will mark the heading being read, passing one that is not there', async () =
   unmount();
 });
 
-it('will fold on following a link in it', async () => {
-  const root = document.createElement('div');
-  const unmount = render(
-    <Fold label="Contents">
-      <a href="#a">A</a>
-    </Fold>,
-    root
-  );
-  const details = root.querySelector('details')!;
+describe('Bar', () => {
+  const entries = [
+    { depth: 3, id: 'early', title: 'Early' },
+    { depth: 2, id: 'a', title: 'A' },
+    { depth: 3, id: 'b', title: 'B' },
+    { depth: 2, id: 'c', title: 'C' }
+  ];
 
-  details.open = true;
-  root.querySelector<HTMLElement>('summary + div')!.click();
-  expect(details.open).toBe(true);
-  root.querySelector('a')!.click();
-  expect(details.open).toBe(false);
-  unmount();
+  async function show() {
+    const root = document.createElement('div');
+    const tops: Record<string, number> = { early: 90, a: 300, b: 600, c: 900 };
+
+    document.body.innerHTML = entries
+      .map(({ id }) => `<p id="${id}"></p>`)
+      .join('');
+    document.body.append(root);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        return { top: tops[this.id], bottom: 40 } as DOMRect;
+      }
+    );
+
+    const unmount = render(<Bar entries={entries} />, root);
+    const scroll = async (by: number) => {
+      for (const id in tops) tops[id] -= by;
+      dispatchEvent(new Event('scroll'));
+      await settle();
+    };
+
+    await settle();
+    return {
+      details: root.querySelector('details')!,
+      read: () => [
+        root.querySelector('summary')!.textContent,
+        root.querySelector('summary')!.getAttribute('aria-label'),
+        root.querySelector('[aria-current]')!.textContent
+      ],
+      root,
+      scroll,
+      unmount
+    };
+  }
+
+  it('will name the section whose heading has reached it', async () => {
+    const { read, scroll, unmount } = await show();
+
+    expect(read()).toEqual(['On this page', null, 'Early']);
+    await scroll(30);
+    expect(read()).toEqual(['On this page', null, 'Early']);
+    await scroll(200);
+    expect(read()).toEqual(['On this page', null, 'Early']);
+    await scroll(5);
+    expect(read()).toEqual(['A', 'On this page: A', 'A']);
+    await scroll(300);
+    expect(read()).toEqual(['A', 'On this page: A', 'B']);
+    await scroll(300);
+    expect(read()).toEqual(['C', 'On this page: C', 'C']);
+    unmount();
+  });
+
+  it('will wait to be shown before it reads', () => {
+    const bar = Bar.new({ entries });
+
+    dispatchEvent(new Event('scroll'));
+    expect(bar.reading).toBe('');
+    bar.set(null);
+  });
+
+  it('will close on following a link, a press elsewhere and Escape', async () => {
+    const { details, root, unmount } = await show();
+    const press = (target: Element) =>
+      target.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    const type = (key: string) =>
+      dispatchEvent(new KeyboardEvent('keydown', { key }));
+    const body = root.querySelector<HTMLElement>('summary + div')!;
+
+    details.open = true;
+    body.click();
+    press(body);
+    type('a');
+    expect(details.open).toBe(true);
+
+    root.querySelector('a')!.click();
+    expect(details.open).toBe(false);
+
+    details.open = true;
+    press(document.body);
+    expect(details.open).toBe(false);
+
+    details.open = true;
+    type('Escape');
+    expect(details.open).toBe(false);
+    unmount();
+  });
 });

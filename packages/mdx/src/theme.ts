@@ -68,6 +68,29 @@ class Own extends Theme {
     };
   }
 
+  /** What stays in view as the page passes under it, fading out below a line. */
+  shelf() {
+    return {
+      background: 'var(--mdx-paper)',
+      '::before': {
+        content: "''",
+        position: 'absolute',
+        inset: ['100%', 0, 'auto'],
+        height: 28,
+        background: 'linear-gradient(var(--mdx-paper) 8px, transparent)',
+        pointerEvents: 'none'
+      },
+      '::after': {
+        content: "''",
+        position: 'absolute',
+        inset: ['auto', 10, 0],
+        height: 2,
+        borderRadius: 2,
+        background: 'var(--mdx-line)'
+      }
+    };
+  }
+
   /** Text beside the page. */
   aside() {
     return { fontSize: '0.875rem', lineHeight: '20px' };

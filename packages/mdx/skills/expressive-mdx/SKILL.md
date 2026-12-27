@@ -183,7 +183,7 @@ export default class Guide extends Docs {
 | `Links()` | Below it - `Search` and `ThemeToggle` unless replaced |
 | `Nav()` | The section's pages |
 | `Foot()` | The sidebar's end - empty |
-| `Contents({ over })` | The page's headings; `over` on a narrow screen |
+| `Contents({ over })` | The page's headings; `over` in a bar naming the section being read, on a screen without room beside |
 | `Pager()` | Previous and next |
 | `Article({ children })` | The page |
 | `Default()` | The page for an unknown path below the section |
