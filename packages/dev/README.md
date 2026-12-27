@@ -524,16 +524,15 @@ api/photo/[id].ts     /api/photo/:id - a param
 api/docs/[...path].ts /api/docs/* - a rest param
 api/(auth).ts         /api/auth and everything below it, with a default
 api/account.ts        plain code - the calls the app imports, at /api/account/<name>
-api/account/index.ts  the gate for account/, (account).ts and account.ts
+api/account/index.ts  default: the gate for account/, (account).ts and account.ts; the rest plain code
 api/store.ts          plain code - a helper, never served
 ```
 
-`(name).ts` is an HTTP route and the only module in the URL tree. `index.ts` is its folder's gate.
-Either may export anything beside what it serves - a gate's authorization helpers, say, which other
-server modules import - but nothing more of it is served, and the client imports only its types.
-An export differing from a served name only by case (`post`), or `HEAD`, fails.
+`(name).ts` is an HTTP route and the only module in the URL tree. It may export helpers for other
+server modules, but the client imports only its types, and an export differing from a served name
+only by case (`post`), or `HEAD`, fails.
 Any other file is plain code that exports anything; only the async functions the app imports from
-it are served, as calls. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
+it are served, as calls. An `index.ts` is plain code too, except that its `default` is its folder's gate. Folders are plain: `api/account/(me).ts` serves `/api/account/me`, and
 the route at `/api/account` is `api/(account).ts` beside the folder. `*.test.*`,
 `*.spec.*` and `.d.ts` files are skipped. Routes take no parameters - they read the request from
 `Current`, and URL params on `this`:
@@ -581,7 +580,7 @@ export async function POST() {
   `{ message }`, anything else a logged 500); return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
-  params; a route sees the full match's. An `index.ts` only gates - verbs or calls there fail.
+  params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.
 - Matching is exact and case-sensitive, on decoded segments. A fixed name beats a param, which beats
   a rest param or a `default`, and a segment never backtracks. A malformed `%` escape is a 400. An
@@ -649,7 +648,11 @@ import { rename, Taken } from "../api/account";
 - A plain module's calls sit on static paths: importing a call below a `[name]` folder fails dev and
   the build. A `_` module's calls may take params - see below.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
-  name fails - and only types from a route or gate.
+  name fails - and only types from a route.
+- A module may re-export calls and `Error` classes of other `api/` modules, an `index.ts` collecting
+  them for the app say: `export * as orders from "./orders"`, `export { search } from "./catalog"`
+  or `export *`. Each is served where it is declared, under that module's gates, and only once the
+  client imports it.
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
 Model or function in a call, a gate or a route: `.url`, `.cookies`, `.request`, `.params`, `.env`,
@@ -671,10 +674,10 @@ The dev server and the build fail on:
 - one error class name exported by a gate and a route on one path - the build fails; dev logs it on
   save;
 - `app/(api)/`, `app/(api).tsx` or `public/api/` beside `api/`, in any case;
-- a client module importing, through an alias too, anything but types from a route or a gate, or
+- a client module importing, through an alias too, anything but types from a route, or
   from a plain module a name that isn't an async function or `Error` class, a call below a `[name]`
-  folder, a call named like a route in its folder, or an error class a gate or route on its
-  path exports too.
+  folder, a call named like a route in its folder, or an error class or call another module on
+  its path exports too.
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
 lands on the next one; a file added, removed or renamed under `api/` is picked up as well. `api/`
