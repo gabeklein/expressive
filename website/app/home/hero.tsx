@@ -7,7 +7,7 @@ import { Counter } from './counter';
 import { style } from './style';
 
 const size = __SIZES__?.['react: typical app'];
-const version = __VERSIONS__['@expressive/mvc'];
+const version = __VERSIONS__['@expressive/react'];
 
 export function Hero() {
   return (
