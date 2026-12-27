@@ -1,0 +1,8 @@
+declare const __VERSIONS__: Record<string, string>;
+declare const __TESTS__: number;
+declare const __SIZES__: Record<string, number> | null;
+
+declare module '*?snippet' {
+  const snippet: { html: string; tokens: number };
+  export default snippet;
+}
