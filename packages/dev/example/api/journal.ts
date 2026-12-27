@@ -8,11 +8,11 @@ export class Entry extends Type {
   text = str();
   written = date({ fallback: now });
 
-  static read() {
+  protected static read() {
     return true;
   }
 
-  static write() {
+  protected static write() {
     return true;
   }
 

@@ -153,7 +153,7 @@ class Remote extends Connection {
    *
    * @example
    * class User extends Entity {
-   *   static read(){ return true }
+   *   protected static read(){ return true }
    * }
    *
    * const serve = Remote.handle(db, { expose: { User: ["name"] } });
@@ -571,7 +571,7 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
   const scope: Type.Constraint[] = [];
   const key = op == "select" ? "read" : "write";
 
-  if (!type.read && !type.write)
+  if (!type["read"] && !type["write"])
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
 
   const refuse = () => op == "select"
@@ -585,7 +585,7 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
   if (type[key] != null && typeof type[key] != "function")
     throw new RemoteError("failed", "Request failed.", new Error(`${type.name}.${key} must be a function returning a rule.`));
 
-  const rule: unknown = key == "read" ? type.read?.() : type.write?.(WRITES[op as keyof typeof WRITES]);
+  const rule: unknown = key == "read" ? type["read"]?.() : type["write"]?.(WRITES[op as keyof typeof WRITES]);
 
   if (rule === true)
     return scope;

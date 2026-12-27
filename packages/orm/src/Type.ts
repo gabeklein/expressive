@@ -683,17 +683,18 @@ abstract class Type extends Model {
    * A subclass inherits it, and one it declares replaces its parent's, as any static - `super.read()` reaches it.
    * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
    * Return `Type.Rule` of the class for its properties to be checked.
+   * To assign one from outside the class, redeclare it there without a body - `static read?(): Type.Rule<Note>`.
    *
    * @example
    * class Note extends Type {
    *   owner = num();
    *
-   *   static read(): Type.Rule<Note> {
+   *   protected static read(): Type.Rule<Note> {
    *     return { owner: session.user };
    *   }
    * }
    */
-  static read?(): Type.Rule<any>;
+  protected static read?(): Type.Rule<any>;
 
   /**
    * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
@@ -703,7 +704,7 @@ abstract class Type extends Model {
    * An update may write a property the filter names only with a value matching it.
    * An upsert that updates on conflict is asked for `"update"` as well.
    */
-  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+  protected static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
 
   /** Model's `on` - register a setup handler for every instance of this class and its subclasses. */
   static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
