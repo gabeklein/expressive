@@ -1,0 +1,65 @@
+{
+  "name": "@expressive/web",
+  "version": "0.0.0",
+  "description": "What the pages of an @expressive/dev app import: Route, Link, styles, page errors and the JSX runtime.",
+  "license": "MIT",
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "default": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "default": "./dist/jsx-dev-runtime.js"
+    }
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "keywords": [
+    "expressive",
+    "web",
+    "router",
+    "jsx"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage"
+  },
+  "peerDependencies": {
+    "@expressive/dev": "^0.8.0",
+    "@expressive/mvc": "^0.100.0"
+  },
+  "devDependencies": {
+    "@expressive/dev": "workspace:*",
+    "@expressive/mvc": "workspace:*",
+    "@types/node": "^25.2.0",
+    "tsdown": "^0.20.1"
+  }
+}

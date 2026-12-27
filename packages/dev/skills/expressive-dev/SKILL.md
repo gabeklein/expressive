@@ -15,6 +15,8 @@ tsconfig: `"jsxImportSource": "@expressive/dev"` - dom's runtime and its `Model`
 
 `@expressive/dev` exports `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
 
+The page names - everything `@expressive/dev` exports but `config`, `env` and their types - and the JSX runtime are also `@expressive/web`, as the same values (`expressive-web`). Prefer it in `app/` where it is installed; `@expressive/mdx` needs it.
+
 ## Layout
 
 ```

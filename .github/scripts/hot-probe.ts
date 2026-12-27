@@ -1859,9 +1859,9 @@ export default class Login extends Component {
 
 async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(counter)/index.tsx');
-  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
+  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/web';
 
 export default class Counter extends Route {
   count = 0;
@@ -1938,7 +1938,7 @@ export default class Counter extends Route {
 
 async function mdxPage() {
   const dir = join(ROOT, 'mdx-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'web', 'dev'];
   const page = join(dir, 'app/(docs)/guide.mdx');
   const section = join(dir, 'app/(docs)/index.tsx');
   const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';

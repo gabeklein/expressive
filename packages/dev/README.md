@@ -94,6 +94,10 @@ JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. 
 `"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
 augmentation (`Model.get()` and friends), so nothing else is needed.
 
+[`@expressive/web`](https://www.npmjs.com/package/@expressive/web) has the same runtime and everything a page imports from here - `Route`, `Link`,
+`style`, `NotFound` - under a name for the browser side, with `config` and `env` left to `@expressive/dev`. The two mix
+freely in one app. `@expressive/mdx` needs it installed.
+
 The tsconfig's `include` must list `api/`, `index.ts` and `index.dev.ts` beside `app/` - nothing
 imports them, so `tsc` checks them only through `include`. Add any folder they import from too:
 

@@ -1,4 +1,4 @@
-/** @jsxImportSource @expressive/dev */
+/** @jsxImportSource @expressive/web */
 import { Docs, Search, Theme } from '@expressive/mdx';
 
 import Page, { toc } from './page.mdx';
