@@ -81,7 +81,7 @@ Options, in any order:
 - `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
 - `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
 - `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
-- `internal` - both: it stays on the server, never listed for clients, and a request naming it is `unknown`.
+- `internal` - both: it stays on the server, never listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
 
   All three bind clients alone - rules and server code use the property as any other.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).

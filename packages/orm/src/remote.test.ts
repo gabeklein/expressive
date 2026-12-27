@@ -265,9 +265,9 @@ describe("handle", () => {
   it("will reject an unknown property", async () => {
     const { serve } = pair();
 
-    await expect(serve({ v: 1, op: "update", type: "Author", id: 1, data: { password: "x" } })).rejects.toThrow("Author has no property password.");
-    await expect(serve({ v: 1, op: "select", type: "Author", where: [["password", "=", "x"]] })).rejects.toThrow("Author has no property password.");
-    await expect(serve({ v: 1, op: "insert", type: "Author", data: { name: "x" }, conflict: { on: ["password"] } })).rejects.toThrow("Author has no property password.");
+    await expect(serve({ v: 1, op: "update", type: "Author", id: 1, data: { password: "x" } })).rejects.toThrow("Author.password isn't available to clients - it is internal, or not a stored property.");
+    await expect(serve({ v: 1, op: "select", type: "Author", where: [["password", "=", "x"]] })).rejects.toThrow("Author.password isn't available to clients - it is internal, or not a stored property.");
+    await expect(serve({ v: 1, op: "insert", type: "Author", data: { name: "x" }, conflict: { on: ["password"] } })).rejects.toThrow("Author.password isn't available to clients - it is internal, or not a stored property.");
   })
 
   it("will reject a malformed request", async () => {
@@ -326,8 +326,8 @@ describe("handle", () => {
     await server.insert("people", { full_name: "Ann", hash: "secret" });
 
     await expect(serve({ v: 1, op: "select", type: "Author", where: [] })).resolves.toEqual([{ id: 1, name: "Ann" }]);
-    await expect(serve({ v: 1, op: "select", type: "Author", where: [["hash", "LIKE", "s%"]] })).rejects.toThrow("Author has no property hash.");
-    await expect(serve({ v: 1, op: "update", type: "Author", id: 1, data: { hash: "x" } })).rejects.toThrow("Author has no property hash.");
+    await expect(serve({ v: 1, op: "select", type: "Author", where: [["hash", "LIKE", "s%"]] })).rejects.toThrow("Author.hash isn't available to clients - it is internal, or not a stored property.");
+    await expect(serve({ v: 1, op: "update", type: "Author", id: 1, data: { hash: "x" } })).rejects.toThrow("Author.hash isn't available to clients - it is internal, or not a stored property.");
     await expect(Author.get(1)).resolves.toMatchObject({ name: "Ann" });
 
     await expect(serve({ v: 1, op: "insert", type: "Author", data: { name: "Ben" }, returns: true })).resolves.toEqual({ id: 2, name: "Ben" });
@@ -670,8 +670,8 @@ describe("handle", () => {
 
     await expect(serve({ v: 1, op: "update", type: "User", id: 1, data: { name: "x", role: "admin" } })).resolves.toBeUndefined();
     await expect(server.User.query()).resolves.toMatchObject([{ name: "x", role: "user" }]);
-    await expect(serve({ v: 1, op: "select", type: "User", where: [["role", "=", "user"]] })).rejects.toThrow("User has no property role.");
-    await expect(serve({ v: 1, op: "select", type: "User", where: [["role", "asc"]] })).rejects.toThrow("User has no property role.");
+    await expect(serve({ v: 1, op: "select", type: "User", where: [["role", "=", "user"]] })).rejects.toThrow("User.role isn't available to clients - it is internal, or not a stored property.");
+    await expect(serve({ v: 1, op: "select", type: "User", where: [["role", "asc"]] })).rejects.toThrow("User.role isn't available to clients - it is internal, or not a stored property.");
   })
 
   it("will keep a client's value unless the server owns the clock", async () => {
@@ -1312,7 +1312,8 @@ describe("serve", () => {
 
     await expect(Account.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
     await expect(serve({ v: 1, op: "select", type: "Account", where: [] })).resolves.toEqual([{ id: 1, name: "Ann" }]);
-    await expect(Account.serve({ v: 1, op: "select", where: [["hash", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account has no property hash." } });
+    await expect(Account.serve({ v: 1, op: "select", where: [["hash", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hash isn't available to clients - it is internal, or not a stored property." } });
+    await expect(Account.serve({ v: 1, op: "select", where: [["hush", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hush isn't available to clients - it is internal, or not a stored property." } });
     await expect(Account.serve({ v: 1, op: "update", id: 1, data: { hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
     await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy", hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
     await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, conflict: { on: ["hash"] } })).resolves.toMatchObject({ error: { code: "unknown" } });
@@ -1338,7 +1339,7 @@ describe("serve", () => {
     await db.insert("entry", { text: "b", made: new Date(1) });
     await db.insert("entry", { text: "c", made: new Date(2) });
 
-    const unknown = { code: "unknown", message: "Entry has no property made." };
+    const unknown = { code: "unknown", message: "Entry.made isn't available to clients - it is internal, or not a stored property." };
 
     await expect(Entry.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
     await expect(Entry.serve({ v: 1, op: "select", where: [["made", "asc"]] })).resolves.toEqual({ error: unknown });
@@ -1361,7 +1362,7 @@ describe("serve", () => {
 
     await db.insert("account", { name: "Ann", tier: "paid", at: new Date(1) });
 
-    const unknown = { error: { code: "unknown", message: "Account has no property tier." } };
+    const unknown = { error: { code: "unknown", message: "Account.tier isn't available to clients - it is internal, or not a stored property." } };
 
     await expect(Account.serve({ v: 1, op: "update", id: 1, data: { tier: "free" } })).resolves.toEqual(unknown);
     await expect(Account.serve({ v: 1, op: "insert", data: { name: "Ben", tier: "paid" } })).resolves.toEqual(unknown);

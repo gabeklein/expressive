@@ -246,7 +246,7 @@ async function answer(
     const field = type.fields.get(name);
 
     if (!field || field.absent || !visible(field) || !readable(field) && !field.write)
-      throw new RemoteError("unknown", `${type.name} has no property ${name}.`);
+      throw new RemoteError("unknown", `${type.name}.${name} isn't available to clients - it is internal, or not a stored property.`);
 
     if (use == "read" ? !readable(field) : !field.write)
       throw new RemoteError("denied", `${type.name}.${name} can't be ${use == "read" ? "read" : "written"}.`);
