@@ -188,20 +188,31 @@ export class Toc extends Component {
     this.get(({ entries }) => {
       const mark = () => {
         const line = this.line();
-        const past = entries.filter(({ id }) => {
-          const { top = Infinity } =
-            document.getElementById(id)?.getBoundingClientRect() ?? {};
-          return top < line;
-        });
+        const { scrollHeight } = document.documentElement;
+        const ended = scrollY + innerHeight > scrollHeight - 2;
+        const above = (limit: number) =>
+          entries.filter(({ id }) => {
+            const { top = Infinity } =
+              document.getElementById(id)?.getBoundingClientRect() ?? {};
+            return top < limit;
+          });
 
-        this.reading = past.at(-1)?.id ?? '';
+        const followed =
+          ended &&
+          above(innerHeight).find(
+            ({ id }) => id == decodeURIComponent(location.hash.slice(1))
+          );
+
+        this.reading = (followed || above(line).at(-1))?.id ?? '';
       };
 
       const frame = requestAnimationFrame(mark);
 
       addEventListener('scroll', mark, { passive: true });
+      addEventListener('hashchange', mark);
       return () => {
         cancelAnimationFrame(frame);
+        removeEventListener('hashchange', mark);
         removeEventListener('scroll', mark);
       };
     });
@@ -257,9 +268,17 @@ export class Bar extends Toc {
       if (!details.contains(target as Node)) details.open = false;
     };
     const escape = ({ key }: KeyboardEvent) => {
-      if (key == 'Escape') details.open = false;
+      if (key != 'Escape' || !details.open) return;
+      if (details.contains(document.activeElement))
+        details.querySelector('summary')!.focus();
+
+      details.open = false;
+    };
+    const leave = ({ relatedTarget: to }: FocusEvent) => {
+      if (to && !details.contains(to as Node)) details.open = false;
     };
 
+    details.addEventListener('focusout', leave);
     addEventListener('pointerdown', press);
     addEventListener('keydown', escape);
     return () => {

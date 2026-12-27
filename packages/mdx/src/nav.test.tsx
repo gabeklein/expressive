@@ -104,6 +104,43 @@ describe('Pager', () => {
   });
 });
 
+it('will mark the heading followed where the page ends too soon to reach it', async () => {
+  const entries = [
+    { depth: 2, id: 'a', title: 'A' },
+    { depth: 2, id: 'b', title: 'B' },
+    { depth: 2, id: 'c', title: 'C' }
+  ];
+  const root = document.createElement('div');
+  const height = vi.spyOn(document.documentElement, 'scrollHeight', 'get');
+  const tops: Record<string, number> = { a: 100, b: 300, c: 500 };
+
+  document.body.innerHTML = `<h2 id="a"></h2><h2 id="b"></h2><h2 id="c"></h2>`;
+  document.body.append(root);
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: Element) {
+      return { top: tops[this.id] } as DOMRect;
+    }
+  );
+  height.mockReturnValue(9000);
+
+  const unmount = render(<Toc entries={entries} />, root);
+  const read = async () => {
+    dispatchEvent(new Event('hashchange'));
+    await settle();
+    return root.querySelector('[aria-current]')!.textContent;
+  };
+
+  location.hash = '#b';
+  expect(await read()).toBe('A');
+  height.mockReturnValue(innerHeight);
+  expect(await read()).toBe('B');
+  tops.b = innerHeight + 1;
+  expect(await read()).toBe('A');
+  location.hash = '';
+  expect(await read()).toBe('A');
+  unmount();
+});
+
 it('will mark the heading being read, passing one that is not there', async () => {
   const entries = [
     { depth: 2, id: 'a', title: 'A' },
@@ -200,6 +237,30 @@ describe('Bar', () => {
     dispatchEvent(new Event('scroll'));
     expect(bar.reading).toBe('');
     bar.set(null);
+  });
+
+  it('will hand focus back on Escape, and close as focus leaves', async () => {
+    const { details, root, unmount } = await show();
+    const summary = root.querySelector('summary')!;
+    const [first, second] = root.querySelectorAll('a');
+    const leave = (relatedTarget: Element | null) =>
+      first.dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget })
+      );
+
+    details.open = true;
+    first.focus();
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(details.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+
+    details.open = true;
+    leave(second);
+    leave(null);
+    expect(details.open).toBe(true);
+    leave(document.body);
+    expect(details.open).toBe(false);
+    unmount();
   });
 
   it('will close on following a link, a press elsewhere and Escape', async () => {
