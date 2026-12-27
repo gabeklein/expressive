@@ -6,7 +6,7 @@ import { defineConfig } from 'vite';
 
 import { files } from './plugins/static';
 import { frame } from './plugins/frame';
-import { highlighted } from './plugins/highlight';
+import { highlighted } from '../examples/highlight';
 import { remarkPlayground } from './plugins/playground';
 import { readSizes, remarkSize } from './plugins/size';
 
