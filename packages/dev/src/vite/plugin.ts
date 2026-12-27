@@ -18,7 +18,7 @@ import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
-import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf } from "./modules";
+import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -96,7 +96,7 @@ export function expressive(): Plugin<Host> {
   return host(true);
 }
 
-export function host(dotenv: boolean): Plugin<Host> {
+export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
@@ -129,7 +129,7 @@ export function host(dotenv: boolean): Plugin<Host> {
   let generating: ModuleRunner | undefined;
   let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
   let types: RouteTypes;
-  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types) : routeModules(root, { resolve: aliases, mode }, types));
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types) : routeModules(root, { resolve: aliases, mode }, types, kept));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());

@@ -3,6 +3,7 @@ import { join, posix } from "node:path";
 
 import { LOADED, PRERENDERED } from "./project";
 import type { BuildOptions } from "./build";
+import type { Kept } from "./modules";
 import { launch, type Page } from "./render";
 
 export const FALLBACK = "200.html";
@@ -12,7 +13,7 @@ const HEAD = /<(title|meta|link)\b/g;
 const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
-export async function prerender(root: string, options: BuildOptions = {}): Promise<string[]> {
+export async function prerender(root: string, options: BuildOptions = {}, kept?: Kept): Promise<string[]> {
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
   const written: string[] = [];
@@ -23,7 +24,7 @@ export async function prerender(root: string, options: BuildOptions = {}): Promi
 
   writeFileSync(join(dir, FALLBACK), shell);
 
-  const { paths, render, close } = await launch(root, options);
+  const { paths, render, close } = await launch(root, options, kept);
 
   try {
     const queue = new Set<unknown>(await paths());
