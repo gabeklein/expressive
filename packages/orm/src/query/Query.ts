@@ -227,6 +227,60 @@ function Query<T extends {}>(from: Query.Function<T>): Query.Selects<T>;
 function Query(from: Query.Function<void>): Query<number>;
 
 function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
+  try {
+    return build(factory);
+  }
+  catch (pending) {
+    if (!waits(pending))
+      throw pending;
+
+    return later(factory, pending);
+  }
+}
+
+const waits = (value: unknown): value is PromiseLike<unknown> => typeof Object(value).then == "function";
+
+function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>, first: PromiseLike<unknown>){
+  let pending: PromiseLike<unknown> | undefined = first;
+  let built: Promise<{ made: any }> | undefined;
+
+  const ready = () => built ||= (async () => {
+    for (let tries = 0; ; tries++) {
+      const wait = pending;
+
+      pending = undefined;
+      await (tries ? wait : Promise.resolve(wait).catch(() => {}));
+
+      try {
+        return { made: build(factory) };
+      }
+      catch (next) {
+        if (!waits(next))
+          throw next;
+
+        if (tries > 20)
+          throw new Error("Query kept waiting on a class's shape.");
+
+        pending = next;
+      }
+    }
+  })().catch(error => {
+    built = undefined;
+    throw error;
+  });
+
+  const query = (run: (made: any) => any) => ({
+    then: (resolve?: (value: any) => unknown, reject?: (reason: unknown) => unknown) => ready().then(({ made }) => run(made)).then(resolve, reject),
+    get: () => ready().then(({ made }) => run(made).get()),
+    one: (orFail?: boolean) => ready().then(({ made }) => run(made).one(orFail)),
+    toString: () => "Query waiting on a class's shape.",
+    params: [] as unknown[]
+  });
+
+  return Object.assign((...args: unknown[]) => query(made => made(...args)), query(made => made));
+}
+
+function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
   function where(arg1: any, ...rest: any[]): any {
     if (typeof arg1 == "function")
       return builder.use(arg1, ...rest);

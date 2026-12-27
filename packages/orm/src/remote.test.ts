@@ -1266,7 +1266,7 @@ describe("serve", () => {
     await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, conflict: { on: ["hash"] } })).resolves.toMatchObject({ error: { code: "unknown" } });
     await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, returns: true })).resolves.toEqual({ data: { id: 3, name: "Cy" } });
     await expect(Account.serve({ v: 1, op: "update", id: 1, data: { name: "Anne" } })).resolves.toEqual({ data: { id: 1, name: "Anne" } });
-    await expect(Account.serve({ v: 1, op: "shape" })).resolves.toEqual({ data: { key: ["id"], fields: { id: expect.anything(), name: { type: "str" } } } });
+    await expect(Account.serve({ v: 1, op: "shape" })).resolves.toEqual({ data: { name: "Account", key: ["id"], fields: { id: expect.anything(), name: { type: "str" } }, related: {} } });
     await expect(Account.get(1)).resolves.toMatchObject({ name: "Anne", hash: "secret", tier: "free" });
   })
 

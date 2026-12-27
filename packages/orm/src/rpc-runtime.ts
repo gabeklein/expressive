@@ -12,14 +12,18 @@ interface Link {
 }
 
 interface Shape {
+  name: string;
   key: string[];
   fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  related: Record<string, Shape>;
 }
 
 interface Served {
   send: Link["send"];
   shape?: Shape;
   asked?: Promise<Shape>;
+  equipped?: Promise<unknown>;
+  query?: { fields: Map<string, unknown>; connection: unknown };
 }
 
 const SERVED = new WeakMap<object, Served>();
@@ -43,6 +47,21 @@ function shape(type: object): Promise<Shape> {
     (shape: Shape) => from.shape = shape,
     (error: unknown) => {
       from.asked = undefined;
+      throw error;
+    }
+  );
+}
+
+function equipped(type: object){
+  const from = served(type);
+
+  if (from.query)
+    return from.query;
+
+  throw from.equipped ||= Promise.all([import('./query/pack'), shape(type)]).then(
+    ([{ equip }, shape]) => from.query = equip(type as Function, shape, body => ask(type, body)),
+    (error: unknown) => {
+      from.equipped = undefined;
       throw error;
     }
   );
@@ -207,8 +226,22 @@ class Type extends Model {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
     SERVED.set(type, { send });
+    shape(type).catch(() => {});
 
     return type as typeof Type;
+  }
+
+  /** What a `Query` builds on. Until the class's shape arrives, reading one throws a promise of it - `Query` waits and builds again. */
+  static get fields(){
+    return equipped(this).fields;
+  }
+
+  static get table(){
+    return this.name;
+  }
+
+  static get connection(){
+    return equipped(this).connection;
   }
 
   static get(this: Class, id?: unknown): any {

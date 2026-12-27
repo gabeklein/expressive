@@ -1,0 +1,347 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { date, internal, num, str } from '../fields';
+import { Memory } from '../memory';
+import { one } from '../one';
+import { Type as Thin } from '../rpc-runtime';
+import { Type } from '../Type';
+import { Query } from './Query';
+import { now } from './Value';
+
+type Any = any;
+
+function world(){
+  class Author extends Type {
+    name = str();
+    org = num();
+    hash = str(null, internal);
+  }
+
+  class Post extends Type {
+    author = one(Author);
+    editor = one(Author, null);
+    title = str();
+    views = num({ fallback: 0 });
+    made = date({ fallback: new Date(5) });
+    note = str(null, internal);
+    tag = str(null);
+  }
+
+  const db = Memory.new({ Author, Post });
+  const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
+
+  const stand = (served: typeof Type): Any => Thin.remote({
+    address: "",
+    name: served.name,
+    send: async (body: unknown) => structuredClone(await served.serve(structuredClone(body), reach as Any))
+  });
+
+  return { db, reach, Author, Post, authors: stand(Author), posts: stand(Post) };
+}
+
+async function seeded(){
+  const made = world();
+  const { db, Author, Post } = made;
+
+  Author.on({ read: () => true });
+  Post.on({ read: () => true });
+
+  await db.insert("author", { name: "Ann", org: 1, hash: "a" });
+  await db.insert("author", { name: "Ben", org: 2, hash: "b" });
+  await db.insert("post", { author_id: 1, editor_id: 2, title: "One", views: 5, made: new Date(1), note: "x", tag: "t" });
+  await db.insert("post", { author_id: 2, title: "Two", views: 9, made: new Date(2), note: "y" });
+  await db.insert("post", { author_id: 1, title: "Three", views: 1, made: new Date(3) });
+
+  return made;
+}
+
+describe("client query", () => {
+  it("will select columns of a class from a server module", async () => {
+    const { posts } = await seeded();
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.views).over(2);
+      where(post.title).asc();
+
+      return { title: post.title, views: post.views };
+    });
+
+    expect(rows).toEqual([{ title: "One", views: 5 }, { title: "Two", views: 9 }]);
+    expect(Object.isFrozen(rows[0])).toBe(true);
+  })
+
+  it("will join through a relation", async () => {
+    const { posts, reach, Author } = await seeded();
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.author.name).equal("Ann");
+      where(post.id).asc();
+
+      return { title: post.title, by: post.author.name, editor: post.editor };
+    });
+
+    expect(rows).toEqual([
+      { title: "One", by: "Ann", editor: { id: 2, name: "Ben", org: 2 } },
+      { title: "Three", by: "Ann" }
+    ]);
+    expect(reach).toHaveBeenCalledWith(Author, expect.any(Function));
+  })
+
+  it("will select a table whole, without what is internal", async () => {
+    const { posts } = await seeded();
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.id).equal(1);
+
+      return post;
+    });
+
+    expect(rows).toEqual([{ id: 1, author: 1, editor: 2, title: "One", views: 5, made: new Date(1), tag: "t" }]);
+
+    const nested = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.id).under(3);
+      where(post.id).asc();
+
+      return { post, by: { who: post.author }, editor: post.editor };
+    });
+
+    expect(nested).toEqual([
+      { post: expect.objectContaining({ id: 1 }), by: { who: { id: 1, name: "Ann", org: 1 } }, editor: { id: 2, name: "Ben", org: 2 } },
+      { post: expect.objectContaining({ id: 2 }), by: { who: { id: 2, name: "Ben", org: 2 } } }
+    ]);
+    expect(JSON.stringify(nested)).not.toMatch(/hash|note/);
+  })
+
+  it("will select one column, a missing value as undefined", async () => {
+    const { posts } = await seeded();
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.id).asc();
+
+      return post.editor.name;
+    });
+
+    expect(rows).toEqual(["Ben", undefined, undefined]);
+  })
+
+  it("will count, group, limit and offset", async () => {
+    const { posts } = await seeded();
+
+    await expect(Query((where: Any) => { where(posts) })).resolves.toBe(3);
+
+    const some = Query(function (this: Any, where: Any){
+      const post = where(posts);
+
+      where(
+        where(post.views).over(8),
+        where(where(post.views).under(5, true), where(post.title).in(["One", "Three"]))
+      );
+      where(post.views).desc();
+      where(post.tag).not(null);
+      where(1);
+      this.offset = 0;
+
+      return post.title;
+    });
+
+    await expect(some).resolves.toEqual(["One"]);
+    await expect(some.one()).resolves.toBe("One");
+    expect(String(some)).toMatch("from Post");
+
+    const missing = Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.tag).equal(null);
+      where(post.id).asc();
+      where(1);
+
+      return post.id;
+    });
+
+    await expect(missing).resolves.toEqual([2]);
+  })
+
+  it("will compute and compare with now", async () => {
+    const { posts } = await seeded();
+
+    const rows = await Query((where: Any, fn: Any) => {
+      const post = where(posts);
+
+      where(post.made).under(now);
+      where(post.views).over(fn.add(post.id, 2));
+      where(post.id).asc();
+
+      return { more: fn.mul(fn.neg(post.views), 2), id: post.id };
+    });
+
+    expect(rows).toEqual([{ more: -10, id: 1 }, { more: -18, id: 2 }]);
+  })
+
+  it("will run a template with its arguments", async () => {
+    const { posts } = await seeded();
+
+    const over = Query((where: Any) => (views: Any, title: Any) => {
+      const post = where(posts);
+
+      where(post.views).over(views);
+      where(post.title).not(title);
+
+      return post.title;
+    });
+
+    await expect(over(2, "Two")).resolves.toEqual(["One"]);
+    await expect(over(0, "One").get()).resolves.toEqual(["Two", "Three"]);
+    await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
+  })
+
+  it("will join another class from a server module", async () => {
+    const { posts, authors } = await seeded();
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+      const other = where(authors);
+      const maybe = where(authors, true);
+
+      where(other.id).equal(post.views);
+      where(maybe.org).equal(post.id);
+      where(post.id).asc();
+
+      return { title: post.title, other: other.name, maybe: maybe.name };
+    });
+
+    expect(rows).toEqual([{ title: "Three", other: "Ann", maybe: undefined }]);
+  })
+
+  it("will scope each table by its class's rule and subset", async () => {
+    const { db, Author, Post, posts } = world();
+
+    class Mine extends Type {
+      static table = "post";
+      static subset = { views: 5 };
+      title = str();
+      views = num();
+    }
+
+    Memory.new({ Mine });
+    Mine.on({ read: () => true });
+    Author.on({ read: () => ({ org: 1 }) });
+    Post.on({ read: () => ({ made: new Date(1), author: { id: 1 } }) as Any });
+
+    await db.insert("author", { name: "Ann", org: 1 });
+    await db.insert("author", { name: "Ben", org: 2 });
+    await db.insert("post", { author_id: 1, editor_id: 2, title: "One", made: new Date(1) });
+    await db.insert("post", { author_id: 2, title: "Two", made: new Date(1) });
+    await db.insert("post", { author_id: 1, editor_id: 1, title: "Three", made: new Date(1) });
+    await db.insert("post", { author_id: 1, title: "Four", made: new Date(2) });
+
+    const rows = await Query((where: Any) => {
+      const post = where(posts);
+
+      where(post.id).asc();
+
+      return { title: post.title, by: post.author.name, editor: post.editor.name };
+    });
+
+    expect(rows).toEqual([{ title: "One", by: "Ann" }, { title: "Three", by: "Ann", editor: "Ann" }]);
+
+    const mine: Any = Thin.remote({ address: "", name: "Mine", send: async (body: unknown) => structuredClone(await Mine.serve(structuredClone(body))) });
+
+    await Mine.insert({ title: "a" } as Any);
+    await Mine.connection.insert("post", { title: "b", views: 6 });
+
+    await expect(Query((where: Any) => where(mine).title)).resolves.toEqual(["a"]);
+  })
+
+  it("will wait for a class's shape, then build", async () => {
+    const { posts, Post } = world();
+    const stop = Post.on({ read: () => false });
+
+    const titles = Query((where: Any) => where(posts).title);
+    const template = Query((where: Any) => (id: Any) => {
+      const post = where(posts);
+
+      where(post.id).equal(id);
+
+      return post.title;
+    });
+
+    expect(String(titles)).toBe("Query waiting on a class's shape.");
+    expect(titles.params).toEqual([]);
+    await expect(titles).rejects.toMatchObject({ code: "denied" });
+
+    stop();
+    Post.on({ read: () => true, write: () => true });
+    await posts.insert({ author: 1, title: "One" });
+
+    await expect(template(1).one(true)).resolves.toBe("One");
+    await expect(template(2).one()).resolves.toBe(undefined);
+    await expect(template(1).get()).resolves.toEqual(["One"]);
+    await expect(titles.get()).resolves.toEqual(["One"]);
+    await expect(Query((where: Any) => where(posts).title).one()).resolves.toBe("One");
+  })
+
+  it("will throw what a waiting query's function throws", async () => {
+    const waits = { get fields(): never { throw Promise.resolve() }, connection: undefined, table: "x" };
+    let calls = 0;
+
+    await expect(Query((where: Any) => {
+      where(Object.assign(() => {}, waits));
+    })).rejects.toThrow("Query kept waiting on a class's shape.");
+
+    calls = 0;
+
+    await expect(Query((where: Any) => {
+      if (calls++)
+        throw new Error("Broken.");
+
+      where(Object.assign(() => {}, waits));
+    })).rejects.toThrow("Broken.");
+
+    expect(() => Query(() => {
+      throw new Error("Broken.");
+    })).toThrow("Broken.");
+
+    expect(() => Query(() => {
+      throw undefined;
+    })).toThrow();
+  })
+
+  it("will only read on a client", async () => {
+    const { posts } = await seeded();
+
+    await Query((where: Any) => where(posts).id);
+
+    expect(() => Query((where: Any) => { where(where(posts)).delete() })).toThrow("A Query on a client only reads - writes and raw SQL run on the server.");
+    expect(() => Query((where: Any) => { where(where(posts)).update({ title: "x" }) })).toThrow("only reads");
+    expect(() => Query((where: Any) => { where(posts, { title: "x", author: 1 }) })).toThrow("only reads");
+    expect(() => Query((where: Any) => { where(where(posts).title).equal(where("lower(x)")) })).toThrow("only reads");
+
+    expect(() => Query((where: Any) => {
+      const post = where(posts);
+      const rows = where([{ id: 1 }]);
+
+      where(post.id).equal(rows.id);
+    })).toThrow("A Query on a client can't use in-memory rows as a table.");
+  })
+
+  it("will not query through a relation its server doesn't share", async () => {
+    const { Post, Author } = world();
+
+    Post.on({ read: () => true });
+    Author.on({ read: () => false });
+
+    const posts: Any = Thin.remote({ address: "", name: "Post", send: async (body: unknown) => structuredClone(await Post.serve(structuredClone(body), async (_type: Function, run: () => Any) => run())) });
+
+    await expect(Query((where: Any) => where(posts).author.name)).rejects.toThrow("Author isn't served to this client, so author can't be queried through.");
+  })
+})

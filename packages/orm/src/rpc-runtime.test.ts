@@ -68,6 +68,8 @@ describe("shape", () => {
     expect(send.mock.calls[0][0]).toEqual({ v: 1, op: "shape" });
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
+        name: "Note",
+        related: {},
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },

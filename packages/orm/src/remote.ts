@@ -5,6 +5,7 @@ import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { buildConstraints, ordering, select, type Type } from './Type';
+import { query, type Reach } from './query/unpack';
 import { Where } from './where';
 
 declare namespace Remote {
@@ -472,7 +473,27 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-function shape(type: Entity){
+async function shape(type: Entity, reach?: Reach){
+  const related: Record<string, unknown> = {};
+  const seen = new Set([type]);
+  const found = described(type);
+
+  for (const next of found.to)
+    if (reach && !seen.has(next) && seen.size < 32) {
+      seen.add(next);
+
+      const other = await reach(next, () => described(next)).catch(() => undefined);
+
+      if (other) {
+        related[next.name] = other.shape;
+        found.to.push(...other.to);
+      }
+    }
+
+  return { ...found.shape, related };
+}
+
+function described(type: Entity){
   if (!(["select", "insert", "update", "remove"] as const).some(op => allowed(type, op, true)))
     throw new RemoteError("denied", `${type.name} can't be read.`);
 
@@ -480,8 +501,13 @@ function shape(type: Entity){
   const { parts } = primary;
   const fields: Record<string, Record<string, unknown>> = {};
 
+  const to: Entity[] = [];
+
   for (const field of type.fields.values())
-    if (!field.absent && (!field.internal || field === primary || parts?.includes(field)))
+    if (!field.absent && (!field.internal || field === primary || parts?.includes(field))) {
+      if ("entity" in field)
+        to.push(field.entity as Entity);
+
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
@@ -490,19 +516,24 @@ function shape(type: Entity){
         unique: field.unique || undefined,
         fixed: field.fixed || undefined
       };
+    }
 
-  return { key: parts ? parts.map(part => part.key) : ["id"], fields };
+  return { to, shape: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
 }
 
-async function serve(type: typeof Type, body: unknown){
+async function serve(type: typeof Type, body: unknown, reach?: Reach){
   try {
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
-    const asked = (request as { op?: unknown } | null)?.op == "shape";
+    const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
 
-    if (asked)
+    if (op == "shape" || op == "query")
       valid({ ...request as object, op: "select", where: [] });
 
-    return { data: asked ? shape(type as Entity) : await answer(type as Entity, valid(request), undefined, undefined, true) };
+    return {
+      data: op == "shape" ? await shape(type as Entity, reach)
+        : op == "query" ? await query(type as Entity, tree, args, reach)
+        : await answer(type as Entity, valid(request), undefined, undefined, true)
+    };
   }
   catch (error) {
     if (!(error instanceof RemoteError) || error.code == "failed")
@@ -782,4 +813,5 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { Remote, serve };
+export { allowed, MOST, Remote, RemoteError, serve };
+export type { Entity };

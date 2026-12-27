@@ -1030,14 +1030,17 @@ abstract class Type extends Model {
    * Answer one request from this class's stand-in in a client build, on the class's own connection.
    *
    * Called by `@expressive/rpc` for a class a client module imports from a server module.
-   * Runs as `Remote.handle` does - validation, rules, hooks. A class no rule covers is refused; one a rule covers shares every stored property.
+   * Runs as `Remote.handle` does - validation, rules, hooks. A class no rule covers is refused; one a rule covers shares every stored property not `internal`.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "shape" }` answers the class's key and properties, where a rule serves the caller anything.
+   * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
+   *
+   * @param reach Runs `run` inside the gates of another class the request names - a relation's or a joined one's. Without it only this class is reached.
    */
-  static async serve(this: Type.Class, body: unknown): Promise<unknown> {
-    return (await import('./remote')).serve(this as unknown as typeof Type, body);
+  static async serve(this: Type.Class, body: unknown, reach?: <T>(type: Function, run: () => T | Promise<T>) => Promise<T>): Promise<unknown> {
+    return (await import('./remote')).serve(this as unknown as typeof Type, body, reach);
   }
 
   /** Select and decode rows - the path under `query`. */

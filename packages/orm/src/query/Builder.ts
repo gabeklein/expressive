@@ -595,5 +595,6 @@ function unsupported(builder: Builder): Builder.Statement {
 
 export {
   Builder,
+  NESTED,
   thenable
 };

@@ -1,0 +1,325 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { internal, key, num, str } from '../fields';
+import { Memory } from '../memory';
+import { one } from '../one';
+import { Type } from '../Type';
+import { isIn, notNull } from '../where';
+
+type Any = any;
+
+function world(){
+  class Author extends Type {
+    name = str();
+    org = num(null);
+    hash = str(null, internal);
+  }
+
+  class Post extends Type {
+    author = one(Author);
+    editor = one(Author, null);
+    ghost = one(Author, null, internal);
+    title = str();
+    tag = str(null);
+    views = num({ fallback: 0 });
+    note = str(null, internal);
+  }
+
+  const db = Memory.new({ Author, Post });
+  const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
+
+  const ask = (tree: Any, args: Any = [], through: Any = reach) => Post.serve({
+    v: 1,
+    op: "query",
+    args,
+    tree: tree && typeof tree == "object" && !Array.isArray(tree) ? { tables: [{ type: "Post" }], where: [], order: [], ...tree } : tree
+  }, through) as Promise<Any>;
+
+  return { db, reach, ask, Author, Post };
+}
+
+async function seeded(){
+  const made = world();
+  const { db, Author, Post } = made;
+
+  Author.on({ read: () => true });
+  Post.on({ read: () => true });
+
+  await db.insert("author", { name: "Ann", org: 1, hash: "a" });
+  await db.insert("author", { name: "Ben", hash: "b" });
+  await db.insert("post", { author_id: 1, editor_id: 2, ghost_id: 1, title: "One", views: 5, note: "x", tag: "t" });
+  await db.insert("post", { author_id: 2, title: "Two", views: 9, note: "y" });
+
+  return made;
+}
+
+const title = { o: { f: [0, "title"] } };
+
+describe("query", () => {
+  it("will run a tree, each value bound", async () => {
+    const { ask } = await seeded();
+
+    await expect(ask({ returns: title, order: [[[0, "id"], "desc"]] })).resolves.toEqual({ data: ["Two", "One"] });
+    await expect(ask({})).resolves.toEqual({ data: 2 });
+    await expect(ask({ limit: 1, offset: 1 })).resolves.toEqual({ data: 1 });
+    await expect(ask({ where: [{ l: [0, "title"], o: "=", r: { p: 0 } }], returns: title }, ["Two"])).resolves.toEqual({ data: ["Two"] });
+    await expect(ask({ where: [{ l: [0, "title"], o: "=", r: { v: "x' OR '1'='1" } }], returns: title })).resolves.toEqual({ data: [] });
+
+    await expect(ask({
+      tables: [{ type: "Post" }, { from: [0, "editor"] }, { type: "Author" }],
+      where: [{ l: [2, "id"], o: "=", r: { f: [0, "id"] } }],
+      order: [[[0, "id"], "asc"]],
+      returns: { m: [["a.title", { f: [0, "title"] }], ["a.n", { x: ["+", { f: [0, "views"] }, { v: 1 }] }], ["one", { v: 1 }]], n: [["a.editor", 1], ["other", 2], ["post", 0]] }
+    })).resolves.toEqual({
+      data: [
+        { a: { title: "One", n: 6, editor: { id: 2, name: "Ben" } }, one: 1, other: { id: 1, name: "Ann", org: 1 }, post: { id: 1, author: 1, editor: 2, title: "One", tag: "t", views: 5 } },
+        { a: { title: "Two", n: 10 }, one: 1, other: { id: 2, name: "Ben" }, post: { id: 2, author: 2, title: "Two", views: 9 } }
+      ]
+    });
+  })
+
+  it("will refuse a malformed tree", async () => {
+    const { ask } = await seeded();
+    const deep = (levels: number): Any => levels ? { g: [deep(levels - 1)] } : { l: [0, "id"], o: "=", r: { v: 1 } };
+    const where = (r: Any, o = "=", l: Any = [0, "views"]) => ({ where: [{ l, o, r }] });
+    const returns = (m: Any, n: Any = []) => ({ returns: { m, n } });
+
+    const bad: [Any, Any?][] = [
+      [null],
+      [[]],
+      [{}, "args"],
+      [{ tables: [] }],
+      [{ tables: "Post" }],
+      [{ tables: Array(9).fill({ type: "Post" }) }],
+      [{ tables: [{ type: "Post" }, null] }],
+      [{ tables: [{ type: "Post" }, { from: [0, "editor"] }, { from: [0, "editor"] }] }],
+      [{ tables: [{ type: "Post" }, { from: "editor" }] }],
+      [{ tables: [{ type: "Post" }, { from: [1, "editor"] }] }],
+      [{ tables: [{ type: "Post" }, { from: [0, 5] }] }],
+      [{ where: {} }],
+      [{ where: [null] }],
+      [{ where: [deep(10)] }],
+      [where({ v: 1 }, "LIKE")],
+      [where({ v: 1 }, "IN")],
+      [where(1)],
+      [where({})],
+      [where({ x: ["**", { v: 1 }, { v: 2 }] })],
+      [where({ x: ["~", { v: 1 }, { v: 2 }] })],
+      [where({ x: ["+", { v: 1 }, { v: 2 }, { v: 3 }] })],
+      [where({ x: "+" })],
+      [where({ x: ["+", { v: "a" }, { v: 2 }] })],
+      [where({ p: 0 })],
+      [where({ p: -1 }), [1]],
+      [where({ v: {} })],
+      [where({ now: true })],
+      [where({ x: ["+", { now: true }, { v: 1 }] })],
+      [where({ v: NaN })],
+      [where({ v: 1 }, "=", [0])],
+      [where(Array(501).fill({ v: 1 }), "IN")],
+      [where(Array(1001).fill({ v: 1 }), "IN")],
+      [{ order: {} }],
+      [{ order: [[[0, "id"]]] }],
+      [{ order: [[[0, "id"], "up"]] }],
+      [{ order: ["id"] }],
+      [{ returns: "title" }],
+      [{ returns: { t: 4 } }],
+      [{ returns: { o: { now: true } } }],
+      [{ returns: { o: { v: null } } }],
+      [returns([], [])],
+      [returns("title")],
+      [returns([[5, { f: [0, "id"] }]])],
+      [returns([["a-b", { f: [0, "id"] }]])],
+      [returns([["__proto__", { f: [0, "id"] }]])],
+      [returns([["toString.x", { f: [0, "id"] }]])],
+      [returns([["a", { f: [0, "id"] }], ["a", { f: [0, "id"] }]])],
+      [returns([["a", { f: [0, "id"] }], ["a.b", { f: [0, "id"] }]])],
+      [returns([["a.b", { f: [0, "id"] }]], [["a.b", 0]])],
+      [returns([["a", { f: [0, "id"] }]], [["b", 3]])],
+      [returns([["a", { f: [0, "id"] }]], "b")],
+      [{ limit: -1 }],
+      [{ limit: 1.5 }],
+      [{ offset: "1" }]
+    ];
+
+    for (const [tree, args] of bad)
+      await expect(ask(tree, args), JSON.stringify(tree)?.slice(0, 80)).resolves.toEqual({ error: { code: "malformed", message: "Malformed request." } });
+  })
+
+  it("will refuse what a class doesn't share", async () => {
+    const { ask, Post } = await seeded();
+    const unknown = (message: string) => ({ error: { code: "unknown", message } });
+
+    class Loner extends Type {}
+
+    Memory.new({ Loner });
+
+    await expect(ask({ where: [{ l: [0, "note"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post has no property note."));
+    await expect(ask({ where: [{ l: [0, "nope"], o: "=", r: { v: "x" } }] })).resolves.toEqual(unknown("Post has no property nope."));
+    await expect(ask({ where: [{ l: [0, "author"], o: "=", r: { v: 1 } }] })).resolves.toEqual(unknown("Post has no property author."));
+    await expect(ask({ order: [[[0, "note"], "asc"]] })).resolves.toEqual(unknown("Post has no property note."));
+    await expect(ask({ returns: { o: { f: [0, "note"] } } })).resolves.toEqual(unknown("Post has no property note."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "ghost"] }] })).resolves.toEqual(unknown("Post has no property ghost."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "title"] }] })).resolves.toEqual(unknown("Post has no property title."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "editor"] }], returns: { o: { f: [1, "hash"] } } })).resolves.toEqual(unknown("Author has no property hash."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Loner" }] })).resolves.toEqual(unknown("Type Loner is not served by this connection."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: 5 }] })).resolves.toEqual(unknown("Type 5 is not served by this connection."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
+    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "author"] }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
+    await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title }, [], null)).resolves.toEqual({ data: ["One", "Two"] });
+    await expect(Post.serve({ v: 2, op: "query" })).resolves.toMatchObject({ error: { code: "version" } });
+  })
+
+  it("will refuse a comparison or join that can't hold", async () => {
+    const { ask } = await seeded();
+    const invalid = (message: string) => ({ error: { code: "invalid", message } });
+    const views = (o: string, r: Any) => ask({ where: [{ l: [0, "views"], o, r }] });
+
+    await expect(views("=", { v: null })).resolves.toEqual(invalid("Post.views can't be compared that way."));
+    await expect(ask({ where: [{ l: [0, "tag"], o: ">", r: { v: null } }] })).resolves.toEqual(invalid("Post.tag can't be compared that way."));
+    await expect(ask({ where: [{ l: [0, "tag"], o: "IN", r: [{ v: "t" }, { v: null }] }] })).resolves.toEqual(invalid("Post.tag can't be compared that way."));
+    await expect(ask({ where: [{ l: [0, "tag"], o: "<>", r: { v: null } }] })).resolves.toEqual({ data: 1 });
+    await expect(views("=", { v: "many" })).resolves.toEqual(invalid("Got 'many' but value must be a number."));
+    await expect(views("IN", [{ v: 5 }, { v: true }])).resolves.toMatchObject({ error: { code: "invalid" } });
+    await expect(views("IN", [{ v: 5 }, { x: ["-", { v: 9 }] }])).resolves.toEqual({ data: 1 });
+    await expect(ask({ where: [{ g: [{ l: [0, "views"], o: "=", r: { f: [0, "id"] } }] }] })).resolves.toEqual(invalid("A condition between two columns can't be in a group."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] })).resolves.toEqual(invalid("Author needs a condition against another table."));
+  })
+
+  it("will send a thousand rows at most", async () => {
+    const { ask, db, Post } = world();
+
+    Post.on({ read: () => true });
+
+    for (let i = 0; i < 1001; i++)
+      await db.insert("post", { author_id: 1, title: "t" });
+
+    const most = { error: { code: "invalid", message: "Post sends 1000 rows at most - ask for fewer." } };
+
+    await expect(ask({ returns: title })).resolves.toEqual(most);
+    await expect(ask({ returns: title, limit: 5000 })).resolves.toEqual(most);
+    await expect(ask({ returns: title, limit: 1000 })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(ask({})).resolves.toEqual({ data: 1001 });
+  })
+
+  it("will scope by a rule's every kind of filter", async () => {
+    const { ask, db, Author, Post } = world();
+    let rule: Any = { tag: null };
+    let other: Any = true;
+
+    Post.on({ read: () => rule });
+    Author.on({ read: () => other });
+
+    await db.insert("author", { name: "Ann", org: 1 });
+    await db.insert("author", { name: "Ben" });
+    await db.insert("post", { author_id: 1, editor_id: 2, title: "One", tag: "t" });
+    await db.insert("post", { author_id: 2, editor_id: 1, title: "Two" });
+
+    const titles = () => ask({ returns: title, order: [[[0, "id"], "asc"]] });
+    const editors = () => ask({ tables: [{ type: "Post" }, { from: [0, "editor"] }], returns: { m: [["title", { f: [0, "title"] }], ["editor", { f: [1, "name"] }]], n: [["whole", 1]] }, order: [[[0, "id"], "asc"]] });
+
+    await expect(titles()).resolves.toEqual({ data: ["Two"] });
+
+    rule = { tag: notNull() };
+    await expect(titles()).resolves.toEqual({ data: ["One"] });
+
+    rule = { author: isIn([{ id: 2 }, 3] as Any) };
+    await expect(titles()).resolves.toEqual({ data: ["Two"] });
+
+    rule = true;
+    other = { org: notNull() };
+    await expect(editors()).resolves.toEqual({ data: [{ title: "One" }, { title: "Two", editor: "Ann", whole: { id: 1, name: "Ann", org: 1 } }] });
+
+    other = { org: null };
+    await expect(editors()).resolves.toEqual({ data: [{ title: "One", editor: "Ben", whole: { id: 2, name: "Ben" } }, { title: "Two" }] });
+
+    other = false;
+    await expect(editors()).resolves.toEqual({ error: { code: "denied", message: "Author can't be read." } });
+  })
+
+  it("will reach another class through its gates", async () => {
+    const { ask, Author } = await seeded();
+    const joined = { tables: [{ type: "Post" }, { from: [0, "author"] }, { from: [0, "editor"] }], returns: { o: { f: [1, "name"] } } };
+    const gate = vi.fn(async (type: Function, run: () => unknown) => {
+      if (type === Author)
+        throw new Error("Sign in.");
+
+      return run();
+    });
+
+    await expect(ask(joined, [], gate)).rejects.toThrow("Sign in.");
+    expect(gate).toHaveBeenCalledTimes(1);
+
+    const open = vi.fn(async (_type: Function, run: () => unknown) => run());
+
+    await expect(ask(joined, [], open)).resolves.toEqual({ data: ["Ann", "Ben"] });
+    expect(open).toHaveBeenCalledTimes(1);
+  })
+
+  it("will throw a failure past validation", async () => {
+    class Disk extends Memory {
+      prepare(): never {
+        throw new Error("disk");
+      }
+    }
+
+    class Thing extends Type {}
+
+    Disk.new({ Thing });
+    Thing.on({ read: () => true });
+
+    await expect(Thing.serve({ v: 1, op: "query", args: [], tree: { tables: [{}], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
+  })
+})
+
+describe("shape", () => {
+  it("will describe the classes its relations reach", async () => {
+    class Team extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+    }
+
+    class Org extends Type {
+      // @ts-ignore
+      name = str();
+      head = one(Person, null);
+    }
+
+    class Person extends Type {
+      org = one(Org);
+      boss = one(Person, null);
+      secret = one(Org, null, internal);
+    }
+
+    Memory.new({ Team, Org, Person });
+    Org.on({ read: () => true });
+    Person.on({ read: () => true });
+
+    const reach = vi.fn(async (_type: Function, run: () => unknown) => run());
+    const { data } = await Person.serve({ v: 1, op: "shape" }, reach as Any) as Any;
+
+    expect(data).toMatchObject({ name: "Person", fields: { org: { to: "Org" }, boss: { to: "Person" } }, related: { Org: { name: "Org", key: ["id"], fields: { head: { to: "Person" } } } } });
+    expect(Object.keys(data.related)).toEqual(["Org"]);
+    expect(reach).toHaveBeenCalledTimes(1);
+
+    await expect(Person.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { related: {} } });
+    await expect(Person.serve({ v: 1, op: "shape" }, async () => { throw new Error("Sign in.") })).resolves.toMatchObject({ data: { related: {} } });
+  })
+
+  it("will describe thirty-two classes at most", async () => {
+    const classes: Any[] = [];
+
+    for (let i = 40; i >= 0; i--) {
+      const next = classes[0];
+
+      classes.unshift({ [`C${i}`]: class extends Type { next = next ? one(next, null) : num(null) } }[`C${i}`]);
+    }
+
+    Memory.new(classes);
+    classes.forEach(type => type.on({ read: () => true }));
+
+    const { data } = await classes[0].serve({ v: 1, op: "shape" }, async (_type: Function, run: () => unknown) => run());
+
+    expect(Object.keys(data.related)).toHaveLength(31);
+  })
+})
