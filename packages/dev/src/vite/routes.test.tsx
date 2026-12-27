@@ -243,6 +243,16 @@ describe("generation errors", () => {
       .toThrow('app/(e).tsx: a params field is gone - a param is a [name] folder or file on the route\'s path, [id]/ or [id].tsx, and the route takes it as a field: id = "".');
   });
 
+  it("will fail a class extending Route from @expressive/url, another copy's included, but not a page using it", async () => {
+    const PLAIN = 'import { Route } from "@expressive/url";';
+    const COPY = 'import { Model } from "@expressive/mvc"; class Route extends Model { static [Symbol.for("@expressive/url#route")] = true; }';
+    const message = (file: string, name: string) => `app/${file}: ${name} extends Route from @expressive/url, which doesn't serve files - import Route from @expressive/dev.`;
+
+    await fails({ "(a).tsx": `${PLAIN} export default class A extends Route {}` }).toThrow(message("(a).tsx", "A"));
+    await fails({ "(b)/index.tsx": `${COPY} export default class B extends Route {}` }).toThrow(message("(b)/index.tsx", "B"));
+    await expect(generate({ "(c).tsx": `${PLAIN} export default () => <Route as={() => null} />;` })).resolves.toMatch(/<Route to="c"/);
+  });
+
   it("will leave an index without a default as a plain folder", async () => {
     await expect(generate({ "(shop)/index.tsx": "export const x = 1;", "(shop)/(cart).tsx": PAGE })).resolves.toMatch(/<Route to="shop">/);
   });

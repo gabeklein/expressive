@@ -273,6 +273,8 @@ export class Route extends Component {
   }
 }
 
+Object.defineProperty(Route, Symbol.for('@expressive/url#route'), { value: true });
+
 let mounted = 0;
 let release: (() => boolean) | undefined;
 

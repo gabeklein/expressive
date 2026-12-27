@@ -113,8 +113,9 @@ A route module's `default` export is its route - the only export that counts.
   `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
   `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
   state or guard level with no frame of its own.
-- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a
-  default fails; an `index` without one passes its folder through.
+- Anything else - a plain `Model` class, a class extending `@expressive/url`'s `Route`, a
+  non-function - fails generation. A leaf without a default fails; an `index` without one passes
+  its folder through.
 - `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails
   generation, naming each replacement below - as does a `params` field on a Route.
 
