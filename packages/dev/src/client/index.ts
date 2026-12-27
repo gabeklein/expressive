@@ -1,2 +1,2 @@
-export { Route } from "./route";
+export { Route } from "@expressive/url";
 export { Router } from "./router";
