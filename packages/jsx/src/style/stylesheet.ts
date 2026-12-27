@@ -285,8 +285,7 @@ function emit(block: Block, depth: number, styles: Styles): string {
     typeof condition == 'string' ? '' : `:where(.${emit(condition.on, 0, styles)}${condition.state}) `
   ).join('');
   const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
-  const css = block.group ? `\0${groups++}` : styles.serialize(block.declarations);
-  const key = [...at, selector, block.group ? css : JSON.stringify(block.declarations), block.ordinal].join('\0');
+  const key = [...at, selector, block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [
     depth ? `${block.name}-d${depth}` : block.name,
     ...when.map((condition) => typeof condition == 'string' ? condition : condition.on.name + condition.state),
@@ -302,13 +301,15 @@ function emit(block: Block, depth: number, styles: Styles): string {
   if (!sheet.names.has(name)) {
     sheet.names.set(name, key);
 
-    if (!block.group) {
+    const prelude = [...at, selector.replace('%', name)].join('{');
+
+    if (!block.group && !styles.has?.(prelude)) {
       const { positions } = sheet;
       let index = positions.findIndex(([d, o]) => d > depth || d == depth && o > block.ordinal);
       if (index < 0) index = positions.length;
 
       positions.splice(index, 0, [depth, block.ordinal]);
-      const rule = at.reduceRight((rule, condition) => `${condition}{${rule}}`, `${selector.replace('%', name)}{${css}}`);
+      const rule = `${prelude}{${styles.serialize(block.declarations)}${'}'.repeat(at.length + 1)}`;
 
       styles.insert(styles.hashed ? `/*${depth},${block.ordinal}*/${rule}` : rule, index);
     }

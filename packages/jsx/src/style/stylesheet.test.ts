@@ -623,6 +623,24 @@ describe('hashed sheets', () => {
 
     expect(names[1]).toBe(names[0]);
   });
+
+  it('will not serialize or insert a rule its host already holds', () => {
+    const Tint = () => createElement('b', { _wide: true, _tint: true });
+
+    style(Tint, { _wide: { '@media print': { color: 'red' } }, _tint: { color: 'blue' } });
+
+    const has = vi.fn((prelude: string) => prelude.startsWith('@media print{.Tint_wide'));
+    const insert = vi.fn();
+    const serialize = vi.fn(() => 'color: blue;');
+    const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), hashed: true, has, insert, serialize }) };
+    const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+    renderWith(createElement(Tint, {}), root, host);
+
+    expect(root.querySelector('b')!.className).toMatch(/Tint_wide-media_print/);
+    expect(serialize.mock.calls).toEqual([[{ color: 'blue' }]]);
+    expect(insert.mock.calls).toEqual([[expect.stringMatching(/\.Tint_tint-\w+\{color: blue;\}$/), 0]]);
+  });
 });
 
 describe('variables', () => {

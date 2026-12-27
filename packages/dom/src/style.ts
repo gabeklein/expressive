@@ -43,11 +43,10 @@ function sheet(document: Document): Styles {
       element.dataset.expressive = 'dom';
     },
     live: () => !!element?.sheet,
+    has: (prelude) => !!names?.has(prelude),
     insert(rule, index) {
       if (names) {
-        const [, depth, ordinal, prelude] = ENTRY.exec(rule)!;
-
-        if (names.has(prelude)) return;
+        const [, depth, ordinal] = ENTRY.exec(rule)!;
 
         index = positions.findIndex(([d, o]) => d > +depth || d == +depth && o > +ordinal);
         if (index < 0) index = positions.length;
