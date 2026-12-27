@@ -20,7 +20,7 @@ export class Guide extends Docs {
     return <b>{toc[0].title}</b>;
   }
 
-  protected Default() {
+  Default() {
     return <Page />;
   }
 }

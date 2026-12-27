@@ -2,7 +2,7 @@
 
 import { render } from '@expressive/dom';
 import { Route } from '@expressive/dev';
-import { Router } from '@expressive/url';
+import { Router } from '../test.router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { Search } from '.';
@@ -45,7 +45,7 @@ beforeEach(async () => {
   document.body.innerHTML = '<div></div>';
 
   class Site extends Route {
-    protected Layout({ children }: any) {
+    Layout({ children }: any) {
       return (
         <>
           <Search />
