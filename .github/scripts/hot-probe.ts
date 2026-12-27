@@ -609,6 +609,23 @@ async function serve(mode: Mode, dir: string) {
   return { server, base: `http://127.0.0.1:${address.port}` };
 }
 
+/**
+ * `until` for an edit: waits as well for the watcher to tell of it, then go quiet. Chokidar drops a second change to a
+ * file within 50ms of the last and holds an unlink for 100ms, so an edit made sooner may never reach the server.
+ */
+function watching(vite: ViteDevServer) {
+  let told = 0;
+  const tell = () => (told = Date.now());
+
+  vite.watcher.on('raw', tell).on('all', tell);
+
+  return async (check: () => Promise<boolean>) => {
+    await until(check);
+    await until(async () => told && Date.now() - told > 150);
+    told = 0;
+  };
+}
+
 const sleep = (ms: number) => Bun.sleep(ms);
 
 let stalled = 0;
@@ -1315,6 +1332,8 @@ export default config({
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1335,27 +1354,27 @@ export default settings;
     if ((await label()) != 'handle old') throw new Error(`before the edit: ${await label()}`);
 
     await Bun.write(join(dir, 'index.ts'), (await Bun.file(join(dir, 'index.ts')).text()).replace("' old'", "' new'"));
-    await until(async () => (await label()) == 'handle new');
+    await landed(async () => (await label()) == 'handle new');
 
     await Bun.write(join(dir, 'label.ts'), "export const label = 'imported';\n");
-    await until(async () => (await label()) == 'imported new');
+    await landed(async () => (await label()) == 'imported new');
 
     console.log('PASS [server] index.ts edit swaps handle, its imports too');
 
     await Bun.write(join(dir, 'index.dev.ts'), stand('dev', 'one'));
-    await until(async () => (await named()) == 'dev');
+    await landed(async () => (await named()) == 'dev');
     if ((await stood()) != 'one') throw new Error(`index.dev.ts's handle not read: ${await stood()}`);
 
     await Bun.write(join(dir, 'index.dev.ts'), stand('changed', 'two'));
-    await until(async () => (await stood()) == 'two');
+    await landed(async () => (await stood()) == 'two');
     if ((await named()) != 'dev') throw new Error(`env() ran again on reload: ${await named()}`);
 
     await Bun.write(join(dir, 'index.ts'), (await Bun.file(join(dir, 'index.ts')).text()).replace("' new'", "' newer'"));
-    await until(async () => (await label()) == 'imported newer');
+    await landed(async () => (await label()) == 'imported newer');
     if ((await stood()) != 'two' || (await named()) != 'dev') throw new Error(`index.ts edit dropped index.dev.ts: ${await stood()}, ${await named()}`);
 
     rmSync(join(dir, 'index.dev.ts'));
-    await until(async () => (await named()) == 'none');
+    await landed(async () => (await named()) == 'none');
 
     ok = true;
     console.log('PASS [server] index.dev.ts added, edited and removed, env() once per server');
@@ -1404,6 +1423,8 @@ export const GET = () => label + suffix + ' old';
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1416,36 +1437,36 @@ export const GET = () => label + suffix + ' old';
     if ((await get('/api/hello')) != '200 hello old') throw new Error(`before the edit: ${await get('/api/hello')}`);
 
     await Bun.write(join(dir, 'api/(hello).ts'), (await Bun.file(join(dir, 'api/(hello).ts')).text()).replace("' old'", "' new'"));
-    await until(async () => (await get('/api/hello')) == '200 hello new');
+    await landed(async () => (await get('/api/hello')) == '200 hello new');
 
     await Bun.write(join(dir, 'api/label.ts'), "export const label = 'helper';\n");
-    await until(async () => (await get('/api/hello')) == '200 helper new');
+    await landed(async () => (await get('/api/hello')) == '200 helper new');
 
     await Bun.write(join(dir, 'server/suffix.ts'), "export const suffix = '+server';\n");
-    await until(async () => (await get('/api/hello')) == '200 helper+server new');
+    await landed(async () => (await get('/api/hello')) == '200 helper+server new');
 
     if (!(await get('/api/label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/label')}`);
 
     renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/hello.test.ts'));
-    await until(async () => (await get('/api/hello')).startsWith('404 '));
+    await landed(async () => (await get('/api/hello')).startsWith('404 '));
 
     renameSync(join(dir, 'api/hello.test.ts'), join(dir, 'api/(hello).ts'));
-    await until(async () => (await get('/api/hello')) == '200 helper+server new');
+    await landed(async () => (await get('/api/hello')) == '200 helper+server new');
 
     await Bun.write(join(dir, 'api/(hello).ts'), "export const POST = () => 'posted';\n");
-    await until(async () => (await get('/api/hello')).startsWith('405 '));
+    await landed(async () => (await get('/api/hello')).startsWith('405 '));
 
     await Bun.write(join(dir, 'api/(added).ts'), "export const GET = () => 'added';\n");
-    await until(async () => (await get('/api/added')) == '200 added');
+    await landed(async () => (await get('/api/added')) == '200 added');
 
     await Bun.write(join(dir, 'api/added/index.ts'), "export default () => new Response('gated', { status: 403 });\n");
-    await until(async () => (await get('/api/added')) == '403 gated');
+    await landed(async () => (await get('/api/added')) == '403 gated');
 
     rmSync(join(dir, 'api/added'), { recursive: true });
-    await until(async () => (await get('/api/added')) == '200 added');
+    await landed(async () => (await get('/api/added')) == '200 added');
 
     rmSync(join(dir, 'api/(added).ts'));
-    await until(async () => (await get('/api/added')).startsWith('404 '));
+    await landed(async () => (await get('/api/added')).startsWith('404 '));
 
     const call = async (name: string) => {
       const reply = await fetch(`http://127.0.0.1:${port}/api/greet/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: name == 'greet' ? '{"name":"ada"}' : undefined });
@@ -1464,7 +1485,7 @@ export const GET = () => label + suffix + ' old';
     if (hushed.status != 404) throw new Error(`a call the client never imports answered ${hushed.status}`);
 
     await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
-    await until(async () => (await call('greet')) == '200 "hello ada"');
+    await landed(async () => (await call('greet')) == '200 "hello ada"');
     await until(() => loaded('wave', '200 "wave"'));
 
     ok = true;
@@ -1514,6 +1535,8 @@ export async function greet(name: string) { return word + ' ' + name; }
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1532,29 +1555,29 @@ export async function greet(name: string) { return word + ' ' + name; }
     await until(() => loaded('/app/(desk)/index.tsx', '/desk/greet', '200 "hi ada"', '["ada"]'), 20000);
 
     await Bun.write(join(dir, 'app/(desk)/_index.ts'), (await Bun.file(join(dir, 'app/(desk)/_index.ts')).text()).replace("word + ' '", "word + ', '"));
-    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
+    await landed(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
 
     await Bun.write(join(dir, 'api/word.ts'), "export const word = 'hello';\n");
-    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
+    await landed(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
 
     if ((await fetch(`${at}/app/(desk)/_index.ts?raw`)).status != 404) throw new Error("a module's source was served");
 
     await Bun.write(join(dir, 'app/(desk)/_extra.ts'), "export async function more() { return 'more'; }\n");
     await Bun.write(join(dir, 'app/(desk)/(more).tsx'), "import { more } from './_extra';\n\nexport default () => <h1>{String(more)}</h1>;\n");
-    await until(() => loaded('/app/(desk)/(more).tsx', '/desk/extra/more', '200 "more"'));
+    await landed(() => loaded('/app/(desk)/(more).tsx', '/desk/extra/more', '200 "more"'));
 
     rmSync(join(dir, 'app/(desk)/(more).tsx'));
     rmSync(join(dir, 'app/(desk)/_extra.ts'));
-    await until(async () => (await call('/desk/extra/more')).startsWith('404'));
+    await landed(async () => (await call('/desk/extra/more')).startsWith('404'));
 
     await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total( {\n');
-    await until(async () => (await call('/desk/ledger/total')).startsWith('500') && (await call('/desk/ledger/total')).includes("doesn't parse"));
+    await landed(async () => (await call('/desk/ledger/total')).startsWith('500') && (await call('/desk/ledger/total')).includes("doesn't parse"));
 
     if ((await call('/desk/greet', '["ada"]')) != '200 "hello, ada"') throw new Error(`a broken module took down its sibling: ${await call('/desk/greet', '["ada"]')}`);
     if ((await page('/desk')) != 200) throw new Error(`a broken module took down the page: ${await page('/desk')}`);
 
     await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total() { return 2; }\n');
-    await until(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
+    await landed(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
 
     ok = true;
     console.log('PASS [server] `_` module call and its api/ import edited, a module added and removed, a broken module refusing only its calls, then fixed');
