@@ -39,9 +39,9 @@ test("will load the package's rpc-runtime for the class, and none of its server 
   await page.getByRole("button", { name: "Jot a note" }).click();
   await expect(page.locator("#noted")).toContainText("Remember");
 
-  expect(sources()).toContain("static remote");
+  expect(sources()).toContain("static client");
   expect(sources()).not.toContain("server only");
-  expect(sources()).not.toContain("static serve");
+  expect(sources()).not.toContain("static server");
   expect((await request.get("/admin/notes/Note")).status()).toBe(405);
 });
 

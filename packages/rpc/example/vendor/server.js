@@ -16,8 +16,8 @@ export class Table {
     return rows.get(this) ?? rows.set(this, []).get(this);
   }
 
-  static serve({ add }) {
-    return add ? this.add(add) : this.all();
+  static server() {
+    return ({ add }) => (add ? this.add(add) : this.all());
   }
 }
 

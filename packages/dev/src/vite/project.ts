@@ -54,19 +54,19 @@ export const UNMATCHED = "@expressive/dev#unmatched";
 export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 
 /** The call module with no app/, rpc's own. */
-export const PLAIN_CALL = `export { call, define, remote } from "@expressive/rpc";\n`;
+export const PLAIN_CALL = `export { call, define, clientOf } from "@expressive/rpc";\n`;
 
-/** A call module's \`remote\`: rpc's own, the client's class sending through the module's \`call\`. */
-const REMOTE = `
-export const remote = (Base, path, name) =>
-  standin(typeof Base?.remote == "function" ? { remote: link => Base.remote({ ...link, send: body => call(path, name, [body]) }) } : Base, path, name);
+/** A call module's \`clientOf\`: rpc's own, the client's class sending through the module's \`call\`. */
+const CLIENT_OF = `
+export const clientOf = (Base, path, name) =>
+  standin(typeof Base?.client == "function" ? { client: link => Base.client({ ...link, send: body => call(path, name, [body]) }) } : Base, path, name);
 `;
 
 const NO_PAGE = `throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - only a page has them; call it from one.\`);`;
 
 /** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from, as it is when called. */
 export const CALLER = `\
-import { call as send, define, remote as standin } from "@expressive/rpc";
+import { call as send, define, clientOf as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -80,11 +80,11 @@ const fill = (path, name) => {
 };
 
 export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
-${REMOTE}`;
+${CLIENT_OF}`;
 
 /** A worker's call module: rpc's \`call\`, refusing a call with params - a worker has no page to fill them from. */
 export const WORKER_CALL = `\
-import { call as send, define, remote as standin } from "@expressive/rpc";
+import { call as send, define, clientOf as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -93,10 +93,10 @@ export const call = async (path, name, ...args) => {
 
   return send(path, name, ...args);
 };
-${REMOTE}`;
+${CLIENT_OF}`;
 
 export const PRERENDER_CALL = `\
-import { define, remote as standin } from "@expressive/rpc";
+import { define, clientOf as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -125,7 +125,7 @@ export function call() {
 
   return refused;
 }
-${REMOTE}`;
+${CLIENT_OF}`;
 
 /** The `api/` folder's modules for an entry, `routes` undefined without one. */
 export interface ApiEntry {

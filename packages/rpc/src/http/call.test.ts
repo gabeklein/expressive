@@ -6,7 +6,7 @@ import type { Endpoint, Seats } from "../call";
 import { Current, install } from "../context";
 import { Cookies } from "../cookies";
 import { Forbidden, MethodNotAllowed } from "../errors";
-import { serve } from "../remote";
+import { serverOf } from "../remote";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
 
@@ -455,8 +455,8 @@ describe("a class a call serves", () => {
   class Base {
     static others: Record<string, Function> = {};
 
-    static async serve(this: typeof Base, body: { to?: string }, passed: (type: Function) => Promise<boolean>) {
-      return body.to ? `${this.name} ${await passed(Base.others[body.to]) ? "passed" : "not passed"} ${body.to}` : this.name;
+    static server(this: typeof Base) {
+      return async (body: { to?: string }, passed: (type: Function) => Promise<boolean>) => body.to ? `${this.name} ${await passed(Base.others[body.to]) ? "passed" : "not passed"} ${body.to}` : this.name;
     }
   }
 
@@ -475,7 +475,7 @@ describe("a class a call serves", () => {
 
   describe("in a tree", () => {
     const gates = vi.fn();
-    const held = serve({ "/api/notes/Open": Open, "/api/notes/Peer": Peer, "/api/lobby/desk/Guest": Guest, "/api/admin/users/Admin": Admin, "/api/admin/Log": Log, "/api/shut/Shut": Shut, "/api/notes/Moved": Moved, "/api/notes/plain": Plain, "/api/a/Twice": Twice, "/api/b/Twice": Twice });
+    const held = serverOf({ "/api/notes/Open": Open, "/api/notes/Peer": Peer, "/api/lobby/desk/Guest": Guest, "/api/admin/users/Admin": Admin, "/api/admin/Log": Log, "/api/shut/Shut": Shut, "/api/notes/Moved": Moved, "/api/notes/plain": Plain, "/api/a/Twice": Twice, "/api/b/Twice": Twice });
     const tree = {
       notes: { Open: held["/api/notes/Open"], Peer: held["/api/notes/Peer"], Moved: held["/api/notes/Peer"], plain: async () => "plain" },
       lobby: { desk: { Guest: held["/api/lobby/desk/Guest"] } },
@@ -495,7 +495,7 @@ describe("a class a call serves", () => {
       return response!.json();
     };
 
-    it("will answer through its static serve", async () => {
+    it("will answer through its static server", async () => {
       expect(await ask("notes/Open")).toBe("Open");
     });
 
@@ -538,7 +538,7 @@ describe("a class a call serves", () => {
     const others: Record<string, Function> = { Note, Mate, Desk, Boss, Shed, Late, Team, File, Leaf, Stray, Unit, Bean, Pot, Lost };
 
     const seen = vi.fn();
-    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot, "/api/nowhere/Lost": Lost });
+    const held = serverOf({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot, "/api/nowhere/Lost": Lost });
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
       at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
@@ -554,7 +554,7 @@ describe("a class a call serves", () => {
       at(["café", "desk"], { Bean: held["/api/café/desk/Bean"] }),
       at(["org", ":org"], { Pot: held["/api/org/:org/Pot"] }),
       at(["org", "%3Aorg", "x"], { Fake: held["/api/org/%3Aorg/x/Fake"] }),
-      { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serve({ "/api/late/Late": Late }) && { Late: serve({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
+      { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serverOf({ "/api/late/Late": Late }) && { Late: serverOf({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
       { pattern: ["broken"], signatures: { Gone: [] }, exports: async () => { throw new Error("No module."); } },
     ];
 

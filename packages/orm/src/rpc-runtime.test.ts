@@ -16,8 +16,8 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const send = vi.fn(async (body: unknown) => structuredClone(await served.serve(structuredClone(body))));
-  const type: Any = Thin.remote({ address: `/api/${name}`, name, send });
+  const send = vi.fn(async (body: unknown) => structuredClone(await served.server()(structuredClone(body))));
+  const type: Any = Thin.client({ address: `/api/${name}`, name, send });
 
   return { type, send };
 }
@@ -137,7 +137,7 @@ describe("insert", () => {
   });
 
   it("will resolve nothing where the server answers no row", async () => {
-    const type: Any = Thin.remote({ address: "/api/Drop", name: "Drop", send: async () => ({}) });
+    const type: Any = Thin.client({ address: "/api/Drop", name: "Drop", send: async () => ({}) });
 
     await expect(type.insert({ text: "x" })).resolves.toBeUndefined();
   });

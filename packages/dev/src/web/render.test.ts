@@ -220,7 +220,7 @@ describe("launch", { timeout: 30_000 }, () => {
     const root = project({
       "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
       "node_modules/store/index.js": "throw new Error('server entry loaded');",
-      "node_modules/store/rpc-runtime.js": "export class Table { static remote({ send }) { return class extends this { static kind = 'client'; static all = () => send({}); }; } }",
+      "node_modules/store/rpc-runtime.js": "export class Table { static client({ send }) { return class extends this { static kind = 'client'; static all = () => send({}); }; } }",
       "api/notes.ts": `
         import { Table } from "store";
         export class Note extends Table {}

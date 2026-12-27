@@ -36,13 +36,13 @@ function world(){
   const passed = vi.fn(async (_type: Function) => true);
   const sent = vi.fn();
 
-  const stand = (served: typeof Type, address = "", name = served.name): Any => Thin.remote({
+  const stand = (served: typeof Type, address = "", name = served.name): Any => Thin.client({
     address,
     name,
     send: async (body: Any) => {
       sent(served, body.op);
 
-      return structuredClone(await (served as Any).serve(structuredClone(body), passed));
+      return structuredClone(await (served as Any).server()(structuredClone(body), passed));
     }
   });
 
@@ -408,7 +408,7 @@ describe("client query", () => {
 
     expect(rows).toEqual([{ title: "One", by: "Ann" }, { title: "Three", by: "Ann", editor: "Ann" }]);
 
-    const mine: Any = Thin.remote({ address: "", name: "Mine", send: async (body: unknown) => structuredClone(await Mine.serve(structuredClone(body))) });
+    const mine: Any = Thin.client({ address: "", name: "Mine", send: async (body: unknown) => structuredClone(await Mine.server()(structuredClone(body))) });
 
     await Mine.insert({ title: "a" } as Any);
     await Mine.connection.insert("post", { title: "b", views: 6 });
@@ -503,7 +503,7 @@ describe("client query", () => {
 
     Bard.read = () => open;
 
-    const tales: Any = Thin.remote({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await (Tale as Any).serve(structuredClone(body), async () => true)) });
+    const tales: Any = Thin.client({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await (Tale as Any).server()(structuredClone(body), async () => true)) });
 
     await expect(Query((where: Any) => where(tales).bard.name)).rejects.toThrow("Bard isn't served to this request, so bard can't be queried through.");
 
@@ -567,13 +567,13 @@ describe("client query", () => {
     await db.insert("poet", { name: "Ann" });
     await db.insert("poem", { poet_id: 1 });
 
-    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin.remote({
+    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin.client({
       address,
       name,
       send: async (body: Any) => {
         sent(served, body.op);
 
-        return structuredClone(await (served as Any).serve(structuredClone(body), async (type: Function) => type !== Poet));
+        return structuredClone(await (served as Any).server()(structuredClone(body), async (type: Function) => type !== Poet));
       }
     });
 

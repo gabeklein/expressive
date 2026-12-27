@@ -33,7 +33,7 @@ function world(){
   const db = Memory.new({ Author, Post });
   const passed = vi.fn(async (_type: Function) => true);
 
-  const ask = (tree: Any, args: Any = [], through: Any = passed) => (Post as Any).serve({
+  const ask = (tree: Any, args: Any = [], through: Any = passed) => (Post as Any).server()({
     v: 1,
     op: "query",
     args,
@@ -78,7 +78,7 @@ describe("query", () => {
 
     await User.insert({ name: "Ann", pin: "1234" });
 
-    const ask = (tree: Any) => User.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "User" }], where: [], order: [], ...tree } });
+    const ask = (tree: Any) => User.server()({ v: 1, op: "query", args: [], tree: { tables: [{ type: "User" }], where: [], order: [], ...tree } });
     const denied = { error: { code: "denied", message: "User.pin can't be read." } };
 
     await expect(ask({ returns: { o: { f: [0, "pin"] } } })).resolves.toEqual(denied);
@@ -86,7 +86,7 @@ describe("query", () => {
     await expect(ask({ order: [[[0, "pin"], "asc"]], returns: { o: { f: [0, "id"] } } })).resolves.toEqual(denied);
     await expect(ask({ tables: [{ type: "User" }, { from: [0, "boss"] }] })).resolves.toEqual({ error: { code: "denied", message: "User.boss can't be read." } });
     await expect(ask({ returns: { t: 0 } })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
-    expect((await User.serve({ v: 1, op: "shape" }) as Any).data.related).toEqual({});
+    expect((await User.server()({ v: 1, op: "shape" }) as Any).data.related).toEqual({});
   })
 
   it("will run a tree, each value bound", async () => {
@@ -206,7 +206,7 @@ describe("query", () => {
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { from: [0, "author"] }] }, [], null)).resolves.toEqual(unknown("Type Author is not served by this connection."));
     await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title }, [], null)).resolves.toEqual(unknown("Type Elsewhere is not served by this connection."));
-    await expect(Post.serve({ v: 2, op: "query" })).resolves.toMatchObject({ error: { code: "version" } });
+    await expect(Post.server()({ v: 2, op: "query" })).resolves.toMatchObject({ error: { code: "version" } });
   })
 
   it("will refuse a comparison or join that can't hold", async () => {
@@ -308,7 +308,7 @@ describe("query", () => {
 
     const alone = { v: 1, op: "query", args: [], tree: { ...joined, where: [], order: [] } };
 
-    await expect(Post.serve(alone)).resolves.toEqual(refused);
+    await expect(Post.server()(alone)).resolves.toEqual(refused);
   })
 
   it("will answer for a class it is not the first table of", async () => {
@@ -327,7 +327,7 @@ describe("query", () => {
     Twin.read = () => true;
     Object.defineProperty(Other, "name", { value: "Twin" });
 
-    await expect(Twin.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Twin" }], where: [], order: [] } })).resolves.toEqual({ data: 0 });
+    await expect(Twin.server()({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Twin" }], where: [], order: [] } })).resolves.toEqual({ data: 0 });
     await expect(ask({ tables: [{ type: "Nope" }] })).resolves.toEqual({ error: { code: "unknown", message: "Type Nope is not served by this connection." } });
   })
 
@@ -343,7 +343,7 @@ describe("query", () => {
     Disk.new({ Thing });
     Thing.read = () => true;
 
-    await expect(Thing.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Thing" }], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
+    await expect(Thing.server()({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Thing" }], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
   })
 })
 
@@ -375,15 +375,15 @@ describe("shape", () => {
     Person.read = () => true;
 
     const passed = vi.fn(async () => true);
-    const { data } = await (Person as Any).serve({ v: 1, op: "shape" }, passed) as Any;
+    const { data } = await (Person as Any).server()({ v: 1, op: "shape" }, passed) as Any;
 
     expect(data).toMatchObject({ name: "Person", fields: { org: { to: "Org" }, boss: { to: "Person" } }, related: { Org: { name: "Org", key: ["id"], fields: { head: { to: "Person" } } } } });
     expect(Object.keys(data.related)).toEqual(["Org"]);
     expect(passed.mock.calls).toEqual([[Den], [Org]]);
     expect(data.fields.den).toMatchObject({ to: "Den" });
 
-    await expect(Person.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { related: {} } });
-    await expect((Person as Any).serve({ v: 1, op: "shape" }, async () => false)).resolves.toMatchObject({ data: { related: {} } });
+    await expect(Person.server()({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { related: {} } });
+    await expect((Person as Any).server()({ v: 1, op: "shape" }, async () => false)).resolves.toMatchObject({ data: { related: {} } });
   })
 
   it("will describe thirty-two classes at most", async () => {
@@ -398,7 +398,7 @@ describe("shape", () => {
     Memory.new(classes);
     classes.forEach(type => { type.read = () => true; });
 
-    const { data } = await classes[0].serve({ v: 1, op: "shape" }, async () => true);
+    const { data } = await classes[0].server()({ v: 1, op: "shape" }, async () => true);
 
     expect(Object.keys(data.related)).toHaveLength(31);
   })

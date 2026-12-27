@@ -443,12 +443,12 @@ describe("api calls", () => {
     expect((await fetch("/base/api", call())).status).toBe(404);
   });
 
-  it("will tell a class's serve which other classes sit behind only gates the request passed", async () => {
+  it("will tell a class's server which other classes sit behind only gates the request passed", async () => {
     const types: Record<string, Function> = {};
 
     class Asks {
-      static serve(this: typeof Asks, body: { to: string }, passed: (type: Function) => Promise<boolean>) {
-        return passed(types[body.to]);
+      static server() {
+        return (body: { to: string }, passed: (type: Function) => Promise<boolean>) => passed(types[body.to]);
       }
     }
 
@@ -497,14 +497,20 @@ describe("api calls", () => {
     expect(gate.mock.calls).toEqual([["shop"], ["admin"]]);
   });
 
-  it("will answer a call that is a class through its static serve, called on the class beside the module's functions, under the folder's gate", async () => {
+  it("will answer a call that is a class through its static server, called on the class beside the module's functions, under the folder's gate", async () => {
     class Table {
       static rows: string[] = [];
 
-      static serve(this: typeof Table, body: { add?: string }) {
-        if (body.add) this.rows.push(body.add);
+      static made = 0;
 
-        return [this.name, ...this.rows];
+      static server(this: typeof Table) {
+        Table.made++;
+
+        return (body: { add?: string }) => {
+          if (body.add) this.rows.push(body.add);
+
+          return [this.name, ...this.rows];
+        };
       }
     }
 
@@ -525,12 +531,13 @@ describe("api calls", () => {
     expect(await (await fetch("/api/shop/books/Book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
     expect(await (await fetch("/api/shop/books/count", call())).json()).toBe(1);
     expect(Table.rows).toEqual([]);
+    expect(Table.made).toBe(1);
 
     expect((await fetch("/api/shop/books/Bare", call([{}]))).status).toBe(500);
 
     const bare = await fetch("/api/shop/7/bare/Bare", call([{}]));
 
-    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/Bare: Bare has no static serve() - the package its base is from must define one to answer its rpc-runtime."]);
+    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/Bare: Bare has no static server() - the package its base is from must define one to answer its rpc-runtime."]);
 
     shut.shut = true;
 
