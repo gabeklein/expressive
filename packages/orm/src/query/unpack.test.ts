@@ -189,15 +189,20 @@ describe("query", () => {
     await expect(views("IN", [{ v: 5 }, { v: true }])).resolves.toMatchObject({ error: { code: "invalid" } });
     await expect(views("IN", [{ v: 5 }, { x: ["-", { v: 9 }] }])).resolves.toEqual({ data: 1 });
     await expect(ask({ where: [{ g: [{ l: [0, "views"], o: "=", r: { f: [0, "id"] } }] }] })).resolves.toEqual(invalid("A condition between two columns can't be in a group."));
-    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table joined to Post."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
 
     const pair = (...where: Any[]) => ask({ tables: [{ type: "Post" }, { type: "Author" }, { type: "Author" }], where });
     const equal = (a: number, b: number) => ({ l: [a, "id"], o: "=", r: { f: [b, "id"] } });
 
-    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table joined to Post."));
-    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [equal(1, 1)] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table joined to Post."));
-    await expect(pair(equal(1, 2), equal(2, 1))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table joined to Post."));
-    await expect(pair(equal(1, 2), equal(2, 0))).resolves.toEqual({ data: expect.any(Number) });
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [equal(1, 1)] })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(pair(equal(1, 2), equal(2, 1))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(pair(equal(1, 2), equal(2, 0))).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(pair(equal(1, 0), equal(2, 1))).resolves.toEqual({ data: expect.any(Number) });
+    await expect(ask({
+      tables: [{ type: "Post" }, { type: "Author" }, { type: "Author", optional: true }],
+      where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }, equal(2, 1), { l: [2, "org"], o: "=", r: { f: [0, "views"] } }]
+    })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }, { l: [0, "views"], o: "=", r: { f: [1, "id"] } }] })).resolves.toEqual(invalid("A condition between two columns starts with the joined table's."));
   })
 

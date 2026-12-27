@@ -547,15 +547,18 @@ export async function apart<T>(request: Request, run: () => Promise<T>): Promise
 
   APART.add(request);
 
-  out.flush.forEach(flush => flush(kept));
-  out.headers = new Headers();
-
   try {
+    out.flush.forEach(flush => flush(kept));
+    out.headers = new Headers();
+
     return await run();
   } finally {
-    out.flush.forEach(flush => flush(new Headers()));
-    out.headers = kept;
-    APART.delete(request);
+    try {
+      out.flush.forEach(flush => flush(new Headers()));
+    } finally {
+      out.headers = kept;
+      APART.delete(request);
+    }
   }
 }
 

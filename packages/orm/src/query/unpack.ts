@@ -270,27 +270,16 @@ async function query(root: Entity, input: unknown, args: unknown, reach?: Reach)
   else if (tree.returns !== undefined)
     return fail();
 
-  const linked = new Set(tables().slice(0, 1));
-
-  for (let grew = true; grew;) {
-    grew = false;
-
-    for (const table of tables())
-      for (const { op, right } of table.joins) {
-        const other = op == "=" && right instanceof Field && right.table!;
-
-        if (other && linked.has(table) != linked.has(other))
-          grew = !!linked.add(table).add(other);
-      }
-  }
-
   for (const [i, table] of tables().entries()) {
+    const earlier = tables().slice(0, i);
+    const joined = table.joins.some(({ op, right }) => op == "=" && right instanceof Field && earlier.includes(right.table!));
+
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-    if (i ? !linked.has(table) : table.joins.length)
+    if (i ? !joined : table.joins.length)
       throw new RemoteError("invalid", i
-        ? `${type.name} needs its own column equal to a column of a table joined to ${root.name}.`
+        ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);
 
     for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {
