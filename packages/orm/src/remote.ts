@@ -167,9 +167,9 @@ class Remote extends Connection {
       if (!type)
         throw new Error(`Type ${key} in expose is not served by this connection.`);
 
-      for (const name of expose[key])
-        if (type.fields.get(name)?.internal)
-          throw new Error(`${key}.${name} in expose is internal.`);
+      for (const field of expose[key].map(name => type.fields.get(name)))
+        if (field && !field.read && !field.write)
+          throw new Error(`${key}.${field.key} in expose is internal.`);
     }
 
     return async (input: unknown, ...[context]: unknown extends C ? [context?: C] : [context: C]): Promise<unknown> => {
@@ -185,7 +185,7 @@ class Remote extends Connection {
 
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const [type, map] = target(this, table);
-    const where = constraints.filter(([column, op]) => !(map.kept(column) && (op == "asc" || op == "desc"))).map(([column, op, value]) => (
+    const where = constraints.filter(([column, op]) => map.read(column) || op != "asc" && op != "desc").map(([column, op, value]) => (
       BARE.has(op) ? [map.key(column), op] : [map.key(column), op, value]
     ) as Remote.Constraint);
 
@@ -201,7 +201,7 @@ class Remote extends Connection {
     if (conflict)
       request.conflict = {
         on: conflict.on.map(map.key),
-        update: [...conflict.update || [], ...Object.keys(conflict.set || {})].filter(column => !map.kept(column)).map(map.key)
+        update: [...conflict.update || [], ...Object.keys(conflict.set || {})].filter(map.write).map(map.key)
       };
 
     const row = await send(this, request);
@@ -233,14 +233,19 @@ async function answer(
   const scope = allowed(type, request.op);
   const primary = type.fields.get("id")!;
   const parts = primary.parts || [];
-  const visible = (field: Field) => field === primary || parts.includes(field) || !field.internal && (!shared || shared.includes(field.key));
+  const keyed = (field: Field) => field === primary || parts.includes(field);
+  const visible = (field: Field) => keyed(field) || !shared || shared.includes(field.key);
+  const readable = (field: Field) => keyed(field) || field.read && visible(field);
   const filled = (field: Field) => field.fallback !== undefined || field.update !== undefined;
 
-  const field = (name: string) => {
+  const field = (name: string, use: "read" | "write") => {
     const field = type.fields.get(name);
 
-    if (!field || field.absent || !visible(field))
+    if (!field || field.absent || !visible(field) || !readable(field) && !field.write)
       throw new RemoteError("unknown", `${type.name} has no property ${name}.`);
+
+    if (use == "read" ? !readable(field) : !field.write)
+      throw new RemoteError("denied", `${type.name}.${name} can't be ${use == "read" ? "read" : "written"}.`);
 
     return field;
   };
@@ -256,7 +261,7 @@ async function answer(
 
   const hidden = (name: string) => {
     const field = type.fields.get(name);
-    return !!field && !field.absent && !field.internal && !visible(field) && filled(field);
+    return !!field && !field.absent && !visible(field) && filled(field) && (field.read || field.write);
   };
 
   const out = async (raw: Record<string, unknown>) => {
@@ -264,7 +269,7 @@ async function answer(
     const values: Remote.Values = {};
 
     for (const field of type.fields.values())
-      if (!field.absent && (read || field.column in raw) && visible(field))
+      if (!field.absent && (read || field.column in raw) && readable(field))
         values[field.key] = read ? read[field.key] ?? null : raw[field.column];
 
     return values;
@@ -274,10 +279,10 @@ async function answer(
     for (const [name, op, value] of request.where) {
       const recent = type.fields.get(name);
 
-      if ((op == "asc" || op == "desc") && recent && RECENT in recent && !recent.internal)
+      if ((op == "asc" || op == "desc") && recent && RECENT in recent && recent.read)
         continue;
 
-      const target = field(name);
+      const target = field(name, "read");
 
       if (!BARE.has(op))
         for (const item of Array.isArray(value) ? value : [value])
@@ -291,12 +296,10 @@ async function answer(
       if (hidden(name))
         continue;
 
-      const target = field(name);
-
-      if (request.op == "update" && (target === primary || parts.includes(target)))
+      if (request.op == "update" && keyed(type.fields.get(name)!))
         throw new RemoteError("invalid", `${type.name}.${name} is part of its key and can't be updated.`);
 
-      scalar(target, data[name] = request.data[name]);
+      scalar(field(name, "write"), data[name] = request.data[name]);
     }
 
     request.data = data;
@@ -305,7 +308,7 @@ async function answer(
   if (request.op == "insert" && request.conflict) {
     const { on, update } = request.conflict;
 
-    const targets = on.map(field);
+    const targets = on.map(name => field(name, "read") && field(name, "write"));
     const [single] = targets;
     const composite = parts.length == on.length && parts.every(part => targets.includes(part));
     const distinct = composite || on.length == 1 && (single === primary || single.unique);
@@ -314,7 +317,7 @@ async function answer(
       throw new RemoteError("invalid", `${type.name} can only upsert on its id or one unique property.`);
 
     request.conflict = { on, update: update && update.filter(name => !hidden(name)) };
-    request.conflict.update?.forEach(field);
+    request.conflict.update?.forEach(name => field(name, "write"));
   }
 
   const key = "id" in request ? locate(type, request.id) : undefined;
@@ -335,7 +338,7 @@ async function answer(
 
   const merges = request.op == "insert" && request.conflict?.update || [];
   const takeover = merges.length ? allowed(type, "update") : [];
-  const readable = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
+  const returned = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
   const shown = decoded && request.op == "update" ? allowed(type, "select", true) : undefined;
 
   await check?.(request);
@@ -380,7 +383,7 @@ async function answer(
 
   if (request.op == "insert")
     for (const field of type.fields.values())
-      if (field.internal && !visible(field) && !field.nullable && !omits(field) && !(field.key in (type.subset || {})))
+      if (!field.write && !field.nullable && !omits(field) && !(field.key in (type.subset || {})))
         throw new RemoteError("denied", `${type.name} can't take an insert.`);
 
   const prepared = request.op == "insert"
@@ -420,7 +423,7 @@ async function answer(
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...within] as Type.Constraint[];
-        const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || !type.fields.get(name)!.internal) : [];
+        const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || type.fields.get(name)!.read) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
 
@@ -441,10 +444,10 @@ async function answer(
 
         const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
 
-        if (!request.returns || !inserted || !readable)
+        if (!request.returns || !inserted || !returned)
           return;
 
-        if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...readable], 1)).length)
+        if (returned.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1)).length)
           return;
 
         return await out(inserted);
@@ -483,14 +486,16 @@ function shape(type: Entity){
   const fields: Record<string, Record<string, unknown>> = {};
 
   for (const field of type.fields.values())
-    if (!field.absent && (!field.internal || field === primary || parts?.includes(field)))
+    if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field)))
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
         nullable: field.nullable || undefined,
         optional: field.optional || field.increment || field.fallback !== undefined || undefined,
         unique: field.unique || undefined,
-        fixed: field.fixed || undefined
+        fixed: field.fixed || undefined,
+        read: field.read || field === primary || parts?.includes(field) ? undefined : false,
+        write: field.write ? undefined : false
       };
 
   return { key: parts ? parts.map(part => part.key) : ["id"], fields };
@@ -642,7 +647,8 @@ function names(type: Query.Table){
 function map(type: Query.Table){
   const keys = new Map<string, string>();
   const columns = new Set<string>();
-  const kept = new Set<string>();
+  const unread = new Set<string>();
+  const unwritten = new Set<string>();
   const { parts } = type.fields.get("id")!;
 
   for (const field of type.fields.values())
@@ -650,8 +656,11 @@ function map(type: Query.Table){
       keys.set(field.column, field.key);
       columns.add(field.key);
 
-      if (field.internal && !field.primary && !parts?.includes(field))
-        kept.add(field.column);
+      if (!field.read && !field.primary && !parts?.includes(field))
+        unread.add(field.column);
+
+      if (!field.write)
+        unwritten.add(field.column);
     }
 
   const key = (column: string) => {
@@ -665,7 +674,8 @@ function map(type: Query.Table){
 
   return {
     key,
-    kept: (column: string) => kept.has(column),
+    read: (column: string) => !unread.has(column),
+    write: (column: string) => !unwritten.has(column),
     id: (id: Connection.Key): Remote.Id => (
       parts ? Object.fromEntries(parts.map((part, i) => [part.key, (id as unknown[])[i]])) : id as string | number
     ),
@@ -673,7 +683,7 @@ function map(type: Query.Table){
       const out: Remote.Values = {};
 
       for (const column in data)
-        if (!kept.has(column))
+        if (!unwritten.has(column))
           out[key(column)] = data[column];
 
       return out;

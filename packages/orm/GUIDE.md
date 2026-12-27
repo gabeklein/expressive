@@ -79,7 +79,11 @@ Options, in any order:
 - `null` - nullable; the value is `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills; on Postgres a missing column is tolerated and reads `undefined`.
 - `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
-- `internal` - stays on the server: a class served to clients never sends it, lists it or takes it from a request. Rules and server code use it as any other. A key is always shared. Without `null` or a fallback, clients can't insert - `denied`.
+- `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null` or a fallback, clients can't insert.
+- `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read.
+- `internal` - both: it stays on the server, never listed for clients, and a request naming it is `unknown`.
+
+  All three bind clients alone - rules and server code use the property as any other.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
@@ -351,12 +355,12 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those marked `internal` - and nothing of a class with neither `read` nor `write`.
+The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
 - The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
 - A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
-- Mark a property the client must not see `internal` - `hash = str(null, internal)`. A request naming it is refused as `unknown`, and rows never order by it.
+- A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
 - A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
 - A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
