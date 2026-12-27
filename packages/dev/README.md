@@ -113,12 +113,13 @@ A route module's `default` export is its route - the only export that counts.
   `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
   `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
   state or guard level with no frame of its own.
-- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a
-  default fails; an `index` without one passes its folder through.
+- Anything else - a plain `Model` class, a class extending the `Route` of a second installed copy
+  of `@expressive/url`, a non-function - fails generation. A leaf without a default fails; an
+  `index` without one passes its folder through.
 - `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails
   generation, naming each replacement below - as does a `params` field on a Route.
 
-A Route renders through protected hooks, each bound to the Route - they read its fields, params
+A Route renders through hooks, each bound to the Route - they read its fields, params
 included, and re-render when those change:
 
 | Hook | Shows |
@@ -139,23 +140,23 @@ export default class Blog extends Route {
   label = "Blog";
   posts = set(() => posts(), true);
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     return <main><h1>{this.label}</h1>{children}</main>;
   }
 
-  protected Index() {
+  Index() {
     return <ul>{this.posts.map(post => <li key={post}>{post}</li>)}</ul>;
   }
 
-  protected Default({ path }: { path: string }) {
+  Default({ path }: { path: string }) {
     return <h1>No post at {path}</h1>;
   }
 
-  protected Fallback() {
+  Fallback() {
     return <p>Loading…</p>;
   }
 
-  protected Catch({ error }: { error: Error }) {
+  Catch({ error }: { error: Error }) {
     return <button onClick={() => this.reset()}>{error.message} - retry</button>;
   }
 }
@@ -181,6 +182,9 @@ renders it. A `Default` may throw `Redirect` - its `path` maps old addresses to 
   origin, or to a path no route serves, loads it in full.
 - `label` names the route for breadcrumbs (`Route.get().parent.label`).
 - `static paths()` lists, below a required or rest param, the paths a build prerenders.
+- Hooks are public members - TypeScript rejects `protected` on one.
+- `Route` is `@expressive/url`'s own class. Its hooks, `pages` and `reset()` work only on the Route a
+  file exports; one rendered in code ignores them, and development warns once per class.
 - Write hooks as methods. An arrow field sees `this` but doesn't subscribe to what it reads.
 - Style a hook by its key in the Route's map: `style(Blog, { _Layout: { … }, _Index: { … } })`.
 
@@ -237,7 +241,7 @@ export default class Room extends Route {
   id = "new";
   name = set(() => enter(this.id), true);
 
-  protected Index() {
+  Index() {
     return <h1>{this.name}</h1>;
   }
 }

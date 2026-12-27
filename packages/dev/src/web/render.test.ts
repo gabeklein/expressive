@@ -58,7 +58,7 @@ describe("launch", { timeout: 30_000 }, () => {
         import { Route, style } from "@expressive/dev";
         function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
         style(Layout, { color: "teal" });
-        export default class Site extends Route { protected Layout(props) { return <Layout>{props.children}</Layout>; } protected Index() { return <h1>home</h1>; } }
+        export default class Site extends Route { Layout(props) { return <Layout>{props.children}</Layout>; } Index() { return <h1>home</h1>; } }
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog)/[slug].tsx": `

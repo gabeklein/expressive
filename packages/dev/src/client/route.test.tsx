@@ -5,12 +5,14 @@ import { Route as Base, Redirect as RouterRedirect } from "@expressive/url";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { NotFound, Redirect } from "@expressive/rpc";
-import { catches, Route } from "./route";
+import { Route } from "@expressive/url";
+import { catches } from "./route";
 import { Router } from "./router";
 
 type Load = (source: { default?: unknown }, file: string) => typeof Route;
 
-const load = (Route as unknown as Record<symbol, Load>)[Symbol.for("@expressive/dev#route")];
+const load = (Router as unknown as Record<symbol, Load>)[Symbol.for("@expressive/dev#route")];
+const files = (Router as unknown as Record<symbol, <T>(tree: T) => T>)[Symbol.for("@expressive/dev#files")];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -22,10 +24,12 @@ const serve = (path: string, Page: unknown, own?: unknown) => {
 
   return renderToString(
     <Router path={path}>
-      <Route as={own ? load({ default: own }, "app/index.tsx") : undefined}>
-        <Route to="page" as={load({ default: Page }, "app/(page).tsx")} />
-        <Route to="next" as={() => <p>next</p>} />
-      </Route>
+      {files(
+        <Route as={own ? load({ default: own }, "app/index.tsx") : undefined}>
+          <Route to="page" as={load({ default: Page }, "app/(page).tsx")} />
+          <Route to="next" as={() => <p>next</p>} />
+        </Route>
+      )}
     </Router>
   ).then(output => ({ ...output, path: router!.path })).finally(stop);
 };
@@ -89,7 +93,7 @@ it("will not warn of a frame without its children on the server", async () => {
   const warn = vi.spyOn(console, "warn");
 
   class Frame extends Route {
-    protected Layout() {
+    Layout() {
       return <nav>frame</nav>;
     }
   }
@@ -127,4 +131,49 @@ it("will leave setting params in place to the router on a code route", async () 
 
   await saved;
   expect(path).toBe("/plain/2");
+});
+
+it("will give a folder's params to its match, which mvc computes after setup and before `is`", async () => {
+  const own = (route: Route) => Object.getOwnPropertyDescriptor(route.is, "match");
+  const order: string[] = [];
+  const seen: unknown[] = [];
+  const stop = Route.on({
+    setup(self) {
+      order.push(`setup ${!!own(self)}`);
+    },
+  });
+
+  Route.new({ is: (route: Route) => void order.push(`is ${typeof own(route)?.get}`) } as {});
+  stop();
+  expect(order, "mvc installs getters at another point - folder() in route.tsx replaces `match` as `is` runs").toEqual(["setup false", "is function"]);
+
+  const Read = () => {
+    seen.push(Route.get().parent!.match);
+    return <p>notes</p>;
+  };
+
+  await renderToString(
+    <Router path="/7/notes">
+      {files(<Route><Route to=":id"><Route to="notes" as={Read} /></Route></Route>)}
+    </Router>
+  );
+
+  expect(seen).toEqual([{ id: "7" }]);
+});
+
+it("will export the router's own Route, and change it only once routes are generated", async () => {
+  vi.resetModules();
+
+  const url = await import("@expressive/url");
+  const on = vi.spyOn(url.Route, "on");
+  const members = Object.getOwnPropertyNames(url.Route.prototype);
+  const dev = await import("../index");
+
+  expect(dev.Route).toBe(url.Route);
+  expect(on).not.toHaveBeenCalled();
+  expect(Object.getOwnPropertyNames(url.Route.prototype)).toEqual(members);
+
+  (dev.Router as unknown as Record<symbol, (tree: unknown) => void>)[Symbol.for("@expressive/dev#files")](null);
+
+  expect(Object.getOwnPropertyNames(url.Route.prototype)).toEqual([...members, "reset"]);
 });

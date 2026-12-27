@@ -56,10 +56,10 @@ A route module's default export is its route - the only export that counts; expo
 
 - A function, or a `Component` class from `@expressive/mvc` (a `Form` subclass included): a page - a leaf's, or on a folder's `index` the folder's own path alone. It never frames: the routes below its folder render without it, inside the nearest Route above - a list at `(order)/index.tsx` beside `(order)/[id]/` needs no Route to leave the detail alone. Params on its path arrive as props, each typed as the `[name]` module's Route declares it, else a string - `({ id }: { id: string })`; its state is its own.
 - A class extending `Route` from `@expressive/dev`: the route and its level's state - fields, `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its `Layout` wraps the routes below, its `Index` is its own path. To frame with a function, make it a Route's `Layout({ children })`. A Route with only fields is a state or gate level with no frame of its own.
-- Anything else - a plain `Model` class, a non-function - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
-- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `protected Index()`, `protected Layout()`, `protected Fallback()`, `protected Catch()`, a `[name]` folder or file, `label`, `static paths()` on the Route - a `params` field fails too, naming `[name]`; the root renders `Router` from `@expressive/dev` - no custom one.
+- Anything else - a plain `Model` class, a class extending the `Route` of a second installed copy of `@expressive/url`, a non-function - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
+- `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `Index()`, `Layout()`, `Fallback()`, `Catch()`, a `[name]` folder or file, `label`, `static paths()` on the Route - a `params` field fails too, naming `[name]`; the root renders `Router` from `@expressive/dev` - no custom one.
 
-A Route's render is built from protected subcomponents, each bound to the Route - they read its fields, params included, and re-render when those change:
+A Route's render is built from subcomponents, each bound to the Route - they read its fields, params included, and re-render when those change:
 
 | Hook | Shows |
 | --- | --- |
@@ -96,23 +96,23 @@ export default class Blog extends Route {
   label = "Blog";
   posts = set(() => posts(), true);
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     return <main><h1>{this.label}</h1>{children}</main>;
   }
 
-  protected Index() {
+  Index() {
     return <ul>{this.posts.map(post => <li key={post}>{post}</li>)}</ul>;
   }
 
-  protected Default({ path }: { path: string }) {
+  Default({ path }: { path: string }) {
     return <h1>No post at {path}</h1>;
   }
 
-  protected Fallback() {
+  Fallback() {
     return <p>Loading…</p>;
   }
 
-  protected Catch({ error }: { error: Error }) {
+  Catch({ error }: { error: Error }) {
     return <button onClick={() => this.reset()}>{error.message} - retry</button>;
   }
 }
@@ -123,6 +123,8 @@ export default class Blog extends Route {
 - `render()` overridden routes by hand - the hooks go unused unless it places them (`<this.Index />`). `this.children` is the matched file route below, empty at the Route's own path. Code routes (`<Route to="x" as={X} />`, or `to` with content) belong only here - development warns of them in `Layout`, `Index` or `Default`, and of a placement in `Index` or `Default`, which places nothing. The server never sees them: a cold load of one gets a 404 status and the app routes it.
 - A member beats its hook: a Route declaring `catch()` never shows `Default` or `Catch`; a `fallback` other than the default covers the Route's own data in place of `Fallback`, which still frames what `Layout` holds.
 - A `Component` class page is its own boundary - its `fallback` (default nothing) covers its data, not the `Fallback` above.
+- Hooks are public members - TypeScript rejects `protected` on one.
+- `Route` is `@expressive/url`'s own class. Its hooks, `pages` and `reset()` work only on the Route a file exports; one rendered in code (`<Route as={X} />`) ignores them, and development warns once per class.
 - Write hooks as methods. An arrow field (`Index = () => …`) sees `this` but doesn't subscribe to what it reads, and editing it reloads the page.
 - Style a hook by its key in the Route's map - `style(Blog, { _Layout: { _page: … }, _Index: { … } })` - `_Default`, `_Fallback` and `_Catch` too. The Route's top-level map styles only `render()` output.
 - Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Layout` or `render()` mounts the file route `notes` there; it never shows in `children`. Unplaced file routes render in `children`. Placements are read from the JSX `Layout` or `render()` returns - through elements and pathless routes, not from inside another component's own render. A name with no file route fails in the browser, naming the file routes there.

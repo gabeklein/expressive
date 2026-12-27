@@ -59,7 +59,7 @@ export default class Notes extends Mdx {
     return <address>{name}</address>;
   }
 
-  protected Layout({ children }: { children?: any }) {
+  Layout({ children }: { children?: any }) {
     const { page } = this;
 
     return <article><h1>{page.label}</h1>{children}</article>;
@@ -132,7 +132,7 @@ import { style } from "../style";
 export default class Blog extends Prose {
   pages = ["second-post", "first-post"];
 
-  protected Layout({ children }: { children?: any }) {
+  Layout({ children }: { children?: any }) {
     const { Article, page } = this;
 
     return (

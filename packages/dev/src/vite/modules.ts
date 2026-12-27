@@ -42,7 +42,7 @@ export function stubbed(root: string, types?: RouteTypes) {
       if (resolved && api(resolved.id)) return stubOf(resolved.id.split("?")[0]);
     },
     load(id: string) {
-      if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
+      if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\nexport { Route } from "@expressive/dev";\n';
       if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${blanks(id)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
@@ -72,9 +72,9 @@ const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
 export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
   return modules(async files => {
-    const Component = await runner.import(COMPONENT).then(mvc => mvc.Component, () => undefined);
+    const { Component, Route: route } = await runner.import(COMPONENT).then(found => found, () => ({}) as Record<string, undefined>);
     const component = (value: unknown) => !!Component && typeof value == "function" && value.prototype instanceof Component;
-    const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, component: component(module.default) }), error => ({ error }))));
+    const loaded: Loaded[] = await Promise.all(files.map(file => runner.import(file).then(module => ({ module, route, component: component(module.default) }), error => ({ error }))));
 
     if (loaded.some(each => "error" in each)) {
       runner.clearCache();
@@ -120,8 +120,9 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
 
         return [
           'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
+          'const route = await import("@expressive/dev").then(dev => dev.Route, () => undefined);',
           "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
-          `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
+          `export default await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, route, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
           "",
         ].join("\n");
       },

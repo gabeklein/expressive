@@ -70,7 +70,7 @@ const fill = (path, name) => {
 
   const at = location.pathname;
 
-  return import("@expressive/dev").then(({ Route }) => Route[Symbol.for("@expressive/dev#call")](path, name, at));
+  return import("@expressive/dev").then(({ Router }) => Router[Symbol.for("@expressive/dev#call")](path, name, at));
 };
 
 export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);

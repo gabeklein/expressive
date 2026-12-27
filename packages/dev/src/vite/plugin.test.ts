@@ -830,7 +830,7 @@ describe("vite host", () => {
     server.watcher.emit("change", join(root, "apps/(x).tsx"));
     expect(sent).toEqual([]);
 
-    writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { protected Default() { return null; } }`);
+    writeFileSync(index, `import { Route } from "@expressive/dev"; export default class Home extends Route { Default() { return null; } }`);
     server.watcher.emit("change", index);
 
     await vi.waitFor(() => expect(sent).toEqual([{ type: "full-reload" }]), { timeout: 15_000 });
