@@ -1,21 +1,20 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import type { BuildOptions } from "../vite/build";
-import type { Kept } from "../vite/modules";
-import { hasPages, resolveProject } from "../vite/project";
-import { launch, type Page } from "./render";
-import { LOADED, PRERENDERED } from "./shell";
+import { web } from "../web";
+import type { BuildOptions } from "./build";
+import type { Kept } from "./modules";
+import type { Platform } from "./platform";
+import { hasPages, resolveProject } from "./project";
+import { launch } from "./render";
 
 export const FALLBACK = "200.html";
 
-const ROOT = /(<div\b[^>]*(?<![-\w])id=["']root["'][^>]*)>\s*<\/div>/;
-const HEAD = /<(title|meta|link)\b/g;
 const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
-export async function prerender(root: string, options: BuildOptions = {}, kept?: Kept): Promise<string[]> {
-  if (!hasPages(resolveProject(root))) return [];
+export async function prerender(root: string, options: BuildOptions = {}, kept?: Kept, platform: Platform = web): Promise<string[]> {
+  if (!platform.html || !hasPages(resolveProject(root))) return [];
 
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
@@ -23,11 +22,11 @@ export async function prerender(root: string, options: BuildOptions = {}, kept?:
   let served = 0;
   let decided = 0;
 
-  if (!ROOT.test(shell) || !shell.includes("</head>")) throw new Error(`Prerendering needs a <head> and an empty <div id="root"> in the shell.`);
+  platform.html(shell, { html: "", css: "", head: "", path: "/" });
 
   writeFileSync(join(dir, FALLBACK), shell);
 
-  const { paths, render, close } = await launch(root, options, kept);
+  const { paths, render, close } = await launch(root, options, kept, platform);
 
   try {
     const queue = new Set<unknown>(await paths());
@@ -66,7 +65,7 @@ export async function prerender(root: string, options: BuildOptions = {}, kept?:
         const folder = join(dir, decodeURI(path));
 
         mkdirSync(folder, { recursive: true });
-        writeFileSync(join(folder, "index.html"), fill(shell, page));
+        writeFileSync(join(folder, "index.html"), platform.html(shell, page));
         written.push(path);
       } catch (error) {
         console.warn(`${path} was not prerendered: ${(error as Error).message}`);
@@ -92,19 +91,4 @@ function canonical(path: unknown): string | undefined {
 
     if (PATH.test(decoded) && posix.normalize(decoded) === decoded) return encodeURI(decoded);
   } catch {}
-}
-
-/** Put a rendered page into the shell: markup in `#root`, hoisted elements ahead of the head's `<title>`, rules last in the head. */
-export function fill(shell: string, { html, css, head, path, files = [] }: Page): string {
-  const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const mark = attribute(path);
-  const load = files.length ? ` ${LOADED}="${attribute(JSON.stringify(files))}"` : "";
-  const marked = head.replace(HEAD, `<$1 ${PRERENDERED}`);
-  const style = css ? `<style ${PRERENDERED}>${css.replace(/<\/(style)/gi, "<\\/$1")}</style>\n` : "";
-  const end = shell.indexOf("</head>");
-  const title = shell.slice(0, end).replace(/<!--[\s\S]*?-->/g, match => " ".repeat(match.length)).search(/<title\b/);
-  const spot = title >= 0 ? title : end;
-  const out = shell.slice(0, spot) + marked + shell.slice(spot, end) + style + shell.slice(end);
-
-  return out.replace(ROOT, (_, open) => `${open} ${PRERENDERED}="${mark}"${load}>${html}</div>`);
 }

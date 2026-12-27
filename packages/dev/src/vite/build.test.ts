@@ -5,7 +5,7 @@ const build = vi.hoisted(() => vi.fn(async () => {}));
 const prerender = vi.hoisted(() => vi.fn(async () => []));
 
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), build }));
-vi.mock("../web/prerender", () => ({ prerender }));
+vi.mock("./prerender", () => ({ prerender }));
 vi.mock("./plugin", async importOriginal => {
   const { host, ...rest } = await importOriginal<typeof import("./plugin")>();
   return { ...rest, host: vi.fn(host) };
@@ -15,16 +15,17 @@ const registered = vi.hoisted(() => vi.fn());
 
 vi.mock("@expressive/env", () => ({ register: registered }));
 
-import { prerenderBuild } from "../web/render";
+import { prerenderBuild } from "./render";
 import { clientBuild, runBuild, serverBuild } from "./build";
 import { host } from "./plugin";
+import { web } from "../web";
 
 it("will build the client, the server, then prerender", async () => {
   await runBuild("/app", { pretty: true });
 
   expect(build.mock.calls.map(([config]: any) => config.build.outDir)).toEqual(["dist/client", "dist/server"]);
   expect(build.mock.calls[0]).toMatchObject([{ root: "/app", build: { minify: false } }]);
-  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, []);
+  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], web);
 
   const [, , kept] = prerender.mock.calls[0] as unknown[];
 
@@ -69,6 +70,15 @@ it("will bundle the prerender entry as one module", () => {
   });
   expect((prerenderBuild("/app", "/out").build!.rollupOptions!.output as any).assetFileNames).toBeUndefined();
   expect(prerenderBuild("/app", "/out", { pretty: true }).build!.rollupOptions!.output).toMatchObject({ assetFileNames: "[name].[ext]" });
+});
+
+it("will build for a given platform", async () => {
+  const platform = { name: "@acme/native" };
+
+  await runBuild("/app", {}, platform);
+
+  expect(vi.mocked(host).mock.lastCall![2]).toBe(platform);
+  expect(prerender).toHaveBeenLastCalledWith("/app", {}, [], platform);
 });
 
 it("will build the working directory by default", async () => {

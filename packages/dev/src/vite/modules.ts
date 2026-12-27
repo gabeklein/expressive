@@ -17,7 +17,6 @@ export const ROUTES_ENV = "expressive_routes";
 
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
-const BUILT = /^@expressive\/dev\/(fetch|node)$/;
 const SHEET = "\0expressive:sheet";
 const COMPONENT = "expressive:component";
 const ROUTE = "expressive:route";
@@ -39,7 +38,8 @@ const BLANK = `const Blank = new Proxy(Error, {
  * but for a blank class per class one exports by name, or re-exports from another, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function stubbed(root: string, types?: RouteTypes) {
+export function stubbed(root: string, types?: RouteTypes, name = "@expressive/dev") {
+  const built = ["@expressive/dev", name].flatMap(from => [`${from}/fetch`, `${from}/node`]);
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
   const app = canonical(join(root, "app"), types);
   const api = (id: string) => dirs.some(dir => id.startsWith(dir)) || !!app.of(id);
@@ -47,7 +47,7 @@ export function stubbed(root: string, types?: RouteTypes) {
   return {
     async resolveId(context: Pick<Rollup.PluginContext, "resolve">, id: string, importer?: string) {
       if (id === COMPONENT || id === ROUTE) return "\0" + id;
-      if (BUILT.test(id)) return CALLS + id;
+      if (built.includes(id)) return CALLS + id;
       if (STYLE.test(id.split("?")[0])) return SHEET;
 
       const from = importer && fileOf(importer);
@@ -63,7 +63,7 @@ export function stubbed(root: string, types?: RouteTypes) {
       };
 
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
-      if (id === "\0" + ROUTE) return 'export { Route } from "@expressive/dev";\n';
+      if (id === "\0" + ROUTE) return `export { Route } from ${JSON.stringify(name)};\n`;
       if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${await blanks(id, served)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
@@ -95,14 +95,15 @@ async function blanks(id: string, api: (from: string, file: string) => Promise<b
   return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
-const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
+const modules = (load: Modules["load"], types?: RouteTypes, name?: string): Modules => ({
+  name,
   types,
   exports: async (source, path) => (await scanExports(source, path)).exports,
   load,
 });
 
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
-export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes): Modules {
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes, name?: string): Modules {
   return modules(async files => {
     const read = (id: string, name: string) => runner.import(id).then(found => found[name], () => undefined);
     const Component = await read(COMPONENT, "Component");
@@ -122,7 +123,7 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
     }
 
     return loaded;
-  }, types);
+  }, types, name);
 }
 
 /** One load of route modules: what it ran under, when it began, and the files it evaluated. */
@@ -140,12 +141,12 @@ const unchanged = ({ at, evaluated }: Batch) => evaluated.every(file => (statSyn
 
 /**
  * Route modules read through Vite's module runner where no dev server runs - under the app's `vite.config` and `mode`,
- * without the host's own plugins, JSX on `@expressive/dev`, and server code stubbed.
+ * without the host's own plugins, JSX on the platform's, and server code stubbed.
  *
  * A load in `kept` serves again until a file it evaluated changes. One where a module failed isn't kept.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = []): Modules {
-  const stubs = stubbed(root, types);
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = [], name = "@expressive/dev"): Modules {
+  const stubs = stubbed(root, types, name);
   const under = { root, resolve, mode, types: [...(types?.keys() ?? [])] };
 
   const load = async (files: string[]) => {
@@ -163,7 +164,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
           "const component = value => !!Component && typeof value == \"function\" && value.prototype instanceof Component;",
           `const loaded = await Promise.all([${files.map(file => `import(${JSON.stringify(file)}).then(module => ({ module, component: component(module.default) }), error => ({ error }))`).join(", ")}]);`,
           `const routes = loaded.filter(({ module }) => typeof module?.default == "function" && ${JSON.stringify(MEMBERS)}.every(key => key in (module.default.prototype ?? {})));`,
-          'const route = routes.length ? await import("@expressive/dev").then(dev => dev.Route, () => undefined) : undefined;',
+          `const route = routes.length ? await import(${JSON.stringify(name)}).then(platform => platform.Route, () => undefined) : undefined;`,
           "for (const each of routes) each.route = route;",
           "export default loaded;",
           "",
@@ -180,7 +181,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
       configFile: false,
       logLevel: "silent",
       resolve,
-      oxc: { jsx: { runtime: "automatic", importSource: "@expressive/dev" } },
+      oxc: { jsx: { runtime: "automatic", importSource: name } },
       plugins: [plugin],
     } satisfies InlineConfig);
 
@@ -204,7 +205,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
     }
 
     return files.map(file => loaded.get(file)!);
-  }, types);
+  }, types, name);
 }
 
 /** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */

@@ -8,6 +8,8 @@ export default defineConfig({
   outExtensions: () => ({ js: '.js' }),
   entry: {
     index: 'src/index.ts',
+    client: 'src/client/index.ts',
+    render: 'src/render.ts',
     settings: 'src/settings.ts',
     'server/index': 'src/server/index.ts',
     'server/local': 'src/server/local.ts',

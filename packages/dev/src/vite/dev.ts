@@ -5,6 +5,7 @@ import inspect from "@expressive/inspect/vite";
 import { createServer } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
+import type { Platform } from "./platform";
 import { host as app } from "./plugin";
 
 export interface DevOptions {
@@ -17,8 +18,8 @@ export interface DevOptions {
 }
 
 /** `expressive dev` - a Vite dev server with the host plugin and, unless turned off, inspect's relay. */
-export async function runDev(root = process.cwd(), { inspect: relay = true, port, env: dotenv = true }: DevOptions = {}): Promise<void> {
-  const host = app(dotenv);
+export async function runDev(root = process.cwd(), { inspect: relay = true, port, env: dotenv = true }: DevOptions = {}, platform?: Platform): Promise<void> {
+  const host = app(dotenv, undefined, platform);
 
   if (dotenv) register();
 

@@ -48,6 +48,13 @@ it("will always add hot reload and env, and the inspect relay unless turned off"
   expect(names()).toEqual(["expressive", "hot", "env", false]);
 });
 
+it("will serve a given platform", async () => {
+  const platform = { name: "@acme/native" };
+
+  await runDev("/app", {}, platform);
+  expect(host).toHaveBeenLastCalledWith(true, undefined, platform);
+});
+
 it("will register .env before the server starts", () => {
   expect(registered).toHaveBeenCalledBefore(createServer);
 });
@@ -57,7 +64,7 @@ it("will not register .env for --no-env", async () => {
 
   await runDev("/app", { env: false });
   expect(registered).not.toHaveBeenCalled();
-  expect(host).toHaveBeenLastCalledWith(false);
+  expect(host).toHaveBeenLastCalledWith(false, undefined, undefined);
 });
 
 it("will take its mode from NODE_ENV", async () => {

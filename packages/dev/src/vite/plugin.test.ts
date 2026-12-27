@@ -79,7 +79,7 @@ describe("vite host", () => {
     const server = await serve(project({ "app/index.tsx": PAGE, "app/(blog)/[slug].tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { slug = ""; }` }));
 
     const main = await server.transformRequest("/.expressive/main.tsx");
-    expect(main?.code).toContain("dom/src/index");
+    expect(main?.code).toMatch(/import \{ start \} from ".*dev\/src\/client/);
     expect(main?.code).toContain("/.expressive/routes.tsx");
 
     const routes = await server.transformRequest("/.expressive/routes.tsx");
@@ -375,7 +375,7 @@ describe("vite host", () => {
     expect(code).toContain("for (const list of [])");
   });
 
-  it("will resolve the generated entries' dom and rpc imports from this package, for an app that installs neither", async () => {
+  it("will resolve the generated call module's rpc import from this package, for an app that doesn't install it", async () => {
     const root = project({ "app.tsx": "export default () => null" });
     const host = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "build");
@@ -383,12 +383,8 @@ describe("vite host", () => {
     const hook = host.resolveId as (this: unknown, id: string, importer: string, options: object) => Promise<unknown>;
     const at = (file: string) => join(realpathSync(root), ".expressive", file);
 
-    expect(await hook.call({ resolve }, "@expressive/dom/server", at("prerender.tsx"), {})).toEqual({ id: "own:@expressive/dom/server" });
-    expect(await hook.call({ resolve }, "@expressive/dom", at("main.tsx"), {})).toEqual({ id: "own:@expressive/dom" });
     expect(await hook.call({ resolve }, "@expressive/rpc", at("call.ts"), {})).toEqual({ id: "own:@expressive/rpc" });
     expect(resolve.mock.calls.map(([id, from, options]: any[]) => [id, /plugin\.ts$/.test(from), options])).toEqual([
-      ["@expressive/dom/server", true, { skipSelf: true }],
-      ["@expressive/dom", true, { skipSelf: true }],
       ["@expressive/rpc", true, { skipSelf: true }],
     ]);
   });
@@ -416,6 +412,41 @@ describe("vite host", () => {
     const load = host.load as (this: unknown, id: string, options?: object) => Promise<unknown>;
 
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
+  });
+
+  it("will serve a platform's own names, and no page where it has no html", async () => {
+    const files = { "app/index.tsx": "export default () => null", "index.ts": `export default { target: "fetch" };` };
+    const native = () => expressive({ name: "@acme/native" });
+    const root = project({ ...files, "server.ts": "" });
+    const load = async (command: "serve" | "build") => {
+      const plugin = native();
+      const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [plugin] }, command);
+      const read = (id: string) => (plugin.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(root), ".expressive", id));
+
+      return { config, plugin, read };
+    };
+    const { config, plugin, read } = await load("build");
+
+    expect(await read("main.tsx")).toContain(`import { start } from "@acme/native/client";`);
+    expect(await read("routes.tsx")).toContain(`import { NotFound, Route, Router } from "@acme/native";`);
+    expect(await read("prerender.tsx")).toContain(`import { render } from "@acme/native/render";`);
+    expect(await read("call.ts")).toContain(`import("@acme/native")`);
+    expect(await read("app.ts")).toContain(`import { compose } from "@acme/native/server";`);
+    expect(config.build.rollupOptions.input).toBe("/.expressive/main.tsx");
+
+    const error = vi.fn((message: string) => Promise.reject(new Error(message)));
+    const resolveId = plugin.resolveId as (this: unknown, id: string, importer?: string, options?: object) => Promise<unknown>;
+
+    await expect(resolveId.call({ error }, "@acme/native/fetch", undefined, {})).rejects.toThrow("Client code imports @acme/native/fetch");
+
+    const dev = await load("serve");
+
+    expect(dev.config.optimizeDeps.include).toEqual(expect.arrayContaining(["@acme/native/client", "@acme/native > @expressive/dev > @expressive/rpc"]));
+
+    const server = await serve(project(files), native());
+
+    await server.listen(0);
+    expect((await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).status).toBe(404);
   });
 
   it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, its remote sending through that call, and rpc's own with no app/", async () => {

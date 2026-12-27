@@ -4,14 +4,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Kept } from "../vite/modules";
-import type { Page } from "./render";
+import { web } from "../web";
+import type { Kept } from "./modules";
+import type { Page } from "./platform";
 
 const launch = vi.hoisted(() => vi.fn());
 
 vi.mock("./render", () => ({ launch }));
 
-import { fill, prerender } from "./prerender";
+import { prerender } from "./prerender";
 
 const PAGE = "export default () => null";
 const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
@@ -59,7 +60,8 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
 }
 
 describe("prerender", () => {
-  it("will write nothing without an app", async () => {
+  it("will write nothing without an app, or for a platform without html", async () => {
+    expect(await prerender(built({ "app/index.tsx": PAGE }), {}, [], { name: "@acme/native" })).toEqual([]);
     expect(await prerender(built({ "api/(health).ts": "" }))).toEqual([]);
     expect(launch).not.toHaveBeenCalled();
   });
@@ -78,7 +80,7 @@ describe("prerender", () => {
     expect(page("")).toContain(`<div id="root" data-prerender="/">/</div>`);
     expect(page("docs/intro")).toContain(">/docs/intro</div>");
     expect(close).toHaveBeenCalled();
-    expect(launch).toHaveBeenCalledWith(root, {}, kept);
+    expect(launch).toHaveBeenCalledWith(root, {}, kept, web);
     expect(log).toHaveBeenCalledWith("Prerendered 4 pages.");
   });
 
@@ -147,7 +149,7 @@ describe("prerender", () => {
     expect(render.mock.calls.map(([path]) => path)).toEqual(["/blog/a%20b", "/blog/caf%C3%A9"]);
     expect(readFileSync(join(root, "dist", "client", "blog", "a b", "index.html"), "utf8")).toContain(`data-prerender="/blog/a%20b"`);
     expect(readFileSync(join(root, "dist", "client", "blog", "café", "index.html"), "utf8")).toContain(">/blog/caf%C3%A9</div>");
-    expect(launch).toHaveBeenCalledWith(root, { pretty: true }, undefined);
+    expect(launch).toHaveBeenCalledWith(root, { pretty: true }, undefined, web);
   });
 
   it("will summarize one route decision", async () => {
@@ -193,48 +195,5 @@ describe("prerender", () => {
     await expect(prerender(built({ "app.tsx": "" }, `<html><head></head><body><div data-id="root"></div></body></html>`))).rejects.toThrow(message);
     await expect(prerender(built({ "app.tsx": "" }, `<html><body><div id="root"></div></body></html>`))).rejects.toThrow(message);
     expect(launch).not.toHaveBeenCalled();
-  });
-});
-
-describe("fill", () => {
-  const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
-
-  it("will list the files its render loaded on the root", () => {
-    expect(fill(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
-      `<div id="root" data-prerender="/a" data-prerender-load="[&quot;app/a,b.tsx&quot;,&quot;app/\\&quot;c\\&quot;.mdx&quot;]"><p>x</p></div>`
-    );
-  });
-
-  it("will put head elements before the shell's title and the rules last in the head", () => {
-    expect(fill(SHELL, page)).toBe(
-      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"><title>Shell</title>` +
-      `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
-    );
-  });
-
-  it("will insert content verbatim, escaping a style end tag in the rules", () => {
-    const out = fill(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
-
-    expect(out).toBe(
-      `<html><head><title data-prerender>$\`</title><title>Shell</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
-      `<body><div id="root" data-prerender="/">$'</div></body></html>`
-    );
-  });
-
-  it("will look for the shell's title only in its head, outside comments", () => {
-    const shell = `<html><head><!-- <title>old</title> --></head><body><div id="root"></div></body></html>`;
-    const out = fill(shell, { html: "<svg><title>icon</title></svg>", css: "", head: "<title>Hi</title>", path: "/" });
-
-    expect(out).toBe(`<html><head><!-- <title>old</title> --><title data-prerender>Hi</title></head><body><div id="root" data-prerender="/"><svg><title>icon</title></svg></div></body></html>`);
-  });
-
-  it("will put head elements at the end of a head without a title, and skip what is empty", () => {
-    const shell = `<html><head></head><body><div class="app" id='root'>\n</div></body></html>`;
-
-    expect(fill(shell, { ...page, css: "" })).toBe(
-      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"></head>` +
-      `<body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
-    );
-    expect(fill(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
   });
 });

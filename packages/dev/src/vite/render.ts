@@ -3,18 +3,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build, type InlineConfig } from "vite";
 
-import { plugins, type BuildOptions } from "../vite/build";
-import { nodeMode, viteConfigFile } from "../vite/config";
-import type { Kept } from "../vite/modules";
-import { PRERENDER_ENTRY } from "../vite/project";
-
-export interface Page {
-  html: string;
-  css: string;
-  head: string;
-  path: string;
-  files?: string[];
-}
+import { plugins, type BuildOptions } from "./build";
+import { nodeMode, viteConfigFile } from "./config";
+import type { Kept } from "./modules";
+import type { Page, Platform } from "./platform";
+import { PRERENDER_ENTRY } from "./project";
 
 export interface Renderer {
   paths(): Promise<string[]>;
@@ -25,14 +18,14 @@ export interface Renderer {
 /** Where `@expressive/jsx` lists its loaded copies. Reading routes loaded one, which renders nothing. */
 const COPIES = Symbol.for("@expressive/jsx");
 
-export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
+export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { pretty = false } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: plugins(root, options, kept),
+    plugins: plugins(root, options, kept, platform),
     logLevel: "warn",
     build: {
       outDir,
@@ -50,12 +43,12 @@ export function prerenderBuild(root: string, outDir: string, options: BuildOptio
 }
 
 /** Bundle the app for Node with client transforms - remote modules stay call stubs - and render pages from it. */
-export async function launch(root: string, options: BuildOptions = {}, kept?: Kept): Promise<Renderer> {
+export async function launch(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): Promise<Renderer> {
   const outDir = join(root, "dist", ".prerender");
   const close = () => rmSync(outDir, { recursive: true, force: true });
 
   try {
-    await build(prerenderBuild(root, outDir, options, kept));
+    await build(prerenderBuild(root, outDir, options, kept, platform));
 
     const url = pathToFileURL(join(outDir, "prerender.js"));
     url.search = String(Date.now());

@@ -7,6 +7,7 @@ import { build, type InlineConfig } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
+import type { Platform } from "./platform";
 import { host as app } from "./plugin";
 import { web } from "../web";
 
@@ -22,16 +23,16 @@ export interface BuildOptions {
 }
 
 /** The host and what a project adds to it, for one build. */
-export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept) => [app(dotenv, kept), env(), pickup(root)];
+export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept, platform?: Platform) => [app(dotenv, kept, platform), env(), pickup(root)];
 
-export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
+export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { pretty = false, write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: plugins(root, options, kept),
+    plugins: plugins(root, options, kept, platform),
     build: {
       write,
       outDir: "dist/client",
@@ -44,14 +45,14 @@ export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kep
   };
 }
 
-export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
+export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: plugins(root, options, kept),
+    plugins: plugins(root, options, kept, platform),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
@@ -63,12 +64,19 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
 }
 
 /** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
-export async function runBuild(root = process.cwd(), options: BuildOptions = {}): Promise<void> {
+export async function runBuild(root = process.cwd(), options: BuildOptions = {}, platform: Platform = web): Promise<void> {
   if (options.env !== false) register();
 
   const kept: Kept = [];
 
-  await build(clientBuild(root, options, kept));
-  await build(serverBuild(root, options, kept));
-  await web.finish(root, options, kept);
+  await build(clientBuild(root, options, kept, platform));
+  await build(serverBuild(root, options, kept, platform));
+
+  if (options.html === false || options.write === false) return;
+
+  try {
+    await (await import("./prerender")).prerender(root, options, kept, platform);
+  } catch (error) {
+    console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
+  }
 }
