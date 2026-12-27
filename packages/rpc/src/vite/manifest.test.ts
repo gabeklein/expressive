@@ -244,9 +244,9 @@ describe("remote classes", () => {
       `import { Type as r0 } from "vendor/rpc-runtime";`,
       `import { Fault as r1 } from "vendor/rpc-runtime";`,
       `const at = "/api/admin/notes";`,
-      `export const Note = remote(r0, at, "Note");`,
-      `export const Tag = remote(r0, at, "Tag");`,
-      `export const Late = remote(r1, at, "Late");`,
+      `export const Note = /* @__PURE__ */ remote(r0, at, "Note");`,
+      `export const Tag = /* @__PURE__ */ remote(r0, at, "Tag");`,
+      `export const Late = /* @__PURE__ */ remote(r1, at, "Late");`,
       "",
     ].join("\n"));
   });
@@ -258,8 +258,8 @@ describe("remote classes", () => {
       `import { call, define, remote } from "@expressive/rpc";`,
       `const at = "/a";`,
       `export const Tag = () => call(at, "Tag");`,
-      `export const Note = remote(Tag, at, "Note");`,
-      `export const Late = remote(Note, at, "Late");`,
+      `export const Note = /* @__PURE__ */ remote(Tag, at, "Note");`,
+      `export const Late = /* @__PURE__ */ remote(Note, at, "Late");`,
       "",
     ].join("\n"));
   });
@@ -281,7 +281,7 @@ describe("remote classes", () => {
       `export const at = (a0) => _call(_at, "at", a0);`,
       `export const call = (a0 = undefined) => _call(_at, "call", a0);`,
       `export const define = _define("define", "define");`,
-      `export const Note = _remote(_r0, _at, "Note");`,
+      `export const Note = /* @__PURE__ */ _remote(_r0, _at, "Note");`,
       "",
     ].join("\n"));
   });

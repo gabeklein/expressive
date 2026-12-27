@@ -1055,7 +1055,7 @@ describe("remote classes", () => {
 
     expect(stub).toMatch(/remote \} from ".*rpc\/src\/index\.ts"/);
     expect(stub).toMatch(/import \{ Table as r0 \} from "\/node_modules\/tally\/rpc-runtime\.js/);
-    expect(stub).toContain(`export const Note = remote(r0, at, "Note");`);
+    expect(stub).toContain(`export const Note = /* @__PURE__ */ remote(r0, at, "Note");`);
     expect(stub).toContain(`export const Invalid = define("Invalid", "Invalid");\nexport const Full = define("Full", "Full");`);
     expect(stub.match(/tally/g)).toHaveLength(1);
     expect(stub).not.toContain("faults");
@@ -1099,7 +1099,7 @@ describe("remote classes", () => {
     const { server, post } = await listen(project({ ...REMOTE, "api/kinds.ts": `import { Table } from "tally"; export class Kind extends Table {} export class Sub extends Kind {}` }));
     const stub = (await server.transformRequest("/api/kinds.ts"))!.code;
 
-    expect(stub).toContain(`export const Kind = remote(r0, at, "Kind");\nexport const Sub = remote(Kind, at, "Sub");`);
+    expect(stub).toContain(`export const Kind = /* @__PURE__ */ remote(r0, at, "Kind");\nexport const Sub = /* @__PURE__ */ remote(Kind, at, "Sub");`);
     expect(await post("/kinds", "Sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { id: 1, text: "sub" } });
     expect(await post("/kinds", "Kind", [{}], "user")).toEqual({ status: 200, body: [] });
     expect(await post("/kinds", "Sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
@@ -1123,7 +1123,7 @@ describe("remote classes", () => {
 
     await new Promise(ready => setTimeout(ready, 300));
     writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = remote(r0, at, "Note");`), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ remote(r0, at, "Note");`), { timeout: 5000 });
 
     writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
     await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = define("Note", "Note");`), { timeout: 5000 });
@@ -1134,7 +1134,7 @@ describe("remote classes", () => {
     expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
 
     writeFileSync(join(root, "linked/tally/rpc-runtime.js"), vendor("rpc-runtime.js"));
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = remote(r0, at, "Note");`), { timeout: 5000 });
+    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ remote(r0, at, "Note");`), { timeout: 5000 });
   }, 15_000);
 
   it("will not stub or serve a class of a plain module that no server module reaches by name", async () => {
@@ -1155,7 +1155,7 @@ describe("remote classes", () => {
 
     const stub = (await server.transformRequest("/api/notes.ts?rpc"))!.code;
 
-    expect(stub).toContain(`export const Note = remote(`);
+    expect(stub).toContain(`export const Note = /* @__PURE__ */ remote(`);
     expect(stub).not.toContain("Secret");
     expect(await post("/notes", "Note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { id: 1, text: "hi" } });
     expect(await post("/notes", "hidden")).toMatchObject({ status: 404 });
@@ -1169,8 +1169,8 @@ describe("remote classes", () => {
     expect(await post("/notes", "list")).toEqual({ status: 200, body: [] });
   });
 
-  it("will build a client holding the rpc-runtime alone, and a server answering with the package's own", async () => {
-    const root = project(REMOTE);
+  it("will build a client holding the rpc-runtime alone, less a class it never imports, and a server answering with the package's own", async () => {
+    const root = project({ ...REMOTE, "api/admin/notes.ts": `${REMOTE["api/admin/notes.ts"]} export class Spare extends Table {}` });
     const builder = await createBuilder({ root, configFile: false, logLevel: "silent", plugins: [rpc({ base: "/api" })], resolve: SOURCES }, null);
 
     await builder.buildApp();
@@ -1186,6 +1186,7 @@ describe("remote classes", () => {
 
     expect(entry).toContain("`/api/admin/notes`");
     expect(entry).toContain("static remote");
+    expect(entry).not.toContain("Spare");
     expect(entry).not.toContain("static serve(");
     expect(entry).not.toContain("server only");
     expect(entry).not.toContain("the faults package");
