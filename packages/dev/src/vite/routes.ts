@@ -678,7 +678,7 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
   if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from @expressive/dev.`);
   if (!/^class\b/.test(Function.prototype.toString.call(value))) return { kind: "function" };
   if (!(MARK in value)) {
-    if (PLAIN in value) throw new Error(`${name}: ${value.name} extends Route from @expressive/url, which doesn't serve files - import Route from @expressive/dev.`);
+    if (PLAIN in value) throw new Error(`${name}: ${value.name} extends Route from @expressive/url, which isn't a file route - import Route from @expressive/dev.`);
     if (loaded.component) return { kind: "function" };
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
