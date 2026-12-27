@@ -1032,7 +1032,9 @@ abstract class Type extends Model {
    * Called by `@expressive/rpc` for a class a client module imports from a server module.
    * Runs as `Remote.handle` does - validation, rules, hooks. A class no rule covers is refused; one a rule covers shares every stored property.
    * Rows answer by property - a relation as its id, a missing value as `null`.
-   * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here.
+   * `{ op: "shape" }` answers the class's key and properties, where a rule serves the caller anything.
+   * An update answers the stored row where `read` covers it.
+   * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
   static async serve(this: Type.Class, body: unknown): Promise<unknown> {
     return (await import('./remote')).serve(this as unknown as typeof Type, body);

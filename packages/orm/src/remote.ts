@@ -324,6 +324,7 @@ async function answer(
   const merges = request.op == "insert" && request.conflict?.update || [];
   const takeover = merges.length ? allowed(type, "update") : [];
   const readable = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
+  const shown = decoded && request.op == "update" ? allowed(type, "select", true) : undefined;
 
   await check?.(request);
 
@@ -401,7 +402,7 @@ async function answer(
         const order = decoded && !request.limit ? ordering(type, where) : [];
         const rows = await select(type, [...where, ...order], request.limit ?? undefined, request.offset ?? undefined);
 
-        return Promise.all(rows.map(out));
+        return await Promise.all(rows.map(out));
       }
 
       case "insert": {
@@ -421,7 +422,7 @@ async function answer(
         if (readable.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...readable], 1)).length)
           return;
 
-        return out(inserted);
+        return await out(inserted);
       }
 
       case "update":
@@ -429,12 +430,14 @@ async function answer(
         if (within.length && !(await select(type, [["id", "=", key], ...within], 1)).length)
           return;
 
-        if (request.op == "update")
-          await type.update(key as any, own(request.data) as any);
-        else
-          await type.delete(key as any);
+        if (request.op == "remove")
+          return void await type.delete(key as any);
 
-        return;
+        await type.update(key as any, own(request.data) as any);
+
+        const [stored] = shown ? await select(type, [["id", "=", key], ...shown], 1) : [];
+
+        return stored && await out(stored);
       }
     }
   }
@@ -468,12 +471,13 @@ function shape(type: Entity){
 
 async function serve(type: typeof Type, body: unknown){
   try {
-    if (Object(body) === body && (body as { op?: unknown }).op == "shape")
-      return { data: shape(type as Entity) };
+    const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
+    const asked = (request as { op?: unknown } | null)?.op == "shape";
 
-    const request = Object(body) === body ? { ...body as object, type: type.name } : body;
+    if (asked)
+      valid({ ...request as object, op: "select", where: [] });
 
-    return { data: await answer(type as Entity, valid(request), undefined, undefined, true) };
+    return { data: asked ? shape(type as Entity) : await answer(type as Entity, valid(request), undefined, undefined, true) };
   }
   catch (error) {
     if (!(error instanceof RemoteError) || error.code == "failed")

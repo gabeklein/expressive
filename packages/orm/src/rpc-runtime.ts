@@ -129,9 +129,12 @@ function slot(type: Class, row: Values){
 }
 
 function at(type: Class, id: unknown){
-  const names = key(type);
+  const { key, fields } = served(type).shape!;
+  const cast = (name: string, value: unknown) => (
+    fields[name].type == "num" && typeof value == "string" ? Number(value) : value
+  );
 
-  return JSON.stringify(names.length > 1 ? names.map(name => (id as Values)[name]) : [id]);
+  return JSON.stringify(key.map(name => cast(name, key.length > 1 ? (id as Values)[name] : id)));
 }
 
 async function keyed(type: Class, id: unknown, method: string){
@@ -149,13 +152,21 @@ function identify(entity: Type & Values){
   return names.length > 1 ? Object.fromEntries(names.map(name => [name, entity[name]])) : entity[names[0]];
 }
 
+function apply<T extends Values>(entity: T, row: Values){
+  for (const name in row)
+    if (JSON.stringify(entity[name]) !== JSON.stringify(row[name]))
+      (entity as Values)[name] = row[name];
+
+  return entity;
+}
+
 function settle(type: Class, row: Values){
   const entities = loaded(type);
   const at = slot(type, row);
   const held = entities.get(at);
 
   if (held && !held.get(null))
-    return Object.assign(held, row);
+    return apply(held, row);
 
   const entity: Type = (Model.new as Function).call(type, row);
 
@@ -176,9 +187,8 @@ async function update(type: Class, id: unknown, values: Values){
   const data = sent(values);
 
   await shape(type);
-  await ask(type, { op: "update", id, data });
 
-  return read(data);
+  return read(await ask(type, { op: "update", id, data }) || data);
 }
 
 /**
@@ -264,7 +274,7 @@ class Type extends Model {
     const entity = loaded(this).get(at(this, id));
 
     if (entity)
-      Object.assign(entity, patch);
+      apply(entity, patch);
   }
 
   static async delete(this: Class, id: unknown){
@@ -278,9 +288,10 @@ class Type extends Model {
       return (super.set as Function)(arg1, arg2);
 
     const self = this.is;
+    const type = self.constructor as Class;
 
-    return update(self.constructor as Class, identify(self), arg1).then(patch => (
-      (Model.prototype.set as Function).call(Object.assign(self, patch))
+    return shape(type).then(() => update(type, identify(self), arg1)).then(patch => (
+      (Model.prototype.set as Function).call(apply(self, patch))
     ));
   }
 
@@ -288,6 +299,7 @@ class Type extends Model {
     const self = this.is;
     const type = self.constructor as Class;
 
+    await shape(type);
     await ask(type, { op: "remove", id: identify(self) });
     drop(type, slot(type, self));
   }

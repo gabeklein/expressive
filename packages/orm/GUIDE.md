@@ -359,7 +359,7 @@ await note.delete();
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. Each request reaches `Note.serve`, which answers as `Remote.handle` does - validation, [rules](#rules-and-hooks), hooks - sharing every stored property of a class a rule covers, and nothing of one no rule covers.
 
 - The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
-- `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members.
+- `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
 - A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
 - A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.

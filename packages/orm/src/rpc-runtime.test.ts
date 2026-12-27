@@ -1,3 +1,4 @@
+import { Model } from '@expressive/mvc';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Type as Thin } from './rpc-runtime';
@@ -286,6 +287,52 @@ describe("update", () => {
 
     expect(made.get()).toMatchObject({ title: "b", body: undefined });
     await expect(type.query()).resolves.toMatchObject([{ title: "b", body: undefined }]);
+  });
+
+  it("will settle on what the server stored", async () => {
+    class Stamp extends Type {
+      text = str();
+      at = date.updated();
+    }
+
+    Memory.new({ Stamp });
+
+    const stop = Stamp.on({ read: () => true, write: () => true });
+    const { type } = stand(Stamp);
+    const made = await type.insert({ text: "a", at: new Date(5) });
+
+    await made.set({ text: "b" });
+
+    expect(made.at > new Date(5)).toBe(true);
+
+    stop();
+    Stamp.on({ write: () => true });
+
+    const at = made.at;
+
+    await type.update("1", { text: "c" });
+
+    expect(made.get()).toEqual({ id: 1, text: "c", at });
+  });
+
+  it("will write an entity made before the shape is known", async () => {
+    class Memo extends Type {
+      text = str();
+    }
+
+    Memory.new({ Memo });
+    Memo.on({ read: () => true, write: () => true });
+
+    await Memo.insert({ text: "a" });
+    await Memo.insert({ text: "b" });
+
+    const { type } = stand(Memo);
+    const make = (id: number) => (Model.new as Function).call(type, { id, text: "" });
+
+    await make(1).set({ text: "c" });
+    await make(2).delete();
+
+    await expect(Memo.query()).resolves.toMatchObject([{ id: 1, text: "c" }]);
   });
 });
 
