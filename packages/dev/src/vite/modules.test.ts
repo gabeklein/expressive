@@ -196,7 +196,7 @@ it("will import a route module that extends a server module's remote class or ca
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
   expect((page as { error?: unknown }).error).toBeUndefined();
-  expect((eager as { error: Error }).error.message).toBe("Note.all is read as a route module loads, where a server module's class is blank - read it from a method.");
+  expect((eager as { error: Error }).error.message).toBe("Note.all is read at generation, where a server module's class is blank - read it, or await a Query on the class, from a method.");
 });
 
 it("will import a route module building a Query on a server module's class at module scope, and fail one awaiting it there", async () => {
@@ -210,7 +210,7 @@ it("will import a route module building a Query on a server module's class at mo
 
       export const all = Query(where => where(Note).id);
       export const one = Query(where => id => { where(where(Shown).id).equal(id); });
-      export const found = [String(all), typeof one(1).then];
+      export const found = [String(all), typeof one(1).then, await Promise.resolve(Shown) === Shown];
       export default () => null;
     `,
     "app/(eager).tsx": `
@@ -223,8 +223,8 @@ it("will import a route module building a Query on a server module's class at mo
   });
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
-  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function"]);
-  expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read as a route module loads/);
+  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's shape.", "function", true]);
+  expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read at generation.*await a Query on the class, from a method\.$/);
 });
 
 it("will load a server module with no file behind it empty", () => {

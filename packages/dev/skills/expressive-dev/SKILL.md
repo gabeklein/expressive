@@ -374,7 +374,7 @@ await Shelved.add({ title: "Dune" });  // whatever the package's client class of
 - Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one. The stub lists each remote class the module exports and imports their `rpc-runtime`, imported or not.
 - Plain and `_` modules only - one in an `index.ts` or a route stays on the server, as all their exports do.
 - Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
-- Generation loads the class blank: extend it or build a `Query` on it at module scope, call its statics and await the query from methods. One read or awaited as a route module loads fails generation, naming it.
+- Generation loads the class blank: extend it or build a `Query` on it at module scope, call its statics and await the query from methods. One read or awaited as a route module loads, or in a route's field initialiser, fails generation.
 - Prerendering loads the client class from `rpc-runtime`. A send during a page's render is a call - that page stays in the browser.
 - A class whose base has no `static serve` answers its own calls 500 - naming it in dev - at the first call, not at startup.
 - Dev follows edits to the class's module. Restart after changing a package's `rpc-runtime` or `package.json`.

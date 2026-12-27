@@ -22,11 +22,11 @@ const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 const BLANK = `const Blank = new Proxy(Error, {
   get(target, key, type) {
-    if (typeof key != "string" || key in target) return Reflect.get(target, key);
+    if (typeof key != "string" || key in target || key == "then" || key == "toJSON") return Reflect.get(target, key);
 
-    const early = () => new Error(\`\${type.name}.\${key} is read as a route module loads, where a server module's class is blank - read it from a method.\`);
+    const early = () => new Error(\`\${type.name}.\${key} is read at generation, where a server module's class is blank - read it, or await a Query on the class, from a method.\`);
 
-    throw Object.assign(early(), { then: (_, reject) => reject(early()) });
+    throw Object.defineProperty(early(), "then", { value: (_, reject) => reject(early()) });
   },
 });
 `;
