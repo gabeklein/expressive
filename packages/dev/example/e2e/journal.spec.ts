@@ -6,7 +6,7 @@ import { expect, test } from "./fixture";
 
 const THIN = "doesn't run on a client yet";
 const KEPT = ["kept on the server"];
-const PACKAGE = ["Missing required field", "Memory cannot persist", "is fixed by its rule"];
+const PACKAGE = ["Memory cannot persist", "is fixed by its rule"];
 
 test("inserts, lists, edits and deletes rows of a server module's entity class", async ({ page, open }) => {
   const output = page.locator("output");
@@ -43,6 +43,28 @@ test("refuses a class no rule covers", async ({ page, open }) => {
   await page.getByRole("button", { name: "Sealed" }).click();
 
   await expect(page.locator("output")).toHaveText("Refused: Type Sealed is not served by this connection.");
+});
+
+test("runs a Query written on the page, joining a class only inside its gates", async ({ page, open, context, baseURL }) => {
+  const output = page.locator("output");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+
+  await open("/journal");
+  await click("Add");
+  await expect(output).toHaveText(/^Entry: Dune/);
+  await click("Edit");
+  await click("Add");
+  await click("Count");
+  await expect(output).toHaveText("Counted Dune, Emma");
+
+  await click("Bylines");
+  await expect(output).toHaveText(/^Refused: Author isn't served to this client/);
+
+  await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
+  await open("/journal");
+  await click("Add");
+  await click("Bylines");
+  await expect(output).toHaveText("Dune by Ann");
 });
 
 test("keeps the class on the server", async ({ page, open, request }) => {

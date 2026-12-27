@@ -27,7 +27,7 @@ class Relation extends Field {
     const from = this.table!;
 
     if (!this.entity)
-      throw new Error(`${this.to} isn't served to this client, so ${this.key} can't be queried through.`);
+      throw new Error(`${this.to} isn't served to this client, so ${this.key} can't be queried through - import ${this.to} from its server module, and pass its gates.`);
 
     const tables = () => [...query.tables.values()];
     const at = tables().indexOf(from);

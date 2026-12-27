@@ -1,7 +1,10 @@
 import { Route } from "@expressive/dev";
-import { asc, type Type } from "@expressive/orm";
+import { Query, asc, type Type } from "@expressive/orm";
 
-import { Entry, Sealed } from "../../api/journal";
+import { Author } from "../../api/admin/authors";
+import { Entry, Sealed, byline } from "../../api/journal";
+
+void Author;
 
 class Shown extends Entry {
   get label() {
@@ -16,7 +19,7 @@ export default class Journal extends Route {
 
   async add() {
     const { tag } = this;
-    const { id } = await Shown.insert({ tag, text: "Dune" } as Type.Insert<Shown>);
+    const { id } = await Shown.insert({ tag, text: "Dune", author: await byline() } as Type.Insert<Shown>);
     const entry = await Shown.one({ id });
 
     this.first ||= entry;
@@ -52,8 +55,44 @@ export default class Journal extends Route {
     }
   }
 
+  async count() {
+    const { tag } = this;
+
+    const texts = await Query(where => {
+      const entry = where(Entry);
+
+      where(where(entry.text).equal("Dune"), where(entry.text).equal("Emma"));
+      where(entry.tag).equal(tag);
+      where(entry.id).desc();
+
+      return entry.text;
+    });
+
+    this.shown = `Counted ${texts.join(", ") || "none"}`;
+  }
+
+  async bylines() {
+    const { tag } = this;
+
+    try {
+      const rows = await Query(where => {
+        const entry = where(Entry);
+
+        where(entry.tag).equal(tag);
+        where(entry.id).asc();
+
+        return { text: entry.text, by: entry.author.name };
+      });
+
+      this.shown = rows.map(row => `${row.text} by ${row.by}`).join("; ");
+    }
+    catch (error) {
+      this.shown = `Refused: ${(error as Error).message}`;
+    }
+  }
+
   render() {
-    const { first, shown, add, list, edit, remove, sealed } = this;
+    const { first, shown, add, list, edit, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -63,6 +102,8 @@ export default class Journal extends Route {
         <button onClick={edit}>Edit</button>
         <button onClick={remove}>Remove</button>
         <button onClick={sealed}>Sealed</button>
+        <button onClick={count}>Count</button>
+        <button onClick={bylines}>Bylines</button>
         <p>{first ? first.label : "No entry"}</p>
         <output>{shown}</output>
       </>
