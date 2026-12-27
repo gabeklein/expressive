@@ -1,5 +1,5 @@
 import { Route } from '@expressive/dev';
-import type { Component } from '@expressive/mvc';
+import { Model, get, type Component } from '@expressive/mvc';
 
 import { Stats } from './community';
 import { Header } from './header';
@@ -12,42 +12,65 @@ const Home = () => import('./home');
 const trim = (path: string) => path.replace(/(.)\/$/, '$1');
 const inDocs = (path: string) => /^\/docs(\/|$)/.test(path);
 
-export default class Site extends Route {
-  stats = new Stats();
+/** Names an entry of the browser's history, where it has the Navigation API. */
+const entry = () =>
+  (window as { navigation?: { currentEntry?: { key: string } } }).navigation
+    ?.currentEntry?.key;
+
+/** Puts a page at the top, or on Back where it was left. The docs do so between their own pages. */
+class Scroll extends Model {
+  site = get(Site);
 
   protected new() {
-    const { router } = this;
+    const { router } = this.site;
+    const left = new Map<string | undefined, number>();
     let shown = '';
     let traveled = false;
 
+    const place = (y: number) => {
+      scrollTo(0, y);
+      requestAnimationFrame(() => {
+        if (scrollY != y) scrollTo(0, y);
+      });
+    };
+
     this.get(() => {
-      const travel = () => (traveled = true);
+      const travel = () => (traveled = trim(location.pathname) != shown);
+      const keep = () => {
+        /** A page on its way out can shrink first. */
+        if (!traveled && !router.is.navigating) left.set(entry(), scrollY);
+      };
 
       addEventListener('popstate', travel);
-      return () => removeEventListener('popstate', travel);
+      addEventListener('scroll', keep, { passive: true });
+
+      return () => {
+        removeEventListener('popstate', travel);
+        removeEventListener('scroll', keep);
+      };
     });
 
     this.get(() =>
-      router.get(({ navigating, path }) => {
+      router.get(({ hash, navigating, path }) => {
         if (navigating) return;
 
         const last = shown;
-
+        const back = traveled ? left.get(entry()) : undefined;
         shown = trim(path);
 
-        /** The docs place their own pages. */
-        if (
-          last &&
-          last != shown &&
-          !traveled &&
-          !(inDocs(last) && inDocs(shown))
-        )
-          scrollTo(0, 0);
+        const within = inDocs(last) && inDocs(shown);
+
+        if (last && last != shown && !within && !hash) place(back ?? 0);
 
         traveled = false;
       })
     );
   }
+}
+
+export default class Site extends Route {
+  stats = new Stats();
+  scroll = new Scroll();
 
   protected Layout({ children }: { children?: Component.Node }) {
     const { path } = this.router;

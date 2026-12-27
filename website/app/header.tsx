@@ -1,5 +1,5 @@
 import { Link, Route } from '@expressive/dev';
-import { Component } from '@expressive/mvc';
+import { Component, ref } from '@expressive/mvc';
 import { Search, ThemeToggle } from '@expressive/mdx';
 
 import { Community } from './community';
@@ -26,12 +26,34 @@ style(Brand, ($) => ({
 
 export class Header extends Component {
   menu = false;
+  root = ref<HTMLElement>();
+
+  protected new() {
+    this.get(({ menu }) => {
+      if (!menu) return;
+
+      const escape = ({ key }: KeyboardEvent) => {
+        if (key == 'Escape') this.menu = false;
+      };
+      const press = ({ target }: Event) => {
+        if (!this.root.current!.contains(target as Node)) this.menu = false;
+      };
+
+      addEventListener('keydown', escape);
+      addEventListener('pointerdown', press);
+
+      return () => {
+        removeEventListener('keydown', escape);
+        removeEventListener('pointerdown', press);
+      };
+    });
+  }
 
   render() {
-    const { is, menu } = this;
+    const { is, menu, root } = this;
 
     return (
-      <header>
+      <header ref={root}>
         <Brand />
         <nav aria-label="Site">
           <Tab to="/docs">Docs</Tab>
@@ -107,8 +129,10 @@ style(Header, ($) => ({
 function Tab({ to, children }: { to: string; children?: Component.Node }) {
   const { path } = Route.get().router;
 
+  const here = `${path}/`.startsWith(`${to}/`);
+
   return (
-    <Link _here={`${path}/`.startsWith(`${to}/`)} to={to}>
+    <Link _here={here} aria-current={here || undefined} to={to}>
       {children}
     </Link>
   );

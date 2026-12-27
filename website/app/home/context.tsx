@@ -51,6 +51,7 @@ const TOGGLE: Step[] = [[0, 'handler'], [70, 'assignment'], ...READ];
 class Demo extends Component {
   scheme = new Scheme();
   trace = new Trace();
+  pressed = false;
 
   get mode() {
     return this.scheme.dark ? 'dark' : 'light';
@@ -68,8 +69,6 @@ class Demo extends Component {
       this.pressed = false;
     });
   }
-
-  pressed = false;
 
   toggle() {
     this.pressed = true;

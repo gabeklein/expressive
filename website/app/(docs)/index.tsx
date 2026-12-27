@@ -35,7 +35,7 @@ export default class ExpressiveDocs extends Docs {
           <ThemeToggle />
         </div>
         <div _links>
-          <Link _link _here to="/docs">
+          <Link _link _here aria-current="true" to="/docs">
             Docs
           </Link>
           <Link _link to="/examples">
