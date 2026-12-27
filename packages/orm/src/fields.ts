@@ -716,6 +716,13 @@ const orNull = { nullable: true } as const;
 const optional = { optional: true } as const;
 /** Modifier - the column is `UNIQUE`. */
 const unique = { unique: true } as const;
+/**
+ * Modifier - the property stays on the server.
+ *
+ * A class served to clients never sends it, and a request naming it is refused as `unknown`.
+ * Rules and server code read and write it as any other. A key is always shared.
+ */
+const internal = { internal: true } as const;
 /** Modifier - `sync` creates an index named `<table>_<column>`. `{ index: "name" }` names it. */
 const index = { index: true } as const;
 
@@ -741,5 +748,6 @@ export {
   orNull,
   optional,
   unique,
+  internal,
   index,
 }

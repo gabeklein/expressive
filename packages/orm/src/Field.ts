@@ -48,6 +48,8 @@ export class Field<T = unknown> {
   /** May be left out of an insert. */
   optional = false;
   unique = false;
+  /** Kept from clients - a served class never sends it, takes it from a request, or lists it in its shape. */
+  internal = false;
   /** `true`, or the index's name. */
   index: boolean | string = false;
   increment = false;

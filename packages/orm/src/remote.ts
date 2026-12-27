@@ -221,7 +221,7 @@ async function answer(
   const scope = allowed(type, request.op);
   const primary = type.fields.get("id")!;
   const parts = primary.parts || [];
-  const visible = (field: Field) => !shared || field === primary || parts.includes(field) || shared.includes(field.key);
+  const visible = (field: Field) => field === primary || parts.includes(field) || !field.internal && (!shared || shared.includes(field.key));
   const filled = (field: Field) => field.fallback !== undefined || field.update !== undefined;
 
   const field = (name: string) => {
@@ -404,7 +404,11 @@ async function answer(
       case "select": {
         const where = [...request.where, ...within] as Type.Constraint[];
         const order = decoded && !request.limit ? ordering(type, where) : [];
-        const rows = await select(type, [...where, ...order], request.limit ?? undefined, request.offset ?? undefined);
+        const limit = decoded ? Math.min(request.limit ?? Infinity, MOST + 1) : request.limit ?? undefined;
+        const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
+
+        if (decoded && rows.length > MOST)
+          throw new RemoteError("invalid", `${type.name} can send ${MOST} rows at most - give a limit.`);
 
         return await Promise.all(rows.map(out));
       }
@@ -450,17 +454,19 @@ async function answer(
   }
 }
 
+const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
 function shape(type: Entity){
   if (!(["select", "insert", "update", "remove"] as const).some(op => allowed(type, op, true)))
     throw new RemoteError("denied", `${type.name} can't be read.`);
 
-  const { parts } = type.fields.get("id")!;
+  const primary = type.fields.get("id")!;
+  const { parts } = primary;
   const fields: Record<string, Record<string, unknown>> = {};
 
   for (const field of type.fields.values())
-    if (!field.absent)
+    if (!field.absent && (!field.internal || field === primary || parts?.includes(field)))
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,

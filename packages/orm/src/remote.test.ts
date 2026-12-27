@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { bool, date, key, num, str, unique } from './fields';
+import { bool, date, internal, key, num, str, unique } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
 import { Remote } from './remote';
@@ -1241,6 +1241,78 @@ describe("serve", () => {
 
     await expect(update({ text: "c" })).resolves.toEqual({ data: undefined });
     await expect(Note.query()).resolves.toMatchObject([{ text: "c", owner: 2 }]);
+  })
+
+  it("will keep an internal property on the server", async () => {
+    class Account extends Type {
+      name = str();
+      hash = str(null, internal);
+      tier = str(internal, { fallback: "free" });
+    }
+
+    const db = Memory.new({ Account });
+    const serve = Remote.handle(db);
+
+    Account.on({ read: () => ({ tier: "free" }), write: () => true });
+
+    await db.insert("account", { name: "Ann", hash: "secret", tier: "free" });
+    await db.insert("account", { name: "Ben", tier: "paid" });
+
+    await expect(Account.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
+    await expect(serve({ v: 1, op: "select", type: "Account", where: [] })).resolves.toEqual([{ id: 1, name: "Ann" }]);
+    await expect(Account.serve({ v: 1, op: "select", where: [["hash", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account has no property hash." } });
+    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy", hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, conflict: { on: ["hash"] } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, returns: true })).resolves.toEqual({ data: { id: 3, name: "Cy" } });
+    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { name: "Anne" } })).resolves.toEqual({ data: { id: 1, name: "Anne" } });
+    await expect(Account.serve({ v: 1, op: "shape" })).resolves.toEqual({ data: { key: ["id"], fields: { id: expect.anything(), name: { type: "str" } } } });
+    await expect(Account.get(1)).resolves.toMatchObject({ name: "Anne", hash: "secret", tier: "free" });
+  })
+
+  it("will share a key marked internal", async () => {
+    class Seat extends Type {
+      id = key(() => [this.room, this.row]);
+      room = num(internal);
+      row = num(internal);
+    }
+
+    class Token extends Type {
+      id = key(internal);
+    }
+
+    Memory.new({ Seat, Token });
+    Seat.on({ read: () => true, write: () => true });
+    Token.on({ read: () => true, write: () => true });
+
+    await Seat.serve({ v: 1, op: "insert", data: { room: 1, row: 2 } });
+    await Token.serve({ v: 1, op: "insert", data: {} });
+
+    await expect(Seat.serve({ v: 1, op: "select", where: [["room", "=", 1]] })).resolves.toEqual({ data: [{ room: 1, row: 2 }] });
+    await expect(Seat.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { key: ["room", "row"], fields: { room: { type: "num" }, row: { type: "num" } } } });
+    await expect(Token.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1 }] });
+    await expect(Token.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { id: {} } } });
+  })
+
+  it("will send a thousand rows at most", async () => {
+    const { db, Note } = notes();
+
+    Note.on({ read: () => true });
+
+    for (let i = 0; i < 1000; i++)
+      await db.insert("note", { owner: 1, text: "a" });
+
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toMatchObject({ data: { length: 1000 } });
+
+    await db.insert("note", { owner: 1, text: "a" });
+
+    const most = { error: { code: "invalid", message: "Note can send 1000 rows at most - give a limit." } };
+
+    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual(most);
+    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toEqual(most);
+    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 1000, offset: 1 })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(Remote.handle(db)({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1001);
   })
 
   it("will answer a refusal as a value", async () => {

@@ -35,6 +35,7 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 - `null` - nullable, value `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills.
 - `unique`, `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
+- `internal` - never sent to, listed for or taken from a client of a served class; rules and server code use it. A key is always shared.
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.
 - A datatype - portable, declared by orm: `str` takes `text`, `varchar`/`char` with `length`, `uuid`; `num` takes `integer` (default), `smallint`, `bigint`, `real`, `double`, `decimal`/`numeric` with `precision` and `scale`; `date` takes `timestamp` (default), `date`, `time`, with `timezone` on `timestamp` and `time`; `bool` takes `boolean`. Write it as an object - `str({ datatype: "varchar", length: 255 })` - or with `@expressive/sql`'s `sql.*` shorthand. Any other is a type error.
@@ -129,11 +130,12 @@ Requests carry the class's key and field properties - `{ op, type: "Post", where
 
 ### From a server module
 
-Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property of a class a rule covers, nothing of one no rule covers. So register `Class.on({ read, write })` beside the class.
+Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property of a class a rule covers but those marked `internal`, nothing of one no rule covers. So register `Class.on({ read, write })` beside the class.
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - Throws, naming the method: `get(id)`, `new`, `where`, `count`, `Query`, writes by filter, insert options. A relation reads as its id.
 - The class's shape - key, properties and their kinds - is asked from the server once, before the first request.
+- A read sends 1000 rows at most - one matching more is `invalid`; give a limit and offset.
 - A refusal throws an `Error` named `RemoteError` with `code`.
 - Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.
 
