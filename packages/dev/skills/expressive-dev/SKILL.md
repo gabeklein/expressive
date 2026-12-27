@@ -390,7 +390,7 @@ await Shelved.add({ title: "Dune" });  // whatever the package's client class of
 
 - The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
 - Served as `POST /api/<module>/<Class>` - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error.
-- Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one, and in dev so does a page of a plugin's file type (`.mdx`) importing the module directly. The build drops the client class of one nothing uses.
+- Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one, and in dev so does a page of a plugin's file type (`.mdx`) importing the module directly. An import nothing uses still serves its class, so a relation can reach it - take one used as a type with `import type`. The build drops the client class of one nothing uses.
 - Plain modules, an `index.ts` and `_` modules - one in a route stays on the server, as all its exports do. Re-exported by another `api/` module, it is served where it is declared, under that folder's gates.
 - Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
 - Generation loads the class blank: extend it or build a `Query` on it at module scope, call its statics and await the query from methods. One read or awaited as a route module loads, or in a route's field initialiser, fails generation.

@@ -276,7 +276,9 @@ it("will import a route module building a Query on a server module's class at mo
 
 it("will import a route module extending a class an api/ index re-exports, loading nothing else it re-exports", async () => {
   const root = project({
-    "api/index.ts": "export { Note as Memo } from './notes'; export * from './more'; export * as all from './notes'; export { secret } from '../lib/secret';",
+    "api/index.ts": "export { Note as Memo } from './notes'; export * from './more'; export * as all from './notes'; export { secret } from '../lib/secret'; export { run, gone } from 'side'; export * from 'side';",
+    "node_modules/side/package.json": `{ "name": "side", "type": "module", "exports": "./index.js" }`,
+    "node_modules/side/index.js": "throw new Error('loaded');",
     "api/notes.ts": "import { Table } from 'store'; export class Note extends Table {}",
     "api/more.ts": "export class Taken extends Error {}",
     "lib/secret.ts": "throw new Error('loaded');",
@@ -295,8 +297,8 @@ it("will import a route module extending a class an api/ index re-exports, loadi
   expect((page as { error?: unknown }).error).toBeUndefined();
 });
 
-it("will load a server module with no file behind it empty", () => {
+it("will load a server module with no file behind it empty", async () => {
   const root = project({ "app/index.tsx": "export default () => null;" });
 
-  expect(stubbed(root).load(join(root, "api/gone.ts"))).toBe("export {};\nexport default undefined;\n");
+  expect(await stubbed(root).load({ resolve: async () => null }, join(root, "api/gone.ts"))).toBe("export {};\nexport default undefined;\n");
 });

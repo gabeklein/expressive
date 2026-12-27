@@ -53,11 +53,16 @@ export function stubbed(root: string, types?: RouteTypes) {
       const resolved = await context.resolve(id, from, { skipSelf: true });
 
       if (resolved && api(resolved.id)) return stubOf(resolved.id.split("?")[0]);
-      if (from && api(from)) return CALLS;
     },
-    load(id: string) {
+    async load(context: Pick<Rollup.PluginContext, "resolve">, id: string) {
+      const served = async (from: string, file: string) => {
+        const found = await context.resolve(from, file, { skipSelf: true });
+
+        return !!found && api(found.id);
+      };
+
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
-      if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${blanks(id)}export {};\nexport default undefined;\n`;
+      if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${await blanks(id, served)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
   };
@@ -68,7 +73,7 @@ export const stubOf = (file: string) => `${CALLS}${file}.js`;
 
 const fileOf = (id: string) => (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
 
-function blanks(id: string) {
+async function blanks(id: string, api: (from: string, file: string) => Promise<boolean>) {
   const file = fileOf(id);
 
   if (!SCRIPT.test(file) || !existsSync(file)) return "";
@@ -77,11 +82,13 @@ function blanks(id: string) {
   const { exports } = moduleOf(file, source);
   const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
 
-  const forwards = forwardsOf(file, source).map(({ name, take, from }) => {
-    const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
+  const forwards = await Promise.all(
+    forwardsOf(file, source).map(async ({ name, take, from }) => {
+      const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
 
-    return `export ${take === "*" ? `*${as}` : `{ ${JSON.stringify(take)}${as} }`} from ${JSON.stringify(from)};\n`;
-  });
+      return (await api(from, file)) ? `export ${take === "*" ? `*${as}` : `{ ${JSON.stringify(take)}${as} }`} from ${JSON.stringify(from)};\n` : "";
+    }),
+  );
 
   return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
@@ -139,7 +146,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
         return id === ENTRY ? "\0" + ENTRY : stubs.resolveId(this, id, importer);
       },
       load(id) {
-        if (id !== "\0" + ENTRY) return stubs.load(id);
+        if (id !== "\0" + ENTRY) return stubs.load(this, id);
 
         return [
           'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',
