@@ -1271,17 +1271,17 @@ describe("serve", () => {
     Note.read = () => ({ owner: 1 });
     Note.write = () => true;
 
-    await expect(Note.serve({ v: 1, op: "insert", data: { owner: 1, text: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, owner: 1, text: "a", at: new Date(5) } });
-    await Note.serve({ v: 1, op: "insert", data: { owner: 2, text: "b" } });
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, owner: 1, text: "a", at: new Date(5) }] });
-    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 1, type: "Other" })).resolves.toMatchObject({ data: [{ id: 1 }] });
+    await expect(Note.server()({ v: 1, op: "insert", data: { owner: 1, text: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, owner: 1, text: "a", at: new Date(5) } });
+    await Note.server()({ v: 1, op: "insert", data: { owner: 2, text: "b" } });
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, owner: 1, text: "a", at: new Date(5) }] });
+    await expect(Note.server()({ v: 1, op: "select", where: [], limit: 1, type: "Other" })).resolves.toMatchObject({ data: [{ id: 1 }] });
   })
 
   it("will answer an update's stored row where it can be read", async () => {
     const { Note } = notes();
     Note.read = () => ({ owner: 1 });
     Note.write = () => true;
-    const update = (data: {}) => Note.serve({ v: 1, op: "update", id: 1, data });
+    const update = (data: {}) => Note.server()({ v: 1, op: "update", id: 1, data });
 
     await Note.insert({ owner: 1, text: "a" });
 
@@ -1310,16 +1310,16 @@ describe("serve", () => {
     await db.insert("account", { name: "Ann", hash: "secret", tier: "free" });
     await db.insert("account", { name: "Ben", tier: "paid" });
 
-    await expect(Account.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
+    await expect(Account.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
     await expect(serve({ v: 1, op: "select", type: "Account", where: [] })).resolves.toEqual([{ id: 1, name: "Ann" }]);
-    await expect(Account.serve({ v: 1, op: "select", where: [["hash", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hash isn't available to clients - it is internal, or not a stored property." } });
-    await expect(Account.serve({ v: 1, op: "select", where: [["hush", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hush isn't available to clients - it is internal, or not a stored property." } });
-    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
-    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy", hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
-    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, conflict: { on: ["hash"] } })).resolves.toMatchObject({ error: { code: "unknown" } });
-    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Cy" }, returns: true })).resolves.toEqual({ data: { id: 3, name: "Cy" } });
-    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { name: "Anne" } })).resolves.toEqual({ data: { id: 1, name: "Anne" } });
-    await expect(Account.serve({ v: 1, op: "shape" })).resolves.toEqual({ data: { key: ["id"], fields: { id: expect.anything(), name: { type: "str" } } } });
+    await expect(Account.server()({ v: 1, op: "select", where: [["hash", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hash isn't available to clients - it is internal, or not a stored property." } });
+    await expect(Account.server()({ v: 1, op: "select", where: [["hush", "LIKE", "s%"]] })).resolves.toEqual({ error: { code: "unknown", message: "Account.hush isn't available to clients - it is internal, or not a stored property." } });
+    await expect(Account.server()({ v: 1, op: "update", id: 1, data: { hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.server()({ v: 1, op: "insert", data: { name: "Cy", hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.server()({ v: 1, op: "insert", data: { name: "Cy" }, conflict: { on: ["hash"] } })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(Account.server()({ v: 1, op: "insert", data: { name: "Cy" }, returns: true })).resolves.toEqual({ data: { id: 3, name: "Cy" } });
+    await expect(Account.server()({ v: 1, op: "update", id: 1, data: { name: "Anne" } })).resolves.toEqual({ data: { id: 1, name: "Anne" } });
+    await expect(Account.server()({ v: 1, op: "shape" })).resolves.toEqual({ data: { key: ["id"], fields: { id: expect.anything(), name: { type: "str" } } } });
     await expect(Account.get(1)).resolves.toMatchObject({ name: "Anne", hash: "secret", tier: "free" });
   })
 
@@ -1341,9 +1341,9 @@ describe("serve", () => {
 
     const unknown = { code: "unknown", message: "Entry.made isn't available to clients - it is internal, or not a stored property." };
 
-    await expect(Entry.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
-    await expect(Entry.serve({ v: 1, op: "select", where: [["made", "asc"]] })).resolves.toEqual({ error: unknown });
-    await expect(Entry.serve({ v: 1, op: "select", where: [], limit: 3 })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
+    await expect(Entry.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
+    await expect(Entry.server()({ v: 1, op: "select", where: [["made", "asc"]] })).resolves.toEqual({ error: unknown });
+    await expect(Entry.server()({ v: 1, op: "select", where: [], limit: 3 })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
     await expect(serve({ v: 1, op: "select", type: "Entry", where: [], limit: 1, offset: 1 })).resolves.toEqual([{ id: 2, text: "b" }]);
     await expect(serve({ v: 1, op: "select", type: "Entry", where: [["made", "desc"]] })).rejects.toMatchObject(unknown);
   })
@@ -1364,9 +1364,9 @@ describe("serve", () => {
 
     const unknown = { error: { code: "unknown", message: "Account.tier isn't available to clients - it is internal, or not a stored property." } };
 
-    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { tier: "free" } })).resolves.toEqual(unknown);
-    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Ben", tier: "paid" } })).resolves.toEqual(unknown);
-    await expect(Account.serve({ v: 1, op: "insert", data: { id: 1, name: "Ann" }, conflict: { on: ["id"], update: ["tier"] } })).resolves.toEqual(unknown);
+    await expect(Account.server()({ v: 1, op: "update", id: 1, data: { tier: "free" } })).resolves.toEqual(unknown);
+    await expect(Account.server()({ v: 1, op: "insert", data: { name: "Ben", tier: "paid" } })).resolves.toEqual(unknown);
+    await expect(Account.server()({ v: 1, op: "insert", data: { id: 1, name: "Ann" }, conflict: { on: ["id"], update: ["tier"] } })).resolves.toEqual(unknown);
     await expect(db.select("account", [])).resolves.toEqual([{ id: 1, name: "Ann", tier: "paid", at: new Date(1) }]);
   })
 
@@ -1389,8 +1389,8 @@ describe("serve", () => {
     Account.read = () => true;
     Account.write = () => true;
 
-    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Ann" } })).resolves.toEqual({ error: { code: "denied", message: "Account can't take an insert." } });
-    await expect(Guest.serve({ v: 1, op: "insert", data: { name: "Ben" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ben" } });
+    await expect(Account.server()({ v: 1, op: "insert", data: { name: "Ann" } })).resolves.toEqual({ error: { code: "denied", message: "Account can't take an insert." } });
+    await expect(Guest.server()({ v: 1, op: "insert", data: { name: "Ben" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ben" } });
     await expect(db.select("guest", [])).resolves.toEqual([{ id: 1, name: "Ben", hash: "none" }]);
   })
 
@@ -1461,17 +1461,17 @@ describe("serve", () => {
     User.read = () => true;
     User.write = () => ({ admin: false });
 
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann" }, returns: true })).resolves.toMatchObject({ data: { id: 1, name: "Ann", admin: false } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann" }, returns: true })).resolves.toMatchObject({ data: { id: 1, name: "Ann", admin: false } });
 
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ben", admin: false } })).resolves.toEqual(denied("admin"));
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ben", made: new Date(1) } })).resolves.toEqual(denied("made"));
-    await expect(User.serve({ v: 1, op: "update", id: 1, data: { admin: true } })).resolves.toEqual(denied("admin"));
-    await expect(User.serve({ v: 1, op: "insert", data: { id: 1, name: "Ann" }, conflict: { on: ["id"], update: ["admin"] } })).resolves.toEqual(denied("admin"));
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ben" }, conflict: { on: ["slug"] } })).resolves.toEqual(denied("slug"));
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ben", admin: false } })).resolves.toEqual(denied("admin"));
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ben", made: new Date(1) } })).resolves.toEqual(denied("made"));
+    await expect(User.server()({ v: 1, op: "update", id: 1, data: { admin: true } })).resolves.toEqual(denied("admin"));
+    await expect(User.server()({ v: 1, op: "insert", data: { id: 1, name: "Ann" }, conflict: { on: ["id"], update: ["admin"] } })).resolves.toEqual(denied("admin"));
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ben" }, conflict: { on: ["slug"] } })).resolves.toEqual(denied("slug"));
     await expect(serve({ v: 1, op: "update", type: "User", id: 1, data: { admin: true } })).rejects.toMatchObject(denied("admin").error);
 
-    await expect(User.serve({ v: 1, op: "select", where: [["admin", "=", false], ["made", "asc"]] })).resolves.toMatchObject({ data: [{ id: 1, admin: false }] });
-    await expect(User.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { name: { write: undefined }, admin: { type: "bool", read: undefined, write: false } } } });
+    await expect(User.server()({ v: 1, op: "select", where: [["admin", "=", false], ["made", "asc"]] })).resolves.toMatchObject({ data: [{ id: 1, admin: false }] });
+    await expect(User.server()({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { name: { write: undefined }, admin: { type: "bool", read: undefined, write: false } } } });
 
     await User.update(1, { admin: true });
     await expect(User.get(1)).resolves.toMatchObject({ admin: true });
@@ -1489,12 +1489,12 @@ describe("serve", () => {
     User.read = () => true;
     User.write = () => true;
 
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", pin: "1234" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ann" } });
-    await expect(User.serve({ v: 1, op: "update", id: 1, data: { pin: "5678" } })).resolves.toEqual({ data: { id: 1, name: "Ann" } });
-    await expect(User.serve({ v: 1, op: "select", where: [["pin", "=", "5678"]] })).resolves.toEqual(denied);
-    await expect(User.serve({ v: 1, op: "select", where: [["pin", "asc"]] })).resolves.toEqual(denied);
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ben", pin: "5678" }, conflict: { on: ["pin"], update: ["name"] } })).resolves.toEqual(denied);
-    await expect(User.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { pin: { type: "str", read: false } } } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann", pin: "1234" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ann" } });
+    await expect(User.server()({ v: 1, op: "update", id: 1, data: { pin: "5678" } })).resolves.toEqual({ data: { id: 1, name: "Ann" } });
+    await expect(User.server()({ v: 1, op: "select", where: [["pin", "=", "5678"]] })).resolves.toEqual(denied);
+    await expect(User.server()({ v: 1, op: "select", where: [["pin", "asc"]] })).resolves.toEqual(denied);
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ben", pin: "5678" }, conflict: { on: ["pin"], update: ["name"] } })).resolves.toEqual(denied);
+    await expect(User.server()({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { pin: { type: "str", read: false } } } });
     await expect(db.select("user", [])).resolves.toEqual([{ id: 1, name: "Ann", pin: "5678" }]);
   })
 
@@ -1525,16 +1525,16 @@ describe("serve", () => {
       type.write = () => true;
     }
 
-    await expect(Code.serve({ v: 1, op: "insert", data: {} })).resolves.toEqual({ error: { code: "denied", message: "Code can't take an insert." } });
-    await expect(Ticket.serve({ v: 1, op: "insert", data: {}, returns: true })).resolves.toEqual({ data: { id: expect.any(String) } });
-    await expect(Seat.serve({ v: 1, op: "insert", data: { room: 1, row: 2 }, conflict: { on: ["room", "row"] } })).resolves.toMatchObject({ error: { code: "denied", message: "Seat.row can't be written." } });
-    await expect(Token.serve({ v: 1, op: "insert", data: { id: 9, name: "a" } })).resolves.toEqual({ error: { code: "denied", message: "Token.id can't be written." } });
-    await expect(Token.serve({ v: 1, op: "insert", data: { name: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "a" } });
-    await expect(Token.serve({ v: 1, op: "update", id: 1, data: { name: "b" } })).resolves.toEqual({ data: { id: 1, name: "b" } });
-    await expect(Seat.serve({ v: 1, op: "insert", data: { room: 1 } })).resolves.toEqual({ error: { code: "denied", message: "Seat can't take an insert." } });
+    await expect(Code.server()({ v: 1, op: "insert", data: {} })).resolves.toEqual({ error: { code: "denied", message: "Code can't take an insert." } });
+    await expect(Ticket.server()({ v: 1, op: "insert", data: {}, returns: true })).resolves.toEqual({ data: { id: expect.any(String) } });
+    await expect(Seat.server()({ v: 1, op: "insert", data: { room: 1, row: 2 }, conflict: { on: ["room", "row"] } })).resolves.toMatchObject({ error: { code: "denied", message: "Seat.row can't be written." } });
+    await expect(Token.server()({ v: 1, op: "insert", data: { id: 9, name: "a" } })).resolves.toEqual({ error: { code: "denied", message: "Token.id can't be written." } });
+    await expect(Token.server()({ v: 1, op: "insert", data: { name: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "a" } });
+    await expect(Token.server()({ v: 1, op: "update", id: 1, data: { name: "b" } })).resolves.toEqual({ data: { id: 1, name: "b" } });
+    await expect(Seat.server()({ v: 1, op: "insert", data: { room: 1 } })).resolves.toEqual({ error: { code: "denied", message: "Seat can't take an insert." } });
 
     await Seat.insert({ room: 1, row: 2 });
-    await expect(Seat.serve({ v: 1, op: "remove", id: { room: 1, row: 2 } })).resolves.toEqual({ data: undefined });
+    await expect(Seat.server()({ v: 1, op: "remove", id: { room: 1, row: 2 } })).resolves.toEqual({ data: undefined });
     await expect(Seat.query()).resolves.toEqual([]);
   })
 
@@ -1560,12 +1560,12 @@ describe("serve", () => {
 
     await Org.insert({ name: "Acme" });
 
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", org: 1 } })).resolves.toMatchObject({ error: { code: "denied", message: "User.org can't be written." } });
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", role: "admin" } })).resolves.toMatchObject({ error: { code: "denied" } });
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", boss: 1 }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
-    await expect(User.serve({ v: 1, op: "select", where: [["boss", "=", 1]] })).resolves.toMatchObject({ error: { code: "denied", message: "User.boss can't be read." } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann", org: 1 } })).resolves.toMatchObject({ error: { code: "denied", message: "User.org can't be written." } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann", role: "admin" } })).resolves.toMatchObject({ error: { code: "denied" } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann", boss: 1 }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
+    await expect(User.server()({ v: 1, op: "select", where: [["boss", "=", 1]] })).resolves.toMatchObject({ error: { code: "denied", message: "User.boss can't be read." } });
 
-    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", pin: "1234" }, returns: true, conflict: { on: ["name"], update: ["pin"] } })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
+    await expect(User.server()({ v: 1, op: "insert", data: { name: "Ann", pin: "1234" }, returns: true, conflict: { on: ["name"], update: ["pin"] } })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
     await expect(db.select("user", [])).resolves.toMatchObject([{ id: 1, pin: "1234", boss_id: 1 }]);
   })
 
@@ -1658,14 +1658,14 @@ describe("serve", () => {
     Token.read = () => true;
     Token.write = () => true;
 
-    await expect(Seat.serve({ v: 1, op: "insert", data: { room: 1, row: 2 } })).resolves.toMatchObject({ error: { code: "denied" } });
+    await expect(Seat.server()({ v: 1, op: "insert", data: { room: 1, row: 2 } })).resolves.toMatchObject({ error: { code: "denied" } });
     await Seat.insert({ room: 1, row: 2 });
-    await Token.serve({ v: 1, op: "insert", data: {} });
+    await Token.server()({ v: 1, op: "insert", data: {} });
 
-    await expect(Seat.serve({ v: 1, op: "select", where: [["room", "=", 1]] })).resolves.toEqual({ data: [{ room: 1, row: 2 }] });
-    await expect(Seat.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { key: ["room", "row"], fields: { room: { type: "num" }, row: { type: "num" } } } });
-    await expect(Token.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1 }] });
-    await expect(Token.serve({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { id: {} } } });
+    await expect(Seat.server()({ v: 1, op: "select", where: [["room", "=", 1]] })).resolves.toEqual({ data: [{ room: 1, row: 2 }] });
+    await expect(Seat.server()({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { key: ["room", "row"], fields: { room: { type: "num" }, row: { type: "num" } } } });
+    await expect(Token.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1 }] });
+    await expect(Token.server()({ v: 1, op: "shape" })).resolves.toMatchObject({ data: { fields: { id: {} } } });
   })
 
   it("will send a thousand rows at most", async () => {
@@ -1676,38 +1676,38 @@ describe("serve", () => {
     for (let i = 0; i < 1000; i++)
       await db.insert("note", { owner: 1, text: "a" });
 
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toMatchObject({ data: { length: 1000 } });
-    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(Note.server()({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toMatchObject({ data: { length: 1000 } });
 
     await db.insert("note", { owner: 1, text: "a" });
 
     const most = { error: { code: "invalid", message: "Note sends 1000 rows at most - ask for fewer." } };
 
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual(most);
-    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toEqual(most);
-    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 0 })).resolves.toEqual(most);
-    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 1000, offset: 1 })).resolves.toMatchObject({ data: { length: 1000 } });
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).resolves.toEqual(most);
+    await expect(Note.server()({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toEqual(most);
+    await expect(Note.server()({ v: 1, op: "select", where: [], limit: 0 })).resolves.toEqual(most);
+    await expect(Note.server()({ v: 1, op: "select", where: [], limit: 1000, offset: 1 })).resolves.toMatchObject({ data: { length: 1000 } });
     await expect(Remote.handle(db)({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1001);
   })
 
   it("will answer a refusal as a value", async () => {
     const { Note } = notes();
 
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
-    await expect(Note.serve({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
+    await expect(Note.server()({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Note is not served by this connection." } });
 
     class Loose extends Type {}
 
-    await expect(Loose.serve({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Loose is not served by this connection." } });
+    await expect(Loose.server()({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "unknown", message: "Type Loose is not served by this connection." } });
 
     Note.read = () => false;
 
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
-    await expect(Note.serve({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
-    await expect(Note.serve({ v: 99, op: "shape" })).resolves.toMatchObject({ error: { code: "version" } });
-    await expect(Note.serve(Object.assign([], { v: 1, op: "shape" }))).resolves.toMatchObject({ error: { code: "malformed" } });
-    await expect(Note.serve("select")).resolves.toEqual({ error: { code: "malformed", message: "Malformed request." } });
-    await expect(Note.serve({ v: 2, op: "select", where: [] })).resolves.toMatchObject({ error: { code: "version" } });
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
+    await expect(Note.server()({ v: 1, op: "shape" })).resolves.toEqual({ error: { code: "denied", message: "Note can't be read." } });
+    await expect(Note.server()({ v: 99, op: "shape" })).resolves.toMatchObject({ error: { code: "version" } });
+    await expect(Note.server()(Object.assign([], { v: 1, op: "shape" }))).resolves.toMatchObject({ error: { code: "malformed" } });
+    await expect(Note.server()("select")).resolves.toEqual({ error: { code: "malformed", message: "Malformed request." } });
+    await expect(Note.server()({ v: 2, op: "select", where: [] })).resolves.toMatchObject({ error: { code: "version" } });
   })
 
   it("will throw a failure and what a rule throws", async () => {
@@ -1720,10 +1720,10 @@ describe("serve", () => {
     });
 
     await db.insert("note", { owner: 1, text: "a" });
-    await expect(Note.serve({ v: 1, op: "remove", id: 1 })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
+    await expect(Note.server()({ v: 1, op: "remove", id: 1 })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
 
     Note.read = () => { throw new Error("Sign in.") };
 
-    await expect(Note.serve({ v: 1, op: "select", where: [] })).rejects.toThrow("Sign in.");
+    await expect(Note.server()({ v: 1, op: "select", where: [] })).rejects.toThrow("Sign in.");
   })
 })

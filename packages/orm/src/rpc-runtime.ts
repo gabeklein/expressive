@@ -191,7 +191,7 @@ async function update(type: Class, id: unknown, values: Values){
 /**
  * Base of the class standing in, in a client build, for an entity class a server module exports.
  *
- * `@expressive/rpc` calls `remote` for each; its statics send to that class's `serve`.
+ * `@expressive/rpc` calls `client` for each; its statics send to the function that class's `server` returns.
  * The class asks its server for its shape - key and properties - once, before its first request.
  * Rows load as entities - one per primary key per class, their values managed properties.
  */
@@ -203,7 +203,7 @@ class Type extends Model {
     Object.assign(this, row);
   }
 
-  static remote(this: typeof Type, { name, send }: Link): typeof Type {
+  static client(this: typeof Type, { name, send }: Link): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
     SERVED.set(type, { send });
