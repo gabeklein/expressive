@@ -99,7 +99,7 @@ $("fill").onclick = () => attempt(fill);
 
 $("own").onclick = () => attempt(async () => {
   const { Table } = await import("tally");
-  $("noted").textContent = `tally, imported here, ${"serve" in Table ? "serves" : "stands in"}`;
+  $("noted").textContent = `tally, imported here, ${"server" in Table ? "serves" : "stands in"}`;
 });
 
 $<HTMLFormElement>("new").onsubmit = event => {

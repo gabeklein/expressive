@@ -21,7 +21,7 @@ export interface ErrorClass {
 }
 
 /** An exported class whose base its package's rpc-runtime exports: `base` is the export of specifier `from` it extends. */
-export interface RemoteClass {
+export interface ClientClass {
   name: string;
   from: string;
   base: string;
@@ -35,7 +35,7 @@ export interface Scan {
   calls: string[];
   signatures: Record<string, Signature>;
   errors: ErrorClass[];
-  remotes: RemoteClass[];
+  remotes: ClientClass[];
   gate: boolean;
   problems: string[];
 }

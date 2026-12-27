@@ -1,5 +1,5 @@
 import { Current, Forbidden, NotFound } from "@expressive/rpc";
-import { dispatch, failure, layer, serve, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
+import { dispatch, failure, layer, serverOf, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
 
@@ -196,7 +196,7 @@ const isClass = (value: unknown) => /^class\b/.test(Function.prototype.toString.
 
 /**
  * The routes with calls or error classes, as rpc endpoints - the one at `path` under its `raw` segments.
- * A call that is a class answers through its static `serve`, at its address under `prefix`.
+ * A call that is a class answers through its static `server`, at its address under `prefix`.
  */
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path, prefix = ""): Endpoint[] {
   return routes
@@ -210,7 +210,7 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path,
         const answer = (name: string, cls: unknown) => {
           const address = `${prefix}/${[...at, name].join("/")}`;
 
-          return (body: unknown) => serve({ [address]: cls })[address](body);
+          return (body: unknown) => serverOf({ [address]: cls })[address](body);
         };
 
         return {

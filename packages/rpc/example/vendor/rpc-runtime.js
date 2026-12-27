@@ -1,5 +1,5 @@
 export class Table {
-  static remote({ send }) {
+  static client({ send }) {
     return class extends this {
       static async add(values) {
         return Object.assign(new this(), await send({ add: values }));
