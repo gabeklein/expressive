@@ -1426,7 +1426,7 @@ describe("serve", () => {
     await expect(server.select("account", [])).resolves.toMatchObject([{ id: 1, name: "Anne", tier: "free" }]);
 
     send.mockClear();
-    await Local.update(1, { tier: "paid" });
+    await expect(Local.update(1, { tier: "paid" })).rejects.toMatchObject({ code: "denied", message: "Account.tier can't be written." });
 
     expect(send).not.toHaveBeenCalled();
     await expect(Local.where({}, 1)).resolves.toMatchObject([{ id: 1 }]);
@@ -1509,12 +1509,24 @@ describe("serve", () => {
       name = str();
     }
 
-    Memory.new({ Seat, Token });
-    Seat.read = () => true;
-    Seat.write = () => true;
-    Token.read = () => true;
-    Token.write = () => true;
+    class Code extends Ruled {
+      id = key({ datatype: "text", write: false });
+    }
 
+    class Ticket extends Ruled {
+      id = key({ datatype: "uuid", write: false });
+    }
+
+    Memory.new({ Seat, Token, Code, Ticket });
+
+    for (const type of [Seat, Token, Code, Ticket]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    await expect(Code.serve({ v: 1, op: "insert", data: {} })).resolves.toEqual({ error: { code: "denied", message: "Code can't take an insert." } });
+    await expect(Ticket.serve({ v: 1, op: "insert", data: {}, returns: true })).resolves.toEqual({ data: { id: expect.any(String) } });
+    await expect(Seat.serve({ v: 1, op: "insert", data: { room: 1, row: 2 }, conflict: { on: ["room", "row"] } })).resolves.toMatchObject({ error: { code: "denied", message: "Seat.row can't be written." } });
     await expect(Token.serve({ v: 1, op: "insert", data: { id: 9, name: "a" } })).resolves.toEqual({ error: { code: "denied", message: "Token.id can't be written." } });
     await expect(Token.serve({ v: 1, op: "insert", data: { name: "a" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "a" } });
     await expect(Token.serve({ v: 1, op: "update", id: 1, data: { name: "b" } })).resolves.toEqual({ data: { id: 1, name: "b" } });
@@ -1523,6 +1535,71 @@ describe("serve", () => {
     await Seat.insert({ room: 1, row: 2 });
     await expect(Seat.serve({ v: 1, op: "remove", id: { room: 1, row: 2 } })).resolves.toEqual({ data: undefined });
     await expect(Seat.query()).resolves.toEqual([]);
+  })
+
+  it("will hold a relation, preset or upsert to what its column allows", async () => {
+    const locked = str.and({ write: false });
+
+    class Org extends Type {
+      name = str();
+    }
+
+    class User extends Ruled {
+      name = str(unique);
+      org = one(Org, null, { write: false });
+      boss = one(Org, null, { read: false });
+      role = locked({ fallback: "guest" });
+      pin = str(null, { read: false });
+    }
+
+    const db = open(Memory.new({ Org, User }));
+
+    User.read = () => true;
+    User.write = () => true;
+
+    await Org.insert({ name: "Acme" });
+
+    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", org: 1 } })).resolves.toMatchObject({ error: { code: "denied", message: "User.org can't be written." } });
+    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", role: "admin" } })).resolves.toMatchObject({ error: { code: "denied" } });
+    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", boss: 1 }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
+    await expect(User.serve({ v: 1, op: "select", where: [["boss", "=", 1]] })).resolves.toMatchObject({ error: { code: "denied", message: "User.boss can't be read." } });
+
+    await expect(User.serve({ v: 1, op: "insert", data: { name: "Ann", pin: "1234" }, returns: true, conflict: { on: ["name"], update: ["pin"] } })).resolves.toEqual({ data: { id: 1, name: "Ann", org: null, role: "guest" } });
+    await expect(db.select("user", [])).resolves.toMatchObject([{ id: 1, pin: "1234", boss_id: 1 }]);
+  })
+
+  it("will not settle a refused write on a loaded entity", async () => {
+    class User extends Ruled {
+      admin = bool({ write: false, fallback: false });
+      seen = date.updated({ write: false });
+      name = str();
+    }
+
+    class Local extends User {}
+
+    const serve = Remote.handle(open(Memory.new({ User })));
+
+    User.read = () => true;
+    User.write = () => true;
+
+    const send = vi.fn((request: Remote.Request) => serve(structuredClone(request)));
+
+    Remote.new({ User: Local }, send);
+
+    await Local.insert({ name: "Ann" });
+
+    const user = await Local.one({ id: 1 });
+
+    await expect(user.set({ admin: true })).rejects.toThrow("User.admin can't be written.");
+    await expect(Local.update(1, { admin: true })).rejects.toThrow("User.admin can't be written.");
+    expect(user.admin).toBe(false);
+
+    await user.set({ name: "Anne" });
+    expect(user.name).toBe("Anne");
+
+    send.mockClear();
+    await Local.update(1, { seen: new Date(5) });
+    expect(send).not.toHaveBeenCalled();
   })
 
   it("will drop what expose hides, whichever way it is shared", async () => {

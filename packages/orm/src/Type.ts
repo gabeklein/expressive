@@ -1033,7 +1033,7 @@ abstract class Type extends Model {
    * Answer one request from this class's stand-in in a client build, on the class's own connection.
    *
    * Called by `@expressive/rpc` for a class a client module imports from a server module.
-   * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property.
+   * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "shape" }` answers the class's key and properties, where a rule serves the caller anything.
    * An update answers the stored row where `read` covers it.

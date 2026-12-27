@@ -212,6 +212,10 @@ class Remote extends Connection {
   async update(table: string, id: Connection.Key, data: Record<string, any>){
     const [type, map] = target(this, table);
     const values = map.values(data);
+    const refused = Object.keys(data).find(map.refuses);
+
+    if (refused)
+      throw new RemoteError("denied", `${type}.${map.key(refused)} can't be written.`);
 
     if (Object.keys(values).length)
       await send(this, { v: 1, op: "update", type, id: map.id(id), data: values });
@@ -381,9 +385,13 @@ async function answer(
     return values;
   };
 
+  const generated = (field: Field) => (
+    omits(field) && (!field.primary || !!field.parts || field.increment || field.optional || field.fallback !== undefined || field.datatype == "uuid")
+  );
+
   if (request.op == "insert")
     for (const field of type.fields.values())
-      if (!field.write && !field.nullable && !omits(field) && !(field.key in (type.subset || {})))
+      if (!field.write && !field.nullable && !generated(field) && !(field.key in (type.subset || {})))
         throw new RemoteError("denied", `${type.name} can't take an insert.`);
 
   const prepared = request.op == "insert"
@@ -649,6 +657,7 @@ function map(type: Query.Table){
   const columns = new Set<string>();
   const unread = new Set<string>();
   const unwritten = new Set<string>();
+  const refused = new Set<string>();
   const { parts } = type.fields.get("id")!;
 
   for (const field of type.fields.values())
@@ -661,6 +670,9 @@ function map(type: Query.Table){
 
       if (!field.write)
         unwritten.add(field.column);
+
+      if (!field.write && field.update === undefined)
+        refused.add(field.column);
     }
 
   const key = (column: string) => {
@@ -676,6 +688,7 @@ function map(type: Query.Table){
     key,
     read: (column: string) => !unread.has(column),
     write: (column: string) => !unwritten.has(column),
+    refuses: (column: string) => refused.has(column),
     id: (id: Connection.Key): Remote.Id => (
       parts ? Object.fromEntries(parts.map((part, i) => [part.key, (id as unknown[])[i]])) : id as string | number
     ),
