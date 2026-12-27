@@ -348,12 +348,13 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     return only;
   };
 
-  /** Where each name the plain module `route` gives the client is declared - `undefined` for one it may not take. */
-  const allIn = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, seen = new Set<string>()): Promise<Map<string, Taken | undefined>> => {
-    const names = new Map<string, Taken | undefined>();
+  /** Where each name the plain module `route` gives the client is declared - `undefined` for one it may not take, `null` for one two modules give. */
+  const allIn = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, known = new Map<string, Map<string, Taken | undefined | null>>()): Promise<Map<string, Taken | undefined | null>> => {
+    if (known.has(route.file)) return known.get(route.file)!;
 
-    if (seen.has(route.file)) return names;
-    seen.add(route.file);
+    const names = new Map<string, Taken | undefined | null>();
+
+    known.set(route.file, new Map());
 
     const { calls, errors, remotes, named, types } = await scanOf(context, route);
     const { forwards, local } = await surfaceOf(context, route);
@@ -366,8 +367,13 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
     for (const { name: as, route: next } of forwards)
       if (as === undefined && next)
-        for (const [name, taken] of await allIn(context, next, seen))
-          if (taken && !own.has(name)) names.set(name, names.has(name) ? undefined : taken);
+        for (const [name, taken] of await allIn(context, next, known)) {
+          const had = names.get(name);
+
+          if (taken !== undefined && !own.has(name)) names.set(name, had === undefined || `${had?.[0].file}#${had?.[1]}` === `${taken?.[0].file}#${taken?.[1]}` ? taken : null);
+        }
+
+    known.set(route.file, names);
 
     return names;
   };
