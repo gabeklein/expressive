@@ -5,6 +5,11 @@ import { Connection, Remote, Type } from '@expressive/orm';
 import { SQLiteConnection } from './sqlite/SQLiteConnection';
 import { schema } from './tests/schema';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 const wire = {
   encode: (value: unknown) => JSON.stringify(value, function(key, item){
     const raw = (this as Record<string, unknown>)[key];
@@ -32,8 +37,8 @@ async function setup(zone?: string){
   const host = await SQLiteConnection.new(server.types);
 
   for (const type of host.using) {
-    (type as typeof Type).read = () => true;
-    (type as typeof Type).write = () => true;
+    (type as typeof Ruled).read = () => true;
+    (type as typeof Ruled).write = () => true;
   }
 
   const sent = vi.fn();
@@ -248,8 +253,8 @@ describe("remote", () => {
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
 
     for (const type of host.using) {
-      (type as typeof Type).read = () => true;
-      (type as typeof Type).write = () => true;
+      (type as typeof Ruled).read = () => true;
+      (type as typeof Ruled).write = () => true;
     }
 
     const serve = Remote.handle(host);
@@ -288,8 +293,8 @@ describe("remote", () => {
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
 
     for (const type of host.using) {
-      (type as typeof Type).read = () => true;
-      (type as typeof Type).write = () => true;
+      (type as typeof Ruled).read = () => true;
+      (type as typeof Ruled).write = () => true;
     }
 
     const serve = Remote.handle(host);

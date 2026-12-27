@@ -8,6 +8,11 @@ import { one } from './one';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn } from './where';
 
+class Ruled extends Type {
+  static read?(): Type.Rule<any>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+}
+
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
@@ -18,11 +23,11 @@ function stand(served: typeof Type, name = served.name){
 }
 
 function notes(){
-  class Author extends Type {
+  class Author extends Ruled {
     name = str();
   }
 
-  class Note extends Type {
+  class Note extends Ruled {
     title = str();
     body = str(null);
     rank = num({ fallback: 0 });
@@ -85,7 +90,7 @@ describe("shape", () => {
   });
 
   it("will ask again after a refusal", async () => {
-    class Kept extends Type {
+    class Kept extends Ruled {
       text = str();
     }
 
@@ -229,7 +234,7 @@ describe("load", () => {
   });
 
   it("will key entities by a composite key", async () => {
-    class Pick extends Type {
+    class Pick extends Ruled {
       id = key(() => [this.account, this.kind]);
       account = num();
       kind = str();
@@ -293,7 +298,7 @@ describe("update", () => {
   });
 
   it("will settle on what the server stored", async () => {
-    class Stamp extends Type {
+    class Stamp extends Ruled {
       text = str();
       at = date.updated();
     }
@@ -322,7 +327,7 @@ describe("update", () => {
   });
 
   it("will write an entity made before the shape is known", async () => {
-    class Memo extends Type {
+    class Memo extends Ruled {
       text = str();
     }
 
