@@ -45,6 +45,18 @@ test("refuses a class no rule covers", async ({ page, open }) => {
   await expect(page.locator("output")).toHaveText("Refused: Type Sealed is not served by this connection.");
 });
 
+test("reports a class its server refuses as the page importing it loads", async ({ page, open }) => {
+  const errors: string[] = [];
+
+  page.on("pageerror", error => errors.push(error.message));
+  await open("/journal");
+
+  await expect.poll(() => errors.sort()).toEqual([
+    "Author was refused by its server as it was imported: Admins only.",
+    "Sealed was refused by its server as it was imported: Type Sealed is not served by this connection.",
+  ]);
+});
+
 test("runs a Query written on the page, joining a class only through its own gates", async ({ page, open, context, baseURL }) => {
   const output = page.locator("output");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
@@ -83,7 +95,7 @@ test("keeps the class on the server", async ({ page, open, request }) => {
 
   for (const kept of KEPT) expect(loaded).not.toContain(kept);
 
-  expect((await request.get("/api/journal/Entry")).status()).toBe(405);
+  expect((await request.get("/api/journal/entry")).status()).toBe(405);
 });
 
 test("reports the size of the package in the client build", async ({}, { project, annotations }) => {

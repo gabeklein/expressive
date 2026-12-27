@@ -486,7 +486,7 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-async function shape(type: Entity, passed?: Passed){
+async function schema(type: Entity, passed?: Passed){
   const related: Record<string, unknown> = {};
   const seen = new Set([type]);
   const found = described(type);
@@ -498,13 +498,13 @@ async function shape(type: Entity, passed?: Passed){
       try {
         const other = described(next);
 
-        related[next.name] = other.shape;
+        related[next.name] = other.schema;
         found.to.push(...other.to);
       }
       catch {}
     }
 
-  return { ...found.shape, related };
+  return { ...found.schema, related };
 }
 
 function described(type: Entity){
@@ -534,7 +534,7 @@ function described(type: Entity){
       };
     }
 
-  return { to, shape: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
+  return { to, schema: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
 }
 
 async function serve(type: typeof Type, body: unknown, passed?: Passed){
@@ -542,11 +542,11 @@ async function serve(type: typeof Type, body: unknown, passed?: Passed){
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
 
-    if (op == "shape" || op == "query")
+    if (op == "schema" || op == "query")
       valid({ ...request as object, op: "select", where: [] });
 
     return {
-      data: op == "shape" ? await shape(type as Entity, passed)
+      data: op == "schema" ? await schema(type as Entity, passed)
         : op == "query" ? await query(type as Entity, tree, args, passed)
         : await answer(type as Entity, valid(request), undefined, undefined, true)
     };

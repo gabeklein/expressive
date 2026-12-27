@@ -233,20 +233,20 @@ describe("remote classes", () => {
     for (const module of modules) manifest.modules.set(module.file, module);
     return manifest;
   };
-  const note = { name: "Note", from: "vendor/rpc-runtime", base: "Type", address: "/api/admin/notes/Note" };
+  const note = { name: "Note", from: "vendor/rpc-runtime", base: "Type", address: "/api/admin/notes/note" };
   const NOTES = exposed("/app/api/admin/notes.ts", { remotes: [note] });
 
   it("will stub a class as what the base of its package's rpc-runtime makes of it, each base imported once", () => {
     const stub = calls().stub(exposed("/app/api/admin/notes.ts", { remotes: [note, { ...note, name: "Tag" }, { ...note, name: "Late", base: "Fault" }] }), at, { at: "/api/admin/notes" });
 
     expect(stub).toBe([
-      `import { call, define, clientOf } from "@expressive/rpc";`,
+      `import { call, define, clientFor } from "@expressive/rpc";`,
       `import { Type as r0 } from "vendor/rpc-runtime";`,
       `import { Fault as r1 } from "vendor/rpc-runtime";`,
       `const at = "/api/admin/notes";`,
-      `export const Note = /* @__PURE__ */ clientOf(r0, at, "Note");`,
-      `export const Tag = /* @__PURE__ */ clientOf(r0, at, "Tag");`,
-      `export const Late = /* @__PURE__ */ clientOf(r1, at, "Late");`,
+      `export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`,
+      `export const Tag = /* @__PURE__ */ clientFor(r0, at, "Tag");`,
+      `export const Late = /* @__PURE__ */ clientFor(r1, at, "Late");`,
       "",
     ].join("\n"));
   });
@@ -255,33 +255,33 @@ describe("remote classes", () => {
     const stub = calls().stub(exposed("/app/api/a.ts", { calls: ["Tag"], signatures: { Tag: [] }, remotes: [{ ...note, parent: "Tag" }, { ...note, name: "Late", parent: "Note" }] }), at);
 
     expect(stub).toBe([
-      `import { call, define, clientOf } from "@expressive/rpc";`,
+      `import { call, define, clientFor } from "@expressive/rpc";`,
       `const at = "/a";`,
       `export const Tag = () => call(at, "Tag");`,
-      `export const Note = /* @__PURE__ */ clientOf(Tag, at, "Note");`,
-      `export const Late = /* @__PURE__ */ clientOf(Note, at, "Late");`,
+      `export const Note = /* @__PURE__ */ clientFor(Tag, at, "Note");`,
+      `export const Late = /* @__PURE__ */ clientFor(Note, at, "Late");`,
       "",
     ].join("\n"));
   });
 
   it("will name the stub's own bindings apart from the module's exports", () => {
     const stub = calls().stub(exposed("/app/api/a.ts", {
-      calls: ["r0", "clientOf", "at", "call"],
-      signatures: { r0: [], clientOf: ["id"], at: null, call: "=" },
+      calls: ["r0", "clientFor", "at", "call"],
+      signatures: { r0: [], clientFor: ["id"], at: null, call: "=" },
       errors: [{ name: "define" }],
-      remotes: [{ ...note, address: "/a/Note" }],
+      remotes: [{ ...note, address: "/a/note" }],
     }), at);
 
     expect(stub).toBe([
-      `import { call as _call, define as _define, clientOf as _clientOf } from "@expressive/rpc";`,
+      `import { call as _call, define as _define, clientFor as _clientFor } from "@expressive/rpc";`,
       `import { Type as _r0 } from "vendor/rpc-runtime";`,
       `const _at = "/a";`,
       `export const r0 = () => _call(_at, "r0");`,
-      `export const clientOf = (a0) => _call(_at, "clientOf", { "id": a0 });`,
+      `export const clientFor = (a0) => _call(_at, "clientFor", { "id": a0 });`,
       `export const at = (a0) => _call(_at, "at", a0);`,
       `export const call = (a0 = undefined) => _call(_at, "call", a0);`,
       `export const define = _define("define", "define");`,
-      `export const Note = /* @__PURE__ */ _clientOf(_r0, _at, "Note");`,
+      `export const Note = /* @__PURE__ */ _clientFor(_r0, _at, "Note");`,
       "",
     ].join("\n"));
   });
@@ -297,25 +297,33 @@ describe("remote classes", () => {
     const entry = calls(both).source([], "/api");
     const { tree, errors } = await calls(both).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
 
-    expect(entry).toContain(`import { install, serverOf, verify } from "@expressive/rpc/protocol";`);
-    expect(entry).toContain(`const held = serverOf({ "/api/admin/notes/Note": m0.Note });\nconst errors = { "Gone": m0.Gone };`);
-    expect(entry).toContain(`      "Note": held["/api/admin/notes/Note"],\n`);
-    expect((tree as any).admin.notes.Note("hi")).toEqual(["noted", "hi"]);
-    expect(Object.keys((tree as any).admin.notes)).toEqual(["Note"]);
+    expect(entry).toContain(`import { install, serverFor, verify } from "@expressive/rpc/protocol";`);
+    expect(entry).toContain(`const held = serverFor({ "/api/admin/notes/note": { Note: m0.Note } });\nconst errors = { "Gone": m0.Gone };`);
+    expect(entry).toContain(`      "note": held["/api/admin/notes/note"],\n`);
+    expect((tree as any).admin.notes.note("hi")).toEqual(["noted", "hi"]);
+    expect(Object.keys((tree as any).admin.notes)).toEqual(["note"]);
     expect(errors).toEqual({ Gone });
   });
 
   it("will throw if a served class has no static server", async () => {
-    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/Note: Note has no static server()");
+    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/note: Note has no static server()");
   });
 
   it("will throw if a remote class takes a reserved name, or a path's", () => {
-    const reserved = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "then", address: "/a/then" }] });
-    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/Note" }] });
-    const folder = exposed("/app/api/Note/index.ts", { calls: ["x"] });
+    const reserved = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "Then", address: "/a/then" }] });
+    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/note" }] });
+    const folder = exposed("/app/api/note/index.ts", { calls: ["x"] });
 
     expect(() => calls().stub(reserved, at)).toThrow(`a.ts: "then" is reserved`);
-    expect(() => calls(root, folder).layout(new Map())).toThrow("index.ts: Note() and /Note share a name - rename one.");
+    expect(() => calls(root, folder).layout(new Map())).toThrow("index.ts: Note() and /note share a name - rename one.");
+  });
+
+  it("will throw if two of a module's exports are served at one address", () => {
+    const call = exposed("/app/api/a.ts", { calls: ["note"], signatures: { note: [] }, remotes: [note] });
+    const classes = exposed("/app/api/a.ts", { remotes: [{ ...note, name: "URL" }, { ...note, name: "Url" }] });
+
+    expect(() => calls(call).layout(new Map())).toThrow("a.ts: note and Note are both served at /a/note - rename one.");
+    expect(() => calls(classes).layout(new Map())).toThrow("a.ts: URL and Url are both served at /a/url - rename one.");
   });
 });
 

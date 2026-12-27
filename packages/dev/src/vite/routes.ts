@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
+import { kebab } from "@expressive/rpc/protocol";
 import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import type { Key } from "./params";
@@ -270,7 +271,7 @@ function shadows({ name, path, calls }: Listed, listed: Listed[], pages: Set<str
 }
 
 /** What would put a module's calls under `prefix`, compared on every segment - its folder or name, or a call completing it. */
-function under({ file, name, path, calls }: Listed, prefix: string, owner: string): string[] {
+function under({ file, name, path, calls, classes }: Listed, prefix: string, owner: string): string[] {
   const at = prefix.toLowerCase().split("/");
   const same = (part: string, i: number) => part.toLowerCase() === at[i];
 
@@ -283,7 +284,9 @@ function under({ file, name, path, calls }: Listed, prefix: string, owner: strin
 
   if (at.length != path.length + 1 || !path.every(same)) return [];
 
-  return calls.filter(call => same(call, path.length)).map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, under /${prefix}, which ${owner} - rename it.`);
+  const served = [...calls.map(call => [call, `${call}()`]), ...classes.map(name => [kebab(name), name])];
+
+  return served.filter(([at]) => same(at, path.length)).map(([at, what]) => `${name}: ${what} would serve /${[...path, at].join("/")}, under /${prefix}, which ${owner} - rename it.`);
 }
 
 async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
@@ -325,9 +328,9 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
   return root;
 }
 
-type Listed = ServerModule & { calls: string[] };
+type Listed = ServerModule & { calls: string[]; classes: string[] };
 
-type Read = { gate: boolean; classDefault?: boolean; calls: string[]; classes: boolean } | { error: string };
+type Read = { gate: boolean; classDefault?: boolean; calls: string[]; classes: string[] } | { error: string };
 
 /** Each `_` module's gate, class default and calls, or why it doesn't parse. */
 async function readServer(root: RouteNode): Promise<Map<string, Read>> {
@@ -344,7 +347,7 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
     try {
       const { exports, classDefault } = await scanExports(source, file);
 
-      const classes = [...moduleOf(file, source).exports].some(([name, value]) => name !== "default" && isClass(value) && value.superClass && !(value.superClass.type === "Identifier" && value.superClass.name === "Error"));
+      const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && isClass(value) && value.superClass && !(value.superClass.type === "Identifier" && value.superClass.name === "Error")).map(([name]) => name);
 
       return [file, { gate: exports.includes("default"), classDefault, classes, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
     } catch (error) {
@@ -362,7 +365,7 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
     const own = (node.server ?? []).map(({ file, module }) => {
       const name = nameOf(appDir, file);
       const scan = read.get(file)!;
-      const { gate, classDefault, calls, classes } = "error" in scan ? { gate: false, classDefault: false, calls: [], classes: false } : scan;
+      const { gate, classDefault, calls, classes } = "error" in scan ? { gate: false, classDefault: false, calls: [], classes: [] } : scan;
       const at = module ? [...path, module] : path;
       const folder = module && node.children.find(child => child.dir && child.segment.toLowerCase() === module.toLowerCase())?.dir;
       const problems: string[] = [];
@@ -371,11 +374,11 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
       if (folder) problems.push(`${name}: \`${basename(folder)}\` is a folder: its server module is \`${nameOf(appDir, join(folder, `_index${extname(file)}`))}\`.`);
       if (classDefault) problems.push(notGate(name, "a class"));
 
-      const listed = { file, name, path: at, gate, calls, problems };
+      const listed = { file, name, path: at, gate, calls, classes, problems };
 
       modules.push(listed);
 
-      return { listed, module, calls: !!calls.length || classes || "error" in scan };
+      return { listed, module, calls: !!calls.length || !!classes.length || "error" in scan };
     });
 
     const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.param ? `:${child.param.name}` : child.segment])).some(Boolean);

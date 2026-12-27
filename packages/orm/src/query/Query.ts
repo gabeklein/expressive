@@ -259,7 +259,7 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
           throw next;
 
         if (tries > 20)
-          throw new Error("Query kept waiting on a class's shape.");
+          throw new Error("Query kept waiting on a class's schema.");
 
         pending = next;
       }
@@ -272,7 +272,7 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
   const query = (run: (made: any) => any) => thenable(() => ready().then(({ made }) => run(made)), {
     get: () => ready().then(({ made }) => run(made).get()),
     one: (orFail?: boolean) => ready().then(({ made }) => run(made).one(orFail)),
-    toString: () => "Query waiting on a class's shape.",
+    toString: () => "Query waiting on a class's schema.",
     params: [] as unknown[]
   });
 

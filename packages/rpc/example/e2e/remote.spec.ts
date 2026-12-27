@@ -42,7 +42,7 @@ test("will load the package's rpc-runtime for the class, and none of its server 
   expect(sources()).toContain("static client");
   expect(sources()).not.toContain("server only");
   expect(sources()).not.toContain("static server");
-  expect((await request.get("/admin/notes/Note")).status()).toBe(405);
+  expect((await request.get("/admin/notes/note")).status()).toBe(405);
 });
 
 test("will leave the page's own import of the package on its normal entry", async ({ page }) => {

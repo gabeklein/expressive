@@ -4,11 +4,11 @@ import { Computed } from './Computed';
 import type { Expr, Operand, Ref, Selection, Tree } from './unpack';
 import { Cond, type Expression, now, Parameter, Value } from './Value';
 
-interface Shape {
+interface Schema {
   name: string;
   key: string[];
   fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; read?: false }>;
-  related: Record<string, Shape>;
+  related: Record<string, Schema>;
 }
 
 type Ask = (body: {}) => Promise<any>;
@@ -171,24 +171,24 @@ function missing(type: Function, key: string): never {
   throw new Error(`${type.name}.${key} can't be used in a Query on a client - ${key == "id" ? "its key is composite, so name the parts" : "the server doesn't send it, or it is not a stored property"}.`);
 }
 
-function equip(type: Table, shape: Shape, sender: Sender){
+function equip(type: Table, schema: Schema, sender: Sender){
   MISSING.set(connection, missing);
 
   const classes = new Map<string, Table>();
-  const shapes: [Table, Shape][] = [[type, shape]];
+  const schemas: [Table, Schema][] = [[type, schema]];
 
-  for (const [name, other] of Object.entries(shape.related)) {
+  for (const [name, other] of Object.entries(schema.related)) {
     const made: Table = { [name]: class {} }[name];
 
     classes.set(name, made);
-    shapes.push([made, other]);
+    schemas.push([made, other]);
   }
 
-  classes.set(shape.name, type);
+  classes.set(schema.name, type);
 
   let own!: Map<string, Field>;
 
-  for (const [made, { name, fields }] of shapes) {
+  for (const [made, { name, fields }] of schemas) {
     const built = new Map<string, Field>();
 
     for (const [key, { to, nullable, optional, read }] of Object.entries(fields)) {
@@ -213,4 +213,4 @@ function equip(type: Table, shape: Shape, sender: Sender){
 }
 
 export { equip };
-export type { Shape };
+export type { Schema };

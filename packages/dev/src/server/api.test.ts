@@ -299,7 +299,7 @@ describe("api routes", () => {
 });
 
 describe("api calls", () => {
-  const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}): ApiRoute => ({ ...route(path, exports, "call"), calls, classes });
+  const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}, remotes: Record<string, string> = {}): ApiRoute => ({ ...route(path, exports, "call"), calls, classes, remotes });
 
   const call = (body?: unknown, headers: Record<string, string> = {}) => ({
     method: "POST",
@@ -453,7 +453,7 @@ describe("api calls", () => {
     }
 
     const made = (name: string) => (types[name] = { [name]: class extends Asks {} }[name]);
-    const held = (path: string[], name: string) => callable(path, { [name]: made(name) }, { [name]: ["body"] });
+    const held = (path: string[], name: string) => callable(path, { [name]: made(name) }, {}, {}, { [name.toLowerCase()]: name });
     const gate = vi.fn();
 
     const fetch = serve([
@@ -474,25 +474,25 @@ describe("api calls", () => {
 
     const passed = async (path: string, to: string) => (await fetch(path, call([{ to }]))).json();
 
-    for (const path of ["/api/shop/books/Book", "/api/caf%C3%A9/notes/Brew", "/api/org/7/notes/Note", "/api/open/Open", "/api/admin/staff/Staff"])
+    for (const path of ["/api/shop/books/book", "/api/caf%C3%A9/notes/brew", "/api/org/7/notes/note", "/api/open/open", "/api/admin/staff/staff"])
       await fetch(path, call([{ to: "Open" }]));
 
     gate.mockClear();
 
-    expect(await passed("/api/shop/books/Book", "Pen")).toBe(true);
-    expect(await passed("/api/shop/books/Book", "Shop")).toBe(true);
-    expect(await passed("/api/shop/books/Book", "Open")).toBe(true);
-    expect(await passed("/api/caf%C3%A9/notes/Brew", "Bean")).toBe(true);
-    expect(await passed("/api/org/7/notes/Note", "Desk")).toBe(true);
+    expect(await passed("/api/shop/books/book", "Pen")).toBe(true);
+    expect(await passed("/api/shop/books/book", "Shop")).toBe(true);
+    expect(await passed("/api/shop/books/book", "Open")).toBe(true);
+    expect(await passed("/api/caf%C3%A9/notes/brew", "Bean")).toBe(true);
+    expect(await passed("/api/org/7/notes/note", "Desk")).toBe(true);
     expect(gate.mock.calls).toEqual([["shop"], ["shop"], ["shop"], ["café"], ["org"]]);
 
     gate.mockClear();
 
-    expect(await passed("/api/shop/books/Book", "Staff")).toBe(false);
-    expect(await passed("/api/admin/staff/Staff", "Book")).toBe(false);
+    expect(await passed("/api/shop/books/book", "Staff")).toBe(false);
+    expect(await passed("/api/admin/staff/staff", "Book")).toBe(false);
 
     for (const to of ["Shop", "Book", "Staff", "Bean", "Desk"])
-      expect(await passed("/api/open/Open", to)).toBe(false);
+      expect(await passed("/api/open/open", to)).toBe(false);
 
     expect(gate.mock.calls).toEqual([["shop"], ["admin"]]);
   });
@@ -529,29 +529,29 @@ describe("api calls", () => {
     const shut = { shut: false };
     const fetch = serve([
       route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
-      callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { Book: ["body"], Bare: ["body"], Broken: ["body"], count: [] }),
-      callable(["shop", ":id", "bare"], { Bare }, { Bare: ["body"] }),
+      callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { count: [] }, {}, { book: "Book", bare: "Bare", broken: "Broken" }),
+      callable(["shop", ":id", "bare"], { Bare }, {}, {}, { bare: "Bare" }),
     ]);
 
-    expect(await (await fetch("/api/shop/books/Book", call([{ add: "Dune" }]))).json()).toEqual(["Book", "Dune"]);
-    expect(await (await fetch("/api/shop/books/Book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/book", call([{ add: "Dune" }]))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
     expect(await (await fetch("/api/shop/books/count", call())).json()).toBe(1);
     expect(Table.rows).toEqual([]);
     expect(Table.made).toBe(1);
 
-    expect((await fetch("/api/shop/books/Bare", call([{}]))).status).toBe(500);
+    expect((await fetch("/api/shop/books/bare", call([{}]))).status).toBe(500);
 
-    const bare = await fetch("/api/shop/7/bare/Bare", call([{}]));
+    const bare = await fetch("/api/shop/7/bare/bare", call([{}]));
 
-    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/Bare: Bare has no static server() - the package its base is from must define one to answer its rpc-runtime."]);
+    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/bare: Bare has no static server() - the package its base is from must define one to answer its rpc-runtime."]);
 
-    const broken = await fetch("/api/shop/books/Broken", call([{}]));
+    const broken = await fetch("/api/shop/books/broken", call([{}]));
 
-    expect([broken.status, (await broken.json()).detail]).toEqual([500, "/api/shop/books/Broken: Broken's static server() threw - No table."]);
+    expect([broken.status, (await broken.json()).detail]).toEqual([500, "/api/shop/books/broken: Broken's static server() threw - No table."]);
 
     shut.shut = true;
 
-    const refused = await fetch("/api/shop/books/Book", call([{ add: "Emma" }]));
+    const refused = await fetch("/api/shop/books/book", call([{ add: "Emma" }]));
 
     expect([refused.status, (await refused.json()).detail, Book.rows]).toEqual([403, "Shut.", ["Dune"]]);
   });

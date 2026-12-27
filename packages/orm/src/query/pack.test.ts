@@ -36,14 +36,10 @@ function world(){
   const passed = vi.fn(async (_type: Function) => true);
   const sent = vi.fn();
 
-  const stand = (served: typeof Type, address = "", name = served.name): Any => Thin.client({
-    address,
-    name,
-    send: async (body: Any) => {
-      sent(served, body.op);
+  const stand = (served: typeof Type, address = "", name = served.name): Any => Thin["client"]({ address, name }, async (body: Any) => {
+    sent(served, body.op);
 
-      return structuredClone(await (served as Any).server()(structuredClone(body), passed));
-    }
+    return structuredClone(await (served as Any)["server"]()(structuredClone(body), passed));
   });
 
   return { db, passed, sent, stand, Author, Post, authors: stand(Author), posts: stand(Post) };
@@ -66,13 +62,13 @@ async function seeded(){
 }
 
 describe("client query", () => {
-  it("will be a Query while it waits on a shape", async () => {
+  it("will be a Query while it waits on a schema", async () => {
     const { posts } = await seeded();
     const waiting: Any = Query((where: Any) => where(posts).title);
     const done = vi.fn();
 
     expect(waiting).toBeInstanceOf(Query);
-    expect(String(waiting)).toBe("Query waiting on a class's shape.");
+    expect(String(waiting)).toBe("Query waiting on a class's schema.");
     await expect(waiting.finally(done)).resolves.toHaveLength(3);
     await expect(waiting.catch(done)).resolves.toHaveLength(3);
     expect(done).toHaveBeenCalledTimes(1);
@@ -408,7 +404,7 @@ describe("client query", () => {
 
     expect(rows).toEqual([{ title: "One", by: "Ann" }, { title: "Three", by: "Ann", editor: "Ann" }]);
 
-    const mine: Any = Thin.client({ address: "", name: "Mine", send: async (body: unknown) => structuredClone(await Mine.server()(structuredClone(body))) });
+    const mine: Any = Thin["client"]({ address: "", name: "Mine" }, async (body: unknown) => structuredClone(await Mine["server"]()(structuredClone(body))));
 
     await Mine.insert({ title: "a" } as Any);
     await Mine.connection.insert("post", { title: "b", views: 6 });
@@ -416,7 +412,7 @@ describe("client query", () => {
     await expect(Query((where: Any) => where(mine).title)).resolves.toEqual(["a"]);
   })
 
-  it("will wait for a class's shape, then build", async () => {
+  it("will wait for a class's schema, then build", async () => {
     const { posts, Post } = world();
     Post.read = () => false;
 
@@ -429,7 +425,7 @@ describe("client query", () => {
       return post.title;
     });
 
-    expect(String(titles)).toBe("Query waiting on a class's shape.");
+    expect(String(titles)).toBe("Query waiting on a class's schema.");
     expect(titles.params).toEqual([]);
     await expect(titles).rejects.toMatchObject({ code: "denied" });
 
@@ -450,7 +446,7 @@ describe("client query", () => {
 
     await expect(Query((where: Any) => {
       where(Object.assign(() => {}, waits));
-    })).rejects.toThrow("Query kept waiting on a class's shape.");
+    })).rejects.toThrow("Query kept waiting on a class's schema.");
 
     calls = 0;
 
@@ -503,7 +499,7 @@ describe("client query", () => {
 
     Bard.read = () => open;
 
-    const tales: Any = Thin.client({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await (Tale as Any).server()(structuredClone(body), async () => true)) });
+    const tales: Any = Thin["client"]({ address: "", name: "Tale" }, async (body: unknown) => structuredClone(await (Tale as Any)["server"]()(structuredClone(body), async () => true)));
 
     await expect(Query((where: Any) => where(tales).bard.name)).rejects.toThrow("Bard isn't served to this request, so bard can't be queried through.");
 
@@ -567,14 +563,10 @@ describe("client query", () => {
     await db.insert("poet", { name: "Ann" });
     await db.insert("poem", { poet_id: 1 });
 
-    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin.client({
-      address,
-      name,
-      send: async (body: Any) => {
-        sent(served, body.op);
+    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin["client"]({ address, name }, async (body: Any) => {
+      sent(served, body.op);
 
-        return structuredClone(await (served as Any).server()(structuredClone(body), async (type: Function) => type !== Poet));
-      }
+      return structuredClone(await (served as Any)["server"]()(structuredClone(body), async (type: Function) => type !== Poet));
     });
 
     const poems = stand(Poem, "/api/Poem");

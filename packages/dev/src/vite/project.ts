@@ -54,19 +54,19 @@ export const UNMATCHED = "@expressive/dev#unmatched";
 export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 
 /** The call module with no app/, rpc's own. */
-export const PLAIN_CALL = `export { call, define, clientOf } from "@expressive/rpc";\n`;
+export const PLAIN_CALL = `export { call, define, clientFor } from "@expressive/rpc";\n`;
 
-/** A call module's \`clientOf\`: rpc's own, the client's class sending through the module's \`call\`. */
-const CLIENT_OF = `
-export const clientOf = (Base, path, name) =>
-  standin(typeof Base?.client == "function" ? { client: link => Base.client({ ...link, send: body => call(path, name, [body]) }) } : Base, path, name);
+/** A call module's \`clientFor\`: rpc's own, the client's class sending through the module's \`call\`. */
+const CLIENT_FOR = `
+export const clientFor = (Base, path, name) =>
+  standin(Base, path, name, call);
 `;
 
 const NO_PAGE = `throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - only a page has them; call it from one.\`);`;
 
 /** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from, as it is when called. */
 export const CALLER = `\
-import { call as send, define, clientOf as standin } from "@expressive/rpc";
+import { call as send, define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -80,11 +80,11 @@ const fill = (path, name) => {
 };
 
 export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
-${CLIENT_OF}`;
+${CLIENT_FOR}`;
 
 /** A worker's call module: rpc's \`call\`, refusing a call with params - a worker has no page to fill them from. */
 export const WORKER_CALL = `\
-import { call as send, define, clientOf as standin } from "@expressive/rpc";
+import { call as send, define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -93,10 +93,10 @@ export const call = async (path, name, ...args) => {
 
   return send(path, name, ...args);
 };
-${CLIENT_OF}`;
+${CLIENT_FOR}`;
 
 export const PRERENDER_CALL = `\
-import { define, clientOf as standin } from "@expressive/rpc";
+import { define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -125,7 +125,7 @@ export function call() {
 
   return refused;
 }
-${CLIENT_OF}`;
+${CLIENT_FOR}`;
 
 /** The `api/` folder's modules for an entry, `routes` undefined without one. */
 export interface ApiEntry {
@@ -133,8 +133,8 @@ export interface ApiEntry {
   routes?: ApiFile[];
 }
 
-/** A plain module's names the client imports - its calls and error classes - and nothing of it beyond them. */
-const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes })])];
+/** A plain module's names the client imports - its calls, error classes and remote classes - and nothing of it beyond them. */
+const exposed = ({ calls, classes, remotes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes }), ...Object.values({ ...remotes })])];
 
 const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
 
@@ -155,8 +155,11 @@ const apiModule = (route: ApiFile, i: number, letter: string) => {
   return names ? `{ ${names.map((name, j) => `${JSON.stringify(name)}: ${letter}${i}_${j}`).join(", ")} }` : `${letter}${i}`;
 };
 
-const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
-  const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
+const apiRef = ({ name, path, kind, calls, classes, remotes, rest }: ApiFile) => {
+  const ids = Object.entries({ calls, classes, remotes })
+    .filter(([, names]) => Object.keys({ ...names }).length)
+    .map(([key, names]) => `, ${key}: ${JSON.stringify(names)}`)
+    .join("");
 
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
 };

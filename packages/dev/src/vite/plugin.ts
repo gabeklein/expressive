@@ -19,7 +19,7 @@ import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
 import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
-import { send, toRequest } from "@expressive/rpc/protocol";
+import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import { web } from "../web";
@@ -240,7 +240,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? serverSources(vite) : resolving(context));
   const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
 
-  const standing = (at: string, remotes: RouteScan["remotes"]) => remotes.map(remote => ({ ...remote, address: `${at}/${remote.name}` }));
+  const standing = (at: string, remotes: RouteScan["remotes"]) => remotes.map(remote => ({ ...remote, address: `${at}/${kebab(remote.name)}` }));
   const apiPath = (route: ApiFile) => [apiPrefix, ...route.path].join("/");
 
   type Offered = Pick<RouteScan, "calls" | "signatures" | "errors" | "remotes">;
@@ -454,7 +454,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
       for (const [to, taken] of await traced(context, route, names)) {
         const near = routes.filter(other => other.kind !== "gate" && other.file !== to.file && other.path.join("/") === to.path.join("/"));
-        const beside = await Promise.all(near.map(async other => [other, await scanOf(context, other).then(({ calls, errors, remotes }) => [...calls, ...[...errors, ...remotes].map(({ name }) => name)])] as [ApiFile, string[]]));
+        const beside = await Promise.all(near.map(async other => [other, await scanOf(context, other).then(({ calls, errors, remotes }) => [...calls, ...[...errors, ...remotes].map(({ name }) => name), ...remotes.map(({ name }) => kebab(name))])] as [ApiFile, string[]]));
         const wrong = importErrors(to, taken, await scanOf(context, to), routes, beside);
 
         if (wrong.length) context.error(`${relative(root, from)} imports ${to.name} - ${wrong.join(" ")}`);
@@ -481,11 +481,11 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     return names;
   };
 
-  /** Of a module's calls, those the client imports. */
-  const openOf = <T>(file: string, all: Record<string, T>) => {
+  /** Of a module's calls or classes, those the client imports, each by its export's name. */
+  const openOf = <T>(file: string, all: Record<string, T>, nameOf = ([name]: [string, T]) => name) => {
     const open = opened(file);
 
-    return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(([name]) => open.has(name)));
+    return open === "*" ? all : Object.fromEntries(Object.entries(all).filter(entry => open.has(nameOf(entry))));
   };
 
   const stubbedIds = new Set<string>();
@@ -1006,6 +1006,9 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
           get calls() {
             return openOf(file, scanned.idsOf(file).calls);
           },
+          get remotes() {
+            return openOf(file, scanned.idsOf(file).remotes, ([, name]) => name);
+          },
           get classes() {
             const { exports } = moduleOf(file, readFileSync(file, "utf8"));
             const names = [...exports].filter(([name, value]) => name !== "default" && isClass(value)).map(([name]) => name);
@@ -1069,6 +1072,9 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             kind: "call",
             get calls() {
               return openOf(key, scanned.idsOf(key).calls);
+            },
+            get remotes() {
+              return openOf(key, scanned.idsOf(key).remotes, ([, name]) => name);
             },
             classes: scanned.idsOf(key).classes,
             load,

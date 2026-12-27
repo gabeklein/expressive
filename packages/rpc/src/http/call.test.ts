@@ -6,7 +6,7 @@ import type { Endpoint, Seats } from "../call";
 import { Current, install } from "../context";
 import { Cookies } from "../cookies";
 import { Forbidden, MethodNotAllowed } from "../errors";
-import { serverOf } from "../remote";
+import { serverFor } from "../remote";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
 
@@ -472,17 +472,18 @@ describe("a class a call serves", () => {
   class Twice extends Base {}
 
   const body = (to?: string) => JSON.stringify([{ to }]);
+  const held = (classes: Record<string, Function>) => serverFor(Object.fromEntries(Object.entries(classes).map(([at, type]) => [at, { [type.name]: type }])));
 
   describe("in a tree", () => {
     const gates = vi.fn();
-    const held = serverOf({ "/api/notes/Open": Open, "/api/notes/Peer": Peer, "/api/lobby/desk/Guest": Guest, "/api/admin/users/Admin": Admin, "/api/admin/Log": Log, "/api/shut/Shut": Shut, "/api/notes/Moved": Moved, "/api/notes/plain": Plain, "/api/a/Twice": Twice, "/api/b/Twice": Twice });
+    const calls = held({ "/api/notes/Open": Open, "/api/notes/Peer": Peer, "/api/lobby/desk/Guest": Guest, "/api/admin/users/Admin": Admin, "/api/admin/Log": Log, "/api/shut/Shut": Shut, "/api/notes/Moved": Moved, "/api/notes/plain": Plain, "/api/a/Twice": Twice, "/api/b/Twice": Twice });
     const tree = {
-      notes: { Open: held["/api/notes/Open"], Peer: held["/api/notes/Peer"], Moved: held["/api/notes/Peer"], plain: async () => "plain" },
-      lobby: { desk: { Guest: held["/api/lobby/desk/Guest"] } },
-      admin: route(() => void (gates(), Role.new()), { Log: held["/api/admin/Log"], users: { Admin: held["/api/admin/users/Admin"] } }),
-      shut: route(() => new Response("shut"), { Shut: held["/api/shut/Shut"] }),
-      a: { Twice: held["/api/a/Twice"] },
-      b: { Twice: held["/api/b/Twice"] },
+      notes: { Open: calls["/api/notes/Open"], Peer: calls["/api/notes/Peer"], Moved: calls["/api/notes/Peer"], plain: async () => "plain" },
+      lobby: { desk: { Guest: calls["/api/lobby/desk/Guest"] } },
+      admin: route(() => void (gates(), Role.new()), { Log: calls["/api/admin/Log"], users: { Admin: calls["/api/admin/users/Admin"] } }),
+      shut: route(() => new Response("shut"), { Shut: calls["/api/shut/Shut"] }),
+      a: { Twice: calls["/api/a/Twice"] },
+      b: { Twice: calls["/api/b/Twice"] },
     };
     const handle = handler(tree, { base: "/api" });
 
@@ -538,23 +539,23 @@ describe("a class a call serves", () => {
     const others: Record<string, Function> = { Note, Mate, Desk, Boss, Shed, Late, Team, File, Leaf, Stray, Unit, Bean, Pot, Lost };
 
     const seen = vi.fn();
-    const held = serverOf({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot, "/api/nowhere/Lost": Lost });
+    const calls = held({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot, "/api/nowhere/Lost": Lost });
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
-      at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
+      at(["org", ":org", "notes"], { Note: calls["/api/org/:org/notes/Note"], Mate: calls["/api/org/:org/notes/Mate"] }),
       at(["org", ":org", "desk"], {}),
       { pattern: ["org", ":org", "desk"], signatures: {}, exports: async () => { throw new Error("No module."); } },
-      at(["org", ":org", "desk"], { Desk: held["/api/org/:org/desk/Desk"] }),
-      at(["org", ":org", "people"], { Boss: held["/api/org/:org/people/Boss"] }),
-      at(["team", ":team"], { Team: held["/api/team/:team/Team"] }),
-      at(["unit", ":org"], { Unit: held["/api/unit/:org/Unit"] }),
-      at(["files", "*"], { File: held["/api/files/*/File"], Leaf: held["/api/files/*/Leaf"] }),
-      at(["shut"], { Shed: held["/api/shut/Shed"] }),
-      at(["caf%C3%A9", "notes"], { Brew: held["/api/café/notes/Brew"] }),
-      at(["café", "desk"], { Bean: held["/api/café/desk/Bean"] }),
-      at(["org", ":org"], { Pot: held["/api/org/:org/Pot"] }),
-      at(["org", "%3Aorg", "x"], { Fake: held["/api/org/%3Aorg/x/Fake"] }),
-      { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serverOf({ "/api/late/Late": Late }) && { Late: serverOf({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
+      at(["org", ":org", "desk"], { Desk: calls["/api/org/:org/desk/Desk"] }),
+      at(["org", ":org", "people"], { Boss: calls["/api/org/:org/people/Boss"] }),
+      at(["team", ":team"], { Team: calls["/api/team/:team/Team"] }),
+      at(["unit", ":org"], { Unit: calls["/api/unit/:org/Unit"] }),
+      at(["files", "*"], { File: calls["/api/files/*/File"], Leaf: calls["/api/files/*/Leaf"] }),
+      at(["shut"], { Shed: calls["/api/shut/Shed"] }),
+      at(["caf%C3%A9", "notes"], { Brew: calls["/api/café/notes/Brew"] }),
+      at(["café", "desk"], { Bean: calls["/api/café/desk/Bean"] }),
+      at(["org", ":org"], { Pot: calls["/api/org/:org/Pot"] }),
+      at(["org", "%3Aorg", "x"], { Fake: calls["/api/org/%3Aorg/x/Fake"] }),
+      { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: { Late: held({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
       { pattern: ["broken"], signatures: { Gone: [] }, exports: async () => { throw new Error("No module."); } },
     ];
 

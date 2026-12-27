@@ -1035,14 +1035,14 @@ abstract class Type extends Model {
    * Called once by `@expressive/rpc`, in no request, for a class a client module imports from a server module. The function runs in the request.
    * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
    * Rows answer by property - a relation as its id, a missing value as `null`.
-   * `{ op: "shape" }` answers the class's key and properties, where a rule serves the caller anything.
+   * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
-  static server(this: Type.Class): (body: unknown) => Promise<unknown>;
+  protected static server(this: Type.Class): (body: unknown) => Promise<unknown>;
 
-  static server(this: Type.Class): (body: unknown, passed?: (type: Function) => Promise<boolean>) => Promise<unknown> {
+  protected static server(this: Type.Class): (body: unknown, passed?: (type: Function) => Promise<boolean>) => Promise<unknown> {
     return async (body, passed) => (await import('./remote')).serve(this as unknown as typeof Type, body, passed);
   }
 

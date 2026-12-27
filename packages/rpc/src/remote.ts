@@ -1,16 +1,17 @@
 import { outside } from "./context";
 
-/** What a base class's static `client` gets, to make the class standing in for a server's - its static `server` gets the same less `send`. */
+/** The class a base's static `client` stands in for, and its static `server` answers for. */
 export interface Link {
-  /** Where the class is served - its module path and export name. */
+  /** Where the class is served - its module path, then its name in kebab case. */
   address: string;
   /** The name the server's class is exported by. */
   name: string;
-  /** Send `body` to the server's class through its folder's gates - resolves what the function its static `server` returned does. */
-  send(body: unknown): Promise<unknown>;
 }
 
-type Server = (link: Omit<Link, "send">) => unknown;
+/** Send `body` to the server's class through its folder's gates - resolves what the function its static `server` returned does. */
+export type Send = (body: unknown) => Promise<unknown>;
+
+type Server = (link: Link) => unknown;
 
 const KEPT = new WeakMap<object, Map<string, { server: Server; call: (body: unknown) => unknown }>>();
 
@@ -46,23 +47,23 @@ interface Held {
 const HELD = new WeakMap<Function, Held>();
 const ADDRESS = new WeakMap<Function, string | undefined>();
 
-/** The class a call from `serverOf` answers for, and its answer given a `passed`. */
+/** The class a call from `serverFor` answers for, and its answer given a `passed`. */
 export const heldBy = (call: Function) => HELD.get(call);
 
 /** The one address `type` is served at - none for a class served at two. */
 export const servedAt = (type: Function) => ADDRESS.get(type);
 
 /**
- * The call answering each remote class's stand-in, by the address the class is served at.
+ * The call answering each remote class's stand-in, by the address the class is served at - each class given under its name.
  *
  * Calls a class's static `server({ address, name })` once an address, on that class and in no request - the function it returns answers every `send`.
  * Throws if a class has no static `server`, or one that throws or returns no function.
  */
-export function serverOf(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
+export function serverFor(classes: Record<string, Record<string, unknown>>): Record<string, (body: unknown) => unknown> {
   const served: Record<string, (body: unknown) => unknown> = {};
 
-  for (const [address, cls] of Object.entries(classes)) {
-    const name = address.slice(address.lastIndexOf("/") + 1);
+  for (const [address, named] of Object.entries(classes)) {
+    const [[name, cls]] = Object.entries(named);
     const type = cls as (Function & { server?: Server }) | undefined;
 
     if (typeof type?.server != "function")

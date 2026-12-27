@@ -359,7 +359,7 @@ await note.delete();
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
-- The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, when its module loads.
+- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, when its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one. The next use asks again.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
 - A relation reads as its id. `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
 - A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
@@ -400,7 +400,7 @@ The page builds the query and sends its outline as one request, to the class wit
 - A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
 - A select sends 1000 rows at most; a count is not capped and takes no limit or offset. A query names 8 tables at most, lists 1000 values in all.
 - The join is the only bound on a query's cost - give the database a statement timeout.
-- Until a class's shape has arrived the query waits, then builds - `String(query)` says so meanwhile.
+- Until a class's schema has arrived the query waits, then builds - `String(query)` says so meanwhile.
 
 ### Command line
 
