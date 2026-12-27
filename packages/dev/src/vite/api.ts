@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type RemoteClass, type Sources, type Value } from "@expressive/rpc/vite";
+import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type ClientClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
@@ -90,7 +90,7 @@ export interface RouteScan {
   calls: string[];
   signatures: Exposed["signatures"];
   errors: ErrorClass[];
-  remotes: RemoteClass[];
+  remotes: ClientClass[];
   problems: string[];
   named?: Record<string, string[]>;
   types?: string[];
@@ -133,7 +133,7 @@ export async function callScan(file: string, source: string, sources: Sources, o
 }
 
 /** A module's exported classes whose base its package's rpc-runtime exports. */
-async function remotesOf(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RemoteClass[]> {
+async function remotesOf(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<ClientClass[]> {
   const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && classNode(value)).map(([name]) => name);
 
   return classes.length ? (await scanModule(file, source, sources, owned, new Set(classes))).remotes : [];

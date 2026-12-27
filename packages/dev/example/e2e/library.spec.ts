@@ -37,8 +37,8 @@ test("keeps the class's own code on the server", async ({ page, open, request })
   await expect(page.locator("output")).toHaveText(/^(Shelved: |$)/);
   await page.waitForLoadState("networkidle");
 
-  expect(sources.join("\n")).toContain("static remote");
+  expect(sources.join("\n")).toContain("static client");
   expect(sources.join("\n")).not.toContain("kept on the server");
-  expect(sources.join("\n")).not.toContain("static serve");
+  expect(sources.join("\n")).not.toContain("static server");
   expect((await request.get("/api/library/Book")).status()).toBe(405);
 });
