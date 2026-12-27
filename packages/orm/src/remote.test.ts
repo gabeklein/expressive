@@ -1270,6 +1270,114 @@ describe("serve", () => {
     await expect(Account.get(1)).resolves.toMatchObject({ name: "Anne", hash: "secret", tier: "free" });
   })
 
+  it("will not order by an internal property", async () => {
+    class Entry extends Type {
+      text = str();
+      made = date.created(internal);
+    }
+
+    const db = Memory.new({ Entry });
+    const serve = Remote.handle(db);
+
+    Entry.on({ read: () => true, write: () => true });
+
+    await db.insert("entry", { text: "a", made: new Date(3) });
+    await db.insert("entry", { text: "b", made: new Date(1) });
+    await db.insert("entry", { text: "c", made: new Date(2) });
+
+    const unknown = { code: "unknown", message: "Entry has no property made." };
+
+    await expect(Entry.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
+    await expect(Entry.serve({ v: 1, op: "select", where: [["made", "asc"]] })).resolves.toEqual({ error: unknown });
+    await expect(serve({ v: 1, op: "select", type: "Entry", where: [["made", "desc"]] })).rejects.toMatchObject(unknown);
+  })
+
+  it("will refuse a request naming an internal property the server fills", async () => {
+    class Account extends Type {
+      name = str();
+      tier = str(internal, { fallback: "free" });
+      at = date.updated(internal);
+    }
+
+    const db = Memory.new({ Account });
+
+    Account.on({ read: () => true, write: () => true });
+
+    await db.insert("account", { name: "Ann", tier: "paid", at: new Date(1) });
+
+    const unknown = { error: { code: "unknown", message: "Account has no property tier." } };
+
+    await expect(Account.serve({ v: 1, op: "update", id: 1, data: { tier: "free" } })).resolves.toEqual(unknown);
+    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Ben", tier: "paid" } })).resolves.toEqual(unknown);
+    await expect(Account.serve({ v: 1, op: "insert", data: { id: 1, name: "Ann" }, conflict: { on: ["id"], update: ["tier"] } })).resolves.toEqual(unknown);
+    await expect(db.select("account", [])).resolves.toEqual([{ id: 1, name: "Ann", tier: "paid", at: new Date(1) }]);
+  })
+
+  it("will not take an insert needing an internal value", async () => {
+    class Account extends Type {
+      name = str();
+      hash = str(internal);
+    }
+
+    class Guest extends Type {
+      static subset = { hash: "none" };
+      name = str();
+      hash = str(internal);
+    }
+
+    Memory.new({ Account });
+
+    const db = open(Memory.new({ Guest }));
+
+    Account.on({ read: () => true, write: () => true });
+
+    await expect(Account.serve({ v: 1, op: "insert", data: { name: "Ann" } })).resolves.toEqual({ error: { code: "denied", message: "Account can't take an insert." } });
+    await expect(Guest.serve({ v: 1, op: "insert", data: { name: "Ben" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ben" } });
+    await expect(db.select("guest", [])).resolves.toEqual([{ id: 1, name: "Ben", hash: "none" }]);
+  })
+
+  it("will leave internal properties out of what a client sends", async () => {
+    class Account extends Type {
+      name = str(unique);
+      tier = str(internal, { fallback: "free" });
+      made = date.created(internal);
+      at = date.updated(internal);
+    }
+
+    const server = open(Memory.new({ Account }));
+    const serve = Remote.handle(server);
+    const send = vi.fn((request: Remote.Request) => serve(structuredClone(request)));
+
+    class Local extends Type {
+      name = str(unique);
+      tier = str(internal, { fallback: "free" });
+      made = date.created(internal);
+      at = date.updated(internal);
+    }
+
+    Remote.new({ Account: Local }, send);
+
+    await Local.insert({ name: "Ann", tier: "paid" });
+    await Local.insert({ name: "Ann" }, { on: "name", conflict: "update" });
+    await Local.update(1, { name: "Anne" });
+
+    await expect(Local.query()).resolves.toEqual([{ id: 1, name: "Anne" }]);
+    await expect(server.select("account", [])).resolves.toMatchObject([{ id: 1, name: "Anne", tier: "free" }]);
+
+    for (const [request] of send.mock.calls)
+      expect(JSON.stringify(request)).not.toMatch(/tier|made|"at"/);
+  })
+
+  it("will throw for an internal property in expose", () => {
+    class Account extends Type {
+      hash = str(null, internal);
+    }
+
+    const db = Memory.new({ Account });
+
+    expect(() => Remote.handle(db, { expose: { Account: ["hash"] } })).toThrow("Account.hash in expose is internal.");
+  })
+
   it("will share a key marked internal", async () => {
     class Seat extends Type {
       id = key(() => [this.room, this.row]);
@@ -1307,10 +1415,11 @@ describe("serve", () => {
 
     await db.insert("note", { owner: 1, text: "a" });
 
-    const most = { error: { code: "invalid", message: "Note can send 1000 rows at most - give a limit." } };
+    const most = { error: { code: "invalid", message: "Note sends 1000 rows at most - ask for fewer." } };
 
     await expect(Note.serve({ v: 1, op: "select", where: [] })).resolves.toEqual(most);
     await expect(Note.serve({ v: 1, op: "select", where: [], limit: 5000 })).resolves.toEqual(most);
+    await expect(Note.serve({ v: 1, op: "select", where: [], limit: 0 })).resolves.toEqual(most);
     await expect(Note.serve({ v: 1, op: "select", where: [], limit: 1000, offset: 1 })).resolves.toMatchObject({ data: { length: 1000 } });
     await expect(Remote.handle(db)({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1001);
   })

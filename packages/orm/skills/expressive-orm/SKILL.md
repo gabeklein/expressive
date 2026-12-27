@@ -35,7 +35,7 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 - `null` - nullable, value `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills.
 - `unique`, `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
-- `internal` - never sent to, listed for or taken from a client of a served class; rules and server code use it. A key is always shared.
+- `internal` - never sent to, listed for or taken from a client of a served class; rules and server code use it. A key is always shared. Needs `null` or a fallback for clients to insert.
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.
 - A datatype - portable, declared by orm: `str` takes `text`, `varchar`/`char` with `length`, `uuid`; `num` takes `integer` (default), `smallint`, `bigint`, `real`, `double`, `decimal`/`numeric` with `precision` and `scale`; `date` takes `timestamp` (default), `date`, `time`, with `timezone` on `timestamp` and `time`; `bool` takes `boolean`. Write it as an object - `str({ datatype: "varchar", length: 255 })` - or with `@expressive/sql`'s `sql.*` shorthand. Any other is a type error.

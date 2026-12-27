@@ -1,6 +1,6 @@
 import { Connection, LISTED, NAMED, REGISTERED } from './Connection';
 import type { Query } from './query/Query';
-import { type Field, identify, plain, present, row } from './Field';
+import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
@@ -159,9 +159,16 @@ class Remote extends Connection {
   static handle<C = unknown>(connection: Connection.Ready, options: Remote.Options<C> = {}){
     const { expose, check } = options;
 
-    for (const key in expose)
-      if (!served(connection, key))
+    for (const key in expose) {
+      const type = served(connection, key);
+
+      if (!type)
         throw new Error(`Type ${key} in expose is not served by this connection.`);
+
+      for (const name of expose[key])
+        if (type.fields.get(name)?.internal)
+          throw new Error(`${key}.${name} in expose is internal.`);
+    }
 
     return async (input: unknown, ...[context]: unknown extends C ? [context?: C] : [context: C]): Promise<unknown> => {
       const request = valid(input);
@@ -176,7 +183,7 @@ class Remote extends Connection {
 
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const [type, map] = target(this, table);
-    const where = constraints.map(([column, op, value]) => (
+    const where = constraints.filter(([column, op]) => !(map.kept(column) && (op == "asc" || op == "desc"))).map(([column, op, value]) => (
       BARE.has(op) ? [map.key(column), op] : [map.key(column), op, value]
     ) as Remote.Constraint);
 
@@ -192,7 +199,7 @@ class Remote extends Connection {
     if (conflict)
       request.conflict = {
         on: conflict.on.map(map.key),
-        update: [...conflict.update || [], ...Object.keys(conflict.set || {})].map(map.key)
+        update: [...conflict.update || [], ...Object.keys(conflict.set || {})].filter(column => !map.kept(column)).map(map.key)
       };
 
     const row = await send(this, request);
@@ -244,7 +251,7 @@ async function answer(
 
   const hidden = (name: string) => {
     const field = type.fields.get(name);
-    return !!field && !field.absent && !visible(field) && filled(field);
+    return !!field && !field.absent && !field.internal && !visible(field) && filled(field);
   };
 
   const out = async (raw: Record<string, unknown>) => {
@@ -262,7 +269,7 @@ async function answer(
     for (const [name, op, value] of request.where) {
       const recent = type.fields.get(name);
 
-      if ((op == "asc" || op == "desc") && recent && RECENT in recent)
+      if ((op == "asc" || op == "desc") && recent && RECENT in recent && !recent.internal)
         continue;
 
       const target = field(name);
@@ -366,6 +373,11 @@ async function answer(
     return values;
   };
 
+  if (request.op == "insert")
+    for (const field of type.fields.values())
+      if (field.internal && !visible(field) && !field.nullable && !omits(field) && !(field.key in (type.subset || {})))
+        throw new RemoteError("denied", `${type.name} can't take an insert.`);
+
   const prepared = request.op == "insert"
     ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
     : undefined;
@@ -403,12 +415,12 @@ async function answer(
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...within] as Type.Constraint[];
-        const order = decoded && !request.limit ? ordering(type, where) : [];
-        const limit = decoded ? Math.min(request.limit ?? Infinity, MOST + 1) : request.limit ?? undefined;
+        const order = decoded && !request.limit ? ordering(type, where).filter(([name]) => visible(type.fields.get(name)!)) : [];
+        const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
 
         if (decoded && rows.length > MOST)
-          throw new RemoteError("invalid", `${type.name} can send ${MOST} rows at most - give a limit.`);
+          throw new RemoteError("invalid", `${type.name} sends ${MOST} rows at most - ask for fewer.`);
 
         return await Promise.all(rows.map(out));
       }
@@ -636,12 +648,16 @@ function names(type: Query.Table){
 function map(type: Query.Table){
   const keys = new Map<string, string>();
   const columns = new Set<string>();
+  const kept = new Set<string>();
   const { parts } = type.fields.get("id")!;
 
   for (const field of type.fields.values())
     if (!field.absent) {
       keys.set(field.column, field.key);
       columns.add(field.key);
+
+      if (field.internal && !field.primary && !parts?.includes(field))
+        kept.add(field.column);
     }
 
   const key = (column: string) => {
@@ -655,6 +671,7 @@ function map(type: Query.Table){
 
   return {
     key,
+    kept: (column: string) => kept.has(column),
     id: (id: Connection.Key): Remote.Id => (
       parts ? Object.fromEntries(parts.map((part, i) => [part.key, (id as unknown[])[i]])) : id as string | number
     ),
@@ -662,7 +679,8 @@ function map(type: Query.Table){
       const out: Remote.Values = {};
 
       for (const column in data)
-        out[key(column)] = data[column];
+        if (!kept.has(column))
+          out[key(column)] = data[column];
 
       return out;
     },
