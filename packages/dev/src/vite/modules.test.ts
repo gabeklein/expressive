@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { routeModules, stubbed } from "./modules";
+import { routeModules, stubbed, type Kept } from "./modules";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const SOURCES = {
@@ -63,6 +63,41 @@ it("will import route modules in Node with the app's aliases, api/ and the built
   expect((styled as { module: { title: string } }).module.title).toBe("title");
   expect([room, login].map(each => (each as { component: boolean }).component)).toEqual([true, true]);
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
+});
+
+it("will load a route module once for reads that share loads, until a file it read changes", async () => {
+  const root = project({
+    "lib/shared.ts": "export const shared = 'first';",
+    "app/(room).tsx": `import { shared } from "~/shared"; export default () => null; export const label = shared;`,
+    "app/(login).tsx": "export default () => null; export const label = 'login';",
+  });
+  const kept: Kept = [];
+  const read = (names: string[], mode?: string) => routeModules(root, { resolve: { ...SOURCES }, mode }, undefined, kept).load(names.map(name => join(root, `app/(${name}).tsx`)));
+
+  await new Promise(done => setTimeout(done, 20));
+
+  const [room] = await read(["room"]);
+  const [login, again] = await read(["login", "room"]);
+
+  expect(login).toMatchObject({ module: { label: "login" } });
+  expect(again).toBe(room);
+  expect((await read(["room"], "staging"))[0]).not.toBe(room);
+
+  writeFileSync(join(root, "lib/shared.ts"), "export const shared = 'second';");
+
+  expect((await read(["room"]))[0]).toMatchObject({ module: { label: "second" } });
+});
+
+it("will load again for a read after one that failed", async () => {
+  const root = project({ "app/(broke).tsx": "throw new Error('broke');" });
+  const kept: Kept = [];
+
+  await new Promise(done => setTimeout(done, 20));
+
+  const [broke] = await routeModules(root, {}, undefined, kept).load([join(root, "app/(broke).tsx")]);
+
+  expect(broke).toHaveProperty("error");
+  expect(kept).toEqual([]);
 });
 
 it("will leave api/ empty where an app plugin resolves to it directly", async () => {

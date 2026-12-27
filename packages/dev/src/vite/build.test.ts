@@ -18,7 +18,7 @@ it("will build the client, the server, then prerender", async () => {
 
   expect(build.mock.calls.map(([config]: any) => config.build.outDir)).toEqual(["dist/client", "dist/server"]);
   expect(build.mock.calls[0]).toMatchObject([{ root: "/app", build: { minify: false } }]);
-  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true });
+  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, []);
 });
 
 it("will register .env before building", async () => {

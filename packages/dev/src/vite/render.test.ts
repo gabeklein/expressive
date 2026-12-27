@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { Kept } from "./modules";
 import { launch, type Page } from "./render";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
@@ -42,8 +43,10 @@ describe("launch", { timeout: 30_000 }, () => {
 
     delete (globalThis as Record<symbol, unknown>)[Symbol.for("@expressive/jsx")];
 
-    const { close } = await launch(root);
+    const kept: Kept = [];
+    const { close } = await launch(root, {}, kept);
 
+    expect(kept).toHaveLength(1);
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
     close();
