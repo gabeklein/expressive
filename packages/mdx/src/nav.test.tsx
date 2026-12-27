@@ -3,7 +3,7 @@
 import { render } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
 import { Route } from '@expressive/dev';
-import { Router } from '@expressive/router';
+import { Router } from '@expressive/url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Bar, Pager, Sidebar, Toc } from './nav';

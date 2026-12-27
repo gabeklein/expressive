@@ -29,8 +29,8 @@
         "@expressive/inspect": "workspace:*",
         "@expressive/mvc": "workspace:*",
         "@expressive/react": "workspace:*",
-        "@expressive/router": "workspace:*",
         "@expressive/steps": "workspace:*",
+        "@expressive/url": "workspace:*",
         "@lezer/highlight": "^1",
         "lucide-react": "^0.570.0",
         "react": "^19.2.4",
@@ -72,8 +72,8 @@
         "@expressive/env": "^0.2.4",
         "@expressive/inspect": "^0.6.10",
         "@expressive/jsx": "^0.2.4",
-        "@expressive/router": "^0.13.1",
         "@expressive/rpc": "^0.6.2",
+        "@expressive/url": "^0.13.1",
         "es-module-lexer": "^1.6.0",
         "vite": "^8.0.0",
       },
@@ -181,7 +181,7 @@
         "@expressive/dev": "workspace:*",
         "@expressive/dom": "workspace:*",
         "@expressive/mvc": "workspace:*",
-        "@expressive/router": "workspace:*",
+        "@expressive/url": "workspace:*",
         "@types/hast": "^3.0.4",
         "@types/mdast": "^4.0.4",
         "@types/node": "^25.2.0",
@@ -247,7 +247,7 @@
       },
       "devDependencies": {
         "@expressive/mvc": "^0.100.0",
-        "@expressive/router": "workspace:^",
+        "@expressive/url": "workspace:^",
         "@testing-library/preact": "^3.2.3",
         "@testing-library/react": "^16.3.0",
         "@types/react": "^19",
@@ -272,21 +272,6 @@
         "react",
         "vite",
       ],
-    },
-    "packages/router": {
-      "name": "@expressive/router",
-      "version": "0.13.1",
-      "dependencies": {
-        "@expressive/jsx": "^0.2.4",
-      },
-      "devDependencies": {
-        "@expressive/dom": "workspace:^",
-        "@expressive/mvc": "^0.100.0",
-        "tsdown": "^0.20.1",
-      },
-      "peerDependencies": {
-        "@expressive/mvc": "^0.100.0",
-      },
     },
     "packages/rpc": {
       "name": "@expressive/rpc",
@@ -348,6 +333,21 @@
       "version": "0.1.9",
       "devDependencies": {
         "@expressive/mvc": "workspace:*",
+        "tsdown": "^0.20.1",
+      },
+      "peerDependencies": {
+        "@expressive/mvc": "^0.100.0",
+      },
+    },
+    "packages/url": {
+      "name": "@expressive/url",
+      "version": "0.13.1",
+      "dependencies": {
+        "@expressive/jsx": "^0.2.4",
+      },
+      "devDependencies": {
+        "@expressive/dom": "workspace:^",
+        "@expressive/mvc": "^0.100.0",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
@@ -613,8 +613,6 @@
 
     "@expressive/react": ["@expressive/react@workspace:packages/react"],
 
-    "@expressive/router": ["@expressive/router@workspace:packages/router"],
-
     "@expressive/rpc": ["@expressive/rpc@workspace:packages/rpc"],
 
     "@expressive/rpc-example": ["@expressive/rpc-example@workspace:packages/rpc/example"],
@@ -624,6 +622,8 @@
     "@expressive/steps": ["@expressive/steps@workspace:packages/steps"],
 
     "@expressive/ui": ["@expressive/ui@0.12.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-N7zXdaqI6b+5QY8YUYgboK7FDS4PnSLPbpdGbMP/lW15CLspvSeaf3iBxd1jKS8uL7oEnxs0D57xu3+KMfdp9g=="],
+
+    "@expressive/url": ["@expressive/url@workspace:packages/url"],
 
     "@floating-ui/core": ["@floating-ui/core@1.7.5", "", { "dependencies": { "@floating-ui/utils": "^0.2.11" } }, "sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ=="],
 

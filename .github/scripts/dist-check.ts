@@ -29,7 +29,7 @@ import { dirname, join, relative, resolve } from 'node:path';
  * 5. In the packages below, only node entries (`vite.js`, `bin.js`) use `import.meta`. CodeSandbox and other
  *    bundlers that evaluate packages as scripts reject it as a syntax error.
  */
-const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'router', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'url', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
 const UNBUNDLED = new Set(['orm', 'sql', 'postgres']);
 
 const IMPORTS = /(?:^|;)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]/gm;

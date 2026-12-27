@@ -2,7 +2,7 @@
 
 import type { Component } from '@expressive/mvc';
 import { render } from '@expressive/dom';
-import { Router } from '@expressive/router';
+import { Router } from '@expressive/url';
 import { expect, it } from 'vitest';
 
 import { Callout, Mdx, Prose, Steps, Tabs, useMDXComponents } from '.';

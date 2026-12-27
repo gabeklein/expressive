@@ -229,7 +229,7 @@ export class Away extends Component {
   }
 }
 `,
-  'routed.tsx': `import { Route } from '@expressive/router';
+  'routed.tsx': `import { Route } from '@expressive/url';
 import { Page } from './page';
 import { Away } from './away';
 
@@ -593,7 +593,7 @@ async function serve(mode: Mode, dir: string) {
       alias: {
         host: src(host(mode)),
         '@expressive/inspect': src('inspect'),
-        '@expressive/router': src('router'),
+        '@expressive/url': src('url'),
         '@expressive/react': src('react'),
         '@expressive/dom': src('dom'),
         '@expressive/jsx': src('jsx'),
@@ -1320,7 +1320,7 @@ export class Session extends Base {
 
 async function settings() {
   const dir = join(ROOT, 'settings');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1409,7 +1409,7 @@ export default settings;
 
 async function api() {
   const dir = join(ROOT, 'api');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1521,7 +1521,7 @@ export const GET = () => label + suffix + ' old';
 
 async function modules() {
   const dir = join(ROOT, 'modules');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1623,7 +1623,7 @@ const rpcSource = (): Plugin => ({
 
 async function gates() {
   const dir = join(ROOT, 'gates');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
   let ok = false;
 
   write(dir, {
@@ -1700,7 +1700,7 @@ export default class Vault extends Route {
 
 async function params() {
   const dir = join(ROOT, 'params');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
   const room = (id: string) => `import { Route } from '@expressive/dev';
 
 export default class Room extends Route {
@@ -1766,7 +1766,7 @@ export default class Room extends Route {
 
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
   const file = join(dir, 'app/(counter).tsx');
   const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/dev';
 
@@ -1844,7 +1844,7 @@ export default class Counter extends Route {
 
 async function componentPage() {
   const dir = join(ROOT, 'component-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
   const file = join(dir, 'app/(login).tsx');
   const page = (label: string) => `import { Component } from '@expressive/mvc';
 
@@ -1904,7 +1904,7 @@ export default class Login extends Component {
 
 async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
   const file = join(dir, 'app/(counter)/index.tsx');
   const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
 
@@ -1985,7 +1985,7 @@ export default class Counter extends Route {
 
 async function mdxPage() {
   const dir = join(ROOT, 'mdx-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'mdx', 'dev'];
   const page = join(dir, 'app/(docs)/guide.mdx');
   const section = join(dir, 'app/(docs)/index.tsx');
   const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';

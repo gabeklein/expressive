@@ -35,8 +35,8 @@
       "@expressive/jsx/*": [
         "../jsx/src/*"
       ],
-      "@expressive/router/*": [
-        "../router/src/*"
+      "@expressive/url/*": [
+        "../url/src/*"
       ],
       "@expressive/inspect/*": [
         "../inspect/src/*"

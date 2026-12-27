@@ -1,4 +1,4 @@
-import type { Route } from "@expressive/router";
+import type { Route } from "@expressive/url";
 
 import { NUMBER } from "../number";
 import type { Key } from "../vite/params";

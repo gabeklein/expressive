@@ -1,5 +1,5 @@
 import { renderToString } from '@expressive/dom/server';
-import { Router } from '@expressive/router';
+import { Router } from '@expressive/url';
 import { expect, it } from 'vitest';
 
 import { Prose, Theme } from '.';

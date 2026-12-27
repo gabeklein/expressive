@@ -2,7 +2,7 @@
 
 import { render } from '@expressive/dom';
 import { NotFound, Route } from '@expressive/dev';
-import { Router } from '@expressive/router';
+import { Router } from '@expressive/url';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { Compiled, Docs } from '.';
