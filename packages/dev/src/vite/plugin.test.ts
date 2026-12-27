@@ -3156,6 +3156,14 @@ describe("vite host", () => {
       server.watcher.emit("change", join(root, "api/hub.ts"));
       await vi.waitFor(async () => expect(await statuses()).toEqual([404, 200]));
 
+      writeFileSync(join(root, "api/hub.ts"), "export { Note } from './notes';");
+      server.watcher.emit("change", join(root, "api/hub.ts"));
+      await vi.waitFor(async () => expect(await statuses()).toEqual([200, 200]));
+
+      writeFileSync(join(root, "api/hub.ts"), "export async function more() {}");
+      server.watcher.emit("change", join(root, "api/hub.ts"));
+      await vi.waitFor(async () => expect((await statuses())[0]).toBe(404));
+
       server.watcher.emit("unlink", join(root, "app/index.tsx"));
       expect(await statuses()).toEqual([404, 404]);
     });
