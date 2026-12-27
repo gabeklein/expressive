@@ -3084,6 +3084,29 @@ describe("vite host", () => {
       expect(await Promise.all(paths.map(async path => (await app.fetch(new Request(`http://localhost/api/${path}`, sent([{}])), {}, {})).status))).toEqual([200, 404, 404, 200, 404]);
     });
 
+    it("will serve no class of a name two modules give through export *, however they are reached", async () => {
+      const table = (name: string) => `import { Table } from 'store'; export class ${name} extends Table {}`;
+      const server = await serve(project({
+        ...STORE,
+        "app/index.tsx": "import * as hub from '../api/hub'; import * as pair from '../api/pair'; export default () => <h1>{[hub, pair].length}</h1>;",
+        "api/hub.ts": "export * from './a'; export * from './b'; export * from './a';",
+        "api/a.ts": "export * from './c'; export { Y as X } from './d';",
+        "api/b.ts": "export * from './c';",
+        "api/c.ts": `${table("X")} export class Z extends Table {}`,
+        "api/d.ts": table("Y"),
+        "api/pair.ts": "export * from './both'; export * from './e';",
+        "api/both.ts": "export * from './e'; export * from './f';",
+        "api/e.ts": `${table("W")} export class V extends Table {}`,
+        "api/f.ts": table("W"),
+      }));
+      await server.listen(0);
+      await server.transformRequest("/app/index.tsx");
+
+      const status = async (path: string) => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status;
+
+      expect(await Promise.all(["c/Z", "e/V", "c/X", "d/Y", "e/W", "f/W"].map(status))).toEqual([200, 200, 404, 404, 404, 404]);
+    });
+
     it("will serve a remote class a page imports and only its relations use, in a build", async () => {
       const { default: app } = await built(project({
         ...STORE,
