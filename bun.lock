@@ -27,7 +27,7 @@
         "@expressive/react": "workspace:*",
         "@expressive/router": "workspace:*",
         "@expressive/steps": "workspace:*",
-        "@expressive/ui": "^0.12.0",
+        "@expressive/ui": "^0.13.0",
       },
       "devDependencies": {
         "@playwright/test": "^1.63.0",
@@ -360,7 +360,7 @@
         "@expressive/mvc": "workspace:*",
         "@expressive/router": "workspace:*",
         "@expressive/steps": "workspace:*",
-        "@expressive/ui": "^0.12.0",
+        "@expressive/ui": "^0.13.0",
         "lz-string": "^1.5.0",
       },
       "devDependencies": {
@@ -562,7 +562,7 @@
 
     "@expressive/steps": ["@expressive/steps@workspace:packages/steps"],
 
-    "@expressive/ui": ["@expressive/ui@0.12.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-N7zXdaqI6b+5QY8YUYgboK7FDS4PnSLPbpdGbMP/lW15CLspvSeaf3iBxd1jKS8uL7oEnxs0D57xu3+KMfdp9g=="],
+    "@expressive/ui": ["@expressive/ui@0.13.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-yMkwabOOKlNqvg9LmhWZcmtpx0JauR8x1aRkYVCwLwwsrD+twublZMU17DGFOwc/0VOJj76poXAGJWvQ5C9mmw=="],
 
     "@img/colour": ["@img/colour@1.1.0", "", {}, "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ=="],
 

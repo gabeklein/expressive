@@ -15,7 +15,7 @@
     "@expressive/react": "workspace:*",
     "@expressive/router": "workspace:*",
     "@expressive/steps": "workspace:*",
-    "@expressive/ui": "^0.12.0"
+    "@expressive/ui": "^0.13.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
