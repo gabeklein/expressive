@@ -111,7 +111,7 @@ const host: Host = {
 };
 ```
 
-`styles(target)` returns a `Styles`: `open()` a sheet, `live()` while it lasts, `insert(rule, index)`, `root(key, css)` for pack variable defaults, `serialize(declarations)`. `hashed` names rules by content; `inline` writes unconditional rules into `style` - both for server output.
+`styles(target)` returns a `Styles`: `open()` a sheet, `live()` while it lasts, `insert(rule, index)`, `root(key, css)` for pack variable defaults, `serialize(declarations)`. An optional `has(prelude)` skips rules a prerendered sheet already holds. `hashed` names rules by content; `inline` writes unconditional rules into `style` - both for server output.
 
 The core resolves rules, warns in dev on an unmatched `_flag`, throws on a reserved `_Name`, and passes children their style context. `_` props, `className` and `style` reach `patch` but are already in `fiber.claimed` - a styled `patch` skips them. Without `styles` nothing claims them: `plain` writes `_` props and `className` as attributes.
 

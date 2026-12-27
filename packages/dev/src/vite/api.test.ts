@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { Model } from "@expressive/mvc";
 import type { Sources } from "@expressive/rpc/vite";
 
-import { apiErrors, importErrors, problems, reservedApi, scanApi, scanCalls, verifyApi } from "./api";
+import { apiErrors, forwardsOf, importErrors, problems, reservedApi, scanApi, scanCalls, verifyApi } from "./api";
 
 const dirs: string[] = [];
 
@@ -102,9 +102,11 @@ describe("scanApi", () => {
       ["api/(auth).js", ["auth"], "route"],
       ["api/(logout).ts", ["logout"], "route"],
       ["api/account/(me).ts", ["account", "me"], "route"],
+      ["api/account/index.jsx", ["account"], "call"],
       ["api/account/index.jsx", ["account"], "gate"],
       ["api/account/store.ts", ["account", "store"], "call"],
       ["api/account.ts", ["account"], "call"],
+      ["api/index.ts", [], "call"],
       ["api/index.ts", [], "gate"],
     ]);
     expect(routes[1].file).toBe(join(root, "api/(logout).ts"));
@@ -148,6 +150,7 @@ describe("scanApi", () => {
       ["api/docs/[...path].ts", ["docs", "*"], "route", "path"],
       ["api/photo/(new).ts", ["photo", "new"], "route", undefined],
       ["api/photo/[id]/(log).ts", ["photo", ":id", "log"], "route", undefined],
+      ["api/photo/[id]/index.ts", ["photo", ":id"], "call", undefined],
       ["api/photo/[id]/index.ts", ["photo", ":id"], "gate", undefined],
       ["api/photo/[id].ts", ["photo", ":id"], "route", undefined],
     ]);
@@ -194,7 +197,7 @@ describe("scanApi", () => {
       "api/e/[...id].ts and api/e/[id].ts each take the segment after /api/e - a folder holds one param; keep one.",
       "api/f/[...id].ts and api/f/[id]/ each take the segment after /api/f - a folder holds one param; keep one.",
     ]);
-    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/d/[x].ts", "api/d/[y]/(z).ts", "api/e/[...id].ts", "api/e/[id].ts", "api/f/[...id].ts", "api/f/[id]/(g).ts", "api/h/[id]/(i).ts", "api/h/[id].ts"]);
+    expect(routes.map(({ name }) => name)).toEqual(["api/account/index.ts", "api/account/index.ts", "api/d/[x].ts", "api/d/[y]/(z).ts", "api/e/[...id].ts", "api/e/[id].ts", "api/f/[...id].ts", "api/f/[id]/(g).ts", "api/h/[id]/(i).ts", "api/h/[id].ts"]);
   });
 
   it("will route a route, its calls and its folder's gate on one path", () => {
@@ -209,6 +212,7 @@ describe("scanApi", () => {
     expect(routes.map(({ name, path, kind }) => [name, path, kind])).toEqual([
       ["api/(convoy).ts", ["convoy"], "route"],
       ["api/convoy/(maker).ts", ["convoy", "maker"], "route"],
+      ["api/convoy/index.ts", ["convoy"], "call"],
       ["api/convoy/index.ts", ["convoy"], "gate"],
       ["api/convoy.ts", ["convoy"], "call"],
     ]);
@@ -299,7 +303,7 @@ describe("problems", () => {
 
   it("will refuse a gate's or a route's export that differs from a served name by case, and HEAD", () => {
     expect(problems("api/(a).ts", ["GET", "post", "params", "HEAD"], "route", false, false)).toEqual(["`post` is not served - did you mean `POST`?", "`HEAD` is not served - GET answers HEAD."]);
-    expect(problems("api/a/index.ts", ["Default", "Head"], "gate", false, false)).toEqual(["No gate - export default () => { ... }.", "`Default` is not served - did you mean `default`?", "`Head` is not served - GET answers HEAD."]);
+    expect(problems("api/a/index.ts", ["Default", "Head"], "gate", false, false)).toEqual(["`Default` is not served - did you mean `default`?"]);
     expect(problems("api/a.ts", ["params", "head"], "call", false, false)).toEqual([]);
   });
 
@@ -314,15 +318,14 @@ describe("problems", () => {
     expect(problems("api/a/index.ts", ["default"], "gate", false, true)).toEqual(["A folder's default is its gate - a function, not a class: export default () => { Session.new() }"]);
     expect(problems("api/(a).ts", ["default", "GET"], "route", false, false)).toEqual(["A default answers every method - export it or verbs, not both."]);
     expect(problems("api/(a).ts", [], "route", false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default."]);
-    expect(problems("api/a/index.ts", [], "gate", false, false)).toEqual(["No gate - export default () => { ... }."]);
     expect(problems("api/a/index.ts", ["default"], "gate", false, false)).toEqual([]);
   });
 
   it("will refuse verbs in a gate or plain module, naming where they belong", () => {
     expect(problems("api/account.ts", ["GET", "rename", "Taken"], "call", false, false)).toEqual(["exports `GET`, but a plain module is code, never served - a route is named (name): move them to api/(account).ts."]);
     expect(problems("api/admin/desk.tsx", ["POST", "default"], "call", false, false)).toEqual(["exports `POST`, but a plain module is code, never served - a route is named (name): move them to api/admin/(desk).tsx."]);
-    expect(problems("api/gate/index.ts", ["default", "GET", "rename"], "gate", false, false)).toEqual(["exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(gate).ts."]);
-    expect(problems("api/index.ts", ["GET", "rename"], "gate", true, false)).toEqual(["exports `GET`, but an index only gates its folder - serve them from a route named for it: api/(<name>).ts."]);
+    expect(problems("api/gate/index.ts", ["default", "GET", "rename"], "gate", false, false)).toEqual(["exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(gate).ts."]);
+    expect(problems("api/index.ts", ["GET", "rename"], "gate", true, false)).toEqual(["exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(<name>).ts."]);
     expect(problems("api/account.ts", ["rename", "Taken"], "call", false, false)).toEqual([]);
   });
 });
@@ -332,6 +335,7 @@ describe("verifyApi", () => {
     class Session extends Model {}
 
     expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, { default: Session })).toThrow("api/a/index.ts: A folder's default is its gate - a function, not a class");
+    expect(() => verifyApi({ name: "api/a/index.ts", path: ["a"], kind: "gate" }, {})).toThrow("api/a/index.ts: Exports nothing");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: "hi" })).toThrow("api/(a).ts: `GET` is not a function.");
     expect(() => verifyApi({ name: "api/(a).ts", path: ["a"], kind: "route" }, { GET: () => {} })).not.toThrow();
   });
@@ -403,6 +407,50 @@ describe("remote classes", () => {
   });
 });
 
+describe("an index", () => {
+  it("will be calls alone without a default, and gate its folder with one, re-exported or in a file that doesn't parse", () => {
+    const { routes } = scanApi(project({
+      "api/index.ts": CALL,
+      "api/a/index.ts": "export { default } from './gate';",
+      "api/b/index.ts": "export default (",
+    }));
+
+    expect(routes.filter(({ kind }) => kind === "gate").map(({ name }) => name)).toEqual(["api/a/index.ts", "api/b/index.ts"]);
+  });
+
+  it("will fail with no exports, a misspelled default or verbs, each reported once", async () => {
+    const root = project({
+      "api/a/index.ts": "function gate() {}",
+      "api/b/index.ts": "export const Default = () => {};",
+      "api/c/index.ts": "export default () => {}; export const GET = () => 1;",
+      "api/d/index.ts": "export async function get() {} export async function post() {}",
+      "api/e/index.ts": "export * from '../d';",
+    });
+
+    expect(await apiErrors(root, SOURCES)).toEqual([
+      "api/a/index.ts: Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.",
+      "api/b/index.ts: `Default` is not served - did you mean `default`?",
+      "api/c/index.ts: exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(c).ts.",
+    ]);
+  });
+});
+
+describe("forwardsOf", () => {
+  it("will list re-exported values, leaving types and a default out", () => {
+    const source = `import { a, type T } from "./a"; import * as g from "./g"; const local = 1; export { a as b, T, local, g };
+      export { c, type U, default } from "./c"; export { d as "a name" } from "./d"; export type { V } from "./c"; export type * from "./c"; export * as e from "./e"; export * from "./f";`;
+
+    expect(forwardsOf("api/index.ts", source)).toEqual([
+      { name: "b", take: "a", from: "./a" },
+      { name: "g", take: "*", from: "./g" },
+      { name: "c", take: "c", from: "./c" },
+      { name: "a name", take: "d", from: "./d" },
+      { name: "e", take: "*", from: "./e" },
+      { take: "*", from: "./f" },
+    ]);
+  });
+});
+
 describe("importErrors", () => {
   it("will report a plain module's problem with an export, or a re-exported call, only where the client imports it", async () => {
     const root = project({
@@ -420,9 +468,10 @@ describe("importErrors", () => {
     expect(await apiErrors(root, SOURCES)).toEqual([`api/a.ts: ${typed[0]}`]);
     expect(importErrors(route, ["ok", "Taken", "Row", "Local"], scan, [], [])).toEqual(typed);
     expect(importErrors(route, ["stream"], scan, [], [])).toEqual([...typed, generator]);
-    expect(importErrors(route, ["a-b", "also moved"], scan, [], [])).toEqual([...typed, "\"a-b\" is not an identifier - the client stub could not export it.", "`also moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
+    expect(importErrors(route, ["a-b", "also moved"], scan, [], [])).toEqual([...typed, "\"a-b\" is not an identifier - the client stub could not export it.", "`also moved` is re-exported from another module - only a call, Error or remote class declared in api/ crosses that way."]);
     expect(importErrors(route, "*", scan, [], [])).toEqual([...typed, generator, "\"a-b\" is not an identifier - the client stub could not export it."]);
-    expect(importErrors(route, ["moved"], scan, [], [])).toEqual([...typed, "`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
+    expect(importErrors(route, ["moved"], scan, [], [])).toEqual([...typed, "`moved` is re-exported from another module - only a call, Error or remote class declared in api/ crosses that way."]);
+    expect(importErrors(route, ["moved"], scan, [], [], "a `_` module")).toEqual([...typed, "`moved` is re-exported from another module - a call is declared in the module the client imports it from."]);
   });
 
   it("will refuse a value the client imports where a type shares its name", async () => {
@@ -464,5 +513,6 @@ describe("importErrors", () => {
     expect(importErrors(route(["room", ":id", "notes"]), "*", { ...scan, calls: [] }, [], [])).toEqual(["Note is served at /api/room/:id/notes/Note, below a [name] folder of api/, which no page URL fills - move it to a static path."]);
     expect(importErrors(route(["room", ":id", "notes"]), ["Note"], scan, [], [], "a `_` module")).toEqual([]);
     expect(importErrors(route(["account"]), ["Note"], scan, routes, [])).toEqual(["Note matches the route api/account/(Note).ts - rename one."]);
+    expect(importErrors(route(["account"]), ["Note"], scan, [], [[route(["account"], "call", "api/account/index.ts"), ["Note"]]])).toEqual(["`Note` is also exported by api/account/index.ts, and both would cross as /api/account#Note - rename one."]);
   });
 });
