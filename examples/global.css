@@ -267,7 +267,7 @@ hr {
   border-radius: var(--r-lg);
 }
 
-/* Example content (the dev iframe and every generated sandbox add this class)
+/* Example content (the dev iframe, the website's frame and exported projects add this class)
    sits in a centered, width-constrained column. Auto margins center it both
    axes and collapse safely so tall content scrolls instead of clipping. The
    dev shell omits the class, keeping its own grid layout. */
