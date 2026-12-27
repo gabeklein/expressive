@@ -1,11 +1,10 @@
 /** @jsxImportSource @expressive/dev */
 
 import { renderToString } from "@expressive/dom/server";
-import { Route as Base, Redirect as RouterRedirect } from "@expressive/url";
+import { Route, Redirect as RouterRedirect } from "@expressive/url";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { NotFound, Redirect } from "@expressive/rpc";
-import { Route } from "@expressive/url";
 import { catches } from "./route";
 import { Router } from "./router";
 
@@ -103,7 +102,7 @@ it("will not warn of a frame without its children on the server", async () => {
 });
 
 it("will leave an error to the routes above a plain router Route", () => {
-  expect(catches(Base.new(), new NotFound())).toBe(false);
+  expect(catches(Route.new(), new NotFound())).toBe(false);
 });
 
 it("will leave setting params in place to the router on a code route", async () => {

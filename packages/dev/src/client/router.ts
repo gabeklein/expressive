@@ -6,6 +6,15 @@ import { calledAt } from "./call";
 import { catches, files, hostOf, load, report, resolved } from "./route";
 
 declare module "@expressive/url" {
+  /**
+   * A file exporting a class that extends this is a route of the app - the hooks below are its content, around the routes below it.
+   *
+   * Override `render()` to route by hand - `this.children` is the matched file route below, empty at its own path.
+   * A `[name]` folder or file on its path is a URL param it takes as a field of that name: `""` or `0` required,
+   * another string or number the bare path's default, `[] as string[]` the rest of the path. The URL fills them
+   * before `new()`; a change rebuilds the route.
+   * `fallback` and `catch()` cover its data, guards and the routes below - not its own code load.
+   */
   interface Route {
     /**
      * The files and folders routed below, by name and in order - in place of what their own names route.
@@ -68,7 +77,7 @@ export class Router extends BrowserRouter {
         if (!(error instanceof Redirect)) while (route && !catches(route, error)) route = route.parent;
         if (!route || route.router.is !== router) return error;
         if (error instanceof Redirect) void Promise.resolve(route.catch(error)).catch(console.error);
-        else report(route as Parameters<typeof report>[0], error as Error);
+        else report(route, error as Error);
       },
     });
     const router = this.is;

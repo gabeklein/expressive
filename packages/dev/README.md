@@ -182,7 +182,6 @@ renders it. A `Default` may throw `Redirect` - its `path` maps old addresses to 
   origin, or to a path no route serves, loads it in full.
 - `label` names the route for breadcrumbs (`Route.get().parent.label`).
 - `static paths()` lists, below a required or rest param, the paths a build prerenders.
-- Hooks are public members - TypeScript rejects `protected` on one.
 - `Route` is `@expressive/url`'s own class. Its hooks, `pages` and `reset()` work only on the Route a
   file exports; one rendered in code ignores them, and development warns once per class.
 - Write hooks as methods. An arrow field sees `this` but doesn't subscribe to what it reads.

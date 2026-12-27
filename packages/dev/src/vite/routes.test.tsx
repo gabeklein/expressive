@@ -250,6 +250,10 @@ describe("generation errors", () => {
     await expect(generate({ "(a).tsx": `import { Route } from "@expressive/url"; export default class A extends Route { label = "Ay"; }` })).resolves.toMatch(/<Route to="a" label={"Ay"}/);
     await fails({ "(b)/index.tsx": `${COPY} export default class B extends Route {}` })
       .toThrow("app/(b)/index.tsx: B extends Route from another copy of @expressive/url than the one @expressive/dev uses");
+
+    const load = async () => [{ module: { default: class C extends Route {} } }];
+
+    await expect(generateRoutes(join(write({ "(c).tsx": PAGE }), "app"), "out", { ...modules, load })).rejects.toThrow("C extends Route, but @expressive/dev didn't load");
   });
 
   it("will leave an index without a default as a plain folder", async () => {
@@ -2355,6 +2359,34 @@ describe("pages", () => {
     first.reset();
     await shows(nav, "/docs/a,/docs/b");
     expect(docs()).not.toBe(first);
+  });
+
+  it("will not build a page withheld as its Route is built, in the browser or on the server", async () => {
+    const built = vi.fn();
+    (globalThis as any).built = built;
+    const { view, module } = await app({
+      "(docs)/index.tsx": `${ROUTE} export default class Docs extends Route { pages = ["a", "admin"]; new() { this.pages = ["a"]; } Layout({ children }) { return <main>{children}</main>; } Default() { return <p>none</p>; } }`,
+      "(docs)/a.tsx": PAGE,
+      "(docs)/admin.tsx": `${ROUTE} export default class Admin extends Route { new() { globalThis.built(); } Index() { return <h1>secret</h1>; } }`,
+    }, "/docs/admin");
+
+    await shows(() => view.textContent, "none");
+
+    const { renderToString } = await import("@expressive/dom/server");
+    const served = await renderToString(<module.default path="/docs/admin" />).then(({ html }) => html, String);
+
+    expect(served).not.toContain("secret");
+    expect(built).not.toHaveBeenCalled();
+  });
+
+  it("will leave a leaf no children, and link it once under a label set as it is built", async () => {
+    const { view } = await app({
+      "index.tsx": `import { NavLinks, Route } from "@expressive/dev"; export default class Home extends Route { Layout({ children }) { return <main><nav><NavLinks /></nav>{children}</main>; } }`,
+      "(c).tsx": `${ROUTE} export default class C extends Route { label = "See"; new() { this.label = "Sea"; } Layout({ children }) { return <p>{this.children ? "below" : "leaf"}{children}</p>; } Index() { return <b>c</b>; } }`,
+    }, "/c");
+
+    await shows(() => view.querySelector("p")?.textContent, "leafc");
+    expect(view.querySelectorAll('nav a[href="/c"]')).toHaveLength(1);
   });
 
   it("will refuse a name at runtime that generation didn't list", async () => {

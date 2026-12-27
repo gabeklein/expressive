@@ -39,6 +39,7 @@ const MOUNTED = new Set<Route>();
 const UNFRAMED = new WeakSet<Function>();
 const IDLE = new WeakSet<Function>();
 const REBUILD = new WeakMap<Route, () => void>();
+/** Stands in for the content of a route with none below, so its router frames what it shows. */
 const EMPTY = <></>;
 const FRAMES = new WeakMap<Route, { type: Function; name: string; read: () => boolean }>();
 
@@ -46,22 +47,23 @@ const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof wi
 
 const relative = (url: string) => !/^([a-z][a-z\d+.-]*:|[/#?])/i.test(url);
 
+let enabled = false;
+
 /** Start extending file routes, as generated code begins - an import alone changes nothing. A second call does nothing. */
 function enable() {
-  Route.on(extend);
+  if (enabled) return;
 
-  if (!Object.prototype.hasOwnProperty.call(Route.prototype, "reset"))
-    Object.defineProperty(Route.prototype, "reset", { configurable: true, writable: true, value: function (this: Route) { REBUILD.get(this.is)?.(); } });
+  enabled = true;
+  Route.on(extend);
+  Object.defineProperty(Route.prototype, "reset", { configurable: true, writable: true, value: function (this: Route) { REBUILD.get(this.is)?.(); } });
 }
 
-/** Mark an element as a file route's - one with no routes below is given empty content, so its router frames what it shows. */
+/** Mark an element as a file route's. */
 function own<T>(node: T): T {
-  const props = propsOf(node) as { is?: (route: Route) => void; children?: unknown };
-  const type = typeOf(node) as Function;
+  const props = propsOf(node) as { is?: (route: Route) => void };
 
   FILED.add(props);
   props.is ??= folder;
-  if (type !== Route && Route.is(type) && !found(type.prototype, "render")) props.children ??= EMPTY;
   return node;
 }
 
@@ -147,7 +149,7 @@ const FILE_ONLY = ["Layout", "Index", "Default", "Fallback", "Catch"] as const;
 /** Say once per class that it uses what only a file route has. */
 function idle(route: Route) {
   const type = route.constructor;
-  const used: string[] = FILE_ONLY.filter(key => declared(route, key));
+  const used: string[] = FILE_ONLY.filter(key => declared(route, key) || key in route.props);
 
   if (route.pages || (route.props as { pages?: unknown }).pages) used.push("pages");
   if (!used.length || IDLE.has(type)) return;
@@ -156,17 +158,28 @@ function idle(route: Route) {
   console.warn(`${type.name}: ${used.join(", ")} on a Route rendered in code - nothing shows there, only on the Route a file exports. Use render(), with <Route as={X} /> for an index and <Route none as={X} /> for the rest.`);
 }
 
-/** What a file route shows, given what its router rendered - its hooks around the routes below, unless its class renders itself. */
-function compose(route: Route, out: Component.Node): Component.Node {
+/** Whether a route still has a page its `pages` leaves out - set as it was built, and not applied yet. */
+const withholds = (route: Route) => !!route.pages && childrenOf(route.props.children).some(node => {
+  const name = listing(node);
+
+  return name !== undefined && !route.pages!.includes(name);
+});
+
+/** What a file route shows - its hooks around the routes below, unless its class renders itself. */
+function compose(route: Route, frame: () => Component.Node): Component.Node {
   const { Layout, Index, Fallback } = route;
 
-  if ((!Layout && !Index && !Fallback) || declared(route, "render") || !isElement(out) || !route.matched) return out;
+  if ((!Layout && !Index && !Fallback) || declared(route, "render")) return frame.call(route);
 
   const children = childrenOfRoute(route);
+  const out = frame.call(children ? route : Object.create(route, { children: { value: EMPTY } }));
+
+  if (!isElement(out) || !route.matched) return out;
+
   let content: Component.Node = Index && <Index />;
 
-  if (children !== EMPTY && Index) content = <>{children}{own(<Route as={Index} />)}</>;
-  else if (children !== EMPTY) content = children;
+  if (children && Index) content = <>{children}{own(<Route as={Index} />)}</>;
+  else if (children) content = children;
 
   if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
   if (Layout) content = <Layout>{content}</Layout>;
@@ -181,7 +194,7 @@ function extend(self: Route) {
   const put = (key: string, value: unknown) => Object.defineProperty(self, key, { configurable: true, writable: true, value });
   const { Fallback, render: frame } = self;
 
-  put("render", function (this: Route) { return place(this, compose(this, frame.call(this)), "render"); });
+  put("render", function (this: Route) { return withholds(this) ? null : place(this, compose(this, frame), "render"); });
   put("catch", guarded);
   put("go", (to: unknown, replace?: boolean) => {
     const at = HOSTS.get(self) ?? self;
