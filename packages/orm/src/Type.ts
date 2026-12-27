@@ -213,27 +213,8 @@ declare namespace Type {
    */
   type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
 
-  /** Model's lifecycle stages, with rules and hooks for a class's rows - registered with `on`. */
+  /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
-    /**
-     * Rows a `Remote.handle` request may read - called per request, returning a rule.
-     *
-     * Absent from every registration covering a class, its reads are refused.
-     * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
-     */
-    read?: () => Rule<T>;
-
-    /**
-     * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
-     *
-     * Absent from every registration covering a class, its writes are refused.
-     * An insert is refused unless the row it would write matches the filter - nothing is filled.
-     * An update may write a property the filter names only with a value matching it.
-     * An upsert that updates on conflict is asked for `"update"` as well.
-     * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
-     */
-    write?: (op: "insert" | "update" | "delete") => Rule<T>;
-
     /**
      * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
      *
@@ -444,7 +425,7 @@ function view(type: typeof Type): boolean {
 
 VIEW.of = type => view(type as typeof Type);
 
-const RULED = ["read", "write", "insert", "update", "delete"];
+const HOOKS = ["insert", "update", "delete"];
 
 function root(type: typeof Type): typeof Type {
   return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
@@ -694,22 +675,47 @@ abstract class Type extends Model {
     Object.defineProperty(this, 'table', { value, writable: true });
   }
 
+  /**
+   * Rows a `Remote.handle` request may read - called per request, returning a rule.
+   *
+   * Your own server code never passes through it.
+   * Undeclared, reads are refused; a class with neither `read` nor `write` is not served.
+   * A subclass inherits it, and one it declares replaces its parent's, as any static - `super.read()` reaches it.
+   * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
+   * Return `Type.Rule` of the class for its properties to be checked.
+   *
+   * @example
+   * class Note extends Type {
+   *   owner = num();
+   *
+   *   static read(): Type.Rule<Note> {
+   *     return { owner: session.user };
+   *   }
+   * }
+   */
+  static read?(): Type.Rule<any>;
+
+  /**
+   * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
+   *
+   * Undeclared, writes are refused. Inheritance, timing and typing are as for `read`.
+   * An insert is refused unless the row it would write matches the filter - nothing is filled.
+   * An update may write a property the filter names only with a value matching it.
+   * An upsert that updates on conflict is asked for `"update"` as well.
+   */
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
+
   /** Model's `on` - register a setup handler for every instance of this class and its subclasses. */
   static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
 
   /**
-   * Register rules and hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
+   * Register hooks for this class and its subclasses, beside Model's lifecycle stages - returns a remover.
    *
-   * `read` and `write` say what `Remote.handle` serves: every registration on a class or one it extends must pass, and their filters combine.
    * `insert` runs around an insert, `update` and `delete` around a write by id, on whichever connection binds the class, each registration in order;
    * with `update` or `delete` registered, the write selects its row first.
    *
    * @example
    * User.on({
-   *   read(){
-   *     return true;
-   *   },
-   *
    *   delete(row){
    *     if (row.id == 1)
    *       throw new Error("The first user stays.");
@@ -721,13 +727,9 @@ abstract class Type extends Model {
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T>): () => boolean;
 
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T> | NonNullable<Model.On<T>["setup"]>){
-    for (const key of ["read", "write"] as const)
-      if (typeof handler != "function" && handler[key] !== undefined && typeof handler[key] != "function")
-        throw new Error(`${this.name}.on takes ${key} as a function returning a rule.`);
-
     const stop = (Model.on as Function).call(this, handler) as () => boolean;
 
-    if (typeof handler == "function" || !RULED.some(key => key in handler))
+    if (typeof handler == "function" || !HOOKS.some(key => key in handler))
       return stop;
 
     const entry = { type: this, handler };
@@ -1030,7 +1032,7 @@ abstract class Type extends Model {
    * Answer one request from this class's stand-in in a client build, on the class's own connection.
    *
    * Called by `@expressive/rpc` for a class a client module imports from a server module.
-   * Runs as `Remote.handle` does - validation, rules, hooks. A class no rule covers is refused; one a rule covers shares every stored property not `internal`.
+   * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property not `internal`.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "shape" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.

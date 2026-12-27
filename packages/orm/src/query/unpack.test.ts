@@ -42,8 +42,8 @@ async function seeded(){
   const made = world();
   const { db, Author, Post } = made;
 
-  Author.on({ read: () => true });
-  Post.on({ read: () => true });
+  Author.read = () => true;
+  Post.read = () => true;
 
   await db.insert("author", { name: "Ann", org: 1, hash: "a" });
   await db.insert("author", { name: "Ben", hash: "b" });
@@ -211,7 +211,7 @@ describe("query", () => {
   it("will send a thousand rows at most", async () => {
     const { ask, db, Post } = world();
 
-    Post.on({ read: () => true });
+    Post.read = () => true;
 
     for (let i = 0; i < 1001; i++)
       await db.insert("post", { author_id: 1, title: "t" });
@@ -229,8 +229,8 @@ describe("query", () => {
     let rule: Any = { tag: null };
     let other: Any = true;
 
-    Post.on({ read: () => rule });
-    Author.on({ read: () => other });
+    Post.read = () => rule;
+    Author.read = () => other;
 
     await db.insert("author", { name: "Ann", org: 1 });
     await db.insert("author", { name: "Ben" });
@@ -291,7 +291,7 @@ describe("query", () => {
     const twin = { Post: class extends Type {} }.Post;
 
     Memory.new({ Twin, Other, twin });
-    Twin.on({ read: () => true });
+    Twin.read = () => true;
     Object.defineProperty(Other, "name", { value: "Twin" });
 
     await expect(Twin.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Twin" }], where: [], order: [] } })).resolves.toEqual({ data: 0 });
@@ -308,7 +308,7 @@ describe("query", () => {
     class Thing extends Type {}
 
     Disk.new({ Thing });
-    Thing.on({ read: () => true });
+    Thing.read = () => true;
 
     await expect(Thing.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Thing" }], where: [], order: [] } })).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause: new Error("disk") });
   })
@@ -338,8 +338,8 @@ describe("shape", () => {
     }
 
     Memory.new({ Team, Den, Org, Person });
-    Org.on({ read: () => true });
-    Person.on({ read: () => true });
+    Org.read = () => true;
+    Person.read = () => true;
 
     const passed = vi.fn(async () => true);
     const { data } = await (Person as Any).serve({ v: 1, op: "shape" }, passed) as Any;
@@ -363,7 +363,7 @@ describe("shape", () => {
     }
 
     Memory.new(classes);
-    classes.forEach(type => type.on({ read: () => true }));
+    classes.forEach(type => { type.read = () => true; });
 
     const { data } = await classes[0].serve({ v: 1, op: "shape" }, async () => true);
 

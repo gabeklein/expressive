@@ -117,20 +117,18 @@ A string is a JSON file on Bun, Node 20.16+/22.3+ and Deno, an IndexedDB databas
 ```ts
 const db = Remote.new({ User, Post }, request => api.database(request));                 // client
 const host = await SQLiteConnection.new({ User, Post }, "app.db");                      // server
-User.on({ read(){ return true } });
-Post.on({
-  read(){ return true },
-  write(){ return { author: caller().user } }
-});
+User.read = () => true;                                                                 // rules - assigned, as the client loads these classes
+Post.read = () => true;
+Post.write = () => ({ author: caller().user });
 const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "title"] } });
 // serve(request)
 ```
 
-Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied` (its rules refuse this caller) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. A class is served only where a rule covers it - `Class.on({ read, write })`, see Rules and hooks: none, and it is `unknown`; a read or write its rules refuse is `denied`. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
+Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied` (its rules refuse this caller) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. A class is served by its static `read` and `write`, see Rules and hooks: neither, and it is `unknown`; a read or write its rules refuse is `denied`. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
 ### From a server module
 
-Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property of a class a rule covers but those marked `internal`, nothing of one no rule covers. So register `Class.on({ read, write })` beside the class.
+Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to `Class.serve`, answering as `Remote.handle` does - every stored property but those marked `internal`, nothing of a class with neither rule. So give the class its static `read` and `write` - its body never reaches the browser.
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - Throws, naming the method: `get(id)`, `new`, `where`, `count`, writes by filter, insert options. A relation reads as its id.
@@ -345,9 +343,14 @@ The identity map is process-wide by default: `get(id)` returns an entity already
 ## Rules and hooks
 
 ```ts
+class Upload extends Type {
+  owner = num();
+  path = str();
+  static read(): Type.Rule<Upload> { return caller().staff || { owner: caller().user } }   // what Remote.handle serves
+  static write(op: string): Type.Rule<Upload> { return op != "delete" && { owner: caller().user } }
+}
+
 Upload.on({                                                   // returns a remover
-  read(){ return caller().staff || { owner: caller().user } },   // what Remote.handle serves
-  write(op){ return op != "delete" && { owner: caller().user } },
   insert(row){ if (!stored(row.path)) throw new Error("no file") },
   update(row, next){ if (row.path != next.path) throw new Error("fixed") },
   delete(row){                                                // every delete by id
@@ -357,9 +360,9 @@ Upload.on({                                                   // returns a remov
 });
 ```
 
-`Class.on(handler)` covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
+`Class.on(handler)` takes hooks. It covers the class and every class extending it, beside Model's lifecycle stages. Register in server code - a module the browser loads ships the handler.
 
-Rules apply to `Remote.handle` requests, never to server code. A rule takes no argument - `caller()` is the app's own per-request lookup (a framework session, or an `AsyncLocalStorage` the handler runs `serve` inside). `read` / `write` are functions returning a rule, called synchronously per request (`write(op)` gets `"insert" | "update" | "delete"`; a promise fails the request; a throw reaches the caller as thrown): `true` every row, a filter as `query` takes (a plain object - anything else fails the request, as does a relation matched by an object without an id), falsy refused. A filter holding `undefined`, or no condition, refuses too - `{ owner: caller().user }` serves nothing without a user. A missing key refuses that side. A filter joins a read's conditions, refuses an insert unless the row it would write matches - it fills nothing, so a property it names comes from the client, a default or the `subset`, limits an update or delete by id to rows inside it, and lets an update write a property it names only with a matching value. A property a write rule names must be shared by `expose`, or the class takes no insert. An upsert updating on conflict needs `write` for `"update"` too (a property that rule names only with a matching value), and returns its row only where `read` covers it. Every registration on a class or one it extends must pass; filters combine.
+Rules apply to `Remote.handle` requests, never to server code. A rule takes no argument - `caller()` is the app's own per-request lookup (a framework session, or an `AsyncLocalStorage` the handler runs `serve` inside). `read` / `write` return a rule, called synchronously per request (`write(op)` gets `"insert" | "update" | "delete"`; a promise fails the request; a throw reaches the caller as thrown): `true` every row, a filter as `query` takes (a plain object - anything else fails the request, as does a relation matched by an object without an id), falsy refused. A filter holding `undefined`, or no condition, refuses too - `{ owner: caller().user }` serves nothing without a user. An undeclared one refuses that side. A filter joins a read's conditions, refuses an insert unless the row it would write matches - it fills nothing, so a property it names comes from the client, a default or the `subset`, limits an update or delete by id to rows inside it, and lets an update write a property it names only with a matching value. A property a write rule names and `expose` hides comes from its default or the `subset` alone. An upsert's conflict target is the id - every part of a composite key - or one `unique` property, else `invalid`. An upsert updating on conflict needs `write` for `"update"` too (a property that rule names only with a matching value), and returns its row only where `read` covers it. Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. A class the browser also loads gets them assigned in server code (`Upload.read = () => true`), not in its body. Annotate `Type.Rule<Upload>` to type-check the filter.
 
 Hooks run host-side around an insert and a write by id - `insert(row)` for `new`, `insert` and upserts (whatever the upsert ends up doing); `update(row, next)` for `set` and `update(id)`; `delete(row)` for instance `delete()` and `delete(id)`; the floor called directly (for a class the connection lists or has used) and a remote client's requests too - so prefer `delete` over `onDelete` for rules that must hold wherever a delete was called. A write by filter, a `Query` write or a cascade skips them. A `subset` class gets them for rows inside it before the write. A throw cancels the write; a returned function runs after it, and its throw only logs - in a `transaction`, after commit, never on rollback.
 

@@ -8,6 +8,14 @@ export class Entry extends Type {
   text = str();
   written = date({ fallback: now });
 
+  static read() {
+    return true;
+  }
+
+  static write() {
+    return true;
+  }
+
   get secret() {
     return `kept on the server: ${this.text}`;
   }
@@ -18,7 +26,6 @@ export class Sealed extends Type {
 }
 
 Memory.new({ Author, Entry, Sealed });
-Entry.on({ read: () => true, write: () => true });
 
 export async function byline() {
   const author = await Author.one({ name: "Ann" }, false) ?? await Author.insert({ name: "Ann" });

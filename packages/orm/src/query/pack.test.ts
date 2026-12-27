@@ -48,8 +48,8 @@ async function seeded(){
   const made = world();
   const { db, Author, Post } = made;
 
-  Author.on({ read: () => true });
-  Post.on({ read: () => true });
+  Author.read = () => true;
+  Post.read = () => true;
 
   await db.insert("author", { name: "Ann", org: 1, hash: "a" });
   await db.insert("author", { name: "Ben", org: 2, hash: "b" });
@@ -173,8 +173,8 @@ describe("client query", () => {
     }
 
     Memory.new({ Pick, Holder });
-    Pick.on({ read: () => true });
-    Holder.on({ read: () => true });
+    Pick.read = () => true;
+    Holder.read = () => true;
 
     const holders = stand(Holder);
 
@@ -356,9 +356,9 @@ describe("client query", () => {
     }
 
     Memory.new({ Mine });
-    Mine.on({ read: () => true });
-    Author.on({ read: () => ({ org: 1 }) });
-    Post.on({ read: () => ({ made: new Date(1), author: { id: 1 } }) as Any });
+    Mine.read = () => true;
+    Author.read = () => ({ org: 1 });
+    Post.read = () => ({ made: new Date(1), author: { id: 1 } }) as Any;
 
     await db.insert("author", { name: "Ann", org: 1 });
     await db.insert("author", { name: "Ben", org: 2 });
@@ -387,7 +387,7 @@ describe("client query", () => {
 
   it("will wait for a class's shape, then build", async () => {
     const { posts, Post } = world();
-    const stop = Post.on({ read: () => false });
+    Post.read = () => false;
 
     const titles = Query((where: Any) => where(posts).title);
     const template = Query((where: Any) => (id: Any) => {
@@ -402,8 +402,8 @@ describe("client query", () => {
     expect(titles.params).toEqual([]);
     await expect(titles).rejects.toMatchObject({ code: "denied" });
 
-    stop();
-    Post.on({ read: () => true, write: () => true });
+    Post.read = () => true;
+    Post.write = () => true;
     await posts.insert({ author: 1, title: "One" });
 
     await expect(template(1).one(true)).resolves.toBe("One");
@@ -467,10 +467,10 @@ describe("client query", () => {
     }
 
     Memory.new({ Bard, Tale });
-    Tale.on({ read: () => true });
+    Tale.read = () => true;
     let open = false;
 
-    Bard.on({ read: () => open });
+    Bard.read = () => open;
 
     const tales: Any = Thin.remote({ address: "", name: "Tale", send: async (body: unknown) => structuredClone(await (Tale as Any).serve(structuredClone(body), async () => true)) });
 
@@ -531,8 +531,8 @@ describe("client query", () => {
     const db = Memory.new({ Poet, Poem });
     const sent = vi.fn();
 
-    Poet.on({ read: () => true });
-    Poem.on({ read: () => true });
+    Poet.read = () => true;
+    Poem.read = () => true;
     await db.insert("poet", { name: "Ann" });
     await db.insert("poem", { poet_id: 1 });
 
