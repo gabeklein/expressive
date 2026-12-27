@@ -357,7 +357,7 @@ await note.delete();
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
-- The stand-in asks its server for the class's shape - key and properties, with each one's kind - once, before its first request.
+- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, before its first request.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
 - A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
 - A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.

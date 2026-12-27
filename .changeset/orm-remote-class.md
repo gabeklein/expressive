@@ -8,6 +8,6 @@ An entity class a client module imports from a server module works on the client
 
 - Each package gains an `rpc-runtime` entry, imported only by generated code - the stand-in's base class. The class body, fields and methods stay on the server.
 - `Type.server()` returns the function answering a stand-in's requests as `Remote.handle` does - validation, rules, hooks - for a class with a `read` or `write`.
-- The stand-in asks the server for its class's shape once, then runs `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete`.
+- The stand-in asks the server for its class's schema once, then runs `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete`.
 - A column says what clients may do with it, through its stand-in or `Remote.handle`: `{ write: false }` is sent but never taken from a request, `{ read: false }` is taken but never sent or filtered by, and the `internal` modifier - `hash = str(null, internal)` - is both, so the property stays on the server.
 - A stand-in's read gets 1000 rows at most, and one matching more is refused as `invalid`.

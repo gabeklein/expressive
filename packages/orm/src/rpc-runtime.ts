@@ -8,18 +8,19 @@ type Class = typeof Type & (new (row?: Values) => Type & Values);
 interface Link {
   address: string;
   name: string;
-  send(body: unknown): Promise<any>;
 }
 
-interface Shape {
+type Send = (body: unknown) => Promise<any>;
+
+interface Schema {
   key: string[];
   fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
 }
 
 interface Served {
-  send: Link["send"];
-  shape?: Shape;
-  asked?: Promise<Shape>;
+  send: Send;
+  schema?: Schema;
+  asked?: Promise<Schema>;
 }
 
 const SERVED = new WeakMap<object, Served>();
@@ -36,11 +37,11 @@ function served(type: object): Served {
   throw new Error(`${(type as Class).name} has no class on a server behind it - only a class imported from a server module extends this Type.`);
 }
 
-function shape(type: object): Promise<Shape> {
+function schema(type: object): Promise<Schema> {
   const from = served(type);
 
-  return from.asked ||= ask(type, { op: "shape" }).then(
-    (shape: Shape) => from.shape = shape,
+  return from.asked ||= ask(type, { op: "schema" }).then(
+    (schema: Schema) => from.schema = schema,
     (error: unknown) => {
       from.asked = undefined;
       throw error;
@@ -49,7 +50,7 @@ function shape(type: object): Promise<Shape> {
 }
 
 function key(type: object){
-  return served(type).shape!.key;
+  return served(type).schema!.key;
 }
 
 async function ask(type: object, body: Values){
@@ -112,7 +113,7 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
   if (limit === 0)
     return [];
 
-  await shape(type);
+  await schema(type);
 
   const rows: Values[] = await ask(type, {
     op: "select",
@@ -135,7 +136,7 @@ function at(type: Class, id: unknown){
 }
 
 async function keyed(type: Class, id: unknown, method: string){
-  const { key } = await shape(type);
+  const { key } = await schema(type);
   const names = Object.keys(Object(id));
   const whole = key.length > 1 && names.length == key.length && key.every(name => names.includes(name));
 
@@ -183,7 +184,7 @@ function drop(type: Class, at: string){
 async function update(type: Class, id: unknown, values: Values){
   const data = sent(values);
 
-  await shape(type);
+  await schema(type);
 
   return read(await ask(type, { op: "update", id, data }) || data);
 }
@@ -192,7 +193,7 @@ async function update(type: Class, id: unknown, values: Values){
  * Base of the class standing in, in a client build, for an entity class a server module exports.
  *
  * `@expressive/rpc` calls `client` for each; its statics send to the function that class's `server` returns.
- * The class asks its server for its shape - key and properties - once, before its first request.
+ * The class asks its server for its schema - key and properties - once, before its first request.
  * Rows load as entities - one per primary key per class, their values managed properties.
  */
 class Type extends Model {
@@ -203,7 +204,7 @@ class Type extends Model {
     Object.assign(this, row);
   }
 
-  static client(this: typeof Type, { name, send }: Link): typeof Type {
+  protected static client(this: typeof Type, { name }: Link, send: Send): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
     SERVED.set(type, { send });
@@ -257,7 +258,7 @@ class Type extends Model {
     if (options)
       refuse(this, "insert(values, options)");
 
-    await shape(this);
+    await schema(this);
 
     const row = await ask(this, { op: "insert", data: sent(values), returns: true });
 
@@ -287,7 +288,7 @@ class Type extends Model {
     const self = this.is;
     const type = self.constructor as Class;
 
-    return shape(type).then(() => update(type, identify(self), arg1)).then(patch => (
+    return schema(type).then(() => update(type, identify(self), arg1)).then(patch => (
       (Model.prototype.set as Function).call(apply(self, patch))
     ));
   }
@@ -296,7 +297,7 @@ class Type extends Model {
     const self = this.is;
     const type = self.constructor as Class;
 
-    await shape(type);
+    await schema(type);
     await ask(type, { op: "remove", id: identify(self) });
     drop(type, slot(type, self));
   }

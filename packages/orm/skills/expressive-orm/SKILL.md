@@ -132,7 +132,7 @@ Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity 
 
 - Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - Throws, naming the method: `get(id)`, `new`, `where`, `count`, `Query`, writes by filter, insert options. A relation reads as its id.
-- The class's shape - key, properties and their kinds - is asked from the server once, before the first request.
+- The class's schema - key, properties and their kinds - is asked from the server once, before the first request.
 - A read sends 1000 rows at most - one matching more is `invalid`; give a limit and offset.
 - A refusal throws an `Error` named `RemoteError` with `code`.
 - Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.

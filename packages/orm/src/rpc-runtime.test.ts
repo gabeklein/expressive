@@ -16,8 +16,8 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const send = vi.fn(async (body: unknown) => structuredClone(await served.server()(structuredClone(body))));
-  const type: Any = Thin.client({ address: `/api/${name}`, name, send });
+  const send = vi.fn(async (body: unknown) => structuredClone(await served["server"]()(structuredClone(body))));
+  const type: Any = Thin["client"]({ address: `/api/${name}`, name }, send);
 
   return { type, send };
 }
@@ -64,15 +64,15 @@ describe("remote", () => {
   });
 });
 
-describe("shape", () => {
+describe("schema", () => {
   it("will ask the server once, before the first request", async () => {
     const { type, send } = notes();
 
     await Promise.all([type.query(), type.insert({ title: "a" })]);
     await type.load();
 
-    expect(send.mock.calls.filter(([body]: Any) => body.op == "shape")).toHaveLength(1);
-    expect(send.mock.calls[0][0]).toEqual({ v: 1, op: "shape" });
+    expect(send.mock.calls.filter(([body]: Any) => body.op == "schema")).toHaveLength(1);
+    expect(send.mock.calls[0][0]).toEqual({ v: 1, op: "schema" });
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         key: ["id"],
@@ -110,7 +110,7 @@ describe("shape", () => {
 
     await expect(type.delete(1)).resolves.toBeUndefined();
     await expect(type.query()).rejects.toMatchObject({ code: "denied" });
-    expect(send.mock.calls.filter(([body]: Any) => body.op == "shape")).toHaveLength(3);
+    expect(send.mock.calls.filter(([body]: Any) => body.op == "schema")).toHaveLength(3);
   });
 });
 
@@ -135,7 +135,7 @@ describe("insert", () => {
   });
 
   it("will resolve nothing where the server answers no row", async () => {
-    const type: Any = Thin.client({ address: "/api/Drop", name: "Drop", send: async () => ({}) });
+    const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async () => ({}));
 
     await expect(type.insert({ text: "x" })).resolves.toBeUndefined();
   });
@@ -326,7 +326,7 @@ describe("update", () => {
     await expect(Stamp.query()).resolves.toMatchObject([{ id: 1, text: "c" }]);
   });
 
-  it("will write an entity made before the shape is known", async () => {
+  it("will write an entity made before the schema is known", async () => {
     class Memo extends Ruled {
       text = str();
     }

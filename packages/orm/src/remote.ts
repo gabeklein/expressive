@@ -485,7 +485,7 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-function shape(type: Entity){
+function schema(type: Entity){
   if (!(["select", "insert", "update", "remove"] as const).some(op => allowed(type, op, true)))
     throw new RemoteError("denied", `${type.name} can't be read.`);
 
@@ -512,12 +512,12 @@ function shape(type: Entity){
 async function serve(type: typeof Type, body: unknown){
   try {
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
-    const asked = (request as { op?: unknown } | null)?.op == "shape";
+    const asked = (request as { op?: unknown } | null)?.op == "schema";
 
     if (asked)
       valid({ ...request as object, op: "select", where: [] });
 
-    return { data: asked ? shape(type as Entity) : await answer(type as Entity, valid(request), undefined, undefined, true) };
+    return { data: asked ? schema(type as Entity) : await answer(type as Entity, valid(request), undefined, undefined, true) };
   }
   catch (error) {
     if (!(error instanceof RemoteError) || error.code == "failed")
