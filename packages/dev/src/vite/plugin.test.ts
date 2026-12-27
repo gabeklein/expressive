@@ -2942,6 +2942,7 @@ describe("vite host", () => {
       expect(await status(gate)).toBe(403);
       expect(await status("")).toBe(500);
       expect(await status("// export default () => {};")).toBe(500);
+      expect(await status("export {};")).toBe(500);
       expect(await status("export const Default = () => {};")).toBe(500);
       expect(await status("export const open = true;")).toBe(200);
     });
