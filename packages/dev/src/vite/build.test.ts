@@ -5,7 +5,7 @@ const build = vi.hoisted(() => vi.fn(async () => {}));
 const prerender = vi.hoisted(() => vi.fn(async () => []));
 
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), build }));
-vi.mock("./prerender", () => ({ prerender }));
+vi.mock("../web/prerender", () => ({ prerender }));
 vi.mock("./plugin", async importOriginal => {
   const { host, ...rest } = await importOriginal<typeof import("./plugin")>();
   return { ...rest, host: vi.fn(host) };
@@ -15,7 +15,8 @@ const registered = vi.hoisted(() => vi.fn());
 
 vi.mock("@expressive/env", () => ({ register: registered }));
 
-import { clientBuild, prerenderBuild, runBuild, serverBuild } from "./build";
+import { prerenderBuild } from "../web/render";
+import { clientBuild, runBuild, serverBuild } from "./build";
 import { host } from "./plugin";
 
 it("will build the client, the server, then prerender", async () => {

@@ -1,10 +1,12 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { build } from "vite";
+import { build, type InlineConfig } from "vite";
 
-import { prerenderBuild, type BuildOptions } from "./build";
-import type { Kept } from "./modules";
+import { plugins, type BuildOptions } from "../vite/build";
+import { nodeMode, viteConfigFile } from "../vite/config";
+import type { Kept } from "../vite/modules";
+import { PRERENDER_ENTRY } from "../vite/project";
 
 export interface Page {
   html: string;
@@ -22,6 +24,30 @@ export interface Renderer {
 
 /** Where `@expressive/jsx` lists its loaded copies. Reading routes loaded one, which renders nothing. */
 const COPIES = Symbol.for("@expressive/jsx");
+
+export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
+  const { pretty = false } = options;
+
+  return {
+    root,
+    mode: nodeMode(),
+    configFile: viteConfigFile(root),
+    plugins: plugins(root, options, kept),
+    logLevel: "warn",
+    build: {
+      outDir,
+      emptyOutDir: true,
+      minify: false,
+      copyPublicDir: false,
+      modulePreload: false,
+      rollupOptions: {
+        input: PRERENDER_ENTRY,
+        preserveEntrySignatures: "strict",
+        output: { format: "es", entryFileNames: "prerender.js", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
+      },
+    },
+  };
+}
 
 /** Bundle the app for Node with client transforms - remote modules stay call stubs - and render pages from it. */
 export async function launch(root: string, options: BuildOptions = {}, kept?: Kept): Promise<Renderer> {

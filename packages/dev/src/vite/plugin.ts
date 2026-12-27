@@ -14,7 +14,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, SHELL, bootstrap, ensureBootstrap, importRel, prerenderEntry, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
+import { GENERATED, importRel, CALLER, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, PRERENDER_ENTRY, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
@@ -22,6 +22,7 @@ import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from
 import { send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
+import { web } from "../web";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -503,9 +504,6 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     return context.error(`${name} exists only in \`expressive dev build\`'s server bundle - dev serves the app itself and never runs server.ts.`);
   };
 
-  const readShell = () =>
-    project.htmlPath ? ensureBootstrap(readFileSync(project.htmlPath, "utf8")) : SHELL;
-
   const self: Plugin<Host> = {
     name: "expressive",
     enforce: "pre",
@@ -731,7 +729,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         case mainId:
           if (!hasPages(project)) return "";
 
-          return project.appDir ? bootstrap(`./${ROUTES}`, true) : bootstrap(importRel(generatedDir, project.appPath!));
+          return project.appDir ? web.entry(`./${ROUTES}`, true) : web.entry(importRel(generatedDir, project.appPath!));
         case routesId:
           failed = true;
           routes = await generate();
@@ -754,10 +752,10 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         case localId:
           return localModule(runtime(), await pages());
         case prerenderId: {
-          if (!project.appDir) return prerenderEntry(importRel(generatedDir, project.appPath!), ["/"]);
+          if (!project.appDir) return web.prerenderEntry(importRel(generatedDir, project.appPath!), ["/"]);
 
           const { paths, sources } = await staticPaths(project.appDir, modules());
-          return prerenderEntry(`./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true);
+          return web.prerenderEntry(`./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true);
         }
         case settingsId: {
           const [index, dev] = entries();
@@ -773,7 +771,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             "",
           ].join("\n");
         case htmlId:
-          return project.htmlPath ? undefined : SHELL;
+          return project.htmlPath ? undefined : web.shell;
       }
     },
 
@@ -818,7 +816,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
     transformIndexHtml: {
       order: "pre",
-      handler: html => ensureBootstrap(html),
+      handler: html => web.html(html),
     },
 
     configureServer(server) {
@@ -1059,7 +1057,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
-      const shell = (url: string) => server.transformIndexHtml("/index.html", readShell(), url);
+      const shell = (url: string) => web.page(server, url, project);
       const replayed = new WeakSet<object>();
       const skipped = skipList(server);
 

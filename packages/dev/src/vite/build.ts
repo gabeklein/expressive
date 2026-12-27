@@ -8,7 +8,7 @@ import { build, type InlineConfig } from "vite";
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
 import { host as app } from "./plugin";
-import { PRERENDER_ENTRY } from "./project";
+import { web } from "../web";
 
 export interface BuildOptions {
   /** Unminified client output with stable filenames and no sourcemaps. */
@@ -21,7 +21,8 @@ export interface BuildOptions {
   env?: boolean;
 }
 
-const host = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept) => [app(dotenv, kept), env(), pickup(root)];
+/** The host and what a project adds to it, for one build. */
+export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept) => [app(dotenv, kept), env(), pickup(root)];
 
 export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
   const { pretty = false, write = true } = options;
@@ -30,7 +31,7 @@ export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kep
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(root, options, kept),
+    plugins: plugins(root, options, kept),
     build: {
       write,
       outDir: "dist/client",
@@ -50,37 +51,13 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(root, options, kept),
+    plugins: plugins(root, options, kept),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
       outDir: "dist/server",
       copyPublicDir: false,
       rollupOptions: { output: { entryFileNames: "app.js" } },
-    },
-  };
-}
-
-export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}, kept?: Kept): InlineConfig {
-  const { pretty = false } = options;
-
-  return {
-    root,
-    mode: nodeMode(),
-    configFile: viteConfigFile(root),
-    plugins: host(root, options, kept),
-    logLevel: "warn",
-    build: {
-      outDir,
-      emptyOutDir: true,
-      minify: false,
-      copyPublicDir: false,
-      modulePreload: false,
-      rollupOptions: {
-        input: PRERENDER_ENTRY,
-        preserveEntrySignatures: "strict",
-        output: { format: "es", entryFileNames: "prerender.js", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
-      },
     },
   };
 }
@@ -93,12 +70,5 @@ export async function runBuild(root = process.cwd(), options: BuildOptions = {})
 
   await build(clientBuild(root, options, kept));
   await build(serverBuild(root, options, kept));
-
-  if (options.html === false || options.write === false) return;
-
-  try {
-    await (await import("./prerender")).prerender(root, options, kept);
-  } catch (error) {
-    console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-  }
+  await web.finish(root, options, kept);
 }

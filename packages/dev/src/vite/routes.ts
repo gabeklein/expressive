@@ -9,6 +9,7 @@ import { partial } from "./private";
 import { scanExports } from "./scan";
 import { asyncExports } from "./api";
 import { notGate } from "../server/api";
+import { web } from "../web";
 
 const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
 const MENTIONS = new RegExp(`\\b(${LEGACY.join("|")})\\b`);
@@ -117,19 +118,6 @@ export interface ServerModule {
 
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
 
-const ROOT_CATCH = `class Root extends Route {
-  catch(error) {
-    if (error instanceof NotFound) {
-      this.fallback = <main><h1>404 - Not found</h1><p>No route matched.</p><a href="/">Home</a></main>;
-      return;
-    }
-    console.error(error);
-    return new Promise(retry => {
-      this.fallback = <main><h1>Something went wrong</h1>{import.meta.env.DEV && <p>{error.message}</p>}<button onClick={() => retry()}>Try again</button><a href="/">Home</a></main>;
-    });
-  }
-}`;
-
 export async function generateRoutes(appDir: string, outDir: string, modules: Modules): Promise<string> {
   const root = await scanApp(appDir, modules);
 
@@ -147,7 +135,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     ...(tree.includes("as={lost}") ? ["const lost = () => { throw new NotFound(); };"] : []),
     "const Bare = () => null;",
     ...(tree.includes("as={Through}") ? ["const Through = props => props.children;"] : []),
-    ROOT_CATCH,
+    web.root,
     "",
     "export const used = new Set();",
     ...loaders,
