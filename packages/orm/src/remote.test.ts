@@ -1289,6 +1289,8 @@ describe("serve", () => {
 
     await expect(Entry.serve({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
     await expect(Entry.serve({ v: 1, op: "select", where: [["made", "asc"]] })).resolves.toEqual({ error: unknown });
+    await expect(Entry.serve({ v: 1, op: "select", where: [], limit: 3 })).resolves.toEqual({ data: [{ id: 3, text: "c" }, { id: 2, text: "b" }, { id: 1, text: "a" }] });
+    await expect(serve({ v: 1, op: "select", type: "Entry", where: [], limit: 1, offset: 1 })).resolves.toEqual([{ id: 2, text: "b" }]);
     await expect(serve({ v: 1, op: "select", type: "Entry", where: [["made", "desc"]] })).rejects.toMatchObject(unknown);
   })
 
@@ -1362,7 +1364,17 @@ describe("serve", () => {
     await Local.update(1, { name: "Anne" });
 
     await expect(Local.query()).resolves.toEqual([{ id: 1, name: "Anne" }]);
+
+    for (const [request] of send.mock.calls)
+      expect(JSON.stringify(request)).not.toMatch(/tier|made|"at"/);
+
     await expect(server.select("account", [])).resolves.toMatchObject([{ id: 1, name: "Anne", tier: "free" }]);
+
+    send.mockClear();
+    await Local.update(1, { tier: "paid" });
+
+    expect(send).not.toHaveBeenCalled();
+    await expect(Local.where({}, 1)).resolves.toMatchObject([{ id: 1 }]);
 
     for (const [request] of send.mock.calls)
       expect(JSON.stringify(request)).not.toMatch(/tier|made|"at"/);

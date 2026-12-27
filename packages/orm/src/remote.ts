@@ -209,7 +209,10 @@ class Remote extends Connection {
 
   async update(table: string, id: Connection.Key, data: Record<string, any>){
     const [type, map] = target(this, table);
-    await send(this, { v: 1, op: "update", type, id: map.id(id), data: map.values(data) });
+    const values = map.values(data);
+
+    if (Object.keys(values).length)
+      await send(this, { v: 1, op: "update", type, id: map.id(id), data: values });
   }
 
   async remove(table: string, id: Connection.Key){
@@ -415,7 +418,7 @@ async function answer(
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...within] as Type.Constraint[];
-        const order = decoded && !request.limit ? ordering(type, where).filter(([name]) => visible(type.fields.get(name)!)) : [];
+        const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || !type.fields.get(name)!.internal) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
 
