@@ -1,20 +1,24 @@
-<h1 align="center">@expressive/router</h1>
+<h1 align="center">@expressive/url</h1>
 
 <p align="center">
   Class-based declarative router built on Expressive MVC.
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@expressive/router"><img alt="NPM" src="https://badge.fury.io/js/%40expressive%2Frouter.svg"></a>
+  <a href="https://www.npmjs.com/package/@expressive/url"><img alt="NPM" src="https://badge.fury.io/js/%40expressive%2Furl.svg"></a>
 </p>
 
 ---
 
 A host-agnostic router for [Expressive MVC](https://github.com/gabeklein/expressive). Routes are declared as nested JSX, matching is computed lexically from that tree (not a separate config), and navigation state lives on a reactive `Router` any component can read or drive.
 
+The URL is the state: `Router` keeps its path, query and hash in memory on any host, and `BrowserRouter` binds them to the address bar.
+
 ```bash
-npm install @expressive/router @expressive/react react
+npm install @expressive/url @expressive/react react
 ```
+
+Published as `@expressive/router` before 0.14. Swap the dependency and import paths; exports are unchanged.
 
 ## Declaring routes
 
@@ -22,7 +26,7 @@ Routes nest to mirror the URL. `to` is the pattern segment, `as` is the page (or
 
 ```tsx
 import '@expressive/react'; // registers the host adapter
-import { BrowserRouter, Route } from '@expressive/router';
+import { BrowserRouter, Route } from '@expressive/url';
 
 <BrowserRouter>
   <Route as={RootLayout}>
@@ -52,7 +56,7 @@ Siblings competing for the same slot arbitrate **first-match by declaration orde
 A page reads the nearest `Route` from context with `get()` and uses its reactive getters:
 
 ```tsx
-import { Route } from '@expressive/router';
+import { Route } from '@expressive/url';
 
 const BlogPost = () => {
   const { match } = Route.get(); // nearest Route in context; subscribes
@@ -126,7 +130,7 @@ protocol-relative targets remain browser-owned. It exposes its own match state,
 so active styling needs no separate component:
 
 ```tsx
-import { Link } from '@expressive/router';
+import { Link } from '@expressive/url';
 
 <Link to="blog">Blog</Link>
 <Link to="/posts?page=2" replace>Page 2</Link>
@@ -157,7 +161,7 @@ and the nearest `Route` catches it and navigates - replacing the entry on a cold
 load, pushing during in-app navigation:
 
 ```tsx
-import { Redirect } from '@expressive/router';
+import { Redirect } from '@expressive/url';
 
 class Account extends Component {
   session = get(Session);
@@ -203,7 +207,7 @@ fields suspend through the Route boundary.
 | `Group` | A nested section; transparent by default - override to turn route nesting into headed sections. |
 
 ```tsx
-import { NavLinks } from '@expressive/router';
+import { NavLinks } from '@expressive/url';
 
 class SideNav extends NavLinks {
   List = (props) => <ul className="side">{props.children}</ul>;

@@ -73,8 +73,8 @@ const CASES = [
            console.log(mvc, dom);`
   },
   {
-    name: 'router: everything',
-    code: `import * as all from '@expressive/router'; console.log(all);`
+    name: 'url: everything',
+    code: `import * as all from '@expressive/url'; console.log(all);`
   },
   {
     name: 'inspect: install',
@@ -85,9 +85,9 @@ const CASES = [
     code: `import { Steps } from '@expressive/steps'; console.log(Steps);`
   },
   {
-    name: 'react + router',
+    name: 'react + url',
     code: `import * as a from '@expressive/react';
-           import * as b from '@expressive/router';
+           import * as b from '@expressive/url';
            console.log(a, b);`
   }
 ];

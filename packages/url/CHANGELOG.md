@@ -1,4 +1,4 @@
-# @expressive/router
+# @expressive/url
 
 ## 0.13.1
 

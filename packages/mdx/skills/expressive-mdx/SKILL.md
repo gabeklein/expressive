@@ -121,7 +121,7 @@ Content under each heading like the first is a step.
 - `Tabs` takes one block per label. Wrap several in a `<div>`.
 - `Card` and markdown links stay in the app for a path inside the section, and leave it otherwise.
 - Replace one as any other member: `Callout = Note`.
-- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-router/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
+- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-url/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
 
 ```tsx
 // app/(blog)/index.tsx - index.mdx beside it is /blog

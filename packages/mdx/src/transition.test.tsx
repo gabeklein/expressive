@@ -3,7 +3,7 @@
 import { Component } from '@expressive/mvc';
 import { render } from '@expressive/dom';
 import { Route } from '@expressive/dev';
-import { BrowserRouter } from '@expressive/router';
+import { BrowserRouter } from '@expressive/url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { Compiled, Prose } from '.';
