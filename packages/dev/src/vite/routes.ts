@@ -2,6 +2,8 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
+import { isClass, moduleOf } from "@expressive/rpc/vite";
+
 import type { Key } from "./params";
 import { contentOf, isScript, isServer, misnamed, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
 import { importRel, UNMATCHED } from "./project";
@@ -325,7 +327,7 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
 
 type Listed = ServerModule & { calls: string[] };
 
-type Read = { gate: boolean; classDefault?: boolean; calls: string[] } | { error: string };
+type Read = { gate: boolean; classDefault?: boolean; calls: string[]; classes: boolean } | { error: string };
 
 /** Each `_` module's gate, class default and calls, or why it doesn't parse. */
 async function readServer(root: RouteNode): Promise<Map<string, Read>> {
@@ -342,7 +344,9 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
     try {
       const { exports, classDefault } = await scanExports(source, file);
 
-      return [file, { gate: exports.includes("default"), classDefault, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
+      const classes = [...moduleOf(file, source).exports].some(([name, value]) => name !== "default" && isClass(value) && value.superClass && !(value.superClass.type === "Identifier" && value.superClass.name === "Error"));
+
+      return [file, { gate: exports.includes("default"), classDefault, classes, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
     } catch (error) {
       return [file, { error: message(error) }];
     }
@@ -358,7 +362,7 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
     const own = (node.server ?? []).map(({ file, module }) => {
       const name = nameOf(appDir, file);
       const scan = read.get(file)!;
-      const { gate, classDefault, calls } = "error" in scan ? { gate: false, classDefault: false, calls: [] } : scan;
+      const { gate, classDefault, calls, classes } = "error" in scan ? { gate: false, classDefault: false, calls: [], classes: false } : scan;
       const at = module ? [...path, module] : path;
       const folder = module && node.children.find(child => child.dir && child.segment.toLowerCase() === module.toLowerCase())?.dir;
       const problems: string[] = [];
@@ -371,14 +375,14 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
 
       modules.push(listed);
 
-      return { listed, module, calls: !!calls.length || "error" in scan };
+      return { listed, module, calls: !!calls.length || classes || "error" in scan };
     });
 
     const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.param ? `:${child.param.name}` : child.segment])).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
     for (const { listed, module, calls } of own)
-      if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: \`_\` names are server modules, and its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
+      if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: \`_\` names are server modules, and its default gates nothing - ${module ? "the module exports no async function or remote class" : "no `_` module at or below its folder exports an async function or a remote class"}. Export a call, or remove the gate.`);
 
     return any;
   })(root, []);

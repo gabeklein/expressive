@@ -7,6 +7,7 @@ import type { ModuleRunner } from "vite/module-runner";
 import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import { pickup, viteConfigFile } from "./config";
+import { forwardsOf } from "./api";
 import { canonical, STYLE } from "./private";
 import type { Loaded, Modules, RouteTypes } from "./routes";
 import { scanExports } from "./scan";
@@ -34,7 +35,7 @@ const BLANK = `const Blank = new Proxy(Error, {
 
 /**
  * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty
- * but for a blank class per class one exports by name, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
+ * but for a blank class per class one exports by name, or re-exports from another, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string, types?: RouteTypes) {
@@ -48,9 +49,11 @@ export function stubbed(root: string, types?: RouteTypes) {
       if (BUILT.test(id)) return CALLS + id;
       if (STYLE.test(id.split("?")[0])) return SHEET;
 
-      const resolved = await context.resolve(id, importer, { skipSelf: true });
+      const from = importer && fileOf(importer);
+      const resolved = await context.resolve(id, from, { skipSelf: true });
 
       if (resolved && api(resolved.id)) return stubOf(resolved.id.split("?")[0]);
+      if (from && api(from)) return CALLS;
     },
     load(id: string) {
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
@@ -63,15 +66,24 @@ export function stubbed(root: string, types?: RouteTypes) {
 /** The id generation loads server module `file` under, where a route imports it. */
 export const stubOf = (file: string) => `${CALLS}${file}.js`;
 
+const fileOf = (id: string) => (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
+
 function blanks(id: string) {
-  const file = (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
+  const file = fileOf(id);
 
   if (!SCRIPT.test(file) || !existsSync(file)) return "";
 
-  const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+  const source = readFileSync(file, "utf8");
+  const { exports } = moduleOf(file, source);
   const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
 
-  return (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
+  const forwards = forwardsOf(file, source).map(({ name, take, from }) => {
+    const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
+
+    return `export ${take === "*" ? `*${as}` : `{ ${JSON.stringify(take)}${as} }`} from ${JSON.stringify(from)};\n`;
+  });
+
+  return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
 const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({

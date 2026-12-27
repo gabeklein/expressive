@@ -137,7 +137,7 @@ function remoteLines({ remotes = [] }: Exposed, local: (name: string) => string)
       imports.push(`import { ${base} as ${bases.get(key)} } from ${JSON.stringify(from)};`);
     }
 
-    return `export const ${name} = ${local("remote")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
+    return `export const ${name} = /* @__PURE__ */ ${local("remote")}(${parent ?? bases.get(key)}, ${local("at")}, ${JSON.stringify(name)});`;
   });
 
   return { imports, lines };
