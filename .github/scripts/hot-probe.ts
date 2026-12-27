@@ -1911,15 +1911,15 @@ async function routeHooks() {
 export default class Counter extends Route {
   count = 0;
 
-  protected Layout({ children }) {
+  Layout({ children }) {
     return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
   }
 
-  protected Index() {
+  Index() {
     return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
   }
 
-  protected Default({ path }) {
+  Default({ path }) {
     return <p id="lost">${lost} {path} {this.count}</p>;
   }
 }

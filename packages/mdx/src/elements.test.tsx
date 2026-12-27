@@ -5,7 +5,7 @@ import { render } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
 import { Route } from '@expressive/dev';
 import * as runtime from '@expressive/dev/jsx-runtime';
-import { Router } from '@expressive/url';
+import { Router } from '../test.router';
 import remarkGfm from 'remark-gfm';
 import { expect, it } from 'vitest';
 

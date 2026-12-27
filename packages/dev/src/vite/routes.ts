@@ -13,15 +13,14 @@ import { web } from "../web";
 
 const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
 const MENTIONS = new RegExp(`\\b(${LEGACY.join("|")})\\b`);
-const MARK = Symbol.for("@expressive/dev#route");
 export const CALL = "call.ts";
 
 /** Named route exports that no longer count, and what replaced each. */
 const REMOVED: Record<string, string> = {
-  Page: "protected Index() on the Route",
-  Layout: "protected Layout() on the Route",
-  Loading: "protected Fallback() on the Route",
-  Catch: "protected Catch() on the Route",
+  Page: "Index() on the Route",
+  Layout: "Layout() on the Route",
+  Loading: "Fallback() on the Route",
+  Catch: "Catch() on the Route",
   Params: "a [name] folder or file on the route's path - [id]/ or [id].tsx",
   label: "a label field",
   paths: "static paths()",
@@ -29,7 +28,7 @@ const REMOVED: Record<string, string> = {
 };
 
 /** A module loaded at generation - its exports, or what loading it threw. */
-export type Loaded = { module: Record<string, unknown>; component?: boolean } | { error: unknown };
+export type Loaded = { module: Record<string, unknown>; component?: boolean; route?: Function } | { error: unknown };
 
 /** How generation reads route modules: the names a source exports, and the modules themselves, imported in Node. */
 export interface Modules {
@@ -116,7 +115,7 @@ export interface ServerModule {
   problems: string[];
 }
 
-const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "used", "loads", "preload", "App"];
+const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "files", "used", "loads", "preload", "App"];
 
 export async function generateRoutes(appDir: string, outDir: string, modules: Modules): Promise<string> {
   const root = await scanApp(appDir, modules);
@@ -130,7 +129,8 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     'import { NotFound, Route, Router } from "@expressive/dev";',
     ...imports,
     "",
-    'const route = Route[Symbol.for("@expressive/dev#route")];',
+    'const route = Router[Symbol.for("@expressive/dev#route")];',
+    'const files = Router[Symbol.for("@expressive/dev#files")];',
     `const missing = Object.assign(() => { throw Object.assign(new NotFound(), { [Symbol.for("${UNMATCHED}")]: true }); }, { [Symbol.for("${UNMATCHED}")]: true });`,
     ...(tree.includes("as={lost}") ? ["const lost = () => { throw new NotFound(); };"] : []),
     "const Bare = () => null;",
@@ -144,7 +144,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     "",
     'if (import.meta.hot) import.meta.hot.on("vite:afterUpdate", payload => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: payload.updates.map(update => update.path) })));',
     "",
-    "const App = (props) => (\n  <Router {...props}>", tree, "  </Router>\n);\n",
+    "const App = (props) => (\n  <Router {...props}>{files(", tree, "  )}</Router>\n);\n",
     "export default App;\n",
   ].join("\n");
 }
@@ -391,12 +391,14 @@ const modulesOf = (node: RouteNode): RouteNode[] => [...(node.file && !node.data
 
 /** The `pages` a Route class lists - none for another module, or one `read` will fail. */
 function listOf(loaded?: Loaded): string[] | undefined {
-  const type = loaded && "module" in loaded && loaded.module.default;
+  if (!loaded || "error" in loaded) return;
 
-  if (typeof type != "function" || !(MARK in type)) return;
+  const type = loaded.module.default;
+
+  if (!routing(type, loaded.route)) return;
 
   try {
-    const sample = new (type as unknown as new () => { pages?: string[]; set(value: null): void })();
+    const sample = new (type as new () => { pages?: string[]; set(value: null): void })();
     const { pages } = sample;
 
     sample.set(null);
@@ -404,6 +406,14 @@ function listOf(loaded?: Loaded): string[] | undefined {
     return unlistable(pages) ? undefined : pages;
   } catch {}
 }
+
+/** Whether a value is a class extending `route` - the `Route` loaded beside it. */
+const routing = (type: unknown, route?: Function): boolean => !!route && typeof type == "function" && (type === route || type.prototype instanceof route);
+
+/** The getters that tell a class extending any copy of `Route`, without loading one to compare. */
+export const MEMBERS = ["anchor", "matched", "matches"];
+
+export const extendsRoute = (type: unknown): boolean => typeof type == "function" && MEMBERS.every(key => key in (type.prototype ?? {}));
 
 /** What is wrong with a `pages` value. */
 function unlistable(pages: unknown): string | undefined {
@@ -664,7 +674,9 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
 
   if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from @expressive/dev.`);
   if (!/^class\b/.test(Function.prototype.toString.call(value))) return { kind: "function" };
-  if (!(MARK in value)) {
+  if (!routing(value, loaded.route)) {
+    if (extendsRoute(value) && !loaded.route) throw new Error(`${name}: ${value.name} extends Route, but @expressive/dev didn't load to check it against - install it in the app.`);
+    if (extendsRoute(value)) throw new Error(`${name}: ${value.name} extends Route from another copy of @expressive/url than the one @expressive/dev uses, so it isn't a file route - import Route from @expressive/dev, or install one version of @expressive/url.`);
     if (loaded.component) return { kind: "function" };
     throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
   }
@@ -690,8 +702,8 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
       kind: "class",
       label,
       meta,
-      index: overrides(value, "Index"),
-      lost: overrides(value, "Default"),
+      index: overrides(value, "Index", loaded.route!),
+      lost: overrides(value, "Default", loaded.route!),
       paths: typeof (value as { paths?: unknown }).paths == "function",
       fields: { ...sample },
     };
@@ -703,8 +715,8 @@ function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Whether a route class declares `key` below `Route`. */
-function overrides(type: Function, key: string): boolean {
-  for (let proto = type.prototype; !Object.prototype.hasOwnProperty.call(proto.constructor, MARK); proto = Object.getPrototypeOf(proto))
+function overrides(type: Function, key: string, base: Function): boolean {
+  for (let proto = type.prototype; proto !== base.prototype; proto = Object.getPrototypeOf(proto))
     if (Object.prototype.hasOwnProperty.call(proto, key)) return true;
 
   return false;
