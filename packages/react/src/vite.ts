@@ -140,13 +140,13 @@ const patchClasses = (id: string, classes: string[]) => `\
   const __hot = __accept(${id}, { ${classes.join(', ')} });
   ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
 
-/** The browser may run modules loaded together out of order; one older than the last to run takes its classes and changes nothing. */
+/** plugin-react has each module import itself, so one saved again as it loads runs after its newer version. It then takes the classes in place and changes nothing. */
 const newest = (classes: string[], update: string) => `\
   const __at = Number(new URL(import.meta.url).searchParams.get('t'));
-  if (__at < import.meta.hot.data.at) {
+  if (__at < import.meta.hot.data.expressiveAt) {
   ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${name} || ${name};`).join('\n  ')}
   } else {
-  import.meta.hot.data.at = __at;
+  import.meta.hot.data.expressiveAt = __at;
 ${update}
   }`;
 
@@ -156,11 +156,13 @@ ${update}
   const __exports = { ${record} };
   import.meta.hot.accept((next) => {
     if (!next) return;
+    let changed;
     for (const key in __exports) {
       const after = next[key];
-      if (after !== __exports[key] && !(after?.prototype instanceof __Model) && (typeof after != 'function' || !/^[A-Z]/.test(after.name)))
-        return import.meta.hot.invalidate(\`"\${key}" export cannot be hot-patched.\`);
+      if (after !== __exports[key] && !(after?.prototype instanceof __Model) && (typeof after != 'function' || !/^[A-Z]/.test(after.name))) changed ||= key;
+      __exports[key] = after;
     }
+    if (changed) import.meta.hot.invalidate(\`"\${changed}" export cannot be hot-patched.\`);
   });
 }`;
 

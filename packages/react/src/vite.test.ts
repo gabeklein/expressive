@@ -307,6 +307,18 @@ describe('update', () => {
     expect(hot.invalidate).not.toHaveBeenCalled();
   });
 
+  it('will compare an update with the last one, though the module ran before it', async () => {
+    const { hot } = await run(source, { locals });
+    const [[apply]] = hot.accept.mock.calls;
+
+    apply({ ...locals, value: 2 });
+    apply({ ...locals, value: 2 });
+    expect(hot.invalidate).toHaveBeenCalledTimes(1);
+
+    apply({ ...locals, value: 1 });
+    expect(hot.invalidate).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])('will invalidate importers of another changed export (ssr: %s)', async (ssr) => {
     const { hot } = await run(source, { locals, ssr });
 
