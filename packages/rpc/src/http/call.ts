@@ -1,8 +1,9 @@
-import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, attempt, fault, inFolder, locate, paramsOf, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
 import { ensureInstalled, pass, within } from "../context";
-import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
+import { ERRORS, Forbidden, MethodNotAllowed, NotFound } from "../errors";
+import { heldBy, servedAt, type Reach } from "../remote";
 import { reserved, walk, type Tree } from "../route";
 
 export interface HandlerOptions {
@@ -48,12 +49,42 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const key = path.join("/");
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
+    const reach: Reach = async (type, run) => {
+      const address = servedAt(type)?.split("/").filter(Boolean).slice(prefix.length) ?? [];
+      const other = walk(tree, address.slice(0, -1), address.at(-1) ?? "");
+
+      if (!other || heldBy(other.fn)?.type !== type) throw unreached(type);
+      if (address.slice(0, -1).join("/") === path.slice(0, -1).join("/")) return run();
+
+      return gated(type, run, inside => within(request, address.slice(0, -1), inside, other.seats));
+    };
+
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), async () => respond(await attempt(() => found.fn(...args), [], dev, table)), found.seats, fail));
+      within(request, path.slice(0, -1), async () => respond(await attempt(() => invoke(found.fn, args, reach), [], dev, table)), found.seats, fail));
   };
 }
 
 type Fail = (error: unknown, headers?: Record<string, string>) => Promise<Response>;
+
+const unreached = (type: Function) => new Forbidden(`${type.name} can't be reached by this request.`);
+
+const invoke = (fn: (...args: any[]) => unknown, args: unknown[], reach: Reach) => {
+  const held = heldBy(fn);
+
+  return held ? held.answer(args[0], reach) : fn(...args);
+};
+
+async function gated<T>(type: Function, run: () => T | Promise<T>, enter: (inside: () => Promise<void>) => Promise<unknown>): Promise<T> {
+  let passed: { value: T } | undefined;
+
+  await enter(async () => {
+    passed = { value: await run() };
+  });
+
+  if (!passed) throw unreached(type);
+
+  return passed.value;
+}
 
 async function answer(request: Request, signature: Signature | undefined, sites: boolean, fail: Fail, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
   const refused = refusal(request, sites);
@@ -85,8 +116,22 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
 
   if (!fn) return fail(new NotFound("Not found."));
 
+  const reach: Reach = async (type, run) => {
+    if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
+
+    const params = paramsOf(found!.endpoint.pattern, found!.segments);
+    const address = servedAt(type)?.split("/").filter(Boolean).slice(skip) ?? [];
+    const folder = address.slice(0, -1).map(part => (part === "*" ? undefined : part.startsWith(":") ? params[part.slice(1)] && encodeURIComponent(params[part.slice(1)]) : part));
+    const other = folder.includes(undefined) ? undefined : await locate(list, folder as string[], address.at(-1) ?? "");
+
+    if (!other?.fn || heldBy(other.fn)?.type !== type) throw unreached(type);
+    if (other.found!.endpoint === found!.endpoint) return run();
+
+    return gated(type, run, inside => inFolder({ request, found: other.found, seats }, inside, error => { throw error; }));
+  };
+
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail));
+    inFolder({ request, found, seats }, async () => respond(await attempt(() => invoke(fn, args, reach), list, dev, ERRORS)), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;

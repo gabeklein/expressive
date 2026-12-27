@@ -155,7 +155,7 @@ export async function inFolder<T>({ request, found, seats }: Folder, run: () => 
   return within(request, segments, run, along, fail, paramsOf(endpoint.pattern, segments), depths);
 }
 
-function paramsOf(pattern: string[], segments: string[]): Record<string, string> {
+export function paramsOf(pattern: string[], segments: string[]): Record<string, string> {
   const params: Record<string, string> = {};
 
   pattern.forEach((part, i) => {

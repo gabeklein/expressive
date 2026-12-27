@@ -6,6 +6,7 @@ import type { Endpoint, Seats } from "../call";
 import { Current, install } from "../context";
 import { Cookies } from "../cookies";
 import { Forbidden, MethodNotAllowed } from "../errors";
+import { serve } from "../remote";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
 
@@ -437,5 +438,145 @@ describe("a server the app runs", () => {
     const app = scoped({ fetch: async (request: Request) => new Response(Current.get().url.pathname + (request === Current.get().request ? "" : "?")) });
 
     expect(await (await app.fetch(new Request("http://localhost/events")))!.text()).toBe("/events");
+  });
+});
+
+describe("a class a call serves", () => {
+  install();
+
+  class Role extends Model {
+    name = Current.get().request.headers.get("role") ?? "";
+
+    protected new() {
+      if (!this.name) throw new Forbidden("Sign in.");
+    }
+  }
+
+  class Base {
+    static others: Record<string, Function> = {};
+
+    static async serve(this: typeof Base, body: { to?: string }, reach: (type: Function, run: () => unknown) => Promise<unknown>) {
+      const { name } = this;
+
+      return body.to ? `${name} > ${await reach(Base.others[body.to], () => `${body.to} as ${Role.get(false)?.name ?? "anyone"}`)}` : name;
+    }
+  }
+
+  class Open extends Base {}
+  class Peer extends Base {}
+  class Admin extends Base {}
+  class Shut extends Base {}
+  class Stray extends Base {}
+  class Moved extends Base {}
+  class Plain extends Base {}
+
+  const body = (to?: string) => JSON.stringify([{ to }]);
+
+  describe("in a tree", () => {
+    const gates = vi.fn();
+    const held = serve({ "/api/notes/Open": Open, "/api/notes/Peer": Peer, "/api/admin/users/Admin": Admin, "/api/shut/Shut": Shut, "/api/notes/Moved": Moved, "/api/notes/plain": Plain });
+    const tree = {
+      notes: { Open: held["/api/notes/Open"], Peer: held["/api/notes/Peer"], Moved: held["/api/notes/Peer"], plain: async () => "plain" },
+      admin: route(() => void (gates(), Role.new()), { users: { Admin: held["/api/admin/users/Admin"] } }),
+      shut: route(() => new Response("shut"), { Shut: held["/api/shut/Shut"] }),
+    };
+    const handle = handler(tree, { base: "/api" });
+
+    const ask = async (to?: string, role?: string) => {
+      Base.others = { Peer, Admin, Shut, Stray, Moved, Plain };
+
+      const response = await handle(fetched(request("/api/notes", "Open", body(to), "application/json", role ? { role } : {})));
+
+      return { status: response!.status, body: await response!.json() };
+    };
+
+    it("will answer through its static serve", async () => {
+      expect(await ask()).toEqual({ status: 200, body: "Open" });
+    });
+
+    it("will reach a class of the same module at once", async () => {
+      expect(await ask("Peer")).toEqual({ status: 200, body: "Open > Peer as anyone" });
+      expect(gates).not.toHaveBeenCalled();
+    });
+
+    it("will reach another class inside its gates", async () => {
+      expect(await ask("Admin", "root")).toEqual({ status: 200, body: "Open > Admin as root" });
+      expect(gates).toHaveBeenCalledTimes(1);
+      expect(await ask("Admin")).toEqual({ status: 403, body: { type: "http:Forbidden", detail: "Sign in.", status: 403 } });
+    });
+
+    it("will not reach a class whose gates answer, or one no call serves", async () => {
+      const refused = (name: string) => ({ status: 403, body: { type: "http:Forbidden", detail: `${name} can't be reached by this request.`, status: 403 } });
+
+      expect(await ask("Shut")).toEqual(refused("Shut"));
+      expect(await ask("Stray")).toEqual(refused("Stray"));
+      expect(await ask("Moved")).toEqual(refused("Moved"));
+      expect(await ask("Plain")).toEqual(refused("Plain"));
+    });
+  });
+
+  describe("among endpoints", () => {
+    class Note extends Base {}
+    class Mate extends Base {}
+    class Boss extends Base {}
+    class Shed extends Base {}
+    class Late extends Base {}
+    class Team extends Base {}
+    class File extends Base {}
+
+    const others: Record<string, Function> = { Mate, Boss, Shed, Late, Team, File, Stray };
+
+    const seen = vi.fn();
+    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/shut/Shed": Shed });
+    const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
+    const endpoints: Endpoint[] = [
+      at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
+      at(["org", ":org", "people"], { Boss: held["/api/org/:org/people/Boss"] }),
+      at(["team", ":team"], { Team: held["/api/team/:team/Team"] }),
+      at(["files", "*"], { File: held["/api/files/*/File"] }),
+      at(["shut"], { Shed: held["/api/shut/Shed"] }),
+      { pattern: ["late"], signatures: { Late: [] }, exports: async () => ({ calls: serve({ "/api/late/Late": Late }) && { Late: serve({ "/api/late/Late": Late })["/api/late/Late"] }, classes: {} }) },
+      { pattern: ["broken"], signatures: { Gone: [] }, exports: async () => { throw new Error("No module."); } },
+    ];
+
+    const seats: Seats = async pattern => {
+      const folder = pattern.join("/");
+
+      if (folder === "shut") return () => new Response("shut");
+      if (folder === "org/:org/people") return () => void (seen(Current.get().params), Role.new());
+    };
+
+    const ask = async (to?: string, role?: string) => {
+      Base.others = others;
+
+      const response = await dispatch(fetched(request("/api/org/a%20b/notes", "Note", body(to), "application/json", role ? { role } : {})), () => endpoints, false, seats, 1);
+
+      return { status: response.status, body: await response.json() };
+    };
+
+    const refused = (name: string) => ({ status: 403, body: { type: "http:Forbidden", detail: `${name} can't be reached by this request.`, status: 403 } });
+
+    it("will reach a class of the same module at once", async () => {
+      expect(await ask()).toEqual({ status: 200, body: "Note" });
+      expect(await ask("Mate")).toEqual({ status: 200, body: "Note > Mate as anyone" });
+      expect(seen).not.toHaveBeenCalled();
+    });
+
+    it("will reach another class inside its gates, with the params the request shares", async () => {
+      expect(await ask("Boss", "root")).toEqual({ status: 200, body: "Note > Boss as root" });
+      expect(seen).toHaveBeenCalledExactlyOnceWith({ org: "a b" });
+      expect(await ask("Boss")).toEqual({ status: 403, body: { type: "http:Forbidden", detail: "Sign in.", status: 403 } });
+    });
+
+    it("will find a class in a module not loaded yet", async () => {
+      expect(await ask("Late")).toEqual({ status: 200, body: "Note > Late as anyone" });
+    });
+
+    it("will not reach a class behind a param the request lacks, a rest path, a gate's answer or no call", async () => {
+      expect(await ask("Team")).toEqual(refused("Team"));
+      expect(await ask("File")).toEqual(refused("File"));
+      expect(await ask("Shed")).toEqual(refused("Shed"));
+      expect(await ask("Stray")).toEqual(refused("Stray"));
+    });
   });
 });

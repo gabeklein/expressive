@@ -9,9 +9,30 @@ export interface Link {
 }
 
 /**
+ * Given to a class's static `serve` - runs `run` inside the gates of another class the request names.
+ *
+ * Rejects when no call serves `type`, or its gates answer the request themselves. A class in the module being called runs at once, its gates already passed.
+ */
+export type Reach = <T>(type: Function, run: () => T | Promise<T>) => Promise<T>;
+
+interface Held {
+  type: Function;
+  answer(body: unknown, reach?: Reach): unknown;
+}
+
+const HELD = new WeakMap<Function, Held>();
+const ADDRESS = new WeakMap<Function, string>();
+
+/** The class a call from `serve` answers for, and its answer given a `reach`. */
+export const heldBy = (call: Function) => HELD.get(call);
+
+/** The address `type` was last served at. */
+export const servedAt = (type: Function) => ADDRESS.get(type);
+
+/**
  * The call answering each remote class's stand-in, by the address the class is served at.
  *
- * Each `send` of a stand-in reaches its class's static `serve(body)`, called on that class.
+ * Each `send` of a stand-in reaches its class's static `serve(body, reach)`, called on that class.
  * Throws if a class has no static `serve`.
  */
 export function serve(classes: Record<string, unknown>): Record<string, (body: unknown) => unknown> {
@@ -23,7 +44,15 @@ export function serve(classes: Record<string, unknown>): Record<string, (body: u
     if (typeof serve != "function")
       throw new Error(`${address}: ${address.slice(address.lastIndexOf("/") + 1)} has no static serve() - the package its base is from must define one to answer its rpc-runtime.`);
 
-    served[address] = (body: unknown) => serve.call(cls, body);
+    const type = cls as Function;
+    const answer = (body: unknown, reach?: Reach) => serve.call(type, body, reach);
+    const call = (body: unknown) => answer(body);
+
+    HELD.set(call, { type, answer });
+
+    ADDRESS.set(type, address);
+
+    served[address] = call;
   }
 
   return served;
