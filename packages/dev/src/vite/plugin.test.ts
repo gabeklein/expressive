@@ -3060,7 +3060,8 @@ describe("vite host", () => {
         name: "page",
         enforce: "pre",
         api: { expressiveRoutes: { extensions: [".page"] } },
-        transform: (code, id) => (id.endsWith(".page") ? `${code}\nexport default () => [Thing.name, Pen.name];` : undefined),
+        load: id => (id.endsWith("?part") ? "export const part = 1;" : undefined),
+        transform: (code, id) => (id.endsWith(".page") ? `import { part } from "${id}?part"; ${code}\nexport default () => [Thing.name, Pen.name, part];` : undefined),
       };
       const files = {
         ...STORE,
@@ -3074,10 +3075,11 @@ describe("vite host", () => {
       const server = await serve(realpathSync(project(files)), expressive(), SOURCES, [page]);
       await server.listen(0);
       await server.transformRequest("/app/guide.page");
+      await server.transformRequest("/app/guide.page?part");
 
       expect(await Promise.all(paths.map(async path => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status))).toEqual([200, 404, 404, 200, 200]);
 
-      const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "vite.config.mjs": `export default { plugins: [{ ...${JSON.stringify(page)}, transform: ${page.transform} }] };` }), { env: false, plugins: [page] });
+      const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "vite.config.mjs": `export default { plugins: [{ ...${JSON.stringify(page)}, load: ${page.load}, transform: ${page.transform} }] };` }), { env: false, plugins: [page] });
 
       expect(await Promise.all(paths.map(async path => (await app.fetch(new Request(`http://localhost/api/${path}`, sent([{}])), {}, {})).status))).toEqual([200, 404, 404, 200, 404]);
     });
@@ -3101,7 +3103,8 @@ describe("vite host", () => {
         "app/index.tsx": PAGE,
         "api/a.ts": "import { Table } from 'store'; export class Note extends Table {} export class Only extends Table {}",
         "api/b.ts": "import { Table } from 'store'; export class Note extends Table {} export * as back from './shadow';",
-        "api/shadow.ts": "export const Note = 1; export * from './a'; export * from './shadow'; export * from '../lib/plain'; export * as own from './b';",
+        "api/shadow.ts": "export const Note = 1; export * from './a'; export * from './shadow'; export * from '../lib/plain'; export * as own from './b'; export * from './twin';",
+        "api/twin.ts": "import { Table } from 'store'; export class Twin extends Table {} export class Only extends Table {}",
         "lib/plain.ts": "export const plain = 1;",
         "api/both.ts": "export * from './a'; export * from './b';",
         "api/same.ts": "export * from './a'; export * from './again';",
@@ -3120,7 +3123,7 @@ describe("vite host", () => {
       const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "app/index.tsx": "import { x } from '../lib/whole'; export default () => <h1>{String(x)}</h1>;" }), { env: false });
       const status = async (name: string) => (await app.fetch(new Request(`http://localhost/api/${name}`, sent([{}])), {}, {})).status;
 
-      expect([await status("a/Note"), await status("a/Only"), await status("b/Note")]).toEqual([404, 200, 200]);
+      expect([await status("a/Note"), await status("a/Only"), await status("twin/Only"), await status("twin/Twin"), await status("b/Note")]).toEqual([404, 404, 404, 200, 200]);
     });
 
     it("will serve what a page's index gives it as it changes, and nothing once the page is gone, in dev", async () => {
@@ -3162,7 +3165,11 @@ describe("vite host", () => {
 
       writeFileSync(join(root, "api/hub.ts"), "export async function more() {}");
       server.watcher.emit("change", join(root, "api/hub.ts"));
-      await vi.waitFor(async () => expect((await statuses())[0]).toBe(404));
+      await vi.waitFor(async () => expect(await statuses()).toEqual([404, 404]));
+
+      writeFileSync(join(root, "api/hub.ts"), "export { Note } from './notes';");
+      server.watcher.emit("change", join(root, "api/hub.ts"));
+      await vi.waitFor(async () => expect(await statuses()).toEqual([200, 200]));
 
       server.watcher.emit("unlink", join(root, "app/index.tsx"));
       expect(await statuses()).toEqual([404, 404]);

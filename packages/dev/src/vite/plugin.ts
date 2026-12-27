@@ -286,15 +286,37 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
   type Taken = [route: ApiFile, names: string[] | "*"];
 
-  const forwardedBy = async (context: Pick<Rollup.PluginContext, "resolve">, { file }: ApiFile) =>
-    Promise.all(
-      forwardsOf(file, readFileSync(file, "utf8")).map(async forward => {
-        const target = await sourcing(context).resolve(forward.from, file);
-        const route = target ? apiRoute(target) : undefined;
+  type Forwarded = ReturnType<typeof forwardsOf>[number] & { route?: ApiFile };
 
-        return { ...forward, route: route?.kind === "call" ? route : undefined };
-      }),
-    );
+  const surfaces = new Map<string, { at: number; surface: Promise<{ forwards: Forwarded[]; local: Set<string> }> }>();
+
+  /** What a plain module re-exports, by the module it is from, and the names it exports itself - kept until `api/` changes. */
+  const surfaceOf = (context: Pick<Rollup.PluginContext, "resolve">, { file }: ApiFile) => {
+    const at = statSync(file).mtimeMs;
+    const known = surfaces.get(file);
+
+    if (known?.at === at) return known.surface;
+
+    const read = async () => {
+      const source = readFileSync(file, "utf8");
+      const forwards = await Promise.all(
+        forwardsOf(file, source).map(async forward => {
+          const target = await sourcing(context).resolve(forward.from, file);
+          const route = target ? apiRoute(target) : undefined;
+
+          return { ...forward, route: route?.kind === "call" ? route : undefined };
+        }),
+      );
+
+      return { forwards, local: new Set(moduleOf(file, source).exports.keys()) };
+    };
+
+    const surface = read();
+
+    surfaces.set(file, { at, surface });
+
+    return surface;
+  };
 
   /** Where `name` of the plain module `route` is declared, through re-exports - `undefined` for nothing the client may take. */
   const declaredIn = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, name: string, seen = new Set<string>()): Promise<Taken | undefined> => {
@@ -307,12 +329,12 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
     if (calls.includes(name) || [...errors, ...remotes].some(found => found.name === name) || named?.[name]) return [route, [name]];
 
-    const forwards = await forwardedBy(context, route);
+    const { forwards, local } = await surfaceOf(context, route);
     const own = forwards.find(forward => forward.name === name);
 
     if (own) return own.route && (own.take === "*" ? [own.route, "*"] : declaredIn(context, own.route, own.take, seen));
 
-    if (types?.includes(name) || moduleOf(route.file, readFileSync(route.file, "utf8")).exports.has(name)) return;
+    if (types?.includes(name) || local.has(name)) return;
 
     let only: Taken | undefined;
 
@@ -326,15 +348,28 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     return only;
   };
 
-  /** Every name the plain module `route` gives the client, through re-exports. */
-  const namesOf = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, seen = new Set<string>()): Promise<string[]> => {
-    if (seen.has(route.file)) return [];
+  /** Where each name the plain module `route` gives the client is declared - `undefined` for one it may not take. */
+  const allIn = async (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile, seen = new Set<string>()): Promise<Map<string, Taken | undefined>> => {
+    const names = new Map<string, Taken | undefined>();
+
+    if (seen.has(route.file)) return names;
     seen.add(route.file);
 
-    const { calls, errors, remotes, named } = await scanOf(context, route);
-    const through = await Promise.all((await forwardedBy(context, route)).map(({ name, route: next }) => (name !== undefined ? [name] : next ? namesOf(context, next, seen) : [])));
+    const { calls, errors, remotes, named, types } = await scanOf(context, route);
+    const { forwards, local } = await surfaceOf(context, route);
 
-    return [...calls, ...[...errors, ...remotes].map(({ name }) => name), ...Object.keys({ ...named }), ...through.flat()];
+    for (const name of [...local, ...new Set(types)]) names.set(name, undefined);
+    for (const name of [...calls, ...[...errors, ...remotes].map(({ name }) => name), ...Object.keys({ ...named })]) names.set(name, [route, [name]]);
+    for (const { name } of forwards) if (name !== undefined && !names.get(name)) names.set(name, await declaredIn(context, route, name));
+
+    const own = new Set(names.keys());
+
+    for (const { name: as, route: next } of forwards)
+      if (as === undefined && next)
+        for (const [name, taken] of await allIn(context, next, seen))
+          if (taken && !own.has(name)) names.set(name, names.has(name) ? undefined : taken);
+
+    return names;
   };
 
   /** What `names` of the plain module `route` comes to, by the module declaring each - a name none declares is left to `route`. */
@@ -355,11 +390,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     seen.add(route.file);
 
     const through = await Promise.all(
-      [...new Set(await namesOf(context, route))].map(async name => {
-        const found = await declaredIn(context, route, name);
-
-        return !found || found[0] === route ? [] : found[1] === "*" ? traced(context, found[0], "*", seen) : [found];
-      }),
+      [...(await allIn(context, route)).values()].map(async found => (!found || found[0] === route ? [] : found[1] === "*" ? traced(context, found[0], "*", seen) : [found])),
     );
 
     return [[route, "*"], ...through.flat()];
@@ -372,7 +403,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
   const forwardLines = async (context: Rollup.PluginContext, route: ApiFile) => {
     const lines: string[] = [];
 
-    for (const { name, take, route: next } of await forwardedBy(context, route)) {
+    for (const { name, take, route: next } of (await surfaceOf(context, route)).forwards) {
       forwarding.add(normalizePath(route.file));
       if (!next || (take !== "*" && !(await declaredIn(context, next, take)))) continue;
 
@@ -833,7 +864,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       if (problem) this.error(`${relative(root, path)} ${problem}`);
       if (options?.ssr) return;
 
-      dropped(path);
+      if (id === path) dropped(path);
       if (!types.has(extname(path))) await opens(this, code, path);
     },
 
@@ -1083,10 +1114,13 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         }
       };
 
+      const unread = new Set<string>();
+
       const moved = (file: string) => {
         if (!inApi(file)) return;
 
         table = apiScan = undefined;
+        surfaces.clear();
 
         const { moduleGraph } = server.environments.client;
 
@@ -1094,7 +1128,10 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
           if (forwarding.has(mod.file!))
             for (const one of [mod, ...mod.importers]) {
               moduleGraph.invalidateModule(one);
-              if ([...imports.values()].some(taken => taken.has(one.file!))) server.environments.client.transformRequest(one.url).catch(() => {});
+              if (!unread.has(one.file!) && ![...imports.values()].some(taken => taken.has(one.file!))) continue;
+
+              unread.add(one.file!);
+              server.environments.client.transformRequest(one.url).then(() => unread.delete(one.file!), () => {});
             }
       };
 
