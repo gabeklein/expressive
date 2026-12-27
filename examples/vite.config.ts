@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, normalizePath, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { highlighted } from './highlight';
 import inspect from '../packages/inspect/src/vite';
@@ -11,7 +11,8 @@ import reactHot from '../packages/react/src/vite';
 const src = (pkg: string) =>
   fileURLToPath(new URL(`../packages/${pkg}/src`, import.meta.url));
 
-const escape = (path: string) => path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+const escape = (path: string) =>
+  normalizePath(path).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 const app = fileURLToPath(new URL('./app', import.meta.url));
 
 // The shell and router, on the neutral JSX runtime while pages are on React's.
