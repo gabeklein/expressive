@@ -8,8 +8,10 @@ import { Type } from './Type';
 import { asc, equal, greaterThan, isIn, notEqual, notNull } from './where';
 
 function open<T extends Memory>(db: T){
-  for (const type of db.using)
-    (type as typeof Type).on({ read: () => true, write: () => true });
+  for (const type of db.using) {
+    (type as typeof Type).read = () => true;
+    (type as typeof Type).write = () => true;
+  }
 
   return db;
 }
@@ -768,25 +770,24 @@ describe("rules", () => {
 
   it("will refuse an operation no rule covers", async () => {
     const { serve, Note } = notes();
-    const stop = Note.on({ read: () => true });
+    Note.read = () => true;
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toEqual([]);
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "a" } })).rejects.toMatchObject({ code: "denied", message: "Note can't take an insert." });
     await expect(serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } })).rejects.toThrow("Note can't take an update.");
     await expect(serve({ v: 1, op: "remove", type: "Note", id: 1 })).rejects.toThrow("Note can't take a delete.");
 
-    expect(stop()).toBe(true);
-    expect(stop()).toBe(false);
-    Note.on({ write: () => true });
+    Note.read = undefined;
+    Note.write = () => true;
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
   })
 
-  it("will need every rule to pass", async () => {
+  it("will rule on reads and writes apart", async () => {
     const { serve, Note } = notes();
 
-    Note.on({ read: () => true, write: () => true });
-    Note.on({ read: () => false });
+    Note.read = () => false;
+    Note.write = () => true;
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toThrow("Note can't be read.");
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "a" } })).resolves.toBeUndefined();
@@ -797,7 +798,7 @@ describe("rules", () => {
 
     await db.insert("note", { owner: 1, text: "a" });
     await db.insert("note", { owner: 2, text: "b" });
-    Note.on({ read: () => mine });
+    Note.read = () => mine;
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toEqual([{ id: 1, owner: 1, text: "a" }]);
     await expect(serve({ v: 1, op: "select", type: "Note", where: [["owner", "=", 2]] })).resolves.toEqual([]);
@@ -808,7 +809,8 @@ describe("rules", () => {
     const read = vi.fn(() => true);
     const write = vi.fn((_op: string) => true);
 
-    Note.on({ read, write });
+    Note.read = read;
+    Note.write = write;
 
     await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "a" } });
     await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } });
@@ -823,7 +825,7 @@ describe("rules", () => {
     const { db, serve, all, Note } = notes();
 
     await db.insert("note", { owner: 2, text: "theirs" });
-    Note.on({ write: () => mine });
+    Note.write = () => mine;
 
     await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "mine" } });
     await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "x" } });
@@ -838,7 +840,7 @@ describe("rules", () => {
     const { serve, all, Note } = notes();
     const insert = (data: {}) => serve({ v: 1, op: "insert", type: "Note", data });
 
-    Note.on({ write: () => mine });
+    Note.write = () => mine;
 
     await insert({ owner: 1, text: "x" });
     await expect(insert({ owner: 2, text: "x" })).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
@@ -856,7 +858,7 @@ describe("rules", () => {
     const serve = Remote.handle(db);
     const insert = (data: {}) => serve({ v: 1, op: "insert", type: "Note", data });
 
-    Note.on({ write: () => ({ level: [notEqual(5), isIn([1, 2])], at: [greaterThan(new Date("2020-01-01")), notNull()] }) });
+    Note.write = () => ({ level: [notEqual(5), isIn([1, 2])], at: [greaterThan(new Date("2020-01-01")), notNull()] });
 
     await insert({ at: "2025-01-01T00:00:00.000Z" });
 
@@ -869,7 +871,7 @@ describe("rules", () => {
     const { serve, Note } = notes();
     const denied = new Error("Sign in first.");
 
-    Note.on({ read: () => { throw denied } });
+    Note.read = () => { throw denied };
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toBe(denied);
   })
@@ -879,14 +881,15 @@ describe("rules", () => {
     const session: { user?: number } = {};
 
     await db.insert("note", { owner: 2, text: "theirs" });
-    Note.on({ read: () => ({ owner: session.user }), write: () => ({ owner: [equal(session.user)] }) });
+    Note.read = () => ({ owner: session.user });
+    Note.write = () => ({ owner: [equal(session.user)] });
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toThrow("Note can't be read.");
     await expect(serve({ v: 1, op: "remove", type: "Note", id: 1 })).rejects.toThrow("Note can't take a delete.");
     await expect(all()).resolves.toHaveLength(1);
   })
 
-  it("will refuse an insert its rules or subset contradict", async () => {
+  it("will refuse an insert its subset and rule disagree on", async () => {
     class Note extends Type {
       static subset = { kind: "a" };
       kind = str();
@@ -895,15 +898,13 @@ describe("rules", () => {
 
     const serve = Remote.handle(Memory.new({ Note }));
     const insert = () => serve({ v: 1, op: "insert", type: "Note", data: { owner: 1 } });
-    const stop = Note.on({ write: () => ({ kind: "b", owner: 1 }) });
+    Note.write = () => ({ kind: "b", owner: 1 });
 
     await expect(insert()).rejects.toThrow("Note can't take a row outside its rule.");
 
-    stop();
-    Note.on({ write: () => ({ owner: 1 }) });
-    Note.on({ write: () => ({ owner: 2 }) });
+    Note.write = () => ({ owner: 1 });
 
-    await expect(insert()).rejects.toThrow("Note can't take a row outside its rule.");
+    await expect(insert()).resolves.toBeUndefined();
   })
 
   it("will not match a relation by an object without an id", async () => {
@@ -923,7 +924,8 @@ describe("rules", () => {
 
     const loose = () => ({ author: { id: null } }) as {};
 
-    Post.on({ read: loose, write: loose });
+    Post.read = loose;
+    Post.write = loose;
 
     for (const request of [
       { v: 1, op: "select", type: "Post", where: [] },
@@ -943,7 +945,8 @@ describe("rules", () => {
   it("will return an inserted row its caller can't read", async () => {
     const { serve, Note } = notes();
 
-    Note.on({ read: () => false, write: () => mine });
+    Note.read = () => false;
+    Note.write = () => mine;
 
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "x" }, returns: true })).resolves.toEqual({ id: 1, owner: 1, text: "x" });
   })
@@ -953,8 +956,8 @@ describe("rules", () => {
     const empty = () => ({ text: asc() });
 
     await db.insert("note", { id: 1, owner: 1, text: "a" });
-    Note.on({ read: () => mine });
-    Note.on({ read: () => ({}), write: op => op == "update" ? empty() : true });
+    Note.read = () => ({});
+    Note.write = op => op == "update" ? empty() : true;
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
     await expect(serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } })).rejects.toMatchObject({ code: "denied" });
@@ -966,7 +969,8 @@ describe("rules", () => {
     const { db, serve, Note } = notes();
 
     await db.insert("note", { owner: 1, text: "a" });
-    Note.on({ read: () => ({ owner: 1, text: asc() }), write: () => ({ owner: 1, text: asc() }) });
+    Note.read = () => ({ owner: 1, text: asc() });
+    Note.write = () => ({ owner: 1, text: asc() });
 
     await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toHaveLength(1);
     await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "b" } });
@@ -977,7 +981,7 @@ describe("rules", () => {
     const { db, serve, all, Note } = notes();
 
     await db.insert("note", { owner: 2, text: "theirs" });
-    Note.on({ write: () => mine });
+    Note.write = () => mine;
 
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toThrow("Note can't take a row outside its rule.");
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }]);
@@ -996,7 +1000,7 @@ describe("rules", () => {
     const serve = Remote.handle(db);
 
     await db.insert("page", { owner: 1, slug: "a", title: "kept", locked: true });
-    Page.on({ write: () => ({ owner: 1, locked: notEqual(true) }) });
+    Page.write = () => ({ owner: 1, locked: notEqual(true) });
 
     await expect(serve({ v: 1, op: "insert", type: "Page", data: { owner: 1, slug: "a", title: "x", locked: false }, conflict: { on: ["owner", "slug"], update: ["title"] } })).rejects.toThrow("Page can't take a row outside its rule.");
     await expect(db.select("page", [])).resolves.toMatchObject([{ title: "kept" }]);
@@ -1009,13 +1013,12 @@ describe("rules", () => {
     await db.insert("note", { owner: 1, text: "mine" });
     await db.insert("note", { owner: 2, text: "theirs" });
 
-    const stop = Note.on({ write: op => op == "insert" });
+    Note.write = op => op == "insert";
 
     await expect(upsert(1)).rejects.toThrow("Note can't take an update.");
     await serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "new" }, conflict: { on: ["id"] } });
 
-    stop();
-    Note.on({ write: op => op == "insert" || mine });
+    Note.write = op => op == "insert" || mine;
 
     await expect(upsert(2)).rejects.toThrow("Note can't take a row outside its rule.");
     await expect(upsert(1, ["text", "owner"], 2)).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
@@ -1037,7 +1040,7 @@ describe("rules", () => {
     const upsert = (data: {}, on: string) => serve({ v: 1, op: "insert", type: "Page", data: { owner: 1, ...data }, conflict: { on: [on], update: ["text"] } });
 
     await db.insert("page", { owner: 2, slug: "home", text: "theirs" });
-    Page.on({ write: () => ({ owner: 1 }) });
+    Page.write = () => ({ owner: 1 });
 
     await expect(upsert({ text: "x" }, "slug")).rejects.toThrow("Page can't take a row outside its rule.");
 
@@ -1068,8 +1071,8 @@ describe("rules", () => {
     const part = (on: string[]) => serve({ v: 1, op: "insert", type: "Part", data: { page: 1, slug: "a" }, conflict: { on } });
 
     await db.insert("page", { owner: 2, slug: "b", alias: "b", text: "theirs" });
-    Page.on({ write: () => ({ owner: 1 }) });
-    Part.on({ write: () => true });
+    Page.write = () => ({ owner: 1 });
+    Part.write = () => true;
 
     await expect(upsert(["text"])).rejects.toMatchObject(refused);
     await expect(upsert(["slug", "alias"])).rejects.toMatchObject(refused);
@@ -1098,20 +1101,19 @@ describe("rules", () => {
     const insert = (editor?: unknown) => serve({ v: 1, op: "insert", type: "Post", data: { author: ann.id, editor } });
     const hooked = vi.fn();
 
-    Post.on({ write: () => ({ day: new Date("2020-01-01"), author: ann }), insert: hooked });
-    Post.on({ write: () => ({ author: ann.id, editor: [notEqual(bob), isIn([ann, null])] }) });
+    Post.write = () => ({ day: new Date("2020-01-01"), author: ann, editor: [notEqual(bob), isIn([ann, null])] });
+    Post.on({ insert: hooked });
 
     await insert(ann.id);
 
     expect(hooked).toHaveBeenCalledTimes(1);
     await expect(insert(bob.id)).rejects.toThrow("Post can't take a row outside its rule.");
 
-    const stop = Post.on({ write: () => ({ author: { id: undefined, name: "Cy" } }) });
+    Post.write = () => ({ author: { id: undefined, name: "Cy" } });
 
     await expect(insert(ann.id)).rejects.toMatchObject({ code: "failed" });
 
-    stop();
-    Post.on({ write: () => ({ editor: notEqual({ name: "Bob" } as never) }) });
+    Post.write = () => ({ editor: notEqual({ name: "Bob" } as never) });
 
     await expect(insert(ann.id)).rejects.toMatchObject({ code: "failed" });
     await expect(db.select("user", [])).resolves.toHaveLength(2);
@@ -1121,7 +1123,8 @@ describe("rules", () => {
     const { serve, Note } = notes();
     const returned = () => {};
 
-    Note.on({ read: () => new Date() as never, write: (() => returned) as never });
+    Note.read = () => new Date() as never;
+    Note.write = (() => returned) as never;
 
     for (const request of [{ op: "select", where: [] }, { op: "remove", id: 1 }])
       await expect(serve({ v: 1, type: "Note", ...request })).rejects.toMatchObject({ code: "failed" });
@@ -1138,16 +1141,15 @@ describe("rules", () => {
     await db.insert("note", { owner: 1, text: "a" });
     await db.insert("note", { owner: 2, text: "b" });
 
-    Note.on({ write: () => true });
+    Note.write = () => true;
 
     await expect(upsert(1)).resolves.toBeUndefined();
 
-    const stop = Note.on({ read: () => ({ text: "old" }) });
+    Note.read = () => ({ text: "old" });
 
     await expect(upsert(2)).resolves.toBeUndefined();
 
-    stop();
-    Note.on({ read: () => ({ owner: 1 }) });
+    Note.read = () => ({ owner: 1 });
 
     await expect(upsert(2)).resolves.toBeUndefined();
     await expect(upsert(3)).resolves.toEqual({ id: 3, owner: 1, text: "new" });
@@ -1155,45 +1157,77 @@ describe("rules", () => {
 
     const denied = new Error("Sign in first.");
 
-    Note.on({ read: () => { throw denied } });
+    Note.read = () => { throw denied };
 
     await expect(upsert(5)).rejects.toBe(denied);
     await expect(db.select("note", [])).resolves.toHaveLength(4);
   })
 
-  it("will combine filters, a parent's included", async () => {
-    class Note extends Type {
+  it("will inherit a parent's rule, or replace it", async () => {
+    class Owned extends Type {
       owner = num();
       text = str();
+
+      static read(): Type.Rule<any> {
+        return { owner: 1 };
+      }
     }
 
-    class Draft extends Note {
-      static table = "draft";
+    class Note extends Owned {}
+
+    class Draft extends Owned {
       stage = num();
+
+      static read(): Type.Rule<any> {
+        return { ...super.read() as {}, stage: 1 };
+      }
     }
 
-    const db = Memory.new({ Note, Draft });
+    class Public extends Owned {
+      static read(){
+        return true;
+      }
+    }
+
+    Note.table = "note";
+    Public.table = "public";
+
+    const db = Memory.new({ Note, Draft, Public });
     const serve = Remote.handle(db);
+    const texts = async (type: string) => (await serve({ v: 1, op: "select", type, where: [] }) as { text: string }[]).map(row => row.text);
 
-    await db.insert("draft", { owner: 1, text: "a", stage: 1 });
-    await db.insert("draft", { owner: 1, text: "b", stage: 2 });
-    await db.insert("draft", { owner: 2, text: "c", stage: 1 });
-    Note.on({ read: () => mine });
-    Draft.on({ read: () => ({ stage: 1, id: asc() }) });
+    for (const table of ["note", "draft", "public"]) {
+      await db.insert(table, { owner: 1, text: "a", stage: 1 });
+      await db.insert(table, { owner: 1, text: "b", stage: 2 });
+      await db.insert(table, { owner: 2, text: "c", stage: 1 });
+    }
 
-    await expect(serve({ v: 1, op: "select", type: "Draft", where: [] })).resolves.toEqual([{ id: 1, owner: 1, text: "a", stage: 1 }]);
-    await expect(serve({ v: 1, op: "select", type: "Note", where: [] })).resolves.toEqual([]);
+    await expect(texts("Note")).resolves.toEqual(["a", "b"]);
+    await expect(texts("Draft")).resolves.toEqual(["a"]);
+    await expect(texts("Public")).resolves.toEqual(["a", "b", "c"]);
+  })
+
+  it("will not serve by a rule that is not a function", async () => {
+    const { serve, Note } = notes();
+
+    Object.assign(Note, { read: true, write: mine });
+
+    for (const [request, key] of [[{ op: "select", where: [] }, "read"], [{ op: "remove", id: 1 }, "write"]] as const) {
+      const error = await serve({ v: 1, type: "Note", ...request }).catch(e => e) as Remote.Error;
+
+      expect(error.code).toBe("failed");
+      expect((error.cause as Error).message).toBe(`Note.${key} must be a function returning a rule.`);
+    }
   })
 
   it("will fail a request whose rule is not a filter", async () => {
     const { serve, Note } = notes();
     const cause = (rule: unknown) => {
-      const stop = Note.on({ read: () => rule as true });
+      Note.read = () => rule as true;
 
-      return serve({ v: 1, op: "select", type: "Note", where: [] }).catch((error: Remote.Error) => {
-        stop();
-        return [error.code, (error.cause as Error).message];
-      });
+      return serve({ v: 1, op: "select", type: "Note", where: [] }).catch((error: Remote.Error) => (
+        [error.code, (error.cause as Error).message]
+      ));
     };
 
     expect(await cause(Promise.resolve(true))).toEqual(["failed", "A rule for Note returned a promise - return true, false or a filter."]);

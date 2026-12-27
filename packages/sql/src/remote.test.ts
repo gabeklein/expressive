@@ -31,8 +31,11 @@ async function setup(zone?: string){
   const client = schema();
   const host = await SQLiteConnection.new(server.types);
 
-  for (const type of host.using)
-    (type as typeof Type).on({ read: () => true, write: () => true });
+  for (const type of host.using) {
+    (type as typeof Type).read = () => true;
+    (type as typeof Type).write = () => true;
+  }
+
   const sent = vi.fn();
   const received = vi.fn();
 
@@ -244,8 +247,11 @@ describe("remote", () => {
     const client = schema();
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
 
-    for (const type of host.using)
-    (type as typeof Type).on({ read: () => true, write: () => true });
+    for (const type of host.using) {
+      (type as typeof Type).read = () => true;
+      (type as typeof Type).write = () => true;
+    }
+
     const serve = Remote.handle(host);
     const sent = vi.fn();
 
@@ -281,8 +287,11 @@ describe("remote", () => {
     const server = schema();
     const host = await SQLiteConnection.new({ Attorney: server.Attorney, Claim: server.Claim });
 
-    for (const type of host.using)
-    (type as typeof Type).on({ read: () => true, write: () => true });
+    for (const type of host.using) {
+      (type as typeof Type).read = () => true;
+      (type as typeof Type).write = () => true;
+    }
+
     const serve = Remote.handle(host);
 
     await expect(serve({ v: 1, op: "insert", type: "Attorney", data: { name: "Lee", email: "lee@example.com" } })).resolves.toBeUndefined();
