@@ -1,0 +1,15 @@
+/* Highlighted source is markup from the build, out of reach of `style()`. */
+[data-source] {
+  counter-reset: line;
+}
+
+[data-source] .line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: 1.5rem;
+  margin-inline-end: 1rem;
+  text-align: end;
+  color: var(--muted);
+  user-select: none;
+}

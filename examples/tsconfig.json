@@ -14,11 +14,14 @@
     "types": ["vite/client"],
     "paths": {
       "@common/*": ["./common/*"],
+      "@expressive/dom/*": ["../packages/dom/src/*"],
       "@expressive/inspect/*": ["../packages/inspect/src/*"],
+      "@expressive/jsx/*": ["../packages/jsx/src/*"],
       "@expressive/mvc/*": ["../packages/mvc/src/*"],
       "@expressive/*": ["../packages/*/src"]
     }
   },
-  "include": ["main.tsx", "**/*.ts", "**/*.tsx"],
-  "exclude": ["app/frame.dom.ts", "node_modules", "dist"],
+  "files": ["app/frame.react.ts"],
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["app", "node_modules", "dist"],
 }
