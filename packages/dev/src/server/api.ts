@@ -1,5 +1,5 @@
 import { Current, Forbidden, NotFound } from "@expressive/rpc";
-import { dispatch, failure, layer, serverOf, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
+import { dispatch, failure, layer, serverFor, within, type Endpoint, type Seats } from "@expressive/rpc/protocol";
 
 export type Exports = Record<string, unknown>;
 
@@ -12,6 +12,8 @@ export interface ApiRoute {
   calls?: Endpoint["signatures"];
   /** The error classes a call may throw to the client, export name by id. */
   classes?: Record<string, string>;
+  /** The classes the client may call, export name by the segment each is served at. */
+  remotes?: Record<string, string>;
   /** The name a `[...name]` route takes the rest of the path as. */
   rest?: string;
   load(): Exports | Promise<Exports>;
@@ -192,29 +194,30 @@ export const decoded = (segment: string) => {
   }
 };
 
-const isClass = (value: unknown) => /^class\b/.test(Function.prototype.toString.call(value));
-
 /**
  * The routes with calls or error classes, as rpc endpoints - the one at `path` under its `raw` segments.
- * A call that is a class answers through its static `server`, at its address under `prefix`.
+ * A class answers through its static `server`, at its address under `prefix`.
  */
 export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path, prefix = ""): Endpoint[] {
   return routes
-    .filter(route => Object.keys({ ...route.calls, ...route.classes }).length)
-    .map(({ path: at, calls = {}, classes = {}, load }) => ({
+    .filter(route => Object.keys({ ...route.calls, ...route.classes, ...route.remotes }).length)
+    .map(({ path: at, calls = {}, classes = {}, remotes = {}, load }) => ({
       pattern: fits(at, path) ? at.map((part, i) => (part.startsWith(":") ? part : raw[i])) : at,
-      signatures: calls,
+      signatures: { ...calls, ...Object.fromEntries(Object.keys(remotes).map(id => [id, ["body"]])) },
       exports: async () => {
         const exports = await load();
         const found = Object.entries(pick(Object.keys(calls), exports)).filter(([, fn]) => typeof fn == "function");
-        const answer = (name: string, cls: unknown) => {
-          const address = `${prefix}/${[...at, name].join("/")}`;
+        const answer = (id: string, name: string) => {
+          const address = `${prefix}/${[...at, id].join("/")}`;
 
-          return (body: unknown) => serverOf({ [address]: cls })[address](body);
+          return (body: unknown) => serverFor({ [address]: { [name]: exports[name] } })[address](body);
         };
 
         return {
-          calls: Object.fromEntries(found.map(([name, fn]) => [name, isClass(fn) ? answer(name, fn) : bound(fn as Function)])),
+          calls: Object.fromEntries([
+            ...found.map(([name, fn]) => [name, bound(fn as Function)]),
+            ...Object.entries(remotes).map(([id, name]) => [id, answer(id, name)]),
+          ]),
           classes: Object.fromEntries(Object.entries(classes).map(([id, name]) => [id, exports[name]])),
         };
       },
@@ -241,7 +244,7 @@ export async function isCall(api: Api, request: Request): Promise<boolean> {
   const name = path.pop() ?? "";
 
   try {
-    return (await api.routes()).some(route => !!route.calls && Object.hasOwn(route.calls, name) && fits(route.path, path));
+    return (await api.routes()).some(route => Object.hasOwn({ ...route.calls, ...route.remotes }, name) && fits(route.path, path));
   } catch {
     return false;
   }

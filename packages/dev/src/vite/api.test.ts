@@ -499,11 +499,19 @@ describe("importErrors", () => {
   });
 
   it("will refuse an imported remote class below an api [name] folder by its address, or named like a route, and pass one in a _ module there", () => {
-    const routes = [route(["account", "Note"], "route", "api/account/(Note).ts")];
+    const routes = [route(["account", "note"], "route", "api/account/(note).ts")];
 
-    expect(importErrors(route(["room", ":id", "notes"]), "*", { ...scan, calls: [] }, [], [])).toEqual(["Note is served at /api/room/:id/notes/Note, below a [name] folder of api/, which no page URL fills - move it to a static path."]);
+    expect(importErrors(route(["room", ":id", "notes"]), "*", { ...scan, calls: [] }, [], [])).toEqual(["Note is served at /api/room/:id/notes/note, below a [name] folder of api/, which no page URL fills - move it to a static path."]);
     expect(importErrors(route(["room", ":id", "notes"]), ["Note"], scan, [], [], "a `_` module")).toEqual([]);
-    expect(importErrors(route(["account"]), ["Note"], scan, routes, [])).toEqual(["Note matches the route api/account/(Note).ts - rename one."]);
+    expect(importErrors(route(["account"]), ["Note"], scan, routes, [])).toEqual(["Note is served at /api/account/note, where api/account/(note).ts is - rename one."]);
     expect(importErrors(route(["account"]), ["Note"], scan, [], [[route(["account"], "call", "api/account/index.ts"), ["Note"]]])).toEqual(["`Note` is also exported by api/account/index.ts, and both would cross as /api/account#Note - rename one."]);
+
+    const note = "Note is served at /api/account/note, ";
+    const beside: [ReturnType<typeof route>, string[]] = [route(["account"], "call", "api/account/index.ts"), ["note"]];
+
+    expect(importErrors(route(["account"]), ["Note"], scan, [route(["account", "note", "tags"])], [])).toEqual([`${note}where api/account/note/tags.ts is - rename one.`]);
+    expect(importErrors(route(["account"]), ["Note"], { ...scan, calls: ["note"] }, [], [])).toEqual([`${note}as note is - rename one.`]);
+    expect(importErrors(route(["account"]), ["Note"], { ...scan, remotes: [...scan.remotes, { ...scan.remotes[0], name: "NOTE" }] }, [], [])).toEqual([`${note}as NOTE is - rename one.`]);
+    expect(importErrors(route(["account"]), ["Note"], scan, [], [beside])).toEqual(["`Note` is also exported by api/account/index.ts, and both would cross as /api/account#Note - rename one."]);
   });
 });

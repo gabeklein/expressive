@@ -40,5 +40,5 @@ test("keeps the class's own code on the server", async ({ page, open, request })
   expect(sources.join("\n")).toContain("static client");
   expect(sources.join("\n")).not.toContain("kept on the server");
   expect(sources.join("\n")).not.toContain("static server");
-  expect((await request.get("/api/library/Book")).status()).toBe(405);
+  expect((await request.get("/api/library/book")).status()).toBe(405);
 });

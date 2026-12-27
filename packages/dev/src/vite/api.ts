@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
+import { kebab } from "@expressive/rpc/protocol";
 import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type ClientClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
@@ -346,7 +347,7 @@ const PLAIN = "a plain module";
 
 /**
  * What is wrong with the client importing `names` from plain module `route` - `"*"` for the whole module.
- * `beside` are the other modules on its path, with the calls and error classes each exports.
+ * `beside` are the other modules on its path, with the names each exports and the segments its remote classes are served at.
  */
 export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][], from = PLAIN): string[] {
   const errors = scan.errors.map(({ name }) => name);
@@ -366,15 +367,24 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
   if (calls.length && below)
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
 
-  if (below) for (const name of classes) found.push(`${name} is served at /api/${[...route.path, name].join("/")}, below a [name] folder of api/, which no page URL fills - move it to a static path.`);
+  if (below) for (const name of classes) found.push(`${name} is served at /api/${[...route.path, kebab(name)].join("/")}, below a [name] folder of api/, which no page URL fills - move it to a static path.`);
 
-  for (const call of [...calls, ...classes]) {
+  for (const call of calls) {
     const other = routes.find(({ kind, path }) => kind === "route" && path.join("/") === [...route.path, call].join("/"));
-    if (other) found.push(`${call}${classes.includes(call) ? "" : "()"} matches the route ${other.name} - rename one.`);
+    if (other) found.push(`${call}() matches the route ${other.name} - rename one.`);
+  }
+
+  for (const name of classes) {
+    const at = [...route.path, kebab(name)];
+    const other = routes.find(({ path }) => at.every((part, i) => part === path[i]));
+    const twin = [...scan.calls, ...remotes.filter(other => other !== name)].find(other => (remotes.includes(other) ? kebab(other) : other) === kebab(name));
+
+    if (other) found.push(`${name} is served at /api/${at.join("/")}, where ${other.name} is - rename one.`);
+    if (twin) found.push(`${name} is served at /api/${at.join("/")}, as ${twin} is - rename one.`);
   }
 
   for (const [other, exported] of beside)
-    for (const name of [...calls, ...classes, ...errors.filter(name => taken.includes(name))].filter(name => exported.includes(name))) found.push(crossing(route, other, name).slice(route.name.length + 2));
+    for (const name of [...calls, ...classes, ...errors.filter(name => taken.includes(name))].filter(name => exported.includes(name) || classes.includes(name) && exported.includes(kebab(name)))) found.push(crossing(route, other, name).slice(route.name.length + 2));
 
   return found;
 }
