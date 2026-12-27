@@ -284,7 +284,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
     if (seen.has(key)) return;
     seen.add(key);
 
-    const { calls, errors, remotes, named } = await scanOf(context, route);
+    const { calls, errors, remotes, named, types } = await scanOf(context, route);
 
     if (calls.includes(name) || [...errors, ...remotes].some(found => found.name === name) || named?.[name]) return [route, [name]];
 
@@ -293,11 +293,18 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
     if (own) return own.route && (own.take === "*" ? [own.route, "*"] : declaredIn(context, own.route, own.take, seen));
 
+    if (types?.includes(name) || moduleOf(route.file, readFileSync(route.file, "utf8")).exports.has(name)) return;
+
+    let only: Taken | undefined;
+
     for (const star of forwards) {
       const found = star.name === undefined && star.route && (await declaredIn(context, star.route, name, seen));
 
-      if (found) return found;
+      if (found && only) return;
+      if (found) only = found;
     }
+
+    return only;
   };
 
   /** What `names` of the plain module `route` comes to, by the module declaring each - a name none declares is left to `route`. */
@@ -681,7 +688,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         if (!kind) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - not a module api/ serves; import a module's calls, or move what both need outside api/.`);
         if (inApi(importer)) return resolved;
 
-        if (kind === "call" && types.has(extname(importer.split("?")[0]))) for (const [to] of await traced(this, apiRoute(file)!, "*")) record(to.file, importer.split("?")[0], "*");
+        if (kind === "call" && types.has(extname(importer.split("?")[0]))) for (const [to, taken] of await traced(this, apiRoute(file)!, "*")) record(to.file, importer.split("?")[0], taken);
         if (kind !== "call" && !typeOnly(importer.split("?")[0], id)) this.error(`${relative(root, importer.split("?")[0])} imports ${relative(root, file)} - ${SERVER_ONLY}`);
 
         return resolved;
@@ -804,7 +811,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             const open = opened(file);
 
             exposed.calls = exposed.calls.filter(name => rendered.get(file)?.includes(name));
-            exposed.remotes = exposed.remotes?.filter(({ name }) => open === "*" || open.has(name));
+            exposed.remotes = exposed.remotes?.filter(({ name }) => (open === "*" || open.has(name)) && rendered.get(file)?.includes(name));
           }
           rendered.clear();
 
@@ -1033,12 +1040,28 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         }
       };
 
+      const forget = (mods: Set<EnvironmentModuleNode>, seen = new Set<EnvironmentModuleNode>()) => {
+        for (const mod of mods) {
+          if (seen.has(mod)) continue;
+          seen.add(mod);
+
+          if (forwarding.has(mod.file!)) forget(mod.importers, seen);
+          else dropped(mod.file!);
+        }
+      };
+
+      const dropped = (file: string) => {
+        for (const taken of imports.values()) taken.delete(file);
+      };
+
       const moved = (file: string) => {
         if (!inApi(file)) return;
 
         table = apiScan = undefined;
 
         const { moduleGraph } = server.environments.client;
+
+        if (forwarding.has(normalizePath(file))) forget(moduleGraph.getModulesByFile(normalizePath(file))!);
 
         for (const mod of moduleGraph.idToModuleMap.values()) if (forwarding.has(mod.file!)) for (const one of [mod, ...mod.importers]) moduleGraph.invalidateModule(one);
       };
@@ -1060,6 +1083,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
       server.watcher.on("change", reported);
       server.watcher.on("add", moved);
       server.watcher.on("unlink", moved);
+      server.watcher.on("unlink", file => dropped(normalizePath(file)));
       server.watcher.on("addDir", moved);
       server.watcher.on("unlinkDir", moved);
       server.watcher.on("change", moved);

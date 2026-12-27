@@ -663,7 +663,8 @@ import { rename, Taken } from "../api/account";
   client imports it.
 - A class extending one a package's `rpc-runtime` exports is imported too: the page gets the
   package's client class, and each use is one call to the server's class, under the folder's gates.
-  Only a class the client imports by name is served. It lives in a plain module, an `index.ts` or a
+  Only a class the client imports by name is served - in dev, a page of a plugin's file type, `.mdx`
+  say, takes every one of a module it imports directly. It lives in a plain module, an `index.ts` or a
   `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
   contract is `@expressive/rpc`'s, under "Classes from a package".
 
@@ -809,7 +810,7 @@ import { rename, Taken } from "./_index";
 - The build fails on a `_` module that breaks a rule of its own: `_name.ts` beside a `(name)/` folder;
   a call under `/api` beside an `api/` folder, or under `build.assetsDir` - every segment compared,
   the message naming the folder, module or call to rename; a class gate; a
-  gate with no call at or below it; a module that doesn't parse. A `_index.ts` call named like a
+  gate with no call or remote class at or below it; a module that doesn't parse. A `_index.ts` call named like a
   sibling module or route is fine - `POST /admin/report` is not `POST /admin/report/<name>`, and
   pages answer GET. The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 - Privacy follows a file's real path: a hard link is a path of its own, so one without a `_` name is

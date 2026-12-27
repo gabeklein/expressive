@@ -1144,8 +1144,8 @@ describe("vite host", () => {
     "node_modules/store/rpc-runtime.js": "export class Table { static remote({ address, send }) { return class extends this { static address = address; static add = values => send({ add: values }); }; } }",
   };
 
-  const built = async (root: string, options: { env?: boolean } = {}) => {
-    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
+  const built = async (root: string, { plugins = [], ...options }: { env?: boolean; plugins?: Plugin[] } = {}) => {
+    const quiet = (config: InlineConfig) => ({ ...config, plugins: [...config.plugins!, ...plugins], configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
 
     await build(quiet(clientBuild(root, options)));
     await build(quiet(serverBuild(root, options)));
@@ -1862,7 +1862,7 @@ describe("vite host", () => {
       };
 
       expect(stub).toContain('const at = "/order/:id";');
-      expect(stub).toContain('export const Line = remote(r0, at, "Line");');
+      expect(stub).toContain('export const Line = /* @__PURE__ */ remote(r0, at, "Line");');
       expect(await both("/order/7/Line")).toEqual([200, 200, [{ n: 1 }], [{ n: 1 }]]);
       expect(await both("/order/7/Idle")).toEqual([404, 404, false, false]);
     });
@@ -2950,9 +2950,9 @@ describe("vite host", () => {
 
       expect(first).toMatch(/^import \{ Table as r0 \} from "\/node_modules\/store\/rpc-runtime\.js(\?[^"]*)?";$/m);
       expect(first).toContain('const at = "/api/shop/books";');
-      expect(first).toContain('export const Book = remote(r0, at, "Book");');
-      expect(first).toContain('export const Draft = remote(Book, at, "Draft");');
-      expect(first).toContain('export const Spare = remote(r0, at, "Spare");');
+      expect(first).toContain('export const Book = /* @__PURE__ */ remote(r0, at, "Book");');
+      expect(first).toContain('export const Draft = /* @__PURE__ */ remote(Book, at, "Draft");');
+      expect(first).toContain('export const Spare = /* @__PURE__ */ remote(r0, at, "Spare");');
       expect(first).not.toContain("SERVER_MARK");
       expect(await call("Book", [{ add: { title: "Dune" } }])).toEqual([200, [{ title: "Dune", shelf: "SERVER_MARK" }]]);
       expect(await call("Book", [{}], { "x-shut": "1" })).toEqual([403, expect.objectContaining({ detail: "Shut." })]);
@@ -2963,7 +2963,7 @@ describe("vite host", () => {
 
       await save("api/shop/books.ts", "import { Table } from 'store'; export class Tome extends Table {} export async function count() { return 1; }");
       expect([(await call("Book"))[0], (await call("Tome"))[0]]).toEqual([404, 404]);
-      expect(await stub()).toContain('export const Tome = remote(r0, at, "Tome");');
+      expect(await stub()).toContain('export const Tome = /* @__PURE__ */ remote(r0, at, "Tome");');
       expect(await stub()).not.toContain("Book");
 
       await save("app/index.tsx", "import { Tome } from '../api/shop/books'; export default () => <h1>{Tome.name}</h1>;");
@@ -3053,6 +3053,88 @@ describe("vite host", () => {
       const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "api/shop/index.ts": SHOP["api/shop/index.ts"].replace(RPC, `import { Current, Forbidden } from "@expressive/rpc";`) }), { env: false });
 
       expect(await statuses((path, headers) => app.fetch(new Request(`http://localhost/api/${path}`, sent([{}], headers)), {}, {}))).toEqual(expected);
+    });
+
+    it("will serve a plugin's page only the classes it takes, but in dev all of a module it imports directly", async () => {
+      const page: Plugin = {
+        name: "page",
+        enforce: "pre",
+        api: { expressiveRoutes: { extensions: [".page"] } },
+        transform: (code, id) => (id.endsWith(".page") ? `${code}\nexport default () => [Thing.name, Pen.name];` : undefined),
+      };
+      const files = {
+        ...STORE,
+        "app/index.tsx": PAGE,
+        "app/guide.page": "import { Thing } from '../api/open';\nimport { Pen } from '../api/pens';",
+        "api/open/index.ts": "export { Secret as Thing } from '../vault'; export async function hi() {}",
+        "api/vault.ts": "import { Table } from 'store'; export class Secret extends Table {} export class Other extends Table {} export async function wipe() {}",
+        "api/pens.ts": "import { Table } from 'store'; export class Pen extends Table {} export class Ink extends Table {}",
+      };
+      const paths = ["vault/Secret", "vault/Other", "vault/wipe", "pens/Pen", "pens/Ink"];
+      const server = await serve(realpathSync(project(files)), expressive(), SOURCES, [page]);
+      await server.listen(0);
+      await server.transformRequest("/app/guide.page");
+
+      expect(await Promise.all(paths.map(async path => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status))).toEqual([200, 404, 404, 200, 200]);
+
+      const { default: app } = await built(project({ ...files, "index.ts": `export default { target: "fetch" };`, "vite.config.mjs": `export default { plugins: [{ ...${JSON.stringify(page)}, transform: ${page.transform} }] };` }), { env: false, plugins: [page] });
+
+      expect(await Promise.all(paths.map(async path => (await app.fetch(new Request(`http://localhost/api/${path}`, sent([{}])), {}, {})).status))).toEqual([200, 404, 404, 200, 404]);
+    });
+
+    it("will take a name through export * only where no local export shadows it and one module has it", async () => {
+      const files = {
+        ...STORE,
+        "app/index.tsx": PAGE,
+        "api/a.ts": "import { Table } from 'store'; export class Note extends Table {} export class Only extends Table {}",
+        "api/b.ts": "import { Table } from 'store'; export class Note extends Table {}",
+        "api/shadow.ts": "export const Note = 1; export * from './a';",
+        "api/both.ts": "export * from './a'; export * from './b';",
+        "api/same.ts": "export * from './a'; export * from './again';",
+        "api/again.ts": "export * from './a';",
+        "lib/shadow.ts": "import { Note } from '../api/shadow'; export const x = Note;",
+        "lib/both.ts": "import { Note } from '../api/both'; export const x = Note;",
+        "lib/same.ts": "import { Note, Only } from '../api/same'; export const x = [Note, Only];",
+      };
+      const server = await serve(project(files));
+
+      await expect(server.transformRequest("/lib/shadow.ts")).rejects.toThrow("lib/shadow.ts imports api/shadow.ts - `Note` is not a call");
+      await expect(server.transformRequest("/lib/both.ts")).rejects.toThrow("lib/both.ts imports api/both.ts - `Note` is not a call");
+      await expect(server.transformRequest("/lib/same.ts")).resolves.toBeTruthy();
+    });
+
+    it("will stop serving what a page took once its index drops it or the page is gone, in dev", async () => {
+      const root = realpathSync(project({
+        ...STORE,
+        "app/index.tsx": "import { Note } from '../api'; import { Pen } from '../api/pens'; export default () => <h1>{[Note.name, Pen.name]}</h1>;",
+        "api/index.ts": "export * from './hub';",
+        "api/hub.ts": "export { Note } from './notes'; export * from './index';",
+        "api/notes.ts": "import { Table } from 'store'; export class Note extends Table {}",
+        "api/pens.ts": "import { Table } from 'store'; export class Pen extends Table {}",
+      }));
+      const server = await serve(root);
+      await server.listen(0);
+
+      const open = async () => {
+        await server.transformRequest("/app/index.tsx");
+        for (const file of ["index", "hub"]) await server.transformRequest(`/api/${file}.ts`);
+      };
+      const statuses = () => Promise.all(["notes/Note", "pens/Pen"].map(async path => (await fetch(new URL(`/api/${path}`, server.resolvedUrls!.local[0]), sent([{}]))).status));
+
+      await open();
+      expect(await statuses()).toEqual([200, 200]);
+
+      server.watcher.emit("change", join(root, "api/pens.ts"));
+      expect(await statuses()).toEqual([200, 200]);
+
+      server.watcher.emit("change", join(root, "api/hub.ts"));
+      expect(await statuses()).toEqual([404, 404]);
+
+      await open();
+      expect(await statuses()).toEqual([200, 200]);
+
+      server.watcher.emit("unlink", join(root, "app/index.tsx"));
+      expect(await statuses()).toEqual([404, 404]);
     });
 
     it("will refuse a remote class an index and a module on its path both export", async () => {
