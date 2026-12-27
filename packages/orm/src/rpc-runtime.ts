@@ -14,7 +14,7 @@ interface Link {
 interface Shape {
   name: string;
   key: string[];
-  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true; read?: false; write?: false }>;
+  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
   related: Record<string, Shape>;
 }
 

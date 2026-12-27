@@ -62,23 +62,31 @@ const title = { o: { f: [0, "title"] } };
 
 describe("query", () => {
   it("will not read a write-only property a caller names, or send it in a table selected whole", async () => {
+    class Org extends Ruled {
+      title = str();
+    }
+
     class User extends Ruled {
       name = str();
       pin = str({ read: false });
+      boss = one(Org, null, { read: false });
     }
 
-    Memory.new({ User });
+    Memory.new({ Org, User });
     User.read = () => true;
+    Org.read = () => true;
 
     await User.insert({ name: "Ann", pin: "1234" });
 
     const ask = (tree: Any) => User.serve({ v: 1, op: "query", args: [], tree: { tables: [{ type: "User" }], where: [], order: [], ...tree } });
-    const unknown = { error: { code: "unknown", message: "User has no property pin." } };
+    const denied = { error: { code: "denied", message: "User.pin can't be read." } };
 
-    await expect(ask({ returns: { o: { f: [0, "pin"] } } })).resolves.toEqual(unknown);
-    await expect(ask({ where: [{ l: [0, "pin"], o: "=", r: { v: "1234" } }] })).resolves.toEqual(unknown);
-    await expect(ask({ order: [[[0, "pin"], "asc"]], returns: { o: { f: [0, "id"] } } })).resolves.toEqual(unknown);
+    await expect(ask({ returns: { o: { f: [0, "pin"] } } })).resolves.toEqual(denied);
+    await expect(ask({ where: [{ l: [0, "pin"], o: "=", r: { v: "1234" } }] })).resolves.toEqual(denied);
+    await expect(ask({ order: [[[0, "pin"], "asc"]], returns: { o: { f: [0, "id"] } } })).resolves.toEqual(denied);
+    await expect(ask({ tables: [{ type: "User" }, { from: [0, "boss"] }] })).resolves.toEqual({ error: { code: "denied", message: "User.boss can't be read." } });
     await expect(ask({ returns: { t: 0 } })).resolves.toEqual({ data: [{ id: 1, name: "Ann" }] });
+    expect((await User.serve({ v: 1, op: "shape" }) as Any).data.related).toEqual({});
   })
 
   it("will run a tree, each value bound", async () => {

@@ -79,8 +79,11 @@ async function query(root: Entity, input: unknown, args: unknown, passed?: Passe
     const type = types[ref[0]];
     const field = type.fields.get(ref[1]);
 
-    if (!field || field.absent || !inside(type)(field) || !relation == "entity" in field)
+    if (!field || field.absent || !inside(type)(field) && !field.write || !relation == "entity" in field)
       throw new RemoteError("unknown", `${type.name} has no property ${ref[1]}.`);
+
+    if (!inside(type)(field))
+      throw new RemoteError("denied", `${type.name}.${ref[1]} can't be read.`);
 
     return tables()[ref[0]].fields.get(ref[1])!;
   };
