@@ -109,7 +109,11 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
     if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
 
     const { pattern } = found!.endpoint;
-    const folder = servedAt(type)?.split("/").filter(Boolean).slice(skip, -1) ?? [];
+    const address = servedAt(type);
+
+    if (!address) return false;
+
+    const folder = address.split("/").filter(Boolean).slice(skip, -1);
     const other = list.find(endpoint => endpoint.pattern.join("/") === folder.join("/"));
 
     if (!other || !await holds(other)) return false;

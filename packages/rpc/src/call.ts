@@ -62,6 +62,7 @@ function resolve<E extends Exports>(endpoints: Endpoint<E>[], at: string[]): Mat
 
 type Call = (...args: unknown[]) => unknown;
 
+/** The seat or gate at a folder, by its pattern - a part and its percent-decoded form must name the same folder. */
 export type Seats = (pattern: string[]) => Promise<Seat | Gate | undefined>;
 
 export interface Fault {

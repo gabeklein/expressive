@@ -533,11 +533,12 @@ describe("a class a call serves", () => {
     class Bean extends Base {}
     class Fake extends Base {}
     class Pot extends Base {}
+    class Lost extends Base {}
 
-    const others: Record<string, Function> = { Note, Mate, Desk, Boss, Shed, Late, Team, File, Leaf, Stray, Unit, Bean, Pot };
+    const others: Record<string, Function> = { Note, Mate, Desk, Boss, Shed, Late, Team, File, Leaf, Stray, Unit, Bean, Pot, Lost };
 
     const seen = vi.fn();
-    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot });
+    const held = serve({ "/api/org/:org/notes/Note": Note, "/api/org/:org/notes/Mate": Mate, "/api/org/:org/desk/Desk": Desk, "/api/org/:org/people/Boss": Boss, "/api/team/:team/Team": Team, "/api/files/*/File": File, "/api/files/*/Leaf": Leaf, "/api/shut/Shed": Shed, "/api/unit/:org/Unit": Unit, "/api/café/notes/Brew": Brew, "/api/café/desk/Bean": Bean, "/api/org/%3Aorg/x/Fake": Fake, "/api/org/:org/Pot": Pot, "/api/nowhere/Lost": Lost });
     const at = (pattern: string[], calls: Record<string, unknown>): Endpoint => ({ pattern, signatures: signed(calls), exports: async () => ({ calls, classes: {} }) });
     const endpoints: Endpoint[] = [
       at(["org", ":org", "notes"], { Note: held["/api/org/:org/notes/Note"], Mate: held["/api/org/:org/notes/Mate"] }),
@@ -594,10 +595,10 @@ describe("a class a call serves", () => {
     it("will not pass a class behind another gate, below a param the call does not share or by no call - running no gate", async () => {
       seen.mockClear();
 
-      for (const name of ["Boss", "Unit", "Team", "File", "Shed", "Stray"])
+      for (const name of ["Boss", "Unit", "Team", "File", "Shed", "Stray", "Lost"])
         expect(await ask("/api/org/acme/notes", "Note", name)).toBe(`Note not passed ${name}`);
 
-      expect(seen.mock.calls).toEqual(Array(6).fill(["org"]));
+      expect(seen.mock.calls).toEqual(Array(7).fill(["org"]));
       expect(await ask("/api/org/%3Aorg/x", "Fake", "Desk")).toBe("Fake not passed Desk");
     });
   });
