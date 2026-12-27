@@ -1,7 +1,7 @@
 import { Component } from '@expressive/mvc';
 import { renderToString } from '@expressive/dom/server';
 import { Route } from '@expressive/dev';
-import { Router } from '@expressive/url';
+import { Router } from '../test.router';
 import { expect, it } from 'vitest';
 
 import { Mdx, Prose } from '.';
@@ -43,7 +43,7 @@ it('will let a subclass replace the article, the layout and an element', async (
     h1 = (props: { children?: Component.Node }) => (
       <h1 id="own">{props.children}</h1>
     );
-    protected Layout({ children }: { children?: Component.Node }) {
+    Layout({ children }: { children?: Component.Node }) {
       const { Article } = this;
       return (
         <section>

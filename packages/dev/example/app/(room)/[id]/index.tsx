@@ -9,7 +9,7 @@ export default class Room extends Route {
   entered = set(() => (this.id == "new" ? "new" : enter(this.id)), true);
   topic = "";
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     return (
       <>
         {children}
@@ -20,7 +20,7 @@ export default class Room extends Route {
     );
   }
 
-  protected Index() {
+  Index() {
     const { entered: id, topic: said } = this;
 
     if (id == "new") return <h1>New room</h1>;
