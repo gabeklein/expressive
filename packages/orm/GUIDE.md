@@ -791,7 +791,7 @@ Anything else - a promise, an array, an entity - fails the request. So does a fi
 - A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.
-- They are ordinary statics: a subclass inherits its parent's, one it declares replaces it, and `super.read()` reaches it - so a base class can carry one rule for many.
+- They are ordinary statics: a subclass inherits its parent's, one it declares replaces it, and `super.read()` reaches it - so a base class can carry one rule for many. Annotate a base's rule `Type.Rule`: TypeScript holds a subclass to the type it infers from a bare `return true`.
 - In a class the browser also loads, a rule in the body ships there - assign it from server code instead: `Upload.read = () => true`.
 - A rule runs synchronously - resolve who is calling before the request reaches the handler. What it throws reaches the caller as thrown, so it can refuse with your own error.
 

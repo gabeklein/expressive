@@ -550,7 +550,7 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     value === undefined || value instanceof Where && value.skip
   ));
 
-  if (type[key] && typeof type[key] != "function")
+  if (type[key] != null && typeof type[key] != "function")
     throw new RemoteError("failed", "Request failed.", new Error(`${type.name}.${key} must be a function returning a rule.`));
 
   const rule: unknown = key == "read" ? type.read?.() : type.write?.(WRITES[op as keyof typeof WRITES]);
