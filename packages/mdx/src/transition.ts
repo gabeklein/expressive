@@ -12,13 +12,13 @@ const look = (way: 1 | -1) => `
 @layer mdx {
   :root { --mdx-way: ${way}; }
   ::view-transition { pointer-events: none; background: var(--mdx-paper); }
-  ::view-transition-group(*) { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
-  ::view-transition-old(root) { animation: mdx-leave 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
-  ::view-transition-new(root) { animation: mdx-enter 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
-  ::view-transition-old(mdx-entries) { --mdx-way: 0; animation: mdx-leave 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
-  ::view-transition-new(mdx-entries) { --mdx-way: 0; animation: mdx-enter 300ms cubic-bezier(0.4, 0, 0.2, 1) both; }
-  @keyframes mdx-leave { 30% { opacity: 0; } to { opacity: 0; transform: translateX(calc(var(--mdx-way) * -20px)); } }
-  @keyframes mdx-enter { from { opacity: 0; transform: translateX(calc(var(--mdx-way) * 20px)); } 30% { opacity: 0; } }
+  ::view-transition-group(*) { animation-duration: 250ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  ::view-transition-old(root) { animation: mdx-leave 100ms ease-in both; }
+  ::view-transition-new(root) { animation: mdx-enter 200ms 50ms cubic-bezier(0, 0, 0.2, 1) both; }
+  ::view-transition-old(mdx-entries) { --mdx-way: 0; animation: mdx-leave 100ms ease-in both; }
+  ::view-transition-new(mdx-entries) { --mdx-way: 0; animation: mdx-enter 200ms 120ms cubic-bezier(0, 0, 0.2, 1) both; }
+  @keyframes mdx-leave { to { opacity: 0; transform: translateX(calc(var(--mdx-way) * -8px)); } }
+  @keyframes mdx-enter { from { opacity: 0; transform: translateX(calc(var(--mdx-way) * 8px)); } }
 }
 `;
 
