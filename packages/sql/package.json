@@ -1,6 +1,6 @@
 {
   "name": "@expressive/sql",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Expressive ORM on SQL: entities, Query and an embedded SQLite store from one import.",
   "keywords": [
     "orm",
@@ -60,8 +60,8 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
-    "@expressive/cli": "^0.3.0",
-    "@expressive/orm": "^0.29.0",
+    "@expressive/cli": "^0.4.0",
+    "@expressive/orm": "^0.30.0",
     "sql-formatter": "^10.7.2"
   },
   "devDependencies": {

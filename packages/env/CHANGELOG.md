@@ -1,5 +1,12 @@
 # @expressive/env
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [[`00ce83b`](https://github.com/gabeklein/expressive/commit/00ce83bc6ff753527958ff60f07f960d978d8a13)]:
+  - @expressive/cli@0.4.0
+
 ## 0.2.3
 
 ### Patch Changes
