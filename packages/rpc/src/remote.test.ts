@@ -60,7 +60,8 @@ describe("serverFor", () => {
     expect(Gated.server).toHaveBeenCalledTimes(1);
 
     expect(ask("/", "/a")).toEqual(["/", "/a"]);
-    expect(Gated.server).toHaveBeenCalledTimes(2);
+    expect(ask("/,/a")).toEqual(["/,/a"]);
+    expect(Gated.server).toHaveBeenCalledTimes(3);
   });
 
   it("will call a static server in no request, and the function it returns in the one asking", async () => {
