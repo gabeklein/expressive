@@ -165,15 +165,20 @@ describe("a call", () => {
     expect((await run("missing")).body.type).toBe("http:NotFound");
   });
 
-  it("will hide any other error's message outside development", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("will hide any other error's message outside development, logging it in both", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
+      await run("limit");
+      await run("missing");
+      expect(error).not.toHaveBeenCalled();
+
       expect((await run("fail")).body).toEqual({ status: 500, detail: "Internal error." });
       expect((await run("raw", { dev: true })).body).toEqual({ status: 500, detail: "Internal error." });
       expect((await run("fail", { dev: true })).body).toMatchObject({ detail: "Nope", stack: expect.stringContaining("Error: Nope") });
+      expect(error.mock.calls).toEqual([[new Error("Nope")], ["raw"], [new Error("Nope")]]);
     } finally {
-      warn.mockRestore();
+      error.mockRestore();
     }
   });
 });

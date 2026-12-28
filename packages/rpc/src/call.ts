@@ -185,12 +185,18 @@ function callOf({ calls }: Exports, name: string): Call | undefined {
 }
 
 export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<{ error: Fault; status?: number }> {
-  if (!(error instanceof Error)) return { error: { message: "Internal error." } };
+  if (!(error instanceof Error)) {
+    console.error(error);
+    return { error: { message: "Internal error." } };
+  }
 
   const id = await classId(endpoints, error, errors);
   const { status } = error as { status?: unknown };
 
   if (id) return { error: { ...error, error: id, message: error.message }, status: typeof status == "number" ? status : undefined };
+
+  console.error(error);
+
   if (!dev) return { error: { message: "Internal error." } };
 
   warn(error);
