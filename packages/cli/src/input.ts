@@ -94,7 +94,6 @@ interface Inline extends Common, Omit<Only, 'run'> {
 
 type Target = From | Lazy | Peer | Inline;
 
-/** What `add` takes - a class, or a load of one that may find none. */
 type Source = { from: Model.Type } | { load: () => Promise<{ default: Model.Type } | undefined> };
 
 type Merge<C extends unknown[]> = C extends [infer H, ...infer R] ? Omit<H, keyof Merge<R>> & Merge<R> : {};
@@ -113,7 +112,16 @@ type One<C> = C extends { required: true } | { default: {} } ? Value<C> : Value<
 
 const SPECS = new WeakMap<Model, Spec[]>();
 
-let sampling: Map<unknown, Spec> | undefined;
+interface Sampling extends Map<unknown, Spec> {
+  /** An input was made by another copy of this package. */
+  foreign?: boolean;
+}
+
+const ACTIVE = Symbol.for('@expressive/cli/sampling');
+
+const shared = globalThis as { [ACTIVE]?: Sampling };
+
+let sampling: Sampling | undefined;
 
 function input(kind: Kind, configs: object[], target?: Target, source?: Source): any {
   const config = Object.assign({}, ...configs);
@@ -123,7 +131,13 @@ function input(kind: Kind, configs: object[], target?: Target, source?: Source):
     SPECS.set(self, specs);
     specs.push({ key, kind, config, target, source });
 
-    if (source) return { value: 'from' in source ? new source.from() : undefined };
+    if (source)
+      return {
+        value: undefined,
+        init() {
+          if ('from' in source) self[key] ??= new source.from();
+        }
+      };
 
     const value = config.default;
 
@@ -131,6 +145,8 @@ function input(kind: Kind, configs: object[], target?: Target, source?: Source):
       value: kind == 'flag' ? !!value : Array.isArray(value) ? [...value] : kind == 'args' || kind == 'list' ? [] : value
     };
   });
+
+  if (shared[ACTIVE] && shared[ACTIVE] != sampling) shared[ACTIVE].foreign = true;
 
   sampling?.set(token, { key: '', kind, config, target, source });
 
@@ -140,7 +156,7 @@ function input(kind: Kind, configs: object[], target?: Target, source?: Source):
 /** Inputs of `Type` read from a bare instance - constructed, never activated, so nothing it owns starts. */
 function sample(Type: Model.Type) {
   const before = sampling;
-  const found = (sampling = new Map());
+  const found: Sampling = (sampling = shared[ACTIVE] = new Map());
 
   try {
     const instance = new Type();
@@ -152,9 +168,9 @@ function sample(Type: Model.Type) {
 
     instance.set(null);
 
-    return { Type, specs, runs: 'run' in instance };
+    return { Type, specs, runs: 'run' in instance, foreign: found.foreign };
   } finally {
-    sampling = before;
+    sampling = shared[ACTIVE] = before;
   }
 }
 
@@ -277,7 +293,7 @@ function cmd(config: Target) {
 }
 
 /**
- * Another Model's options and commands, accepted as if this command declared them.
+ * Another Model's options and commands, accepted as this command's own.
  *
  * The field holds the Model - a child of this one, with its own values and lifecycle. Its options get their own
  * section in help, headed by its static `help`, else its class name. Its `run` is not called, and declaring an
@@ -289,15 +305,15 @@ function cmd(config: Target) {
 function add<T extends Model>(Type: Model.Type<T>): T;
 
 /**
- * Options and commands from a module's default export, imported when this command is reached - see {@link add}.
+ * Options and commands of a module's default export, imported when this command is reached.
  *
- * Runs before this command's options are read, once per {@link command}. Outside a command the field is `undefined`.
+ * Otherwise as with a class. Runs before this command's options are read, once per {@link command}. Outside a command the field is `undefined`.
  * A failed import fails the command, and help notes it.
  */
 function add<T extends Model>(load: () => Promise<{ default: Model.Type<T> }>): T;
 
 /**
- * Options and commands from a module which may not be there - see {@link add}.
+ * Options and commands of a module that may not be there.
  *
  * Resolving to `undefined` adds nothing and leaves the field `undefined`.
  *

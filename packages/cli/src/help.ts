@@ -40,7 +40,6 @@ function table(rows: [string, string][]) {
   return rows.map(([left, right]) => `  ${right ? left.padEnd(width + 2) + right : left}`).join('\n');
 }
 
-/** Options another Model adds - under a heading, or the reason it has none. */
 interface Section {
   title: string;
   specs: Spec[];

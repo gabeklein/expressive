@@ -1,4 +1,4 @@
-import { Model } from '@expressive/mvc';
+import { get, Model } from '@expressive/mvc';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { add, arg, args, flag, list, opt, SPECS, cmd } from './input';
@@ -149,6 +149,7 @@ describe('types', () => {
 
   it('will type added Models, there without argv unless loaded', () => {
     class Child extends Model {
+      parent: Model = get(Test);
       force = flag();
     }
 
@@ -162,6 +163,7 @@ describe('types', () => {
 
     expect(test.child.force).toBe(false);
     expect(test.lazy).toBeUndefined();
+    expect(test.child.parent).toBe(test);
     expectTypeOf(test.child).toEqualTypeOf<Child>();
     expectTypeOf(test.lazy).toEqualTypeOf<Child>();
     expectTypeOf(test.maybe).toEqualTypeOf<Child | undefined>();

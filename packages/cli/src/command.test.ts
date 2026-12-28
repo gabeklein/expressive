@@ -880,6 +880,124 @@ describe('add', () => {
     expect(lines).toEqual(['new 1', 'run true', 'server destroyed']);
   });
 
+  it('will construct one no more often than a command', async () => {
+    const built = vi.fn();
+
+    class Server extends Model {
+      built = built();
+    }
+
+    class Dev extends Leaf {
+      server = add(Server);
+    }
+
+    expect(await call(Dev)).toBe(0);
+    expect(built).toHaveBeenCalledTimes(2);
+  });
+
+  it('will see the command from what it adds', async () => {
+    class Server extends Model {
+      dev = get(Dev);
+
+      new() {
+        lines.push(`port=${this.dev.port}`);
+      }
+    }
+
+    class Dev extends Leaf {
+      port = opt();
+      server: Server = add(Server);
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(lines).toEqual(['port=1']);
+  });
+
+  it('will run a command of a nested add, below another command', async () => {
+    class Tls extends Model {
+      cert = opt();
+      renew = cmd({ run: () => void lines.push(`renew ${this.cert}`) });
+    }
+
+    class Server extends Model {
+      tls = add(Tls);
+    }
+
+    class Build extends Model {
+      server = add(Server);
+    }
+
+    class Dev extends Model {
+      build = cmd({ from: Build });
+    }
+
+    expect(await call(Dev, 'build', 'renew', '--cert', 'x')).toBe(0);
+    expect(lines).toEqual(['renew x']);
+  });
+
+  it('will check added options as its own', async () => {
+    class Auth extends Model {
+      token = opt({ required: true });
+      host = flag({ short: 'h' });
+      proxy = opt({ short: 'p' });
+    }
+
+    class Dev extends Leaf {
+      auth = add(Auth);
+    }
+
+    class Short extends Leaf {
+      port = opt({ short: 'p' });
+      auth = add(Auth);
+    }
+
+    class Kind extends Leaf {
+      token = flag();
+      auth = add(Auth);
+    }
+
+    expect(await call(Dev)).toBe(2);
+    expect(await call(Short)).toBe(1);
+    expect(await call(Kind)).toBe(1);
+    expect(await call(Dev, '-h', '--token', 'x')).toBe(0);
+    expect(await call(Dev, '--help')).toBe(0);
+    expect(lines.slice(0, 3)).toEqual([
+      '! Missing --token.\nUsage: dev [options]',
+      '! -p is declared by both --port and --proxy.',
+      '! --token is declared differently by Kind (flag) and Auth (opt).'
+    ]);
+    expect(lines[3]).toContain('\n  --help  show this help\n\nAuth options:\n');
+  });
+
+  it('will head an unnamed class by its field', async () => {
+    class Dev extends Leaf {
+      server = add(
+        class extends Model {
+          port = opt();
+        }
+      );
+    }
+
+    await call(Dev, '--help');
+    expect(lines[0]).toContain('server options:\n  --port <value>');
+  });
+
+  it('will refuse inputs from another copy of this package', async () => {
+    const copy: typeof import('./input') = await import('./input?copy' as string);
+
+    class Server extends Model {
+      port = copy.opt();
+    }
+
+    class Dev extends Leaf {
+      server = add(Server);
+    }
+
+    expect(copy.opt).not.toBe(opt);
+    expect(await call(Dev, '--port', '1')).toBe(1);
+    expect(lines).toEqual(['! Server declares inputs with another copy of @expressive/cli - install one version.']);
+  });
+
   it('will refuse operands and a command declared twice', async () => {
     class Entry extends Model {
       entry = arg();
@@ -974,10 +1092,10 @@ describe('add', () => {
       await run(['other'], out);
       expect(load).not.toHaveBeenCalled();
 
-      await run(['dev', '--no-html'], out);
+      await Promise.all([run(['dev', '--no-html'], out), run(['dev'], out)]);
       await run(['dev'], out);
       expect(load).toHaveBeenCalledTimes(1);
-      expect(lines).toEqual(['html=false', 'html=true']);
+      expect(lines).toEqual(['html=false', 'html=true', 'html=true']);
     });
 
     it('will add nothing when it finds none', async () => {

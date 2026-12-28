@@ -68,7 +68,7 @@ class Dev extends Model {
 
 The field holds a child Model with its own values and lifecycle; `Dev` gains no fields. Reach the command from it with `get(Dev)`. Its `run` is not called, and it can't declare `arg` or `args`. An option both declare is one option, filling both; a command both declare throws.
 
-`add(() => import("./server"))` imports a default-exported class when the command is reached, before its options are read. The function may resolve to `undefined` - nothing is added and the field is `undefined` - so a command can take options from a package only when it is installed. A failed import fails the command; help still prints, noting it. The class must share this package's copy of `@expressive/cli`.
+`add(() => import("./server"))` imports a default-exported class when the command is reached, before its options are read. The function may resolve to `undefined` - nothing is added and the field is `undefined` - so a command can take options from a package only when it is installed. A failed import fails the command; help still prints, noting it. The class must declare its inputs with the same copy of `@expressive/cli` - another throws.
 
 Fields are read once construction ends, so `add` - like every input - goes in a field initializer or the constructor, not `new()`.
 

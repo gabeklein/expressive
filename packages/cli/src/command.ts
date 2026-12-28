@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Model } from '@expressive/mvc';
 
 import { help, usage, type Section } from './help';
-import { cmd, sample, SPECS, type Spec, type Target } from './input';
+import { cmd, sample, SPECS, type Source, type Spec, type Target } from './input';
 import { isNamed, isPositional, kebab, label, Reader, Usage, type Group, type Values } from './parse';
 import { described, discover, install, locate, owner, peer, unscoped } from './peer';
 
@@ -52,7 +52,6 @@ class Delegate extends Error {
   }
 }
 
-/** A class to build for the path - a command, or what `add` gives one. */
 interface Part {
   Type: Model.Type;
   specs: Spec[];
@@ -64,7 +63,6 @@ interface Part {
 interface Level extends Part {
   runs: boolean;
   sections: Section[];
-  /** The command routed to, and which part declares it. */
   step?: { from: Part; key: string };
 }
 
@@ -73,7 +71,7 @@ interface Level extends Part {
  *
  * Argv is routed against bare instances of each class on the path - constructed, never activated - so
  * help and usage errors start nothing. Then the path is built, outermost first, each class filled from
- * argv before any `new()` runs. Once every class is ready, the last one's `run()` is awaited, then the
+ * argv before any `new()` runs, along with what each takes by `add`. Once every class is ready, the last one's `run()` is awaited, then the
  * path is destroyed.
  *
  * `run` returns `undefined` or `true` for 0, `false` for 1, or an exit code - anything else is an error,
@@ -91,7 +89,7 @@ function command(Root: Model.Type): Run {
 
 function build(Root: Model.Type, name: string): Run {
   const loaded = new Map<Function, Map<string, Model.Type | Hand>>();
-  const sources = new Map<Function, Map<string, Model.Type | undefined>>();
+  const sources = new Map<Function, Map<string, Promise<Model.Type | undefined>>>();
 
   const bin = async (pkg: string) => {
     const file = peer(pkg, name);
@@ -136,21 +134,28 @@ function build(Root: Model.Type, name: string): Run {
     return [{ ...spec, config: { ...spec.config, help } }, own(Type, RUNNER)?.priority ?? 0];
   };
 
-  const source = async (owner: Function, { key, source }: Spec) => {
-    if ('from' in source!) return source.from;
+  const adds = async (owner: Function, key: string, source: Source) => {
+    if ('from' in source) return source.from;
 
     const cache = sources.get(owner) || sources.set(owner, new Map()).get(owner)!;
 
-    if (!cache.has(key)) {
-      const found = await source!.load();
+    const load = async () => {
+      const found = await source.load();
 
       if (found && !(found.default?.prototype instanceof Model))
         throw new TypeError(`${owner.name}.${key} did not load a Model class.`);
 
-      cache.set(key, found?.default);
-    }
+      return found?.default;
+    };
 
-    return cache.get(key);
+    if (!cache.has(key)) cache.set(key, load());
+
+    try {
+      return await cache.get(key);
+    } catch (error) {
+      cache.delete(key);
+      throw error;
+    }
   };
 
   const listing = async (Type: Function, specs: Spec[]) => {
@@ -176,7 +181,6 @@ function build(Root: Model.Type, name: string): Run {
       return [names, specs, !!levels.at(-1)?.runs] as const;
     };
 
-    /** Take on what `part` adds - its options as groups, its commands as the level's own. */
     const extend = async (level: Level, part: Part, groups: Group[], owners: Map<Spec, Part>) => {
       for (const spec of part.specs) {
         if (spec.kind != 'add') continue;
@@ -184,7 +188,7 @@ function build(Root: Model.Type, name: string): Run {
         let Type: Model.Type | undefined;
 
         try {
-          Type = await source(part.Type, spec);
+          Type = await adds(part.Type, spec.key, spec.source!);
         } catch (error) {
           broken ||= { error };
           level.sections.push({ title: spec.key, specs: [], failed: message(error) });
@@ -192,27 +196,30 @@ function build(Root: Model.Type, name: string): Run {
 
         if (!Type) continue;
 
-        const { specs } = sample(Type);
+        const name = Type.name || spec.key;
+        const { specs, foreign } = sample(Type);
         const added: Part = { Type, specs, values: {}, added: new Map() };
         const options = specs.filter(isNamed);
         const operand = specs.find(isPositional);
 
-        if (operand) throw new Error(`${Type.name} is added to ${part.Type.name}, so it can't take ${label(operand)}.`);
+        if (foreign) throw new Error(`${name} declares inputs with another copy of @expressive/cli - install one version.`);
+
+        if (operand) throw new Error(`${name} is added to ${part.Type.name}, so it can't take ${label(operand)}.`);
 
         for (const spec of specs)
           if (spec.kind == 'cmd') {
             const other = level.specs.find((each) => each.kind == 'cmd' && each.key == spec.key);
 
             if (other)
-              throw new Error(`Command "${kebab(spec.key)}" is declared by both ${(owners.get(other) || level).Type.name} and ${Type.name}.`);
+              throw new Error(`Command "${kebab(spec.key)}" is declared by both ${(owners.get(other) || level).Type.name} and ${name}.`);
 
             owners.set(spec, added);
             level.specs = [...level.specs, spec];
           }
 
         part.added.set(spec.key, added);
-        groups.push({ owner: Type.name, specs: options, values: added.values });
-        level.sections.push({ title: helpOf(Type) ?? `${Type.name} options`, specs: options });
+        groups.push({ owner: name, specs: options, values: added.values });
+        level.sections.push({ title: helpOf(Type) ?? `${name} options`, specs: options });
 
         await extend(level, added, groups, owners);
       }
@@ -221,13 +228,13 @@ function build(Root: Model.Type, name: string): Run {
     const route = async () => {
       for (let Type = Root, named = invoked; ; ) {
         const level: Level = { ...sample(Type), values: {}, added: new Map(), sections: [] };
-        const groups: Group[] = [];
+        const groups: Group[] = [{ owner: Type.name, specs: level.specs, values: level.values }];
         const owners = new Map<Spec, Part>();
 
         levels.push(level);
         await extend(level, level, groups, owners);
 
-        const step = reader.enter(level.specs, named, Type.name, groups);
+        const step = reader.enter(level.specs, named, groups);
 
         if (!step) {
           if (reader.help) throw new Help();
@@ -289,13 +296,10 @@ function build(Root: Model.Type, name: string): Run {
     try {
       await route();
 
-      const read = reader.finish();
-
-      if (read === true) throw new Help();
+      if (reader.finish() === true) throw new Help();
 
       if (broken) throw broken.error;
 
-      read.forEach((values, index) => (levels[index].values = values));
       root = Root.new(assign(levels[0], 0));
 
       for (const level of path) await level.get(() => {});

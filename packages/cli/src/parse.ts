@@ -71,7 +71,6 @@ function read(spec: Spec, raw: string, cwd: string): unknown {
 
 type Values = Record<string, unknown>;
 
-/** Options a level takes from another Model, and the values read for it. */
 interface Group {
   owner: string;
   specs: Spec[];
@@ -91,7 +90,6 @@ interface Level {
   specs: Spec[];
   operands: string[];
   groups: Group[];
-  values: Values;
   inline?: boolean;
 }
 
@@ -109,15 +107,13 @@ class Reader {
     private cwd: string
   ) {}
 
-  enter(specs: Spec[], name = '', owner = name, groups: Group[] = []): Spec | undefined {
+  enter(specs: Spec[], name = '', groups: Group[] = [{ owner: name, specs, values: {} }]): Spec | undefined {
     check(specs);
 
-    const values: Values = {};
+    this.levels.push({ name, specs, operands: [], groups });
 
-    this.levels.push({ name, specs, operands: [], groups, values });
-
-    for (const group of [{ owner, specs, values }, ...groups])
-      for (const spec of group.specs) if (isNamed(spec)) this.declare(spec, group.values, group.owner);
+    for (const { owner, specs, values } of groups)
+      for (const spec of specs) if (isNamed(spec)) this.declare(spec, values, owner);
 
     return this.scan(true);
   }
@@ -169,25 +165,26 @@ class Reader {
 
     const leaf = this.levels.length - 1;
 
-    this.levels.forEach(({ specs, operands, groups, values }, index) => {
-      for (const spec of [...specs, ...groups.flatMap((group) => group.specs)])
-        if (isPositional(spec)) {
-          if (index == leaf)
-            this.put([[values, spec]], spec.kind == 'arg' ? operands.splice(0, 1) : operands.splice(0));
-        } else if (isNamed(spec)) {
-          const shared = this.long.get(kebab(spec.key))!;
+    this.levels.forEach(({ operands, groups }, index) => {
+      for (const { specs, values } of groups)
+        for (const spec of specs)
+          if (isPositional(spec)) {
+            if (index == leaf)
+              this.put([[values, spec]], spec.kind == 'arg' ? operands.splice(0, 1) : operands.splice(0));
+          } else if (isNamed(spec)) {
+            const shared = this.long.get(kebab(spec.key))!;
 
-          if (shared.spec != spec) continue;
+            if (shared.spec != spec) continue;
 
-          if (spec.kind != 'flag') this.put(shared.into, shared.raw);
-          else if (shared.flag !== undefined)
-            for (const [values, own] of shared.into) values[own.key] = shared.flag;
-        }
+            if (spec.kind != 'flag') this.put(shared.into, shared.raw);
+            else if (shared.flag !== undefined)
+              for (const [values, own] of shared.into) values[own.key] = shared.flag;
+          }
 
       if (operands.length) throw new Usage(`Unexpected argument "${operands[0]}".`);
     });
 
-    return this.levels.map((level) => level.values);
+    return this.levels.map(({ groups }) => groups[0].values);
   }
 
   private declare(spec: Spec, values: Values, owner: string) {
