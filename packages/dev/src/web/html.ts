@@ -5,40 +5,43 @@ import type { Plugin } from "vite";
 import { MAIN } from "../vite/project";
 import { indexHtml } from "./shell";
 
-/** Makes `index.html` - the project's own, else a virtual one - the client's input, and hands `served` what renders it in dev. */
-export function html(served: (document: (url: string) => Promise<string>) => void): Plugin {
-  let file: string | undefined;
-  let written = false;
+/** The document of the project at `root`: its own `index.html`, completed, else the default one. */
+export function documentOf(root: string): string {
+  const file = join(root, "index.html");
 
-  const source = () => indexHtml(written ? readFileSync(file!, "utf8") : undefined);
+  return indexHtml(existsSync(file) ? readFileSync(file, "utf8") : undefined);
+}
+
+/** Makes `index.html` the client's input, a virtual one if the project has none. */
+export function html(): Plugin {
+  let root: string;
+  let file: string | undefined;
+
+  const missing = (id: string) => id === file && !existsSync(id);
 
   return {
     name: "expressive:html",
     enforce: "pre",
 
-    config({ root, build }) {
-      const options = build?.rollupOptions;
+    config(config) {
+      const options = config.build?.rollupOptions;
       const swap = (input: unknown) => (input === MAIN ? file! : input);
 
       if (![options?.input].flat().includes(MAIN)) return;
 
-      file = join(root!, "index.html");
-      written = existsSync(file);
+      root = config.root!;
+      file = join(root, "index.html");
       options!.input = (Array.isArray(options!.input) ? options!.input.map(swap) : swap(options!.input)) as string | string[];
     },
 
     resolveId(id) {
-      if (id === file && !written) return id;
+      if (missing(id)) return id;
     },
 
     load(id) {
-      if (id === file && !written) return source();
+      if (missing(id)) return documentOf(root);
     },
 
     transformIndexHtml: { order: "pre", handler: html => indexHtml(html) },
-
-    configureServer(server) {
-      if (file) served(url => server.transformIndexHtml("/index.html", source(), url));
-    },
   };
 }

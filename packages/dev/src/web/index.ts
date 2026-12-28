@@ -1,8 +1,8 @@
 import { flag } from "@expressive/cli";
-import type { PluginOption } from "vite";
+import type { Plugin, PluginOption, ViteDevServer } from "vite";
 
 import { Platform, type Built } from "../platform";
-import { html } from "./html";
+import { documentOf, html } from "./html";
 
 /** The browser: an HTML page rendered by `@expressive/dom`. */
 export class Browser extends Platform {
@@ -12,19 +12,22 @@ export class Browser extends Platform {
 
   html = flag({ default: true, help: "skip prerendering static pages in a build - every page renders in the browser" });
 
-  #document?: (url: string) => Promise<string>;
+  #server?: ViteDevServer;
 
-  /** The plugin giving Vite its `index.html`, which `page` serves. */
-  document() {
-    return html(document => (this.#document = document));
+  /** Makes `index.html` the client's input, and keeps the dev server for `page`. */
+  htmlPlugin(): Plugin {
+    return { ...html(), configureServer: server => void (this.#server = server) };
   }
 
   plugins(): PluginOption[] {
-    return [this.document(), import("@expressive/dom/vite").then(({ default: hot }) => hot())];
+    return [this.htmlPlugin(), import("@expressive/dom/vite").then(({ default: hot }) => hot())];
   }
 
   async page(url: string) {
-    return new Response(await this.#document!(url), { headers: { "content-type": "text/html" } });
+    const server = this.#server!;
+    const html = await server.transformIndexHtml("/index.html", documentOf(server.config.root), url);
+
+    return new Response(html, { headers: { "content-type": "text/html" } });
   }
 
   async built({ dir, pages }: Built) {

@@ -134,7 +134,7 @@ export function expressive(Type?: Model.Type<Platform>) {
   if (!Type) {
     const browser = Browser.new();
 
-    return [yielding(host(true, browser)), yielding(browser.document())];
+    return [yielding(host(true, browser)), yielding(browser.htmlPlugin())];
   }
 
   const platform = Type.new();
