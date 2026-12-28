@@ -60,7 +60,7 @@ export function serverFor(classes: Record<string, Record<string, unknown>>, gate
       throw new Error(`${address}: ${name} has no static server() - the package its base is from must define one to answer its rpc-runtime.`);
 
     const { server } = type;
-    const behind = gates[address].join();
+    const behind = JSON.stringify(gates[address]);
     const kept = KEPT.get(type) ?? KEPT.set(type, new Map()).get(type)!;
 
     const last = kept.get(address);
