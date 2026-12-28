@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 
 import { argsOf, refusal, verify, type Endpoint, type Seats } from "./call";
@@ -18,6 +18,16 @@ async function call(endpoints: Endpoint[], path: string, name: string, { args = 
 }
 
 beforeAll(() => install());
+
+let error: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  error = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  error.mockRestore();
+});
 
 describe("call endpoints", () => {
   const at = (...pattern: string[]): Endpoint => ({ pattern, signatures: { which: [] }, exports: async () => ({ calls: { which: async () => [pattern, Current.get().params] }, classes: {} }) });
@@ -165,16 +175,15 @@ describe("a call", () => {
     expect((await run("missing")).body.type).toBe("http:NotFound");
   });
 
-  it("will hide any other error's message outside development", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("will hide any other error's message outside development, logging it in both", async () => {
+    await run("limit");
+    await run("missing");
+    expect(error).not.toHaveBeenCalled();
 
-    try {
-      expect((await run("fail")).body).toEqual({ status: 500, detail: "Internal error." });
-      expect((await run("raw", { dev: true })).body).toEqual({ status: 500, detail: "Internal error." });
-      expect((await run("fail", { dev: true })).body).toMatchObject({ detail: "Nope", stack: expect.stringContaining("Error: Nope") });
-    } finally {
-      warn.mockRestore();
-    }
+    expect((await run("fail")).body).toEqual({ status: 500, detail: "Internal error." });
+    expect((await run("raw", { dev: true })).body).toEqual({ status: 500, detail: "Internal error." });
+    expect((await run("fail", { dev: true })).body).toMatchObject({ detail: "Nope", stack: expect.stringContaining("Error: Nope") });
+    expect(error.mock.calls).toEqual([[new Error("Nope")], ["raw"], [new Error("Nope")]]);
   });
 });
 
@@ -195,6 +204,7 @@ describe("unknown error classes", () => {
       await call(endpoints, "/", "odd");
 
       expect(warn.mock.calls).toEqual([[`Unlisted is not a known error class, so a build replies "Internal error." for it - export it from a module the client calls, or list it in errors.`]]);
+      expect(error).toHaveBeenCalledTimes(4);
     } finally {
       warn.mockRestore();
     }
@@ -216,6 +226,7 @@ describe("error ids", () => {
     expect((await call(endpoints, "/", "leaf")).body.type).toBe("#Base");
     expect((await call(endpoints, "/", "lost")).body.type).toBe("http:NotFound");
     expect((await call(endpoints, "/", "plain")).body.type).toBeUndefined();
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
   it("will name an error past an endpoint that fails to load", async () => {

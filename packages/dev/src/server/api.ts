@@ -217,7 +217,6 @@ function classesOf(path: string[], remotes: Record<string, string>, exports: Exp
       return [id, serverFor({ [address]: { [name]: exports[name] } }, { [address]: gatesOn(path, routes, prefix) })[address]];
     } catch (error) {
       return [id, () => {
-        console.error(error);
         throw error;
       }];
     }

@@ -588,6 +588,20 @@ describe("build", () => {
     expect(await post("/", "ping")).toEqual({ status: 200, body: "pong" });
   });
 
+  it("will log an error a call throws unexpectedly, its reply generic", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const root = project({ "api/x.ts": `export async function boom() { throw new Error("no database"); }`, "api/index.ts": "export {};", "src/main.ts": `import { boom } from "../api/x"; boom();` });
+      const { post } = await build(root, { base: "/api" });
+
+      expect(await post("/api/x", "boom")).toEqual({ status: 500, body: { status: 500, detail: "Internal error." } });
+      expect(error.mock.calls).toEqual([[new Error("no database")]]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("will build the server as one file, a lazily imported module included", async () => {
     const root = project({
       "api/index.ts": `export async function ping() { return (await import("../late")).pong; }`,

@@ -470,8 +470,8 @@ export default config({
   work inside `next()` - `db.session(() => next())` encloses all of it. Cookies go out on the `Response` it
   returns; work after the reply goes through `ctx.waitUntil`.
 - A thrown `HttpError` answers its status - on a call as the call's error, else JSON `{ message }`
-  (`Redirect` sets `Location`). Anything else is logged and answered with a 500 whose message shows
-  in dev only.
+  (`Redirect` sets `Location`). On a call, an `Error` class a plain module exports crosses the same
+  way. Anything else is logged and answered with a 500 whose message shows in dev only.
 - Below `handle`: an `api/` call or route under `/api` (below), else the page or file - on Node, the file or `<path>/index.html` from
   `dist/client`; on the `fetch` target, from `assets` (`env.ASSETS` by default); in dev, the file
   or `<path>/index.html` from `public/`. Else the shell (`200.html`, else `index.html`) for a GET or HEAD outside `build.assetsDir`:
@@ -648,7 +648,8 @@ import { rename, Taken } from "../api/account";
 - The folder gates run before a call as before a route: a refusal rejects the call with the gate's
   error, Models a gate activates are found by `X.get()` in the call, and `next` wraps it.
 - An `Error` subclass a plain module exports crosses with the calls: thrown on the server, it
-  rejects on the client as the same class, its fields kept - one a gate throws too. A gate that
+  rejects on the client as the same class, its fields kept - one a gate throws too. Any other
+  error is logged on the server and rejects as a 500 whose message shows in dev only. A gate that
   answers a call with its own `Response` rejects it with an `HttpError` of that status.
 - Only the calls client code imports are callable, in dev as in the build; an unimported export is
   no endpoint. Dev registers them as it transforms the importing module, so a call nothing has
