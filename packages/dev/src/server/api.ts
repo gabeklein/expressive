@@ -23,6 +23,8 @@ export interface ApiRoute {
 export interface Api {
   prefix: string;
   routes(): ApiRoute[] | Promise<ApiRoute[]>;
+  /** In dev, the classes set up last - one that goes missing is shut out of the others. */
+  last?: Map<string, [name: string, type: unknown]>;
   /** Why no route serves `segments`, in place of the generic 404 message. */
   missing?(segments: string[], pathname: string): string | undefined;
 }
@@ -204,10 +206,12 @@ function gatesOn(at: string[], routes: ApiRoute[], prefix: string): string[] {
     .map(folder => (folder.length ? `${prefix}/${folder.join("/")}` : prefix || "/"));
 }
 
+const addressOf = (path: string[], id: string, prefix: string) => `${prefix}/${[...path, id].join("/")}`;
+
 /** The call answering for each class a module serves, by the segment it is served at. */
 function classesOf(path: string[], remotes: Record<string, string>, exports: Exports, routes: ApiRoute[], prefix: string) {
   return Object.fromEntries(Object.entries(remotes).map(([id, name]): [string, (body: unknown) => unknown] => {
-    const address = `${prefix}/${[...path, id].join("/")}`;
+    const address = addressOf(path, id, prefix);
 
     try {
       return [id, serverFor({ [address]: { [name]: exports[name] } }, { [address]: gatesOn(path, routes, prefix) })[address]];
@@ -275,12 +279,33 @@ export async function isCall(api: Api, request: Request): Promise<boolean> {
 async function ready(api?: Api) {
   if (!api) return;
 
+  const { prefix, last } = api;
+  const classes: Record<string, Record<string, unknown>> = {};
+  const gates: Record<string, string[]> = {};
+
   try {
     const routes = await api.routes();
 
-    await Promise.allSettled(routes.map(async ({ path, remotes = {}, load }) =>
-      Object.keys(remotes).length && classesOf(path, remotes, await load(), routes, api.prefix)));
+    await Promise.allSettled(routes.map(async ({ path, remotes = {}, load }) => {
+      if (!Object.keys(remotes).length) return;
+
+      const exports = await load();
+
+      for (const [id, name] of Object.entries(remotes)) {
+        const address = addressOf(path, id, prefix);
+        const one = { [address]: { [name]: exports[name] } };
+        const behind = { [address]: gatesOn(path, routes, prefix) };
+
+        try {
+          serverFor(one, behind);
+          Object.assign(classes, one);
+          Object.assign(gates, behind);
+        } catch {}
+      }
+    }));
   } catch {}
+
+  serverFor(classes, gates, last);
 }
 
 /**
