@@ -2,7 +2,7 @@
 
 import type { Component } from '@expressive/mvc';
 import { render } from '@expressive/dom';
-import { Router } from '@expressive/router';
+import { Router } from '../test.router';
 import { expect, it } from 'vitest';
 
 import { Callout, Mdx, Prose, Steps, Tabs, useMDXComponents } from '.';
@@ -26,7 +26,7 @@ function show(node: Component.Node) {
 
 function within(Section: typeof Mdx, Page: () => Component.Node) {
   class Site extends Section {
-    protected Layout() {
+    Layout() {
       return <Page />;
     }
   }

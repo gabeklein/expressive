@@ -9,7 +9,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
-    "jsxImportSource": "@expressive/dev",
+    "jsxImportSource": "@expressive/web",
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,

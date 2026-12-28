@@ -1,7 +1,7 @@
 import type { Env as Dotenv } from "@expressive/env";
 import type { Env, ExecutionCtx } from "@expressive/rpc";
 
-/** The request's `env`, with the keys `expressive env` declares. Augment it: `declare module "@expressive/dev" { interface Env { DB: … } }`. */
+/** The request's `env`, with the keys `expressive env` declares. Augment it through the package the app installs: `declare module "@expressive/web" { interface Env { DB: … } }`. */
 export type { Env } from "@expressive/rpc";
 
 declare module "@expressive/rpc" {

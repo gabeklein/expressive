@@ -1,6 +1,10 @@
 import { parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
+import { kebab } from "./kebab";
+import type { Link, Send } from "./remote";
+
+export type { Link, Send };
 
 export {
   BadRequest,
@@ -93,6 +97,22 @@ export function client<T = any>(initial: ClientOptions = {}) {
     return send(`${options.base ?? ""}${path.replace(/\/$/, "")}/${name}`, body, scope);
   }
 
+  /**
+   * The client's class for the server's class `name` under `path`, made by `Base`.
+   *
+   * `through` sends its calls - `call`, unless given.
+   * `Base.client({ address, name }, send)` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
+   */
+  function clientFor(Base: unknown, path: string, name: string, through: (path: string, name: string, body: unknown[]) => Promise<unknown> = call): unknown {
+    const base = Base as { name?: string; client?: (link: Link, send: Send) => unknown } | undefined;
+
+    if (typeof base?.client != "function") throw new Error(`${name}: its base${base?.name ? ` ${base.name}` : ""} has no static client().`);
+
+    const id = kebab(name);
+
+    return base.client({ address: `${path.replace(/\/$/, "")}/${id}`, name }, body => through(path, id, [body]));
+  }
+
   function node(path: string[], scope: CallOptions): any {
     const children = new Map<string, unknown>();
     const run = (...args: unknown[]) => {
@@ -114,7 +134,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
   const api: Remote<T> = node([], {});
 
-  return { api, call, configure, define };
+  return { api, call, configure, define, clientFor };
 }
 
-export const { api, call, configure, define } = client();
+export const { api, call, configure, define, clientFor } = client();

@@ -17,7 +17,7 @@ const app = fileURLToPath(new URL('./app', import.meta.url));
 
 // The shell and router, on the neutral JSX runtime while pages are on React's.
 const OWN = new RegExp(
-  `^(${escape(app)}|${escape(src('router'))})/(?!frame\\.react)`
+  `^(${escape(app)}|${escape(src('url'))})/(?!frame\\.react)`
 );
 
 type Hot = ReturnType<typeof domHot>;
@@ -77,7 +77,7 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@common': fileURLToPath(new URL('./common', import.meta.url)),
         '@expressive/inspect': src('inspect'),
-        '@expressive/router': src('router'),
+        '@expressive/url': src('url'),
         '@expressive/steps': src('steps'),
         '@expressive/react': src(dom ? 'dom' : 'react'),
         '@expressive/dom': src('dom'),

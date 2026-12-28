@@ -2,8 +2,8 @@
 
 import { Component } from '@expressive/mvc';
 import { render } from '@expressive/dom';
-import { Route } from '@expressive/dev';
-import { BrowserRouter } from '@expressive/router';
+import { Route } from '@expressive/web';
+import { BrowserRouter } from '../test.router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Compiled, Prose } from '.';
@@ -14,7 +14,7 @@ const travelTo = (path: string) => {
   dispatchEvent(new PopStateEvent('popstate'));
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+const settle = () => vi.advanceTimersByTimeAsync(40);
 const page = (id: string) => () => (
   <Compiled toc={[{ depth: 2, id, title: id }]}>
     <h2 id={id}>{id}</h2>
@@ -47,6 +47,7 @@ let router: BrowserRouter;
 let unmount: () => void;
 
 beforeEach(async () => {
+  vi.useFakeTimers();
   vi.stubGlobal('scrollTo', top);
   Element.prototype.scrollIntoView = into as any;
   history.replaceState(null, '', '/docs/a/');
@@ -67,8 +68,10 @@ beforeEach(async () => {
   await settle();
 });
 
-afterEach(() => {
+afterEach(async () => {
   unmount();
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });

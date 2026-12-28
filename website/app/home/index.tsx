@@ -14,10 +14,10 @@ import { Vibe } from './vibe';
 import { Viewed } from './viewed';
 
 const NAME = 'Expressive MVC';
-const URL = 'https://expressive.dev';
+const ORIGIN = 'https://expressive.dev';
 const ABOUT =
   'Cleaner React state with smaller components and fewer lines per feature';
-const CARD = `${URL}/brand/og.png`;
+const CARD = `${ORIGIN}/brand/og.png`;
 
 const SCHEMA = {
   '@context': 'https://schema.org',

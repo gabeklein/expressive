@@ -607,6 +607,40 @@ describe('hashed sheets', () => {
     expect(names[0][1]).not.toBe(names[0][0]);
     expect(names[1]).toEqual(names[0]);
   });
+
+  it('will name a rule the same whatever its host serializes', () => {
+    const Tint = () => createElement('b', {});
+
+    style(Tint, { color: 'red' });
+
+    const names = ['color: red;', 'color: rgb(255, 0, 0);'].map((css) => {
+      const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), hashed: true, serialize: () => css }) };
+      const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+      renderWith(createElement(Tint, {}), root, host);
+      return root.querySelector('b')!.className;
+    });
+
+    expect(names[1]).toBe(names[0]);
+  });
+
+  it('will not serialize or insert a rule its host already holds', () => {
+    const Tint = () => createElement('b', { _wide: true, _tint: true });
+
+    style(Tint, { _wide: { '@media print': { color: 'red' } }, _tint: { color: 'blue' } });
+
+    const has = vi.fn((prelude: string) => prelude.startsWith('@media print{.Tint_wide'));
+    const insert = vi.fn();
+    const serialize = vi.fn(() => 'color: blue;');
+    const host: Host = { ...styled, styles: (target) => ({ ...styled.styles!(target), hashed: true, has, insert, serialize }) };
+    const root = document.implementation.createHTMLDocument().body.appendChild(document.createElement('main'));
+
+    renderWith(createElement(Tint, {}), root, host);
+
+    expect(root.querySelector('b')!.className).toMatch(/Tint_wide-media_print/);
+    expect(serialize.mock.calls).toEqual([[{ color: 'blue' }]]);
+    expect(insert.mock.calls).toEqual([[expect.stringMatching(/\.Tint_tint-\w+\{color: blue;\}$/), 0]]);
+  });
 });
 
 describe('variables', () => {

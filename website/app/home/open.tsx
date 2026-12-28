@@ -1,4 +1,4 @@
-import { Link } from '@expressive/dev';
+import { Link } from '@expressive/web';
 
 import { fade } from '../style';
 import { style } from './style';

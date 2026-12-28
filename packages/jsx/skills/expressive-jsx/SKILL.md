@@ -7,7 +7,7 @@ description: The base JSX host (@expressive/jsx) - the reconciler, style engine 
 
 The renderer core: vnodes, the reconciler, the style engine (`style`, `Style`, `Css`) and the JSX runtime. A host supplies the platform - nodes, props, styles - and gets components, Models, suspense, boundaries, portals, transitions and hot reload from the core.
 
-Apps never import it - `@expressive/dom` (and `@expressive/dev` on top of it) is the host an app uses. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
+Apps never import it - `@expressive/dom` (and `@expressive/web` on top of it) is the host an app uses. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
 
 ## Portable components
 
@@ -34,7 +34,7 @@ const release = render(<App />, container, plain);
 - `settled(node, container, host, signal?)` resolves once nothing is suspended - no fallbacks drawn. The base of server rendering.
 - `plain` is the opinion-free host: tags as written, props as attributes, `on*` handlers attached. No styles, selector portal targets or hydration. Override parts with a spread - `{ ...plain, hoist }`.
 
-Several roots, each with its own host, can render in one process. A root renders into its container and the targets of its portals - a host embedded in another host's tree inherits no context, boundaries or suspense.
+Several roots, each with its own host, can render in one process. This holds for hosts built on this package; one that registers its own elements with `host()` takes over element creation for the process. A root renders into its container and the targets of its portals - a host embedded in another host's tree inherits no context, boundaries or suspense.
 
 ## Writing a host
 
@@ -111,7 +111,7 @@ const host: Host = {
 };
 ```
 
-`styles(target)` returns a `Styles`: `open()` a sheet, `live()` while it lasts, `insert(rule, index)`, `root(key, css)` for pack variable defaults, `serialize(declarations)`. `hashed` names rules by content; `inline` writes unconditional rules into `style` - both for server output.
+`styles(target)` returns a `Styles`: `open()` a sheet, `live()` while it lasts, `insert(rule, index)`, `root(key, css)` for pack variable defaults, `serialize(declarations)`. An optional `has(prelude)` skips rules a prerendered sheet already holds. `hashed` names rules by content; `inline` writes unconditional rules into `style` - both for server output.
 
 The core resolves rules, warns in dev on an unmatched `_flag`, throws on a reserved `_Name`, and passes children their style context. `_` props, `className` and `style` reach `patch` but are already in `fiber.claimed` - a styled `patch` skips them. Without `styles` nothing claims them: `plain` writes `_` props and `className` as attributes.
 

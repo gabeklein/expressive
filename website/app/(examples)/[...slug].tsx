@@ -1,4 +1,4 @@
-import { Redirect, Route } from '@expressive/dev';
+import { Redirect, Route } from '@expressive/web';
 import { set } from '@expressive/mvc';
 
 import { Actions, Split } from '../actions';
@@ -43,7 +43,7 @@ export default class Example extends Route {
     return this.slug.join('/');
   }
 
-  protected Index() {
+  Index() {
     const { files, is, mode, name, runs, stacked } = this;
     const title = plainly(LABELS[name]);
 

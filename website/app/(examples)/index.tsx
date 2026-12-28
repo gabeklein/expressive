@@ -1,4 +1,4 @@
-import { Link, Redirect, Route } from '@expressive/dev';
+import { Link, Redirect, Route } from '@expressive/web';
 import type { Component } from '@expressive/mvc';
 
 import { CodeLabel } from '../code-label';
@@ -51,7 +51,7 @@ export default class Examples extends Route {
     this.docked = this.drawn = true;
   }
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     const { docked, drawn, is } = this;
 
     return (
@@ -86,7 +86,7 @@ export default class Examples extends Route {
     );
   }
 
-  protected Index(): Component.Node {
+  Index(): Component.Node {
     throw new Redirect(`/examples/${LANDING}`);
   }
 }

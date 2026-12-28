@@ -1,4 +1,4 @@
-import { Link, Route } from '@expressive/dev';
+import { Link, Route } from '@expressive/web';
 import { Component, ref } from '@expressive/mvc';
 import { Search, ThemeToggle } from '@expressive/mdx';
 

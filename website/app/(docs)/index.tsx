@@ -1,4 +1,4 @@
-import { Link } from '@expressive/dev';
+import { Link } from '@expressive/web';
 import { Docs, Search, ThemeToggle } from '@expressive/mdx';
 
 import { Community } from '../community';

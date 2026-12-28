@@ -1,4 +1,4 @@
-import { Route } from '@expressive/dev';
+import { Route } from '@expressive/web';
 import { Model, get, type Component } from '@expressive/mvc';
 
 import { Stats } from './community';
@@ -72,7 +72,7 @@ export default class Site extends Route {
   stats = new Stats();
   scroll = new Scroll();
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     const { path } = this.router;
 
     return (
@@ -84,11 +84,11 @@ export default class Site extends Route {
     );
   }
 
-  protected Index() {
+  Index() {
     return <Home />;
   }
 
-  protected Default() {
+  Default() {
     return <NotFound />;
   }
 }

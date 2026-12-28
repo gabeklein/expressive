@@ -33,6 +33,7 @@ declare namespace Builder {
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
+const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
  * What a `Query` function builds - tables, joins, filters, writes and the selection.
@@ -253,7 +254,10 @@ class Builder {
     const { fields, schema } = type;
     const { tables } = this;
 
-    const proxy = {};
+    const missing = MISSING.get(this.connection!);
+    const proxy = missing ? create(new Proxy({}, {
+      get: (on, key) => typeof key == "string" && !(key in on) && key != "then" && key != "toJSON" ? missing(type, key) : Reflect.get(on, key)
+    })) : {};
     const table: Builder.ITable = {
       name: type.table,
       type,
@@ -595,5 +599,7 @@ function unsupported(builder: Builder): Builder.Statement {
 
 export {
   Builder,
+  MISSING,
+  NESTED,
   thenable
 };

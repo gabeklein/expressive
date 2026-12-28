@@ -1,4 +1,4 @@
-import { Link, Route } from '@expressive/router';
+import { Link, Route } from '@expressive/url';
 
 import { categories, inCategory, products, usd } from './catalog';
 

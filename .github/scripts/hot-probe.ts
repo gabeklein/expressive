@@ -7,7 +7,7 @@ import type { Plugin, ViteDevServer } from 'vite';
 import inspect from '../../packages/inspect/src/vite';
 import domHot from '../../packages/dom/src/vite';
 import reactHot from '../../packages/react/src/vite';
-import { expressive } from '../../packages/dev/src/vite';
+import { expressive } from '../../packages/web/src/vite';
 import mdx from '../../packages/mdx/src/vite';
 import { Browser, CHROME, until, within } from './chrome';
 
@@ -229,7 +229,7 @@ export class Away extends Component {
   }
 }
 `,
-  'routed.tsx': `import { Route } from '@expressive/router';
+  'routed.tsx': `import { Route } from '@expressive/url';
 import { Page } from './page';
 import { Away } from './away';
 
@@ -416,6 +416,40 @@ export class Guard extends Component {
   }
 }
 `,
+  'unnamed.tsx': `import { Component } from '@expressive/mvc';
+
+export function Caption() {
+  return <i>caption</i>;
+}
+
+export default class extends Component {
+  count = 0;
+
+  render() {
+    return <p><button id="unnamed" onClick={() => this.count++}>unnamed {this.count}</button><Caption /></p>;
+  }
+}
+`,
+  'phrase.ts': `import { Model } from '@expressive/mvc';
+
+export class Phrase extends Model {}
+
+export default () => 'phrase';
+`,
+  'phrased.tsx': `import phrase from './phrase';
+
+export const Phrased = () => <p id="phrase">{phrase()}</p>;
+`,
+  'titled.tsx': `import { Component } from '@expressive/mvc';
+
+export class Rule extends Component {
+  render() {
+    return <hr />;
+  }
+}
+
+export default () => <div><b id="titled">old</b><Rule /></div>;
+`,
   'stage.tsx': `import { Component, pending, set } from '@expressive/mvc';
 
 function Scene() {
@@ -511,6 +545,9 @@ import { Vault } from './vault';
 import { Deck } from './deck';
 import { Guard } from './guard';
 import { Stage } from './stage';
+import Unnamed from './unnamed';
+import { Phrased } from './phrased';
+import Titled from './titled';
 ${badge ? "import { Wrapper } from './badge';\nimport { Shelf } from './folio';\nimport { Hued } from './tint';\n" : ''}
 export const App = () => (
   <Component for={Settings}>
@@ -534,6 +571,9 @@ export const App = () => (
     <Deck />
     <Guard />
     <Stage />
+    <Unnamed />
+    <Phrased />
+    <Titled />
     ${badge ? '<Wrapper /><Shelf /><Hued />' : ''}
   </Component>
   </Component>
@@ -593,7 +633,7 @@ async function serve(mode: Mode, dir: string) {
       alias: {
         host: src(host(mode)),
         '@expressive/inspect': src('inspect'),
-        '@expressive/router': src('router'),
+        '@expressive/url': src('url'),
         '@expressive/react': src('react'),
         '@expressive/dom': src('dom'),
         '@expressive/jsx': src('jsx'),
@@ -607,6 +647,40 @@ async function serve(mode: Mode, dir: string) {
 
   const address = server.httpServer!.address() as { port: number };
   return { server, base: `http://127.0.0.1:${address.port}` };
+}
+
+/**
+ * `until` for an edit: also waits for the watcher to report it, then stay quiet. Without fsevents, chokidar drops a second
+ * change to a file within 50ms of the last and holds an unlink for 100ms, so an edit made sooner may never reach the server.
+ */
+function watching(vite: ViteDevServer) {
+  let told = 0;
+  const tell = () => (told = Date.now());
+
+  vite.watcher.on('raw', tell).on('all', tell);
+
+  return async (check: () => Promise<boolean>) => {
+    await until(check);
+    await until(async () => told && Date.now() - told > 150).catch(() => {
+      throw new Error(told ? 'the watcher never went quiet' : 'the watcher never reported the edit');
+    });
+    told = 0;
+  };
+}
+
+/** Write a file, but not until the watcher has reported the last write to it and would report another - see `watching`. */
+function saving(vite: ViteDevServer) {
+  const told = new Map<string, number>();
+
+  vite.watcher.on('all', (_, file) => told.set(file, Date.now()));
+
+  return async (file: string, text: string) => {
+    await until(async () => Date.now() - (told.get(file) ?? 0) > 100).catch(() => {
+      throw new Error(`the watcher never reported the last edit to ${file}`);
+    });
+    told.set(file, Infinity);
+    await Bun.write(file, text);
+  };
 }
 
 const sleep = (ms: number) => Bun.sleep(ms);
@@ -648,6 +722,7 @@ async function run(mode: Mode) {
   });
 
   const { server, base } = await serve(mode, dir);
+  const save = saving(server);
   const browser = new Browser();
   const results: [string, boolean, string?][] = [];
 
@@ -667,7 +742,7 @@ async function run(mode: Mode) {
       text = text.replace(pairs[i], pairs[i + 1]);
     }
 
-    await Bun.write(path, text);
+    await save(path, text);
   };
 
   const hot = async (since: number) => {
@@ -879,15 +954,16 @@ async function run(mode: Mode) {
       await relay('set', 'Page.visits', 6);
       await see('#page', 'viewed 6');
 
-      for (const [from, to] of [['viewed {', 'one {'], ['one {', 'two {'], ['two {', 'three {']]) {
+      for (const [from, to] of [['viewed {', 'one {'], ['one {', 'two {'], ['two {', 'three {']])
         await edit('page.tsx', from, to);
-        // chokidar drops a change to the same file within 50ms of the last, with no trailing event
-        await sleep(100);
-      }
 
       await see('#page', 'three 6');
       await sleep(500);
       check((await browser.text('#page')) == 'three 6', `settled on ${await browser.text('#page')}`);
+
+      const since = await relay('journal.seq');
+      await browser.eval(`import('/page.tsx?t=1000000000000').then(() => true)`);
+      check(!(await hot(since)).patched('Page'), 'an older version, run last, patched the class');
       check(await alive(), 'page reloaded');
     });
 
@@ -1053,6 +1129,20 @@ async function run(mode: Mode) {
       await browser.eval(`window.__probe = 'alive'`);
     };
 
+    await scenario('unnamed defaults update beside another component or class', async () => {
+      await browser.eval(`document.getElementById('unnamed').click()`);
+      await see('#unnamed', 'unnamed 1');
+      await edit('unnamed.tsx', '>unnamed {', '>patched {');
+      await see('#unnamed', 'patched 1');
+      await edit('phrase.ts', "'phrase'", "'edited'");
+      await see('#phrase', 'edited');
+      await edit('titled.tsx', '>old<', '>new<');
+      await see('#titled', 'new');
+      await edit('titled.tsx', '() => <div>', 'function Titled() { return <div>', '>new<', '>named<', '</div>;', '</div>; }');
+      await see('#titled', 'named');
+      check(await alive(), 'page reloaded');
+    });
+
     await scenario('class with private members reloads on edit and says why', async () => {
       await see('#vault', 'vault k');
       await edit('vault.tsx', "return 'vault ' +", "return 'safe ' +");
@@ -1173,6 +1263,7 @@ export class Session extends Base {
     server: { middlewareMode: true }
   });
 
+  const landed = watching(vite);
   const runner = createServerModuleRunner(vite.environments.ssr, { hmr: { logger: false } });
   const hot = await runner.import('@expressive/mvc/hot');
   const sessions = new Map<string, any>();
@@ -1218,7 +1309,7 @@ export class Session extends Base {
 
     await scenario('method edit patches a long-lived session in place', async () => {
       await edit('base.ts', "return 'old';", "return 'new';");
-      await until(async () => (await session('u1')).greet() == 'hi new');
+      await landed(async () => (await session('u1')).greet() == 'hi new');
       check((await session('u1')) === first, 'session was rebuilt');
       check(first.a == 5, `state lost: a = ${first.a}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
@@ -1234,7 +1325,7 @@ export class Session extends Base {
           .replace("import { limit }", "import { label } from './label';\nimport { limit }")
           .replace("return 'none';", 'return label;')
       );
-      await until(async () => store.name() == 'store');
+      await landed(async () => store.name() == 'store');
       check((await runner.import('/store.ts')).Store === store.constructor, 'class was replaced');
       check(store.count == 7 && store.max == 6, `state lost: count = ${store.count}, max = ${store.max}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
@@ -1245,18 +1336,18 @@ export class Session extends Base {
 
       await job.run();
       await edit('job.ts', "'old'", "'new'");
-      await until(async () => (await job.run(), job.log.at(-1) == 'new'));
+      await landed(async () => (await job.run(), job.log.at(-1) == 'new'));
       check((await runner.import('/job.ts')).Job === job.constructor, 'class was replaced');
 
       await edit('job.ts', 'this.a();\n  }', "this.a();\n    this.b();\n  }\n\n  protected async b() {\n    this.log = [...this.log, 'b'];\n  }");
-      await until(async () => (await job.run(), job.log.at(-1) == 'b'));
+      await landed(async () => (await job.run(), job.log.at(-1) == 'b'));
       check(job.then.status == 'idle', `status: ${job.then.status}`);
       check(!replaced.length, `reported replaced: ${replaced}`);
     });
 
     await scenario('field edit on a base retires sessions through hot.replaced', async () => {
       await edit('base.ts', 'a = 1;', 'a = 1;\n  b = 2;');
-      await until(async () => replaced.includes('Base'));
+      await landed(async () => replaced.includes('Base'));
       check(!sessions.has('u1'), 'session not retired');
     });
 
@@ -1283,11 +1374,11 @@ export class Session extends Base {
 
 async function settings() {
   const dir = join(ROOT, 'settings');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
-    'index.ts': `import { config } from '@expressive/dev';
+    'index.ts': `import { config } from '@expressive/web';
 import { label } from './label';
 
 export default config({
@@ -1315,6 +1406,8 @@ export default config({
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1335,27 +1428,27 @@ export default settings;
     if ((await label()) != 'handle old') throw new Error(`before the edit: ${await label()}`);
 
     await Bun.write(join(dir, 'index.ts'), (await Bun.file(join(dir, 'index.ts')).text()).replace("' old'", "' new'"));
-    await until(async () => (await label()) == 'handle new');
+    await landed(async () => (await label()) == 'handle new');
 
     await Bun.write(join(dir, 'label.ts'), "export const label = 'imported';\n");
-    await until(async () => (await label()) == 'imported new');
+    await landed(async () => (await label()) == 'imported new');
 
     console.log('PASS [server] index.ts edit swaps handle, its imports too');
 
     await Bun.write(join(dir, 'index.dev.ts'), stand('dev', 'one'));
-    await until(async () => (await named()) == 'dev');
+    await landed(async () => (await named()) == 'dev');
     if ((await stood()) != 'one') throw new Error(`index.dev.ts's handle not read: ${await stood()}`);
 
     await Bun.write(join(dir, 'index.dev.ts'), stand('changed', 'two'));
-    await until(async () => (await stood()) == 'two');
+    await landed(async () => (await stood()) == 'two');
     if ((await named()) != 'dev') throw new Error(`env() ran again on reload: ${await named()}`);
 
     await Bun.write(join(dir, 'index.ts'), (await Bun.file(join(dir, 'index.ts')).text()).replace("' new'", "' newer'"));
-    await until(async () => (await label()) == 'imported newer');
+    await landed(async () => (await label()) == 'imported newer');
     if ((await stood()) != 'two' || (await named()) != 'dev') throw new Error(`index.ts edit dropped index.dev.ts: ${await stood()}, ${await named()}`);
 
     rmSync(join(dir, 'index.dev.ts'));
-    await until(async () => (await named()) == 'none');
+    await landed(async () => (await named()) == 'none');
 
     ok = true;
     console.log('PASS [server] index.dev.ts added, edited and removed, env() once per server');
@@ -1370,7 +1463,7 @@ export default settings;
 
 async function api() {
   const dir = join(ROOT, 'api');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
@@ -1404,6 +1497,8 @@ export const GET = () => label + suffix + ' old';
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1416,36 +1511,36 @@ export const GET = () => label + suffix + ' old';
     if ((await get('/api/hello')) != '200 hello old') throw new Error(`before the edit: ${await get('/api/hello')}`);
 
     await Bun.write(join(dir, 'api/(hello).ts'), (await Bun.file(join(dir, 'api/(hello).ts')).text()).replace("' old'", "' new'"));
-    await until(async () => (await get('/api/hello')) == '200 hello new');
+    await landed(async () => (await get('/api/hello')) == '200 hello new');
 
     await Bun.write(join(dir, 'api/label.ts'), "export const label = 'helper';\n");
-    await until(async () => (await get('/api/hello')) == '200 helper new');
+    await landed(async () => (await get('/api/hello')) == '200 helper new');
 
     await Bun.write(join(dir, 'server/suffix.ts'), "export const suffix = '+server';\n");
-    await until(async () => (await get('/api/hello')) == '200 helper+server new');
+    await landed(async () => (await get('/api/hello')) == '200 helper+server new');
 
     if (!(await get('/api/label')).startsWith('404 ')) throw new Error(`helper served: ${await get('/api/label')}`);
 
     renameSync(join(dir, 'api/(hello).ts'), join(dir, 'api/hello.test.ts'));
-    await until(async () => (await get('/api/hello')).startsWith('404 '));
+    await landed(async () => (await get('/api/hello')).startsWith('404 '));
 
     renameSync(join(dir, 'api/hello.test.ts'), join(dir, 'api/(hello).ts'));
-    await until(async () => (await get('/api/hello')) == '200 helper+server new');
+    await landed(async () => (await get('/api/hello')) == '200 helper+server new');
 
     await Bun.write(join(dir, 'api/(hello).ts'), "export const POST = () => 'posted';\n");
-    await until(async () => (await get('/api/hello')).startsWith('405 '));
+    await landed(async () => (await get('/api/hello')).startsWith('405 '));
 
     await Bun.write(join(dir, 'api/(added).ts'), "export const GET = () => 'added';\n");
-    await until(async () => (await get('/api/added')) == '200 added');
+    await landed(async () => (await get('/api/added')) == '200 added');
 
     await Bun.write(join(dir, 'api/added/index.ts'), "export default () => new Response('gated', { status: 403 });\n");
-    await until(async () => (await get('/api/added')) == '403 gated');
+    await landed(async () => (await get('/api/added')) == '403 gated');
 
     rmSync(join(dir, 'api/added'), { recursive: true });
-    await until(async () => (await get('/api/added')) == '200 added');
+    await landed(async () => (await get('/api/added')) == '200 added');
 
     rmSync(join(dir, 'api/(added).ts'));
-    await until(async () => (await get('/api/added')).startsWith('404 '));
+    await landed(async () => (await get('/api/added')).startsWith('404 '));
 
     const call = async (name: string) => {
       const reply = await fetch(`http://127.0.0.1:${port}/api/greet/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: name == 'greet' ? '{"name":"ada"}' : undefined });
@@ -1464,7 +1559,7 @@ export const GET = () => label + suffix + ' old';
     if (hushed.status != 404) throw new Error(`a call the client never imports answered ${hushed.status}`);
 
     await Bun.write(join(dir, 'api/greet.ts'), "export async function greet(name: string) { return 'hello ' + name; }\nexport async function wave() { return 'wave'; }\n");
-    await until(async () => (await call('greet')) == '200 "hello ada"');
+    await landed(async () => (await call('greet')) == '200 "hello ada"');
     await until(() => loaded('wave', '200 "wave"'));
 
     ok = true;
@@ -1480,7 +1575,7 @@ export const GET = () => label + suffix + ' old';
 
 async function modules() {
   const dir = join(ROOT, 'modules');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
@@ -1514,6 +1609,8 @@ export async function greet(name: string) { return word + ' ' + name; }
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
 
+  const landed = watching(vite);
+
   await vite.listen();
 
   const { port } = vite.httpServer!.address() as { port: number };
@@ -1532,29 +1629,29 @@ export async function greet(name: string) { return word + ' ' + name; }
     await until(() => loaded('/app/(desk)/index.tsx', '/desk/greet', '200 "hi ada"', '["ada"]'), 20000);
 
     await Bun.write(join(dir, 'app/(desk)/_index.ts'), (await Bun.file(join(dir, 'app/(desk)/_index.ts')).text()).replace("word + ' '", "word + ', '"));
-    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
+    await landed(async () => (await call('/desk/greet', '["ada"]')) == '200 "hi, ada"');
 
     await Bun.write(join(dir, 'api/word.ts'), "export const word = 'hello';\n");
-    await until(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
+    await landed(async () => (await call('/desk/greet', '["ada"]')) == '200 "hello, ada"');
 
     if ((await fetch(`${at}/app/(desk)/_index.ts?raw`)).status != 404) throw new Error("a module's source was served");
 
     await Bun.write(join(dir, 'app/(desk)/_extra.ts'), "export async function more() { return 'more'; }\n");
     await Bun.write(join(dir, 'app/(desk)/(more).tsx'), "import { more } from './_extra';\n\nexport default () => <h1>{String(more)}</h1>;\n");
-    await until(() => loaded('/app/(desk)/(more).tsx', '/desk/extra/more', '200 "more"'));
+    await landed(() => loaded('/app/(desk)/(more).tsx', '/desk/extra/more', '200 "more"'));
 
     rmSync(join(dir, 'app/(desk)/(more).tsx'));
     rmSync(join(dir, 'app/(desk)/_extra.ts'));
-    await until(async () => (await call('/desk/extra/more')).startsWith('404'));
+    await landed(async () => (await call('/desk/extra/more')).startsWith('404'));
 
     await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total( {\n');
-    await until(async () => (await call('/desk/ledger/total')).startsWith('500') && (await call('/desk/ledger/total')).includes("doesn't parse"));
+    await landed(async () => (await call('/desk/ledger/total')).startsWith('500') && (await call('/desk/ledger/total')).includes("doesn't parse"));
 
     if ((await call('/desk/greet', '["ada"]')) != '200 "hello, ada"') throw new Error(`a broken module took down its sibling: ${await call('/desk/greet', '["ada"]')}`);
     if ((await page('/desk')) != 200) throw new Error(`a broken module took down the page: ${await page('/desk')}`);
 
     await Bun.write(join(dir, 'app/(desk)/_ledger.ts'), 'export async function total() { return 2; }\n');
-    await until(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
+    await landed(() => loaded('/app/(desk)/index.tsx', '/desk/ledger/total', '200 2'));
 
     ok = true;
     console.log('PASS [server] `_` module call and its api/ import edited, a module added and removed, a broken module refusing only its calls, then fixed');
@@ -1580,13 +1677,13 @@ const rpcSource = (): Plugin => ({
 
 async function gates() {
   const dir = join(ROOT, 'gates');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
     'app/index.tsx': `export default props => props.children;
 `,
-    'app/(vault)/index.tsx': `import { Route } from '@expressive/dev';
+    'app/(vault)/index.tsx': `import { Route } from '@expressive/web';
 import { open } from '../../api/vault/open';
 
 export default class Vault extends Route {
@@ -1657,8 +1754,8 @@ export default class Vault extends Route {
 
 async function params() {
   const dir = join(ROOT, 'params');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
-  const room = (id: string) => `import { Route } from '@expressive/dev';
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
+  const room = (id: string) => `import { Route } from '@expressive/web';
 
 export default class Room extends Route {
   id = '${id}';
@@ -1686,7 +1783,7 @@ export default class Room extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-params'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -1723,9 +1820,9 @@ export default class Room extends Route {
 
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(counter).tsx');
-  const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/dev';
+  const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/web';
 
 export default class Counter extends Route {
   count = ${field};
@@ -1750,11 +1847,13 @@ export default class Counter extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-route-default'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
+
+  const save = saving(vite);
 
   await vite.listen();
 
@@ -1772,18 +1871,18 @@ export default class Counter extends Route {
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await count('count 2');
-    await Bun.write(file, page('count', 'new', 1, '0'));
+    await save(file, page('count', 'new', 1, '0'));
     await until(async () => (await browser.text('h1')) == 'new');
     await count('count 2');
-    await Bun.write(file, page('total', 'new', 1, '0'));
+    await save(file, page('total', 'new', 1, '0'));
     await count('total 2');
     await alive(true, 'render');
-    await Bun.write(file, page('total', 'new', 3, '0'));
+    await save(file, page('total', 'new', 3, '0'));
     await count('total 3');
     await alive(true, 'new()');
     await browser.eval(`document.getElementById('count').click()`);
     await count('total 4');
-    await Bun.write(file, page('total', 'new', 3, '5'));
+    await save(file, page('total', 'new', 3, '5'));
     await count('total 3');
     await alive(false, 'field');
     ok = true;
@@ -1799,7 +1898,7 @@ export default class Counter extends Route {
 
 async function componentPage() {
   const dir = join(ROOT, 'component-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(login).tsx');
   const page = (label: string) => `import { Component } from '@expressive/mvc';
 
@@ -1822,7 +1921,7 @@ export default class Login extends Component {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-component-page'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -1859,22 +1958,22 @@ export default class Login extends Component {
 
 async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(counter)/index.tsx');
-  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
+  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/web';
 
 export default class Counter extends Route {
   count = 0;
 
-  protected Layout({ children }) {
+  Layout({ children }) {
     return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
   }
 
-  protected Index() {
+  Index() {
     return <button id="count" onClick={() => this.count++}>${label} {this.count}</button>;
   }
 
-  protected Default({ path }) {
+  Default({ path }) {
     return <p id="lost">${lost} {path} {this.count}</p>;
   }
 }
@@ -1892,11 +1991,13 @@ export default class Counter extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-route-hooks'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
+
+  const save = saving(vite);
 
   await vite.listen();
 
@@ -1911,14 +2012,14 @@ export default class Counter extends Route {
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await count('tries 1');
-    await Bun.write(file, page('attempts'));
+    await save(file, page('attempts'));
     await count('attempts 1');
-    await Bun.write(file, page('attempts', 'edited'));
+    await save(file, page('attempts', 'edited'));
     await until(async () => (await browser.text('h1')) == 'edited');
     await count('attempts 1');
     await browser.eval(`history.pushState(null, '', '/counter/nope'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('#lost')) == 'no nope 1');
-    await Bun.write(file, page('attempts', 'edited', 'nothing at'));
+    await save(file, page('attempts', 'edited', 'nothing at'));
     await until(async () => (await browser.text('#lost')) == 'nothing at nope 1');
     await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('aside #log')) == 'log');
@@ -1936,9 +2037,140 @@ export default class Counter extends Route {
   return ok ? 0 : 1;
 }
 
+async function functionPage() {
+  const dir = join(ROOT, 'function-page');
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
+  const file = join(dir, 'app/(section)/(page).tsx');
+  const store = join(dir, 'app/(section)/(store).tsx');
+  const badge = join(dir, 'ui/badge.tsx');
+  const badgeView = (label: string) => `export const Badge = () => <b id="badge">${label}</b>;
+`;
+  const page = (title: string, card: string, color: string, open = 'export default () =>', close = '') => `import { style } from '@expressive/web';
+import { Badge } from '../../ui/badge';
+
+const Title = ({ children }) => <h2 id="title">{children}</h2>;
+
+style(Title, { color: '${color}' });
+
+export function Card() {
+  return <p id="card">${card}</p>;
+}
+
+${open} <main><Title>${title}</Title><Card /><Badge /></main>;${close}
+`;
+  const storePage = (title: string, label: string) => `import { Component } from '@expressive/mvc';
+
+export class Tally extends Component {
+  count = 0;
+
+  render() {
+    return <button id="tally" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+}
+
+export default function () {
+  return <main><h2 id="title">${title}</h2><Tally /></main>;
+}
+`;
+  write(dir, {
+    'app/index.tsx': `export default props => props.children;
+`,
+    'app/(section)/index.tsx': `import { Route } from '@expressive/web';
+
+export default class Section extends Route {
+  count = 0;
+
+  Layout({ children }) {
+    return <section><button id="count" onClick={() => this.count++}>{this.count}</button>{children}</section>;
+  }
+}
+`,
+    'app/(section)/(page).tsx': page('old', 'card', 'rgb(1, 1, 1)'),
+    'app/(section)/(store).tsx': storePage('old', 'tally'),
+    'ui/badge.tsx': badgeView('badge'),
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-function-page'),
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  const save = saving(vite);
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const shows = (selector: string, value: string) => until(async () => (await browser.text(selector)) == value).catch(async () => {
+    throw new Error(`${selector} is ${JSON.stringify(await browser.text(selector))}, not ${JSON.stringify(value)}`);
+  });
+  const colored = (value: string) => until(async () => (await browser.eval(`getComputedStyle(document.getElementById('title')).color`)) == value).catch(() => {
+    throw new Error(`the style() edit to ${value} never applied`);
+  });
+  const kept = async (edit: string) => {
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error(`the ${edit} edit reloaded the page`);
+    await shows('#count', '1');
+  };
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/section/page`, join(ROOT, '.chrome-function-page'));
+    await shows('#title', 'old');
+    await colored('rgb(1, 1, 1)');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await shows('#count', '1');
+
+    await save(file, page('new', 'card', 'rgb(1, 1, 1)'));
+    await shows('#title', 'new');
+    await kept('unnamed default');
+    await save(file, page('new', 'edited', 'rgb(1, 1, 1)'));
+    await shows('#card', 'edited');
+    await kept('named component');
+    await save(file, page('new', 'edited', 'rgb(2, 2, 2)'));
+    await colored('rgb(2, 2, 2)');
+    await kept('style()');
+    await save(badge, badgeView('imported'));
+    await shows('#badge', 'imported');
+    await kept('imported component');
+
+    await browser.eval(`history.pushState(null, '', '/section/store'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await shows('#tally', 'tally 0');
+    await browser.eval(`document.getElementById('tally').click()`);
+    await shows('#tally', 'tally 1');
+    await save(store, storePage('new', 'tally'));
+    await shows('#title', 'new');
+    await shows('#tally', 'tally 1');
+    await save(store, storePage('new', 'total'));
+    await shows('#tally', 'total 1');
+    await kept('unnamed default beside a class');
+
+    await browser.eval(`history.pushState(null, '', '/section/page'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await shows('#title', 'new');
+    await save(file, page('named', 'edited', 'rgb(2, 2, 2)', 'export default function Page() { return', ' }'));
+    await shows('#title', 'named');
+    await save(file, page('again', 'edited', 'rgb(2, 2, 2)', 'export default function Page() { return', ' }'));
+    await shows('#title', 'again');
+    ok = true;
+    console.log('PASS [dev] function components edited - an unnamed default beside a component or class, a style() rule, an import - without a reload, and a default given a name');
+  } catch (error) {
+    console.log(`FAIL [dev] function component edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('function-page', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 async function mdxPage() {
   const dir = join(ROOT, 'mdx-page');
-  const packages = ['mvc', 'jsx', 'dom', 'router', 'env', 'inspect', 'mdx', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'mdx', 'dev', 'web'];
   const page = join(dir, 'app/(docs)/guide.mdx');
   const section = join(dir, 'app/(docs)/index.tsx');
   const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';
@@ -1963,11 +2195,13 @@ ${extra}}
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-mdx-page'),
-    plugins: [rpcSource(), expressive(), domHot(), mdx(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), mdx(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
   });
+
+  const save = saving(vite);
 
   await vite.listen();
 
@@ -1982,13 +2216,14 @@ ${extra}}
     await browser.eval(`window.__probe = 'alive'`);
     await browser.eval(`document.getElementById('count').click()`);
     await shows('#count', 'tries 1');
-    await Bun.write(page, `After\n\n<Tries />\n`);
+    await save(page, `After\n\n<Tries />\n`);
     await shows('p', 'After');
     await shows('#count', 'tries 1');
-    await Bun.write(section, docs('attempts'));
+    await save(section, docs('attempts'));
     await shows('#count', 'attempts 1');
-    await Bun.write(section, docs('attempts', `\n  protected Note() {\n    return <aside>noted {this.count}</aside>;\n  }\n`));
-    await Bun.write(page, `After\n\n<Tries />\n\n<Note />\n`);
+    await save(section, docs('goes', `\n  protected Note() {\n    return <aside>noted {this.count}</aside>;\n  }\n`));
+    await shows('#count', 'goes 1');
+    await save(page, `After\n\n<Tries />\n\n<Note />\n`);
     await shows('aside', 'noted 1');
 
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('an edit reloaded the page');
@@ -2027,6 +2262,7 @@ try {
     failed += await guard('route-default', routeDefault);
     failed += await guard('component-page', componentPage);
     failed += await guard('route-hooks', routeHooks);
+    failed += await guard('function-page', functionPage);
     failed += await guard('mdx-page', mdxPage);
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);

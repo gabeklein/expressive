@@ -6,6 +6,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
+    "allowJs": true,
     "types": []
   },
   "include": ["api", "data", "src", "server.ts"]

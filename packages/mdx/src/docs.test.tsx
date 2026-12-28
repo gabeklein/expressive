@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { render } from '@expressive/dom';
-import { NotFound, Route } from '@expressive/dev';
-import { Router } from '@expressive/router';
+import { NotFound, Route } from '@expressive/web';
+import { Router } from '../test.router';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { Compiled, Docs } from '.';
@@ -76,24 +76,26 @@ it('will title the page and frame it with its pages and contents', async () => {
   expect(text(`[aria-label="On this page"] a`)).toEqual(['One', 'One']);
 
   router.go('/docs');
-  await settle();
-  expect(document.title).toBe('Site');
-  expect(text(`[aria-label="On this page"]`)).toEqual([]);
+  await vi.waitFor(() => {
+    expect(document.title).toBe('Site');
+    expect(text(`[aria-label="On this page"]`)).toEqual([]);
+  });
 
   router.go('/docs/bare');
   await settle();
   expect(document.title).toBe('Site');
 
   router.go('/docs/nowhere');
-  await settle();
-  expect(document.title).toBe('Not found - Site');
-  expect(text('article')[0]).toContain('Page not found');
+  await vi.waitFor(() => {
+    expect(document.title).toBe('Not found - Site');
+    expect(text('article')[0]).toContain('Page not found');
+  });
   unmount();
 });
 
 it("will keep its pieces for a Layout of one's own", async () => {
   class Bare extends Site {
-    protected Layout({ children }: { children?: any }) {
+    Layout({ children }: { children?: any }) {
       const { Article, Nav, Pager } = this;
 
       return (
@@ -212,7 +214,7 @@ it("will place a section's id where it starts, apart from the heading that stays
   const { unmount } = await visit(
     '/docs/section',
     class extends Site {
-      protected Default() {
+      Default() {
         const { h2: Section } = this as Record<string, any>;
         return <Section id="one">One</Section>;
       }

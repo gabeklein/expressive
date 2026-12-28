@@ -1,5 +1,5 @@
 import { renderToString } from '@expressive/dom/server';
-import { Router } from '@expressive/router';
+import { Router } from '../test.router';
 import { expect, it } from 'vitest';
 
 import { Prose, Theme } from '.';
@@ -10,7 +10,7 @@ it("will style a site's own piece, extended with names of its own", async () => 
   }
 
   class Blog extends Prose {
-    protected Layout() {
+    Layout() {
       return <footer>end</footer>;
     }
   }

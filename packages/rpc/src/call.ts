@@ -65,10 +65,9 @@ type Call = (...args: unknown[]) => unknown;
 export type Seats = (pattern: string[]) => Promise<Seat | Gate | undefined>;
 
 export interface Fault {
-  error?: string;
+  id?: string;
   message: string;
-  stack?: string;
-  [field: string]: unknown;
+  fields?: Record<string, unknown>;
 }
 
 export type Outcome = { value: unknown } | { error: Fault; status?: number };
@@ -137,14 +136,6 @@ export async function argsOf(request: Request, signature?: Signature): Promise<u
   });
 }
 
-export async function attempt(run: () => unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<Outcome> {
-  try {
-    return { value: await run() };
-  } catch (error) {
-    return fault(error, endpoints, dev, errors);
-  }
-}
-
 /** `within` along the folder `found` names, its seats and gates from `seats`. */
 export async function inFolder<T>({ request, found, seats }: Folder, run: () => T, fail: (error: unknown) => Awaited<T> | Promise<Awaited<T>>): Promise<Awaited<T>> {
   const { endpoint, segments } = found!;
@@ -185,17 +176,27 @@ function callOf({ calls }: Exports, name: string): Call | undefined {
 }
 
 export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<{ error: Fault; status?: number }> {
-  if (!(error instanceof Error)) return { error: { message: "Internal error." } };
+  if (!(error instanceof Error)) {
+    console.error(error);
+    return { error: { message: "Internal error." } };
+  }
 
   const id = await classId(endpoints, error, errors);
-  const { status } = error as { status?: unknown };
 
-  if (id) return { error: { ...error, error: id, message: error.message }, status: typeof status == "number" ? status : undefined };
+  if (id) {
+    const { status } = error as { status?: unknown };
+    const { message, stack, ...fields } = { ...error } as Record<string, unknown>;
+
+    return { error: { id, message: error.message, fields }, status: typeof status == "number" ? status : undefined };
+  }
+
+  console.error(error);
+
   if (!dev) return { error: { message: "Internal error." } };
 
   warn(error);
 
-  return { error: { message: error.message, stack: error.stack } };
+  return { error: { message: error.message, fields: { stack: error.stack } } };
 }
 
 const warned = new WeakSet<Function>();

@@ -8,7 +8,7 @@ import { Steps } from '@expressive/steps';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { command, main, type Family } from './command';
-import { arg, args, flag, list, opt, cmd } from './input';
+import { add, arg, args, flag, list, opt, cmd } from './input';
 
 let lines: string[];
 
@@ -738,6 +738,432 @@ describe('cmd', () => {
   });
 });
 
+describe('add', () => {
+  class Web extends Model {
+    static help = 'Web options';
+
+    html = flag({ default: true, help: 'skip static pages' });
+    preview = cmd({ help: 'serve the last build', run: () => void lines.push(`preview html=${this.html}`) });
+  }
+
+  it('will fill the added Model, not the parent', async () => {
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      web = add(Web);
+
+      run() {
+        lines.push(`port=${this.port} html=${this.web.html} own=${'html' in this}`);
+      }
+    }
+
+    expect(await call(Dev, '--no-html', '--port', '1')).toBe(0);
+    expect(await call(Dev)).toBe(0);
+    expect(lines).toEqual(['port=1 html=false own=false', 'port=undefined html=true own=false']);
+  });
+
+  it('will run a command it adds, called on the added Model', async () => {
+    class Dev extends Leaf {
+      web = add(Web);
+    }
+
+    expect(await call(Dev, 'preview', '--no-html')).toBe(0);
+    expect(lines).toEqual(['preview html=false']);
+  });
+
+  it('will route to a class it adds, whose parent is the added Model', async () => {
+    class Sign extends Model {
+      app = get(App);
+
+      run() {
+        lines.push(`sign ${this.app.key} ${this.app.sign === this}`);
+      }
+    }
+
+    class App extends Model {
+      key = opt();
+      sign = cmd({ lazy: async () => ({ default: Sign }) });
+    }
+
+    class Dev extends Model {
+      app = add(App);
+    }
+
+    expect(await call(Dev, 'sign', '--key', 'x')).toBe(0);
+    expect(lines).toEqual(['sign x true']);
+  });
+
+  it('will keep added values for a command below', async () => {
+    class Build extends Model {
+      dev = get(Dev);
+
+      run() {
+        lines.push(`html=${this.dev.web.html}`);
+      }
+    }
+
+    class Dev extends Model {
+      web: Web = add(Web);
+      build = cmd({ from: Build });
+    }
+
+    expect(await call(Dev, 'build', '--no-html')).toBe(0);
+    expect(lines).toEqual(['html=false']);
+  });
+
+  it('will share an option the parent declares too', async () => {
+    class Server extends Model {
+      port = opt({ type: 'number' });
+    }
+
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      server = add(Server);
+
+      run() {
+        lines.push(`${this.port} ${this.server.port}`);
+      }
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(await call(Dev, '--help')).toBe(0);
+    expect(lines[0]).toBe('1 1');
+    expect(lines[1].match(/--port/g)).toHaveLength(1);
+  });
+
+  it('will add what an added Model adds', async () => {
+    class Tls extends Model {
+      cert = opt();
+    }
+
+    class Server extends Model {
+      tls = add(Tls);
+    }
+
+    class Dev extends Model {
+      server = add(Server);
+
+      run() {
+        lines.push(this.server.tls.cert!);
+      }
+    }
+
+    expect(await call(Dev, '--cert', 'x')).toBe(0);
+    expect(lines).toEqual(['x']);
+  });
+
+  it('will start each once, after argv fills it and before run', async () => {
+    class Server extends Model {
+      port = opt();
+      ready = false;
+
+      async new() {
+        lines.push(`new ${this.port}`);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        this.ready = true;
+      }
+
+      run() {
+        lines.push('server run');
+      }
+    }
+
+    class Dev extends Model {
+      server = add(Server);
+
+      run() {
+        lines.push(`run ${this.server.ready}`);
+        this.server.get(() => () => void lines.push('server destroyed'));
+      }
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(lines).toEqual(['new 1', 'run true', 'server destroyed']);
+  });
+
+  it('will construct one no more often than a command', async () => {
+    const built = vi.fn();
+
+    class Server extends Model {
+      built = built();
+    }
+
+    class Dev extends Leaf {
+      server = add(Server);
+    }
+
+    expect(await call(Dev)).toBe(0);
+    expect(built).toHaveBeenCalledTimes(2);
+  });
+
+  it('will see the command from what it adds', async () => {
+    class Server extends Model {
+      dev = get(Dev);
+
+      new() {
+        lines.push(`port=${this.dev.port}`);
+      }
+    }
+
+    class Dev extends Leaf {
+      port = opt();
+      server: Server = add(Server);
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(lines).toEqual(['port=1']);
+  });
+
+  it('will run a command of a nested add, below another command', async () => {
+    class Tls extends Model {
+      cert = opt();
+      renew = cmd({ run: () => void lines.push(`renew ${this.cert}`) });
+    }
+
+    class Server extends Model {
+      tls = add(Tls);
+    }
+
+    class Build extends Model {
+      server = add(Server);
+    }
+
+    class Dev extends Model {
+      build = cmd({ from: Build });
+    }
+
+    expect(await call(Dev, 'build', 'renew', '--cert', 'x')).toBe(0);
+    expect(lines).toEqual(['renew x']);
+  });
+
+  it('will check added options as its own', async () => {
+    class Auth extends Model {
+      token = opt({ required: true });
+      host = flag({ short: 'h' });
+      proxy = opt({ short: 'p' });
+    }
+
+    class Dev extends Leaf {
+      auth = add(Auth);
+    }
+
+    class Short extends Leaf {
+      port = opt({ short: 'p' });
+      auth = add(Auth);
+    }
+
+    class Kind extends Leaf {
+      token = flag();
+      auth = add(Auth);
+    }
+
+    expect(await call(Dev)).toBe(2);
+    expect(await call(Short)).toBe(1);
+    expect(await call(Kind)).toBe(1);
+    expect(await call(Dev, '-h', '--token', 'x')).toBe(0);
+    expect(await call(Dev, '--help')).toBe(0);
+    expect(lines.slice(0, 3)).toEqual([
+      '! Missing --token.\nUsage: dev [options]',
+      '! -p is declared by both --port and --proxy.',
+      '! --token is declared differently by Kind (flag) and Auth (opt).'
+    ]);
+    expect(lines[3]).toContain('\n  --help  show this help\n\nAuth options:\n');
+  });
+
+  it('will head an unnamed class by its field', async () => {
+    class Dev extends Leaf {
+      server = add(
+        class extends Model {
+          port = opt();
+        }
+      );
+    }
+
+    await call(Dev, '--help');
+    expect(lines[0]).toContain('server options:\n  --port <value>');
+  });
+
+  it('will refuse inputs from another copy of this package', async () => {
+    const copy: typeof import('./input') = await import('./input?copy' as string);
+
+    class Server extends Model {
+      port = copy.opt();
+    }
+
+    class Dev extends Leaf {
+      server = add(Server);
+    }
+
+    expect(copy.opt).not.toBe(opt);
+    expect(await call(Dev, '--port', '1')).toBe(1);
+    expect(lines).toEqual(['! Server declares inputs with another copy of @expressive/cli - install one version.']);
+  });
+
+  it('will refuse operands and a command declared twice', async () => {
+    class Entry extends Model {
+      entry = arg();
+    }
+
+    class Taken extends Leaf {
+      entry = add(Entry);
+    }
+
+    class Twice extends Leaf {
+      preview = cmd({ from: Leaf });
+      web = add(Web);
+    }
+
+    class Both extends Leaf {
+      web = add(Web);
+      other = add(class Other extends Model {
+        preview = cmd({ from: Leaf });
+      });
+    }
+
+    for (const Type of [Taken, Twice, Both]) expect(await call(Type)).toBe(1);
+
+    expect(lines).toEqual([
+      "! Entry is added to Taken, so it can't take <entry>.",
+      '! Command "preview" is declared by both Twice and Web.',
+      '! Command "preview" is declared by both Web and Other.'
+    ]);
+  });
+
+  it('will give added options their own help section, on the path below too', async () => {
+    class Cache extends Model {
+      cache = opt({ help: 'where to keep files' });
+    }
+
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      web = add(Web);
+      cache = add(Cache);
+      build = cmd({ from: Leaf, help: 'build it' });
+    }
+
+    const added = [
+      'Options:',
+      '  --port <number>',
+      '  -h, --help       show this help',
+      '',
+      'Web options:',
+      '  --no-html  skip static pages',
+      '',
+      'Cache options:',
+      '  --cache <value>  where to keep files'
+    ];
+
+    await call(Dev, '--help');
+    await call(Dev, 'build', '--help');
+
+    expect(lines[0].split('\n')).toEqual([
+      'Usage: dev [options] <command>',
+      '',
+      'Commands:',
+      '  build    build it',
+      '  preview  serve the last build',
+      '',
+      ...added,
+      '',
+      'Run "dev help <command>" for a command\'s inputs.'
+    ]);
+
+    expect(lines[1].split('\n')).toEqual(['Usage: dev build [options]', '', 'build it', '', ...added]);
+  });
+
+  describe('loaded', () => {
+    it('will load once, only when its command is reached', async () => {
+      const load = vi.fn(async () => ({ default: Web }));
+
+      class Dev extends Model {
+        web = add(load);
+
+        run() {
+          lines.push(`html=${this.web.html}`);
+        }
+      }
+
+      class Root extends Model {
+        dev = cmd({ from: Dev });
+        other = cmd({ from: Leaf });
+      }
+
+      const run = command(Root);
+
+      await run(['other'], out);
+      expect(load).not.toHaveBeenCalled();
+
+      await Promise.all([run(['dev', '--no-html'], out), run(['dev'], out)]);
+      await run(['dev'], out);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual(['html=false', 'html=true', 'html=true']);
+    });
+
+    it('will load for a command below, which takes its options too', async () => {
+      const load = vi.fn(async () => ({ default: Web }));
+
+      class Build extends Model {
+        dev = get(Dev);
+
+        run() {
+          lines.push(`html=${this.dev.web.html}`);
+        }
+      }
+
+      class Dev extends Model {
+        web: Web = add(load);
+        build = cmd({ from: Build });
+      }
+
+      expect(await call(Dev, 'build', '--no-html')).toBe(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual(['html=false']);
+    });
+
+    it('will add nothing when it finds none', async () => {
+      const load = vi.fn(async () => undefined);
+
+      class Dev extends Model {
+        web = add<Web>(load);
+
+        run() {
+          lines.push(`${this.web}`);
+        }
+      }
+
+      const run = command(Dev);
+
+      expect(await run([], out)).toBe(0);
+      expect(await run(['--no-html'], out)).toBe(2);
+      expect(await run(['--help'], out)).toBe(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual([
+        'undefined',
+        '! Unknown option --no-html.\nUsage: dev [options]',
+        'Usage: dev [options]\n\nOptions:\n  -h, --help  show this help'
+      ]);
+    });
+
+    it('will fail when loading does, over the usage error it causes, but still print help', async () => {
+      const ran = vi.fn();
+
+      class Dev extends Model {
+        web = add<Web>(async () => {
+          throw new Error('no such module');
+        });
+        app = add(async () => ({}) as { default: typeof Web });
+        run = ran;
+      }
+
+      expect(await call(Dev)).toBe(1);
+      expect(await call(Dev, '--no-html')).toBe(1);
+      expect(await call(Dev, '--help')).toBe(0);
+      expect(ran).not.toHaveBeenCalled();
+      expect(lines.slice(0, 2)).toEqual(['! no such module', '! no such module']);
+      expect(lines[2]).toMatch(/\n\nweb: \(failed to load: no such module\)\n\napp: \(failed to load: Dev\.app did not load a Model class\.\)$/);
+    });
+  });
+});
+
 describe('peer', () => {
   let root: string;
   const { argv } = process;
@@ -938,11 +1364,29 @@ describe('peer', () => {
     });
 
     it('will attach a runner a root of another copy can call', async () => {
-      main({ url: 'file:///nowhere.mjs', main: false }, Sql, { as: 'kit', priority: 2 });
+      class Schema extends Sql {}
 
-      expect((Sql as any)[RUNNER].priority).toBe(2);
-      expect(await (Sql as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
+      main({ url: 'file:///nowhere.mjs', main: false }, Schema, { as: 'kit', name: 'schema', priority: 2 });
+
+      expect((Schema as any)[RUNNER]).toMatchObject({ name: 'schema', priority: 2 });
+      expect(await (Schema as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
       expect(lines).toEqual(['sql db.ts']);
+    });
+
+    it('will refuse a name it can not route to, or a second one', () => {
+      const meta = { url: 'file:///nowhere.mjs', main: false };
+
+      for (const name of ['help', 'get', 'devServer', undefined as any])
+        expect(() => main(meta, class Tool extends Leaf {}, { as: 'kit', name })).toThrow(`Tool can't be a command named "${name}".`);
+
+      class Dev extends Leaf {}
+
+      main(meta, Dev, { as: 'kit', name: 'dev', priority: 5 });
+      main(meta, Dev, { as: 'kit', name: 'dev' });
+      main(meta, Dev);
+
+      expect((Dev as any)[RUNNER]).toMatchObject({ name: 'dev', priority: 5 });
+      expect(() => main(meta, Dev, { as: 'kit', name: 'web' })).toThrow('Dev is already the command "dev", so it can\'t also be "web".');
     });
 
     describe('family', () => {
@@ -965,10 +1409,10 @@ describe('peer', () => {
         return pathToFileURL(join(dir, 'dist', 'bin.mjs')).href;
       }
 
-      async function run(url: string, family: Family, ...args: string[]) {
+      async function run(url: string, { name = 'env', ...family }: Omit<Family, 'name'> & { name?: string }, ...args: string[]) {
         process.argv = [argv[0], '', ...args];
         process.exitCode = undefined;
-        main({ url, main: true }, Env, family);
+        main({ url, main: true }, class extends Env { static help = Env.help; }, { name, ...family });
         await settled();
 
         return process.exitCode;
@@ -984,20 +1428,98 @@ describe('peer', () => {
 
         expect(await run(own(), { as: 'kit' })).toBe(0);
         expect(await run(own(), { as: 'kit', priority: 2 })).toBe(0);
-        expect(lines.map((line) => line.split('\n\n')[1])).toEqual([
+        expect(lines.filter((line) => line[0] == '!')).toEqual(Array(2).fill('! @kit/bad failed to load: broken'));
+        expect(lines.filter((line) => line[0] != '!').map((line) => line.split('\n\n')[1])).toEqual([
           'Commands:\n  dev  dev server\n  bad  (failed to load: broken)\n  env  env files\n  sql  schema',
           'Commands:\n  env  env files\n  dev  dev server\n  bad  (failed to load: broken)\n  sql  schema'
         ]);
       });
 
-      it('will import only the bin it runs', async () => {
+      it('will hand argv to the bin that runs, warning of one that fails to load', async () => {
         install('@kit/dev', { kit: 'bin.mjs' }, runner('dev'));
-        install('@kit/sql', { kit: 'bin.mjs' }, 'throw new Error("imported");');
+        install('@kit/sql', { kit: 'bin.mjs' }, 'throw new Error("broken");');
 
         expect(await run(own(), { as: 'kit' }, 'env', 'PORT')).toBe(0);
         expect(await run(own(), { as: 'kit' }, 'dev', 'build', '--out', 'dist')).toBe(3);
         expect(await run(own(), { as: 'kit' }, 'help', 'dev', '--', 'x')).toBe(3);
-        expect(lines).toEqual(['env PORT', 'dev kit dev build --out dist', 'dev kit dev --help -- x']);
+        expect(await run(own(), { as: 'kit' }, 'sql')).toBe(1);
+
+        const warning = '! @kit/sql failed to load: broken';
+
+        expect(lines).toEqual([
+          warning,
+          'env PORT',
+          warning,
+          'dev kit dev build --out dist',
+          warning,
+          'dev kit dev --help -- x',
+          warning,
+          '! broken'
+        ]);
+      });
+
+      it('will call a command what its package names it', async () => {
+        install('@kit/web', { kit: 'bin.mjs' }, runner('web').replace('{ run:', "{ name: 'dev', run:"));
+
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'vars', 'PORT')).toBe(0);
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'dev')).toBe(3);
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'web')).toBe(2);
+        expect(lines.slice(0, 2)).toEqual(['env PORT', 'web kit dev ']);
+        expect(lines[2]).toContain('! Unknown command "web".');
+      });
+
+      it('will keep a command another package names after one that fails to load', async () => {
+        install('@kit/app', { kit: 'bin.mjs' }, runner('app').replace('{ run:', "{ name: 'web', run:"));
+        install('@kit/web', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+        install('@kit/help', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+
+        expect(await run(own(), { as: 'kit' }, 'web')).toBe(3);
+        expect(await run(own(), { as: 'kit' })).toBe(0);
+        expect(lines[2]).toBe('app kit web ');
+        expect(lines[5]).toContain('Commands:\n  env  env files\n  web\n\n');
+      });
+
+      it('will print what stops it from starting', async () => {
+        const url = own();
+
+        writeFileSync(join(root, 'packages', 'env', 'package.json'), '{');
+        expect(await run(url, { as: 'kit' })).toBe(1);
+        expect(lines).toEqual([expect.stringMatching(/^! .*JSON/)]);
+      });
+
+      it('will take one class from several packages, set up by each before it runs', async () => {
+        class Dev extends Model {
+          static hosts: string[] = [];
+
+          run() {
+            lines.push(`dev ${Dev.hosts}`);
+          }
+        }
+
+        main({ url: 'file:///nowhere.mjs', main: false }, Dev, { as: 'kit', name: 'dev' });
+        (globalThis as any).kitDev = Dev;
+        install('@kit/dev', { kit: 'bin.mjs' }, 'export default globalThis.kitDev;');
+        install('@kit/web', { kit: 'bin.mjs' }, 'globalThis.kitDev.hosts.push("web"); export default globalThis.kitDev;');
+
+        expect(await run(own(), { as: 'kit' }, 'dev')).toBe(0);
+        expect(lines).toEqual(['dev web']);
+      });
+
+      it('will fail a name given to different classes, but no other', async () => {
+        const named = (tag: string) => runner(tag).replace('{ run:', "{ name: 'dev', run:");
+
+        for (const name of ['app', 'dev', 'web']) install(`@kit/${name}`, { kit: 'bin.mjs' }, named(name));
+
+        expect(await run(own(), { as: 'kit' }, 'env', 'PORT')).toBe(0);
+        expect(await run(own(), { as: 'kit' }, 'dev')).toBe(1);
+        expect(await run(own(), { as: 'kit' })).toBe(0);
+        expect(await run(own(), { as: 'kit', name: 'dev' }, 'dev', 'PORT')).toBe(1);
+        expect(lines[0]).toBe('env PORT');
+        expect(lines[1]).toBe(
+          '! "kit dev" is a different class in each of @kit/app, @kit/dev, @kit/web - remove one, or dedupe the package they share.'
+        );
+        expect(lines[2]).toContain('  dev  (provided by @kit/app, @kit/dev, @kit/web)\n');
+        expect(lines[3]).toContain('in each of @kit/env, @kit/app');
       });
 
       it('will route to a package without a runner in this process', async () => {
@@ -1020,7 +1542,7 @@ describe('peer', () => {
           }
         }
 
-        main({ url: 'file:///nowhere.mjs', main: false }, Base, { as: 'kit', priority: 5 });
+        main({ url: 'file:///nowhere.mjs', main: false }, Base, { as: 'kit', name: 'base', priority: 5 });
         (globalThis as any).kitSub = class Sub extends Base {};
         install('@kit/sub', { kit: 'bin.mjs' }, 'export default globalThis.kitSub;');
 
@@ -1062,7 +1584,7 @@ describe('peer', () => {
         expect(await run(own('kit-env'), { as: 'kit' }, '--help')).toBe(0);
         expect(lines.map((line) => line.split('\n\n')[1])).toEqual([
           'Commands:\n  env  env files',
-          'Commands:\n  kit-env  env files'
+          'Commands:\n  env  env files'
         ]);
       });
     });

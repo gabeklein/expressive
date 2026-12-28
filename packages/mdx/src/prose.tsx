@@ -81,7 +81,7 @@ export class Prose extends Mdx {
     );
   }
 
-  protected Layout({
+  Layout({
     children
   }: {
     children?: Component.Node;

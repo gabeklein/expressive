@@ -1,5 +1,5 @@
 import { get, ref, Component } from '@expressive/mvc';
-import { Route } from '@expressive/dev';
+import { Route } from '@expressive/web';
 
 import { Segments } from '../segments';
 import { Open } from './open';

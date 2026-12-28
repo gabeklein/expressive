@@ -22,7 +22,7 @@ async function transform(plugin: ReturnType<typeof mdx>, source = SOURCE) {
 it("will compile to the app's JSX runtime and Mdx's components", async () => {
   const code = await transform(mdx());
 
-  expect(code).toContain(`from "@expressive/dev/jsx-runtime"`);
+  expect(code).toContain(`from "@expressive/web/jsx-runtime"`);
   expect(code).toContain(`from "@expressive/mdx"`);
   expect(code).toContain(`export const frontmatter = {`);
   expect(code).toContain(`export const toc = [];`);

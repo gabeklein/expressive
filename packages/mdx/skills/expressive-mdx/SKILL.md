@@ -1,12 +1,12 @@
 ---
 name: expressive-mdx
-description: MDX pages for an @expressive/dev app (@expressive/mdx) - .mdx files as routes, components pages use without importing, and the Prose and Docs layouts with code blocks, callouts, search and theming. Use when adding or styling .mdx pages, or building a docs site, blog or changelog on Expressive.
+description: MDX pages for an @expressive/web app (@expressive/mdx) - .mdx files as routes, components pages use without importing, and the Prose and Docs layouts with code blocks, callouts, search and theming. Use when adding or styling .mdx pages, or building a docs site, blog or changelog on Expressive.
 ---
 
 # @expressive/mdx
 
 ```bash
-npm install @expressive/mdx    # beside @expressive/dev, @expressive/mvc and vite
+npm install @expressive/mdx    # beside @expressive/web, @expressive/mvc and vite
 ```
 
 With no `vite.config.ts`, `expressive dev` adds the plugin itself. With one, add it:
@@ -35,7 +35,7 @@ app/(docs)/
 ```
 
 - Names are plain - `(setup).mdx` fails. `[id].mdx` is a param. An `.mdx` in a folder that isn't routed fails generation.
-- Order a folder with `pages` on its Route or in `index.json`, else a numeric `order` in frontmatter - dates are not read. `pages` must name every page, or generation fails. `expressive-dev/SKILL.md` has the rules.
+- Order a folder with `pages` on its Route or in `index.json`, else a numeric `order` in frontmatter - dates are not read. `pages` must name every page, or generation fails. `expressive-web/SKILL.md` has the rules.
 - A folder is routed when it is `(named)`, or when `pages` above names it: `guides/` needs `pages = ["setup", "guides"]`.
 - Frontmatter's `title` is the route's `label`, the rest its `meta` - plain JSON. `NavLinks` and `Docs` read both.
 - Only `.mdx`, never `.md`.
@@ -44,7 +44,7 @@ app/(docs)/
 
 ## Sections
 
-`Mdx` is a `Route` (`expressive-dev/SKILL.md`). Its `Layout` frames the pages, and its members are the components they render through:
+`Mdx` is a `Route` (`expressive-web/SKILL.md`). Its `Layout` frames the pages, and its members are the components they render through:
 
 ```tsx
 // app/(notes)/index.tsx
@@ -59,7 +59,7 @@ export default class Notes extends Mdx {
     return <address>{name}</address>;
   }
 
-  protected Layout({ children }: { children?: any }) {
+  Layout({ children }: { children?: any }) {
     const { page } = this;
 
     return <article><h1>{page.label}</h1>{children}</article>;
@@ -121,18 +121,18 @@ Content under each heading like the first is a step.
 - `Tabs` takes one block per label. Wrap several in a `<div>`.
 - `Card` and markdown links stay in the app for a path inside the section, and leave it otherwise.
 - Replace one as any other member: `Callout = Note`.
-- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-router/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
+- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-url/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
 
 ```tsx
 // app/(blog)/index.tsx - index.mdx beside it is /blog
-import { Link, NavLinks } from "@expressive/dev";
+import { Link, NavLinks } from "@expressive/web";
 import { Prose } from "@expressive/mdx";
 import { style } from "../style";
 
 export default class Blog extends Prose {
   pages = ["second-post", "first-post"];
 
-  protected Layout({ children }: { children?: any }) {
+  Layout({ children }: { children?: any }) {
     const { Article, page } = this;
 
     return (

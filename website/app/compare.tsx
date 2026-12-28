@@ -1,5 +1,5 @@
 import { Component } from '@expressive/mvc';
-import { childrenOf } from '@expressive/dev/jsx-runtime';
+import { childrenOf } from '@expressive/web/jsx-runtime';
 
 import { Segments } from './segments';
 import { style } from './style';

@@ -1,4 +1,4 @@
-import { Link, type JSX } from '@expressive/dev';
+import { Link, type JSX } from '@expressive/web';
 
 import { Mdx, outward, useMDXComponents } from './mdx';
 import { style } from './theme';

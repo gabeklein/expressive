@@ -61,12 +61,12 @@ export default defineConfig({
       '@common': at('../examples/common')
     },
     dedupe: [
-      '@expressive/dev',
       '@expressive/dom',
       '@expressive/jsx',
       '@expressive/mvc',
-      '@expressive/router',
-      '@expressive/steps'
+      '@expressive/steps',
+      '@expressive/url',
+      '@expressive/web'
     ]
   }
 });

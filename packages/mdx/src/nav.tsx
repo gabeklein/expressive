@@ -1,5 +1,5 @@
 import { Component, ref } from '@expressive/mvc';
-import { Link, NavLinks, Route } from '@expressive/dev';
+import { Link, NavLinks, Route } from '@expressive/web';
 
 import { pages } from './pages';
 import { trim } from './scroll';

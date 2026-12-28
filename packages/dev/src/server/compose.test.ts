@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { matchPattern } from "@expressive/router";
+import { matchPattern } from "@expressive/url";
 import { Current, HttpError, NotFound, Redirect } from "@expressive/rpc";
 
 import { compose, refuse, routed } from "./compose";
@@ -157,6 +157,15 @@ describe("pages", () => {
     expect(await text(await app(page("/static/gone.js", { headers: html }), { assets }))).toBe("404 missing");
     expect(await text(await app(page("/200.html", { method: "POST", headers: html }), { assets }))).toBe("404 Not found.");
     expect(await text(await app(page("/blog/a"), { assets: host({}) }))).toBe("404 missing");
+  });
+
+  it("will not serve a page to any path without an app", async () => {
+    const app = compose({}, { pages: { patterns: false } });
+    const assets = { fetch: async (request: Request) => (new URL(request.url).pathname === "/index.html" ? new Response("landing") : new Response("Not found", { status: 404 })) };
+    const reply = await app(new Request("http://x/nope", { headers: { accept: "text/html" } }), { assets });
+
+    expect(reply.status).toBe(404);
+    expect(await reply.text()).toBe("Not found");
   });
 
   it("will serve the shell to every navigation, and only to one, without patterns", async () => {
@@ -425,6 +434,21 @@ describe("handle", () => {
     expect(await (await compose({ handle }, { dev: true })(page("/"), { assets })).json()).toEqual({ message: "no session" });
     expect(await (await compose({ handle }, { api })(call("add", [1, 1]))).json()).toEqual({ status: 500, detail: "Internal error." });
     expect(error).toHaveBeenCalledTimes(3);
+  });
+
+  it("will log an error a call throws once, and none the client receives by class", async () => {
+    const boom = new Error("no database");
+    class Shut extends Error {}
+    const throws = (thrown: Error) => [{ ...routes[0], calls: { boom: [] }, classes: { Shut: "Shut" }, load: () => ({ boom: async () => { throw thrown; }, Shut }) }];
+    const served = (thrown: Error) => compose({ handle: ({ next }) => next() }, { api: { prefix: "/api", routes: () => throws(thrown) } })(call("boom", []));
+
+    const refused = compose({ handle: () => { throw new Shut("shut"); } }, { api: { prefix: "/api", routes: () => throws(boom) } })(call("boom", []));
+
+    expect(await (await served(new Shut("shut"))).json()).toEqual({ type: "Shut", detail: "shut" });
+    expect(await (await refused).json()).toEqual({ type: "Shut", detail: "shut" });
+    expect(error).not.toHaveBeenCalled();
+    expect(await (await served(boom)).json()).toEqual({ status: 500, detail: "Internal error." });
+    expect(error.mock.calls).toEqual([[boom]]);
   });
 
   it("will give handle the host's env and ctx, with stand-ins for what the host lacks", async () => {

@@ -2,8 +2,8 @@
 
 import { render } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
-import { Route } from '@expressive/dev';
-import { Router } from '@expressive/router';
+import { Route } from '@expressive/web';
+import { Router } from '../test.router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Bar, Pager, Sidebar, Toc } from './nav';

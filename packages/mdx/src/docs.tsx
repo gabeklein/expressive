@@ -160,7 +160,7 @@ export class Docs extends Prose {
     return <Pager />;
   }
 
-  protected Layout({ children }: { children?: Component.Node }) {
+  Layout({ children }: { children?: Component.Node }) {
     const {
       Article,
       Brand,
@@ -236,7 +236,7 @@ export class Docs extends Prose {
     );
   }
 
-  protected Default() {
+  Default() {
     const { h1: Title, p: Paragraph } = this;
 
     return (

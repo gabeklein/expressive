@@ -1,4 +1,4 @@
-import type { style as Style } from '@expressive/dev';
+import type { style as Style } from '@expressive/web';
 import { Theme } from '@expressive/mdx';
 
 /** A color let through to what is behind it. */

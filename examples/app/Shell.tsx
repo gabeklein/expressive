@@ -5,7 +5,7 @@ import {
   NavLinks,
   Route,
   Router
-} from '@expressive/router';
+} from '@expressive/url';
 
 import { home, tree, type Directory } from '../tree';
 import Code from './Code';

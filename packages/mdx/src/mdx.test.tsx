@@ -4,9 +4,9 @@ import { evaluate } from '@mdx-js/mdx';
 import { Component, Model } from '@expressive/mvc';
 import { render } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
-import { NotFound, Route } from '@expressive/dev';
-import { Router } from '@expressive/router';
-import * as runtime from '@expressive/dev/jsx-runtime';
+import { NotFound, Route, Router as DevRouter } from '@expressive/web';
+import { Router } from '../test.router';
+import * as runtime from '@expressive/web/jsx-runtime';
 import { describe, expect, it } from 'vitest';
 
 import { Compiled, Mdx, useMDXComponents } from './mdx';
@@ -64,7 +64,7 @@ it('will fill in a nested section from the ones above, each piece bound to its o
     protected Badge() {
       return <b>docs</b>;
     }
-    protected Layout(props: { children?: any }) {
+    Layout(props: { children?: any }) {
       return <main>{props.children}</main>;
     }
   }
@@ -82,12 +82,14 @@ it('will fill in a nested section from the ones above, each piece bound to its o
     '# Title\n\nSome *text*.\n\n<Card />\n\n<Badge />'
   );
   const { html } = await renderToString(
+    <Router>
     <Docs>
       <Guides>
         <Body />
         <Read />
       </Guides>
     </Docs>
+    </Router>
   );
 
   expect(html).toContain(`<h2 id="title">Title</h2>`);
@@ -175,7 +177,7 @@ describe('page', () => {
     label = 'Docs';
     meta = { order: 1 };
 
-    protected Layout(props: { children?: any }) {
+    Layout(props: { children?: any }) {
       const { label = 'none', meta } = this.page;
       return (
         <article>
@@ -252,18 +254,18 @@ describe('page', () => {
 
   it('will be empty where a route below claims the URL but shows no page', async () => {
     class Lost extends Docs {
-      protected Default() {
+      Default() {
         return <p>lost</p>;
       }
     }
 
     class Thing extends Route {
-      protected Index() {
+      Index() {
         return <p>thing</p>;
       }
     }
 
-    const load = (Route as any)[Symbol.for('@expressive/dev#route')];
+    const load = (DevRouter as any)[Symbol.for('@expressive/dev#route')];
     const bound = {
       level: { tag: '[id]', key: { name: 'id', kind: 'number' } }
     };

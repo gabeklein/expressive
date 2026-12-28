@@ -1,7 +1,7 @@
 import './App.css';
 
 import { Component, get } from '@expressive/mvc';
-import { Link, Route, Router } from '@expressive/router';
+import { Link, Route, Router } from '@expressive/url';
 
 const PAGES = ['intro', 'install', 'api'];
 
