@@ -129,7 +129,7 @@ An exported Error class crosses by the name it is exported under - `"type": "Dup
 
 ## Classes from a package
 
-A package opts in with an `rpc-runtime` path in its `exports` - as with `jsx-runtime`, only generated code imports it:
+Any package can give its classes a client half - a record type, a store, a queue. It opts in with an `rpc-runtime` path in its `exports` - as with `jsx-runtime`, only generated code imports it:
 
 ```json
 { "exports": { ".": "./server.js", "./rpc-runtime": "./rpc-runtime.js" } }
@@ -177,13 +177,38 @@ rpc carries `body` and the answer and reads neither - an operation goes in `body
 - Only the stub imports `rpc-runtime`. The app's own imports of the package, client code included, are untouched - a `Table` the page imports and the one behind `Note` are two classes.
 - `rpc-runtime` runs in a browser: ESM, nothing server-only.
 - A class extending another remote class its module exports is made by that one's client class - `class Draft extends Note` is a subclass on the client too, when `client` returns `class extends this`. A parent exported from another module is skipped for the package's base.
-- Each path a remote base is imported through needs its own: `some-store/sub` reads `"./sub/rpc-runtime"`, and a package re-exporting another's base writes `export * from "<other>/rpc-runtime"` in its own. A target is a file, or conditions read in order among `browser`, `module`, `import` and `default` - `development`/`production` are not, so keep the same exports under both; one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
+- A target is a file, or conditions read in order among `browser`, `module`, `import` and `default` - `development`/`production` are not, so keep the same exports under both; one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
 - A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
 - `send` carries values, not the package's own error classes - an error the server's function throws arrives as a plain failure unless the app exports its class.
 - A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
+
+### One per import path
+
+An `rpc-runtime` stands in for the path beside it: a base imported from `some-store/files` is looked up, by the same export name, in `some-store/files/rpc-runtime` - never in the root's. One file holds any number of bases, so a package with one entry needs one.
+
+```json
+{
+  "exports": {
+    ".": "./index.js",
+    "./rpc-runtime": "./rpc-runtime.js",
+    "./files": "./files.js",
+    "./files/rpc-runtime": "./files.rpc-runtime.js"
+  }
+}
+```
+
+```ts
+// api/uploads.ts
+import { Bucket } from "some-store/files";   // the client's comes from "some-store/files/rpc-runtime"
+
+export class Avatars extends Bucket {}
+```
+
+- A path without its own is as before, whatever the root has.
+- A base exported from two paths: `export * from "some-store/rpc-runtime"` in the second's runtime. Likewise for a package re-exporting another's base.
 
 ## Gates and Current
 
