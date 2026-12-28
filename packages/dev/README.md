@@ -585,8 +585,9 @@ export async function POST() {
   base path. A `fetch` that needs `this` goes bound: `() => app.fetch.bind(app)`.
 - A folder's `index.ts` default-exports its gate. It runs before every route and call in the folder
   and below, and the route and calls named for the folder beside it, outermost first - for paths no
-  route matches too. Finish to pass; throw to refuse (an `HttpError` answers its status as JSON
-  `{ message }`, anything else a logged 500); return a `Response` or a fetch handler to answer;
+  route matches too. Finish to pass; only a throw refuses - `return false` lets the request in.
+  An `HttpError` answers its status as JSON
+  `{ message }`, anything else a logged 500. Return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
   params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
