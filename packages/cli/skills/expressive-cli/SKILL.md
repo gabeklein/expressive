@@ -87,12 +87,14 @@ class Db extends Model {
   migrate = cmd({ lazy: () => import("./migrate") });
 }
 
-export default main(import.meta, Db, { as: "acme" });
+export default main(import.meta, Db, { as: "acme", name: "db" });
 ```
 
-Whichever package the package manager links as `acme` is the root: its own command, named after its package without the scope (`db`), plus every installed package of the same scope whose `bin` has an `acme` entry. `filter: /^.../` matches other package names - keep it to one scope, or two packages may claim one name. Packages are searched from the working directory upward, then beside the running script - npm, bun and pnpm layouts; not Yarn PnP.
+Whichever package the package manager links as `acme` is the root: its own command, called `name`, plus that of every installed package of the same scope whose `bin` has an `acme` entry. `filter: /^.../` matches other package names - for packages outside the scope. Packages are searched from the working directory upward, then beside the running script - npm, bun and pnpm layouts; not Yarn PnP.
 
-- `acme db migrate` imports only `@acme/db`'s bin and hands it `migrate` - each package parses with its own copy of `@expressive/cli`, so versions may differ. Only a root made by `main` hands off; a `cmd({ peer })` field routes in its parent's process, under the parent's options.
-- `acme --help` imports every member's bin and lists each by its `static help`, else its `package.json` `description`. Order: `priority` from each `main` config, higher first, then alphabetical.
+- Every member's bin is imported before anything runs, so a heavy import (Vite, a driver) goes inside `run()`. One that throws prints a warning; the rest work.
+- Two packages may give one name with the same class - each bin can set it up first, such as registering a plugin on a static. Different classes under one name fail when run.
+- `acme db migrate` hands `migrate` to `@acme/db`'s bin - each package parses with its own copy of `@expressive/cli`, so versions may differ. Only a root made by `main` hands off; a `cmd({ peer })` field routes in its parent's process, under the parent's options.
+- `acme --help` lists each member by its `static help`, else its `package.json` `description`. Order: `priority` from each `main` config, higher first, then alphabetical.
 - Imported, `main` runs nothing - it returns the class with its runner attached, for the root to call. Run as the entry without a third argument, the class alone is the command.
 - A member whose bin predates this contract is routed in the root's process, which works only when both share one copy of `@expressive/cli` - release a family's packages together.
