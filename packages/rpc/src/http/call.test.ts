@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Model } from "@expressive/mvc";
 
@@ -29,6 +29,16 @@ async function send(endpoints: Endpoint[], req: ReturnType<typeof request>, dev 
   const { status, body } = await sent(endpoints, req, dev, seats);
   return { status, body };
 }
+
+let error: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  error = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  error.mockRestore();
+});
 
 const signed = (calls: Record<string, unknown>) => Object.fromEntries(Object.keys(calls).map(name => [name, []]));
 
@@ -71,10 +81,19 @@ describe("call dispatch", () => {
 
     expect(refused).toEqual({ status: 409, body: { type: "/shared#Limit", detail: "Over 2", limit: 2, status: 409 } });
     expect(await answered.text()).toBe("gated");
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("will log an unexpected error a gate throws once", async () => {
+    const broken = async (pattern: string[]) => (pattern.length ? () => { throw new Error("No session."); } : undefined);
+
+    expect(await send(endpoints, request("/tally", "add", "[1, 2]"), false, broken)).toEqual({ status: 500, body: { status: 500, detail: "Internal error." } });
+    expect(error.mock.calls).toEqual([[new Error("No session.")]]);
   });
 
   it("will reply an error loading the folder's gates as a call's error", async () => {
     expect(await send(endpoints, request("/tally", "add", "[1, 2]"), false, async () => { throw new Error("No gate."); })).toEqual({ status: 500, body: { status: 500, detail: "Internal error." } });
+    expect(error.mock.calls).toEqual([[new Error("No gate.")]]);
   });
 
   it("will wrap a call in a gate's next, resolving its reply", async () => {
@@ -129,6 +148,7 @@ describe("call dispatch", () => {
     const { body } = await send(endpoints, request("/tally", "fail", "[]"), true);
     expect(body.detail).toBe("Nope");
     expect(body.stack).toContain("Error: Nope");
+    expect(error.mock.calls).toEqual([[new Error("Nope")], [new Error("Nope")]]);
   });
 
   it("will send an exported error class's id, status and fields, even from a subclass", async () => {
@@ -244,8 +264,10 @@ describe("handler of a tree", () => {
       status: 409,
       body: { type: "Duplicate", detail: "a exists", status: 409 },
     });
+    expect(error).not.toHaveBeenCalled();
     expect(await answer(handler(api), "/claim", "create", '["a"]', "ada")).toEqual({ status: 500, body: { status: 500, detail: "Internal error." } });
     expect(await answer(handler(api), "/claim", "fail", "[]", "ada")).toEqual({ status: 500, body: { status: 500, detail: "Internal error." } });
+    expect(error).toHaveBeenCalledTimes(2);
   });
 
   it("will pass on no call at the path, and reply 400 to arguments it cannot read", async () => {
@@ -318,6 +340,7 @@ describe("headers from a call", () => {
     const response = await dispatch(fetched(request("/auth", "logout", "[]", "application/json", { cookie: "session=abc" })), () => endpoints, false);
 
     expect(response.status).toBe(500);
+    expect(error).toHaveBeenCalledTimes(1);
     expect(response.headers.getSetCookie()).toEqual(["session=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
   });
 });

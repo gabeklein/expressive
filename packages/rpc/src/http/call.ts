@@ -23,9 +23,9 @@ const segmentsOf = (request: Request) => new URL(request.url).pathname.split("/"
  * Answer the calls in `tree` - give any other request `undefined`.
  *
  * A call's address is its place in the tree: `api.admin.users.ban` answers `POST /admin/users/ban`, its
- * arguments a JSON array. An error thrown that `errors` does not list is logged and replies 500 with a
- * generic message - its own under the plugin's dev server. Throws if any name in the tree is `with` or
- * `then`.
+ * arguments a JSON array. An error thrown that is no `HttpError` and not listed in `errors` is logged and
+ * replies 500 with a generic message - its own under the plugin's dev server. Throws if any name in the
+ * tree is `with` or `then`.
  *
  * @example
  * export default { fetch: handler(api, { base: "/api", errors: { Duplicate } }) };
