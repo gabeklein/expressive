@@ -1364,11 +1364,29 @@ describe('peer', () => {
     });
 
     it('will attach a runner a root of another copy can call', async () => {
-      main({ url: 'file:///nowhere.mjs', main: false }, Sql, { as: 'kit', priority: 2 });
+      class Schema extends Sql {}
 
-      expect((Sql as any)[RUNNER].priority).toBe(2);
-      expect(await (Sql as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
+      main({ url: 'file:///nowhere.mjs', main: false }, Schema, { as: 'kit', name: 'schema', priority: 2 });
+
+      expect((Schema as any)[RUNNER]).toMatchObject({ name: 'schema', priority: 2 });
+      expect(await (Schema as any)[RUNNER].run(['db.ts'], out, 'kit sql')).toBe(0);
       expect(lines).toEqual(['sql db.ts']);
+    });
+
+    it('will refuse a name it can not route to, or a second one', () => {
+      const meta = { url: 'file:///nowhere.mjs', main: false };
+
+      for (const name of ['help', 'get', 'devServer', undefined as any])
+        expect(() => main(meta, class Tool extends Leaf {}, { as: 'kit', name })).toThrow(`Tool can't be a command named "${name}".`);
+
+      class Dev extends Leaf {}
+
+      main(meta, Dev, { as: 'kit', name: 'dev', priority: 5 });
+      main(meta, Dev, { as: 'kit', name: 'dev' });
+      main(meta, Dev);
+
+      expect((Dev as any)[RUNNER]).toMatchObject({ name: 'dev', priority: 5 });
+      expect(() => main(meta, Dev, { as: 'kit', name: 'web' })).toThrow('Dev is already the command "dev", so it can\'t also be "web".');
     });
 
     describe('family', () => {
@@ -1391,10 +1409,10 @@ describe('peer', () => {
         return pathToFileURL(join(dir, 'dist', 'bin.mjs')).href;
       }
 
-      async function run(url: string, family: Family, ...args: string[]) {
+      async function run(url: string, { name = 'env', ...family }: Omit<Family, 'name'> & { name?: string }, ...args: string[]) {
         process.argv = [argv[0], '', ...args];
         process.exitCode = undefined;
-        main({ url, main: true }, Env, family);
+        main({ url, main: true }, class extends Env { static help = Env.help; }, { name, ...family });
         await settled();
 
         return process.exitCode;
@@ -1410,20 +1428,98 @@ describe('peer', () => {
 
         expect(await run(own(), { as: 'kit' })).toBe(0);
         expect(await run(own(), { as: 'kit', priority: 2 })).toBe(0);
-        expect(lines.map((line) => line.split('\n\n')[1])).toEqual([
+        expect(lines.filter((line) => line[0] == '!')).toEqual(Array(2).fill('! @kit/bad failed to load: broken'));
+        expect(lines.filter((line) => line[0] != '!').map((line) => line.split('\n\n')[1])).toEqual([
           'Commands:\n  dev  dev server\n  bad  (failed to load: broken)\n  env  env files\n  sql  schema',
           'Commands:\n  env  env files\n  dev  dev server\n  bad  (failed to load: broken)\n  sql  schema'
         ]);
       });
 
-      it('will import only the bin it runs', async () => {
+      it('will hand argv to the bin that runs, warning of one that fails to load', async () => {
         install('@kit/dev', { kit: 'bin.mjs' }, runner('dev'));
-        install('@kit/sql', { kit: 'bin.mjs' }, 'throw new Error("imported");');
+        install('@kit/sql', { kit: 'bin.mjs' }, 'throw new Error("broken");');
 
         expect(await run(own(), { as: 'kit' }, 'env', 'PORT')).toBe(0);
         expect(await run(own(), { as: 'kit' }, 'dev', 'build', '--out', 'dist')).toBe(3);
         expect(await run(own(), { as: 'kit' }, 'help', 'dev', '--', 'x')).toBe(3);
-        expect(lines).toEqual(['env PORT', 'dev kit dev build --out dist', 'dev kit dev --help -- x']);
+        expect(await run(own(), { as: 'kit' }, 'sql')).toBe(1);
+
+        const warning = '! @kit/sql failed to load: broken';
+
+        expect(lines).toEqual([
+          warning,
+          'env PORT',
+          warning,
+          'dev kit dev build --out dist',
+          warning,
+          'dev kit dev --help -- x',
+          warning,
+          '! broken'
+        ]);
+      });
+
+      it('will call a command what its package names it', async () => {
+        install('@kit/web', { kit: 'bin.mjs' }, runner('web').replace('{ run:', "{ name: 'dev', run:"));
+
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'vars', 'PORT')).toBe(0);
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'dev')).toBe(3);
+        expect(await run(own(), { as: 'kit', name: 'vars' }, 'web')).toBe(2);
+        expect(lines.slice(0, 2)).toEqual(['env PORT', 'web kit dev ']);
+        expect(lines[2]).toContain('! Unknown command "web".');
+      });
+
+      it('will keep a command another package names after one that fails to load', async () => {
+        install('@kit/app', { kit: 'bin.mjs' }, runner('app').replace('{ run:', "{ name: 'web', run:"));
+        install('@kit/web', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+        install('@kit/help', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+
+        expect(await run(own(), { as: 'kit' }, 'web')).toBe(3);
+        expect(await run(own(), { as: 'kit' })).toBe(0);
+        expect(lines[2]).toBe('app kit web ');
+        expect(lines[5]).toContain('Commands:\n  env  env files\n  web\n\n');
+      });
+
+      it('will print what stops it from starting', async () => {
+        const url = own();
+
+        writeFileSync(join(root, 'packages', 'env', 'package.json'), '{');
+        expect(await run(url, { as: 'kit' })).toBe(1);
+        expect(lines).toEqual([expect.stringMatching(/^! .*JSON/)]);
+      });
+
+      it('will take one class from several packages, set up by each before it runs', async () => {
+        class Dev extends Model {
+          static hosts: string[] = [];
+
+          run() {
+            lines.push(`dev ${Dev.hosts}`);
+          }
+        }
+
+        main({ url: 'file:///nowhere.mjs', main: false }, Dev, { as: 'kit', name: 'dev' });
+        (globalThis as any).kitDev = Dev;
+        install('@kit/dev', { kit: 'bin.mjs' }, 'export default globalThis.kitDev;');
+        install('@kit/web', { kit: 'bin.mjs' }, 'globalThis.kitDev.hosts.push("web"); export default globalThis.kitDev;');
+
+        expect(await run(own(), { as: 'kit' }, 'dev')).toBe(0);
+        expect(lines).toEqual(['dev web']);
+      });
+
+      it('will fail a name given to different classes, but no other', async () => {
+        const named = (tag: string) => runner(tag).replace('{ run:', "{ name: 'dev', run:");
+
+        for (const name of ['app', 'dev', 'web']) install(`@kit/${name}`, { kit: 'bin.mjs' }, named(name));
+
+        expect(await run(own(), { as: 'kit' }, 'env', 'PORT')).toBe(0);
+        expect(await run(own(), { as: 'kit' }, 'dev')).toBe(1);
+        expect(await run(own(), { as: 'kit' })).toBe(0);
+        expect(await run(own(), { as: 'kit', name: 'dev' }, 'dev', 'PORT')).toBe(1);
+        expect(lines[0]).toBe('env PORT');
+        expect(lines[1]).toBe(
+          '! "kit dev" is a different class in each of @kit/app, @kit/dev, @kit/web - remove one, or dedupe the package they share.'
+        );
+        expect(lines[2]).toContain('  dev  (provided by @kit/app, @kit/dev, @kit/web)\n');
+        expect(lines[3]).toContain('in each of @kit/env, @kit/app');
       });
 
       it('will route to a package without a runner in this process', async () => {
@@ -1446,7 +1542,7 @@ describe('peer', () => {
           }
         }
 
-        main({ url: 'file:///nowhere.mjs', main: false }, Base, { as: 'kit', priority: 5 });
+        main({ url: 'file:///nowhere.mjs', main: false }, Base, { as: 'kit', name: 'base', priority: 5 });
         (globalThis as any).kitSub = class Sub extends Base {};
         install('@kit/sub', { kit: 'bin.mjs' }, 'export default globalThis.kitSub;');
 
@@ -1488,7 +1584,7 @@ describe('peer', () => {
         expect(await run(own('kit-env'), { as: 'kit' }, '--help')).toBe(0);
         expect(lines.map((line) => line.split('\n\n')[1])).toEqual([
           'Commands:\n  env  env files',
-          'Commands:\n  kit-env  env files'
+          'Commands:\n  env  env files'
         ]);
       });
     });

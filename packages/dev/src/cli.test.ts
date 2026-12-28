@@ -10,7 +10,7 @@ it("will export Dev as a member of the expressive command", async () => {
   const out = { log: vi.fn(), error: vi.fn() };
 
   expect(Dev).toBe((await import("./command/dev")).default);
-  expect(main).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/cli\.ts$/) }), Dev, { as: "expressive" });
+  expect(main).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/cli\.ts$/) }), Dev, { as: "expressive", name: "dev" });
 
   expect(await command(Dev)(["--help"], out, "expressive dev")).toBe(0);
   expect(out.log.mock.calls[0][0]).toMatch(/^Usage: expressive dev \[options\] \[command\]\n\nRun the app - Vite/);

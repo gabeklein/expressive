@@ -83,7 +83,7 @@ it('will pick the install command by lockfile', () => {
 });
 
 describe('discover', () => {
-  const list = (filter: RegExp, name = 'kit') => Object.fromEntries(discover(filter, name));
+  const list = (filter: RegExp, name = 'kit') => discover(filter, name);
 
   it('will find packages passing the filter with the named bin', () => {
     pkg(root, '@kit/sql', { kit: 'bin.js' }, { description: 'sql things', commands: { kit: 'sync your schema' } });
@@ -95,14 +95,13 @@ describe('discover', () => {
     mkdirSync(join(root, 'node_modules', '@kit', 'broken'));
     mkdirSync(join(root, 'node_modules', '.bin'));
 
-    expect(list(/^@kit\//)).toEqual({ dev: '@kit/dev', env: '@kit/env', sql: '@kit/sql' });
-    expect(Object.keys(list(/^@kit\//))).toEqual(['dev', 'env', 'sql']);
-    expect(Object.keys(list(/^kit-|^@other\//)).sort()).toEqual(['cli', 'kit-lint']);
-    expect(list(/^@none\//)).toEqual({});
-    expect(Object.keys(list(/^@kit\//g))).toEqual(['dev', 'env', 'sql']);
+    expect(list(/^@kit\//)).toEqual(['@kit/dev', '@kit/env', '@kit/sql']);
+    expect(list(/^kit-|^@other\//).sort()).toEqual(['@other/cli', 'kit-lint']);
+    expect(list(/^@none\//)).toEqual([]);
+    expect(list(/^@kit\//g)).toEqual(['@kit/dev', '@kit/env', '@kit/sql']);
   });
 
-  it('will prefer the nearest copy and the first of a name', () => {
+  it('will prefer the nearest copy', () => {
     const app = join(root, 'app');
 
     pkg(root, '@kit/sql', { kit: 'bin.js' }, { description: 'outer' });
@@ -112,7 +111,7 @@ describe('discover', () => {
     pkg(app, '@acme/sql', { kit: 'bin.js' }, { description: 'acme' });
     vi.mocked(process.cwd).mockReturnValue(app);
 
-    expect(list(/^@(kit|acme)\//)).toEqual({ sql: '@acme/sql' });
+    expect(list(/^@(kit|acme)\//)).toEqual(['@acme/sql', '@kit/sql']);
   });
 
   it('will search beside a global bin', () => {
@@ -124,7 +123,7 @@ describe('discover', () => {
     process.argv[1] = join(dir, 'bin.js');
     vi.mocked(process.cwd).mockReturnValue(join(root, '..'));
 
-    expect(Object.keys(list(/^@kit\//)).sort()).toEqual(['dev', 'sql']);
+    expect(list(/^@kit\//).sort()).toEqual(['@kit/dev', '@kit/sql']);
   });
 
   it('will find direct dependencies in a pnpm layout but not its hidden hoist', () => {
@@ -137,10 +136,10 @@ describe('discover', () => {
     symlinkSync(sql, join(root, 'node_modules', '@kit', 'sql'));
     writeFileSync(join(sql, 'bin.js'), '');
 
-    expect(Object.keys(list(/^@kit\//))).toEqual(['sql']);
+    expect(list(/^@kit\//)).toEqual(['@kit/sql']);
 
     process.argv[1] = join(root, 'node_modules', '@kit', 'sql', 'bin.js');
-    expect(Object.keys(list(/^@kit\//))).toEqual(['sql', 'cli']);
+    expect(list(/^@kit\//)).toEqual(['@kit/sql', '@kit/cli']);
   });
 });
 
