@@ -8,7 +8,7 @@ import { Steps } from '@expressive/steps';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { command, main, type Family } from './command';
-import { arg, args, flag, list, opt, cmd } from './input';
+import { add, arg, args, flag, list, opt, cmd } from './input';
 
 let lines: string[];
 
@@ -734,6 +734,293 @@ describe('cmd', () => {
       stop();
 
       expect(caught).toHaveBeenCalledWith(new Error('elsewhere'));
+    });
+  });
+});
+
+describe('add', () => {
+  class Web extends Model {
+    static help = 'Web options';
+
+    html = flag({ default: true, help: 'skip static pages' });
+    preview = cmd({ help: 'serve the last build', run: () => void lines.push(`preview html=${this.html}`) });
+  }
+
+  it('will fill the added Model, not the parent', async () => {
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      web = add(Web);
+
+      run() {
+        lines.push(`port=${this.port} html=${this.web.html} own=${'html' in this}`);
+      }
+    }
+
+    expect(await call(Dev, '--no-html', '--port', '1')).toBe(0);
+    expect(await call(Dev)).toBe(0);
+    expect(lines).toEqual(['port=1 html=false own=false', 'port=undefined html=true own=false']);
+  });
+
+  it('will run a command it adds, called on the added Model', async () => {
+    class Dev extends Leaf {
+      web = add(Web);
+    }
+
+    expect(await call(Dev, 'preview', '--no-html')).toBe(0);
+    expect(lines).toEqual(['preview html=false']);
+  });
+
+  it('will route to a class it adds, whose parent is the added Model', async () => {
+    class Sign extends Model {
+      app = get(App);
+
+      run() {
+        lines.push(`sign ${this.app.key} ${this.app.sign === this}`);
+      }
+    }
+
+    class App extends Model {
+      key = opt();
+      sign = cmd({ lazy: async () => ({ default: Sign }) });
+    }
+
+    class Dev extends Model {
+      app = add(App);
+    }
+
+    expect(await call(Dev, 'sign', '--key', 'x')).toBe(0);
+    expect(lines).toEqual(['sign x true']);
+  });
+
+  it('will keep added values for a command below', async () => {
+    class Build extends Model {
+      dev = get(Dev);
+
+      run() {
+        lines.push(`html=${this.dev.web.html}`);
+      }
+    }
+
+    class Dev extends Model {
+      web: Web = add(Web);
+      build = cmd({ from: Build });
+    }
+
+    expect(await call(Dev, 'build', '--no-html')).toBe(0);
+    expect(lines).toEqual(['html=false']);
+  });
+
+  it('will share an option the parent declares too', async () => {
+    class Server extends Model {
+      port = opt({ type: 'number' });
+    }
+
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      server = add(Server);
+
+      run() {
+        lines.push(`${this.port} ${this.server.port}`);
+      }
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(await call(Dev, '--help')).toBe(0);
+    expect(lines[0]).toBe('1 1');
+    expect(lines[1].match(/--port/g)).toHaveLength(1);
+  });
+
+  it('will add what an added Model adds', async () => {
+    class Tls extends Model {
+      cert = opt();
+    }
+
+    class Server extends Model {
+      tls = add(Tls);
+    }
+
+    class Dev extends Model {
+      server = add(Server);
+
+      run() {
+        lines.push(this.server.tls.cert!);
+      }
+    }
+
+    expect(await call(Dev, '--cert', 'x')).toBe(0);
+    expect(lines).toEqual(['x']);
+  });
+
+  it('will start each once, after argv fills it and before run', async () => {
+    class Server extends Model {
+      port = opt();
+      ready = false;
+
+      async new() {
+        lines.push(`new ${this.port}`);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        this.ready = true;
+      }
+
+      run() {
+        lines.push('server run');
+      }
+    }
+
+    class Dev extends Model {
+      server = add(Server);
+
+      run() {
+        lines.push(`run ${this.server.ready}`);
+        this.server.get(() => () => void lines.push('server destroyed'));
+      }
+    }
+
+    expect(await call(Dev, '--port', '1')).toBe(0);
+    expect(lines).toEqual(['new 1', 'run true', 'server destroyed']);
+  });
+
+  it('will refuse operands and a command declared twice', async () => {
+    class Entry extends Model {
+      entry = arg();
+    }
+
+    class Taken extends Leaf {
+      entry = add(Entry);
+    }
+
+    class Twice extends Leaf {
+      preview = cmd({ from: Leaf });
+      web = add(Web);
+    }
+
+    class Both extends Leaf {
+      web = add(Web);
+      other = add(class Other extends Model {
+        preview = cmd({ from: Leaf });
+      });
+    }
+
+    for (const Type of [Taken, Twice, Both]) expect(await call(Type)).toBe(1);
+
+    expect(lines).toEqual([
+      "! Entry is added to Taken, so it can't take <entry>.",
+      '! Command "preview" is declared by both Twice and Web.',
+      '! Command "preview" is declared by both Web and Other.'
+    ]);
+  });
+
+  it('will give added options their own help section, on the path below too', async () => {
+    class Cache extends Model {
+      cache = opt({ help: 'where to keep files' });
+    }
+
+    class Dev extends Model {
+      port = opt({ type: 'number' });
+      web = add(Web);
+      cache = add(Cache);
+      build = cmd({ from: Leaf, help: 'build it' });
+    }
+
+    const added = [
+      'Options:',
+      '  --port <number>',
+      '  -h, --help       show this help',
+      '',
+      'Web options:',
+      '  --no-html  skip static pages',
+      '',
+      'Cache options:',
+      '  --cache <value>  where to keep files'
+    ];
+
+    await call(Dev, '--help');
+    await call(Dev, 'build', '--help');
+
+    expect(lines[0].split('\n')).toEqual([
+      'Usage: dev [options] <command>',
+      '',
+      'Commands:',
+      '  build    build it',
+      '  preview  serve the last build',
+      '',
+      ...added,
+      '',
+      'Run "dev help <command>" for a command\'s inputs.'
+    ]);
+
+    expect(lines[1].split('\n')).toEqual(['Usage: dev build [options]', '', 'build it', '', ...added]);
+  });
+
+  describe('loaded', () => {
+    it('will load once, only when its command is reached', async () => {
+      const load = vi.fn(async () => ({ default: Web }));
+
+      class Dev extends Model {
+        web = add(load);
+
+        run() {
+          lines.push(`html=${this.web.html}`);
+        }
+      }
+
+      class Root extends Model {
+        dev = cmd({ from: Dev });
+        other = cmd({ from: Leaf });
+      }
+
+      const run = command(Root);
+
+      await run(['other'], out);
+      expect(load).not.toHaveBeenCalled();
+
+      await run(['dev', '--no-html'], out);
+      await run(['dev'], out);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual(['html=false', 'html=true']);
+    });
+
+    it('will add nothing when it finds none', async () => {
+      const load = vi.fn(async () => undefined);
+
+      class Dev extends Model {
+        web = add<Web>(load);
+
+        run() {
+          lines.push(`${this.web}`);
+        }
+      }
+
+      const run = command(Dev);
+
+      expect(await run([], out)).toBe(0);
+      expect(await run(['--no-html'], out)).toBe(2);
+      expect(await run(['--help'], out)).toBe(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual([
+        'undefined',
+        '! Unknown option --no-html.\nUsage: dev [options]',
+        'Usage: dev [options]\n\nOptions:\n  -h, --help  show this help'
+      ]);
+    });
+
+    it('will fail when loading does, over the usage error it causes, but still print help', async () => {
+      const ran = vi.fn();
+
+      class Dev extends Model {
+        web = add<Web>(async () => {
+          throw new Error('no such module');
+        });
+        app = add(async () => ({}) as { default: typeof Web });
+        run = ran;
+      }
+
+      expect(await call(Dev)).toBe(1);
+      expect(await call(Dev, '--no-html')).toBe(1);
+      expect(await call(Dev, '--help')).toBe(0);
+      expect(ran).not.toHaveBeenCalled();
+      expect(lines.slice(0, 2)).toEqual(['! no such module', '! no such module']);
+      expect(lines[2]).toMatch(/\n\nweb: \(failed to load: no such module\)\n\napp: \(failed to load: Dev\.app did not load a Model class\.\)$/);
     });
   });
 });

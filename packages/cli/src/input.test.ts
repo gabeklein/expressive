@@ -1,7 +1,7 @@
 import { Model } from '@expressive/mvc';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { arg, args, flag, list, opt, SPECS, cmd } from './input';
+import { add, arg, args, flag, list, opt, SPECS, cmd } from './input';
 
 describe('fields', () => {
   it('will start at defaults', () => {
@@ -145,6 +145,26 @@ describe('types', () => {
     expectTypeOf(test.inline).toEqualTypeOf<true | undefined>();
     expectTypeOf(test.statics).toEqualTypeOf<Statics | undefined>();
     expect(SPECS.get(test)!.find((spec) => spec.key == 'statics')!.config.help).toBeUndefined();
+  });
+
+  it('will type added Models, there without argv unless loaded', () => {
+    class Child extends Model {
+      force = flag();
+    }
+
+    class Test extends Model {
+      child = add(Child);
+      lazy = add(async () => ({ default: Child }));
+      maybe = add(async () => (Math.random() > 2 ? { default: Child } : undefined));
+    }
+
+    const test = Test.new();
+
+    expect(test.child.force).toBe(false);
+    expect(test.lazy).toBeUndefined();
+    expectTypeOf(test.child).toEqualTypeOf<Child>();
+    expectTypeOf(test.lazy).toEqualTypeOf<Child>();
+    expectTypeOf(test.maybe).toEqualTypeOf<Child | undefined>();
   });
 
   it('will take exactly one of from, lazy, peer or run', () => {

@@ -3,9 +3,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { Model } from '@expressive/mvc';
 
-import { help, usage } from './help';
+import { help, usage, type Section } from './help';
 import { cmd, sample, SPECS, type Spec, type Target } from './input';
-import { kebab, Reader, Usage } from './parse';
+import { isNamed, isPositional, kebab, label, Reader, Usage, type Group, type Values } from './parse';
 import { described, discover, install, locate, owner, peer, unscoped } from './peer';
 
 /** Where a command writes - `console`, or a test double. */
@@ -52,12 +52,20 @@ class Delegate extends Error {
   }
 }
 
-interface Level {
+/** A class to build for the path - a command, or what `add` gives one. */
+interface Part {
   Type: Model.Type;
   specs: Spec[];
+  values: Values;
+  added: Map<string, Part>;
+  self?: Model;
+}
+
+interface Level extends Part {
   runs: boolean;
-  key?: string;
-  inline?: boolean;
+  sections: Section[];
+  /** The command routed to, and which part declares it. */
+  step?: { from: Part; key: string };
 }
 
 /**
@@ -83,6 +91,7 @@ function command(Root: Model.Type): Run {
 
 function build(Root: Model.Type, name: string): Run {
   const loaded = new Map<Function, Map<string, Model.Type | Hand>>();
+  const sources = new Map<Function, Map<string, Model.Type | undefined>>();
 
   const bin = async (pkg: string) => {
     const file = peer(pkg, name);
@@ -127,6 +136,23 @@ function build(Root: Model.Type, name: string): Run {
     return [{ ...spec, config: { ...spec.config, help } }, own(Type, RUNNER)?.priority ?? 0];
   };
 
+  const source = async (owner: Function, { key, source }: Spec) => {
+    if ('from' in source!) return source.from;
+
+    const cache = sources.get(owner) || sources.set(owner, new Map()).get(owner)!;
+
+    if (!cache.has(key)) {
+      const found = await source!.load();
+
+      if (found && !(found.default?.prototype instanceof Model))
+        throw new TypeError(`${owner.name}.${key} did not load a Model class.`);
+
+      cache.set(key, found?.default);
+    }
+
+    return cache.get(key);
+  };
+
   const listing = async (Type: Function, specs: Spec[]) => {
     const rows = await Promise.all(specs.map((spec) => (spec.kind == 'cmd' ? resolve(spec) : ([spec, 0] as [Spec, number]))));
 
@@ -139,6 +165,7 @@ function build(Root: Model.Type, name: string): Run {
     const reader = new Reader(argv, process.cwd());
     const levels: Level[] = [];
     const path: Model[] = [];
+    let broken: { error: unknown } | undefined;
     let about = helpOf(Root);
     let root: Model | undefined;
 
@@ -149,13 +176,58 @@ function build(Root: Model.Type, name: string): Run {
       return [names, specs, !!levels.at(-1)?.runs] as const;
     };
 
+    /** Take on what `part` adds - its options as groups, its commands as the level's own. */
+    const extend = async (level: Level, part: Part, groups: Group[], owners: Map<Spec, Part>) => {
+      for (const spec of part.specs) {
+        if (spec.kind != 'add') continue;
+
+        let Type: Model.Type | undefined;
+
+        try {
+          Type = await source(part.Type, spec);
+        } catch (error) {
+          broken ||= { error };
+          level.sections.push({ title: spec.key, specs: [], failed: message(error) });
+        }
+
+        if (!Type) continue;
+
+        const { specs } = sample(Type);
+        const added: Part = { Type, specs, values: {}, added: new Map() };
+        const options = specs.filter(isNamed);
+        const operand = specs.find(isPositional);
+
+        if (operand) throw new Error(`${Type.name} is added to ${part.Type.name}, so it can't take ${label(operand)}.`);
+
+        for (const spec of specs)
+          if (spec.kind == 'cmd') {
+            const other = level.specs.find((each) => each.kind == 'cmd' && each.key == spec.key);
+
+            if (other)
+              throw new Error(`Command "${kebab(spec.key)}" is declared by both ${(owners.get(other) || level).Type.name} and ${Type.name}.`);
+
+            owners.set(spec, added);
+            level.specs = [...level.specs, spec];
+          }
+
+        part.added.set(spec.key, added);
+        groups.push({ owner: Type.name, specs: options, values: added.values });
+        level.sections.push({ title: helpOf(Type) ?? `${Type.name} options`, specs: options });
+
+        await extend(level, added, groups, owners);
+      }
+    };
+
     const route = async () => {
       for (let Type = Root, named = invoked; ; ) {
-        const level: Level = sample(Type);
+        const level: Level = { ...sample(Type), values: {}, added: new Map(), sections: [] };
+        const groups: Group[] = [];
+        const owners = new Map<Spec, Part>();
 
         levels.push(level);
+        await extend(level, level, groups, owners);
 
-        const step = reader.enter(level.specs, named, Type.name);
+        const step = reader.enter(level.specs, named, Type.name, groups);
 
         if (!step) {
           if (reader.help) throw new Help();
@@ -173,18 +245,15 @@ function build(Root: Model.Type, name: string): Run {
 
         const target = step.target as Target;
         const child = kebab(step.key);
+        const from = owners.get(step) || level;
 
         about = step.config.help;
-        level.key = step.key;
+        level.step = { from, key: step.key };
 
-        if (target.run) {
-          reader.proceed(child);
-          level.inline = true;
-          return;
-        }
+        if (target.run) return void reader.proceed(child);
 
         const path = `${reader.levels.map((level) => level.name).join(' ')} ${child}`;
-        const Next = await load(Type, step.key, target, path);
+        const Next = await load(from.Type, step.key, target, path);
 
         about ??= helpOf(Next);
 
@@ -195,14 +264,20 @@ function build(Root: Model.Type, name: string): Run {
       }
     };
 
-    const assign = (index: number) =>
+    const assign = (part: Part, index: number) =>
       function (this: Model) {
-        const { key } = levels[index];
-        const Next = levels[index + 1]?.Type;
+        const { step } = levels[index];
+        const next = levels[index + 1];
+        const values = { ...part.values };
 
+        part.self = this;
         path.push(this);
 
-        return key ? { ...values[index], [key]: Next ? new Next(assign(index + 1)) : true } : values[index];
+        for (const [key, added] of part.added) values[key] = new added.Type(assign(added, index));
+
+        if (step?.from == part) values[step.key] = next ? new next.Type(assign(next, index + 1)) : true;
+
+        return values;
       };
 
     const quiet = Model.on({
@@ -211,8 +286,6 @@ function build(Root: Model.Type, name: string): Run {
       }
     });
 
-    let values: Record<string, unknown>[];
-
     try {
       await route();
 
@@ -220,14 +293,16 @@ function build(Root: Model.Type, name: string): Run {
 
       if (read === true) throw new Help();
 
-      values = read;
-      root = Root.new(assign(0));
+      if (broken) throw broken.error;
+
+      read.forEach((values, index) => (levels[index].values = values));
+      root = Root.new(assign(levels[0], 0));
 
       for (const level of path) await level.get(() => {});
 
-      const { key, inline } = levels.at(-1)!;
-      const target = path.at(-1) as Model & { run(): unknown };
-      const run = inline ? SPECS.get(target)!.find((spec) => spec.key == key)!.target!.run! : target.run;
+      const last = levels.at(-1)!;
+      const target = (last.step?.from || last).self as Model & { run(): unknown };
+      const run = last.step ? SPECS.get(target)!.find((spec) => spec.key == last.step!.key)!.target!.run! : target.run;
       const result = await run.call(target);
 
       if (result === undefined || result === true) return 0;
@@ -235,14 +310,16 @@ function build(Root: Model.Type, name: string): Run {
       if (typeof result == 'number') return result;
 
       throw new TypeError(`${target.constructor.name} run() returned ${result === null ? 'null' : typeof result} - print output and return a status.`);
-    } catch (error) {
+    } catch (thrown) {
+      const error = broken && !(thrown instanceof Help) ? broken.error : thrown;
+
       if (error instanceof Delegate) return error.run(error.argv, out, error.name);
 
       if (error instanceof Help) {
         const [names, specs, runs] = shown();
 
         specs[specs.length - 1] = await listing(levels.at(-1)!.Type, specs.at(-1)!);
-        out.log(help(names, specs, runs, about));
+        out.log(help(names, specs, runs, about, [...levels].reverse().flatMap((level) => level.sections)));
 
         return 0;
       }
