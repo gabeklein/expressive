@@ -416,6 +416,40 @@ export class Guard extends Component {
   }
 }
 `,
+  'unnamed.tsx': `import { Component } from '@expressive/mvc';
+
+export function Caption() {
+  return <i>caption</i>;
+}
+
+export default class extends Component {
+  count = 0;
+
+  render() {
+    return <p><button id="unnamed" onClick={() => this.count++}>unnamed {this.count}</button><Caption /></p>;
+  }
+}
+`,
+  'phrase.ts': `import { Model } from '@expressive/mvc';
+
+export class Phrase extends Model {}
+
+export default () => 'phrase';
+`,
+  'phrased.tsx': `import phrase from './phrase';
+
+export const Phrased = () => <p id="phrase">{phrase()}</p>;
+`,
+  'titled.tsx': `import { Component } from '@expressive/mvc';
+
+export class Rule extends Component {
+  render() {
+    return <hr />;
+  }
+}
+
+export default () => <div><b id="titled">old</b><Rule /></div>;
+`,
   'stage.tsx': `import { Component, pending, set } from '@expressive/mvc';
 
 function Scene() {
@@ -511,6 +545,9 @@ import { Vault } from './vault';
 import { Deck } from './deck';
 import { Guard } from './guard';
 import { Stage } from './stage';
+import Unnamed from './unnamed';
+import { Phrased } from './phrased';
+import Titled from './titled';
 ${badge ? "import { Wrapper } from './badge';\nimport { Shelf } from './folio';\nimport { Hued } from './tint';\n" : ''}
 export const App = () => (
   <Component for={Settings}>
@@ -534,6 +571,9 @@ export const App = () => (
     <Deck />
     <Guard />
     <Stage />
+    <Unnamed />
+    <Phrased />
+    <Titled />
     ${badge ? '<Wrapper /><Shelf /><Hued />' : ''}
   </Component>
   </Component>
@@ -1088,6 +1128,20 @@ async function run(mode: Mode) {
       await until(async () => (await (await fetch(`${base}/__inspect`)).json()).length > 0);
       await browser.eval(`window.__probe = 'alive'`);
     };
+
+    await scenario('unnamed defaults update beside another component or class', async () => {
+      await browser.eval(`document.getElementById('unnamed').click()`);
+      await see('#unnamed', 'unnamed 1');
+      await edit('unnamed.tsx', '>unnamed {', '>patched {');
+      await see('#unnamed', 'patched 1');
+      await edit('phrase.ts', "'phrase'", "'edited'");
+      await see('#phrase', 'edited');
+      await edit('titled.tsx', '>old<', '>new<');
+      await see('#titled', 'new');
+      await edit('titled.tsx', '() => <div>', 'function Titled() { return <div>', '>new<', '>named<', '</div>;', '</div>; }');
+      await see('#titled', 'named');
+      check(await alive(), 'page reloaded');
+    });
 
     await scenario('class with private members reloads on edit and says why', async () => {
       await see('#vault', 'vault k');

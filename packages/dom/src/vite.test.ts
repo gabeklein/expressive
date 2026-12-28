@@ -260,7 +260,7 @@ describe('unnamed default', () => {
     const output = await code(source);
 
     expect(output).toContain(bound);
-    expect(output).toContain('__refresh("/src/app.js", { Card, __default });');
+    expect(output).toContain('__refresh("/src/app.js", { Card, default: __default });');
   });
 
   it('will export a bound expression', async () => {
@@ -268,7 +268,7 @@ describe('unnamed default', () => {
   });
 
   it('will register one with no other component', async () => {
-    expect(await inject(DOM + 'export default () => jsxDEV("p", {});')).toContain('{ __default }');
+    expect(await inject(DOM + 'export default () => jsxDEV("p", {});')).toContain('{ default: __default }');
   });
 
   it.each([
@@ -285,7 +285,8 @@ describe('unnamed default', () => {
     const output = await code('export default class extends Card {}');
 
     expect(output).toContain('export default class __default extends Card {}');
-    expect(output).toContain('__accept("/src/app.js", { __default })');
+    expect(output).toContain('__accept("/src/app.js", { default: __default })');
+    expect(output).toContain('__default = __hot.default;');
   });
 });
 

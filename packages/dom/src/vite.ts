@@ -143,15 +143,19 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
       break;
     }`;
 
+/** The name a binding is known by - `default` for an unnamed default export. */
+const keyOf = (name: string) => (name == DEFAULT ? 'default' : name);
+const record = (names: string[]) => names.map((name) => (name == DEFAULT ? `default: ${name}` : name)).join(', ');
+
 const patchClasses = (id: string, classes: string[]) => `\
-  const __hot = __accept(${id}, { ${classes.join(', ')} });
-  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
+  const __hot = __accept(${id}, { ${record(classes)} });
+  ${classes.map((name) => `${name} = __hot.${keyOf(name)};`).join('\n  ')}`;
 
 /** In an import cycle, a module saved again as it loads runs after its newer version. It then takes the classes in place and changes nothing. */
 const newest = (classes: string[], update: string) => `\
   const __at = Number(new URL(import.meta.url).searchParams.get('t'));
   if (__at < import.meta.hot.data.expressiveAt) {
-  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${name} || ${name};`).join('\n  ')}
+  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${keyOf(name)} || ${name};`).join('\n  ')}
   } else {
   import.meta.hot.data.expressiveAt = __at;
 ${update}
@@ -189,8 +193,8 @@ ${update}
  */
 function inject(id: string, { classes, hidden, components, exports }: ReturnType<typeof scan>, refresh?: string, ssr = false) {
   const key = JSON.stringify(id);
-  const list = classes.join(', ');
-  const record = Object.entries(exports).map(([name, local]) => `${JSON.stringify(name)}: ${local}`);
+  const list = record(classes);
+  const exported = Object.entries(exports).map(([name, local]) => `${JSON.stringify(name)}: ${local}`);
   const bound = Object.fromEntries(
     Object.entries(exports).flatMap(([name, local]) =>
       classes.includes(local) ? [[name, `class ${local}`]] : components.includes(local) ? [[name, `function ${local}`]] : []
@@ -198,12 +202,12 @@ function inject(id: string, { classes, hidden, components, exports }: ReturnType
   );
   const effect = ssr ? 'replace it instead of patching' : 'will trigger a full reload';
   const notes = Object.fromEntries(
-    hidden.map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
+    hidden.map(keyOf).map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
   );
   const replace = ssr ? server(notes, list) : browser(key, notes, list);
   const update = [
     classes.length && patchClasses(key, classes),
-    components.length && `  __refresh(${key}, { ${components.join(', ')} });`,
+    components.length && `  __refresh(${key}, { ${record(components)} });`,
     `  import.meta.hot.data.expressiveBound = ${JSON.stringify(bound)};`,
     replace
   ].filter(Boolean).join('\n');
@@ -211,7 +215,7 @@ function inject(id: string, { classes, hidden, components, exports }: ReturnType
     `import { Model as __Model } from '@expressive/mvc';`,
     classes.length && `import { accept as __accept } from '@expressive/mvc/hot';`,
     components.length && `import { hot as __refresh } from '${refresh}';`,
-    acceptUpdates(ssr ? update : newest(classes, update), record.join(', '))
+    acceptUpdates(ssr ? update : newest(classes, update), exported.join(', '))
   ];
 
   return `\n${lines.filter(Boolean).join('\n')}\n`;

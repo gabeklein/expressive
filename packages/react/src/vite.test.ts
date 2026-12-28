@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAst } from 'vite';
+import { parseAst, type Plugin } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Model } from '@expressive/mvc';
@@ -10,15 +10,17 @@ import expressive from './vite';
 
 type Result = Promise<{ code: string; map: null } | undefined>;
 
-function transform(code: string, id = '/src/app.js', runtime: string | null = '/mvc/src/hot.js', ssr?: boolean): Result {
-  const hook = expressive().transform as Function;
+function transform(code: string, id = '/src/app.js', runtime: string | null = '/mvc/src/hot.js', ssr?: boolean, plugin = expressive()): Result {
+  const hook = plugin.transform as Function;
   const resolve = async () => runtime && { id: runtime };
 
   return hook.call({ parse: parseAst, resolve }, code, id, ssr === undefined ? undefined : { ssr });
 }
 
-async function inject(code: string, ssr?: boolean) {
-  return (await transform(code, undefined, undefined, ssr))!.code.slice(code.length);
+async function inject(code: string, ssr?: boolean, plugin?: Plugin) {
+  const { code: output } = (await transform(code, undefined, undefined, ssr, plugin))!;
+
+  return output.slice(output.indexOf("\nimport { Model as __Model }"));
 }
 
 interface Run {
@@ -28,10 +30,11 @@ interface Run {
   ssr?: boolean;
   data?: Record<string, unknown>;
   at?: number;
+  plugin?: Plugin;
 }
 
-async function run(code: string, { locals, replace = {}, before, ssr = false, data = {}, at }: Run) {
-  const output = await inject(code, ssr);
+async function run(code: string, { locals, replace = {}, before, ssr = false, data = {}, at, plugin }: Run) {
+  const output = await inject(code, ssr, plugin);
   const url = `http://localhost/src/app.js${at ? `?t=${at}` : ''}`;
   const body = output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot').replace('import.meta.url', JSON.stringify(url));
   const hot = { data: Object.assign(data, before && { expressive: before }), accept: vi.fn(), invalidate: vi.fn() };
@@ -203,8 +206,10 @@ describe('exports', () => {
     ['will ignore re-exports', "export { other } from './other';\nexport { Store };", '"Store": Store'],
     ['will record a default function', 'export default function App() {}', '"default": App'],
     ['will record a default specifier', 'export { Store as default };', '"default": Store'],
-    ['will not record a default snapshot', 'export default Store;', ''],
-    ['will not record an anonymous default', 'export default function () {}', '']
+    ['will record a default snapshot by local name', 'export default Store;', '"default": Store'],
+    ['will record an unnamed default function', 'export default function () {}', '"default": __default'],
+    ['will record an unnamed default class', 'export default class {}', '"default": __default'],
+    ['will record a default expression', 'export default { a: 1 };', '"default": __default']
   ])('%s', async (_, code, expected) => {
     expect(await exports(code)).toBe(expected);
   });
@@ -325,6 +330,75 @@ describe('update', () => {
     hot.accept.mock.calls[0][0]({ Store, App, value: 2 });
 
     expect(hot.invalidate).toHaveBeenCalledWith('"value" export cannot be hot-patched.');
+  });
+});
+
+describe('unnamed default', () => {
+  it.each([
+    ['a class', 'export default class extends A {}', 'export default class __default extends A {}'],
+    ['a function', 'export default async function () {}', 'export default async function __default () {}'],
+    ['an expression', 'export default () => null;', 'const __default = () => null;'],
+    ['an expression by a later export', 'export default () => null;', '\nexport { __default as default };']
+  ])('will name %s', async (_, code, expected) => {
+    expect((await transform(`class A {}\n${code}`))!.code).toContain(expected);
+  });
+
+  it('will patch a class', async () => {
+    expect(await inject('export default class extends A {}')).toContain('__accept("/src/app.js", { default: __default })');
+    expect(await inject('export default class extends A {}')).toContain('__default = __hot.default;');
+  });
+});
+
+describe('replaced export', () => {
+  class Store extends Model {}
+  class Plain {}
+  class Host {}
+  Object.assign(Host.prototype, { isReactComponent: {} });
+  const Page: unknown = () => null;
+  const { Page: Edited }: Record<string, unknown> = { Page: () => 1 };
+  const A = Store;
+  const page = 'class A {}\nexport default () => null;';
+
+  async function edit(from: string, before: Record<string, unknown>, to: string, after: Record<string, unknown>, value: unknown) {
+    const plugin = expressive();
+    const data = {};
+    const { hot } = await run(from, { locals: before, data, plugin });
+
+    await run(to, { locals: after, data, plugin });
+    hot.accept.mock.calls[0][0]({ default: value });
+
+    return hot.invalidate;
+  }
+
+  it.each([
+    ['an unnamed function', page, { A, __default: Page }, page, () => 1],
+    ['a default taking a name', page, { A, __default: Page }, 'class A {}\nexport default function Page() {}', Edited],
+    ['a component replacing a class', 'export default class Page {}', { Page: Store }, 'export default function Page() {}', Page],
+    ['a class the binding can not patch', 'class A {}\nexport default mixin();', { A, __default: Store }, 'class A {}\nexport default mixin();', class extends Model {}],
+    ['a class which is not a Model', 'export default class Plain {}', { Plain }, 'export default class Plain {}', class Plain {}]
+  ])('will invalidate importers for %s', async (_, from, before, to, value) => {
+    const local = to.includes('Plain') ? 'Plain' : to.includes('Page') ? 'Page' : '__default';
+    const invalidate = await edit(from, before, to, { A, [local]: value }, value);
+
+    expect(invalidate).toHaveBeenCalledOnce();
+    expect(invalidate).toHaveBeenCalledWith('"default" export cannot be hot-patched.');
+  });
+
+  it('will leave a React class to React Refresh', async () => {
+    const source = 'export default class Host {}';
+    const next = class Host {};
+
+    Object.assign(next.prototype, { isReactComponent: {} });
+
+    expect(await edit(source, { Host }, source, { Host: next }, next)).not.toHaveBeenCalled();
+  });
+
+  it('will bind a module whose class was removed', async () => {
+    const plugin = expressive();
+
+    await inject('class A {}', undefined, plugin);
+
+    expect(await inject('export default 1;', undefined, plugin)).toContain('"default": __default');
   });
 });
 
@@ -458,6 +532,13 @@ function $RefreshSig$() { return signature() }`;
 
     expect(code).toContain('function __reg$(');
     expect(code).toContain('__accept("/src/app.jsx", { A })');
+  });
+
+  it('will rewrite a module mentioning class without declaring one', async () => {
+    const { code } = (await transform(STYLED + WRAPPER + '\nexport const className = "a";', '/src/app.jsx'))!;
+
+    expect(code).toContain('function __reg$(');
+    expect(code).not.toContain('__accept(');
   });
 
   it('will rewrite the hot runtime itself without binding it', async () => {
