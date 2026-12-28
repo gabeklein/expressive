@@ -26,7 +26,7 @@ const REMOVED: Record<string, string> = {
   Params: "a [name] folder or file on the route's path - [id]/ or [id].tsx",
   label: "a label field",
   paths: "static paths()",
-  Router: "removed - the root renders Router from @expressive/dev",
+  Router: "removed - the generated root renders it",
 };
 
 /** A module loaded at generation - its exports, or what loading it threw. */

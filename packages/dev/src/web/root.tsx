@@ -5,7 +5,7 @@ import { Route } from "@expressive/url";
 
 const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
 
-/** The generated root route: the pages for an address nothing matches and an error nothing caught. */
+/** The `Route` around an app's pages: the screens for an address nothing matches and an error nothing caught. */
 export class Root extends Route {
   catch(error: Error): Promise<void> | void {
     if (error instanceof NotFound) {

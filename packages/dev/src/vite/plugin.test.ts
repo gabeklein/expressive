@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type UserConfig, type ViteDevServer } from "vite";
 import { Current } from "@expressive/rpc";
 
-import { clientBuild, serverBuild } from "./build";
+import { web } from "../web";
+import { clientBuild, runBuild, serverBuild } from "./build";
 import type { Kept } from "./modules";
 import { expressive, runtime } from "./plugin";
 
@@ -432,21 +433,48 @@ describe("vite host", () => {
     expect(await read("prerender.tsx")).toContain(`import { render } from "@acme/native/render";`);
     expect(await read("call.ts")).toContain(`import("@acme/native")`);
     expect(await read("app.ts")).toContain(`import { compose } from "@acme/native/server";`);
+    expect(await read("local.ts")).toContain(`import { env } from "@acme/native";`);
     expect(config.build.rollupOptions.input).toBe("/.expressive/main.tsx");
+    expect(config.environments.ssr.resolve.external).toContain("@acme/native");
 
     const error = vi.fn((message: string) => Promise.reject(new Error(message)));
     const resolveId = plugin.resolveId as (this: unknown, id: string, importer?: string, options?: object) => Promise<unknown>;
 
     await expect(resolveId.call({ error }, "@acme/native/fetch", undefined, {})).rejects.toThrow("Client code imports @acme/native/fetch");
+    expect(await resolveId.call({ error, resolve: async () => null }, join(realpathSync(root), "index.html"), undefined, {})).toBeFalsy();
 
     const dev = await load("serve");
 
-    expect(dev.config.optimizeDeps.include).toEqual(expect.arrayContaining(["@acme/native/client", "@acme/native > @expressive/dev > @expressive/rpc"]));
+    expect(dev.config.optimizeDeps.include).toEqual(expect.arrayContaining(["@acme/native/client", "@acme/native/jsx-runtime", "@acme/native > @expressive/dev > @expressive/rpc"]));
 
     const server = await serve(project(files), native());
 
     await server.listen(0);
     expect((await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).status).toBe(404);
+  });
+
+  it("will build, prerender and serve with a platform's package where the app can't resolve this one", { timeout: 30_000 }, async () => {
+    const alias = [{ find: /^@acme\/web(?=\/|$)/, replacement: `${PACKAGES}dev/src` }, { find: /^@expressive\/dev(?=\/|$)/, replacement: "/not-installed" }, ...(SOURCES.alias as object[])];
+    const platform = { ...web, name: "@acme/web" };
+    const root = project({
+      "vite.config.mjs": `export default { logLevel: "silent", resolve: { alias: [${alias.map(({ find, replacement }: any) => `{ find: ${find}, replacement: ${JSON.stringify(replacement)} }`).join(", ")}] } };`,
+      "app/index.tsx": `import { Route } from "@acme/web"; export default class Home extends Route { Index() { return <h1>home</h1>; } }`,
+      "app/(about).tsx": `import { sum } from "../api/sum"; export default () => <h2 onClick={sum}>about</h2>;`,
+      "api/sum.ts": "export async function sum() { return 3; }",
+    });
+    const read = (path: string) => readFileSync(join(root, "dist", path), "utf8");
+
+    await runBuild(root, {}, platform);
+
+    expect(read("client/index.html")).toContain("<h1>home</h1>");
+    expect(read("client/about/index.html")).toContain("<h2>about</h2>");
+    expect(read("server/index.js")).toContain(`import("@acme/web/server")`);
+    expect(read("server/app.js")).not.toContain("not-installed");
+
+    const server = await serve(root, expressive(platform), { alias } as InlineConfig["resolve"]);
+
+    expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).not.toMatch(/not-installed|@expressive\/dev"/);
+    expect((await server.transformRequest("/app/index.tsx"))?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
   });
 
   it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, its remote sending through that call, and rpc's own with no app/", async () => {
