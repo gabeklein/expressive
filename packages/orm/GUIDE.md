@@ -81,7 +81,9 @@ Options, in any order:
 - `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
 - `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
 - `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
-- `internal` - both: it stays on the server, never listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
+- `internal` - both: never sent or listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
+
+**These cover requests to the class only.** An entity or row your own server function or route returns carries every column, `internal` ones and those of a loaded relation included - return the properties you mean to send: `({ id: user.id, name: user.name })`.
 
   All three bind clients alone - rules and server code use the property as any other.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
@@ -355,7 +357,7 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties. A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties - none of them applies to what your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 

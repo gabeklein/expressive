@@ -717,10 +717,10 @@ const optional = { optional: true } as const;
 /** Modifier - the column is `UNIQUE`. */
 const unique = { unique: true } as const;
 /**
- * Modifier - the property stays on the server, as `{ read: false, write: false }`.
+ * Modifier - keeps the property from clients of a served class, as `{ read: false, write: false }`.
  *
  * A class served to clients never sends it, and a request naming it is refused as `unknown`.
- * Rules and server code read and write it as any other. A key is always read.
+ * Rules and server code read and write it as any other - an entity or row your own function returns to a client still carries it. A key is always read.
  */
 const internal = { read: false, write: false } as const;
 /** Modifier - `sync` creates an index named `<table>_<column>`. `{ index: "name" }` names it. */
