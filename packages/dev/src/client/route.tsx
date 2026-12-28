@@ -566,7 +566,7 @@ const methodSource = (type: Function, key: string) => method(type.prototype, key
 function checked(value: unknown, file: string): Function {
   if (typeof value != "function") throw new Error(`${file} resolved no component.`);
   if (/^class\b/.test(Function.prototype.toString.call(value)) && !(value.prototype instanceof Component))
-    throw new Error(`${file}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
+    throw new Error(`${file}: the default export ${value.name} is a class but extends neither a Route nor Component from @expressive/mvc.`);
 
   return value;
 }

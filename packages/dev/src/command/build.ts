@@ -13,8 +13,8 @@ export default class Build extends Model {
   async run() {
     onePlatform();
 
-    const { buildApp } = await import("../vite/build");
+    const { runBuild } = await import("../vite/build");
 
-    await buildApp(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);
+    await runBuild(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);
   }
 }

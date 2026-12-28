@@ -4,7 +4,7 @@
     "module": "esnext",
     "useDefineForClassFields": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "@expressive/dev",
+    "jsxImportSource": "@expressive/dom",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "moduleResolution": "bundler",
     "skipLibCheck": true,
@@ -16,6 +16,7 @@
     "paths": {
       "@expressive/dev": ["./src"],
       "@expressive/dev/*": ["./src/*"],
+      "@expressive/web/*": ["../web/src/*"],
       "@expressive/mvc/*": ["../mvc/src/*"],
       "@expressive/dom/*": ["../dom/src/*"],
       "@expressive/jsx/*": ["../jsx/src/*"],

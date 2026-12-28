@@ -4,15 +4,9 @@ import type { PluginOption } from "vite";
 const build = vi.hoisted(() => vi.fn(async () => {}));
 
 const prerender = vi.hoisted(() => vi.fn(async function* (): AsyncGenerator<object> {}));
-const write = vi.hoisted(() =>
-  vi.fn(async (_dir: string, pages: () => AsyncIterable<object>) => {
-    for await (const _ of pages());
-  }),
-);
 
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), build }));
 vi.mock("./prerender", () => ({ prerender }));
-vi.mock("../web/prerender", () => ({ prerender: write }));
 vi.mock("./project", async importOriginal => ({ ...(await importOriginal<object>()), resolveProject: (root: string) => ({ root, appPath: root == "/api" ? undefined : "/app/app.tsx" }) }));
 vi.mock("./plugin", async importOriginal => {
   const { command, ...rest } = await importOriginal<typeof import("./plugin")>();
@@ -24,18 +18,26 @@ const registered = vi.hoisted(() => vi.fn());
 vi.mock("@expressive/env", () => ({ register: registered }));
 
 import { prerenderBuild } from "./render";
-import { buildApp, clientBuild, runBuild, serverBuild } from "./build";
+import { clientBuild, runBuild, serverBuild } from "./build";
 import { command } from "./plugin";
 import { Platform, type Built, type Page } from "../platform";
-import { Browser } from "../web";
 
-it("will build the client, the server, then prerender", async () => {
-  await runBuild("/app", { pretty: true });
+class Native extends Platform {
+  name = "@acme/native";
+  built = vi.fn(async ({ pages }: Built) => {
+    for await (const _ of pages());
+  });
+}
+
+it("will build the client, the server, then the platform's pages", async () => {
+  const native = Native.new();
+
+  await runBuild("/app", { pretty: true }, native);
 
   expect(build.mock.calls.map(([config]: any) => config.build.outDir)).toEqual(["dist/client", "dist/server"]);
   expect(build.mock.calls[0]).toMatchObject([{ root: "/app", build: { minify: false } }]);
-  expect(write).toHaveBeenCalledWith("/app/dist/client", expect.any(Function));
-  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], expect.any(Browser));
+  expect(native.built).toHaveBeenCalledWith({ dir: "/app/dist/client", pages: expect.any(Function) });
+  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], native);
 
   const [, , kept] = prerender.mock.calls[0] as unknown[];
 
@@ -53,14 +55,17 @@ it("will not register .env for --no-env", async () => {
   expect(registered).not.toHaveBeenCalled();
 });
 
-it("will not prerender when opted out, building in memory or without pages", async () => {
-  write.mockClear();
+it("will not read pages in memory, without any, or for a platform with nothing to finish", async () => {
+  const native = Native.new();
 
-  await runBuild("/app", { html: false });
-  await runBuild("/app", { write: false });
-  await runBuild("/api");
+  prerender.mockClear();
 
-  expect(write).not.toHaveBeenCalled();
+  await runBuild("/app", { write: false }, native);
+  await runBuild("/api", {}, native);
+  await runBuild("/app", {}, Native.new({ built: undefined }));
+
+  expect(native.built).not.toHaveBeenCalled();
+  expect(prerender).not.toHaveBeenCalled();
 });
 
 it("will bundle the prerender entry as one module", () => {
@@ -73,8 +78,7 @@ it("will bundle the prerender entry as one module", () => {
 });
 
 it("will build for a given platform, handing it the pages once both are built", async () => {
-  class Native extends Platform {
-    name = "@acme/native";
+  class Mine extends Native {
     read: Page[] = [];
     built = vi.fn(async ({ pages }: Built) => {
       for await (const page of pages()) this.read.push(page);
@@ -82,7 +86,7 @@ it("will build for a given platform, handing it the pages once both are built", 
     plugins = (): PluginOption[] => [{ name: "both" }, [Promise.resolve({ name: "build", apply: "build" as const })], false];
   }
 
-  const native = Native.new();
+  const native = Mine.new();
 
   const page = { path: "/", files: [], output: {} };
 
@@ -91,7 +95,7 @@ it("will build for a given platform, handing it the pages once both are built", 
     yield page;
   });
   build.mockClear();
-  await buildApp("/app", {}, native);
+  await runBuild("/app", {}, native);
 
   expect(native.read).toEqual([page]);
 
@@ -103,8 +107,8 @@ it("will build for a given platform, handing it the pages once both are built", 
   expect([both, await later, none]).toEqual([{ name: "both" }, { name: "build", apply: "build" }, false]);
 
   native.built.mockRejectedValueOnce(new Error("no simulator"));
-  await expect(buildApp("/app", {}, native)).rejects.toThrow("no simulator");
-  await buildApp("/app", { write: false }, native);
+  await expect(runBuild("/app", {}, native)).rejects.toThrow("no simulator");
+  await runBuild("/app", { write: false }, native);
   expect(native.built).toHaveBeenCalledTimes(2);
 });
 
@@ -120,11 +124,11 @@ it("will always add env, and take mode from NODE_ENV", () => {
   const names = (config: { plugins?: unknown[] }) => config.plugins!.filter(plugin => !(plugin instanceof Promise)).map((plugin: any) => plugin && plugin.name);
 
   for (const config of [clientBuild("/app"), serverBuild("/app"), prerenderBuild("/app", "/out")]) {
-    expect(names(config)).toEqual(["expressive", "expressive:html", "expressive:env"]);
+    expect(names(config)).toEqual(["expressive", "@expressive/dom:hot", "expressive:env"]);
     expect(config.plugins!.some(plugin => plugin instanceof Promise)).toBe(true);
   }
 
-  expect(names(serverBuild("/app", { env: false }))).toEqual(["expressive", "expressive:html", "expressive:env"]);
+  expect(names(serverBuild("/app", { env: false }))).toEqual(["expressive", "@expressive/dom:hot", "expressive:env"]);
 
   vi.stubEnv("NODE_ENV", "staging");
   expect(clientBuild("/app").mode).toBe("staging");

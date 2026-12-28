@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Page } from "../platform";
-import { Browser } from "../web";
+import { Web } from "@expressive/web/web";
 import type { Kept } from "./modules";
 
 const launch = vi.hoisted(() => vi.fn());
@@ -14,7 +14,7 @@ vi.mock("./render", () => ({ launch }));
 
 import { prerender as run } from "./prerender";
 
-const web = Browser.new();
+const web = Web.new();
 const prerender = async (root: string, options = {}, kept?: Kept) => {
   const pages: Page[] = [];
 

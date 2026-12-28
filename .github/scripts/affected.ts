@@ -27,6 +27,9 @@ for (const dir of dirs) {
   uses.set(dir, mentions(names.join(' ')));
 }
 
+// dev's tests show pages through web, a cycle its manifest can't name.
+uses.get('dev')!.add('web');
+
 const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', `${base}...${head}`], { encoding: 'utf8' })
   .split('\n')
   .filter(Boolean);
@@ -75,7 +78,7 @@ const outputs = {
   any: String(packages.length > 0),
   e2e: String(touches('e2e')),
   hot: String(touches('hot')),
-  examples: JSON.stringify(['dev', 'rpc'].filter(dir => affected.has(dir)))
+  examples: JSON.stringify(['dev', 'web', 'rpc'].filter(dir => affected.has(dir)))
 };
 
 console.log(`Changed against ${base}:\n${changed.map(file => `  ${file}`).join('\n') || '  (none)'}\n`);

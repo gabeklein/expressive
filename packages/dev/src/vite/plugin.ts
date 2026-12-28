@@ -24,7 +24,7 @@ import { altered, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Ke
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
-import { Browser } from "../web";
+import hot from "@expressive/dom/vite";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -70,12 +70,9 @@ const depsOf = (platform: string) => [
     "@expressive/jsx",
     "@expressive/jsx/jsx-runtime",
     "@expressive/jsx/jsx-dev-runtime",
-    "@expressive/dom",
-    "@expressive/dom/jsx-runtime",
-    "@expressive/dom/jsx-dev-runtime",
     "@expressive/url",
     "@expressive/rpc",
-  ].map(dep => `${platform === OWN ? "" : `${platform} > `}${OWN} > ${dep}`),
+  ].map(dep => `${platform} > ${OWN} > ${dep}`),
 ];
 
 const HOSTED = ["@expressive/inspect/vite/client", "@expressive/inspect/install", "@expressive/inspect"];
@@ -97,7 +94,7 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform: Platform) => platform.plugins?.() ?? [];
+const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]);
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
@@ -115,42 +112,31 @@ const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
 };
 
 /**
- * The app host as Vite plugins, for a hand-written Vite config.
+ * The app host as Vite plugins, for a hand-written Vite config - the first is the host, with its `api`.
  *
- * The first is the host, with its `api`; the second gives Vite the `index.html`.
- * Serves the virtual shell, entry and route tree under `/.expressive/`, and the `api/` folder beside them.
- * Add `hot()` from `@expressive/dom/vite` beside it for hot reload, and `inspect()` from `@expressive/inspect/vite` for the dev relay.
+ * Without `Type` it serves `api/` alone, with hot reload, and fails on a project with pages.
+ * With it, the platform's own plugins follow - `Type` is created here, its options at their defaults. Unstable, as `Platform` is.
+ * Serves the client's entry and route tree under `/.expressive/`, and the `api/` folder beside them.
+ * Add `inspect()` from `@expressive/inspect/vite` for the dev relay.
  * The built server's `index.js` copies `.env` files into `process.env` before the app loads.
  * Under `expressive dev` it gives way to the command's own.
  */
-export function expressive(): [Plugin<Host>, Plugin];
-/**
- * The app host on a platform, with the platform's own plugins - `Type` is created here, its options at their defaults.
- *
- * Unstable, as `Platform` is.
- */
-export function expressive(Type: Model.Type<Platform>): [Plugin<Host>, ...PluginOption[]];
-export function expressive(Type?: Model.Type<Platform>) {
-  if (!Type) {
-    const browser = Browser.new();
-
-    return [yielding(host(true, browser)), yielding(browser.htmlPlugin())];
-  }
-
-  const platform = Type.new();
-  const end = () => void platform.set(null);
+export function expressive(Type?: Model.Type<Platform>): [Plugin<Host>, ...PluginOption[]] {
+  const platform = Type?.new();
+  const end = () => void platform?.set(null);
 
   return [altered(yielding(host(true, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
 }
 
 /** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
-export function command(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()): [Plugin<Host>, ...PluginOption[]] {
+export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
   const plugin: Plugin<Host> = Object.assign(host(dotenv, platform, kept, () => [plugin, ...added(platform)]), { [COMMAND]: true });
 
   return [plugin, ...added(platform)];
 }
 
-function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => PluginOption[]): Plugin<Host> {
+function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => PluginOption[]): Plugin<Host> {
+  const owner = platform?.name ?? OWN;
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
@@ -185,7 +171,7 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
   const generators = new WeakMap<object, ModuleRunner>();
   let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
   let types: RouteTypes;
-  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types, platform.name) : routeModules(root, { resolve: aliases, mode }, types, kept, platform.name, given));
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, owner, types) : routeModules(root, owner, { resolve: aliases, mode }, types, kept, given));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
@@ -233,7 +219,7 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
   const serverFile = ({ file, name, path }: ServerModule): ApiFile => ({ file, name, path, kind: "call" });
 
   const own = (id: string, importer?: string) => id === "@expressive/rpc" && importer === callId;
-  const builtNames = [...new Set([OWN, platform.name])].flatMap(name => [`${name}/fetch`, `${name}/node`]);
+  const builtNames = [...new Set([OWN, owner])].flatMap(name => [`${name}/fetch`, `${name}/node`]);
 
   const generatedPath = (id: string, importer?: string) => {
     if (id.startsWith(`/${GENERATED}/`)) return join(root, id);
@@ -660,17 +646,21 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
       if (reserved.length) throw new Error(reserved.join("\n"));
 
       const paged = hasPages(project);
+
+      if (paged && !platform)
+        throw new Error(`Found ${relative(root, project.appDir ?? project.appPath!)}${project.appDir ? "/" : ""} but no package to show its pages - install @expressive/web${given ? "" : ", and take expressive() from @expressive/web/vite"}.`);
+
       const entries = project.appDir ? clientEntries(root, project.appDir) : paged ? [importRel(root, project.appPath!)] : [];
       const input = paged ? MAIN : EMPTY;
 
       return {
         root,
         appType: "custom",
-        oxc: { jsx: { runtime: "automatic", importSource: platform.name } },
-        optimizeDeps: paged ? { entries, include: depsOf(platform.name) } : { noDiscovery: true },
+        ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
+        optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
         resolve: { alias: hosted() },
         worker: { plugins: () => [worker] },
-        environments: { ssr: { resolve: { external: [...SHARED, platform.name] } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: [...SHARED, platform.name] }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
+        environments: { ssr: { resolve: { external: [...SHARED, owner] } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: [...SHARED, owner] }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input } },
         ...(build === "server" && settings?.target === "fetch" && FETCH),
       };
@@ -680,7 +670,7 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
       root = config.root;
       mode = config.mode;
       types = routeTypes(config.plugins);
-      stubs = stubbed(root, types, platform.name);
+      stubs = stubbed(root, owner, types);
       generatedDir = join(root, GENERATED);
       mainId = join(root, MAIN);
       emptyId = join(root, EMPTY);
@@ -737,7 +727,7 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
     },
 
     buildEnd(error) {
-      if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${platform.name}/fetch or ${platform.name}/node, so the server serves none of the app - \`import app from "${platform.name}/fetch"\`.`);
+      if (build === "server" && !error && !imported && existsSync(join(root, SERVER))) this.warn(`server.ts never imports ${owner}/fetch or ${owner}/node, so the server serves none of the app - \`import app from "${owner}/fetch"\`.`);
     },
 
     async closeBundle() {
@@ -861,11 +851,11 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
         case callId:
           if (prerendering) return PRERENDER_CALL;
 
-          return project.appDir ? caller(platform.name) : PLAIN_CALL;
+          return project.appDir ? caller(owner) : PLAIN_CALL;
         case emptyId:
           return "";
         case mainId:
-          return mainEntry(platform.name, project.appPath && importRel(generatedDir, project.appPath));
+          return mainEntry(owner, project.appPath && importRel(generatedDir, project.appPath));
         case routesId:
           failed = true;
           routes = await generate();
@@ -873,25 +863,25 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
 
           return routes;
         case serverId:
-          return serverEntry(platform.name, project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
+          return serverEntry(owner, project, generatedDir, settings?.target === "fetch" ? await namedExports(project) : [], settings?.target);
         case appId: {
           const api = { prefix: apiPrefix, routes: apiFiles()?.routes.map(route => ({ ...route, ...(route.kind !== "gate" && exposure.idsOf(route.file)) })) };
           const list = project.appDir ? await serverList() : [];
           const served = list.flatMap(module => [{ ...serverFile(module), ...exposure.idsOf(normalizePath(module.file)) }, ...(module.gate ? [{ ...serverFile(module), kind: "gate" as const }] : [])]);
 
-          return appModule(platform.name, project, generatedDir, api, await pages(), list.length ? { prefix: base.slice(0, -1), routes: served } : undefined);
+          return appModule(owner, project, generatedDir, api, await pages(), list.length ? { prefix: base.slice(0, -1), routes: served } : undefined);
         }
         case fetchId:
           return fetchModule(settings?.target);
         case nodeId:
           return nodeModule(runtime());
         case localId:
-          return localModule(platform.name, runtime(), await pages());
+          return localModule(owner, runtime(), await pages());
         case prerenderId: {
-          if (!project.appDir) return prerenderEntry(platform.name, importRel(generatedDir, project.appPath!), ["/"]);
+          if (!project.appDir) return prerenderEntry(owner, importRel(generatedDir, project.appPath!), ["/"]);
 
           const { paths, sources } = await staticPaths(project.appDir, modules());
-          return prerenderEntry(platform.name, `./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true);
+          return prerenderEntry(owner, `./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true);
         }
         case settingsId: {
           const [index, dev] = entries();
@@ -958,7 +948,7 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
 
         if (!entry || entry.fileName === BOOT) return;
 
-        this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(platform.name, entry.fileName, dotenv) });
+        this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(owner, entry.fileName, dotenv) });
       },
     },
 
@@ -1221,9 +1211,9 @@ function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => Pl
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
-      const paged = hasPages(project) && !!platform.page;
+      const paged = hasPages(project) && !!platform?.page;
       const opened = async (url: string, pathname: string) => {
-        const { body, headers } = await platform.page!(url);
+        const { body, headers } = await platform!.page!(url);
         const reply = new Response(body, { status: await pageStatus(pathname), headers });
 
         reply.headers.append("vary", "accept");

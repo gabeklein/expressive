@@ -23,7 +23,7 @@ const command = vi.hoisted(() => vi.fn((_dotenv: boolean) => [{ name: "expressiv
 
 vi.mock("./plugin", () => ({ command }));
 
-import { Browser } from "../web";
+import { Web } from "@expressive/web/web";
 import { runDev } from "./dev";
 
 it("will listen on the configured port", async () => {
@@ -58,7 +58,7 @@ it("will always add the platform's plugins and env, and the inspect relay unless
 });
 
 it("will serve a given platform", async () => {
-  const platform = Browser.new();
+  const platform = Web.new();
 
   await runDev("/app", {}, platform);
   expect(command).toHaveBeenLastCalledWith(true, undefined, platform);

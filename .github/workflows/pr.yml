@@ -180,7 +180,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.changes.outputs.examples || '["dev", "rpc"]') }}
+        package: ${{ fromJSON(needs.changes.outputs.examples || '["dev", "web", "rpc"]') }}
     name: examples (${{ matrix.package }})
     runs-on: ubuntu-latest
     timeout-minutes: 15

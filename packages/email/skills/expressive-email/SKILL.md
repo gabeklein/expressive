@@ -101,7 +101,7 @@ On a page rendered by `@expressive/dom`, `<Email>` shows its children as `render
 - The frame fills an element with a height, else is as tall as the window. `style` is the email's body, not the frame.
 - Models above it are available to the email. The email is not live - a Model changing later does not render it again. Pass what changes as props, or change `key`.
 
-In an `@expressive/dev` app, a template can be a route. Its default export is the email with sample props; the template is a named export for sending:
+In an `@expressive/web` app, a template can be a route. Its default export is the email with sample props; the template is a named export for sending:
 
 ```tsx
 // emails/app/(receipt).tsx - /receipt
@@ -116,7 +116,7 @@ For templates without their own `<Email>`, wrap them once in the parent route:
 
 ```tsx
 // emails/app/index.tsx
-import { NavLinks, Route } from '@expressive/dev';
+import { NavLinks, Route } from '@expressive/web';
 import { Email } from '@expressive/email';
 import type { Component } from '@expressive/mvc';
 

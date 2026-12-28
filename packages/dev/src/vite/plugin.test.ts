@@ -8,13 +8,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type PluginOption, type UserConfig, type ViteDevServer } from "vite";
+import type { Model } from "@expressive/mvc";
 import { Current } from "@expressive/rpc";
+import { Web } from "@expressive/web/web";
 
 import { Platform } from "../platform";
-import { Browser } from "../web";
-import { buildApp, clientBuild, serverBuild } from "./build";
+import { clientBuild as client, runBuild, serverBuild as server, type BuildOptions } from "./build";
 import type { Kept } from "./modules";
-import { command, expressive, runtime } from "./plugin";
+import { command, expressive as host, runtime } from "./plugin";
 
 const PAGE = "export default function Page(){ return <h1>hi</h1> }";
 const ROUTED = (label: string) => `import { Route } from "@expressive/dev"; export default class A extends Route { label = ${JSON.stringify(label)}; }`;
@@ -23,7 +24,7 @@ const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const SOURCES: InlineConfig["resolve"] = {
   alias: [
     { find: /^@expressive\/([^/]+)$/, replacement: `${PACKAGES}$1/src` },
-    { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+    { find: /^@expressive\/(?!(?:dev|web)\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
   ],
 };
 
@@ -32,6 +33,11 @@ const ALIASED: InlineConfig["resolve"] = { alias: [{ find: /^@expressive\/([^/]+
 beforeAll(async () => {
   (globalThis as any).hostMvc = await import("@expressive/mvc");
 });
+
+/** Hosts are on the web unless given another platform, as this package shows no pages alone - then without its hot reload, which takes these fixtures' aliased sources for the app's. */
+const expressive = (Type?: Model.Type<Platform>) => host(Type ?? Web).filter(plugin => Type || (plugin as Plugin).name !== "@expressive/dom:hot") as ReturnType<typeof host>;
+const clientBuild = (root: string, options?: BuildOptions, kept?: Kept) => client(root, options, kept, Web.new());
+const serverBuild = (root: string, options?: BuildOptions, kept?: Kept) => server(root, options, kept, Web.new());
 
 class Native extends Platform {
   name = "@acme/native";
@@ -73,25 +79,17 @@ describe("vite host", () => {
     return server;
   }
 
-  it("serves the shell with the mount point and the virtual entry", async () => {
-    const server = await serve(project({ "app/index.tsx": PAGE }));
-    const html = await server.transformIndexHtml("/", "<html><body></body></html>");
-
-    expect(html).toContain('<div id="root"></div>');
-    expect(html).toContain('<script type="module" src="/.expressive/main.tsx"></script>');
-  });
-
-  it("routed project: entry mounts the generated router module on @expressive/dom", async () => {
+  it("routed project: entry mounts the generated router module on the platform", async () => {
     const server = await serve(project({ "app/index.tsx": PAGE, "app/(blog)/[slug].tsx": `import { Route } from "@expressive/dev"; export default class Blog extends Route { slug = ""; }` }));
 
     const main = await server.transformRequest("/.expressive/main.tsx");
-    expect(main?.code).toMatch(/import \{ start \} from ".*dev\/src\/client/);
+    expect(main?.code).toMatch(/import \{ start \} from ".*web\/src\/client/);
     expect(main?.code).toContain("/.expressive/routes.tsx");
 
     const routes = await server.transformRequest("/.expressive/routes.tsx");
     expect(routes?.code).toContain("/app/index.tsx");
     expect(routes?.code).toContain('to: ":slug"');
-    expect(routes?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
+    expect(routes?.code).toMatch(/web\/src\/jsx-dev-runtime/);
   });
 
   it("will scan route modules alone for dependencies - no specs, tests, declarations, _ server code or plain files", async () => {
@@ -211,7 +209,7 @@ describe("vite host", () => {
       config.logLevel = "silent";
       config.resolve = SOURCES;
       if (assetsDir) config.build!.assetsDir = assetsDir;
-      config.build!.rollupOptions = { ...config.build!.rollupOptions, external: ["@expressive/dev", "@expressive/dev/server"] };
+      config.build!.rollupOptions = { ...config.build!.rollupOptions, external: ["@expressive/web", "@expressive/web/server"] };
       return config;
     };
     const code = (out: any) => (Array.isArray(out) ? out[0] : out).output.map((o: any) => o.code ?? "").join("\n");
@@ -271,7 +269,7 @@ describe("vite host", () => {
   it("will boot the node service in production mode with .env registered", async () => {
     const { boot } = await buildBoth({ "app/index.tsx": PAGE });
 
-    expect(boot).toBe(`process.env.NODE_ENV ||= "production";\n(await import("@expressive/dev/server")).registerEnv();\nexport default (await import("./app.js")).default;\n`);
+    expect(boot).toBe(`process.env.NODE_ENV ||= "production";\n(await import("@expressive/web/server")).registerEnv();\nexport default (await import("./app.js")).default;\n`);
   });
 
   it("will boot without .env files for --no-env", async () => {
@@ -287,7 +285,7 @@ describe("vite host", () => {
       config.configFile = false;
       config.logLevel = "silent";
       config.resolve = SOURCES;
-      config.build!.rollupOptions = { ...config.build!.rollupOptions, external: ["@expressive/dev", "@expressive/dev/server"], output: { entryFileNames: "index.js" } };
+      config.build!.rollupOptions = { ...config.build!.rollupOptions, external: ["@expressive/web", "@expressive/web/server"], output: { entryFileNames: "index.js" } };
       return config;
     };
 
@@ -309,11 +307,11 @@ describe("vite host", () => {
   it("builds the node service with index.ts as its settings, listening over /node, and fails a host there", async () => {
     const { server } = await buildBoth({ "app/index.tsx": PAGE, "index.ts": "export default { port: 4000 };" });
 
-    expect(server).toMatch(/import \{ compose \} from "@expressive\/dev\/server"/);
+    expect(server).toMatch(/import \{ compose \} from "@expressive\/web\/server"/);
     expect(server).toMatch(/createServer\(\w+\)\.listen\(port/);
     expect(server).toMatch(/toNode\(\(request\) => \w+\(request, \w+\(\)\)\)/);
     expect(server).not.toContain("@expressive/rpc");
-    expect(server).toMatch(/import \{ env \} from "@expressive\/dev"/);
+    expect(server).toMatch(/import \{ env \} from "@expressive\/web"/);
     expect(server).toMatch(/port: 4(000|e3)/);
     expect(server).toContain('new URL("../client/", import.meta.url)');
     await expect(buildBoth({ "app/index.tsx": PAGE, "index.ts": "export default { host: () => ({}) };" })).rejects.toThrow("`host` became server.ts beside index.ts");
@@ -395,21 +393,12 @@ describe("vite host", () => {
     ]);
   });
 
-  it("will include dom, rpc and the rest of dev's own dependencies for pre-bundling through dev", async () => {
+  it("will include rpc and the rest of dev's own dependencies for pre-bundling through dev", async () => {
     const root = project({ "app.tsx": "export default () => null" });
     const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()] }, "serve");
 
-    expect(config.optimizeDeps.include).toEqual(expect.arrayContaining(["@expressive/dev", "@expressive/dev > @expressive/dom", "@expressive/dev > @expressive/rpc"]));
-    expect(config.optimizeDeps.include).not.toContain("@expressive/dom");
-  });
-
-  it("will keep the prerender entry as a build's input, and the shell otherwise", async () => {
-    const root = project({ "app.tsx": "export default () => <h1>hi</h1>" });
-    const input = async (input: string | string[]) => (await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()], build: { rollupOptions: { input } } }, "build")).build.rollupOptions.input;
-
-    expect(await input("/.expressive/prerender.tsx")).toBe("/.expressive/prerender.tsx");
-    expect(await input("/x.ts")).toBe(join(realpathSync(root), "index.html"));
-    expect(await input(["/x.ts"])).toEqual(["/x.ts", join(realpathSync(root), "index.html")]);
+    expect(config.optimizeDeps.include).toEqual(expect.arrayContaining(["@expressive/web", "@expressive/web > @expressive/dev > @expressive/rpc"]));
+    expect(config.optimizeDeps.include).not.toContain("@expressive/rpc");
   });
 
   it("will serve the prerender build a call module that stops at the server", async () => {
@@ -419,6 +408,18 @@ describe("vite host", () => {
     const load = host[0].load as (this: unknown, id: string, options?: object) => Promise<unknown>;
 
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
+  });
+
+  it("will serve api/ alone with no platform, its Models hot, and stop on a project with pages", async () => {
+    const server = await serve(project({ "api/(count).ts": `import { Model } from "@expressive/mvc"; class Count extends Model { at = 1 } export const GET = () => ({ at: Count.new().at });` }), host());
+
+    await server.listen(0);
+    expect(await (await fetch(new URL("/api/count", server.resolvedUrls!.local[0]))).json()).toEqual({ at: 1 });
+    expect(server.config.oxc).not.toHaveProperty("jsx.importSource");
+    expect((await server.environments.ssr.transformRequest("/api/(count).ts"))?.code).toContain("/api/(count).ts\", { Count }");
+
+    await expect(serve(project({ "app/index.tsx": PAGE }), host())).rejects.toThrow("Found app/ but no package to show its pages - install @expressive/web, and take expressive() from @expressive/web/vite.");
+    await expect(serve(project({ "src/app.tsx": PAGE }), command(true))).rejects.toThrow(/^Found src\/app\.tsx but no package to show its pages - install @expressive\/web\.$/);
   });
 
   it("will serve a platform's own names, and no address as a page where it has none", async () => {
@@ -500,7 +501,7 @@ describe("vite host", () => {
     const applied = vi.fn(() => true);
 
     class Mine extends Native {
-      plugins = () => [{ name: "dev", apply: "serve" as const }, [{ name: "build", apply: "build" as const }], { name: "either", apply: applied }];
+      plugins = () => [{ name: "dev", apply: "serve" as const }, [{ name: "build", apply: "build" as const }], Promise.resolve({ name: "either", apply: applied })];
       protected new() {
         return closed;
       }
@@ -536,7 +537,7 @@ describe("vite host", () => {
       }
     }
 
-    class Mine extends Browser {
+    class Mine extends Web {
       plugins() {
         return [...super.plugins(), new Titles() as Plugin];
       }
@@ -549,7 +550,7 @@ describe("vite host", () => {
       "app/(page).tsx": `import { title } from "virtual:title"; import { Route } from "@expressive/dev"; export default class Page extends Route { label = title; Index() { return <h1>{title}</h1>; } }`,
     });
 
-    await buildApp(root, {}, mine);
+    await runBuild(root, {}, mine);
     expect(readFileSync(join(root, "dist/client/page/index.html"), "utf8")).toContain("<h1>Titled</h1>");
     expect(new Set((globalThis as any).commanded)).toEqual(new Set([true]));
 
@@ -567,27 +568,9 @@ describe("vite host", () => {
     expect((globalThis as any).configLoads).toBe(loads);
   });
 
-  it("will keep serving pages through the running server where a restart fails", async () => {
-    const mine = Browser.new();
-    const root = project({
-      "vite.config.mjs": `const load = (globalThis.pageLoads = (globalThis.pageLoads ?? 0) + 1); export default { plugins: [{ name: "mark", transformIndexHtml: html => html + "<!--load " + load + "-->", configureServer() { if (load == 2) throw new Error("no"); } }] };`,
-      "app/index.tsx": PAGE,
-    });
-    const server = await createServer({ root, configFile: join(root, "vite.config.mjs"), logLevel: "silent", plugins: command(true, undefined, mine), resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0, watch: null } });
-    const load = async () => /load \d/.exec(await (await mine.page("/")).text())![0];
-
-    servers.push(server);
-    await server.listen();
-    expect(await load()).toBe("load 1");
-    await server.restart();
-    expect(await load()).toBe("load 1");
-    await server.restart();
-    expect(await load()).toBe("load 3");
-  });
-
   it("will build, prerender and serve with a platform's package where the app can't resolve this one", { timeout: 30_000 }, async () => {
-    const alias = [{ find: /^@acme\/web(?=\/|$)/, replacement: `${PACKAGES}dev/src` }, { find: /^@expressive\/dev(?=\/|$)/, replacement: "/not-installed" }, ...(SOURCES.alias as object[])];
-    class Web extends Browser {
+    const alias = [{ find: /^@acme\/web(?=\/|$)/, replacement: `${PACKAGES}web/src` }, { find: /^@expressive\/web(?=\/|$)/, replacement: "/not-installed" }, ...(SOURCES.alias as object[])];
+    class Acme extends Web {
       name = "@acme/web";
     }
 
@@ -599,17 +582,17 @@ describe("vite host", () => {
     });
     const read = (path: string) => readFileSync(join(root, "dist", path), "utf8");
 
-    await buildApp(root, {}, Web.new());
+    await runBuild(root, {}, Acme.new());
 
     expect(read("client/index.html")).toContain("<h1>home</h1>");
     expect(read("client/about/index.html")).toContain("<h2>about</h2>");
     expect(read("server/index.js")).toContain(`import("@acme/web/server")`);
     expect(read("server/app.js")).not.toContain("not-installed");
 
-    const server = await serve(root, expressive(Web)[0] as Plugin, { alias } as InlineConfig["resolve"]);
+    const server = await serve(root, expressive(Acme)[0] as Plugin, { alias } as InlineConfig["resolve"]);
 
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).not.toMatch(/not-installed|@expressive\/dev"/);
-    expect((await server.transformRequest("/app/index.tsx"))?.code).toMatch(/dev\/src\/jsx-dev-runtime/);
+    expect((await server.transformRequest("/app/index.tsx"))?.code).toMatch(/web\/src\/jsx-dev-runtime/);
   });
 
   it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, its remote sending through that call, and rpc's own with no app/", async () => {
@@ -1143,7 +1126,7 @@ describe("vite host", () => {
     }));
     const alias = [
       { find: /^@expressive\/(?!mvc$)([^/]+)$/, replacement: `${PACKAGES}$1/src` },
-      { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+      { find: /^@expressive\/(?!(?:dev|web)\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
     ];
     const server = await serve(root, expressive(), { alias });
 
@@ -1155,7 +1138,7 @@ describe("vite host", () => {
   it("will generate routes in dev where the app can't import @expressive/mvc", async () => {
     const alias = [
       { find: /^@expressive\/(?!mvc$)([^/]+)$/, replacement: `${PACKAGES}$1/src` },
-      { find: /^@expressive\/(?!dev\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+      { find: /^@expressive\/(?!(?:dev|web)\/(?:fetch|node)$)([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
     ];
     const server = await serve(realpathSync(project({ "app/index.tsx": PAGE, "app/(about).tsx": PAGE })), expressive(), { alias });
 
@@ -1238,7 +1221,7 @@ describe("vite host", () => {
   it("builds the node service for a single-file project, with no page patterns", async () => {
     const { server } = await buildBoth({ "app.tsx": "export default () => <h1>hi</h1>" }, { assetsDir: "static/" });
 
-    expect(server).toContain('from "@expressive/dev/server"');
+    expect(server).toContain('from "@expressive/web/server"');
     expect(server).toMatch(/compose\(\{\}, \{\s*api: null,\s*pages: \{ "?assetsDir"?: "static" \}\s*\}\)/);
     expect(server).toMatch(/import\.meta\.url\)\), env, "static"\)/);
   });
@@ -1386,7 +1369,7 @@ describe("vite host", () => {
     await build(quiet(clientBuild(root, { write: false })));
     await build(quiet(server));
 
-    expect(warnings).toContainEqual(expect.stringContaining("server.ts never imports @expressive/dev/fetch or @expressive/dev/node, so the server serves none of the app"));
+    expect(warnings).toContainEqual(expect.stringContaining("server.ts never imports @expressive/web/fetch or @expressive/web/node, so the server serves none of the app"));
   });
 
   it("builds a root server.ts on node, its default the app over dist/client and process.env, and a listener beside it", async () => {

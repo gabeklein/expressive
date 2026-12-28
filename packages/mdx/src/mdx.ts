@@ -1,6 +1,6 @@
 import { Component } from '@expressive/mvc';
-import { Route, type JSX } from '@expressive/dev';
-import { childrenOf, isElement, propsOf } from '@expressive/dev/jsx-runtime';
+import { Route, type JSX } from '@expressive/web';
+import { childrenOf, isElement, propsOf } from '@expressive/web/jsx-runtime';
 
 import type { Entry } from './toc';
 
