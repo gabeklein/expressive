@@ -1056,7 +1056,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
           },
         }));
 
-        const routes = checked.flatMap(({ file, name, path, problems }): ApiRoute[] => {
+        const routes = checked.flatMap(({ file, name, path, gate, problems }): ApiRoute[] => {
           if (problems.length) return [];
 
           const key = normalizePath(file);
@@ -1080,7 +1080,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
             load,
           };
 
-          return [call, { name, path, kind: "gate", load }];
+          return gate ? [call, { name, path, kind: "gate", load }] : [call];
         });
 
         return { routes: [...refusing, ...routes], broken, paths };

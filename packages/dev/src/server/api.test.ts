@@ -505,6 +505,62 @@ describe("api calls", () => {
 
     expect([refused.status, (await refused.json()).detail, Book.rows]).toEqual([403, "Shut.", ["Dune"]]);
   });
+
+  describe("gates of a class", () => {
+    const seen = new Map<string, string[]>();
+    const Table = () => class {
+      static server({ address, gates }: { address: string; gates: string[] }) {
+        seen.set(address, gates);
+
+        return () => Object.fromEntries(seen);
+      }
+    };
+    const table = (path: string[], load?: ApiRoute["load"]): ApiRoute => ({ ...callable(path, { T: Table() }, {}, {}, { t: "T" }), ...(load && { load }) });
+    const gate = (path: string[]) => route(path, { default: () => true }, "gate");
+
+    beforeEach(() => seen.clear());
+
+    it("will list the folders on its path with a gate or a param, for every class before the first is called", async () => {
+      const inApi = [gate([]), gate(["admin"]), gate(["admin", "staff"]), gate(["other"]), table(["notes"]), table(["admin", "staff"]), table(["admin", "log"]), callable(["plain"], {}, { add: [] })];
+      const inApp = [gate(["org", ":id"]), gate(["org", ":id", "report"]), table(["org", ":id", "report"]), table(["org", ":id", "open"]), table(["home"])];
+      const api: Api = { prefix: "/api", routes: () => inApi };
+      const server: Api = { prefix: "", routes: () => inApp };
+      const app = compose({}, { api, server, dev: true });
+      const all = {
+        "/api/notes/t": ["/api"],
+        "/api/admin/staff/t": ["/api", "/api/admin", "/api/admin/staff"],
+        "/api/admin/log/t": ["/api", "/api/admin"],
+        "/org/:id/report/t": ["/org/:id", "/org/:id/report"],
+        "/org/:id/open/t": ["/org/:id"],
+        "/home/t": [],
+      };
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual(all);
+      seen.clear();
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({});
+    });
+
+    it("will list the root of `_` modules as /", async () => {
+      const app = compose({}, { server: { prefix: "", routes: () => [gate([]), table(["home"])] } });
+
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({ "/home/t": ["/"] });
+    });
+
+    it("will answer a class beside a module or a folder that can't load", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"]), table(["broken"], async () => { throw new Error("Broken."); })] };
+      const app = compose({}, { api, server: { prefix: "", routes: async () => { throw new Error("No table."); } } });
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual({ "/api/notes/t": [] });
+    });
+
+    it("will set up a class at its own address when handle throws before it is called", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"])] };
+      const app = compose({ handle: () => { throw new Forbidden("Held."); } }, { api });
+
+      expect((await app(new Request("http://localhost/api/notes/t", call([{}])))).status).toBe(403);
+      expect([...seen.keys()]).toEqual(["/api/notes/t"]);
+    });
+  });
 });
 
 describe("verifyGate", () => {
