@@ -172,7 +172,8 @@ describe("insert", () => {
     const ann = await authors.insert({ name: "Ann" });
     const note = await type.insert({ title: "Hello", author: ann });
 
-    expect(note.author).toBe(1);
+    expect(note.author).toBe(ann);
+    expect(note.columns.author).toBe(1);
     await expect(type.query({ author: ann })).resolves.toHaveLength(1);
     await expect(type.query({ author: isIn([ann, 7]) })).resolves.toHaveLength(1);
   });
@@ -496,6 +497,169 @@ describe("entity", () => {
 
     expect(note.get(null)).toBe(true);
     await expect(type.load()).resolves.toEqual([]);
+  });
+});
+
+describe("relation", () => {
+  const caught = (read: () => unknown) => {
+    try {
+      read();
+    }
+    catch (thrown) {
+      return thrown as Any;
+    }
+  };
+
+  let named = 0;
+
+  function posts(){
+    const suffix = ++named;
+    const Writer = { [`Writer${suffix}`]: class extends Ruled { name = str(); } }[`Writer${suffix}`];
+
+    class Post extends Ruled {
+      title = str();
+      writer = one(Writer, null);
+    }
+
+    Memory.new({ Writer, Post });
+
+    for (const type of [Writer, Post]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    return { Writer, Post, name: Writer.name, ...stand(Post) };
+  }
+
+  it("will suspend until it loads, in one request for all read at once", async () => {
+    const { Writer, Post, type } = posts();
+
+    for (const name of ["Ann", "Bob"]) {
+      const writer = await Writer.insert({ name });
+
+      await Post.insert({ title: name, writer });
+      await Post.insert({ title: name, writer });
+    }
+
+    const writers = stand(Writer);
+    const loaded = await type.load({ id: asc() });
+    const waiting = loaded.map((post: Any) => caught(() => post.writer));
+
+    for (const promise of waiting)
+      expect(promise).toBeInstanceOf(Promise);
+
+    await Promise.all(waiting);
+
+    expect(loaded.map((post: Any) => post.writer.name)).toEqual(["Ann", "Ann", "Bob", "Bob"]);
+    expect(loaded[0].writer).toBe(loaded[1].writer);
+    expect(loaded[0].writer).toBe((await writers.type.load({ name: "Ann" }))[0]);
+    expect(writers.send.mock.calls.filter(([body]: Any) => body.op == "select")[0]).toEqual([{ v: 1, op: "select", where: [["id", "IN", [1, 2]]] }]);
+  });
+
+  it("will show in an effect once loaded, and follow a change", async () => {
+    const { Writer, Post, type } = posts();
+    const ann = await Writer.insert({ name: "Ann" });
+    const bob = await Writer.insert({ name: "Bob" });
+
+    await Post.insert({ title: "a", writer: ann });
+    stand(Writer);
+
+    const [post] = await type.load();
+    const seen: unknown[] = [];
+
+    post.get((current: Any) => {
+      seen.push(current.writer?.name);
+    });
+
+    await vi.waitFor(() => expect(seen).toEqual(["Ann"]));
+    await post.set({ writer: bob.id });
+    await vi.waitFor(() => expect(seen).toEqual(["Ann", "Bob"]));
+
+    post.writer = undefined;
+    await vi.waitFor(() => expect(seen).toEqual(["Ann", "Bob", undefined]));
+  });
+
+  it("will give and send its id without loading", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const { send } = stand(Writer);
+    const [post] = await type.load();
+
+    expect(post.columns).toEqual({ id: 1, title: "a", writer: 1 });
+    expect(JSON.parse(JSON.stringify({ post }))).toEqual({ post: { id: 1, title: "a", writer: 1 } });
+    expect(Object.isFrozen(post.columns)).toBe(true);
+    expect(send.mock.calls.some(([body]: Any) => body.op == "select")).toBe(false);
+    expect(name).toBe(Writer.name);
+  });
+
+  it("will throw naming a class the page doesn't use, or two of one name", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const [post] = await type.load();
+
+    expect(() => post.writer).toThrow(`Post.writer is a ${name}, a class this page doesn't use. Read its id from columns.writer, or use ${name} from its server module.`);
+
+    Thin["client"]({ address: "/a/writer", name }, async () => ({}));
+    Thin["client"]({ address: "/b/writer", name }, async () => ({}));
+
+    expect(() => post.writer).toThrow(`Post.writer is one of several classes named ${name}. Read its id from columns.writer.`);
+  });
+
+  it("will throw what kept it from loading, until its entity is read again", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+    Writer.read = () => ({ name: "Bob" });
+
+    const { type: writers } = stand(Writer);
+    const [post] = await type.load();
+
+    await caught(() => post.writer);
+
+    expect(() => post.writer).toThrow(`Failed to load Post.writer: no ${name} with id 1, or not one its read rule allows.`);
+    expect(() => post.writer).toThrow("Failed to load");
+
+    Writer.read = () => true;
+    await type.load();
+    await caught(() => post.writer);
+
+    const ann = post.writer;
+
+    expect(ann).toBeInstanceOf(writers);
+    ann.set(null);
+    await caught(() => post.writer);
+    expect(post.writer).toMatchObject({ name: "Ann" });
+    expect(post.writer).not.toBe(ann);
+  });
+
+  it("will ask for a thousand at a time", async () => {
+    const { Writer, type, name } = posts();
+    const { type: writers, send } = stand(Writer);
+
+    await type.query();
+    await writers.query();
+    send.mockClear();
+    send.mockImplementation(async ({ where }: Any) => ({ data: where[0][2].map((id: number) => ({ id, name })) }));
+
+    const made = Array.from({ length: 1001 }, (_, i) => type.fromServer({ id: i + 1, title: "a", writer: i + 1 }));
+
+    await Promise.all(made.map(post => caught(() => post.writer)));
+
+    expect(send.mock.calls.map(([body]: Any) => body.where[0][2].length)).toEqual([1000, 1]);
+    expect(made[1000].writer.id).toBe(1001);
+  });
+
+  it("will not know a row's columns before the schema", async () => {
+    const { type } = posts();
+    const post = (Model.new as Function).call(type, { id: 1 });
+
+    await caught(() => post.columns);
+
+    expect(post.columns).toMatchObject({ id: 1 });
   });
 });
 

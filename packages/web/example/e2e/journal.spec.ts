@@ -81,6 +81,9 @@ test.describe("a class behind a gate", () => {
     await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
     await click("Bylines");
     await expect(output).toHaveText("Emma by Ann; Dune by Ann (1 on file)");
+
+    await click("Sign");
+    await expect(page.locator("footer")).toHaveText("by Ann");
   });
 });
 

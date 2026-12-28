@@ -13,6 +13,7 @@ export default class Journal extends Route {
   tag = Math.random().toString(36).slice(2);
   first?: Shown = undefined;
   shown = "";
+  signed = false;
 
   async add() {
     const { tag } = this;
@@ -101,8 +102,13 @@ export default class Journal extends Route {
     }
   }
 
+  async sign() {
+    await import("../../api/admin/authors");
+    this.signed = true;
+  }
+
   render() {
-    const { first, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
+    const { first, signed, sign, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -115,7 +121,9 @@ export default class Journal extends Route {
         <button onClick={sealed}>Sealed</button>
         <button onClick={count}>Count</button>
         <button onClick={bylines}>Bylines</button>
+        <button onClick={sign}>Sign</button>
         <p>{first ? first.label : "No entry"}</p>
+        {first && signed && <footer>by {first.author!.name}</footer>}
         <output>{shown}</output>
       </>
     );
