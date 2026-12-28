@@ -150,7 +150,7 @@ Inside a call, `Session.get()` finds that instance; `Current.get()` is the reque
 
 ### Function gates
 
-An index's default may instead be a function, run before each call in its folder and below, root first. It refuses by throwing, or by activating a Model whose `new()` fails. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
+An index's default may instead be a function, run before each call in its folder and below, root first. It refuses only by throwing, or by activating a Model whose `new()` fails - `return false`, or a check whose result is dropped, lets the call through: `if (!isAdmin()) throw new Forbidden()`. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
 
 ```ts
 // api/index.ts

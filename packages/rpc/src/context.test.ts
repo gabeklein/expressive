@@ -932,13 +932,13 @@ describe("layer", () => {
       expect(cancel).toHaveBeenCalled();
     });
 
-    it("will run nothing below a gate that sends unawaited", async () => {
-      class Slow extends Model {
-        async new() {
-          await tick();
-        }
+    class Slow extends Model {
+      async new() {
+        await tick();
       }
+    }
 
+    it("will run nothing below a gate that sends unawaited", async () => {
       const below = vi.fn(ok);
       const res = await open(() => void Current.send(401), below);
       const waited = await open(() => {
@@ -951,6 +951,30 @@ describe("layer", () => {
       expect(below).not.toHaveBeenCalled();
       expect(error).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => unknown, number, boolean?]>([
+      ["a handler, its Model made in the gate", () => { Slow.new(); return () => void Current.send(401); }, 401],
+      ["a handler, its Model made there", () => () => { Slow.new(); void Current.send(401); }, 401],
+      ["a handler returning a Response", () => () => { Slow.new(); void Current.send(401); return ok(); }, 401],
+      ["a gate returning a handler", () => { Slow.new(); void Current.send(401); return () => ok(); }, 401],
+      ["a gate after an await", async () => { Slow.new(); await tick(); void Current.send(401); }, 401],
+      ["a gate, its body refused", () => { Slow.new(); void Current.send(204, "body"); }, 500, true],
+      ["a handler, its body refused", () => () => { Slow.new(); void Current.send(204, "body"); }, 500, true],
+      ["a gate that calls next() after it", () => { void Current.send(401); return Current.get().next(); }, 401, true],
+    ])("will run nothing below a send left unawaited in %s", async (_, gate, status, logs) => {
+      const below = vi.fn(ok);
+
+      for (const gates of [[gate], [gate, () => {}], [() => {}, gate]]) {
+        const [outer, inner] = gates;
+        const res = await open(outer, inner ? () => layer(inner, async () => below()) : async () => below());
+
+        await tick();
+        expect(res.status).toBe(status);
+      }
+
+      expect(below).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledTimes(logs ? 3 : 0);
     });
 
     it("will send through the static", async () => {

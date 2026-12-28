@@ -36,6 +36,7 @@ interface Stage {
   headers: Headers;
   early: string[];
   decided: boolean;
+  sending?: Promise<void>;
   after?: Promise<void>;
   pending?: Promise<unknown>;
   next(): Promise<unknown>;
@@ -54,6 +55,7 @@ interface Frame {
 
 export type Seat = Model.Type;
 
+/** Refuses by throwing - returning `false` or nothing passes. */
 export type Gate = () => unknown;
 
 let installed = false;
@@ -280,6 +282,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     next() {
       if (!below || !gate) throw new Error("next() runs only in a gate - a route or call has nothing below it.");
       if (st.pending) throw new Error("next() runs once per gate.");
+      if (st.sending) throw new Error("next() was called after send() - the reply is already decided.");
 
       const early = new Headers();
 
@@ -315,7 +318,13 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
   const frame: Frame = { exchange, layer, stage: st, capture: below && !gate ? undefined : built };
 
   const answer = async (result: unknown, handler = true): Promise<void> => {
+    if (st.sending) {
+      await st.sending;
+      await refusing;
+    }
+
     if (result instanceof Response) return st.decide(result);
+    if (st.decided) return;
 
     if (typeof result == "function") {
       if (!handler) throw new TypeError("A fetch handler returned a function - return a Response.");
@@ -325,7 +334,6 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       return answer(await result(request, bound.get(origin)?.env ?? {}, ctx), false);
     }
 
-    if (st.decided) return;
     if (below) return st.decide(await (st.pending ?? down()));
 
     st.decide(toReply(result === undefined ? [] : [200, result], source => track(source, frame)));
@@ -575,7 +583,8 @@ async function sendFrom(args: unknown[]): Promise<void> {
   };
 
   decided();
-  await stage.ready();
+  stage.sending = stage.ready();
+  await stage.sending;
   decided();
 
   try {
