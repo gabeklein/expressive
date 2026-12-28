@@ -486,15 +486,34 @@ describe("toJSON", () => {
     expect(token.toJSON()).toEqual({ id: token.id, name: "a" });
   });
 
-  it.each(["toJSON", "columns"])("will throw for a column named %s", (name) => {
+  it.each<[string, string, () => unknown]>([
+    ["column", "toJSON", () => str(null)],
+    ["column", "columns", () => str(null)],
+    ["relation", "toJSON", () => many(Type as any)],
+    ["relation", "columns", () => many(Type as any)],
+    ["value", "toJSON", () => undefined],
+    ["value", "columns", () => undefined]
+  ])("will throw for a %s named %s", (_, name, make) => {
     class Shadow extends Type {
       constructor(...args: ConstructorParameters<typeof Type>){
         super(...args);
-        Object.defineProperty(this, name, { value: str(null), configurable: true, enumerable: true, writable: true });
+        Object.defineProperty(this, name, { value: make(), configurable: true, enumerable: true, writable: true });
       }
     }
 
-    expect(() => Shadow.fields).toThrow(`Shadow.${name} can't be a column`);
+    for (let i = 0; i < 2; i++)
+      expect(() => Shadow.fields).toThrow(`Shadow.${name} can't be a property`);
+  });
+
+  it("will throw for a getter that gives no method", () => {
+    class Shadow extends Type {
+      // @ts-expect-error
+      get toJSON(){
+        return undefined;
+      }
+    }
+
+    expect(() => Shadow.fields).toThrow("Shadow.toJSON can't be a property");
   });
 
   it("will send what a class overriding it returns", async () => {
