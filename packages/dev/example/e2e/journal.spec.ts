@@ -20,7 +20,10 @@ test("inserts, lists, edits and deletes rows of a server module's entity class",
   await expect(output).toHaveText(/^Entry: Dune #\d+ dated$/);
   await expect(first).toHaveText("Entry: Dune");
 
+  const added = await output.textContent();
+
   await click("Add");
+  await expect(output).not.toHaveText(added!);
   await click("List");
   await expect(output).toHaveText("Entry: Dune; Entry: Dune (same first)");
 

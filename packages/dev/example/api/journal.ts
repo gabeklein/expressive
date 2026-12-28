@@ -31,8 +31,10 @@ export async function latest(tag: string) {
   return { entry: await Entry.one({ tag }) };
 }
 
-export async function byline() {
-  const author = await Author.one({ name: "Ann" }, false) ?? await Author.insert({ name: "Ann" });
+let ann: Promise<Author> | undefined;
 
-  return author.id;
+export async function byline() {
+  const { id } = await (ann ||= Author.new({ name: "Ann" }));
+
+  return id;
 }
