@@ -84,6 +84,20 @@ describe("serverFor", () => {
     expect([behind(A), behind(B), behind(B2)]).toEqual([[[]], [["/"], [""], ["/"], [""]], [["/"]]]);
   });
 
+  it("will not shut out a class still served at another address, nor one gone twice", () => {
+    const Both = { server: vi.fn((_: { gates: string[] }) => () => 1) };
+    const last = new Map();
+    const lists = { "/a": [], "/b": [] };
+
+    served({ "/a": { Both }, "/b": { Both } }, lists, last);
+    served({ "/a": { Both } }, lists, last);
+    expect(Both.server).toHaveBeenCalledTimes(2);
+
+    served({}, {}, last);
+    expect(Both.server.mock.calls.slice(2).map(([{ gates }]) => gates)).toEqual([[""]]);
+    expect(last.size).toBe(0);
+  });
+
   it("will serve the rest where a class no longer served can't be set up again", () => {
     const Fails = { server: vi.fn(() => () => 1).mockImplementationOnce(() => () => 1).mockImplementation(() => { throw new Error("No."); }) };
     const last = new Map();
