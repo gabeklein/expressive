@@ -34,7 +34,7 @@ const release = render(<App />, container, plain);
 - `settled(node, container, host, signal?)` resolves once nothing is suspended - no fallbacks drawn. The base of server rendering.
 - `plain` is the opinion-free host: tags as written, props as attributes, `on*` handlers attached. No styles, selector portal targets or hydration. Override parts with a spread - `{ ...plain, hoist }`.
 
-Several roots, each with its own host, can render in one process. A root renders into its container and the targets of its portals - a host embedded in another host's tree inherits no context, boundaries or suspense.
+Several roots, each with its own host, can render in one process. This holds for hosts built on this package; one that registers its own elements with `host()` takes over element creation for the process. A root renders into its container and the targets of its portals - a host embedded in another host's tree inherits no context, boundaries or suspense.
 
 ## Writing a host
 
