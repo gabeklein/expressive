@@ -56,10 +56,13 @@ function schema(type: object): Promise<Schema> {
   );
 }
 
-function refused(name: string, cause: Error & { status?: number }){
+/** Whether a 404 is the host's own, for a class the page doesn't use - the server throws a gate's as a subclass of the plain error that carries it. */
+const unserved = (cause: Error & { status?: number }) => cause.status == 404 && Object.getPrototypeOf(Object.getPrototypeOf(cause)) == Error.prototype;
+
+function refused(name: string, cause: Error){
   const { document, reportError } = globalThis as { document?: unknown; reportError?(error: Error): void };
 
-  if (document && reportError && !(cause instanceof TypeError) && cause.status != 404)
+  if (document && reportError && !(cause instanceof TypeError) && !unserved(cause))
     reportError(new Error(`${name} was refused by its server as it was imported: ${cause.message}`, { cause }));
 }
 

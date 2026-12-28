@@ -99,14 +99,26 @@ describe("schema", () => {
     };
     const cause = new Error("Sign in first.");
 
+    class HttpError extends Error {
+      status = 500;
+    }
+
+    class NotFound extends HttpError {
+      status = 404;
+    }
+
     vi.stubGlobal("reportError", reported);
     await make(cause);
     expect(reported).not.toHaveBeenCalled();
 
     vi.stubGlobal("document", {});
     await make(new TypeError("Failed to fetch"));
-    await make(Object.assign(new Error("Not found."), { status: 404 }));
+    await make(Object.assign(new HttpError("Not found."), { status: 404 }));
     expect(reported).not.toHaveBeenCalled();
+
+    await make(new NotFound("Hidden."));
+    expect(reported.mock.calls).toEqual([[expect.objectContaining({ message: "Note was refused by its server as it was imported: Hidden." })]]);
+    reported.mockClear();
 
     await make(cause);
     expect(reported.mock.calls).toEqual([[expect.objectContaining({ message: "Note was refused by its server as it was imported: Sign in first.", cause })]]);

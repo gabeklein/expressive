@@ -214,6 +214,7 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path,
             return serverFor({ [address]: { [name]: exports[name] } })[address];
           } catch (error) {
             return () => {
+              console.error(error);
               throw error;
             };
           }

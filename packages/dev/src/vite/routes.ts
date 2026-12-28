@@ -254,24 +254,30 @@ export async function serverModules(appDir: string, modules: Modules, taken: Rec
   return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
 }
 
+/** What a module serves, by the segment it is served at - its calls, and its classes in kebab case. */
+const servedBy = ({ calls, classes }: Listed) => new Map([...calls.map(call => [call, `${call}()`] as const), ...classes.map(name => [kebab(name), name] as const)]);
+
 /**
- * The calls a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger".
+ * The calls and classes a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger".
  * A static name that routes a page, at `pages`, is never the param's, so it takes nothing.
  */
-function shadows({ name, path, calls }: Listed, listed: Listed[], pages: Set<string>): string[] {
+function shadows(module: Listed, listed: Listed[], pages: Set<string>): string[] {
+  const { name, path } = module;
+  const served = servedBy(module);
   const param = (part: string) => part.startsWith(":");
 
   return listed.flatMap(other => {
     const taken = (part: string, i: number) => param(part) && !param(path[i]) && !pages.has(path.slice(0, i + 1).join("/"));
     const covers = other.path.length === path.length && other.path.some(taken) && other.path.every((part, i) => param(part) || part === path[i]);
-    const shared = covers ? calls.filter(call => other.calls.includes(call)) : [];
+    const shared = covers ? [...servedBy(other)].filter(([at]) => served.has(at)) : [];
 
-    return shared.map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, which ${other.name}'s ${call}() at /${[...other.path, call].join("/")} serves for that value - rename one.`);
+    return shared.map(([at, what]) => `${name}: ${served.get(at)} would serve /${[...path, at].join("/")}, which ${other.name}'s ${what} at /${[...other.path, at].join("/")} serves for that value - rename one.`);
   });
 }
 
 /** What would put a module's calls under `prefix`, compared on every segment - its folder or name, or a call completing it. */
-function under({ file, name, path, calls, classes }: Listed, prefix: string, owner: string): string[] {
+function under(module: Listed, prefix: string, owner: string): string[] {
+  const { file, name, path } = module;
   const at = prefix.toLowerCase().split("/");
   const same = (part: string, i: number) => part.toLowerCase() === at[i];
 
@@ -284,9 +290,7 @@ function under({ file, name, path, calls, classes }: Listed, prefix: string, own
 
   if (at.length != path.length + 1 || !path.every(same)) return [];
 
-  const served = [...calls.map(call => [call, `${call}()`]), ...classes.map(name => [kebab(name), name])];
-
-  return served.filter(([at]) => same(at, path.length)).map(([at, what]) => `${name}: ${what} would serve /${[...path, at].join("/")}, under /${prefix}, which ${owner} - rename it.`);
+  return [...servedBy(module)].filter(([at]) => same(at, path.length)).map(([at, what]) => `${name}: ${what} would serve /${[...path, at].join("/")}, under /${prefix}, which ${owner} - rename it.`);
 }
 
 async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
