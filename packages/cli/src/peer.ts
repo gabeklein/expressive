@@ -80,15 +80,13 @@ function* listing(at: string): Generator<[string, string]> {
 }
 
 /**
- * Installed packages whose name passes `filter` and whose `bin` has an entry `name` - command name to package.
+ * Names of installed packages passing `filter` whose `bin` has an entry `name`, in sorted order per folder.
  *
- * The command is the package name without its scope; entries are read in sorted order. Searches
- * `node_modules` from the working directory upward, then beside the running script; nearest copy
- * wins per package, first found per command.
- * pnpm's hidden hoist is skipped, so only declared dependencies are found.
+ * Searches `node_modules` from the working directory upward, then beside the running script; nearest copy
+ * wins. pnpm's hidden hoist is skipped, so only declared dependencies are found.
  */
 function discover(filter: RegExp, name: string) {
-  const found = new Map<string, string>();
+  const found: string[] = [];
   const seen = new Set<string>();
 
   for (const origin of origins())
@@ -103,7 +101,7 @@ function discover(filter: RegExp, name: string) {
         seen.add(pkg);
 
         try {
-          if (binOf(pkg, manifest(at).bin, name) && !found.has(unscoped(pkg))) found.set(unscoped(pkg), pkg);
+          if (binOf(pkg, manifest(at).bin, name)) found.push(pkg);
         } catch {}
       }
     }

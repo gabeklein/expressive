@@ -342,22 +342,51 @@ function build(Root: Model.Type, name: string): Run {
 interface Family {
   /** Root command name - the `bin` entry every member ships. */
   as: string;
+  /** What this package's own command is called under the root. */
+  name: string;
   /** Package names to look for - matches with an `as` bin become commands. Default: own scope. */
   filter?: RegExp;
   /** Order in the root's listing - higher first, default 0, ties alphabetical. */
   priority?: number;
 }
 
-function family(meta: { url: string }, Type: Model.Type, { as, filter }: Family) {
+async function family(meta: { url: string }, Type: Model.Type, { as, name, filter }: Family) {
   const self = owner(fileURLToPath(meta.url));
   const scope = self?.match(/^@[^/]+\//)?.[0];
-  const targets = new Map<string, Target>([[self ? unscoped(self) : kebab(Type.name).replace(/^-/, ''), { from: Type }]]);
+  const providers = new Map([[name, { Type: Type as unknown, from: [self || Type.name] }]]);
+  const targets = new Map<string, Target>([[name, { from: Type }]]);
 
   filter ??= scope ? new RegExp('^' + scope.replace(/\./g, '\\.')) : undefined;
 
-  if (filter)
-    for (const [key, pkg] of discover(filter, as))
-      if (!targets.has(key) && key != 'help' && !(key in Model.prototype)) targets.set(key, { peer: pkg });
+  const packages = filter ? discover(filter, as).filter((pkg) => pkg != self) : [];
+  const bins = await Promise.all(
+    packages.map(async (pkg) => {
+      try {
+        return (await import(pathToFileURL(peer(pkg, as)!).href)).default;
+      } catch (error) {
+        console.error(`${pkg} failed to load: ${message(error)}`);
+      }
+    })
+  );
+
+  packages.forEach((pkg, index) => {
+    const Type = bins[index];
+    const key: string = own(Type, RUNNER)?.name ?? unscoped(pkg);
+    const other = providers.get(key);
+
+    if (key == 'help' || key in Model.prototype) return;
+
+    if (!other) {
+      providers.set(key, { Type, from: [pkg] });
+      targets.set(key, { peer: pkg });
+    } else if (!Type || other.Type !== Type) {
+      other.from.push(pkg);
+      targets.set(key, {
+        help: `(provided by ${other.from.join(' and ')})`,
+        lazy: () => Promise.reject(new Error(`"${as} ${key}" is provided by ${other.from.join(' and ')} - only one can be installed.`))
+      });
+    }
+  });
 
   const Root = class extends Model {
     constructor(...args: any[]) {
@@ -380,14 +409,16 @@ function family(meta: { url: string }, Type: Model.Type, { as, filter }: Family)
  * argv sets `process.exitCode`. Entry means `import.meta.main` where the runtime has it, else the
  * module's real path equals the script's.
  *
- * With `as`, the entry is a root named `as` instead: `Type` as a command named after its package
- * (scope dropped), plus every installed package passing `filter` - default its own scope - whose `bin`
- * has an `as` entry. Running one imports only its bin. The root's help imports every bin, lists each
- * by its class's static `help` (else its package's `description`), and orders them by `priority`. A
- * package named `help` or after a Model member is skipped.
+ * With `as`, the entry is a root named `as` instead: `Type` as a command called `name`, plus that of every
+ * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
+ * bin is imported before anything runs, so keep heavy imports inside `run`. One that throws prints a
+ * warning, and the rest work. Packages may give one name if they export the same class; with different
+ * classes, running it fails. A bin giving no name is called after its package, scope dropped. One called
+ * `help` or after a Model member is skipped. The root's help lists each by its class's static `help`, else
+ * its package's `description`, ordered by `priority`.
  *
  * @example
- * export default main(import.meta, Env, { as: 'expressive' });
+ * export default main(import.meta, Env, { as: 'expressive', name: 'env' });
  */
 function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type: T, shared?: Family): T {
   const script = process.argv[1];
@@ -395,12 +426,14 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
     meta.main ?? (!!script && existsSync(script) && realpathSync(fileURLToPath(meta.url)) == realpathSync(script));
   const run = command(Type);
 
-  Object.defineProperty(Type, RUNNER, { value: { run, priority: shared?.priority }, configurable: true });
+  Object.defineProperty(Type, RUNNER, { value: { run, name: shared?.name, priority: shared?.priority }, configurable: true });
 
   if (entry)
-    (shared ? build(family(meta, Type, shared), shared.as) : run)(process.argv.slice(2), console).then((code) => {
-      process.exitCode = code;
-    });
+    Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : run)
+      .then((run) => run(process.argv.slice(2), console))
+      .then((code) => {
+        process.exitCode = code;
+      });
 
   return Type;
 }
