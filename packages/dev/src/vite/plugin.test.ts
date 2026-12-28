@@ -1140,7 +1140,7 @@ describe("vite host", () => {
 
   const STORE = {
     "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
-    "node_modules/store/index.js": "const rows = new Map(); export class Table { static server() { return ({ add }) => { const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
+    "node_modules/store/index.js": "const rows = new Map(); export class Table { static server({ gates }) { return ({ add, behind }) => { if (behind) return gates; const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
     "node_modules/store/rpc-runtime.js": "export class Table { static client({ address }, send) { return class extends this { static address = address; static add = values => send({ add: values }); }; } }",
   };
 
@@ -1846,6 +1846,8 @@ describe("vite host", () => {
         "index.ts": `export default { target: "fetch" };`,
         "app/index.tsx": PAGE,
         "app/(order)/[id]/index.tsx": `import { Line } from "./_index"; export default () => <h1>{Line.name}</h1>;`,
+        "app/_index.ts": "export default () => true;",
+        "app/(order)/_index.ts": "export async function open() {}",
         "app/(order)/[id]/_index.ts": "import { Table } from 'store'; export class Line extends Table {} export class Idle extends Table {}",
       };
       const { default: app } = await built(project(files));
@@ -1854,9 +1856,10 @@ describe("vite host", () => {
       await server.transformRequest("/app/(order)/[id]/index.tsx");
       const stub = (await server.transformRequest("/app/(order)/[id]/_index.ts"))!.code;
       const post = { method: "POST", headers: { "content-type": "application/json" }, body: '[{ "add": { "n": 1 } }]' };
-      const both = async (path: string) => {
-        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
-        const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
+      const both = async (path: string, body = post.body) => {
+        const init = { ...post, body };
+        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), init);
+        const prod = await app.fetch(new Request(`http://localhost${path}`, init), {}, {});
 
         return [dev.status, prod.status, dev.status === 200 && (await dev.json()), prod.status === 200 && (await prod.json())];
       };
@@ -1864,6 +1867,7 @@ describe("vite host", () => {
       expect(stub).toContain('const at = "/order/:id";');
       expect(stub).toContain('export const Line = /* @__PURE__ */ clientFor(r0, at, "Line");');
       expect(await both("/order/7/line")).toEqual([200, 200, [{ n: 1 }], [{ n: 1 }]]);
+      expect(await both("/order/7/line", '[{ "behind": true }]')).toEqual([200, 200, ["/", "/order/:id"], ["/", "/order/:id"]]);
       expect(await both("/order/7/idle")).toEqual([404, 404, false, false]);
     });
 
