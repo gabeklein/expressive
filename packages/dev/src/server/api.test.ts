@@ -474,7 +474,7 @@ describe("api calls", () => {
 
     const shut = { shut: false };
     const fetch = serve([
-      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); } }, "gate"),
+      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); return true; } }, "gate"),
       callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { count: [] }, {}, { book: "Book", bare: "Bare", broken: "Broken" }),
       callable(["shop", ":id", "bare"], { Bare }, {}, {}, { bare: "Bare" }),
     ]);
