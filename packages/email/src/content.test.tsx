@@ -50,20 +50,18 @@ describe('Button', () => {
 
     expect(html).toContain('padding: 12px 20px;');
     expect(html).toContain('mso-padding-alt: 0;');
-    expect(html).toContain('mso-text-raise: 9px;');
     expect(html).toContain(
-      '<!--[if mso]><i style="mso-font-width:500%;mso-text-raise:18" hidden>&#8202;&#8202;</i><![endif]-->'
+      '<!--[if mso]><i style="mso-font-width:500%;mso-text-raise:18" hidden>&#8202;&#8202;</i><![endif]--><span style="mso-text-raise: 9px;">Go</span>'
     );
   });
 
-  it('will take its own padding and style', async () => {
+  it('will take its own style', async () => {
     const html = await body(
-      <Button href="/a" padding={[8, 0]} style={{ backgroundColor: 'red' }}>
+      <Button href="/a" style={{ padding: '8px 0', backgroundColor: 'red' }}>
         Go
       </Button>
     );
 
-    expect(html).toContain('padding: 8px 0px;');
     expect(html).toContain('mso-font-width:0%');
     expect(html).toContain('background-color: red;');
     expect(html).not.toContain('#000000');

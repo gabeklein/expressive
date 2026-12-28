@@ -19,7 +19,9 @@ describe('Email', () => {
 
   it('will hide the preview, padded to keep the body out of it', async () => {
     const { html, text } = await render(<Email preview="Soon">Body</Email>);
-    const [, preview] = /<div style="display: none;[^>]*>([^<]*)</.exec(html)!;
+    const [, preview] = /<div style="[^"]*display: none;[^>]*>([^<]*)</.exec(
+      html
+    )!;
 
     expect(preview.startsWith('Soon&nbsp;\u200C')).toBe(true);
     expect(text).toBe('Body');

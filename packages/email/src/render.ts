@@ -1,17 +1,13 @@
 import { renderToString } from '@expressive/dom/server';
 import type { Component } from '@expressive/mvc';
 
+import { lower } from './lower';
+import { parse, serialize } from './markup';
+import { reclass, sheetOf } from './sheet';
 import { toText } from './text';
 
 const DOCTYPE =
   '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">';
-
-const PLAIN = /^\/\*[^*]*\*\/\.([\w-]+)\{.*\}$/;
-const ORDER = /^\/\*[^*]*\*\//;
-const STRAY =
-  /(?:<tr\b[^>]*>|<\/t[dh]>)(?!\s*(?:<t[dh]\b|<\/tr>|<!--))\s*(?:<([a-z]\w*))?/gi;
-
-const said = new Set<string>();
 
 interface Output {
   /** The whole document, doctype included. */
@@ -23,59 +19,33 @@ interface Output {
 /**
  * Render an `<Email>` to the HTML and plain-text parts of a message.
  *
- * Styles are inlined; states and media queries go in a `<style>` in the head.
- * An error while rendering rejects, so a broken email is never returned.
- * Content placed straight in a table row is warned of, once for each kind.
+ * Layout becomes tables: flex, simple grids, and boxes with padding, a background, a border or a size.
+ * Styles are inlined, in terms email clients share; states and media queries go in a `<style>` in the head.
+ * Rejects for a style with no equivalent in email, and for any error while rendering.
  */
 export async function render(email: Component.Node): Promise<Output> {
   const { css, head, html } = await renderToString(email, {
     inline: true,
     markers: false
   });
-  const end = html.indexOf('</head>');
 
-  if (!html.startsWith('<html') || end < 0)
+  if (!html.startsWith('<html') || !html.includes('</head>'))
     throw new Error('render() needs a whole document - wrap it in <Email>.');
 
-  const inlined = new Set<string>();
-  const kept: string[] = [];
+  const root = parse(html);
+  const sheet = sheetOf(css);
 
-  for (const rule of css.split('\n')) {
-    const plain = PLAIN.exec(rule);
+  lower(root, sheet.vars, sheet.plain);
 
-    if (plain) inlined.add(plain[1]);
-    else if (rule) kept.push(rule.replace(ORDER, ''));
-  }
+  const rules = sheet.write();
 
-  const sheet = kept.length ? `<style>${kept.join('\n')}</style>` : '';
-  const page = html.slice(0, end) + head + sheet + html.slice(end);
-  const output = DOCTYPE + unclassed(page, inlined);
+  reclass(root, rules, sheet.names);
 
-  inspect(output);
-
-  return { html: output, text: toText(output) };
-}
-
-function unclassed(html: string, inlined: Set<string>) {
-  return html.replace(
-    /(<[a-z][^>]*?) class="([^"]*)"/g,
-    (_, before: string, names: string) => {
-      const rest = names.split(' ').filter((name) => !inlined.has(name));
-
-      return rest.length ? `${before} class="${rest.join(' ')}"` : before;
-    }
+  const style = rules && `<style>${rules}</style>`;
+  const page = serialize(root).replace(
+    '</head>',
+    () => `${head}${style}</head>`
   );
-}
 
-function inspect(html: string) {
-  for (const [, tag] of html.matchAll(STRAY)) {
-    const what = tag ? `<${tag.toLowerCase()}>` : 'Text';
-
-    if (said.has(what)) continue;
-
-    said.add(what);
-    console.warn(
-      `${what} is directly in a table row, so clients move it out of the table. Wrap it in a <Column>.`
-    );
-  }
+  return { html: DOCTYPE + page, text: toText(page) };
 }

@@ -21,13 +21,13 @@ style(Card, {
     msoPaddingAlt: [4, 8],
     msoLineHeightRule: 'exactly',
     msoHide: 'none',
-    $small: { padding: '8px !important' }
+    $small: { padding: 8 }
   },
   _name: { color: 'red', msoTextRaise: 2 }
 });
 
 describe('render', () => {
-  it('will inline styles and drop the classes they came from', async () => {
+  it('will inline styles and keep only classes in use', async () => {
     const { html } = await render(
       <Email>
         <Card />
@@ -38,21 +38,11 @@ describe('render', () => {
     expect(html).toContain(
       'padding: 24px; mso-padding-alt: 4px 8px; mso-line-height-rule: exactly; mso-hide: none;'
     );
-  });
-
-  it('will keep media queries in the head, under their classes', async () => {
-    const { html } = await render(
-      <Email>
-        <Card />
-      </Email>
+    expect(html).toMatch(/<table [^>]*class="own"/);
+    expect(html).toMatch(/<td class="Card_card-media[\w-]+-cell"/);
+    expect(html).toMatch(
+      /<style>@media \(max-width: 480px\)\{\.Card_card-media[\w-]+-cell\{padding: 8px !important;\}\}<\/style><\/head>/
     );
-    const [, name] =
-      /<style>@media \(max-width: 480px\)\{\.([\w-]+)\{padding: 8px !important;\}\}<\/style><\/head>/.exec(
-        html
-      )!;
-    const [, names] = /<div class="([^"]*)"/.exec(html)!;
-
-    expect(names.split(' ').sort()).toEqual([name, 'own'].sort());
   });
 
   it('will put a title in the head', async () => {

@@ -1,27 +1,9 @@
-const TOKEN =
-  /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</gi;
-const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|wbr)$/;
+import { decode as entities, TOKEN, VOID } from './markup';
+
 const UNREAD = /^(?:head|script|style|title)$/;
 const PARAGRAPH = /^(?:p|h[1-6]|ul|ol|blockquote|pre)$/;
 const LINE = /^(?:address|article|div|footer|header|li|main|section|table|tr)$/;
-const ENTITIES = new Map([
-  ['amp', '&'],
-  ['apos', "'"],
-  ['gt', '>'],
-  ['lt', '<'],
-  ['nbsp', ' '],
-  ['quot', '"']
-]);
-
-function decode(value: string) {
-  return value.replace(
-    /&(?:#(\d{1,6})|#x([\da-f]{1,5})|([a-z]+));/gi,
-    (match, decimal?: string, hex?: string, name?: string) =>
-      name
-        ? (ENTITIES.get(name) ?? match)
-        : String.fromCodePoint(decimal ? +decimal : parseInt(hex!, 16))
-  );
-}
+const decode = (value: string) => entities(value).replace(/\xA0/g, ' ');
 
 function attribute(source: string, name: string) {
   const found = new RegExp(`\\s${name}="([^"]*)"`, 'i').exec(source);
@@ -32,6 +14,7 @@ function attribute(source: string, name: string) {
 function hidden(attributes: string) {
   return (
     /(?:^|[^-\w])display:\s*none/i.test(attribute(attributes, 'style')) ||
+    attribute(attributes, 'aria-hidden') == 'true' ||
     /\shidden(?=[\s=]|$)/i.test(attributes.replace(/"[^"]*"/g, ''))
   );
 }

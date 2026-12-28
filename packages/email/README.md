@@ -1,34 +1,36 @@
 # @expressive/email
 
-Email components and rendering for [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom): table layouts, inlined styles and a plain-text part.
+Write emails as ordinary [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom) JSX and styles. `render` turns the layout into tables with inlined styles, and adds a plain-text part.
 
-> Experimental, not published. Its output has not been checked in real mail clients yet - Outlook on Windows and Gmail first.
+> Experimental, not published. Layout is checked in Chrome only - not yet in Outlook, Gmail, Apple Mail, Yahoo, AOL or Proton.
 
 ```tsx
-import {
-  Button,
-  Container,
-  Email,
-  Heading,
-  Text,
-  render
-} from '@expressive/email';
+import { Button, Container, Css, Email, Heading, render } from "@expressive/email";
 
-const Welcome = ({ name, url }: { name: string; url: string }) => (
-  <Email preview="Confirm your address to get started">
-    <title>Welcome</title>
+const style = Css.use();
+
+const Receipt = ({ total, url }: { total: string; url: string }) => (
+  <Email preview={`You paid ${total}`}>
+    <title>Receipt</title>
     <Container>
-      <Heading>Welcome, {name}</Heading>
-      <Text>Confirm your address to get started.</Text>
-      <Button href={url}>Confirm</Button>
+      <Heading>Thank you</Heading>
+      <div _line>
+        <b>Total</b>
+        <span>{total}</span>
+      </div>
+      <Button href={url}>View order</Button>
     </Container>
   </Email>
 );
 
-const { html, text } = await render(
-  <Welcome name="Ada" url="https://example.com" />
-);
+style(Receipt, {
+  _line: { display: "flex", justifyContent: "space-between", padding: [12, 0] }
+});
+
+const { html, text } = await render(<Receipt total="$20" url="https://example.com" />);
 ```
+
+Styles with no equivalent in email, such as `position`, make `render` reject and name the element.
 
 Sending is yours: pass `html` and `text` to any mail service.
 
