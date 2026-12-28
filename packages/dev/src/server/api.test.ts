@@ -522,7 +522,7 @@ describe("api calls", () => {
 
     it("will list the folders on its path with a gate or a param, for every class before the first is called", async () => {
       const inApi = [gate([]), gate(["admin"]), gate(["admin", "staff"]), gate(["other"]), table(["notes"]), table(["admin", "staff"]), table(["admin", "log"]), callable(["plain"], {}, { add: [] })];
-      const inApp = [gate(["org", ":id"]), gate(["org", ":id", "report"]), table(["org", ":id", "report"]), table(["org", ":id", "open"]), table(["home"])];
+      const inApp = [gate(["org", ":id"]), gate(["org", ":id", "report"]), table(["org", ":id", "report"]), table(["org", ":id", "open"]), table(["home"]), table(["team", ":key"])];
       const api: Api = { prefix: "/api", routes: () => inApi };
       const server: Api = { prefix: "", routes: () => inApp };
       const app = compose({}, { api, server, dev: true });
@@ -533,6 +533,7 @@ describe("api calls", () => {
         "/org/:id/report/t": ["/org/:id", "/org/:id/report"],
         "/org/:id/open/t": ["/org/:id"],
         "/home/t": [],
+        "/team/:key/t": ["/team/:key"],
       };
 
       expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual(all);
