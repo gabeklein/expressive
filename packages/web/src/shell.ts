@@ -1,6 +1,9 @@
-import type { Page } from "../platform";
-import { GENERATED } from "../vite/project";
+import type { Page } from "@expressive/dev/command";
+
 import { LOADED, PRERENDERED } from "./marks";
+
+/** The client's input where the project has pages, as `Platform.plugins` documents - it starts the app. */
+export const MAIN = "/.expressive/main.tsx";
 
 const SHELL = `\
 <!doctype html>
@@ -12,7 +15,7 @@ const SHELL = `\
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/${GENERATED}/main.tsx"></script>
+    <script type="module" src="${MAIN}"></script>
   </body>
 </html>
 `;
@@ -32,8 +35,8 @@ export function indexHtml(source = SHELL): string {
   let out = source;
 
   if (!/id=["']root["']/.test(out)) out = injectBeforeBody(out, `<div id="root"></div>`);
-  if (!out.includes(`${GENERATED}/main.tsx`))
-    out = injectBeforeBody(out, `<script type="module" src="/${GENERATED}/main.tsx"></script>`);
+  if (!out.includes(MAIN.slice(1)))
+    out = injectBeforeBody(out, `<script type="module" src="${MAIN}"></script>`);
 
   return out;
 }

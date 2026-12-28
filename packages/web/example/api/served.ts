@@ -1,4 +1,4 @@
-import { Current } from "@expressive/dev/server";
+import { Current } from "@expressive/web/server";
 
 export async function served() {
   return Current.get().url.pathname;

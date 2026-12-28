@@ -1,4 +1,4 @@
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 export default class Member extends Route {
   id = "";

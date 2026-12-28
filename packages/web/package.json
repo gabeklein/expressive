@@ -1,0 +1,111 @@
+{
+  "name": "@expressive/web",
+  "version": "0.0.0",
+  "description": "Web apps on Expressive: pages from files, server calls and server Models, with one install and one command over Vite.",
+  "license": "MIT",
+  "author": {
+    "name": "Gabe Klein",
+    "email": "gabe@expressive.dev",
+    "url": "https://github.com/gabeklein"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gabeklein/expressive.git"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "bin": {
+    "expressive": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./render": {
+      "types": "./dist/render.d.ts",
+      "default": "./dist/render.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "default": "./dist/fetch.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/jsx-runtime.d.ts",
+      "default": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "default": "./dist/jsx-dev-runtime.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    }
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit --incremental",
+    "coverage": "vitest run --coverage",
+    "test": "bun run typecheck && bun run coverage",
+    "example": "cd example && node ../dist/cli.js dev",
+    "example:build": "cd example && node ../dist/cli.js dev build",
+    "example:start": "cd example && node dist/server/index.js",
+    "example:e2e": "cd example && playwright test"
+  },
+  "dependencies": {
+    "@expressive/cli": "^0.4.0",
+    "@expressive/dev": "^0.9.0",
+    "@expressive/dom": "^0.14.3",
+    "@expressive/url": "^0.13.1",
+    "vite": "^8.3.0"
+  },
+  "peerDependencies": {
+    "@expressive/mdx": "*",
+    "@expressive/mvc": "^0.100.0"
+  },
+  "peerDependenciesMeta": {
+    "@expressive/mdx": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@expressive/mvc": "workspace:^",
+    "@expressive/orm": "workspace:*",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^25.2.0",
+    "tally": "workspace:*",
+    "tsdown": "^0.20.1"
+  },
+  "keywords": [
+    "expressive",
+    "web",
+    "vite",
+    "router",
+    "framework"
+  ]
+}

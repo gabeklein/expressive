@@ -1,4 +1,4 @@
-import { Current, Redirect } from "@expressive/dev/server";
+import { Current, Redirect } from "@expressive/web/server";
 
 import { Gate } from "../../server/gate";
 import { Banned } from "../gate";

@@ -68,7 +68,6 @@
       },
       "dependencies": {
         "@expressive/cli": "^0.4.0",
-        "@expressive/dom": "^0.14.3",
         "@expressive/env": "^0.2.4",
         "@expressive/inspect": "^0.6.10",
         "@expressive/jsx": "^0.2.4",
@@ -78,11 +77,9 @@
         "vite": "^8.3.0",
       },
       "devDependencies": {
+        "@expressive/dom": "workspace:*",
         "@expressive/mvc": "workspace:^",
-        "@expressive/orm": "workspace:*",
-        "@playwright/test": "^1.63.0",
         "@types/node": "^25.2.0",
-        "tally": "workspace:*",
         "tsdown": "^0.20.1",
       },
       "peerDependencies": {
@@ -194,10 +191,10 @@
         "unist-util-visit": "^5.0.0",
       },
       "devDependencies": {
-        "@expressive/dev": "workspace:*",
         "@expressive/dom": "workspace:*",
         "@expressive/mvc": "workspace:*",
         "@expressive/url": "workspace:*",
+        "@expressive/web": "workspace:*",
         "@types/hast": "^3.0.4",
         "@types/mdast": "^4.0.4",
         "@types/node": "^25.2.0",
@@ -205,8 +202,8 @@
         "vite": "^8.0.0",
       },
       "peerDependencies": {
-        "@expressive/dev": "^0.9.0",
         "@expressive/mvc": "^0.100.0",
+        "@expressive/web": "^0.0.0",
         "vite": "^8.0.0",
       },
     },
@@ -379,6 +376,35 @@
       "peerDependencies": {
         "@expressive/mvc": "^0.100.0",
       },
+    },
+    "packages/web": {
+      "name": "@expressive/web",
+      "version": "0.0.0",
+      "bin": {
+        "expressive": "dist/cli.js",
+      },
+      "dependencies": {
+        "@expressive/cli": "^0.4.0",
+        "@expressive/dev": "^0.9.0",
+        "@expressive/dom": "^0.14.3",
+        "@expressive/url": "^0.13.1",
+        "vite": "^8.3.0",
+      },
+      "devDependencies": {
+        "@expressive/mvc": "workspace:^",
+        "@expressive/orm": "workspace:*",
+        "@playwright/test": "^1.63.0",
+        "@types/node": "^25.2.0",
+        "tally": "workspace:*",
+        "tsdown": "^0.20.1",
+      },
+      "peerDependencies": {
+        "@expressive/mdx": "*",
+        "@expressive/mvc": "^0.100.0",
+      },
+      "optionalPeers": [
+        "@expressive/mdx",
+      ],
     },
     "website": {
       "name": "website",
@@ -652,6 +678,8 @@
     "@expressive/ui": ["@expressive/ui@0.12.0", "", { "dependencies": { "@expressive/jsx": "^0.2.3" }, "peerDependencies": { "@expressive/mvc": "^0.100.0" } }, "sha512-N7zXdaqI6b+5QY8YUYgboK7FDS4PnSLPbpdGbMP/lW15CLspvSeaf3iBxd1jKS8uL7oEnxs0D57xu3+KMfdp9g=="],
 
     "@expressive/url": ["@expressive/url@workspace:packages/url"],
+
+    "@expressive/web": ["@expressive/web@workspace:packages/web"],
 
     "@floating-ui/core": ["@floating-ui/core@1.7.5", "", { "dependencies": { "@floating-ui/utils": "^0.2.11" } }, "sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ=="],
 

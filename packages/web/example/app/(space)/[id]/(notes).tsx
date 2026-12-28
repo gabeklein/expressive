@@ -1,5 +1,5 @@
 import { get } from "@expressive/mvc";
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 import Space from ".";
 

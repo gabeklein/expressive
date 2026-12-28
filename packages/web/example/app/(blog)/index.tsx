@@ -1,5 +1,5 @@
 import { Model } from "@expressive/mvc";
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 export class Feed extends Model {
   posts = ["hello", "world"];

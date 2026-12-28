@@ -1,4 +1,4 @@
-import { Forbidden, Route } from "@expressive/dev";
+import { Forbidden, Route } from "@expressive/web";
 
 import { Locked, lock, whoami } from "../api/admin/desk";
 

@@ -1,4 +1,4 @@
-import { Current, Forbidden } from "@expressive/dev/server";
+import { Current, Forbidden } from "@expressive/web/server";
 
 import { greeting } from "../../api/vault";
 

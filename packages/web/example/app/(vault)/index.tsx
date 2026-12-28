@@ -1,4 +1,4 @@
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 import { enter } from "./_index";
 import { total } from "./_ledger";

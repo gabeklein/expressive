@@ -1,4 +1,4 @@
-import { Link, NotFound, Route } from "@expressive/dev";
+import { Link, NotFound, Route } from "@expressive/web";
 
 export default class Convoys extends Route {
   catch(error: Error) {

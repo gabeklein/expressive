@@ -1,26 +1,22 @@
 import { flag } from "@expressive/cli";
-import type { Plugin, PluginOption, ViteDevServer } from "vite";
+import { Platform, type Built } from "@expressive/dev/command";
+import hot from "@expressive/dom/vite";
+import type { PluginOption, ViteDevServer } from "vite";
 
-import { Platform, type Built } from "../platform";
 import { documentOf, html } from "./html";
 
-/** The browser: an HTML page rendered by `@expressive/dom`. */
-export class Browser extends Platform {
-  static help = "Browser options";
+/** The browser: HTML pages rendered by `@expressive/dom`. */
+export class Web extends Platform {
+  static help = "Web options";
 
-  name = "@expressive/dev";
+  name = "@expressive/web";
 
   html = flag({ default: true, help: "skip prerendering static pages in a build - every page renders in the browser" });
 
   #server?: ViteDevServer;
 
-  /** Makes `index.html` the client's input, and keeps the dev server for `page`. */
-  htmlPlugin(): Plugin {
-    return { ...html(), configureServer: server => () => void (this.#server = server) };
-  }
-
   plugins(): PluginOption[] {
-    return [this.htmlPlugin(), import("@expressive/dom/vite").then(({ default: hot }) => hot())];
+    return [{ ...html(), configureServer: server => () => void (this.#server = server) }, hot()];
   }
 
   async page(url: string) {

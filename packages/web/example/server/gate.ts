@@ -1,5 +1,5 @@
 import { Model } from "@expressive/mvc";
-import { Current } from "@expressive/dev/server";
+import { Current } from "@expressive/web/server";
 
 export class Gate extends Model {
   name = "";

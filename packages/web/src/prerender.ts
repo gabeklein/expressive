@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Built } from "../platform";
+import type { Built } from "@expressive/dev/command";
 import { fill, type Rendered } from "./shell";
 
 const EMPTY = { path: "/", files: [] };

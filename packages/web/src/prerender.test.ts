@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { Page } from "../platform";
+import type { Page } from "@expressive/dev/command";
 import { prerender } from "./prerender";
 
 const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;

@@ -1,6 +1,6 @@
 import { Model } from "@expressive/mvc";
-import { Current } from "@expressive/dev/server";
-import { Forbidden } from "@expressive/dev/server";
+import { Current } from "@expressive/web/server";
+import { Forbidden } from "@expressive/web/server";
 
 export class Admin extends Model {
   name = "";

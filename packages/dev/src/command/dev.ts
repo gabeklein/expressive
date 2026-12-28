@@ -2,7 +2,6 @@ import { add, cmd, flag, opt } from "@expressive/cli";
 import { Model } from "@expressive/mvc";
 
 import type { Platform } from "../platform";
-import { Browser } from "../web";
 
 const registered = new Set<Model.Type<Platform>>();
 
@@ -27,7 +26,7 @@ export default class Dev extends Model {
     registered.add(Type);
   }
 
-  platform: Platform = add([...registered][0] ?? Browser);
+  platform?: Platform = registered.size ? add([...registered][0]) : undefined;
 
   port = opt({ short: "p", type: "number", valid: n => Number.isInteger(n) && n >= 0 && n <= 65535, help: "port to listen on - over index.ts's port and Vite's" });
 

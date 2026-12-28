@@ -1,4 +1,4 @@
-import { Forbidden } from "@expressive/dev/server";
+import { Forbidden } from "@expressive/web/server";
 
 type Room = { id: string };
 

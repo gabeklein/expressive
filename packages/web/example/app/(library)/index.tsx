@@ -1,4 +1,4 @@
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 import { Rare } from "../../api/gate/shelf";
 import { Book } from "../../api/library";

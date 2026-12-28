@@ -1,7 +1,7 @@
 {
   "name": "@expressive/dev",
   "version": "0.9.0",
-  "description": "App host for Expressive: expressive dev and dev build over Vite, file-based routes on @expressive/dom, server calls and server Models.",
+  "description": "The base of an Expressive app over Vite: expressive dev and dev build, server calls and server Models, and file routes for a package like @expressive/web to show.",
   "license": "MIT",
   "author": {
     "name": "Gabe Klein",
@@ -28,17 +28,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./client": {
-      "types": "./dist/client.d.ts",
-      "default": "./dist/client.js"
-    },
     "./command": {
       "types": "./dist/command.d.ts",
       "default": "./dist/command.js"
-    },
-    "./render": {
-      "types": "./dist/render.d.ts",
-      "default": "./dist/render.js"
     },
     "./server": {
       "types": "./dist/server/index.d.ts",
@@ -51,14 +43,6 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
-    },
-    "./jsx-runtime": {
-      "types": "./dist/jsx-runtime.d.ts",
-      "default": "./dist/jsx-runtime.js"
-    },
-    "./jsx-dev-runtime": {
-      "types": "./dist/jsx-dev-runtime.d.ts",
-      "default": "./dist/jsx-dev-runtime.js"
     },
     "./vite": {
       "types": "./dist/vite/index.d.ts",
@@ -75,15 +59,10 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit --incremental",
     "coverage": "vitest run --coverage",
-    "test": "bun run typecheck && bun run coverage",
-    "example": "cd example && node ../dist/cli.js dev",
-    "example:build": "cd example && node ../dist/cli.js dev build",
-    "example:start": "cd example && node dist/server/index.js",
-    "example:e2e": "cd example && playwright test"
+    "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
     "@expressive/cli": "^0.4.0",
-    "@expressive/dom": "^0.14.3",
     "@expressive/env": "^0.2.4",
     "@expressive/jsx": "^0.2.4",
     "@expressive/inspect": "^0.6.10",
@@ -96,11 +75,9 @@
     "@expressive/mvc": "^0.100.0"
   },
   "devDependencies": {
+    "@expressive/dom": "workspace:*",
     "@expressive/mvc": "workspace:^",
-    "@expressive/orm": "workspace:*",
-    "@playwright/test": "^1.63.0",
     "@types/node": "^25.2.0",
-    "tally": "workspace:*",
     "tsdown": "^0.20.1"
   },
   "keywords": [

@@ -1,5 +1,5 @@
-import { Current } from "@expressive/dev/server";
-import { HttpError } from "@expressive/dev/server";
+import { Current } from "@expressive/web/server";
+import { HttpError } from "@expressive/web/server";
 
 export class Overflow extends Error {
   status = 409;

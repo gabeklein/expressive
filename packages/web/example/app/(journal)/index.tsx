@@ -1,4 +1,4 @@
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 import { Query, asc, type Type } from "@expressive/orm";
 
 import { Entry, byline } from "../../api/journal";

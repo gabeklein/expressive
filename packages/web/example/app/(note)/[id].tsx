@@ -1,4 +1,4 @@
-import { Link, Route } from "@expressive/dev";
+import { Link, Route } from "@expressive/web";
 import { set } from "@expressive/mvc";
 
 import { note } from "../../api/note";

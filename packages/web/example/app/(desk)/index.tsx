@@ -1,4 +1,4 @@
-import { Redirect, Route } from "@expressive/dev";
+import { Redirect, Route } from "@expressive/web";
 
 export default class Desk extends Route {
   Index(): never {

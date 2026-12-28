@@ -1,4 +1,4 @@
-import { Forbidden, Redirect } from "@expressive/dev/server";
+import { Forbidden, Redirect } from "@expressive/web/server";
 
 export async function enter(id: string) {
   if (id == "locked") throw new Forbidden("This room is locked.");
