@@ -189,7 +189,7 @@ Types are the server class's - the package's client class should honour what it 
 
 ### An instance a call returns
 
-A call may return an instance of a class served, anywhere in its value. It arrives as the client's class when both sides opt in:
+A call may return an instance of a class served, anywhere in its value - so may the function `server` returned, answering `send`. It arrives as the client's class when both sides opt in:
 
 - Server: a `toJSON()` on the instance - only what it gives is sent, beside the class's address.
 - `rpc-runtime`: a static `fromServer(value)` on the class `client` returned makes the instance.
@@ -202,9 +202,9 @@ toJSON() { return { id: this.id, text: this.text }; }
 static fromServer(value) { return Object.assign(new this(), value); }
 ```
 
-`fromServer` is synchronous - throw a promise to wait for something first; it is called once more when that settles, and if it throws a promise again the value arrives as `toJSON` gave it. An instance of an unserved subclass arrives as the nearest class served.
+`fromServer` is synchronous - throw a promise to wait for something first; it is called once more when that resolves. If it rejects, or a promise is thrown again, the value arrives as `toJSON` gave it. The call's `timeout` and `signal` cover the wait.
 
-The value arrives plain, though typed as the class, when the class has no `fromServer` or the page never uses it - an import nothing uses is dropped from the build, so name the class where you need its methods. A page's own subclass is not made: `class Shown extends Note` gets a `Note`. A client can't send an instance - an argument holding one is a 400; send its id.
+The value arrives plain, though typed as the class, when its own class is not served - a subclass of one that is does not count - or has no `fromServer`, or the page never uses it - an import nothing uses is dropped from the build, so name the class where you need its methods. A page's own subclass is not made: `class Shown extends Note` gets a `Note`. A client can't send an instance - an argument holding one is a 400; send its id.
 
 ### One per import path
 

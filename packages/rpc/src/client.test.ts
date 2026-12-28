@@ -114,9 +114,54 @@ describe("clientFor", () => {
       serve({ body: [tag(1, "/a/note"), tag(2, "/a/memo")] }, { body: tag(3, "/a/note") });
 
       expect(await call("/a", "all", [])).toEqual([1, 2]);
+      expect(refuse).toHaveBeenCalledTimes(2);
 
       refuse.mockImplementation(() => "made" as never);
       expect(await call("/a", "all", [])).toBe("made");
+    });
+
+    it("will give the value as it was sent if it waits again once settled", async () => {
+      const { call, clientFor } = client();
+      const wait = vi.fn(() => {
+        throw Promise.resolve();
+      });
+
+      clientFor(base(wait), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      expect(await call("/a", "all", [])).toBe(1);
+      expect(wait).toHaveBeenCalledTimes(2);
+    });
+
+    it("will stop waiting when the call is aborted or times out", async () => {
+      const { api, clientFor } = client();
+      const stop = new AbortController();
+      const never = () => {
+        throw new Promise(() => {});
+      };
+
+      clientFor(base(never), "/a", "Note");
+      serve({ body: tag(1, "/a/note") }, { body: tag(1, "/a/note") });
+
+      await expect(api.a.with({ timeout: 20 }).one()).rejects.toThrow(/timed out|timeout/i);
+
+      const waiting = api.a.with({ signal: stop.signal }).one();
+
+      setTimeout(() => stop.abort(new Error("Gone.")), 10);
+      await expect(waiting).rejects.toThrow("Gone.");
+    });
+
+    it("will not start waiting for a call aborted as its reply was read", async () => {
+      const { api, clientFor } = client();
+      const stop = new AbortController();
+
+      clientFor(base(() => {
+        stop.abort(new Error("Gone."));
+        throw new Promise(() => {});
+      }), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      await expect(api.a.with({ signal: stop.signal }).one()).rejects.toThrow("Gone.");
     });
 
     it("will throw what else it throws", async () => {

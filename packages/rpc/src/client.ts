@@ -1,4 +1,4 @@
-import { parse, stringify } from "./codec";
+import { decode, parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
 import { kebab } from "./kebab";
@@ -52,37 +52,48 @@ export type Remote<T> = 0 extends 1 & T ? any : (T extends Call ? (...args: Para
   with(options: CallOptions): Remote<T>;
 };
 
+const aborted = (signal: AbortSignal) =>
+  new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+
 export function client<T = any>(initial: ClientOptions = {}) {
   const options = { ...initial };
   const { add, define, rebuild } = registry({ ...ERRORS, ...initial.errors });
 
   const standIns = new Map<string, { fromServer?(value: unknown): unknown }>();
 
-  async function made(text: string): Promise<unknown> {
+  async function made(text: string, signal?: AbortSignal): Promise<unknown> {
+    const sent = JSON.parse(text);
     const waited = new Set<object>();
+    const refused = new Set<object>();
 
     const read = (value: unknown, addresses: string[]) => {
       const Type = addresses.map(address => standIns.get(address)).find(Type => Type?.fromServer);
 
-      if (!Type) return value;
+      if (!Type || refused.has(Type)) return value;
 
       try {
         return Type.fromServer!(value);
       } catch (thrown) {
         if (!(thrown instanceof Promise)) throw thrown;
-        if (waited.has(Type)) return thrown.catch(() => {}), value;
+
+        const settled = thrown.catch(() => void refused.add(Type));
+
+        if (waited.has(Type)) return value;
 
         waited.add(Type);
-        throw thrown;
+        throw settled;
       }
     };
 
     for (;;)
       try {
-        return parse(text, read);
+        return decode(sent, read);
       } catch (thrown) {
         if (!(thrown instanceof Promise)) throw thrown;
-        await thrown.catch(() => {});
+        await (signal ? Promise.race([thrown, aborted(signal)]) : thrown);
       }
   }
 
@@ -109,15 +120,15 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
     await options.reply?.(res);
 
-    return settle(res);
+    return settle(res, init.signal ?? undefined);
   }
 
-  async function settle(res: Response): Promise<unknown> {
+  async function settle(res: Response, signal?: AbortSignal): Promise<unknown> {
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 
     if (res.status === 204) return undefined;
     if (type === "application/problem+json") throw rebuild(parse(await res.text()) as Problem);
-    if (res.ok && type === "application/json") return made(await res.text());
+    if (res.ok && type === "application/json") return made(await res.text(), signal);
 
     throw Object.assign(new HttpError(await res.text()), { status: res.status });
   }
@@ -132,7 +143,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
    *
    * `through` sends its calls - `call`, unless given.
    * `Base.client({ address, name }, send)` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
-   * Its static `fromServer(value)`, if any, makes each instance a call returns, of what its `toJSON` gave. A promise it throws is awaited and the value tried once more - thrown again, the value arrives as it was sent.
+   * Its static `fromServer(value)`, if any, makes each instance a call returns, of what its `toJSON` gave. A promise it throws is awaited and the value tried once more - one that rejects, or is thrown again, leaves the value as it was sent.
    */
   function clientFor(Base: unknown, path: string, name: string, through: (path: string, name: string, body: unknown[]) => Promise<unknown> = call): unknown {
     const base = Base as { name?: string; client?: (link: Link, send: Send) => unknown } | undefined;

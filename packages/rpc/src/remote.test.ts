@@ -160,11 +160,12 @@ describe("addressesOf", () => {
 
   class Memo extends Note {}
 
-  it("will give where a class, or the nearest it extends, is served", () => {
-    expect(addressesOf(new Memo())).toBeUndefined();
+  it("will give where a class is served, and nothing for a subclass that is not", () => {
+    expect(addressesOf(new Note())).toBeUndefined();
 
     serverFor({ "/a/note": { Note }, "/b/note": { Note } });
-    expect(addressesOf(new Memo())).toEqual(["/a/note", "/b/note"]);
+    expect(addressesOf(new Note())).toEqual(["/a/note", "/b/note"]);
+    expect(addressesOf(new Memo())).toBeUndefined();
 
     serverFor({ "/memo": { Memo } });
     expect(addressesOf(new Memo())).toEqual(["/memo"]);

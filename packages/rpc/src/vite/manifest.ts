@@ -2,7 +2,7 @@ import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
 import { kebab } from "../kebab";
-import { serverFor, type Standing } from "../remote";
+import type { serverFor, Standing } from "../remote";
 import { RESERVED, type Tree as CallTree } from "../route";
 import type { ErrorClass, Parent, ClientClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
@@ -325,7 +325,7 @@ export class Calls extends Manifest {
     ].join("\n");
   }
 
-  async build(gates: Map<string, () => Promise<unknown>>, load: Load, route: Route, verify: (file: string, exports: Exports) => void, base = "") {
+  async build(serve: typeof serverFor, gates: Map<string, () => Promise<unknown>>, load: Load, route: Route, verify: (file: string, exports: Exports) => void, base = "") {
     const layout = this.layout(gates);
     const errors: Record<string, unknown> = {};
     const classes: Record<string, Record<string, unknown>> = {};
@@ -337,7 +337,7 @@ export class Calls extends Manifest {
         lists[address] = behind(exposed, base, pattern => gates.has(pattern));
       }
 
-    const held = serverFor(classes, lists, this.last);
+    const held = serve(classes, lists, this.last);
 
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};
