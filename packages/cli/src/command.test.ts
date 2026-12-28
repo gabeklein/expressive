@@ -1098,6 +1098,27 @@ describe('add', () => {
       expect(lines).toEqual(['html=false', 'html=true', 'html=true']);
     });
 
+    it('will load for a command below, which takes its options too', async () => {
+      const load = vi.fn(async () => ({ default: Web }));
+
+      class Build extends Model {
+        dev = get(Dev);
+
+        run() {
+          lines.push(`html=${this.dev.web.html}`);
+        }
+      }
+
+      class Dev extends Model {
+        web: Web = add(load);
+        build = cmd({ from: Build });
+      }
+
+      expect(await call(Dev, 'build', '--no-html')).toBe(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(lines).toEqual(['html=false']);
+    });
+
     it('will add nothing when it finds none', async () => {
       const load = vi.fn(async () => undefined);
 
