@@ -32,6 +32,16 @@ const { html, text } = await render(<Receipt total="$20" url="https://example.co
 
 Styles with no equivalent in email, such as `position`, make `render` reject and name the element.
 
+To see an email in a page as it will be sent, wrap it in `Preview`:
+
+```tsx
+import { Preview } from "@expressive/email/preview";
+
+<Preview>
+  <Receipt total="$20" url="https://example.com" />
+</Preview>
+```
+
 Sending is yours: pass `html` and `text` to any mail service.
 
 The full guide is `skills/expressive-email/SKILL.md` in this package.

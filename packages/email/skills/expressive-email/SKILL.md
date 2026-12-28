@@ -80,6 +80,76 @@ States and media queries go in a `<style>` in the head, marked `!important` over
 
 `flexDirection: 'column'` stacks a row. No other layout change is allowed in a condition.
 
+## Preview
+
+`Preview` from `@expressive/email/preview` shows its children as `render` writes them, in an `<iframe>` that runs no scripts. It needs a page rendered by `@expressive/dom`.
+
+```tsx
+<Preview fallback="Rendering…" catch={(error, self) => { self.fallback = error.message; }}>
+  <Receipt total="$20" url="https://example.com" />
+</Preview>
+```
+
+- Renders again when children change, and in Vite after a hot update.
+- What `render` rejects goes to its `catch`, or the nearest above.
+- The frame is as wide as its container and as tall as the window; `style` overrides.
+- Models above it are available to the email. The email is not live - a Model changing later does not render it again. Pass what changes as props, or change `key`.
+- A caller's `_rule` does not reach elements written directly inside `<Preview>`. Put them in a component with its own `style()`.
+
+In an `@expressive/dev` app, a folder of templates can be routes, framed by one `Preview`. A route's default export is the email with sample props; the template is a named export for sending:
+
+```tsx
+// emails/app/(receipt).tsx - /receipt
+export function Receipt({ total }: { total: string }) {
+  return <Email>…</Email>;
+}
+
+export default () => <Receipt total="$20" />;
+```
+
+```tsx
+// emails/app/index.tsx
+import { NavLinks, Route } from '@expressive/dev';
+import { Preview } from '@expressive/email/preview';
+import type { Component } from '@expressive/mvc';
+
+export default class Emails extends Route {
+  Layout({ children }: { children?: Component.Node }) {
+    const { path } = this.router;
+
+    return (
+      <>
+        <NavLinks />
+        {path !== '/' && <Preview key={path}>{children}</Preview>}
+      </>
+    );
+  }
+
+  Catch({ error }: { error: Error }) {
+    return <pre>{error.message}</pre>;
+  }
+}
+```
+
+- `key` renders the next email on navigation.
+- Run it as its own app: `cd emails && expressive dev`. Under the main `app/`, a build ships the templates and prerenders each as a public page.
+- Server code imports `Receipt` and passes real props.
+
+## Testing
+
+Render every sample. It rejects for a style email has no form for:
+
+```tsx
+const samples = import.meta.glob<{ default: () => any }>('./app/\\(*\\).tsx', { eager: true });
+
+it.each(Object.entries(samples))('%s', async (_, { default: Sample }) => {
+  const { html, text } = await render(<Sample />);
+
+  expect(Buffer.byteLength(html)).toBeLessThan(102_000); // Gmail clips a longer message
+  expect(text).toMatchSnapshot();
+});
+```
+
 ## Notes
 
 - Image and link URLs must be absolute.
