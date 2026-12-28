@@ -4,7 +4,7 @@
 "@expressive/postgres": minor
 ---
 
-An entity class a client module imports from a server module works on the client, under `@expressive/dev` or `@expressive/rpc`.
+An entity class a client module imports from a server module works on the client, under `@expressive/web` or `@expressive/rpc`.
 
 - Each package gains an `rpc-runtime` entry, imported only by generated code - the stand-in's base class. The class body, fields and methods stay on the server.
 - `Type.server()` returns the function answering a stand-in's requests as `Remote.handle` does - validation, rules, hooks - for a class with a `read` or `write`.

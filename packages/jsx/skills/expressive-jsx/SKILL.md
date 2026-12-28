@@ -7,7 +7,7 @@ description: The base JSX host (@expressive/jsx) - the reconciler, style engine 
 
 The renderer core: vnodes, the reconciler, the style engine (`style`, `Style`, `Css`) and the JSX runtime. A host supplies the platform - nodes, props, styles - and gets components, Models, suspense, boundaries, portals, transitions and hot reload from the core.
 
-Apps never import it - `@expressive/dom` (and `@expressive/dev` on top of it) is the host an app uses. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
+Apps never import it - `@expressive/dom` (and `@expressive/web` on top of it) is the host an app uses. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
 
 ## Portable components
 

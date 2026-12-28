@@ -21,8 +21,9 @@ packages/dom    - Browser renderer without React (@expressive/dom)
 packages/rpc    - Typed server calls for a Vite client build (@expressive/rpc)
 packages/cli    - Commands from Models, one bin across packages (@expressive/cli)
 packages/env    - Typed .env access and the `expressive env` command (@expressive/env)
-packages/dev    - App host over Vite: dom, file routes, rpc (@expressive/dev)
-packages/mdx    - MDX pages for /dev apps, unstyled or on Prose and Docs (@expressive/mdx)
+packages/dev    - App base over Vite: api/, rpc, file routes for a platform to show (@expressive/dev)
+packages/web    - Web apps: the browser platform on /dev, all an app installs (@expressive/web)
+packages/mdx    - MDX pages for /web apps, unstyled or on Prose and Docs (@expressive/mdx)
 packages/email  - Email components and rendering on dom (@expressive/email)
 packages/orm    - Entities on Model, driver contract, Query, memory driver (@expressive/orm)
 packages/sql    - SQL generator, datatypes, SQLite; re-exports orm (@expressive/sql)
@@ -151,7 +152,7 @@ A green `tsc --noEmit` + `bun run build` says nothing about whether a browser-fa
 
 ### Releasing
 
-- `@expressive/mvc`, `@expressive/jsx`, `@expressive/react`, `@expressive/url`, `@expressive/inspect`, `@expressive/dom`, `@expressive/steps`, `@expressive/rpc`, `@expressive/cli`, `@expressive/env`, `@expressive/dev`, `@expressive/mdx`, `@expressive/email`, `@expressive/orm`, `@expressive/sql`, and `@expressive/postgres` are published.
+- `@expressive/mvc`, `@expressive/jsx`, `@expressive/react`, `@expressive/url`, `@expressive/inspect`, `@expressive/dom`, `@expressive/steps`, `@expressive/rpc`, `@expressive/cli`, `@expressive/env`, `@expressive/dev`, `@expressive/web`, `@expressive/mdx`, `@expressive/email`, `@expressive/orm`, `@expressive/sql`, and `@expressive/postgres` are published.
 - Merged changesets accumulate on `main`; CI maintains a "Version Packages" PR (`changeset version`). Merging that PR triggers `changeset publish` from CI. No local publishing.
 
 ## Guardrails

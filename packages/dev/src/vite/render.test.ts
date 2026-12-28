@@ -4,9 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { BuildOptions } from "./build";
 import type { Kept } from "./modules";
-import type { Rendered } from "../web/shell";
-import { launch } from "./render";
+import type { Rendered } from "@expressive/web/shell";
+import { Web } from "@expressive/web/web";
+import { launch as start } from "./render";
+
+const launch = (root: string, options?: BuildOptions, kept?: Kept) => start(root, options, kept, Web.new());
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const CONFIG = `export default {
@@ -43,7 +47,7 @@ describe("launch", { timeout: 30_000 }, () => {
 
   it("will not take the copy of the renderer that read the routes for a duplicate", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const root = project({ "app/index.tsx": `import { style } from "@expressive/dev"; export default style(() => <p>home</p>, { color: "teal" });` });
+    const root = project({ "app/index.tsx": `import { style } from "@expressive/web"; export default style(() => <p>home</p>, { color: "teal" });` });
 
     delete (globalThis as Record<symbol, unknown>)[Symbol.for("@expressive/jsx")];
 
@@ -59,7 +63,7 @@ describe("launch", { timeout: 30_000 }, () => {
   it("will render a routed page at its path with the rules and head elements it used", async () => {
     const root = project({
       "app/index.tsx": `
-        import { Route, style } from "@expressive/dev";
+        import { Route, style } from "@expressive/web";
         function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
         style(Layout, { color: "teal" });
         export default class Site extends Route { Layout(props) { return <Layout>{props.children}</Layout>; } Index() { return <h1>home</h1>; } }

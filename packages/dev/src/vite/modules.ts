@@ -38,7 +38,7 @@ const BLANK = `const Blank = new Proxy(Error, {
  * but for a blank class per class one exports by name, or re-exports from another, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
-export function stubbed(root: string, types?: RouteTypes, name = "@expressive/dev") {
+export function stubbed(root: string, name: string, types?: RouteTypes) {
   const built = ["@expressive/dev", name].flatMap(from => [`${from}/fetch`, `${from}/node`]);
   const dirs = [root, realpathSync(root)].map(dir => normalizePath(join(dir, "api")) + "/");
   const app = canonical(join(root, "app"), types);
@@ -95,7 +95,7 @@ async function blanks(id: string, api: (from: string, file: string) => Promise<b
   return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
-const modules = (load: Modules["load"], types?: RouteTypes, name?: string): Modules => ({
+const modules = (load: Modules["load"], name: string, types?: RouteTypes): Modules => ({
   name,
   types,
   exports: async (source, path) => (await scanExports(source, path)).exports,
@@ -103,7 +103,7 @@ const modules = (load: Modules["load"], types?: RouteTypes, name?: string): Modu
 });
 
 /** Route modules read in the dev server's routes environment - the app's plugins, `define` and mode, and Vite's module cache, dropped after a module fails. */
-export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, types?: RouteTypes, name?: string): Modules {
+export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGraph, "invalidateAll">, name: string, types?: RouteTypes): Modules {
   return modules(async files => {
     const read = (id: string, name: string) => runner.import(id).then(found => found[name], () => undefined);
     const Component = await read(COMPONENT, "Component");
@@ -123,7 +123,7 @@ export function devModules(runner: ModuleRunner, graph: Pick<EnvironmentModuleGr
     }
 
     return loaded;
-  }, types, name);
+  }, name, types);
 }
 
 /** One load of route modules: what it ran under, when it began, and the files it evaluated. */
@@ -145,8 +145,8 @@ const unchanged = ({ at, evaluated }: Batch) => evaluated.every(file => (statSyn
  *
  * A load in `kept` serves again until a file it evaluated changes. One where a module failed isn't kept.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = [], name = "@expressive/dev", given?: () => PluginOption[]): Modules {
-  const stubs = stubbed(root, types, name);
+export function routeModules(root: string, name: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = [], given?: () => PluginOption[]): Modules {
+  const stubs = stubbed(root, name, types);
   const under = { root, resolve, mode, types: [...(types?.keys() ?? [])] };
 
   const load = async (files: string[]) => {
@@ -205,7 +205,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
     }
 
     return files.map(file => loaded.get(file)!);
-  }, types, name);
+  }, name, types);
 }
 
 /** The app's `vite.config`, as a build reads it, with the plugins `given` by the command, less the host's own and those a build doesn't apply - the rest applied at generation without their build-end hooks. */

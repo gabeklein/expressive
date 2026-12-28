@@ -1,4 +1,4 @@
-import { Css } from '@expressive/dev';
+import { Css } from '@expressive/web';
 
 /**
  * The `Css` pack of `Prose` and `Docs`, to style pieces that match them.

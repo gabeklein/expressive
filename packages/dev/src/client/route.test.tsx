@@ -1,4 +1,4 @@
-/** @jsxImportSource @expressive/dev */
+/** @jsxImportSource @expressive/dom */
 
 import { renderToString } from "@expressive/dom/server";
 import { Route, Redirect as RouterRedirect } from "@expressive/url";

@@ -17,7 +17,8 @@ A class-based state backbone - reactive MVC in plain classes, rendered by React 
 | `@expressive/url`    | Published | Host-agnostic, class-based router built on MVC.                   |
 | `@expressive/inspect` | Published | In-process inspector: registry, ownership tree, path queries, journal. |
 | `@expressive/rpc`    | Preview   | Typed server calls for a Vite client build - one folder of modules, stubs on the client. |
-| `@expressive/dev`    | Preview   | App host: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
+| `@expressive/web`    | Preview   | Web apps: `expressive dev`/`dev build`, file routes, `api/` routes and calls, gates. |
+| `@expressive/dev`    | Preview   | The base below it, installed alone to serve `api/` without pages.                    |
 | `@expressive/mdx`    | Preview   | `.mdx` pages for a `/dev` app, unstyled or on `Prose` and `Docs`: sidebar, contents, search, theme switch. |
 | `@expressive/steps`  | Preview   | Multi-step processes as Models: steps, resets, waits, retries, concurrency gates. In-process. |
 
@@ -350,7 +351,8 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 ### Server
 
 - `expressive-rpc` - `@expressive/rpc`: the api folder, module rules, http errors, gates and `Current`, client `configure`, Worker/Node deploy, limits
-- `expressive-dev` - `@expressive/dev`: app layout, route module exports, `api/` routes, calls and gates, commands
+- `expressive-web` - `@expressive/web`: app layout, route module exports, `api/` routes, calls and gates, commands
+- `expressive-dev` - `@expressive/dev`: `api/` served alone, and `Platform` for a package that shows pages its own way
 - `expressive-mdx` - `@expressive/mdx`: `.mdx` pages in `app/`, components without imports, `Prose` and `Docs`, code blocks, callouts, search, theming
 - `expressive-email` - `@expressive/email`: templates in JSX and `style()`, `render` to HTML and text, what it turns into tables or refuses, preview on a page
 

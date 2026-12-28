@@ -10,15 +10,12 @@ import type { Kept } from "./modules";
 import type { Platform } from "../platform";
 import { command } from "./plugin";
 import { hasPages, resolveProject } from "./project";
-import { Browser } from "../web";
 
 export interface BuildOptions {
   /** Unminified client output with stable filenames and no sourcemaps. */
   pretty?: boolean;
   /** Default true; false builds in memory. */
   write?: boolean;
-  /** Default true; false skips prerendering, leaving every page to the browser. Otherwise each static page renders to `dist/client/<path>/index.html` after the build, keeping the empty shell as `200.html`; skipped when `write` is false, and a failure warns and leaves every page to the browser. */
-  html?: boolean;
   /** Default true; false skips copying `.env` files into `process.env` - during the build and at the built server's boot. `env` reads them either way. */
   env?: boolean;
 }
@@ -64,18 +61,12 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
   };
 }
 
-/** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
-export async function runBuild(root = process.cwd(), { html = true, ...options }: BuildOptions = {}): Promise<void> {
-  const browser = Browser.new({ html });
-
-  try {
-    await buildApp(root, options, browser);
-  } finally {
-    browser.set(null);
-  }
-}
-
-export async function buildApp(root: string, options: BuildOptions, platform: Platform): Promise<void> {
+/**
+ * `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present.
+ *
+ * A project with pages needs a `platform`, whose `built` then finishes them, unless `write` is false. Unstable, as `Platform` is.
+ */
+export async function runBuild(root = process.cwd(), options: BuildOptions = {}, platform?: Platform): Promise<void> {
   if (options.env !== false) register();
 
   const kept: Kept = [];
@@ -83,9 +74,9 @@ export async function buildApp(root: string, options: BuildOptions, platform: Pl
   await build(clientBuild(root, options, kept, platform));
   await build(serverBuild(root, options, kept, platform));
 
-  if (options.write === false || !hasPages(resolveProject(root))) return;
+  if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return;
 
-  await platform.built?.({
+  await platform.built({
     dir: resolve(root, "dist", "client"),
     async *pages() {
       yield* (await import("./prerender")).prerender(root, options, kept, platform);

@@ -1,29 +1,22 @@
 import { command } from "@expressive/cli";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { Browser } from "../web";
 import Dev from "./dev";
 
-const buildApp = vi.hoisted(() => vi.fn(async () => {}));
+const runBuild = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("../vite/build", () => ({ buildApp }));
+vi.mock("../vite/build", () => ({ runBuild }));
 
 const out = { log: vi.fn(), error: vi.fn() };
 const dev = command(Dev);
 const build = (argv: string[]) => dev(["build", ...argv], out);
-const ran = () => (buildApp.mock.lastCall as unknown[] as [string, object, Browser]);
+const ran = () => (runBuild.mock.lastCall as unknown[] as [string, object, unknown]);
 
-beforeEach(() => buildApp.mockClear());
+beforeEach(() => runBuild.mockClear());
 
 it("will build", async () => {
   expect(await build([])).toBe(0);
-  expect(ran()).toEqual([process.cwd(), { pretty: false, env: true }, expect.any(Browser)]);
-  expect(ran()[2].html).toBe(true);
-});
-
-it("will build without prerendering on --no-html", async () => {
-  expect(await build(["--no-html"])).toBe(0);
-  expect(ran()[2].html).toBe(false);
+  expect(ran()).toEqual([process.cwd(), { pretty: false, env: true }, undefined]);
 });
 
 it("will build with --pretty", async () => {
@@ -34,5 +27,5 @@ it("will build with --pretty", async () => {
 it("will not build on an unknown option", async () => {
   expect(await build(["--ugly"])).toBe(2);
   expect(out.error.mock.calls[0][0]).toMatch(/^Unknown option --ugly\./);
-  expect(buildApp).not.toHaveBeenCalled();
+  expect(runBuild).not.toHaveBeenCalled();
 });

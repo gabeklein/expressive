@@ -34,8 +34,8 @@ export type Loaded = { module: Record<string, unknown>; component?: boolean; rou
 
 /** How generation reads route modules: the names a source exports, and the modules themselves, imported in Node. */
 export interface Modules {
-  /** The platform's package - default `@expressive/dev`. */
-  name?: string;
+  /** The platform's package. */
+  name: string;
   types?: RouteTypes;
   exports(source: string, path: string): Promise<Iterable<string>>;
   load(files: string[]): Promise<Loaded[]>;
@@ -122,7 +122,7 @@ export interface ServerModule {
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "files", "used", "loads", "preload", "App"];
 
 export async function generateRoutes(appDir: string, outDir: string, modules: Modules): Promise<string> {
-  const { name = "@expressive/dev" } = modules;
+  const { name } = modules;
   const root = await scanApp(appDir, modules);
 
   assignAliases(root, new Set(RESERVED));
@@ -675,7 +675,7 @@ const threw = (error: unknown) => {
   return GLOBALS.test(text) ? `${text} - keep browser globals out of module scope and field initialisers` : text;
 };
 
-function read(name: string, loaded: Loaded, leaf: boolean, platform = "@expressive/dev"): Partial<RouteNode> {
+function read(name: string, loaded: Loaded, leaf: boolean, platform: string): Partial<RouteNode> {
   if ("error" in loaded) throw new Error(`${name}: ${LOAD}. Loading it threw: ${threw(loaded.error)}`);
 
   const value = loaded.module.default;
