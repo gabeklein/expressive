@@ -3,7 +3,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, expect, it, vi } from "vitest";
 
 import { Current, install, within } from "./context";
-import { serverFor } from "./remote";
+import { serverFor as served } from "./remote";
+
+const serverFor = (classes: Record<string, Record<string, unknown>>, gates: Record<string, string[]> = {}) =>
+  served(classes, { ...Object.fromEntries(Object.keys(classes).map(address => [address, []])), ...gates });
 
 describe("serverFor", () => {
   class Base {
@@ -28,7 +31,7 @@ describe("serverFor", () => {
     const server = vi.fn(() => answer);
     const served = serverFor({ "/note": { Note: { server } } });
 
-    expect(server.mock.calls).toEqual([[{ address: "/note", name: "Note" }]]);
+    expect(server.mock.calls).toEqual([[{ address: "/note", name: "Note", gates: [] }]]);
 
     served["/note"](1);
     served["/note"](2);
@@ -47,6 +50,17 @@ describe("serverFor", () => {
     Kept.server = vi.fn((): (() => string) => () => "new");
     expect([ask(), ask()]).toEqual(["new", "new"]);
     expect(Kept.server).toHaveBeenCalledTimes(1);
+  });
+
+  it("will give a class the gates it is behind, asking again only when they change", () => {
+    const Gated = { server: vi.fn(({ gates }: { gates: string[] }) => () => gates) };
+    const ask = (...gates: string[]) => serverFor({ "/a/gated": { Gated } }, { "/a/gated": gates })["/a/gated"](0);
+
+    expect([ask("/"), ask("/")]).toEqual([["/"], ["/"]]);
+    expect(Gated.server).toHaveBeenCalledTimes(1);
+
+    expect(ask("/", "/a")).toEqual(["/", "/a"]);
+    expect(Gated.server).toHaveBeenCalledTimes(2);
   });
 
   it("will call a static server in no request, and the function it returns in the one asking", async () => {

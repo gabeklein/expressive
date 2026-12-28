@@ -350,7 +350,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
             if (gate) gates.set(key, gate);
           }
 
-        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports));
+        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports), base);
 
         return handler(tree, { dev: true, base, errors, signatures })(request);
       };
