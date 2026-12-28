@@ -1,5 +1,3 @@
 import { Admin } from "../../server/admin";
 
-export default () => {
-  Admin.new();
-};
+export default () => Admin.new();

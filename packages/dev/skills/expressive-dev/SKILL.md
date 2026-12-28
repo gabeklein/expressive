@@ -284,9 +284,7 @@ export function GET(this: { id: string }) {
 }
 
 // api/account/index.ts - the folder's gate
-export default () => {
-  Session.new(); // async new() throws Unauthorized to refuse
-};
+export default () => Session.new(); // async new() throws Unauthorized to refuse
 
 // api/account/(me).ts
 export const GET = () => Session.get().user;
@@ -299,7 +297,7 @@ export default () => legacy.fetch;
 - HEAD runs `GET`'s side effects, and GETs get prefetched - nothing that changes state on `GET`. Logout is `POST`.
 - A throw other than `HttpError` in a route or gate: logged 500, message in dev only.
 - `default` in a route: catch-all for every method on its path and below it where no deeper route matches - the rest in `Current.get().params["*"]`. Routes take no arguments, so return the handler - a returned function (from a verb too) is called with `(request, env, ctx)`. The path is not rewritten - give the mounted app its base path (`basePath("/api/legacy")`). Bind a `fetch` that needs `this`.
-- `default` in a folder's `index.ts`: the folder's gate, before every route and call below, and the route named for the folder beside it, outermost first, on unmatched paths too. Finish to pass, throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500), return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's. Verbs in an `index.ts` fail, and so does one exporting nothing or misspelling `default` - dev refuses the folder's requests until fixed. One exporting anything else has no gate.
+- `default` in a folder's `index.ts`: the folder's gate, before every route and call below, and the route named for the folder beside it, outermost first, on unmatched paths too. Return something truthy to pass - `true`, a Model. Throw to refuse (`HttpError` → its status as JSON `{ message }`, else logged 500); returning nothing or anything falsy refuses with a 403. Return a `Response` or fetch handler to answer, `Current.get().next()` to wrap. Its Models are `X.get()`-able below until the request ends. Sees its own folder's params; routes see the full match's. Verbs in an `index.ts` fail, and so does one exporting nothing or misspelling `default` - dev refuses the folder's requests until fixed. One exporting anything else has no gate.
 - No route for the path - a gate's or a plain module's included: JSON 404, never the shell.
 - Exact, case-sensitive, on decoded segments (`/api/caf%C3%A9` → `api/(café).ts`); fixed beats a param beats a rest or `default`, no backtracking - `/api/admin/users` 404s under `api/admin/` without `(users).ts`. So `api/convoy/[id].ts` serves `/api/convoy/:id` under `api/convoy/index.ts`'s gate, and `api/convoy/(maker).ts` keeps `maker` from ever being an id. A bad `%` escape is 400; an empty segment never matches, except inside a rest after its first.
 - Params arrive decoded, slashes included - never join one onto a file path.
@@ -307,7 +305,7 @@ export default () => legacy.fetch;
 
   ```ts
   // api/account/index.ts - gates account/, (account).ts and account.ts beside it
-  export default () => void Session.new();
+  export default () => Session.new();
 
   // api/(account).ts - GET /api/account
   export const GET = () => Session.get().user;
@@ -340,7 +338,7 @@ Server code a route uses sits in its folder. In a route folder or `app/`: `_inde
 
 ```ts
 // app/(admin)/_index.ts - gates (admin)/ and below; calls at POST /admin/<name>
-export default () => void Session.new();
+export default () => Session.new();
 export class Taken extends Error { status = 409; }
 export async function rename(id: string, name: string) { /* throw new Taken(...) to refuse */ }
 
@@ -353,7 +351,7 @@ import { rename, Taken } from "./_index";
 
 - Async exports the client imports are calls, as from a plain `api/` module - same wire, stubs, imported-only serving, `Error` classes by id (`/admin#Taken`), types. Nothing else imports from a `_` module on the client.
 - A named module's name is free - no route needed, several per folder. `_name.ts` beside a leaf `(name).tsx` is fine; beside a `(name)/` folder it fails - that folder's module is `(name)/_index.ts`.
-- `default` is a gate, never a call - re-exported too (`export { default } from`; `export *` carries none): `_index.ts`'s gates its folder and below, a named one's its own calls. Outermost first (`app/_index.ts` first), before every call, each time - `api/` gate semantics: throw to refuse (`HttpError` → status), `next` wraps, gate Models `X.get()`-able in the call. Nothing runs on page loads - guard a page from its Route. `api/index.ts` doesn't gate `_` calls.
+- `default` is a gate, never a call - re-exported too (`export { default } from`; `export *` carries none): `_index.ts`'s gates its folder and below, a named one's its own calls. Outermost first (`app/_index.ts` first), before every call, each time - `api/` gate semantics: return something truthy to pass, throw to refuse (`HttpError` → status), `next` wraps, gate Models `X.get()`-able in the call. Nothing runs on page loads - guard a page from its Route. `api/index.ts` doesn't gate `_` calls.
 - Direct imports only from the module's own folder and below - client and server, `api/` too, any path spelling. The build holds `index.html` to it as well; dev can't - Vite gives every module request `index.html` as its importer. A leaf `(claim).tsx` may import a sibling `./_report`; keep a module to one route with `(route)/_index.ts`. Shared server code goes in `api/`. A plain module in the folder may re-export a `_` module's calls further out - only stubs reach the client and gates still run: gates, not the import rule, are the security boundary.
 - Pages answer GET, calls POST - a call never shadows a page; other methods on page paths behave as before. One server serves both, dev and both targets.
 - Stubbed at generation and prerendering; never in the client bundle. Workers get stubs from `_` and `api/` under the same rules.

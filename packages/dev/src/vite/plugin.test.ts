@@ -1058,7 +1058,7 @@ describe("vite host", () => {
     "app/index.tsx": PAGE,
     "api/shop/index.ts": `
       import { Current, Unauthorized } from "@expressive/rpc";
-      export default () => { if ((globalThis.hostCurrent ?? Current).get().request.headers.has("x-deny")) throw new Unauthorized("Sign in"); };
+      export default () => { if ((globalThis.hostCurrent ?? Current).get().request.headers.has("x-deny")) throw new Unauthorized("Sign in"); return true; };
     `,
     "api/shop.ts": "export async function price() { return 3; }",
     "app/(shop)/index.tsx": "import { price } from '../../api/shop'; export default () => price",
@@ -1487,7 +1487,7 @@ describe("vite host", () => {
     const server = await serve(project({
       "index.ts": `export default { target: "fetch" };`,
       "app/index.tsx": PAGE,
-      "api/index.ts": "export default () => {}",
+      "api/index.ts": "export default () => true",
       "api/shop/index.ts": `export default () => { throw new Error("Sign in"); };`,
       "api/shop.ts": "export async function price() { return 3; }",
       "api/tally.ts": "export async function add(a: number, b: number) { return a + b; }",
@@ -1512,7 +1512,7 @@ describe("vite host", () => {
 
     const root = realpathSync(project({
       "app/index.tsx": PAGE,
-      "api/vault/index.ts": "const { Current, Redirect } = (globalThis as any).hostRpc; export default () => { if (!Current.get().request.headers.has('x-pass')) throw new Redirect('/login'); };",
+      "api/vault/index.ts": "const { Current, Redirect } = (globalThis as any).hostRpc; export default () => { if (!Current.get().request.headers.has('x-pass')) throw new Redirect('/login'); return true; };",
       "api/vault.ts": "export async function open(code: string) { return code; }",
       "api/broken.ts": "export async function open( {",
       "api/billing.ts": "if (!process.env.BILLING_KEY_UNSET) throw new Error('BILLING_KEY is not set.'); export async function pay() {}",
@@ -1577,10 +1577,10 @@ describe("vite host", () => {
       "index.html": "<html><body></body></html>",
       "app/index.tsx": PAGE,
       "server/session.ts": `${MVC} export class Session extends Model { user = "ann"; }`,
-      "app/_index.ts": `${RPC} import { Session } from "../server/session"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); Session.new(); (globalThis as any).order = ["root"]; }; export async function ping() { return "pong"; }`,
+      "app/_index.ts": `${RPC} import { Session } from "../server/session"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); Session.new(); (globalThis as any).order = ["root"]; return true; }; export async function ping() { return "pong"; }`,
       "app/(admin)/index.tsx": `import * as report from "./_report"; import { save, Taken } from "./_index"; import { ping } from "../_index"; export default () => <h1>{String([report, save, Taken, ping])}</h1>;`,
       "app/(admin)/_index.ts": "export class Taken extends Error { status = 409; } export async function save(name: string) { if (name === 'taken') throw new Taken('taken'); return name; } export async function hidden() {}",
-      "app/(admin)/_report.ts": `import { Session } from "../../server/session"; export default () => void (globalThis as any).order.push("report"); export async function monthly() { return [(globalThis as any).order, Session.get().user]; }`,
+      "app/(admin)/_report.ts": `import { Session } from "../../server/session"; export default () => (globalThis as any).order.push("report"); export async function monthly() { return [(globalThis as any).order, Session.get().user]; }`,
     };
 
     beforeAll(async () => {
@@ -1744,7 +1744,7 @@ describe("vite host", () => {
       "index.html": "<html><body></body></html>",
       "index.ts": `export default { target: "fetch" };`,
       "app/index.tsx": "import { ping } from './_index'; export default () => <h1>{String(ping)}</h1>;",
-      "server/gate.ts": `${rpc} const has = (name: string) => Current.get().request.headers.has(name); export const gate = () => { if (!has("x-pass")) throw new Forbidden("Sign in."); }; export default () => { if (!has("x-admin")) throw new Forbidden("Admins only."); };`,
+      "server/gate.ts": `${rpc} const has = (name: string) => Current.get().request.headers.has(name); export const gate = () => { if (!has("x-pass")) throw new Forbidden("Sign in."); return true; }; export default () => { if (!has("x-admin")) throw new Forbidden("Admins only."); return true; };`,
       "app/_index.ts": `export { gate as default } from "../server/gate"; export async function ping() { return "pong"; }`,
       "app/(admin)/index.tsx": "import { save } from './_index'; export default () => <h1>{String(save)}</h1>;",
       "app/(admin)/_index.ts": `export { default } from "../../server/gate"; export async function save() { return "saved"; }`,
@@ -1792,9 +1792,9 @@ describe("vite host", () => {
         "index.html": "<html><body></body></html>",
         "index.ts": `export default { target: "fetch" };`,
         "app/index.tsx": PAGE,
-        "app/(order)/_index.ts": "export default function (this: object) { if (Object.keys(this).length) throw new Error('params above'); }",
+        "app/(order)/_index.ts": "export default function (this: object) { if (Object.keys(this).length) throw new Error('params above'); return true; }",
         "app/(order)/[id]/index.tsx": `import { Route } from "@expressive/dev"; import { total } from "./_index"; import { log } from "./_notes"; export default class Order extends Route { id = ""; render() { return <h1>{String([total, log])}</h1>; } }`,
-        "app/(order)/[id]/_index.ts": "export default function (this: { id: string }) { if (this.id === '0') throw new Error('no order 0'); } export async function total(n: number): Promise<string>; export async function total(this: { id: string }, n: number) { return this.id + ':' + n; }",
+        "app/(order)/[id]/_index.ts": "export default function (this: { id: string }) { if (this.id === '0') throw new Error('no order 0'); return true; } export async function total(n: number): Promise<string>; export async function total(this: { id: string }, n: number) { return this.id + ':' + n; }",
         "app/(order)/[id]/_notes.ts": "export async function log(this: { id: string }, n: number) { return 'logged ' + this.id + n; }",
       };
       const { default: app } = await built(project(files));
@@ -2251,7 +2251,7 @@ describe("vite host", () => {
         "app/(admin)/index.tsx": `import { save } from "./_index"; export default () => <h1>{String(save)}</h1>;`,
         "app/(admin)/(r).tsx": `import { monthly } from "./_report"; export default () => <h1>{String(monthly)}</h1>;`,
         "app/(blog)/index.tsx": PAGE,
-        "app/(blog)/_index.ts": "export default () => {};",
+        "app/(blog)/_index.ts": "export default () => true;",
       }));
       const server = await serve(root);
       const logged = vi.spyOn(server.config.logger, "error").mockImplementation(() => {});
@@ -2364,7 +2364,7 @@ describe("vite host", () => {
     it("will refuse in dev the calls at and below a broken module in a [name] folder, at any value of the param", async () => {
       const root = realpathSync(project({
         ...HIDDEN,
-        "app/(order)/[id]/_index.ts": "export default () => {}; export async function total(this: { id: string }) { return this.id; }",
+        "app/(order)/[id]/_index.ts": "export default () => true; export async function total(this: { id: string }) { return this.id; }",
         "app/(order)/[id]/(line)/_index.ts": "export async function add(this: { id: string }) { return 'add ' + this.id; }",
         "app/(order)/[id]/(line)/index.tsx": `import { add } from "./_index"; import { total } from "../_index"; export default () => <h1>{String([add, total])}</h1>;`,
       }));
@@ -2409,7 +2409,7 @@ describe("vite host", () => {
       };
 
       expect(await monthly()).toEqual([500, { message: expect.stringMatching(/^app\/\(admin\)\/_report\.ts: /) }]);
-      writeFileSync(join(root, "app/(admin)/_report.ts"), "export default () => {}; export async function monthly() { return 1; }");
+      writeFileSync(join(root, "app/(admin)/_report.ts"), "export default () => true; export async function monthly() { return 1; }");
       await server.transformRequest("/app/(admin)/index.tsx");
       expect(await monthly()).toEqual([200, 1]);
     });
@@ -2491,9 +2491,9 @@ describe("vite host", () => {
         ...HIDDEN,
         "index.ts": `export default { target: "fetch" };`,
         "server/session.ts": `export const user = () => "SESSION_MARK";`,
-        "app/_index.ts": `import { Current, Forbidden } from "@expressive/rpc"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); }; export async function ping() { return "pong"; }`,
+        "app/_index.ts": `import { Current, Forbidden } from "@expressive/rpc"; export default () => { if (!Current.get().request.headers.has("x-pass")) throw new Forbidden("Sign in."); return true; }; export async function ping() { return "pong"; }`,
         "app/(admin)/_index.ts": "export class Taken extends Error { status = 409; } export async function save(name: string) { if (name === 'taken') throw new Taken('taken'); return name; } export async function hidden() { return 'HIDDEN_MARK'; }",
-        "app/(admin)/_report.ts": `import { user } from "../../server/session"; export default () => {}; export async function monthly() { return user(); }`,
+        "app/(admin)/_report.ts": `import { user } from "../../server/session"; export default () => true; export async function monthly() { return user(); }`,
       });
       const { default: app } = await built(root);
       const call = async (path: string, body = "[]", pass = true) => {
@@ -2600,7 +2600,7 @@ describe("vite host", () => {
   describe("api/", () => {
     const RPC = "const { Current, Forbidden } = (globalThis as any).hostRpc;";
 
-    const PHOTO = { "api/photo/[id]/index.ts": "export default () => {};" };
+    const PHOTO = { "api/photo/[id]/index.ts": "export default () => true;" };
 
     const API = {
       "app/index.tsx": PAGE,
@@ -2608,7 +2608,7 @@ describe("vite host", () => {
       "api/(echo).ts": `${RPC} export async function POST() { return { echo: await Current.get().json() }; }`,
       "api/photo/[id].ts": `${RPC} export function GET() { return [this, Current.get().params]; }`,
       "api/(legacy).ts": "export default () => (request: Request) => Response.json({ path: new URL(request.url).pathname });",
-      "api/admin/index.ts": `${RPC} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Forbidden('Admins only.'); };`,
+      "api/admin/index.ts": `${RPC} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Forbidden('Admins only.'); return true; };`,
       "api/admin/(me).ts": "import name from './store'; export const GET = () => name;",
       "api/admin/store.ts": "export const helper = () => {}; export async function hidden() {} export default 'root';",
     };
@@ -2773,7 +2773,7 @@ describe("vite host", () => {
         "lib/whole.ts": "import * as db from '@routes/db'; import type { Row } from '@routes/db'; export { type Row as R } from '@routes/db'; export type * from '@routes/db'; export const x = db;",
         "api/account.ts": "export type User = { name: string }; export interface Shape {} type Inner = 1; export type { Inner as Kind }; export class Taken extends Error {} export async function account() { return 1; } export async function rename(name: string, loud = false) { return loud ? name.toUpperCase() : name; }",
         "api/(account).ts": "export type Row = {}; export class Gone extends Error {} export const GET = () => 1;",
-        "api/admin/index.ts": "export default () => {};",
+        "api/admin/index.ts": "export default () => true;",
         "api/(hello).ts": "export { greet as GET } from './greet';",
         "api/greet.ts": "export const greet = () => 1;",
         "api/db.ts": "export type Row = {}; export const db = {}; export function helper() {} export default db;",
@@ -2836,9 +2836,9 @@ describe("vite host", () => {
     it("will answer a call the browser loaded at its path, and the route on that path, under the folder's gates", async () => {
       const root = realpathSync(project({
         "app/index.tsx": PAGE,
-        "api/admin/index.ts": `${RPC} import { Admin } from './admin'; export class Staff extends Forbidden {} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Staff('Admins only.'); Admin.new(); };`,
+        "api/admin/index.ts": `${RPC} import { Admin } from './admin'; export class Staff extends Forbidden {} export default () => { if (!Current.get().request.headers.has('x-admin')) throw new Staff('Admins only.'); Admin.new(); return true; };`,
         "api/admin/admin.ts": "const { Model } = (globalThis as any).hostMvc; export class Admin extends Model { name = 'root'; }",
-        "api/admin/desk/index.ts": `${RPC} export class Shut extends Error {} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Shut('Shut.'); };`,
+        "api/admin/desk/index.ts": `${RPC} export class Shut extends Error {} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Shut('Shut.'); return true; };`,
         "api/admin/(desk).ts": "export const GET = () => 'verb';",
         "app/desk.ts": "export { who, lock } from '../api/admin/desk';",
         "api/admin/desk.ts": "import { Admin } from './admin'; export class Locked extends Error { status = 423; } export async function who() { return Admin.get().name; } export async function lock() { throw new Locked('Locked.'); }",
@@ -2870,7 +2870,7 @@ describe("vite host", () => {
       const files = {
         "app/index.tsx": "import { account, Taken } from '../api/account'; export default () => [account, Taken]",
         "app/(admin).tsx": "import { staff } from '../api/admin'; export default () => staff",
-        "api/admin/index.ts": "export default () => {};",
+        "api/admin/index.ts": "export default () => true;",
         "api/admin.ts": "export async function staff() { return 1; } export async function unused() { return 2; }",
         "api/account.ts": "export class Taken extends Error {} export async function account() { return 'acct'; } export async function rename() { return 1; }",
         "api/other.ts": "export async function hidden() { return 3; }",
@@ -2891,12 +2891,12 @@ describe("vite host", () => {
     });
 
     const TRUNK = {
-      "api/index.ts": `${RPC} export default () => { if (!Current.get().request.headers.has('x-key')) throw new Forbidden('No key.'); };
+      "api/index.ts": `${RPC} export default () => { if (!Current.get().request.headers.has('x-key')) throw new Forbidden('No key.'); return true; };
         import { cancel } from './orders'; import { limit } from './lib/limit';
         export async function hello() { return 'hi'; } export async function hidden() { return 'hidden'; } export const helper = 1;
         export * as catalog from './catalog'; export { find as order, Missing } from './orders'; export { cancel, limit }; export * from './more'; export type { Order } from './orders';`,
       "api/orders.ts": "export type Order = {}; export class Missing extends Error {} export async function find(id: string) { if (id === '0') throw new Missing('none'); return id; } export async function cancel() { return 'cancelled'; } export async function refund() { return 'refund'; }",
-      "api/catalog/index.ts": "export default () => {}; export async function get() { return 'got'; } export { cancel as undo } from '../orders'; export * from '..';",
+      "api/catalog/index.ts": "export default () => true; export async function get() { return 'got'; } export { cancel as undo } from '../orders'; export * from '..';",
       "api/more.ts": "export { sizes } from './sizes'; export * from './index';",
       "api/sizes.ts": "export async function sizes() { return 'sizes'; }",
       "api/lib/limit.ts": "export const limit = 3;",
@@ -3080,7 +3080,7 @@ describe("vite host", () => {
       const root = realpathSync(project({
         "app/index.tsx": "import { check } from '../api/admin/desk'; export default () => check",
         "lib/helper.ts": "import { isAdmin } from '../api/admin/index'; export const x = isAdmin;",
-        "api/admin/index.ts": "export class Policy { allows(name: string) { return name === 'ada'; } } export function isAdmin(name: string) { return new Policy().allows(name); } export async function welcome() {} export default () => {};",
+        "api/admin/index.ts": "export class Policy { allows(name: string) { return name === 'ada'; } } export function isAdmin(name: string) { return new Policy().allows(name); } export async function welcome() {} export default () => true;",
         "api/admin/desk.ts": "import { isAdmin } from './index'; export async function check(name: string) { return isAdmin(name); }",
       }));
       const server = await serve(root);

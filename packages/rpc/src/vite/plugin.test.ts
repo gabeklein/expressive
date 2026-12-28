@@ -60,7 +60,7 @@ const FUNCTION_GATE = {
       }
     }
   `,
-  "api/index.ts": `import { Session } from "../lib/session"; export default () => void Session.new();`,
+  "api/index.ts": `import { Session } from "../lib/session"; export default () => Session.new();`,
   "api/whoami.ts": `import { Session } from "../lib/session"; export async function whoami() { return Session.get().user; }`,
 };
 

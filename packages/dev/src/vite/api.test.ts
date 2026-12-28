@@ -221,7 +221,7 @@ describe("apiErrors", () => {
 
     expect(await apiErrors(root, SOURCES)).toEqual([
       "api/(empty).ts: No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default.",
-      "api/gate/index.ts: A folder's default is its gate - a function, not a class: export default () => { Session.new() }",
+      "api/gate/index.ts: A folder's default is its gate - a function, not a class: export default () => Session.new()",
     ]);
   });
 
@@ -306,7 +306,7 @@ describe("problems", () => {
   });
 
   it("will refuse a class gate, a default beside verbs, and a gate or route with nothing it serves", () => {
-    expect(problems("api/a/index.ts", ["default"], "gate", false, true)).toEqual(["A folder's default is its gate - a function, not a class: export default () => { Session.new() }"]);
+    expect(problems("api/a/index.ts", ["default"], "gate", false, true)).toEqual(["A folder's default is its gate - a function, not a class: export default () => Session.new()"]);
     expect(problems("api/(a).ts", ["default", "GET"], "route", false, false)).toEqual(["A default answers every method - export it or verbs, not both."]);
     expect(problems("api/(a).ts", [], "route", false, false)).toEqual(["No handler - export GET, POST, PUT, PATCH, DELETE, OPTIONS or a default."]);
     expect(problems("api/a/index.ts", ["default"], "gate", false, false)).toEqual([]);

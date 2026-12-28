@@ -67,7 +67,7 @@ describe("compose for a build", () => {
 
   it("will serve api/ routes from the modules in the entry's order", async () => {
     const hello = { GET: () => ({ hello: Current.get().params.id }) };
-    const gate = { default: () => {} };
+    const gate = { default: () => true };
     const account = { async rename(name: string) { return `${name}!`; }, Taken };
     const app = compose({}, { api: { prefix: "/api", routes: [
       { name: "api/index.ts", path: [], kind: "gate", module: gate },
@@ -84,7 +84,7 @@ describe("compose for a build", () => {
 
   it("will serve app/'s _ calls from the modules the entry passes, gates first", async () => {
     const app = compose({}, { pages: {}, modules: { prefix: "", routes: [
-      { name: "app/(admin)/_index.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); } } },
+      { name: "app/(admin)/_index.ts", path: ["admin"], kind: "gate", module: { default: () => { if (!Current.get().request.headers.has("x-pass")) throw new Taken("refused"); return true; } } },
       { name: "app/(admin)/_index.ts", path: ["admin"], kind: "call", calls: { add: ["a", "b"] }, classes: { "/admin#Taken": "Taken" }, module: tally },
     ] } });
     const refused = await app(post("add", [1, 2], "/admin"));

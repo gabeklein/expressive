@@ -42,7 +42,7 @@ export function problems(name: string, names: Iterable<string>, kind: Kind, root
 
   if ((kind !== "call" || index) && all.includes("Params")) found.push(STALE);
   if (index && verbs.length) found.push(`exports ${ticks(verbs)}, but an index doesn't serve its folder's own path - serve them from a route named for it: ${root ? "api/(<name>).ts" : routeFor(callsFor(name))}.`);
-  if (kind === "gate" && classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => { Session.new() }");
+  if (kind === "gate" && classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => Session.new()");
 
   if (kind === "route") {
     if (gate && verbs.length) found.push("A default answers every method - export it or verbs, not both.");
