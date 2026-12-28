@@ -61,8 +61,9 @@ const unserved = (cause: Error & { status?: number }) => cause.status == 404 && 
 
 function refused(name: string, cause: Error){
   const { document, reportError } = globalThis as { document?: unknown; reportError?(error: Error): void };
+  const unsent = cause instanceof TypeError || cause.name == "AbortError";
 
-  if (document && reportError && !(cause instanceof TypeError) && !unserved(cause))
+  if (document && reportError && !unsent && !unserved(cause))
     reportError(new Error(`${name} was refused by its server as it was imported: ${cause.message}`, { cause }));
 }
 

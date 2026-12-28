@@ -113,6 +113,7 @@ describe("schema", () => {
 
     vi.stubGlobal("document", {});
     await make(new TypeError("Failed to fetch"));
+    await make(new DOMException("Aborted.", "AbortError"));
     await make(Object.assign(new HttpError("Not found."), { status: 404 }));
     expect(reported).not.toHaveBeenCalled();
 
