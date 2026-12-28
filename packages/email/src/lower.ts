@@ -146,6 +146,7 @@ function within(element: Element, scope: Scope): Scope {
 
   return {
     plain: scope.plain,
+    room: scope.room,
     type: scope.type,
     rtl: dir ? dir == 'rtl' : scope.rtl,
     vars: own.length ? new Map([...scope.vars, ...own]) : scope.vars
@@ -165,7 +166,22 @@ function inherit(scope: Scope, style: Style): Scope {
     else if (value) type.set(name, value);
   }
 
-  return { ...scope, type };
+  return { ...scope, room: roomIn(style, scope), type };
+}
+
+/** The width left to a box's content. */
+function roomIn(style: Style, { room = Infinity }: Scope) {
+  const box = edges(style);
+  const [, right, , left] = sides(style, 'margin').map(
+    (edge) => pixels(edge) || 0
+  );
+  const own = Math.min(
+    ...['width', 'max-width'].map((name) => pixels(style.get(name)) || Infinity)
+  );
+  const inner = style.get('box-sizing') == 'border-box' ? own - box : own;
+  const least = Math.min(inner, room - left - right - box);
+
+  return least < Infinity ? least : undefined;
 }
 
 function gapOf(value: string | undefined, where: string) {
@@ -539,7 +555,8 @@ function boxed(
     ];
   }
 
-  if (!most) return [output];
+  // Outlook would hold a nested box to its full max-width, past the one around it.
+  if (!most || most + extra >= (scope.room ?? Infinity)) return [output];
 
   const ghost = serialize(
     table({ width: String(most + extra), align }, [row(create('td'))])

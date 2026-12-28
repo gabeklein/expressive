@@ -99,6 +99,34 @@ describe('box', () => {
     );
   });
 
+  it('will hold a nested max-width only where it is the narrower', async () => {
+    const nested = async (inner: object, outer: object) =>
+      (
+        await body(
+          () => (
+            <div _outer>
+              <div _inner>Hi</div>
+            </div>
+          ),
+          { _inner: inner, _outer: { maxWidth: 600, ...outer } }
+        )
+      ).match(/(?<=\[if mso\]><table width=")\d+/g);
+
+    expect(await nested({ maxWidth: 600 }, { padding: 32 })).toEqual(['664']);
+    expect(await nested({ maxWidth: 600 }, {})).toEqual(['600']);
+    expect(await nested({ maxWidth: 640 }, { padding: 32 })).toEqual(['664']);
+    expect(await nested({ maxWidth: 580 }, { padding: 32 })).toEqual([
+      '664',
+      '580'
+    ]);
+    expect(
+      await nested({ maxWidth: 580 }, { padding: 32, boxSizing: 'border-box' })
+    ).toEqual(['600']);
+    expect(
+      await nested({ maxWidth: 580 }, { maxWidth: 'none', width: 500 })
+    ).toBeNull();
+  });
+
   it('will keep a height on the cell', async () => {
     expect(await body(() => <div _a>Hi</div>, { _a: { minHeight: 60 } })).toBe(
       '<table width="100%"><tr><td valign="top" height="60" style="height: 60px;">Hi</td></tr></table>'

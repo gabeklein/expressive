@@ -8,6 +8,8 @@ export interface Scope {
   rtl: boolean;
   /** Type an ancestor set, which Outlook does not carry into a table. */
   type: Style;
+  /** Most px the content can be wide, where an ancestor sets a limit. */
+  room?: number;
 }
 
 const FORBIDDEN =
