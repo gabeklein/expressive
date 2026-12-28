@@ -1140,7 +1140,7 @@ describe("vite host", () => {
 
   const STORE = {
     "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
-    "node_modules/store/index.js": "const rows = new Map(); export class Table { static server({ gates }) { return ({ add, behind }) => { if (behind) return gates; const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
+    "node_modules/store/index.js": "const rows = new Map(); const lists = {}; export class Table { static server({ gates }) { lists[this.name] = gates; return ({ add, behind, all }) => { if (all) return lists; if (behind) return gates; const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
     "node_modules/store/rpc-runtime.js": "export class Table { static client({ address }, send) { return class extends this { static address = address; static add = values => send({ add: values }); }; } }",
   };
 
@@ -1869,6 +1869,36 @@ describe("vite host", () => {
       expect(await both("/order/7/line")).toEqual([200, 200, [{ n: 1 }], [{ n: 1 }]]);
       expect(await both("/order/7/line", '[{ "behind": true }]')).toEqual([200, 200, ["/", "/order/:id"], ["/", "/order/:id"]]);
       expect(await both("/order/7/idle")).toEqual([404, 404, false, false]);
+    });
+
+    it("will shut a class no client module imports any more out of the others in dev, in api/ and `_` modules", async () => {
+      const both = "import { Pen } from '../api/pens'; import { Ink } from '../api/ink'; import { Line } from './_index'; export default () => <h1>{[Pen, Ink, Line].length}</h1>;";
+      const root = realpathSync(project({
+        ...STORE,
+        "app/index.tsx": both,
+        "app/_index.ts": "import { Table } from 'store'; export class Line extends Table {}",
+        "api/pens.ts": "import { Table } from 'store'; export class Pen extends Table {}",
+        "api/ink.ts": "import { Table } from 'store'; export class Ink extends Table {}",
+      }));
+      const server = await serve(root);
+      await server.listen(0);
+      await server.transformRequest("/app/index.tsx");
+
+      const page = async (code: string) => {
+        writeFileSync(join(root, "app/index.tsx"), code);
+        server.watcher.emit("change", join(root, "app/index.tsx"));
+        await server.reloadModule(server.moduleGraph.getModuleById(join(root, "app/index.tsx"))!);
+        await server.transformRequest("/app/index.tsx");
+      };
+      const lists = async () => (await fetch(new URL("/api/pens/pen", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: '[{ "all": true }]' })).json();
+
+      expect(await lists()).toEqual({ Pen: [], Ink: [], Line: [] });
+
+      await page("import { Pen } from '../api/pens'; export default () => <h1>{Pen.name}</h1>;");
+      await vi.waitFor(async () => expect(await lists()).toEqual({ Pen: [], Ink: [""], Line: [""] }));
+
+      await page(both);
+      await vi.waitFor(async () => expect(await lists()).toEqual({ Pen: [], Ink: [], Line: [] }));
     });
 
     it("will fail a _ module under /api only beside an api/ folder", async () => {
