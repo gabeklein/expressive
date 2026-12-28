@@ -85,7 +85,9 @@ Options, in any order:
 
   All three bind a client's requests to the class alone - rules and server code use the property as any other.
 
-  **What your own code returns is not covered.** An entity or row returned from a server function carries every column, `internal` ones included. So does a row a route returns, and an entity in its `Response.json` - returning the entity itself from a route is a 500. An entity also carries each related entity already loaded anywhere on the server, whole, whether or not your function read it. Return the properties you mean to send: `({ id: user.id, name: user.name })`.
+  An entity a server function returns, or a route's `Response.json`, sends its `toJSON()`: the columns a client can read, a relation as its id. Override that to send more or less - `toJSON() { return { ...super.toJSON(), initials: this.initials } }` - or return a related entity beside it.
+
+  **A row or a copy is not covered.** What `query`, `insert`, `entity.columns`, `entity.get()` or `{ ...entity }` gives is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
@@ -357,7 +359,7 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties - none of them applies to what your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties - none of them applies to a row your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 

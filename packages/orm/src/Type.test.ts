@@ -7,7 +7,7 @@ import { Memory } from './memory';
 import { Query } from './query/Query';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notNull, Where } from './where';
-import { bool, date, json, key, lazy, now, num, one, optional, orNull, many, str, uuid } from '.';
+import { bool, date, internal, json, key, lazy, now, num, one, optional, orNull, many, str, uuid } from '.';
 
 function spy<K extends "select" | "insert" | "update" | "remove">(connection: Connection, key: K) {
   void connection[key];
@@ -406,6 +406,133 @@ describe("rows", () => {
     expect(Post.loaded.size).toBe(0);
   })
 })
+
+describe("toJSON", () => {
+  async function setup(){
+    class Team extends Type {
+      name = str();
+      budget = num(internal);
+    }
+
+    class Member extends Type {
+      name = str();
+      pin = str({ read: false });
+      admin = bool({ write: false });
+      hash = str(internal);
+      joined = date();
+      team = one(Team);
+      former = one(Team, null, lazy);
+
+      seen = new Set(["not a column"]);
+    }
+
+    await Memory.new([Team, Member]);
+
+    return { Team, Member };
+  }
+
+  const joined = new Date(0);
+  const values = { name: "Ann", pin: "1234", admin: true, hash: "secret", joined };
+
+  it("will leave out what a client can't read, and send a relation as its id", async () => {
+    const { Team, Member } = await setup();
+    const team = await Team.new({ name: "Red", budget: 5 });
+    const member = await Member.new({ ...values, team });
+
+    expect(member.team).toBe(team);
+    expect(member.toJSON()).toEqual({ id: member.id, name: "Ann", admin: true, joined, team: team.id, former: undefined });
+    expect(JSON.parse(JSON.stringify({ team, list: [member] }))).toEqual({
+      team: { id: team.id, name: "Red" },
+      list: [{ id: member.id, name: "Ann", admin: true, joined: joined.toISOString(), team: team.id }]
+    });
+  });
+
+  it("will not load a relation", async () => {
+    const { Team, Member } = await setup();
+    const { id } = await Team.insert({ name: "Red", budget: 5 });
+    const member = await Member.new({ ...values, team: id, former: id });
+
+    const select = spy(Member.connection as Connection, "select");
+
+    expect(member.toJSON()).toMatchObject({ team: id, former: id });
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("will keep every part of a key", async () => {
+    class Seat extends Type {
+      id = key(() => [this.row, this.number]);
+      row = str(internal);
+      number = num({ read: false });
+      note = str(internal);
+    }
+
+    await Memory.new([Seat]);
+
+    const seat = await Seat.new({ row: "A", number: 1, note: "broken" });
+
+    expect(seat.toJSON()).toEqual({ id: seat.id, row: "A", number: 1 });
+  });
+
+  it("will send a key marked internal", async () => {
+    class Token extends Type {
+      id = key(internal);
+      name = str();
+    }
+
+    await Memory.new([Token]);
+
+    const token = await Token.new({ name: "a" });
+
+    expect(token.toJSON()).toEqual({ id: token.id, name: "a" });
+  });
+
+  it.each<[string, string, () => unknown]>([
+    ["column", "toJSON", () => str(null)],
+    ["column", "columns", () => str(null)],
+    ["relation", "toJSON", () => many(Type as any)],
+    ["relation", "columns", () => many(Type as any)],
+    ["value", "toJSON", () => undefined],
+    ["value", "columns", () => undefined]
+  ])("will throw for a %s named %s", (_, name, make) => {
+    class Shadow extends Type {
+      constructor(...args: ConstructorParameters<typeof Type>){
+        super(...args);
+        Object.defineProperty(this, name, { value: make(), configurable: true, enumerable: true, writable: true });
+      }
+    }
+
+    for (let i = 0; i < 2; i++)
+      expect(() => Shadow.fields).toThrow(`Shadow.${name} can't be a property`);
+  });
+
+  it("will throw for a getter that gives no method", () => {
+    class Shadow extends Type {
+      // @ts-expect-error
+      get toJSON(){
+        return undefined;
+      }
+    }
+
+    expect(() => Shadow.fields).toThrow("Shadow.toJSON can't be a property");
+  });
+
+  it("will send what a class overriding it returns", async () => {
+    class Named extends Type {
+      name = str();
+      budget = num(internal);
+
+      toJSON(){
+        return { ...super.toJSON(), rich: this.budget > 1 };
+      }
+    }
+
+    await Memory.new([Named]);
+
+    const named = await Named.new({ name: "Red", budget: 5 });
+
+    expect(JSON.parse(JSON.stringify(named))).toEqual({ id: named.id, name: "Red", rich: true });
+  });
+});
 
 describe("insert", () => {
   it("will return the stored row", async () => {

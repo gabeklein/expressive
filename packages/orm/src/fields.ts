@@ -78,8 +78,14 @@ function field<T, F extends Field = Field>(
     const type = subject.constructor as Type.Class;
     let fields = FIELDS.get(type);
 
-    if (!fields)
+    if (!fields) {
+      const taken = typeof subject.toJSON != "function" ? "toJSON" : Object.hasOwn(subject, "columns") && "columns";
+
+      if (taken)
+        throw new Error(`${type.name}.${taken} can't be a property - it would replace Type's own. Name it otherwise; { column: "${taken}" } keeps a column's name.`);
+
       FIELDS.set(type, fields = new Map());
+    }
 
     if (!fields.has(key)) {
       const field = create(key, type);
@@ -720,7 +726,7 @@ const unique = { unique: true } as const;
  * Modifier - keeps the property from clients of a served class, as `{ read: false, write: false }`.
  *
  * A class served to clients never sends it, and a request naming it is refused as `unknown`.
- * Rules and server code read and write it as any other - an entity or row your own function returns to a client still carries it. A key is always read.
+ * Rules and server code read and write it as any other - a row your own function returns to a client still carries it, an entity doesn't. A key is always read.
  */
 const internal = { read: false, write: false } as const;
 /** Modifier - `sync` creates an index named `<table>_<column>`. `{ index: "name" }` names it. */
