@@ -1,4 +1,4 @@
-import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
 import { ensureInstalled, pass, within } from "../context";
@@ -50,7 +50,7 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), async () => respond(await attempt(() => found.fn(...args), [], dev, table)), found.seats, fail));
+      within(request, path.slice(0, -1), () => ran(() => found.fn(...args), fail), found.seats, fail));
   };
 }
 
@@ -74,6 +74,18 @@ async function answer(request: Request, signature: Signature | undefined, sites:
   return run(args);
 }
 
+async function ran(run: () => unknown, fail: Fail): Promise<Response> {
+  let value: unknown;
+
+  try {
+    value = await run();
+  } catch (error) {
+    return fail(error);
+  }
+
+  return respond({ value });
+}
+
 const unseated: Seats = async () => undefined;
 
 /** Answer a call to one of `endpoints`, found by its path: the endpoint's, then the call's name. */
@@ -87,7 +99,7 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
   if (!fn) return fail(new NotFound("Not found."));
 
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail));
+    inFolder({ request, found, seats }, () => ran(() => fn(...args), fail), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;

@@ -316,18 +316,21 @@ describe("failure", () => {
     try {
       for (const [thrown, why] of [[new Looped("Looped"), "circular"], [new Poisoned("Poisoned"), "getter"]] as const) {
         const errors = { Looped, Poisoned };
-        const handle = handler(route(() => { throw thrown; }, { run: async () => 1 }), { errors });
-        const direct = failure(thrown, [{ pattern: [], signatures: {}, exports: async () => ({ calls: {}, classes: errors }) }], false);
+        const run = async () => { throw thrown; };
+        const endpoints: Endpoint[] = [{ pattern: [], signatures: { run: [] }, exports: async () => ({ calls: { run }, classes: errors }) }];
+        const gated = handler(route(() => { throw thrown; }, { run: async () => 1 }), { errors });
+        const thrower = handler({ run }, { errors });
+        const sent = () => fetched(request("/", "run", "[]"));
 
-        for (const response of [await handle(fetched(request("/", "run", "[]"))), await direct]) {
+        for (const response of [await gated(sent()), await thrower(sent()), await dispatch(sent(), () => endpoints, false), await failure(thrown, endpoints, false)]) {
           expect(response!.status).toBe(500);
           expect(await response!.json()).toEqual({ status: 500, detail: "Internal error." });
         }
 
         const causes = logged.mock.calls.splice(0).map(([error]) => error);
 
-        expect(causes.filter(error => error === thrown)).toHaveLength(2);
-        expect(causes.filter(error => error !== thrown).map(String)).toEqual([expect.stringContaining(why), expect.stringContaining(why)]);
+        expect(causes.filter(error => error === thrown)).toHaveLength(4);
+        expect(causes.filter(error => error !== thrown).map(String)).toEqual(Array(4).fill(expect.stringContaining(why)));
       }
     } finally {
       logged.mockRestore();

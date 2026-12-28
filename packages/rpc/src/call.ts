@@ -136,14 +136,6 @@ export async function argsOf(request: Request, signature?: Signature): Promise<u
   });
 }
 
-export async function attempt(run: () => unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<Outcome> {
-  try {
-    return { value: await run() };
-  } catch (error) {
-    return fault(error, endpoints, dev, errors);
-  }
-}
-
 /** `within` along the folder `found` names, its seats and gates from `seats`. */
 export async function inFolder<T>({ request, found, seats }: Folder, run: () => T, fail: (error: unknown) => Awaited<T> | Promise<Awaited<T>>): Promise<Awaited<T>> {
   const { endpoint, segments } = found!;
