@@ -167,6 +167,9 @@ describe("addressesOf", () => {
     expect(addressesOf(new Note())).toEqual(["/a/note", "/b/note"]);
     expect(addressesOf(new Memo())).toBeUndefined();
 
+    for (const other of [{ constructor: Note }, Object.assign(Object.create(null), { constructor: Note }), Object.create(new Note())])
+      expect(addressesOf(other)).toBeUndefined();
+
     serverFor({ "/memo": { Memo } });
     expect(addressesOf(new Memo())).toEqual(["/memo"]);
     expect(addressesOf({})).toBeUndefined();

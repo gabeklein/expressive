@@ -26,7 +26,10 @@ interface Kept {
 
 /** The addresses the class of `value` is served at - none for a subclass, which may not be the same record. */
 export function addressesOf(value: object): string[] | undefined {
-  const found = [...(KEPT.get(value.constructor) ?? [])].filter(([, { behind }]) => behind !== CLOSED).map(([address]) => address);
+  const proto = Object.getPrototypeOf(value);
+  const type = proto?.constructor;
+  const kept = type?.prototype === proto && KEPT.get(type);
+  const found = [...(kept || [])].filter(([, { behind }]) => behind !== CLOSED).map(([address]) => address);
 
   return found.length ? found : undefined;
 }

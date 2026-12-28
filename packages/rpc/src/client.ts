@@ -52,11 +52,19 @@ export type Remote<T> = 0 extends 1 & T ? any : (T extends Call ? (...args: Para
   with(options: CallOptions): Remote<T>;
 };
 
-const aborted = (signal: AbortSignal) =>
-  new Promise<never>((_, reject) => {
-    if (signal.aborted) reject(signal.reason);
-    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
+/** Wait for `waiting`, rejecting with `signal`'s reason if it aborts first. */
+function until(waiting: Promise<unknown>, signal: AbortSignal): Promise<unknown> {
+  let abort: () => void;
+
+  return new Promise((resolve, reject) => {
+    abort = () => reject(signal.reason);
+
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort);
+
+    waiting.then(resolve, reject);
+  }).finally(() => signal.removeEventListener("abort", abort));
+}
 
 export function client<T = any>(initial: ClientOptions = {}) {
   const options = { ...initial };
@@ -93,7 +101,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
         return decode(sent, read);
       } catch (thrown) {
         if (!(thrown instanceof Promise)) throw thrown;
-        await (signal ? Promise.race([thrown, aborted(signal)]) : thrown);
+        await (signal ? until(thrown, signal) : thrown);
       }
   }
 

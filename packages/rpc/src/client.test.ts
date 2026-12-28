@@ -151,6 +151,22 @@ describe("clientFor", () => {
       await expect(waiting).rejects.toThrow("Gone.");
     });
 
+    it("will leave no listener on a signal once it has waited", async () => {
+      const { api, clientFor } = client();
+      const { signal } = new AbortController();
+      const added = vi.spyOn(signal, "addEventListener");
+      const removed = vi.spyOn(signal, "removeEventListener");
+
+      clientFor(base(() => {
+        throw Promise.reject(new Error("Sign in first."));
+      }), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      expect(await api.a.with({ signal }).one()).toBe(1);
+      expect(added).toHaveBeenCalledTimes(1);
+      expect(removed.mock.calls).toEqual([added.mock.calls[0].slice(0, 2)]);
+    });
+
     it("will not start waiting for a call aborted as its reply was read", async () => {
       const { api, clientFor } = client();
       const stop = new AbortController();
