@@ -1055,13 +1055,14 @@ abstract class Type extends Model {
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
    * A query or a relation reaches another class only where that class is served behind no gate but those in `gates`, the ones this class is behind.
+   * It never reaches one with its own `server` - requests to that class go only to the function it returned.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
   protected static server(this: Type.Class, served: { address: string; gates: readonly string[] }): (body: unknown) => Promise<unknown> {
     const { address, gates } = served;
 
-    guard(this, address, gates);
+    guard(this, address, (this as unknown as typeof Type).server === Type.server ? gates : ["", ...gates]);
 
     return async body => (await import('./remote')).serve(this as unknown as typeof Type, body, gates);
   }

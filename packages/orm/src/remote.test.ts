@@ -1622,6 +1622,36 @@ describe("serve", () => {
     await expect(select("Org")).resolves.toEqual(unknown('"Org"'));
   });
 
+  it("will not answer for a class with its own server", async () => {
+    class Team extends Ruled {
+      name = str();
+
+      static server(served: { address: string; gates: readonly string[] }){
+        return super.server(served);
+      }
+    }
+
+    class User extends Ruled {
+      team = one(Team);
+    }
+
+    Memory.new({ Team, User });
+
+    for (const type of [Team, User]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    await Team.insert({ name: "a" });
+
+    const direct = Team["server"]({ address: "/team", gates: ["/"] });
+    const ask = User["server"]({ address: "/user", gates: ["/"] });
+
+    await expect(ask({ v: 1, op: "remove", id: 1, of: "Team" })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(ask({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: {} } });
+    await expect(direct({ v: 1, op: "select", where: [] })).resolves.toEqual({ data: [{ id: 1, name: "a" }] });
+  });
+
   it("will not answer for one of two classes of a name", async () => {
     const [A, B] = [0, 1].map(() => class Twin extends Ruled { name = str(); });
 
