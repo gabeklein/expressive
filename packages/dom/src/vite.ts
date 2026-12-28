@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 type Node = { type: string; [key: string]: any };
@@ -273,7 +273,7 @@ export default function expressive(): Plugin {
       const from = createRequire(join(project, 'package.json'));
       const include = RUNTIMES.filter((id) => {
         const [name] = PACKAGE.exec(id)!;
-        const reached = from.resolve.paths(id)!.some((path) => project.startsWith(dirname(path)) && existsSync(join(path, name)));
+        const reached = from.resolve.paths(id)!.some((path) => !relative(dirname(path), project).startsWith('..') && existsSync(join(path, name)));
 
         try {
           return reached && INSTALLED.test(from.resolve(id));

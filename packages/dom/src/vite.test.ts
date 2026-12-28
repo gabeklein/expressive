@@ -116,11 +116,12 @@ describe('prebundle', () => {
     vi.stubEnv('NODE_PATH', join(project(ALL), 'node_modules'));
     reload();
 
-    const found = include(project({}));
-
-    vi.unstubAllEnvs();
-    reload();
-    expect(found).toEqual([]);
+    try {
+      expect(include(project({}))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      reload();
+    }
   });
 
   it('will resolve from the working directory, or a root relative to it', () => {
