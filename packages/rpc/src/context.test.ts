@@ -913,6 +913,25 @@ describe("layer", () => {
       expect(await res.text()).toBe("sent");
     });
 
+    it("will discard a Response returned while an unawaited send waits for Models", async () => {
+      class Session extends Model {
+        async new() {
+          await tick();
+        }
+      }
+
+      const cancel = vi.fn();
+      const res = await open(() => {
+        Session.new();
+        void Current.get().send("sent");
+        return new Response(new ReadableStream({ cancel }));
+      });
+
+      expect(await res.text()).toBe("sent");
+      await tick();
+      expect(cancel).toHaveBeenCalled();
+    });
+
     it("will run nothing below a gate that sends unawaited", async () => {
       class Slow extends Model {
         async new() {
