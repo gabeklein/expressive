@@ -2,7 +2,7 @@ import { Model } from "@expressive/mvc";
 import type { PluginOption } from "vite";
 
 /**
- * How a package shows an app's pages: a Model the package extends and `Dev` takes with `add`.
+ * How a package shows an app's pages: a Model the package extends and registers with `Dev.platform`.
  *
  * For packages built on `@expressive/dev`, not for apps. Unstable: it changes in any release.
  * `expressive()` creates one each time Vite loads a config: start work in a plugin's hooks, not in `new()`.
@@ -13,9 +13,7 @@ import type { PluginOption } from "vite";
  *   name = "@acme/web";
  * }
  *
- * class WebDev extends Dev {
- *   platform = add(Web);
- * }
+ * Dev.platform(Web);
  */
 export abstract class Platform extends Model {
   /**

@@ -4,16 +4,25 @@ import { Model } from "@expressive/mvc";
 import type { Platform } from "../platform";
 import { Browser } from "../web";
 
-/**
- * `expressive dev`, with `build` below it. A platform's package extends it and ships its own as the command.
- *
- * Unstable, as `Platform` is.
- */
+let registered: Model.Type<Platform> | undefined;
+
+/** `expressive dev`, with `build` below it. Unstable, as `Platform` is. */
 export default class Dev extends Model {
   static help = "Run the app - Vite with HMR. Use `dev build` for production.";
 
-  /** What shows the app's pages - override it with `add(YourPlatform)`. */
-  platform: Platform = add(Browser);
+  /**
+   * Show an app's pages with `Type`, its options and commands added to `expressive dev`.
+   *
+   * Call it from a package's command file, never from a module an app imports.
+   * A project takes one platform: a second class throws, the same one again does nothing.
+   */
+  static platform(Type: Model.Type<Platform>) {
+    if (registered && registered !== Type) throw new Error(`${registered.name} and ${Type.name} both show an app's pages - a project takes one platform, so remove one's package.`);
+
+    registered = Type;
+  }
+
+  platform: Platform = add(registered ?? Browser);
 
   port = opt({ short: "p", type: "number", valid: n => Number.isInteger(n) && n >= 0 && n <= 65535, help: "port to listen on - over index.ts's port and Vite's" });
 

@@ -1,4 +1,4 @@
-import { add, command, flag } from "@expressive/cli";
+import { command, flag } from "@expressive/cli";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { Dev, Platform } from ".";
@@ -65,24 +65,26 @@ it("will list build in help", async () => {
   expect(out.log.mock.calls[0][0]).toMatch(/^Usage: expressive dev \[options\] \[command\]\n[^]*build +Build for production/);
 });
 
-it("will run on the platform a subclass adds, with its options", async () => {
+it("will run on the platform registered, with its options, and refuse a second", async () => {
   class Web extends Platform {
     static help = "Web options";
     name = "@acme/web";
     open = flag();
   }
 
-  class WebDev extends Dev {
-    platform = add(Web);
+  class Native extends Platform {
+    name = "@acme/native";
   }
 
-  const web = command(WebDev);
+  Dev.platform(Web);
+  Dev.platform(Web);
+  expect(() => Dev.platform(Native)).toThrow("Web and Native both show an app's pages");
 
-  expect(await web(["--open"], out)).toBe(0);
+  expect(await dev(["--open"], out)).toBe(0);
   expect((runDev.mock.lastCall as unknown[])[2]).toMatchObject({ name: "@acme/web", open: true });
-  expect(await web(["build"], out)).toBe(0);
+  expect(await dev(["build"], out)).toBe(0);
   expect((buildApp.mock.lastCall as unknown[])[2]).toBeInstanceOf(Web);
-  expect(await web(["--no-html"], out)).toBe(2);
-  expect(await web(["--help"], out)).toBe(0);
+  expect(await dev(["--no-html"], out)).toBe(2);
+  expect(await dev(["--help"], out)).toBe(0);
   expect(out.log.mock.lastCall![0]).toMatch(/Web options:\n +--open/);
 });
