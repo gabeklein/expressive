@@ -154,7 +154,7 @@ await Note.add({ text: "Hello" });   // whatever the package's client class offe
 The base carries one static per side:
 
 - In `rpc-runtime`: `static client({ address, name }, send)` returns the client's class. `send(body)` is one call to `address` - through the folder's gates, [values](#values) both ways, resolving what the server's function returned.
-- In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there and any `AsyncLocalStorage` is empty, so read the caller, and use a connection, in the function. What it closes over is shared by every user.
+- In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there and any `AsyncLocalStorage` reads as it did when the server loaded, so read the caller, and use a connection, in the function. What it closes over is shared by every user.
 
 ```ts
 // rpc-runtime.js
