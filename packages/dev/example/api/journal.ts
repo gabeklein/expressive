@@ -31,7 +31,7 @@ export async function latest(tag: string) {
   return { entry: await Entry.one({ tag }) };
 }
 
-let ann: Promise<{ id: number }> | undefined;
+let ann: Promise<Pick<Author, "id">> | undefined;
 
 export async function byline() {
   const { id } = await (ann ||= Author.insert({ name: "Ann" }));
