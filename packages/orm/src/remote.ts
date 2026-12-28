@@ -5,7 +5,7 @@ import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { buildConstraints, ordering, select, type Type } from './Type';
-import { clears } from './gates';
+import { addresses, clears } from './gates';
 import { query } from './query/unpack';
 import { Where } from './where';
 
@@ -489,23 +489,42 @@ const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boole
 
 function schema(type: Entity, gates: readonly string[]){
   const related: Record<string, unknown> = {};
-  const seen = new Set([type]);
-  const found = described(type);
+  const found = reached(type, gates);
 
-  for (const next of found.to)
+  for (const [next, schema] of found)
+    if (next !== type)
+      related[next.name] = { ...schema, at: called(found, next.name) ? addresses(next) : undefined };
+
+  return { ...found.get(type), related };
+}
+
+/** `type` and each class its relations lead to that a request past `gates` may read or write, with its schema. */
+function reached(type: Entity, gates: readonly string[]){
+  const { to, schema } = described(type);
+  const found = new Map([[type, schema]]);
+  const seen = new Set([type]);
+
+  for (const next of to)
     if (!seen.has(next) && seen.size < 32 && clears(gates, next)) {
       seen.add(next);
 
       try {
         const other = described(next);
 
-        related[next.name] = other.schema;
-        found.to.push(...other.to);
+        found.set(next, other.schema);
+        to.push(...other.to);
       }
       catch {}
     }
 
-  return { ...found.schema, related };
+  return found;
+}
+
+/** The one class of `found` named `name` - none if two are. */
+function called(found: Map<Entity, unknown>, name: unknown){
+  const named = [...found.keys()].filter(type => type.name === name);
+
+  return named.length == 1 ? named[0] : undefined;
 }
 
 function described(type: Entity){
@@ -538,8 +557,19 @@ function described(type: Entity){
   return { to, schema: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
 }
 
-async function serve(type: typeof Type, body: unknown, gates: readonly string[]){
+async function serve(type: typeof Type, body: unknown, gates: readonly string[]): Promise<unknown> {
   try {
+    const { of, ...rest } = Object(body) as { of?: unknown };
+
+    if (of !== undefined) {
+      const other = called(reached(type as Entity, gates), of);
+
+      if (!other)
+        throw new RemoteError("unknown", `${type.name} has no relation to ${show(of)} it can answer for.`);
+
+      return serve(other, rest, gates);
+    }
+
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
 

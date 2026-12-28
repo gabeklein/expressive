@@ -18,7 +18,7 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const answer = served["server"](AT);
+  const answer = served["server"]({ ...AT, address: `/api/${name}` });
   const send = vi.fn(async (body: unknown) => structuredClone(await answer(structuredClone(body))));
   const type: Any = Thin["client"]({ address: `/api/${name}`, name }, send);
 
@@ -79,7 +79,7 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: ["/api/Author"] } },
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },
@@ -594,19 +594,79 @@ describe("relation", () => {
     expect(name).toBe(Writer.name);
   });
 
-  it("will throw naming a class the page doesn't use, or two of one name", async () => {
+  it("will load one whose class the page never uses through the class that leads to it, writable", async () => {
+    class Org extends Ruled {
+      name = str();
+    }
+
+    class Team extends Ruled {
+      name = str();
+      org = one(Org);
+      parent = one(Team, null);
+    }
+
+    class User extends Ruled {
+      team = one(Team);
+    }
+
+    Memory.new({ Org, Team, User });
+
+    for (const type of [Org, Team, User]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    const org = await Org.insert({ name: "o" });
+    const top = await Team.insert({ name: "top", org });
+
+    await User.insert({ team: await Team.insert({ name: "t", org, parent: top }) });
+
+    for (const type of [Org, Team])
+      type["server"]({ address: `/unused/${type.name}`, gates: ["/api"] });
+
+    const { type, send } = stand(User);
+    const [user] = await type.load();
+
+    await caught(() => user.team);
+
+    const { team } = user;
+
+    expect(team.constructor.name).toBe("Team");
+    await caught(() => team.org);
+    await caught(() => team.parent);
+    expect([team.name, team.org.name, team.parent.name]).toEqual(["t", "o", "top"]);
+    expect(team.parent).toBeInstanceOf(team.constructor);
+
+    await team.set({ name: "u" });
+    await expect(Team.query({ name: "u" })).resolves.toHaveLength(1);
+    expect(send.mock.calls.filter(([body]: Any) => body.of == "Org").map(([body]: Any) => body.op)).toEqual(["schema", "select"]);
+
+    Team.write = undefined;
+    await expect(team.set({ name: "v" })).rejects.toMatchObject({ code: "denied" });
+
+    const used = Thin["client"]({ address: "/unused/Team", name: "Crew" }, async (body: Any) => ({ data: body.op == "schema" ? { name: "Team", key: ["id"], fields: {}, related: {} } : [{ id: 2, name: "used" }] }));
+
+    await caught(() => user.team);
+    expect(user.team).toBeInstanceOf(used);
+  });
+
+  it("will throw for a class its own server can't answer for, unless the page uses the one of its name", async () => {
     const { Writer, Post, type, name } = posts();
 
     await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
 
+    const answer = Writer["server"]({ address: `/members/${name}`, gates: ["/api", "/members"] });
     const [post] = await type.load();
+    const refused = `Post.writer is one ${name}, which its server doesn't share with this page - ${name} has another gate or no rule, or no client code imports it. Use ${name} from its server module here, or read the id from columns.writer.`;
 
-    expect(() => post.writer).toThrow(`Post.writer is a ${name}, a class this page doesn't use. Read its id from columns.writer, or use ${name} from its server module.`);
+    expect(() => post.writer).toThrow(refused);
 
-    Thin["client"]({ address: "/a/writer", name }, async () => ({}));
-    Thin["client"]({ address: "/b/writer", name }, async () => ({}));
+    Thin["client"]({ address: `/members/${name}`, name }, async body => answer(body));
+    await caught(() => post.writer);
+    expect(post.writer.name).toBe("Ann");
 
-    expect(() => post.writer).toThrow(`Post.writer is one of several classes named ${name}. Read its id from columns.writer.`);
+    Thin["client"]({ address: `/b/${name}`, name }, async () => ({}));
+    expect(() => post.writer).toThrow(refused);
   });
 
   it("will throw what kept it from loading, until its entity is read again", async () => {

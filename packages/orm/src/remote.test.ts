@@ -1571,6 +1571,78 @@ describe("serve", () => {
     await expect(db.select("user", [])).resolves.toMatchObject([{ id: 1, pin: "1234", boss_id: 1 }]);
   })
 
+  it("will answer for a class its relations lead to, only behind its own gates and by that class's rules", async () => {
+    class Org extends Ruled {
+      name = str();
+      secret = str(null, internal);
+    }
+
+    class Team extends Ruled {
+      org = one(Org);
+    }
+
+    class User extends Ruled {
+      team = one(Team, null);
+    }
+
+    class Other extends Ruled {}
+
+    Memory.new({ Org, Team, User, Other });
+
+    for (const type of [Org, Team, User, Other])
+      type.read = () => true;
+
+    await Org.insert({ name: "Acme", secret: "s" });
+
+    const at = (type: typeof Ruled, ...gates: string[]) => type["server"]({ address: `/${type.name}`, gates });
+    const ask = at(User, "/", "/a");
+    const select = (of: unknown, rest = {}) => ask({ v: 1, op: "select", where: [], of, ...rest });
+    const unknown = (of: string) => ({ error: { code: "unknown", message: `User has no relation to ${of} it can answer for.` } });
+
+    at(Org, "/");
+    at(Other, "/");
+
+    await expect(select("Org")).resolves.toEqual(unknown('"Org"'));
+
+    at(Team, "/", "/a");
+
+    await expect(select("Org")).resolves.toEqual({ data: [{ id: 1, name: "Acme" }] });
+    await expect(select("User")).resolves.toEqual({ data: [] });
+    await expect(select("Org", { op: "schema" })).resolves.toMatchObject({ data: { name: "Org", related: {} } });
+    await expect(select("Org", { op: "insert", data: { name: "b" } })).resolves.toMatchObject({ error: { code: "denied" } });
+    await expect(ask({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: { Org: { at: ["/Org"] }, Team: { at: ["/Team"] } } } });
+
+    for (const [of, shown] of [["Other", '"Other"'], [null, "null"], [{}, "{}"]] as const)
+      await expect(select(of)).resolves.toEqual(unknown(shown));
+
+    Org.read = () => ({ name: "none" });
+    await expect(select("Org")).resolves.toEqual({ data: [] });
+
+    at(Org, "/", "/b");
+    await expect(select("Org")).resolves.toEqual(unknown('"Org"'));
+  });
+
+  it("will not answer for one of two classes of a name", async () => {
+    const [A, B] = [0, 1].map(() => class Twin extends Ruled { name = str(); });
+
+    class Pair extends Ruled {
+      a = one(A);
+      b = one(B);
+    }
+
+    Memory.new({ A, B, Pair });
+
+    for (const [i, type] of [A, B, Pair].entries()) {
+      type.read = () => true;
+      type["server"]({ address: `/${i}`, gates: [] });
+    }
+
+    const ask = Pair["server"](AT);
+
+    await expect(ask({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: { Twin: { at: undefined } } } });
+    await expect(ask({ v: 1, op: "select", where: [], of: "Twin" })).resolves.toMatchObject({ error: { code: "unknown" } });
+  });
+
   it("will not settle a refused write on a loaded entity", async () => {
     class User extends Ruled {
       admin = bool({ write: false, fallback: false });

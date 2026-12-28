@@ -1,7 +1,7 @@
 import { Route } from "@expressive/web";
 import { Query, asc, type Type } from "@expressive/orm";
 
-import { Entry, byline, latest } from "../../api/journal";
+import { Entry, byline, latest, shelve } from "../../api/journal";
 
 class Shown extends Entry {
   get label() {
@@ -102,13 +102,20 @@ export default class Journal extends Route {
     }
   }
 
+  async shelve() {
+    const { id } = this.first!;
+
+    await shelve(id);
+    await Shown.one({ id });
+  }
+
   async sign() {
     await import("../../api/admin/authors");
     this.signed = true;
   }
 
   render() {
-    const { first, signed, sign, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
+    const { first, signed, sign, shelve, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -121,8 +128,10 @@ export default class Journal extends Route {
         <button onClick={sealed}>Sealed</button>
         <button onClick={count}>Count</button>
         <button onClick={bylines}>Bylines</button>
+        <button onClick={shelve}>Shelve</button>
         <button onClick={sign}>Sign</button>
         <p>{first ? first.label : "No entry"}</p>
+        {first && first.shelf && <aside>{first.shelf.name}</aside>}
         {first && signed && <footer>by {first.author!.name}</footer>}
         <output>{shown}</output>
       </>

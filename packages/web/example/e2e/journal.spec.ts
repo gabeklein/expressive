@@ -49,6 +49,18 @@ test("gives an entity a server function returns as the client's class, writable 
   await expect(page.locator("output")).toHaveText("An entry: Persuasion (same)");
 });
 
+test("loads a relation whose class only another page names", async ({ page, open }) => {
+  await open("/shelves");
+  await page.getByRole("button", { name: "Count shelves" }).click();
+  await expect(page.locator("output")).toHaveText(/true|false/);
+
+  await open("/journal");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator("#root p")).toHaveText("Entry: Dune");
+  await page.getByRole("button", { name: "Shelve" }).click();
+  await expect(page.locator("aside")).toHaveText("Novels");
+});
+
 test.describe("a class no rule covers", () => {
   test.use({ thrown: ["Sealed was refused by its server as it was imported: Type Sealed is not served by this connection."] });
 
