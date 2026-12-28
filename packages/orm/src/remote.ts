@@ -5,6 +5,8 @@ import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { buildConstraints, ordering, select, type Type } from './Type';
+import { clears } from './gates';
+import { query } from './query/unpack';
 import { Where } from './where';
 
 declare namespace Remote {
@@ -485,7 +487,28 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-function schema(type: Entity){
+function schema(type: Entity, gates: readonly string[]){
+  const related: Record<string, unknown> = {};
+  const seen = new Set([type]);
+  const found = described(type);
+
+  for (const next of found.to)
+    if (!seen.has(next) && seen.size < 32 && clears(gates, next)) {
+      seen.add(next);
+
+      try {
+        const other = described(next);
+
+        related[next.name] = other.schema;
+        found.to.push(...other.to);
+      }
+      catch {}
+    }
+
+  return { ...found.schema, related };
+}
+
+function described(type: Entity){
   if (!(["select", "insert", "update", "remove"] as const).some(op => allowed(type, op, true)))
     throw new RemoteError("denied", `${type.name} can't be read.`);
 
@@ -493,8 +516,13 @@ function schema(type: Entity){
   const { parts } = primary;
   const fields: Record<string, Record<string, unknown>> = {};
 
+  const to: Entity[] = [];
+
   for (const field of type.fields.values())
-    if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field)))
+    if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field))) {
+      if ("entity" in field && (field.read || parts?.includes(field)))
+        to.push(field.entity as Entity);
+
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
@@ -505,19 +533,24 @@ function schema(type: Entity){
         read: field.read || field === primary || parts?.includes(field) ? undefined : false,
         write: field.write ? undefined : false
       };
+    }
 
-  return { key: parts ? parts.map(part => part.key) : ["id"], fields };
+  return { to, schema: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
 }
 
-async function serve(type: typeof Type, body: unknown){
+async function serve(type: typeof Type, body: unknown, gates: readonly string[]){
   try {
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
-    const asked = (request as { op?: unknown } | null)?.op == "schema";
+    const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
 
-    if (asked)
+    if (op == "schema" || op == "query")
       valid({ ...request as object, op: "select", where: [] });
 
-    return { data: asked ? schema(type as Entity) : await answer(type as Entity, valid(request), undefined, undefined, true) };
+    return {
+      data: op == "schema" ? schema(type as Entity, gates)
+        : op == "query" ? await query(type as Entity, tree, args, gates)
+        : await answer(type as Entity, valid(request), undefined, undefined, true)
+    };
   }
   catch (error) {
     if (!(error instanceof RemoteError) || error.code == "failed")
@@ -796,4 +829,5 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { Remote, serve };
+export { allowed, MOST, Remote, RemoteError, serve };
+export type { Entity };

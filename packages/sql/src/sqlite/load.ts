@@ -3,5 +3,5 @@ export const missing =
   "or install one of: better-sqlite3, sqlite3.";
 
 export function optional(name: string): Promise<any> {
-  return import(name);
+  return import(/* @vite-ignore */ name);
 }

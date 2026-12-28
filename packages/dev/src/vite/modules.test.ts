@@ -242,7 +242,36 @@ it("will import a route module that extends a server module's remote class or ca
   const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
 
   expect((page as { error?: unknown }).error).toBeUndefined();
-  expect((eager as { error: Error }).error.message).toMatch(/Note\.all is not a function$/);
+  expect((eager as { error: Error }).error.message).toBe("Note.all is read at generation, where a server module's class is blank - read it, or await a Query on the class, from a method.");
+});
+
+it("will import a route module building a Query on a server module's class at module scope, and fail one awaiting it there", async () => {
+  const root = project({
+    "api/notes.ts": "import { Type } from '@expressive/orm'; export class Note extends Type {}",
+    "app/index.tsx": `
+      import { Query } from "@expressive/orm";
+      import { Note } from "../api/notes";
+
+      class Shown extends Note {}
+
+      export const all = Query(where => where(Note).id);
+      export const one = Query(where => id => { where(where(Shown).id).equal(id); });
+      export const found = [String(all), typeof one(1).then, await Promise.resolve(Shown) === Shown, JSON.stringify({ Shown })];
+      export default () => null;
+    `,
+    "app/(eager).tsx": `
+      import { Query } from "@expressive/orm";
+      import { Note } from "../api/notes";
+
+      export const rows = await Query(where => where(Note).id);
+      export default () => null;
+    `,
+  });
+  const [page, eager] = await routeModules(root, { resolve: SOURCES }).load([join(root, "app/index.tsx"), join(root, "app/(eager).tsx")]);
+
+  expect((page as { module: { found: unknown } }).module.found).toEqual(["Query waiting on a class's schema.", "function", true, "{}"]);
+  expect(Object.keys((eager as { error: Error }).error)).toEqual([]);
+  expect((eager as { error: Error }).error.message).toMatch(/^Note\.\w+ is read at generation.*await a Query on the class, from a method\.$/);
 });
 
 it("will import a route module extending a class an api/ index re-exports, loading nothing else it re-exports", async () => {

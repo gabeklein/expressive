@@ -8,6 +8,8 @@ import { one } from './one';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn } from './where';
 
+const AT = { address: "/api/x", gates: ["/api"] };
+
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
   static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
@@ -16,7 +18,8 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const send = vi.fn(async (body: unknown) => structuredClone(await served["server"]()(structuredClone(body))));
+  const answer = served["server"](AT);
+  const send = vi.fn(async (body: unknown) => structuredClone(await answer(structuredClone(body))));
   const type: Any = Thin["client"]({ address: `/api/${name}`, name }, send);
 
   return { type, send };
@@ -75,6 +78,8 @@ describe("schema", () => {
     expect(send.mock.calls[0][0]).toEqual({ v: 1, op: "schema" });
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
+        name: "Note",
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },
@@ -87,6 +92,44 @@ describe("schema", () => {
         }
       }
     });
+  });
+
+  it("will report a refusal as the class is imported by a page, and no failure to reach the server or class it does not serve", async () => {
+    const reported = vi.fn();
+    const make = async (cause: Error) => {
+      Thin["client"]({ address: "/api/note", name: "Note" }, () => Promise.reject(cause));
+      await new Promise(done => setTimeout(done));
+    };
+    const cause = new Error("Sign in first.");
+
+    class HttpError extends Error {
+      status = 500;
+    }
+
+    class NotFound extends HttpError {
+      status = 404;
+    }
+
+    vi.stubGlobal("reportError", reported);
+    await make(cause);
+    expect(reported).not.toHaveBeenCalled();
+
+    vi.stubGlobal("document", {});
+    await make(new TypeError("Failed to fetch"));
+    await make(new DOMException("Aborted.", "AbortError"));
+    await make(Object.assign(new HttpError("Not found."), { status: 404 }));
+    expect(reported).not.toHaveBeenCalled();
+
+    await make(new NotFound("Hidden."));
+    expect(reported.mock.calls).toEqual([[expect.objectContaining({ message: "Note was refused by its server as it was imported: Hidden." })]]);
+    reported.mockClear();
+
+    await make(cause);
+    expect(reported.mock.calls).toEqual([[expect.objectContaining({ message: "Note was refused by its server as it was imported: Sign in first.", cause })]]);
+
+    vi.stubGlobal("reportError", undefined);
+    await make(cause);
+    vi.unstubAllGlobals();
   });
 
   it("will ask again after a refusal", async () => {

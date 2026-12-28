@@ -1,7 +1,9 @@
 import { test as base, expect } from "@playwright/test";
 
-export const test = base.extend<{ open: (path: string) => Promise<void> }>({
-  open: async ({ page }, use) => {
+export const test = base.extend<{ open: (path: string) => Promise<void>; thrown: string[] }>({
+  thrown: [[], { option: true }],
+
+  open: async ({ page, thrown }, use) => {
     const errors: string[] = [];
 
     page.on("pageerror", error => errors.push(error.message));
@@ -18,7 +20,7 @@ export const test = base.extend<{ open: (path: string) => Promise<void> }>({
       await page.locator("#root:not([data-prerender])").waitFor({ state: "attached" });
     });
 
-    expect(errors, "page errors and console.error").toEqual([]);
+    expect(errors, "page errors and console.error").toEqual(thrown);
   },
 });
 

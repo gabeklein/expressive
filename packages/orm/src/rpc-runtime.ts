@@ -13,17 +13,24 @@ interface Link {
 type Send = (body: unknown) => Promise<any>;
 
 interface Schema {
+  name: string;
   key: string[];
   fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  related: Record<string, Schema>;
 }
 
 interface Served {
   send: Send;
+  type: Function;
+  depth: number;
   schema?: Schema;
   asked?: Promise<Schema>;
+  equipped?: Promise<unknown>;
+  query?: { fields: Map<string, unknown>; connection: unknown };
 }
 
 const SERVED = new WeakMap<object, Served>();
+const NAMED = new Map<string, Map<string, Function>>();
 const LOADED = new WeakMap<object, Map<string, Type>>();
 
 function served(type: object): Served {
@@ -47,6 +54,45 @@ function schema(type: object): Promise<Schema> {
       throw error;
     }
   );
+}
+
+/** Whether a 404 is the host's own, for a class the page doesn't use - the server throws a gate's as a subclass of the plain error that carries it. */
+const unserved = (cause: Error & { status?: number }) => cause.status == 404 && Object.getPrototypeOf(Object.getPrototypeOf(cause)) == Error.prototype;
+
+function refused(name: string, cause: Error){
+  const { document, reportError } = globalThis as { document?: unknown; reportError?(error: Error): void };
+  const unsent = cause instanceof TypeError || cause.name == "AbortError";
+
+  if (document && reportError && !unsent && !unserved(cause))
+    reportError(new Error(`${name} was refused by its server as it was imported: ${cause.message}`, { cause }));
+}
+
+function equipped(type: object){
+  const from = served(type);
+
+  if (from.query)
+    return from.query;
+
+  const waiting = from.equipped ||= Promise.all([import('./query/pack'), schema(type)]).then(
+    ([{ equip }, schema]) => from.query = equip(from.type, schema, {
+      depth: from.depth,
+      ask: body => ask(type, body),
+      stale: () => from.asked = from.equipped = from.query = undefined,
+      named(name){
+        const [found, other] = NAMED.get(name)?.values() || [];
+
+        return other ? undefined : found;
+      }
+    }),
+    (error: unknown) => {
+      from.equipped = undefined;
+      throw error;
+    }
+  );
+
+  waiting.catch(() => {});
+
+  throw waiting;
 }
 
 function key(type: object){
@@ -204,12 +250,37 @@ class Type extends Model {
     Object.assign(this, row);
   }
 
-  protected static client(this: typeof Type, { name }: Link, send: Send): typeof Type {
+  protected static client(this: typeof Type, { address, name }: Link, send: Send): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
-    SERVED.set(type, { send });
+    SERVED.set(type, { send, type, depth: address.split("/").length });
+    NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
+    schema(type).catch(cause => refused(name, cause));
 
     return type as typeof Type;
+  }
+
+  /**
+   * The properties a `Query` builds on, from the class's schema.
+   *
+   * Until the schema arrives, reading it throws a promise of it - `Query` waits and builds again.
+   */
+  static get fields(){
+    return equipped(this).fields;
+  }
+
+  /** The name a `Query` prints for the class. */
+  static get table(){
+    return this.name;
+  }
+
+  /**
+   * What sends a `Query` to the class's server.
+   *
+   * Until the schema arrives, reading it throws a promise of it.
+   */
+  static get connection(){
+    return equipped(this).connection;
   }
 
   static get(this: Class, id?: unknown): any {

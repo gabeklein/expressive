@@ -355,16 +355,52 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties. A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
-- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, before its first request.
+- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, when its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one. The next use asks again.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
-- A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
+- A relation reads as its id. `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
+- A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
 - A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
 - A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
 - A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
 - The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
+
+#### A Query on a page
+
+`Query` takes a class from a server module as a table. Import it from the package as usual - except on `@expressive/postgres`, whose page import adds `pg` and PGlite chunks to the client build: add `@expressive/orm` as a dependency and import it from there:
+
+```ts
+import { Query } from "@expressive/orm";
+import { Author } from "../api/authors";
+import { Post } from "../api/posts";
+
+const rows = await Query(where => {
+  const post = where(Post);
+
+  where(post.author.name).equal("Ann");
+  where(post.views).over(10);
+  where(post.title).asc();
+
+  return { title: post.title, by: post.author.name };
+});
+```
+
+The page builds the query and sends its outline as one request, to the class with the longest path among those it names; the server checks every part against its own classes and builds its own.
+
+- Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
+- Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
+- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves such columns out.
+- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else.
+- The request passes one class's gates, once, and no gate runs for another. A query names only classes behind gates that request passed - a class behind another gate is unknown to it, so `admin/` and `billing/` classes, each behind its own gate, join in a server function instead. Depth is a class's path: `api/admin/staff.ts`'s `Staff` is at `/api/admin/staff/staff`, one in `api/admin/index.ts` at `/api/admin/staff` - no deeper than a class of `api/notes.ts`. Give a class under a gate a longer path than the classes it joins, or name it first: among equals the request goes to the first one named.
+- A relation to a class behind a gate its own class is not behind is followed only when the page also uses that class, under its own name - in a `Query` of its own, say; an import nothing uses compiles away.
+- A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
+- A select sends 1000 rows at most; a count is not capped and takes no limit or offset. A query names 8 tables at most, lists 1000 values in all.
+- The join is the only bound on a query's cost - give the database a statement timeout.
+- Until a class's schema has arrived the query waits, then builds - `String(query)` says so meanwhile.
 
 ### Command line
 

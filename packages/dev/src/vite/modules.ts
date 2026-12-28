@@ -23,9 +23,20 @@ const COMPONENT = "expressive:component";
 const ROUTE = "expressive:route";
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
+const BLANK = `const Blank = new Proxy(Error, {
+  get(target, key, type) {
+    if (typeof key != "string" || key in target || key == "then" || key == "toJSON") return Reflect.get(target, key);
+
+    const early = () => new Error(\`\${type.name}.\${key} is read at generation, where a server module's class is blank - read it, or await a Query on the class, from a method.\`);
+
+    throw Object.defineProperty(early(), "then", { value: (_, reject) => reject(early()) });
+  },
+});
+`;
+
 /**
  * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty
- * but for a blank class per class one exports by name, or re-exports from another, which a route may extend,
+ * but for a blank class per class one exports by name, or re-exports from another, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string, types?: RouteTypes) {
@@ -81,7 +92,7 @@ async function blanks(id: string, api: (from: string, file: string) => Promise<b
     }),
   );
 
-  return forwards.join("") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Error {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
+  return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
 const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
