@@ -1,18 +1,20 @@
 // @vitest-environment happy-dom
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { bootstrap, ensureBootstrap, prerenderEntry } from "./shell";
+import { fill, indexHtml, type Rendered } from "./shell";
 
-describe("ensureBootstrap", () => {
+const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
+
+describe("indexHtml", () => {
   it("will add the root and script before </body>", () => {
-    const html = ensureBootstrap("<html><body></body></html>");
+    const html = indexHtml("<html><body></body></html>");
 
     expect(html).toMatch(/<div id="root"><\/div>\n\s+<script type="module" src="\/\.expressive\/main\.tsx"><\/script>\n\s+<\/body>/);
   });
 
   it("will append both to a shell without </body>", () => {
-    expect(ensureBootstrap("<p></p>")).toBe(
+    expect(indexHtml("<p></p>")).toBe(
       `<p></p>\n<div id="root"></div>\n\n<script type="module" src="/.expressive/main.tsx"></script>\n`
     );
   });
@@ -20,109 +22,51 @@ describe("ensureBootstrap", () => {
   it("will keep a shell that already bootstraps", () => {
     const html = `<div id='root'></div><script type="module" src="/.expressive/main.tsx"></script>`;
 
-    expect(ensureBootstrap(html)).toBe(html);
+    expect(indexHtml(html)).toBe(html);
   });
 });
 
-describe("bootstrap", () => {
-  const boot = (routes?: object) => {
-    const hydrate = vi.fn();
-    const render = vi.fn();
-    const body = bootstrap("./app", !!routes).replace(/^import .*$/gm, "");
+const filled = (shell: string, { path, files = [], ...output }: Rendered & { path: string; files?: string[] }) => fill(shell, { path, files }, output);
 
-    new Function("hydrate", "render", "jsx", routes ? "routes" : "App", body)(hydrate, render, () => "app", routes);
+describe("fill", () => {
+  const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
 
-    return { hydrate, render };
-  };
-
-  const page = (path: string, head: string, body: string) => {
-    history.replaceState(null, "", path);
-    document.head.innerHTML = head;
-    document.body.innerHTML = body;
-  };
-
-  it("will render into an empty root", () => {
-    page("/", "", `<div id="root"></div>`);
-
-    const { hydrate, render } = boot();
-
-    expect(render).toHaveBeenCalledWith("app", document.getElementById("root"));
-    expect(hydrate).not.toHaveBeenCalled();
+  it("will list the files its render loaded on the root", () => {
+    expect(filled(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
+      `<div id="root" data-prerender="/a" data-prerender-load="[&quot;app/a,b.tsx&quot;,&quot;app/\\&quot;c\\&quot;.mdx&quot;]"><p>x</p></div>`
+    );
   });
 
-  it("will throw without a root", () => {
-    page("/", "", "");
-
-    expect(boot).toThrow("Missing #root element");
+  it("will put head elements before the shell's title and the rules last in the head", () => {
+    expect(filled(SHELL, page)).toBe(
+      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"><title>Shell</title>` +
+      `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
+    );
   });
 
-  it("will hydrate a root prerendered for this path, unmarking what it adopts", () => {
-    page("/about/", `<title data-prerender>About</title><title>Shell</title>`, `<div id="root" data-prerender="/about"><h1>About</h1></div>`);
+  it("will insert content verbatim, escaping a style end tag in the rules", () => {
+    const out = filled(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
 
-    const { hydrate, render } = boot();
-
-    expect(hydrate).toHaveBeenCalledWith("app", document.getElementById("root"));
-    expect(render).not.toHaveBeenCalled();
-    expect(document.head.innerHTML).toBe("<title>About</title><title>Shell</title>");
-    expect(document.getElementById("root")!.hasAttribute("data-prerender")).toBe(false);
+    expect(out).toBe(
+      `<html><head><title data-prerender>$\`</title><title>Shell</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
+      `<body><div id="root" data-prerender="/">$'</div></body></html>`
+    );
   });
 
-  it("will hydrate once the files its render used have loaded", async () => {
-    page("/about", "", `<div id="root" data-prerender="/about" data-prerender-load='["app/(about).tsx","app/a,b.mdx"]'><h1>About</h1></div>`);
+  it("will look for the shell's title only in its head, outside comments", () => {
+    const shell = `<html><head><!-- <title>old</title> --></head><body><div id="root"></div></body></html>`;
+    const out = filled(shell, { html: "<svg><title>icon</title></svg>", css: "", head: "<title>Hi</title>", path: "/" });
 
-    let done!: () => void;
-    const loaded = new Promise<void>(resolve => (done = resolve));
-    const preload = vi.fn(() => loaded);
-    const { hydrate } = boot({ preload });
-
-    expect(preload).toHaveBeenCalledWith(["app/(about).tsx", "app/a,b.mdx"]);
-    expect(document.getElementById("root")!.hasAttribute("data-prerender-load")).toBe(false);
-    expect(hydrate).not.toHaveBeenCalled();
-
-    done();
-    await loaded;
-
-    expect(hydrate).toHaveBeenCalledWith("app", document.getElementById("root"));
+    expect(out).toBe(`<html><head><!-- <title>old</title> --><title data-prerender>Hi</title></head><body><div id="root" data-prerender="/"><svg><title>icon</title></svg></div></body></html>`);
   });
 
-  it("will render a routed app without preloading where nothing was prerendered for it", () => {
-    page("/blog/three", "", `<div id="root" data-prerender="/" data-prerender-load='["app/index.tsx"]'><h1>Home</h1></div>`);
+  it("will put head elements at the end of a head without a title, and skip what is empty", () => {
+    const shell = `<html><head></head><body><div class="app" id='root'>\n</div></body></html>`;
 
-    const preload = vi.fn();
-    const { render } = boot({ preload });
-
-    expect(preload).not.toHaveBeenCalled();
-    expect(render).toHaveBeenCalledWith("app", document.getElementById("root"));
-  });
-
-  it("will hydrate a path the browser reports encoded", () => {
-    page("/blog/a b", "", `<div id="root" data-prerender="/blog/a%20b"><h1>a b</h1></div>`);
-
-    expect(boot().hydrate).toHaveBeenCalled();
-  });
-
-  it("will render over a root prerendered for another path, dropping its head", () => {
-    page("/blog/three", `<title data-prerender>Home</title><style data-prerender></style><title>Shell</title>`, `<div id="root" data-prerender="/"><h1>Home</h1></div>`);
-
-    const { hydrate, render } = boot();
-
-    expect(render).toHaveBeenCalledWith("app", document.getElementById("root"));
-    expect(hydrate).not.toHaveBeenCalled();
-    expect(document.head.innerHTML).toBe("<title>Shell</title>");
-    expect(document.getElementById("root")!.hasAttribute("data-prerender")).toBe(false);
-  });
-});
-
-describe("prerenderEntry", () => {
-  it("will list the static paths, then each module's static paths()", () => {
-    const entry = prerenderEntry("./routes.tsx", ["/", "/about"], ["../app/(blog).tsx"], true);
-
-    expect(entry).toContain(`import p0 from "../app/(blog).tsx";`);
-    expect(entry).toContain(`const found = ["/","/about"];`);
-    expect(entry).toContain("for (const list of [() => p0.paths()])");
-    expect(entry).toContain(`renderToString(jsx(routes.default, { path }), { signal: abort.signal })`);
-    expect(entry).toContain("files: [...(routes.used ?? [])]");
-    expect(entry).toContain("[await scope.run(mark, list)].flat()");
-    expect(prerenderEntry("./app.tsx", ["/"])).toContain(`renderToString(jsx(App, { path }), { signal: abort.signal })`);
+    expect(filled(shell, { ...page, css: "" })).toBe(
+      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"></head>` +
+      `<body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
+    );
+    expect(filled(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
   });
 });

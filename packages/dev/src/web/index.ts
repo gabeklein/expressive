@@ -1,28 +1,36 @@
-import { readFileSync } from "node:fs";
+import { flag } from "@expressive/cli";
+import type { Plugin, PluginOption, ViteDevServer } from "vite";
 
-import type { FrontEnd } from "../vite/front";
-import { ROOT } from "./root";
-import { SHELL, bootstrap, ensureBootstrap, prerenderEntry } from "./shell";
+import { Platform, type Built } from "../platform";
+import { documentOf, html } from "./html";
 
-/** The browser: an HTML page rendered by `@expressive/dom`, and static pages rendered at build. */
-export const web: FrontEnd = {
-  root: ROOT,
-  shell: SHELL,
-  entry: bootstrap,
-  prerenderEntry,
-  html: ensureBootstrap,
+/** The browser: an HTML page rendered by `@expressive/dom`. */
+export class Browser extends Platform {
+  static help = "Browser options";
 
-  page(server, url, { htmlPath }) {
-    return server.transformIndexHtml("/index.html", htmlPath ? ensureBootstrap(readFileSync(htmlPath, "utf8")) : SHELL, url);
-  },
+  name = "@expressive/dev";
 
-  async finish(root, options, kept) {
-    if (options.html === false || options.write === false) return;
+  html = flag({ default: true, help: "skip prerendering static pages in a build - every page renders in the browser" });
 
-    try {
-      await (await import("./prerender")).prerender(root, options, kept);
-    } catch (error) {
-      console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-    }
-  },
-};
+  #server?: ViteDevServer;
+
+  /** Makes `index.html` the client's input, and keeps the dev server for `page`. */
+  htmlPlugin(): Plugin {
+    return { ...html(), configureServer: server => () => void (this.#server = server) };
+  }
+
+  plugins(): PluginOption[] {
+    return [this.htmlPlugin(), import("@expressive/dom/vite").then(({ default: hot }) => hot())];
+  }
+
+  async page(url: string) {
+    const server = this.#server!;
+    const html = await server.transformIndexHtml("/index.html", documentOf(server.config.root), url);
+
+    return new Response(html, { headers: { "content-type": "text/html" } });
+  }
+
+  async built({ dir, pages }: Built) {
+    if (this.html) await (await import("./prerender")).prerender(dir, pages);
+  }
+}

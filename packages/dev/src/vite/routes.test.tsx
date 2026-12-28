@@ -219,7 +219,7 @@ describe("generation errors", () => {
 
   it("will name each removed export and what replaced it", async () => {
     await fails({ "index.tsx": "export const Page = () => null; export const Layout = () => null; export const Loading = null; export const Catch = null; export const Router = null;" })
-      .toThrow("app/index.tsx: only default counts in a route module - Page: Index() on the Route; Layout: Layout() on the Route; Loading: Fallback() on the Route; Catch: Catch() on the Route; Router: removed - the root renders Router from @expressive/dev.");
+      .toThrow("app/index.tsx: only default counts in a route module - Page: Index() on the Route; Layout: Layout() on the Route; Loading: Fallback() on the Route; Catch: Catch() on the Route; Router: removed - the generated root renders it.");
     await fails({ "(blog).tsx": 'export const Params = { slug: "" }; export const label = "Blog"; export const paths = () => []; export default () => null;' })
       .toThrow("app/(blog).tsx: only default counts in a route module - Params: a [name] folder or file on the route's path - [id]/ or [id].tsx; label: a label field; paths: static paths().");
   });

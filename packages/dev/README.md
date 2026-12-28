@@ -1003,9 +1003,12 @@ Nothing is written into the project. The shell, the client entry and the generat
 are virtual, addressed under `/.expressive/`. The router module regenerates when files appear or
 vanish under `app/`, or an edit changes what it generates.
 
-`@expressive/dev/vite` exports the `expressive()` plugin for a hand-written Vite config; add
+`@expressive/dev/vite` exports `expressive()`, the host's plugins for a hand-written Vite config; add
 `@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
-It also exports `runBuild`, which the CLI's build calls.
+It also exports `runBuild`, which builds as `expressive dev build` does. Under `expressive dev` the
+command's own host replaces one from the Vite config.
+`@expressive/dev/command` exports `Platform` and `Dev`, for a package that shows an app's pages its own
+way: its command file registers a `Platform` with `Dev.for()` and ships `Dev` - unstable, and not for apps.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/dev/server`;
 the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.

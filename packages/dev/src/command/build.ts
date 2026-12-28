@@ -1,16 +1,20 @@
 import { flag } from "@expressive/cli";
-import { Model } from "@expressive/mvc";
+import { get, Model } from "@expressive/mvc";
+
+import Dev, { onePlatform } from "./dev";
 
 export default class Build extends Model {
-  pretty = flag({ help: "skip minifying the client and keep filenames stable - for reading or diffing output" });
+  dev = get(Dev);
 
-  html = flag({ default: true, help: "skip prerendering static pages - every page renders in the browser" });
+  pretty = flag({ help: "skip minifying the client and keep filenames stable - for reading or diffing output" });
 
   env = flag({ default: true, help: "skip copying .env files into process.env, here and at the built server's boot - env still reads them" });
 
   async run() {
-    const { runBuild } = await import("../vite/build");
+    onePlatform();
 
-    await runBuild(process.cwd(), { pretty: this.pretty, html: this.html, env: this.env });
+    const { buildApp } = await import("../vite/build");
+
+    await buildApp(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);
   }
 }

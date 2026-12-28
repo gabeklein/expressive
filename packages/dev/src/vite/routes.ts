@@ -12,7 +12,6 @@ import { partial } from "./private";
 import { scanExports } from "./scan";
 import { asyncExports } from "./api";
 import { notGate } from "../server/api";
-import { web } from "../web";
 
 const LEGACY = ["Page", "Layout", "Loading", "Catch", "Params"];
 const MENTIONS = new RegExp(`\\b(${LEGACY.join("|")})\\b`);
@@ -27,7 +26,7 @@ const REMOVED: Record<string, string> = {
   Params: "a [name] folder or file on the route's path - [id]/ or [id].tsx",
   label: "a label field",
   paths: "static paths()",
-  Router: "removed - the root renders Router from @expressive/dev",
+  Router: "removed - the generated root renders it",
 };
 
 /** A module loaded at generation - its exports, or what loading it threw. */
@@ -35,6 +34,8 @@ export type Loaded = { module: Record<string, unknown>; component?: boolean; rou
 
 /** How generation reads route modules: the names a source exports, and the modules themselves, imported in Node. */
 export interface Modules {
+  /** The platform's package - default `@expressive/dev`. */
+  name?: string;
   types?: RouteTypes;
   exports(source: string, path: string): Promise<Iterable<string>>;
   load(files: string[]): Promise<Loaded[]>;
@@ -121,6 +122,7 @@ export interface ServerModule {
 const RESERVED = ["NotFound", "Route", "Router", "Root", "Bare", "Through", "missing", "lost", "route", "files", "used", "loads", "preload", "App"];
 
 export async function generateRoutes(appDir: string, outDir: string, modules: Modules): Promise<string> {
+  const { name = "@expressive/dev" } = modules;
   const root = await scanApp(appDir, modules);
 
   assignAliases(root, new Set(RESERVED));
@@ -129,7 +131,8 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
   const tree = emitNode(root, true, 2).join("\n");
 
   return [
-    'import { NotFound, Route, Router } from "@expressive/dev";',
+    `import { NotFound, Route, Router } from "${name}";`,
+    `import { Root } from "${name}/client";`,
     ...imports,
     "",
     'const route = Router[Symbol.for("@expressive/dev#route")];',
@@ -138,7 +141,6 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     ...(tree.includes("as={lost}") ? ["const lost = () => { throw new NotFound(); };"] : []),
     "const Bare = () => null;",
     ...(tree.includes("as={Through}") ? ["const Through = props => props.children;"] : []),
-    web.root,
     "",
     "export const used = new Set();",
     ...loaders,
@@ -615,7 +617,7 @@ function describe(root: RouteNode, walk: Walk, loaded: Map<string, Loaded>) {
 
       const name = nameOf(walk.appDir, node.file!);
 
-      Object.assign(node, read(name, each, node.isLeaf || !!type));
+      Object.assign(node, read(name, each, node.isLeaf || !!type, walk.modules.name));
       if (type?.describe && "module" in each) Object.assign(node, described(name, type.describe, each.module));
     } catch (error) {
       walk.found.push((error as Error).message);
@@ -673,23 +675,23 @@ const threw = (error: unknown) => {
   return GLOBALS.test(text) ? `${text} - keep browser globals out of module scope and field initialisers` : text;
 };
 
-function read(name: string, loaded: Loaded, leaf: boolean): Partial<RouteNode> {
+function read(name: string, loaded: Loaded, leaf: boolean, platform = "@expressive/dev"): Partial<RouteNode> {
   if ("error" in loaded) throw new Error(`${name}: ${LOAD}. Loading it threw: ${threw(loaded.error)}`);
 
   const value = loaded.module.default;
 
   if (value === undefined) {
-    if (leaf) throw new Error(`${name}: a route module exports default - a function or Component page, or a class extending Route from @expressive/dev.`);
+    if (leaf) throw new Error(`${name}: a route module exports default - a function or Component page, or a class extending Route from ${platform}.`);
     return {};
   }
 
-  if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from @expressive/dev.`);
+  if (typeof value != "function") throw new Error(`${name}: default must be a function or Component page, or a class extending Route from ${platform}.`);
   if (!/^class\b/.test(Function.prototype.toString.call(value))) return { kind: "function" };
   if (!routing(value, loaded.route)) {
-    if (extendsRoute(value) && !loaded.route) throw new Error(`${name}: ${value.name} extends Route, but @expressive/dev didn't load to check it against - install it in the app.`);
-    if (extendsRoute(value)) throw new Error(`${name}: ${value.name} extends Route from another copy of @expressive/url than the one @expressive/dev uses, so it isn't a file route - import Route from @expressive/dev, or install one version of @expressive/url.`);
+    if (extendsRoute(value) && !loaded.route) throw new Error(`${name}: ${value.name} extends Route, but ${platform} didn't load to check it against - install it in the app.`);
+    if (extendsRoute(value)) throw new Error(`${name}: ${value.name} extends Route from another copy of @expressive/url than the one ${platform} uses, so it isn't a file route - import Route from ${platform}, or install one version of @expressive/url.`);
     if (loaded.component) return { kind: "function" };
-    throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from @expressive/dev nor Component from @expressive/mvc.`);
+    throw new Error(`${name}: the default export ${value.name} is a class but extends neither Route from ${platform} nor Component from @expressive/mvc.`);
   }
 
   let sample: { label?: unknown; pages?: unknown; meta?: Record<string, unknown>; set(value: null): void };
