@@ -342,7 +342,7 @@ function build(Root: Model.Type, name: string): Run {
 interface Family {
   /** Root command name - the `bin` entry every member ships. */
   as: string;
-  /** What this package's own command is called under the root. */
+  /** What this package's command is called under the root - lowercase, dashes allowed. */
   name: string;
   /** Package names to look for - matches with an `as` bin become commands. Default: own scope. */
   filter?: RegExp;
@@ -350,11 +350,14 @@ interface Family {
   priority?: number;
 }
 
+const nameable = (name: string) => /^[a-z][a-z\d-]*$/.test(name) && name != 'help' && !(name in Model.prototype);
+
 async function family(meta: { url: string }, Type: Model.Type, { as, name, filter }: Family) {
   const self = owner(fileURLToPath(meta.url));
   const scope = self?.match(/^@[^/]+\//)?.[0];
-  const providers = new Map([[name, { Type: Type as unknown, from: [self || Type.name] }]]);
+  const providers = new Map<string, { Type: unknown; from: string[] }>([[name, { Type, from: [self || Type.name] }]]);
   const targets = new Map<string, Target>([[name, { from: Type }]]);
+  const failed: string[] = [];
 
   filter ??= scope ? new RegExp('^' + scope.replace(/\./g, '\\.')) : undefined;
 
@@ -362,31 +365,41 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
   const bins = await Promise.all(
     packages.map(async (pkg) => {
       try {
-        return (await import(pathToFileURL(peer(pkg, as)!).href)).default;
+        return { pkg, Bin: (await import(pathToFileURL(peer(pkg, as)!).href)).default };
       } catch (error) {
         console.error(`${pkg} failed to load: ${message(error)}`);
+        failed.push(pkg);
       }
     })
   );
 
-  packages.forEach((pkg, index) => {
-    const Type = bins[index];
-    const key: string = own(Type, RUNNER)?.name ?? unscoped(pkg);
+  for (const bin of bins) {
+    if (!bin) continue;
+
+    const { pkg, Bin } = bin;
+    const key: string = own(Bin, RUNNER)?.name ?? unscoped(pkg);
     const other = providers.get(key);
 
-    if (key == 'help' || key in Model.prototype) return;
+    if (!nameable(key)) continue;
 
     if (!other) {
-      providers.set(key, { Type, from: [pkg] });
+      providers.set(key, { Type: Bin, from: [pkg] });
       targets.set(key, { peer: pkg });
-    } else if (!Type || other.Type !== Type) {
-      other.from.push(pkg);
+    } else if (other.Type !== Bin) {
+      const from = other.from.push(pkg) && other.from.join(', ');
+
       targets.set(key, {
-        help: `(provided by ${other.from.join(' and ')})`,
-        lazy: () => Promise.reject(new Error(`"${as} ${key}" is provided by ${other.from.join(' and ')} - only one can be installed.`))
+        help: `(provided by ${from})`,
+        lazy: () =>
+          Promise.reject(
+            new Error(`"${as} ${key}" is a different class in each of ${from} - remove one, or dedupe the package they share.`)
+          )
       });
     }
-  });
+  }
+
+  for (const pkg of failed.sort())
+    if (nameable(unscoped(pkg)) && !targets.has(unscoped(pkg))) targets.set(unscoped(pkg), { peer: pkg });
 
   const Root = class extends Model {
     constructor(...args: any[]) {
@@ -413,8 +426,8 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
  * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
  * bin is imported before anything runs, so keep heavy imports inside `run`. One that throws prints a
  * warning, and the rest work. Packages may give one name if they export the same class; with different
- * classes, running it fails. A bin giving no name is called after its package, scope dropped. One called
- * `help` or after a Model member is skipped. The root's help lists each by its class's static `help`, else
+ * classes, running it fails. A bin giving no name is called after its package, scope dropped.
+ * `name` is lowercase, dashes allowed - not `help` or a Model member. The root's help lists each by its class's static `help`, else
  * its package's `description`, ordered by `priority`.
  *
  * @example
@@ -425,12 +438,28 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
   const entry =
     meta.main ?? (!!script && existsSync(script) && realpathSync(fileURLToPath(meta.url)) == realpathSync(script));
   const run = command(Type);
+  const known = own(Type, RUNNER);
 
-  Object.defineProperty(Type, RUNNER, { value: { run, name: shared?.name, priority: shared?.priority }, configurable: true });
+  if (shared) {
+    const { name } = shared;
+
+    if (!name || !nameable(name)) throw new TypeError(`${Type.name} can't be a command named "${name}".`);
+
+    if (known?.name && known.name != name)
+      throw new Error(`${Type.name} is already the command "${known.name}", so it can't also be "${name}".`);
+  }
+
+  const { name, priority } = { ...known, ...shared };
+
+  Object.defineProperty(Type, RUNNER, { value: { run, name, priority }, configurable: true });
 
   if (entry)
     Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : run)
       .then((run) => run(process.argv.slice(2), console))
+      .catch((error) => {
+        console.error(message(error));
+        return 1;
+      })
       .then((code) => {
         process.exitCode = code;
       });
