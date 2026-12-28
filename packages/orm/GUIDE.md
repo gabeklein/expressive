@@ -83,9 +83,9 @@ Options, in any order:
 - `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
 - `internal` - both: never sent or listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
 
-**These cover requests to the class only.** An entity or row your own server function or route returns carries every column, `internal` ones and those of a loaded relation included - return the properties you mean to send: `({ id: user.id, name: user.name })`.
+  All three bind a client's requests to the class alone - rules and server code use the property as any other.
 
-  All three bind clients alone - rules and server code use the property as any other.
+  **What your own code returns is not covered.** An entity or row that a server function or route returns carries every column, `internal` ones and those of a loaded relation included - return the properties you mean to send: `({ id: user.id, name: user.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
