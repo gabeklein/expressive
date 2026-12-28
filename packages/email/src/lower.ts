@@ -1,3 +1,4 @@
+import { check } from './check';
 import {
   create,
   type Element,
@@ -26,7 +27,7 @@ type Flow = {
 };
 
 const BLOCK =
-  /^(?:address|article|aside|div|fieldset|figcaption|footer|form|header|main|nav|search|section)$/;
+  /^(?:address|article|aside|div|figcaption|footer|header|main|nav|search|section)$/;
 const NATIVE = /^(?:body|li|t[dh])$/;
 const LAYOUT =
   /^(?:gap|row-gap|column-gap|flex-direction|flex-wrap|justify-content|align-items|align-content|grid-template-columns)$/;
@@ -148,6 +149,7 @@ function within(element: Element, scope: Scope): Scope {
     plain: scope.plain,
     room: scope.room,
     type: scope.type,
+    warnings: scope.warnings,
     rtl: dir ? dir == 'rtl' : scope.rtl,
     vars: own.length ? new Map([...scope.vars, ...own]) : scope.vars
   };
@@ -616,6 +618,7 @@ function build(
   const where = nameOf(element);
   const classes = marks(element, scope);
 
+  check({ ...element, style }, where, scope.warnings);
   element.classes = classes;
 
   const text = tag in TEXT;
@@ -689,7 +692,7 @@ function build(
 }
 
 function visit(node: Node, scope: Scope): Node[] {
-  if (typeof node == 'string' || /^(?:head|script|style)$/.test(node.tag))
+  if (typeof node == 'string' || /^(?:head|style)$/.test(node.tag))
     return [node];
 
   const inner = within(node, scope);
@@ -698,8 +701,19 @@ function visit(node: Node, scope: Scope): Node[] {
 }
 
 /** Rewrite a document's layout as tables, with the inline styles email clients share. */
-export function lower(root: Element, vars: Style, plain: Set<string>) {
-  const scope: Scope = { plain, rtl: false, type: new Map(), vars };
+export function lower(
+  root: Element,
+  vars: Style,
+  plain: Set<string>,
+  warnings: string[]
+) {
+  const scope: Scope = {
+    plain,
+    rtl: false,
+    type: new Map(),
+    vars,
+    warnings
+  };
 
   root.children = root.children.flatMap((child) => visit(child, scope));
 }
@@ -708,7 +722,7 @@ export function lower(root: Element, vars: Style, plain: Set<string>) {
 export function parts(style: Style, vars: Style, where: string) {
   const given = normalize(
     style,
-    { plain: new Set(), rtl: false, type: new Map(), vars },
+    { plain: new Set(), rtl: false, type: new Map(), vars, warnings: [] },
     where
   );
   const display = given.get('display');

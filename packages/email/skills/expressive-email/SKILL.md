@@ -66,8 +66,10 @@ Plain tags work the same way.
 
 ## What throws
 
-`render` rejects, naming the property, element and component:
+`render` rejects, naming the element, its component and what is wrong:
 
+- `<script>`, `<form>` and its fields, `<button>`, `<svg>`, `<video>`, `<audio>`, `<iframe>`, `<canvas>`, `<object>`. JSON-LD in a `<script type="application/ld+json">` is kept
+- a relative or empty URL in `href`, `src` or `url()`. A placeholder such as `{{unsubscribe}}` passes
 - `position`, `float`, `transform`, `order`, multi-column text, masks and clips
 - `flexWrap: 'wrap'`, reversed directions, `space-around` and `space-evenly`, an `auto` margin in a row
 - grid placement, `auto-fit` and `minmax()`
@@ -75,6 +77,8 @@ Plain tags work the same way.
 - a `gap` in units other than px and `rem`
 
 Transitions, animations and `zIndex` are dropped. Everything else passes through: rounded corners, shadows and opacity show where a client has them.
+
+Under `NODE_ENV` `development` or `test`, and on a page, these warn once in the console: an `<img>` with no `alt`, colors such as `oklch()` and `color-mix()`, and HTML over 102 KB, which Gmail cuts off.
 
 ## Conditions
 
@@ -105,9 +109,7 @@ export function Receipt({ total }: { total: string }) {
   return <Email preview={`You paid ${total}`}>…</Email>;
 }
 
-export default function Sample() {
-  return <Receipt total="$20" />;
-}
+export default () => <Receipt total="$20" />;
 ```
 
 For templates without their own `<Email>`, wrap them once in the parent route:
@@ -137,7 +139,6 @@ export default class Emails extends Route {
 ```
 
 - `key` renders the next email on navigation.
-- Name the default export - an edit to an unnamed one reloads the page or is missed.
 - Run it as its own app: `cd emails && expressive dev`. Under the main `app/`, a build ships the templates and prerenders each as a public page.
 - Server code imports `Receipt` and passes real props.
 
@@ -159,6 +160,7 @@ it.each(Object.entries(samples))('%s', async (_, { default: Sample }) => {
 ## Notes
 
 - A whole `<html>` of your own is kept, and needs a `<head>`. Options of an `<Email>` around it are ignored.
-- Image and link URLs must be absolute.
+- An imported image has a relative URL. Put the site's origin before it.
+- Event handlers are dropped without an error.
 - `Css` adds `msoPaddingAlt`, `msoTextRaise`, `msoLineHeightRule` and `msoHide` to the web pack.
 - `text` is read from the output: links as `label (url)`, lists marked, images by `alt`. Hidden and `aria-hidden` elements are left out.

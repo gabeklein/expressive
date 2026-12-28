@@ -1,6 +1,7 @@
 import { style as rules } from '@expressive/dom';
 import { Component, Context, get, ref, set } from '@expressive/mvc';
 
+import { warn } from './check';
 import { Envelope, type Options } from './document';
 import { compose } from './render';
 
@@ -53,12 +54,15 @@ export class Email extends Component {
       await undefined;
 
       try {
-        ({ html } = await compose(
+        const output = await compose(
           <Email dir={dir} lang={lang} preview={preview} style={style}>
             {children}
           </Email>,
           Context.get(this)
-        ));
+        );
+
+        html = output.html;
+        warn(output.warnings);
       } catch (thrown) {
         error = thrown;
       }

@@ -4,7 +4,7 @@ import { renderToString } from '@expressive/dom/server';
 import { Component, get, pending, set } from '@expressive/mvc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import '../test.setup';
+import { warned } from '../test.setup';
 import { Email } from './email';
 
 let unmount: (() => void) | undefined;
@@ -326,5 +326,17 @@ describe('Email in a page', () => {
 
     await vi.waitFor(() => expect(html()).toMatch(/<p style="[^"]*color: red/));
     expect((await renderToString(<Page />)).html).toContain('color: red');
+  });
+
+  it('will warn of what clients show badly', async () => {
+    const { html } = show(
+      <Email>
+        <img src="https://a.b/page.png" />
+      </Email>
+    );
+
+    await vi.waitFor(() => expect(html()).toContain('page.png'));
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('has no alt'));
+    warned.mockReset();
   });
 });

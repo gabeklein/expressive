@@ -31,12 +31,12 @@ describe('content', () => {
   });
 
   it('will open links in a new tab unless told', async () => {
-    expect(await body(<Link href="/a">A</Link>)).toContain(
-      'target="_blank" href="/a"'
+    expect(await body(<Link href="https://a.b/c">A</Link>)).toContain(
+      'target="_blank" href="https://a.b/c"'
     );
     expect(
       await body(
-        <Link href="/a" target="_self">
+        <Link href="https://a.b/c" target="_self">
           A
         </Link>
       )
@@ -46,7 +46,7 @@ describe('content', () => {
 
 describe('Button', () => {
   it('will pad for Outlook as elsewhere', async () => {
-    const html = await body(<Button href="/a">Go</Button>);
+    const html = await body(<Button href="https://a.b/c">Go</Button>);
 
     expect(html).toContain('padding: 12px 20px;');
     expect(html).toContain('mso-padding-alt: 0;');
@@ -57,7 +57,9 @@ describe('Button', () => {
 
   it('will take its own style', async () => {
     const html = await body(
-      <Button href="/a" style={{ padding: '8px 0', backgroundColor: 'red' }}>
+      <Button
+        href="https://a.b/c"
+        style={{ padding: '8px 0', backgroundColor: 'red' }}>
         Go
       </Button>
     );

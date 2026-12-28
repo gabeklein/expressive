@@ -30,7 +30,7 @@ style(Receipt, {
 const { html, text } = await render(<Receipt total="$20" url="https://example.com" />);
 ```
 
-Styles with no equivalent in email, such as `position`, make `render` reject and name the element.
+What cannot work in an email, such as `position`, a `<form>` or a relative link, makes `render` reject and name the element. What some clients show badly, such as an image with no `alt`, warns in development.
 
 `<Email>` is optional: `render` takes any component. Use it to set the inbox preview text, language or body style.
 

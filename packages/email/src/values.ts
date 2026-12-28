@@ -10,6 +10,8 @@ export interface Scope {
   type: Style;
   /** Most px the content can be wide, where an ancestor sets a limit. */
   room?: number;
+  /** What renders, but not well in every client. */
+  warnings: string[];
 }
 
 const FORBIDDEN =
@@ -21,8 +23,10 @@ const VIEWPORT = /(?:^|[\s,(-])[\d.]+(?:[dsl]?v(?:h|w|min|max|i|b))\b/;
 const DISPLAY =
   /^(?:none|block|inline|inline-block|flex|inline-flex|grid|list-item|(?:inline-)?table.*)$/;
 
-export function fail(what: string, where: string): never {
-  throw new Error(`${what} on ${where} has no equivalent in email.`);
+export function fail(what: string, where?: string): never {
+  throw new Error(
+    `${what}${where ? ` on ${where}` : ''} has no equivalent in email.`
+  );
 }
 
 function resolve(value: string, vars: Style, where: string, depth = 0): string {

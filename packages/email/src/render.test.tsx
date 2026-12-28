@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import '../test.setup';
+import { warned } from '../test.setup';
 import { Css, Email, render } from '.';
 
 class Pack extends Css {
@@ -101,5 +101,101 @@ describe('render', () => {
         </html>
       )
     ).rejects.toThrow('needs a <head>');
+  });
+
+  it.each([
+    ['form', <form />],
+    ['script', <script>{'x'}</script>],
+    ['svg', <svg />],
+    ['video', <video src="https://a.b/c.mp4" />]
+  ])('will throw for <%s>', async (tag, node) => {
+    await expect(render(node)).rejects.toThrow(
+      `<${tag}> has no equivalent in email.`
+    );
+  });
+
+  it('will throw for a button, naming what to use', async () => {
+    await expect(
+      render(
+        <div style={{ display: 'flex' }}>
+          <button>Go</button>
+        </div>
+      )
+    ).rejects.toThrow('Use Button');
+  });
+
+  it('will keep structured data', async () => {
+    const data = '{"@type":"Order"}';
+    const { html, text } = await render(
+      <div>
+        <script type="application/ld+json">{data}</script>Hi
+      </div>
+    );
+
+    expect(html).toContain(`>${data}</script>`);
+    expect(text).toBe('Hi');
+  });
+
+  it.each([
+    ['href="/a"', <a href="/a">x</a>],
+    ['href="a/b"', <a href="a/b">x</a>],
+    ['href="//a.b"', <a href="//a.b">x</a>],
+    ['href=""', <a href="">x</a>],
+    ['href="javascript:x()"', <a href="javascript:x()">x</a>],
+    ['src="./a.png"', <img alt="" src="./a.png" />],
+    [
+      'background-image: url(/a.png)',
+      <p style={{ backgroundImage: 'url("/a.png")' }}>x</p>
+    ]
+  ])('will throw for %s', async (what, node) => {
+    await expect(render(node)).rejects.toThrow(
+      new RegExp(
+        `^${what.replace(/[.()?]/g, '\\$&')} on <\\w+> needs an absolute`
+      )
+    );
+  });
+
+  it.each([
+    'https://a.b',
+    'mailto:a@b.c',
+    'tel:1',
+    'cid:logo',
+    '#top',
+    '{{unsubscribe}}',
+    '%unsubscribe_url%',
+    '*|UNSUB|*'
+  ])('will take %s as a link', async (href) => {
+    const { html } = await render(<a href={href}>x</a>);
+
+    expect(html).toContain(`href="${href}"`);
+  });
+
+  it('will warn once of what clients show badly', async () => {
+    const node = (
+      <div>
+        <img src="https://a.b/c.png" />
+        <p style={{ color: 'oklch(50% 0.1 20)' }}>{'x'.repeat(110_000)}</p>
+      </div>
+    );
+
+    expect(Object.keys(await render(node))).toEqual(['html', 'text']);
+    await render(node);
+
+    const said = warned.mock.calls.map(([message]) => message);
+
+    expect(said).toEqual([
+      expect.stringContaining('has no alt'),
+      expect.stringContaining('color: oklch(50% 0.1 20) on <p> is ignored'),
+      expect.stringMatching(/This email is 11\d KB/)
+    ]);
+    warned.mockReset();
+  });
+
+  it('will not warn in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    await render(<img src="https://a.b/production.png" />);
+    vi.stubEnv('NODE_ENV', undefined);
+    await render(<img src="https://a.b/production.png" />);
+    vi.unstubAllEnvs();
   });
 });

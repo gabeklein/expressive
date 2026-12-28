@@ -1,6 +1,7 @@
 import { renderToString } from '@expressive/dom/server';
 import { Component, type Context } from '@expressive/mvc';
 
+import { checkSize, warn } from './check';
 import { Document, Envelope, type Options } from './document';
 import { lower } from './lower';
 import { parse, serialize } from './markup';
@@ -40,17 +41,26 @@ function merge(layers: Options[]) {
  * An `<Email>` inside sets the document's options; without one it has the defaults.
  * Layout becomes tables: flex, simple grids, and boxes with padding, a background, a border or a size.
  * Styles are inlined, in terms email clients share; states and media queries go in a `<style>` in the head.
- * Rejects for a style with no equivalent in email, for any error while rendering, and where there is nothing to send.
+ * Rejects for an element or style with no equivalent in email, for a relative URL, for any error while rendering, and where there is nothing to send.
  */
-export function render(node: Component.Node): Promise<Output> {
-  return compose(node);
+export async function render(node: Component.Node): Promise<Output> {
+  const { warnings, ...output } = await compose(node);
+  const { process } = globalThis as {
+    process?: { env?: Record<string, string> };
+  };
+
+  if (/^(?:development|test)$/.test(process?.env?.NODE_ENV || ''))
+    warn(warnings);
+
+  return output;
 }
 
 /** As `render`, with the context of a page. */
 export async function compose(
   node: Component.Node,
   context?: Context
-): Promise<Output> {
+): Promise<Output & { warnings: string[] }> {
+  const warnings: string[] = [];
   const envelope = new Envelope();
   const email = <Component for={envelope}>{node}</Component>;
   const { css, head, html } = await renderToString(
@@ -77,7 +87,7 @@ export async function compose(
   const root = parse(page);
   const sheet = sheetOf(styles);
 
-  lower(root, sheet.vars, sheet.plain);
+  lower(root, sheet.vars, sheet.plain, warnings);
 
   const rules = sheet.write();
 
@@ -87,5 +97,7 @@ export async function compose(
 
   page = serialize(root).replace('</head>', () => `${head}${style}</head>`);
 
-  return { html: DOCTYPE + page, text: toText(page) };
+  checkSize(DOCTYPE + page, warnings);
+
+  return { html: DOCTYPE + page, text: toText(page), warnings };
 }

@@ -237,12 +237,15 @@ describe('box', () => {
 
   it('will size an image by attribute too', async () => {
     expect(
-      await body(() => [<img _a key="1" />, <img _a key="2" width="5" />], {
-        _a: { width: 40, height: 'auto', display: 'block' }
-      })
+      await body(
+        () => [<img _a alt="" key="1" />, <img _a alt="" key="2" width="5" />],
+        {
+          _a: { width: 40, height: 'auto', display: 'block' }
+        }
+      )
     ).toBe(
-      '<img width="40" style="width: 40px; height: auto; display: block;">' +
-        '<img width="5" style="width: 40px; height: auto; display: block;">'
+      '<img alt="" width="40" style="width: 40px; height: auto; display: block;">' +
+        '<img alt="" width="5" style="width: 40px; height: auto; display: block;">'
     );
   });
 
@@ -593,7 +596,7 @@ describe('condition', () => {
     const { css } = await head(
       () => (
         <div _a>
-          <a _b href="/">
+          <a _b href="https://a.b">
             Go
           </a>
         </div>
