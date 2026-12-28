@@ -2,7 +2,7 @@
 
 Write emails as ordinary [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom) JSX and styles. `render` turns the layout into tables with inlined styles, and adds a plain-text part.
 
-> Experimental, not published. Layout is checked in Chrome only - not yet in Outlook, Gmail, Apple Mail, Yahoo, AOL or Proton.
+> Experimental, not published. Layout is checked in Chrome and Gmail on the web - not yet in Outlook, Apple Mail, Yahoo, AOL or Proton.
 
 ```tsx
 import { Button, Container, Css, Email, Heading, render } from "@expressive/email";

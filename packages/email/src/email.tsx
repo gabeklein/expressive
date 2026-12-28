@@ -48,7 +48,9 @@ style(Email, {
   _body: {
     margin: 0,
     backgroundColor: '#ffffff',
-    fontFamily: 'Helvetica, Arial, sans-serif'
+    fontFamily: 'Helvetica, Arial, sans-serif',
+    // Gmail's own default is 13px.
+    fontSize: 16
   },
   _preview: {
     display: 'none',

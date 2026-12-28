@@ -14,7 +14,7 @@ const style = Pack.use();
 
 /** Rendered body, less the attributes every layout table has. */
 async function body(node: () => any, rules: Rules = {}) {
-  const View = () => <Email style={{ fontFamily: '' }}>{node()}</Email>;
+  const View = () => <Email style={{ fontFamily: '', fontSize: '' }}>{node()}</Email>;
 
   style(View, rules);
 

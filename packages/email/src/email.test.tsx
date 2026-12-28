@@ -33,4 +33,16 @@ describe('Email', () => {
 
     expect(html).toContain(`>${preview}</div>`);
   });
+
+  it('will write its base type on the cells of a table', async () => {
+    const { html } = await render(
+      <Email>
+        <div style={{ padding: 8 }}>Hi</div>
+      </Email>
+    );
+
+    expect(html).toContain(
+      '<td style="padding: 8px; font-family: Helvetica, Arial, sans-serif; font-size: 16px;">Hi</td>'
+    );
+  });
 });
