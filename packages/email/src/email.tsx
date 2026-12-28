@@ -7,7 +7,8 @@ import { compose } from './render';
 
 interface Hot {
   on(event: string, callback: () => void): void;
-  off(event: string, callback: () => void): void;
+  // Vitest's has none.
+  off?(event: string, callback: () => void): void;
 }
 
 /**
@@ -38,7 +39,7 @@ export class Email extends Component {
   protected error?: unknown = undefined;
 
   protected new() {
-    const { hot } = import.meta as { hot?: Hot };
+    const hot = (import.meta as { hot?: Hot }).hot;
     let latest: object | undefined;
 
     if (this.envelope) return;
@@ -83,7 +84,7 @@ export class Email extends Component {
 
     return () => {
       latest = undefined;
-      hot?.off('vite:afterUpdate', draw);
+      hot?.off?.('vite:afterUpdate', draw);
     };
   }
 

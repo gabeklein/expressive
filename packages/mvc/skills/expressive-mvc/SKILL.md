@@ -352,6 +352,7 @@ Instructions: `field/*.md`, linked from the [helper table](#instructions--reacti
 - `expressive-rpc` - `@expressive/rpc`: the api folder, module rules, http errors, gates and `Current`, client `configure`, Worker/Node deploy, limits
 - `expressive-dev` - `@expressive/dev`: app layout, route module exports, `api/` routes, calls and gates, commands
 - `expressive-mdx` - `@expressive/mdx`: `.mdx` pages in `app/`, components without imports, `Prose` and `Docs`, code blocks, callouts, search, theming
+- `expressive-email` - `@expressive/email`: templates in JSX and `style()`, `render` to HTML and text, what it turns into tables or refuses, preview on a page
 
 ### Steps
 
