@@ -145,7 +145,7 @@ const unchanged = ({ at, evaluated }: Batch) => evaluated.every(file => (statSyn
  *
  * A load in `kept` serves again until a file it evaluated changes. One where a module failed isn't kept.
  */
-export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = [], name = "@expressive/dev"): Modules {
+export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "resolve" | "mode"> = {}, types?: RouteTypes, kept: Kept = [], name = "@expressive/dev", given?: () => PluginOption[]): Modules {
   const stubs = stubbed(root, types, name);
   const under = { root, resolve, mode, types: [...(types?.keys() ?? [])] };
 
@@ -172,7 +172,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
       },
     };
 
-    const app = await appConfig(root, mode);
+    const app = await appConfig(root, mode, given?.());
     const env = app.envDir === false ? {} : loadEnv(mode ?? "production", resolvePath(root, app.envDir ?? ""), app.envPrefix);
     const config = mergeConfig(app, {
       root,
@@ -208,22 +208,24 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
   }, types, name);
 }
 
-/** The app's `vite.config`, as a build reads it, less the host's own plugin and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
-async function appConfig(root: string, mode = "production"): Promise<UserConfig> {
+/** The app's `vite.config`, as a build reads it, with the plugins `given` by the command, less the host's own and those a build doesn't apply - the rest applied at generation without their build-end hooks. */
+async function appConfig(root: string, mode = "production", given?: PluginOption[]): Promise<UserConfig> {
   const file = viteConfigFile(root);
   const env = { command: "build", mode, isSsrBuild: false, isPreview: false } as const;
   const loaded = file && (await loadConfigFromFile(env, file, root, "silent"));
 
-  if (!loaded) return { plugins: await pickup(root) };
-
-  const { config } = loaded;
-  const applies = ({ name, apply }: Plugin) => name !== "expressive" && (typeof apply == "function" ? apply(config, env) : apply !== "serve");
-  const plugins = (await flat(config.plugins)).filter(applies).map(({ apply, buildEnd, closeBundle, ...plugin }) => plugin);
+  const { plugins: own = await pickup(root), ...rest } = loaded ? loaded.config : {};
+  const config = { ...rest, plugins: [...own, ...(given ?? [])] };
+  const applies = ({ name, apply }: Plugin) => (typeof apply == "function" ? apply(config, env) : apply !== "serve") && name !== "expressive";
+  const plugins = (await flat(config.plugins)).filter(applies).map(plugin => altered(plugin, { apply: undefined, buildEnd: undefined, closeBundle: undefined }));
 
   return { ...config, plugins };
 }
 
-async function flat(options: PluginOption[] = []): Promise<Plugin[]> {
+/** A copy of `plugin` with `change`, keeping what it inherits. */
+export const altered = <T extends Plugin>(plugin: T, change: Partial<Plugin>): T => Object.assign(Object.create(Object.getPrototypeOf(plugin)), plugin, change);
+
+async function flat(options: PluginOption[]): Promise<Plugin[]> {
   const out: Plugin[] = [];
 
   for (const option of await Promise.all(options)) {

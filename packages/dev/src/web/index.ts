@@ -1,4 +1,5 @@
 import { flag } from "@expressive/cli";
+import type { PluginOption } from "vite";
 
 import { Platform, type Page } from "../platform";
 import { indexHtml } from "./shell";
@@ -11,7 +12,7 @@ export class Browser extends Platform {
 
   html = flag({ default: true, help: "skip prerendering static pages in a build - every page renders in the browser" });
 
-  plugins() {
+  plugins(): PluginOption[] {
     return [import("@expressive/dom/vite").then(({ default: hot }) => hot())];
   }
 

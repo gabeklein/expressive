@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 
 type Closing = { name: string; closeServer?(event: { reason: string }): void } | false;
 
-const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn() }));
+const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn(), close: vi.fn(async () => {}) }));
 const closing = vi.hoisted(() => ({ auto: true }));
 const createServer = vi.hoisted(() =>
   vi.fn(async (config: { mode?: string; plugins: Closing[] }) => {
@@ -107,4 +107,11 @@ it("will run until the server closes, through a restart", async () => {
   plugin.closeServer!({ reason: "close" });
   await running;
   closing.auto = true;
+});
+
+it("will close the server if it can't listen", async () => {
+  server.listen.mockRejectedValueOnce(new Error("Port 4000 is already in use"));
+
+  await expect(runDev("/app")).rejects.toThrow("Port 4000 is already in use");
+  expect(server.close).toHaveBeenCalledOnce();
 });

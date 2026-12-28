@@ -20,7 +20,7 @@ import type { Platform } from "../platform";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
-import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
+import { altered, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -91,18 +91,28 @@ const boot = (platform: string, app: string, dotenv: boolean) =>
 
 const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/url", "@expressive/inspect", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
 
-/** Hosts `expressive dev` made, which one from the project's own Vite config yields to. */
-const COMMANDS = new WeakSet<object>();
+/** On the host `expressive dev` makes, which one from the project's own Vite config yields to. */
+const COMMAND = Symbol.for("@expressive/dev#command");
 
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform?: Platform) => (platform?.plugins?.() ?? []).map(option => each(option, plugin => ({ ...plugin, apply: plugin.apply ?? "serve" })));
+const added = (platform?: Platform) => (platform?.plugins?.() ?? []).map(option => each(option, plugin => altered(plugin, { apply: plugin.apply ?? "serve" })));
 
-const yielding = ({ apply, ...plugin }: Plugin): Plugin => ({
-  ...plugin,
-  apply: (config, env) => !config.plugins?.some(other => other && COMMANDS.has(other)) && (typeof apply == "function" ? apply(config, env) : !apply || apply === env.command),
-});
+const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
+  const { apply } = plugin;
+
+  return altered(plugin, {
+    apply(config, env) {
+      if (config.plugins?.some(other => other && COMMAND in other)) {
+        yielded?.();
+        return false;
+      }
+
+      return typeof apply == "function" ? apply(config, env) : !apply || apply === env.command;
+    },
+  });
+};
 
 /**
  * The app host as a Vite plugin, for a hand-written Vite config.
@@ -120,24 +130,22 @@ export function expressive(): Plugin<Host>;
  */
 export function expressive(Type: Model.Type<Platform>): PluginOption[];
 export function expressive(Type?: Model.Type<Platform>) {
-  const platform = Type?.new();
-  const plugin = yielding(host(true, undefined, platform));
+  if (!Type) return yielding(host(true));
 
-  if (!platform) return plugin;
+  const platform = Type.new();
+  const end = () => void platform.set(null);
 
-  return [{ ...plugin, closeServer: () => void platform.set(null) }, ...added(platform).map(option => each(option, yielding))];
+  return [altered(yielding(host(true, undefined, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
 }
 
 /** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
 export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
-  const plugin = host(dotenv, kept, platform);
-
-  COMMANDS.add(plugin);
+  const plugin: Plugin<Host> = Object.assign(host(dotenv, kept, platform, () => [plugin, ...added(platform)]), { [COMMAND]: true });
 
   return [plugin, ...added(platform)];
 }
 
-function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()): Plugin<Host> {
+function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), given?: () => PluginOption[]): Plugin<Host> {
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
@@ -168,9 +176,10 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()):
   let mode: string | undefined;
   let stubs: ReturnType<typeof stubbed>;
   let generating: ModuleRunner | undefined;
+  const generators = new WeakMap<object, ModuleRunner>();
   let updated: (update: Pick<HotUpdateOptions, "type" | "file" | "modules">) => void;
   let types: RouteTypes;
-  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types, platform.name) : routeModules(root, { resolve: aliases, mode }, types, kept, platform.name));
+  const modules = () => (generating ? devModules(generating, vite!.environments[ROUTES_ENV].moduleGraph, types, platform.name) : routeModules(root, { resolve: aliases, mode }, types, kept, platform.name, given));
   let routes: string | undefined;
   let failed = false;
   const generate = () => generateRoutes(project.appDir!, generatedDir, modules());
@@ -725,12 +734,10 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()):
     },
 
     async closeBundle() {
-      if (this.environment?.name !== ROUTES_ENV || !generating) return;
+      const closing = this.environment && generators.get(this.environment);
 
-      const closing = generating;
-
-      generating = undefined;
-      await closing.close();
+      if (closing === generating) generating = undefined;
+      await closing?.close();
     },
 
     hotUpdate: {
@@ -961,6 +968,7 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()):
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 
+      generators.set(generator, routed);
       install();
       let pending: string | undefined;
 

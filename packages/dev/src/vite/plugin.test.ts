@@ -478,10 +478,54 @@ describe("vite host", () => {
     expect(applied).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ command: "build" }));
     expect(await names("serve", expressive(Mine), expressive(), ...command(true, undefined, Native.new()))).toEqual(["expressive"]);
 
+    expect(closed).toHaveBeenCalledOnce();
+    closed.mockClear();
+
     const [host] = expressive(Mine) as [Plugin];
 
     (host.closeServer as Function)({ reason: "restart" });
     expect(closed).toHaveBeenCalledOnce();
+  });
+
+  it("will read route modules with a platform's plugins in a build, and in dev after a restart", { timeout: 30_000 }, async () => {
+    class Titles {
+      name = "titles";
+      apply = () => true;
+      resolveId(id: string) {
+        if (id === "virtual:title") return "\0" + id;
+      }
+      load(id: string) {
+        if (id === "\0virtual:title") return `export const title = "Titled";`;
+      }
+    }
+
+    class Mine extends Browser {
+      plugins = () => [new Titles() as Plugin];
+    }
+
+    const mine = Mine.new();
+    const root = project({
+      "vite.config.mjs": `globalThis.configLoads = (globalThis.configLoads ?? 0) + 1; globalThis.commanded = []; const apply = ({ plugins }) => { globalThis.commanded.push(plugins.some(plugin => Symbol.for("@expressive/dev#command") in plugin)); return false; }; export default { logLevel: "silent", plugins: [{ name: "mine", apply }], resolve: { alias: [${(SOURCES.alias as any[]).map(({ find, replacement }) => `{ find: ${find}, replacement: ${JSON.stringify(replacement)} }`).join(", ")}] } };`,
+      "app/index.tsx": ROUTED("Home"),
+      "app/(page).tsx": `import { title } from "virtual:title"; import { Route } from "@expressive/dev"; export default class Page extends Route { label = title; Index() { return <h1>{title}</h1>; } }`,
+    });
+
+    await buildApp(root, {}, mine);
+    expect(readFileSync(join(root, "dist/client/page/index.html"), "utf8")).toContain("<h1>Titled</h1>");
+    expect(new Set((globalThis as any).commanded)).toEqual(new Set([true]));
+
+    const server = await createServer({ root, configFile: join(root, "vite.config.mjs"), plugins: command(true, undefined, mine), optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0, watch: null } });
+    const routes = async () => (await server.transformRequest("/.expressive/routes.tsx"))?.code;
+
+    servers.push(server);
+    await server.listen();
+    expect(await routes()).toContain('"Titled"');
+    await server.restart();
+
+    const loads = (globalThis as any).configLoads;
+
+    expect(await routes()).toContain('"Titled"');
+    expect((globalThis as any).configLoads).toBe(loads);
   });
 
   it("will build, prerender and serve with a platform's package where the app can't resolve this one", { timeout: 30_000 }, async () => {

@@ -34,7 +34,12 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
 
   const configured = (await host.api!.config()).port;
 
-  await server.listen(port ?? configured);
+  try {
+    await server.listen(port ?? configured);
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
   server.printUrls();
   await closed;
 }
