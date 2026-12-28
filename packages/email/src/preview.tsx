@@ -1,5 +1,5 @@
 import { style, type JSX } from '@expressive/dom';
-import { Component, Context, set } from '@expressive/mvc';
+import { Component, Context, ref, set } from '@expressive/mvc';
 
 import { render } from './render';
 
@@ -12,13 +12,15 @@ interface Hot {
  * Show an email in a page, as `render` writes it.
  *
  * Children are rendered as an email, in an `<iframe>` that runs no scripts. They need a whole document, as `render` does.
- * Context above is available to them. Renders again when children change and after a hot update.
+ * Context above is available to them. Renders again when children change and after a hot update, keeping its scroll position.
  * `fallback` shows until the first render is done. What `render` rejects goes to `catch`, or the nearest above.
  * `style` applies to the frame, which is the width of its container and the height of the window.
  */
 export class Preview extends Component {
   children?: Component.Node = undefined;
 
+  protected frame = ref<HTMLIFrameElement>();
+  protected top = 0;
   protected html = set<string>();
   protected error?: unknown = undefined;
 
@@ -44,6 +46,7 @@ export class Preview extends Component {
       }
 
       if (latest === current) {
+        this.top = this.frame.current?.contentWindow?.scrollY ?? this.top;
         this.error = error;
         this.html = html;
       }
@@ -67,7 +70,11 @@ export class Preview extends Component {
     return (
       <iframe
         _frame
-        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        onLoad={({ currentTarget }) =>
+          currentTarget.contentWindow!.scrollTo(0, this.top)
+        }
+        ref={this.frame}
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
         srcdoc={this.html}
         style={props.style}
         title="Email preview"

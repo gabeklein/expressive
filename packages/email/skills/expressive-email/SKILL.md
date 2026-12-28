@@ -90,7 +90,7 @@ States and media queries go in a `<style>` in the head, marked `!important` over
 </Preview>
 ```
 
-- Renders again when children change, and in Vite after a hot update.
+- Renders again when children change, and in Vite after a hot update, keeping its scroll position.
 - What `render` rejects goes to its `catch`, or the nearest above.
 - The frame is as wide as its container and as tall as the window; `style` overrides.
 - Models above it are available to the email. The email is not live - a Model changing later does not render it again. Pass what changes as props, or change `key`.
@@ -104,7 +104,9 @@ export function Receipt({ total }: { total: string }) {
   return <Email>…</Email>;
 }
 
-export default () => <Receipt total="$20" />;
+export default function Sample() {
+  return <Receipt total="$20" />;
+}
 ```
 
 ```tsx
@@ -132,6 +134,7 @@ export default class Emails extends Route {
 ```
 
 - `key` renders the next email on navigation.
+- Name the default export - an edit to an unnamed one reloads the page or is missed.
 - Run it as its own app: `cd emails && expressive dev`. Under the main `app/`, a build ships the templates and prerenders each as a public page.
 - Server code imports `Receipt` and passes real props.
 

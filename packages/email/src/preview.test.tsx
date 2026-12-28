@@ -127,6 +127,40 @@ describe('Preview', () => {
     expect(root.textContent).not.toContain('no equivalent');
   });
 
+  it('will keep the scroll position when rendered again', async () => {
+    let page!: Page;
+
+    class Page extends Component {
+      body = 'one';
+
+      new() {
+        page = this;
+      }
+
+      render() {
+        return (
+          <Preview>
+            <Email>{this.body}</Email>
+          </Preview>
+        );
+      }
+    }
+
+    const { frame, html } = show(<Page />);
+
+    await vi.waitFor(() => expect(html()).toContain('one'));
+
+    const inner = { scrollY: 120, scrollTo: vi.fn() };
+
+    Object.defineProperty(frame(), 'contentWindow', { value: inner });
+    page.body = 'two';
+    await vi.waitFor(() => expect(html()).toContain('two'));
+
+    inner.scrollY = 0;
+    frame()!.dispatchEvent(new Event('load'));
+    expect(inner.scrollTo).toHaveBeenCalledWith(0, 120);
+  });
+
   it('will keep the newest children when an older render ends last', async () => {
     let page!: Page;
     let ready!: (value: string) => void;
