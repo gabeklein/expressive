@@ -531,7 +531,7 @@ describe("relation", () => {
     return { Writer, Post, name: Writer.name, ...stand(Post) };
   }
 
-  it("will suspend until it loads, in one request for all read at once", async () => {
+  it("will suspend until it loads, in one request for all its entity came with", async () => {
     const { Writer, Post, type } = posts();
 
     for (const name of ["Ann", "Bob"]) {
@@ -543,12 +543,10 @@ describe("relation", () => {
 
     const writers = stand(Writer);
     const loaded = await type.load({ id: asc() });
-    const waiting = loaded.map((post: Any) => caught(() => post.writer));
+    const waiting = caught(() => loaded[0].writer);
 
-    for (const promise of waiting)
-      expect(promise).toBeInstanceOf(Promise);
-
-    await Promise.all(waiting);
+    expect(waiting).toBeInstanceOf(Promise);
+    await waiting;
 
     expect(loaded.map((post: Any) => post.writer.name)).toEqual(["Ann", "Ann", "Bob", "Bob"]);
     expect(loaded[0].writer).toBe(loaded[1].writer);
@@ -590,6 +588,8 @@ describe("relation", () => {
     expect(post.columns).toEqual({ id: 1, title: "a", writer: 1 });
     expect(JSON.parse(JSON.stringify({ post }))).toEqual({ post: { id: 1, title: "a", writer: 1 } });
     expect(Object.isFrozen(post.columns)).toBe(true);
+    expect(post.get()).toEqual({ id: 1, title: "a", writer: 1 });
+    expect(() => post.columns = {}).toThrow("columns is read-only.");
     expect(send.mock.calls.some(([body]: Any) => body.op == "select")).toBe(false);
     expect(name).toBe(Writer.name);
   });
@@ -647,10 +647,62 @@ describe("relation", () => {
 
     const made = Array.from({ length: 1001 }, (_, i) => type.fromServer({ id: i + 1, title: "a", writer: i + 1 }));
 
-    await Promise.all(made.map(post => caught(() => post.writer)));
+    await Promise.all([caught(() => made[0].writer), caught(() => made[1000].writer)]);
 
     expect(send.mock.calls.map(([body]: Any) => body.where[0][2].length)).toEqual([1000, 1]);
     expect(made[1000].writer.id).toBe(1001);
+  });
+
+  it("will leave out of its request what is loaded, gone, empty or failed, each failing for itself", async () => {
+    const { Writer, Post, type } = posts();
+
+    for (const name of ["a", "b", "c", "d"])
+      await Post.insert({ title: name, writer: await Writer.insert({ name }) });
+
+    await Post.insert({ title: "none" });
+    Writer.read = () => ({ name: isIn(["a", "c", "d"]) });
+
+    const { type: writers, send } = stand(Writer);
+    const [a, b, c, d, none] = await type.load({ id: asc() });
+
+    await writers.load({ name: "c" });
+    d.set(null);
+    send.mockClear();
+    await caught(() => a.writer);
+
+    expect(send.mock.calls).toEqual([[{ v: 1, op: "select", where: [["id", "IN", [1, 2]]] }]]);
+    expect([a.writer.name, c.writer.name, none.writer]).toEqual(["a", "c", undefined]);
+    expect(() => b.writer).toThrow("Failed to load Post.writer: no Writer");
+
+    a.writer.set(null);
+    send.mockClear();
+    await caught(() => a.writer);
+    expect(send.mock.calls).toEqual([[{ v: 1, op: "select", where: [["id", "IN", [1]]] }]]);
+  });
+
+  it("will join a request already sent, and load for an entity made by hand", async () => {
+    const { Writer, Post, type } = posts();
+    const writer = await Writer.insert({ name: "Ann" });
+
+    await Post.insert({ title: "a", writer });
+    await Post.insert({ title: "b", writer });
+
+    const { type: writers, send } = stand(Writer);
+    const [first, second] = await type.load();
+    const made = (Model.new as Function).call(type, { id: 9, writer: 1 });
+
+    await writers.query();
+    send.mockClear();
+
+    const waiting = caught(() => made.writer);
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledTimes(1);
+    await Promise.all([waiting, caught(() => first.writer)]);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(made.writer).toBe(second.writer);
   });
 
   it("will not know a row's columns before the schema", async () => {

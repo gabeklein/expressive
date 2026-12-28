@@ -34,10 +34,12 @@ const NAMED = new Map<string, Map<string, Function>>();
 const LOADED = new WeakMap<object, Map<string, Type>>();
 const ASKED = new WeakMap<object, Map<string, Promise<void>>>();
 const OPEN = new WeakMap<object, { ids: Set<unknown>, sent: Promise<void> }>();
+const ARRIVED = new WeakMap<object, Type[]>();
+const BESIDE = new WeakMap<object, Type[]>();
 const FAILED = new WeakMap<object, Map<string, unknown>>();
 const MOST = 1000;
 
-let RAW = false;
+let RAW: object | undefined;
 
 function find(type: object): Served | undefined {
   for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
@@ -213,7 +215,7 @@ function identify(entity: Type & Values){
 function raw(entity: Values, name: string){
   const before = RAW;
 
-  RAW = true;
+  RAW = entity.is;
 
   try {
     return entity[name];
@@ -229,7 +231,7 @@ function relation(to: string, id: unknown){
     get(_: unknown, read: () => unknown){
       const id = read();
 
-      return RAW || id == null ? id : related(self, name, to, id);
+      return RAW == self || id == null ? id : related(self, name, to, id);
     },
     set: plain
   }));
@@ -242,21 +244,63 @@ function related(self: Type, name: string, to: string, id: unknown){
   if (!type || other)
     throw new Error(`${property} is ${type ? `one of several classes named ${to}` : `a ${to}, a class this page doesn't use`}. Read its id from columns.${name}${type ? "" : `, or use ${to} from its server module`}.`);
 
+  const found = present(type, id);
+
+  if (found)
+    return found;
+
+  const failed = failure(self, name, id);
+
+  if (failed)
+    throw failed;
+
+  const waiting = bring(self, name, type as Class, id);
+
+  for (const other of BESIDE.get(self) || []) {
+    const id = raw(other, name);
+
+    if ((OPEN.get(type)?.ids.size || MOST) == MOST)
+      break;
+
+    if (id != null && !other.get(null) && !present(type, id) && !failure(other, name, id))
+      bring(other, name, type as Class, id);
+  }
+
+  throw waiting;
+}
+
+function present(type: object, id: unknown){
+  const held = loaded(type).get(JSON.stringify([id]));
+
+  return held && !held.get(null) ? held : undefined;
+}
+
+function failure(self: Type, name: string, id: unknown){
+  return FAILED.get(self)?.get(name + JSON.stringify([id]));
+}
+
+/** Load the entity `self`'s relation `name` leads to, keeping why it failed for its next read. */
+function bring(self: Type, name: string, type: Class, id: unknown){
   const at = JSON.stringify([id]);
-  const held = loaded(type).get(at);
 
-  if (held && !held.get(null))
-    return held;
+  return request(type, id, at).catch(cause => {
+    const failed = FAILED.get(self) || FAILED.set(self, new Map()).get(self)!;
 
-  const failed = FAILED.get(self) || FAILED.set(self, new Map()).get(self)!;
-  const slot = name + at;
-
-  if (failed.has(slot))
-    throw failed.get(slot);
-
-  throw request(type as Class, id, at).catch(cause => {
-    failed.set(slot, new Error(`Failed to load ${property}: ${cause.message}`, { cause }));
+    failed.set(name + at, new Error(`Failed to load ${self.constructor.name}.${name}: ${cause.message}`, { cause }));
   });
+}
+
+/** Note `entity` came with every other of its class settled in this turn - a relation read on one loads for all. */
+function together(type: object, entity: Type){
+  let group = ARRIVED.get(type);
+
+  if (!group) {
+    ARRIVED.set(type, group = []);
+    queueMicrotask(() => ARRIVED.delete(type));
+  }
+
+  group.push(entity);
+  BESIDE.set(entity, group);
 }
 
 /** Load the entity of `id` - in one request with every other asked for before it is sent. */
@@ -317,6 +361,7 @@ function settle(type: Class, row: Values){
 
   if (held && !held.get(null)) {
     FAILED.delete(held);
+    together(type, held);
 
     return apply(held, row);
   }
@@ -324,6 +369,7 @@ function settle(type: Class, row: Values){
   const entity: Type = (Model.new as Function).call(type, row);
 
   entities.set(at, entity);
+  together(type, entity);
 
   return entity;
 }
@@ -373,6 +419,10 @@ class Type extends Model {
       throw schema(this.constructor);
 
     return Object.freeze(Object.fromEntries(Object.keys(known.fields).map(name => [name, raw(this, name)])));
+  }
+
+  set columns(_: unknown){
+    throw new Error(`${this}.columns is read-only.`);
   }
 
   /** What a server function gets for this entity - its `columns`. */
