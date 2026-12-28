@@ -10,35 +10,17 @@ export interface Project {
   appPath?: string;
   appDir?: string;
   configPath?: string;
-  htmlPath?: string;
 }
 
 export const GENERATED = ".expressive";
 
-export const SHELL = `\
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>App</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/${GENERATED}/main.tsx"></script>
-  </body>
-</html>
-`;
-
 export function resolveProject(root: string): Project {
   const indexTs = join(root, "index.ts");
-  const indexHtml = join(root, "index.html");
 
   return {
     root,
     ...appEntry(root),
     configPath: existsSync(indexTs) ? indexTs : undefined,
-    htmlPath: existsSync(indexHtml) ? indexHtml : undefined,
   };
 }
 
@@ -52,54 +34,40 @@ function appEntry(root: string): Pick<Project, "appDir" | "appPath"> {
   }
 
   if (files.length > 1) throw new Error("Found both ./app.tsx and ./src/app.tsx - pick one.");
-  if (!files.length) throw new Error("Missing app.tsx at project root or under src/ (or an app/ directory).");
+
+  if (!files.length) {
+    if (existsSync(join(root, "index.html"))) throw new Error("Found index.html but no app for it - add app.tsx at project root or under src/ (or an app/ directory).");
+    if (!existsSync(join(root, "api"))) throw new Error("Missing app.tsx at project root or under src/ (or an app/ directory), or an api/ directory to serve alone.");
+  }
 
   return { appPath: files[0] };
 }
 
-export const PRERENDERED = "data-prerender";
-export const LOADED = "data-prerender-load";
+/** Whether `project` has pages - without `app/` or `app.tsx` it is `api/` alone. */
+export const hasPages = ({ appDir, appPath }: Project): boolean => !!(appDir ?? appPath);
 
-export const UNMATCHED = "@expressive/dev#unmatched";
+/** The client's input where the project has pages, which starts the app. */
+export const MAIN = `/${GENERATED}/main.tsx`;
 
 export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
-
 const SETTLE = 30_000;
+export const UNMATCHED = "@expressive/dev#unmatched";
 
-export function bootstrap(appImport: string, routed = false): string {
-  return `\
-import { hydrate, render } from "@expressive/dom";
-import { jsx } from "@expressive/dev/jsx-runtime";
-import ${routed ? "* as routes" : "App"} from ${JSON.stringify(appImport)};
+/** The client's entry, starting the app `platform`'s way - its generated routes, else the component at `app`. */
+export const mainEntry = (platform: string, app?: string) =>
+  app
+    ? `import { start } from "${platform}/client";\nimport App from ${JSON.stringify(app)};\n\nstart(App);\n`
+    : `import { start } from "${platform}/client";\nimport App, { preload } from "./routes.tsx";\n\nstart(App, preload);\n`;
 
-const el = document.getElementById("root");
-if (!el) throw new Error("Missing #root element");
-
-const adopt = el.getAttribute("${PRERENDERED}") === location.pathname.replace(/(.)\\/$/, "$1");
-${routed ? `let files = [];
-try { files = JSON.parse(el.getAttribute("${LOADED}") ?? "[]"); } catch {}
-
-el.removeAttribute("${LOADED}");
-
-` : ""}for (const node of document.querySelectorAll("[${PRERENDERED}]"))
-  if (adopt || node === el) node.removeAttribute("${PRERENDERED}");
-  else node.remove();
-
-const start = () => (adopt ? hydrate : render)(jsx(${routed ? "routes.default" : "App"}, {}), el);
-
-${routed ? "if (adopt && routes.preload) routes.preload(files).then(start);\nelse start();" : "start();"}
-`;
-}
-
-export function prerenderEntry(appImport: string, listed: string[], sources: string[] = [], routed = false): string {
+export function prerenderEntry(platform: string, appImport: string, listed: string[], sources: string[] = [], routed = false): string {
   const imports = sources.map((source, index) => `import p${index} from ${JSON.stringify(source)};\n`).join("");
   const lists = sources.map((_, index) => `() => p${index}.paths()`).join(", ");
 
   return `\
-import { renderToString } from "@expressive/dom/server";
+import { render } from "${platform}/render";
 import { Model } from "@expressive/mvc";
-import { NotFound, Redirect, Router } from "@expressive/dev";
-import { jsx } from "@expressive/dev/jsx-runtime";
+import { NotFound, Redirect, Router } from "${platform}";
+import { jsx } from "${platform}/jsx-runtime";
 import { scope } from "./call.ts";
 import ${routed ? "* as routes" : "App"} from ${JSON.stringify(appImport)};
 ${imports}
@@ -143,10 +111,10 @@ export default async function page(path) {
   const mark = { called: false, abort, path };
 
   try {
-${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run(mark, () => renderToString(jsx(${routed ? "routes.default" : "App"}, { path }), { signal: abort.signal }));
+${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run(mark, () => render(jsx(${routed ? "routes.default" : "App"}, { path }), { signal: abort.signal }));
     if (mark.called) return null;
     if (mark.failed) throw mark.failed[0];
-    return { ...output, path: router ? router.path : path${routed ? ", files: [...(routes.used ?? [])]" : ""} };
+    return { output, path: router ? router.path : path, files: ${routed ? "[...(routes.used ?? [])]" : "[]"} };
   } catch (error) {
     if (mark.called) return null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";
@@ -162,13 +130,19 @@ ${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run
 }
 
 /** The call module with no app/, rpc's own. */
-export const PLAIN_CALL = `export { call, define } from "@expressive/rpc";\n`;
+export const PLAIN_CALL = `export { call, define, clientFor } from "@expressive/rpc";\n`;
+
+/** A call module's \`clientFor\`: rpc's own, the client's class sending through the module's \`call\`. */
+const CLIENT_FOR = `
+export const clientFor = (Base, path, name) =>
+  standin(Base, path, name, call);
+`;
 
 const NO_PAGE = `throw new Error(\`\${name}() is served at \${path}/\${name}, its params filled from the page that calls it - only a page has them; call it from one.\`);`;
 
 /** The client's call module: rpc's \`call\`, each \`:name\` in a call's path filled from the page it's made from, as it is when called. */
-export const CALLER = `\
-import { call as send, define } from "@expressive/rpc";
+export const caller = (platform: string) => `\
+import { call as send, define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -178,15 +152,15 @@ const fill = (path, name) => {
 
   const at = location.pathname;
 
-  return import("@expressive/dev").then(({ Route }) => Route[Symbol.for("@expressive/dev#call")](path, name, at));
+  return import("${platform}").then(({ Router }) => Router[Symbol.for("@expressive/dev#call")](path, name, at));
 };
 
 export const call = async (path, name, ...args) => send(await fill(path, name), name, ...args);
-`;
+${CLIENT_FOR}`;
 
 /** A worker's call module: rpc's \`call\`, refusing a call with params - a worker has no page to fill them from. */
 export const WORKER_CALL = `\
-import { call as send, define } from "@expressive/rpc";
+import { call as send, define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -195,10 +169,10 @@ export const call = async (path, name, ...args) => {
 
   return send(path, name, ...args);
 };
-`;
+${CLIENT_FOR}`;
 
 export const PRERENDER_CALL = `\
-import { define } from "@expressive/rpc";
+import { define, clientFor as standin } from "@expressive/rpc";
 
 export { define };
 
@@ -227,23 +201,7 @@ export function call() {
 
   return refused;
 }
-`;
-
-export function ensureBootstrap(html: string): string {
-  let out = html;
-
-  if (!/id=["']root["']/.test(out)) out = injectBeforeBody(out, `<div id="root"></div>`);
-  if (!out.includes(`${GENERATED}/main.tsx`))
-    out = injectBeforeBody(out, `<script type="module" src="/${GENERATED}/main.tsx"></script>`);
-
-  return out;
-}
-
-function injectBeforeBody(html: string, tag: string): string {
-  return html.includes("</body>")
-    ? html.replace("</body>", `  ${tag}\n  </body>`)
-    : html + "\n" + tag + "\n";
-}
+${CLIENT_FOR}`;
 
 /** The `api/` folder's modules for an entry, `routes` undefined without one. */
 export interface ApiEntry {
@@ -251,61 +209,64 @@ export interface ApiEntry {
   routes?: ApiFile[];
 }
 
-/** A plain module's names the client imports - its calls and error classes - and nothing of it beyond them. */
-const exposed = ({ calls, classes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes })])];
+/** A plain module's names the client imports - its calls, error classes and remote classes - and nothing of it beyond them. */
+const exposed = ({ calls, classes, remotes }: ApiFile) => [...new Set([...Object.keys({ ...calls }), ...Object.values({ ...classes }), ...Object.values({ ...remotes })])];
 
 const served = ({ routes }: ApiEntry) => routes?.filter(route => route.kind !== "call" || exposed(route).length);
 
-/** What the entry takes of a module: a call module's exposed names, a `_` gate's default, an `api/` gate's or route's all. */
-const taken = (route: ApiFile, server: boolean) => (route.kind === "call" ? exposed(route) : server ? ["default"] : undefined);
+/** What the entry takes of a module: a call module's exposed names, a gate's default, a route's all. */
+const taken = (route: ApiFile) => (route.kind === "call" ? exposed(route) : route.kind === "gate" ? ["default"] : undefined);
 
-const apiImports = (from: string, api: ApiEntry, letter: string, server: boolean) =>
+const apiImports = (from: string, api: ApiEntry, letter: string) =>
   (served(api) ?? []).map((route, i) => {
-    const names = taken(route, server);
+    const names = taken(route);
     const spec = JSON.stringify(importRel(from, route.file));
 
     return names ? `import { ${names.map((name, j) => `${name} as ${letter}${i}_${j}`).join(", ")} } from ${spec};` : `import * as ${letter}${i} from ${spec};`;
   });
 
-const apiModule = (route: ApiFile, i: number, letter: string, server: boolean) => {
-  const names = taken(route, server);
+const apiModule = (route: ApiFile, i: number, letter: string) => {
+  const names = taken(route);
 
   return names ? `{ ${names.map((name, j) => `${JSON.stringify(name)}: ${letter}${i}_${j}`).join(", ")} }` : `${letter}${i}`;
 };
 
-const apiRef = ({ name, path, kind, calls, classes, rest }: ApiFile) => {
-  const ids = Object.keys({ ...calls, ...classes }).length ? `, calls: ${JSON.stringify(calls)}, classes: ${JSON.stringify(classes)}` : "";
+const apiRef = ({ name, path, kind, calls, classes, remotes, rest }: ApiFile) => {
+  const ids = Object.entries({ calls, classes, remotes })
+    .filter(([, names]) => Object.keys({ ...names }).length)
+    .map(([key, names]) => `, ${key}: ${JSON.stringify(names)}`)
+    .join("");
 
   return `{ name: ${JSON.stringify(name)}, path: ${JSON.stringify(path)}, kind: ${JSON.stringify(kind)}${ids}${rest ? `, rest: ${JSON.stringify(rest)}` : ""} }`;
 };
 
-const apiArg = (api: ApiEntry, letter: string, server: boolean) => {
+const apiArg = (api: ApiEntry, letter: string) => {
   const routes = served(api);
 
-  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter, server)} }`).join(", ")}] }` : "null";
+  return routes ? `{ prefix: ${JSON.stringify(api.prefix)}, routes: [${routes.map((route, i) => `{ ...${apiRef(route)}, module: ${apiModule(route, i, letter)} }`).join(", ")}] }` : "null";
 };
 
 const settingsImport = (project: Project, from: string) =>
   project.configPath ? `import settings from ${JSON.stringify(importRel(from, project.configPath))};` : `const settings = {};`;
 
 /** The app below a host - settings, `api/` modules, pages and `app/`'s `_` modules - that `/fetch` and `/node` serve. */
-export function appModule(project: Project, from: string, api: ApiEntry, pages: Pages, modules?: ApiEntry): string {
+export function appModule(platform: string, project: Project, from: string, api: ApiEntry, pages: Pages, modules?: ApiEntry): string {
   return [
-    `import { compose } from "@expressive/dev/server";`,
+    `import { compose } from "${platform}/server";`,
     settingsImport(project, from),
-    ...apiImports(from, api, "a", false),
-    ...(modules ? apiImports(from, modules, "m", true) : []),
+    ...apiImports(from, api, "a"),
+    ...(modules ? apiImports(from, modules, "m") : []),
     "",
-    `export default compose(settings, { api: ${apiArg(api, "a", false)}, pages: ${JSON.stringify(pages)}${modules ? `, modules: ${apiArg(modules, "m", true)}` : ""} });`,
+    `export default compose(settings, { api: ${apiArg(api, "a")}, pages: ${JSON.stringify(pages)}${modules ? `, modules: ${apiArg(modules, "m")}` : ""} });`,
     "",
   ].join("\n");
 }
 
 /** The node target's request options from `runtime`'s `local`: `dist/client`'s files, `env` over `.env` and `process.env`. */
-export function localModule(runtime: string, pages: Pages): string {
+export function localModule(platform: string, runtime: string, pages: Pages): string {
   return [
     `import { fileURLToPath } from "node:url";`,
-    `import { env } from "@expressive/dev";`,
+    `import { env } from "${platform}";`,
     `import { local } from ${JSON.stringify(runtime)};`,
     "",
     `export default local(fileURLToPath(new URL("../client/", import.meta.url)), env, ${JSON.stringify(pages.assetsDir)});`,
@@ -334,13 +295,13 @@ export function nodeModule(runtime: string): string {
 }
 
 /** The server build's entry without a root `server.ts`: node listens on `port`; fetch exports the app and `index.ts`'s named exports. */
-export function serverEntry(project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {
+export function serverEntry(platform: string, project: Project, from: string, named: string[], target: Settings["target"] = "node"): string {
   if (target === "fetch")
-    return [`export { default } from "@expressive/dev/fetch";`, ...(named.length ? [`export { ${named.join(", ")} } from ${JSON.stringify(importRel(from, project.configPath!))};`] : []), ""].join("\n");
+    return [`export { default } from "${platform}/fetch";`, ...(named.length ? [`export { ${named.join(", ")} } from ${JSON.stringify(importRel(from, project.configPath!))};`] : []), ""].join("\n");
 
   return [
     `import { createServer } from "node:http";`,
-    `import handler from "@expressive/dev/node";`,
+    `import handler from "${platform}/node";`,
     settingsImport(project, from),
     "",
     "const port = settings.port ?? 3000;",

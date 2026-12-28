@@ -1,6 +1,6 @@
 import { def, Model } from '@expressive/mvc';
 
-type Kind = 'arg' | 'args' | 'flag' | 'opt' | 'list' | 'cmd';
+type Kind = 'arg' | 'args' | 'flag' | 'opt' | 'list' | 'cmd' | 'add';
 
 /** How a raw value is read - paths resolve against the working directory. */
 type Type = 'string' | 'number' | 'file' | 'dir' | 'path';
@@ -15,9 +15,9 @@ interface Common {
 interface Valued<T = any> extends Common {
   /** How to read the raw string - default `number` with a number default, else `string`. */
   type?: Type;
-  /** Turn each value into what the field holds - given the string, a path resolved. Throw to reject. */
+  /** Turn each value into what the field holds - given the string, a path resolved. Throw to reject. Don't read `this`. */
   parse?: (value: string) => T;
-  /** Accept or reject each value - `false` is a usage error naming the input. */
+  /** Accept or reject each value - `false` is a usage error naming the input. Don't read `this`. */
   valid?: (value: any) => boolean;
   /** Allowed extensions for a `file` or `path`, dot included. */
   ext?: readonly string[];
@@ -54,6 +54,7 @@ interface Spec {
   kind: Kind;
   config: Single & Plural & Named & { split?: string };
   target?: Target;
+  source?: Source;
 }
 
 interface Only {
@@ -93,6 +94,8 @@ interface Inline extends Common, Omit<Only, 'run'> {
 
 type Target = From | Lazy | Peer | Inline;
 
+type Source = { from: Model.Type } | { load: () => Promise<{ default: Model.Type } | undefined> };
+
 type Merge<C extends unknown[]> = C extends [infer H, ...infer R] ? Omit<H, keyof Merge<R>> & Merge<R> : {};
 
 type Value<C> = C extends { parse: (value: string) => infer T }
@@ -109,14 +112,32 @@ type One<C> = C extends { required: true } | { default: {} } ? Value<C> : Value<
 
 const SPECS = new WeakMap<Model, Spec[]>();
 
-function input(kind: Kind, configs: object[], target?: Target): any {
-  const config = Object.assign({}, ...configs);
+interface Sampling extends Map<unknown, Spec> {
+  /** An input was made by another copy of this package. */
+  foreign?: boolean;
+}
 
-  return def((key, self) => {
+const ACTIVE = Symbol.for('@expressive/cli/sampling');
+
+const shared = globalThis as { [ACTIVE]?: Sampling };
+
+let sampling: Sampling | undefined;
+
+function input(kind: Kind, configs: object[], target?: Target, source?: Source): any {
+  const config = Object.assign({}, ...configs);
+  const token = def((key, self) => {
     const specs = SPECS.get(self) || [];
 
     SPECS.set(self, specs);
-    specs.push({ key, kind, config, target });
+    specs.push({ key, kind, config, target, source });
+
+    if (source)
+      return {
+        value: undefined,
+        init() {
+          if ('from' in source) self[key] ??= new source.from();
+        }
+      };
 
     const value = config.default;
 
@@ -124,6 +145,33 @@ function input(kind: Kind, configs: object[], target?: Target): any {
       value: kind == 'flag' ? !!value : Array.isArray(value) ? [...value] : kind == 'args' || kind == 'list' ? [] : value
     };
   });
+
+  if (shared[ACTIVE] && shared[ACTIVE] != sampling) shared[ACTIVE].foreign = true;
+
+  sampling?.set(token, { key: '', kind, config, target, source });
+
+  return token;
+}
+
+/** Inputs of `Type` read from a bare instance - constructed, never activated, so nothing it owns starts. */
+function sample(Type: Model.Type) {
+  const before = sampling;
+  const found: Sampling = (sampling = shared[ACTIVE] = new Map());
+
+  try {
+    const instance = new Type();
+    const specs = Object.entries(instance).flatMap(([key, value]) => {
+      const spec = found.get(value);
+
+      return spec ? [{ ...spec, key }] : [];
+    });
+
+    instance.set(null);
+
+    return { Type, specs, runs: 'run' in instance, foreign: found.foreign };
+  } finally {
+    sampling = shared[ACTIVE] = before;
+  }
 }
 
 /**
@@ -244,6 +292,40 @@ function cmd(config: Target) {
   return input('cmd', [{ help: config.help }], config);
 }
 
+/**
+ * Another Model's options and commands, accepted as this command's own.
+ *
+ * The field holds the Model - a child of this one, with its own values and lifecycle. Its options get their own
+ * section in help, headed by its static `help`, else its class name. Its `run` is not called, and declaring an
+ * `arg` or `args` on it throws. An option declared here too is one option, filling both.
+ *
+ * @example
+ * server = add(ServerOptions);
+ */
+function add<T extends Model>(Type: Model.Type<T>): T;
+
+/**
+ * Options and commands of a module's default export, imported when this command is reached.
+ *
+ * Otherwise as with a class. Runs before this command's options are read, once per {@link command}. Outside a command the field is `undefined`.
+ * A failed import fails the command, and help notes it.
+ */
+function add<T extends Model>(load: () => Promise<{ default: Model.Type<T> }>): T;
+
+/**
+ * Options and commands of a module that may not be there.
+ *
+ * Resolving to `undefined` adds nothing and leaves the field `undefined`.
+ *
+ * @example
+ * plugin = add(findPlugin);
+ */
+function add<T extends Model>(load: () => Promise<{ default: Model.Type<T> } | undefined>): T | undefined;
+
+function add(from: any) {
+  return input('add', [], undefined, from.prototype instanceof Model ? { from } : { load: from });
+}
+
 declare namespace arg {
   /** Config for {@link arg}. */
   type Config<T = any> = Single<T>;
@@ -264,5 +346,5 @@ declare namespace list {
   type Config<T = any> = Plural<T> & Named & { split?: string };
 }
 
-export { arg, args, flag, opt, list, cmd, SPECS };
-export type { Spec, Kind, Type, Target, From, Lazy, Peer, Inline };
+export { arg, args, flag, opt, list, cmd, add, sample, SPECS };
+export type { Spec, Kind, Type, Target, Source, From, Lazy, Peer, Inline };

@@ -4,6 +4,7 @@ import { event, listener, observer, touch } from '@expressive/mvc/observable';
 import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
+import { guard } from './gates';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
@@ -189,7 +190,7 @@ declare namespace Type {
    * A relation takes an entity, an id, or an object of the related fields to match.
    */
   type Filter<T extends {}> = {
-    [K in keyof T]?: Conds<Matches<T[K]>>;
+    [K in Exclude<keyof T, Exclude<keyof Type, "id">>]?: Conds<Matches<T[K]>>;
   };
 
   /**
@@ -206,7 +207,14 @@ declare namespace Type {
   /** A connection once awaited - `Connection` without `then`. */
   type Connection = import('./Connection').Connection.Ready;
 
-  /** Model's lifecycle stages, with hooks around a class's writes - registered with `on`. */
+  /**
+   * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
+   *
+   * A filter with no condition, or holding an `undefined` value, is for none. A relation matched by an object without an id fails the request.
+   */
+  type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
+
+  /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
     /**
      * Runs before a row is inserted, receiving its values as `query` would resolve them - a throw cancels the insert.
@@ -252,6 +260,7 @@ declare namespace Type {
     List,
     On,
     Query,
+    Rule,
     Update
   }
 }
@@ -560,6 +569,22 @@ abstract class Type extends Model {
     throw new Error(`${this}.columns is read-only.`);
   }
 
+  /**
+   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read.
+   *
+   * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
+   */
+  toJSON(): object {
+    const { fields } = this.constructor as typeof Type;
+    const { parts = [] } = fields.get("id")!;
+
+    return Object.fromEntries(Object.entries(this.columns).filter(([key]) => {
+      const field = fields.get(key)!;
+
+      return field.read || key == "id" || parts.includes(field);
+    }));
+  }
+
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */
   protected async onDelete?(): Promise<void>;
 
@@ -666,6 +691,37 @@ abstract class Type extends Model {
   static set table(value: string) {
     Object.defineProperty(this, 'table', { value, writable: true });
   }
+
+  /**
+   * Rows a `Remote.handle` request may read - called per request, returning a rule.
+   *
+   * Your own server code never passes through it.
+   * Undeclared, reads are refused; a class with neither `read` nor `write` is not served.
+   * A subclass inherits it, and one it declares replaces its parent's, as any static - `super.read()` reaches it.
+   * Runs synchronously; a returned promise fails the request, and what it throws reaches the caller as thrown.
+   * Return `Type.Rule` of the class for its properties to be checked.
+   * To assign one from outside the class, redeclare it there without a body, where no parent gives it one - `static read?(): Type.Rule<Note>`.
+   *
+   * @example
+   * class Note extends Type {
+   *   owner = num();
+   *
+   *   protected static read(): Type.Rule<Note> {
+   *     return { owner: session.user };
+   *   }
+   * }
+   */
+  protected static read?(): Type.Rule<any>;
+
+  /**
+   * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
+   *
+   * Undeclared, writes are refused. Inheritance, timing, typing and assigning are as for `read`.
+   * An insert is refused unless the row it would write matches the filter - nothing is filled.
+   * An update may write a property the filter names only with a value matching it.
+   * An upsert that updates on conflict is asked for `"update"` as well.
+   */
+  protected static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
 
   /** Model's `on` - register a setup handler for every instance of this class and its subclasses. */
   static on<T extends Type>(this: Type.Class<T>, setup: NonNullable<Model.On<T>["setup"]>): () => boolean;
@@ -988,6 +1044,26 @@ abstract class Type extends Model {
       const self = from(this);
       return where(self, from) || self;
     });
+  }
+
+  /**
+   * Returns the function answering each request from this class's stand-in in a client build, on the class's own connection.
+   *
+   * Called once by `@expressive/rpc`, in no request, for a class a client module imports from a server module. The function runs in the request.
+   * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
+   * Rows answer by property - a relation as its id, a missing value as `null`.
+   * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
+   * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
+   * A query or a relation reaches another class only where that class is served behind no gate but those in `gates`, the ones this class is behind.
+   * An update answers the stored row where `read` covers it.
+   * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
+   */
+  protected static server(this: Type.Class, served: { address: string; gates: readonly string[] }): (body: unknown) => Promise<unknown> {
+    const { address, gates } = served;
+
+    guard(this, address, gates);
+
+    return async body => (await import('./remote')).serve(this as unknown as typeof Type, body, gates);
   }
 
   /** Select and decode rows - the path under `query`. */
@@ -1717,6 +1793,8 @@ function buildConstraints(where: Type.Filter<any>) {
 
 export {
   adopt,
+  buildConstraints,
+  ordering,
   narrow,
   newest,
   select,

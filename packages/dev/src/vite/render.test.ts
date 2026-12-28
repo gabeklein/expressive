@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { launch, type Page } from "./render";
+import type { BuildOptions } from "./build";
+import type { Kept } from "./modules";
+import type { Rendered } from "@expressive/web/shell";
+import { Web } from "@expressive/web/web";
+import { launch as start } from "./render";
+
+const launch = (root: string, options?: BuildOptions, kept?: Kept) => start(root, options, kept, Web.new());
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
 const CONFIG = `export default {
@@ -16,6 +22,9 @@ const CONFIG = `export default {
   },
 };
 `;
+
+const output = async (page: Promise<unknown>) => ((await page) as { output: Rendered }).output;
+const html = async (page: Promise<unknown>) => (await output(page)).html;
 
 describe("launch", { timeout: 30_000 }, () => {
   const dirs: string[] = [];
@@ -36,13 +45,28 @@ describe("launch", { timeout: 30_000 }, () => {
     return root;
   }
 
+  it("will not take the copy of the renderer that read the routes for a duplicate", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const root = project({ "app/index.tsx": `import { style } from "@expressive/web"; export default style(() => <p>home</p>, { color: "teal" });` });
+
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for("@expressive/jsx")];
+
+    const kept: Kept = [];
+    const { close } = await launch(root, {}, kept);
+
+    expect(kept).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+    close();
+  });
+
   it("will render a routed page at its path with the rules and head elements it used", async () => {
     const root = project({
       "app/index.tsx": `
-        import { Route, style } from "@expressive/dev";
+        import { Route, style } from "@expressive/web";
         function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
         style(Layout, { color: "teal" });
-        export default class Site extends Route { protected Layout(props) { return <Layout>{props.children}</Layout>; } protected Index() { return <h1>home</h1>; } }
+        export default class Site extends Route { Layout(props) { return <Layout>{props.children}</Layout>; } Index() { return <h1>home</h1>; } }
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog)/[slug].tsx": `
@@ -59,15 +83,13 @@ describe("launch", { timeout: 30_000 }, () => {
     expect(await renderer.paths()).toEqual(["/", "/about", "/blog/a", "/blog/b"]);
     expect(await renderer.render("/blog/a")).toMatchObject({ files: ["app/(blog)/[slug].tsx"] });
 
-    const b = await renderer.render("/blog/b") as Page;
+    expect(await html(renderer.render("/blog/b"))).toContain("<h3>b</h3>");
+    expect(await renderer.render("/about")).toMatchObject({ path: "/about", files: ["app/(about).tsx"] });
 
-    expect(b.html).toContain("<h3>b</h3>");
-    expect(b.files).toEqual(["app/(blog)/[slug].tsx"]);
+    const about = await output(renderer.render("/about"));
 
-    const about = await renderer.render("/about") as Page;
-
-    expect(about).toMatchObject({ path: "/about", head: "<title>Site</title>" });
-    expect(about.css).toMatch(/^\.Layout-\w+\{color: teal;\}$/);
+    expect(about.head).toBe("<title>Site</title>");
+    expect(about.css).toMatch(/^\/\*0,-0\.5\*\/\.Layout-\w+\{color: teal;\}$/);
     expect(about.html).toMatch(/<main class="Layout-\w+">.*<h2>about<\/h2>.*<\/main>/);
     expect(about.html).not.toContain("<h1>");
 
@@ -163,11 +185,11 @@ describe("launch", { timeout: 30_000 }, () => {
     (globalThis as any).timerRendered = new Promise<void>(resolve => (rendered = resolve));
 
     expect(await renderer.paths()).toEqual(["/", "/account", "/broke", "/caught", "/guarded", "/later", "/timer"]);
-    expect((await renderer.render("/") as Page).html).toContain("home</button>");
+    expect(await html(renderer.render("/"))).toContain("home</button>");
     expect(await renderer.render("/account")).toBeNull();
     expect(await renderer.render("/caught")).toBeNull();
     expect(await renderer.render("/later")).toBeNull();
-    expect((await renderer.render("/timer") as Page).html).toContain("<p>timer</p>");
+    expect(await html(renderer.render("/timer"))).toContain("<p>timer</p>");
     expect(await renderer.render("/guarded")).toBeNull();
     await expect(renderer.render("/broke")).rejects.toThrow("broke");
     rendered();
@@ -195,8 +217,36 @@ describe("launch", { timeout: 30_000 }, () => {
     });
     const renderer = await launch(root);
 
-    expect((await renderer.render("/") as Page).html).toContain("Taken</button>");
+    expect(await html(renderer.render("/"))).toContain("Taken</button>");
     expect(await renderer.render("/account")).toBeNull();
+    renderer.close();
+  });
+
+  it("will render a page importing a remote class through its package's rpc-runtime, and return null for one whose render awaits it", async () => {
+    const root = project({
+      "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
+      "node_modules/store/index.js": "throw new Error('server entry loaded');",
+      "node_modules/store/rpc-runtime.js": "export class Table { static client(_, send) { return class extends this { static kind = 'client'; static all = () => send({}); }; } }",
+      "api/notes.ts": `
+        import { Table } from "store";
+        export class Note extends Table {}
+      `,
+      "app/index.tsx": `
+        import { Note } from "../api/notes";
+        class Shown extends Note {}
+        export default () => <button onClick={() => Shown.all()}>{Shown.kind}</button>;
+      `,
+      "app/(notes).tsx": `
+        import { Route } from "@expressive/dev";
+        import { set } from "@expressive/mvc";
+        import { Note } from "../api/notes";
+        export default class Notes extends Route { rows = set(() => Note.all()); render() { return <p>{String(this.rows)}</p>; } }
+      `,
+    });
+    const renderer = await launch(root);
+
+    expect(await html(renderer.render("/"))).toContain("client</button>");
+    expect(await renderer.render("/notes")).toBeNull();
     renderer.close();
   });
 
@@ -218,7 +268,7 @@ describe("launch", { timeout: 30_000 }, () => {
     const renderer = await launch(project({
       "app/index.tsx": `import { Route } from "@expressive/dev"; export default class Session extends Route { name = "ready"; render() { return <p>{this.name}</p>; } }`,
     }));
-    expect((await renderer.render("/") as Page).html).toContain("<p>ready</p>");
+    expect(await html(renderer.render("/"))).toContain("<p>ready</p>");
     renderer.close();
   });
 
@@ -243,7 +293,7 @@ describe("launch", { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect((globalThis as any).failLate).toBeTypeOf("function"));
     (globalThis as any).failLate();
     await expect(pending).rejects.toThrow("guard failed");
-    expect((await renderer.render("/about") as Page).html).toContain("<p>about</p>");
+    expect(await html(renderer.render("/about"))).toContain("<p>about</p>");
 
     renderer.close();
     delete (globalThis as any).failLate;
@@ -253,7 +303,7 @@ describe("launch", { timeout: 30_000 }, () => {
     const renderer = await launch(project({ "app.tsx": `export default () => <p>solo</p>;` }));
 
     expect(await renderer.paths()).toEqual(["/"]);
-    expect((await renderer.render("/") as Page).html).toContain("<p>solo</p>");
+    expect(await html(renderer.render("/"))).toContain("<p>solo</p>");
     renderer.close();
   });
 

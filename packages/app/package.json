@@ -56,11 +56,11 @@
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.100.0",
-    "@nativescript/core": ">=9"
+    "@nativescript/core": ">=9.2"
   },
   "devDependencies": {
     "@expressive/mvc": "workspace:^",
-    "@nativescript/core": "~9.1.0",
+    "@nativescript/core": "~9.2.2",
     "@types/node": "^25.2.0",
     "tsdown": "^0.20.1"
   }

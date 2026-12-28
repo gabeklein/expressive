@@ -1,5 +1,13 @@
 # @expressive/jsx
 
+## 0.2.4
+
+### Patch Changes
+
+- [#966](https://github.com/gabeklein/expressive/pull/966) [`d89ec25`](https://github.com/gabeklein/expressive/commit/d89ec252a2ceaad6428603b2169a0136ecac0924) A transition holds the current screen until new content which suspends more than once, such as a page that loads and then waits for data, has rendered, unless that content has a `fallback` to show. It could show the new page around content still missing. Moving on to a different element while the first still waits no longer leaves the screen stuck.
+
+- [#969](https://github.com/gabeklein/expressive/pull/969) [`6152012`](https://github.com/gabeklein/expressive/commit/61520124f62f6206a6e615d887b15ad9f800fe6d) Fix `Cannot use 'import.meta' outside a module` where a bundler evaluates packages as scripts, as CodeSandbox does. The duplicate-copy warning now identifies a copy by its stack frame.
+
 ## 0.2.3
 
 ### Patch Changes

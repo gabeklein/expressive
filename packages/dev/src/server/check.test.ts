@@ -35,7 +35,7 @@ describe("check", () => {
 
   it("will throw for host, pointing at server.ts", () => {
     expect(() => check({ target: "fetch", host: () => ({}) })).toThrow("index.ts: `host` became server.ts beside index.ts");
-    expect(() => check({ host: () => ({}) })).toThrow("packages/dev#server-entry");
+    expect(() => check({ host: () => ({}) })).toThrow("packages/web#server-entry");
   });
 
   it("will throw for a default export that is not settings", () => {

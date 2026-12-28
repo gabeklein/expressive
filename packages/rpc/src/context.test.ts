@@ -913,6 +913,82 @@ describe("layer", () => {
       expect(await res.text()).toBe("sent");
     });
 
+    it("will discard a Response returned while an unawaited send waits for Models", async () => {
+      class Session extends Model {
+        async new() {
+          await tick();
+        }
+      }
+
+      const cancel = vi.fn();
+      const res = await open(() => {
+        Session.new();
+        void Current.get().send("sent");
+        return new Response(new ReadableStream({ cancel }));
+      });
+
+      expect(await res.text()).toBe("sent");
+      await tick();
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    class Slow extends Model {
+      async new() {
+        await tick();
+      }
+    }
+
+    it("will cancel the body of a Response returned after the reply was decided", async () => {
+      const cancel = vi.fn();
+      const res = await open(() => {
+        void Current.send("sent");
+        return new Response(new ReadableStream({ cancel }));
+      }, ok);
+
+      expect(await res.text()).toBe("sent");
+      await tick();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it("will run nothing below a gate that sends unawaited", async () => {
+      const below = vi.fn(ok);
+      const res = await open(() => void Current.send(401), below);
+      const waited = await open(() => {
+        Slow.new();
+        void Current.send(401);
+      }, below);
+
+      await tick();
+      expect([res.status, waited.status]).toEqual([401, 401]);
+      expect(below).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => unknown, number, boolean?]>([
+      ["a handler, its Model made in the gate", () => { Slow.new(); return () => void Current.send(401); }, 401],
+      ["a handler, its Model made there", () => () => { Slow.new(); void Current.send(401); }, 401],
+      ["a handler returning a Response", () => () => { Slow.new(); void Current.send(401); return ok(); }, 401],
+      ["a gate returning a handler", () => { Slow.new(); void Current.send(401); return () => ok(); }, 401],
+      ["a gate after an await", async () => { Slow.new(); await tick(); void Current.send(401); }, 401],
+      ["a gate, its body refused", () => { Slow.new(); void Current.send(204, "body"); }, 500, true],
+      ["a handler, its body refused", () => () => { Slow.new(); void Current.send(204, "body"); }, 500, true],
+      ["a gate that calls next() after it", () => { void Current.send(401); return Current.get().next(); }, 401, true],
+    ])("will run nothing below a send left unawaited in %s", async (_, gate, status, logs) => {
+      const below = vi.fn(ok);
+
+      for (const gates of [[gate], [gate, () => {}], [() => {}, gate]]) {
+        const [outer, inner] = gates;
+        const res = await open(outer, inner ? () => layer(inner, async () => below()) : async () => below());
+
+        await tick();
+        expect(res.status).toBe(status);
+      }
+
+      expect(below).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledTimes(logs ? 3 : 0);
+    });
+
     it("will send through the static", async () => {
       expect(await (await open(() => void Current.send("static"))).text()).toBe("static");
     });

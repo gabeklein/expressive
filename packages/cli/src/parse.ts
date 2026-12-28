@@ -69,10 +69,18 @@ function read(spec: Spec, raw: string, cwd: string): unknown {
   return value;
 }
 
+type Values = Record<string, unknown>;
+
+interface Group {
+  owner: string;
+  specs: Spec[];
+  values: Values;
+}
+
 interface Shared {
   spec: Spec;
   owner: string;
-  levels: [number, Spec][];
+  into: [Values, Spec][];
   raw: string[];
   flag?: boolean;
 }
@@ -81,6 +89,7 @@ interface Level {
   name: string;
   specs: Spec[];
   operands: string[];
+  groups: Group[];
   inline?: boolean;
 }
 
@@ -98,14 +107,13 @@ class Reader {
     private cwd: string
   ) {}
 
-  enter(specs: Spec[], name = '', owner = name): Spec | undefined {
+  enter(specs: Spec[], name = '', groups: Group[] = [{ owner: name, specs, values: {} }]): Spec | undefined {
     check(specs);
 
-    const index = this.levels.length;
+    this.levels.push({ name, specs, operands: [], groups });
 
-    this.levels.push({ name, specs, operands: [] });
-
-    for (const spec of specs) if (isNamed(spec)) this.declare(spec, index, owner);
+    for (const { owner, specs, values } of groups)
+      for (const spec of specs) if (isNamed(spec)) this.declare(spec, values, owner);
 
     return this.scan(true);
   }
@@ -152,34 +160,34 @@ class Reader {
     }
   }
 
-  finish(): Record<string, unknown>[] | true {
+  finish(): Values[] | true {
     if (this.help) return true;
 
-    const values = this.levels.map(() => ({}) as Record<string, unknown>);
     const leaf = this.levels.length - 1;
 
-    this.levels.forEach(({ specs, operands }, index) => {
-      for (const spec of specs)
-        if (isPositional(spec)) {
-          if (index == leaf)
-            this.put([[index, spec]], values, spec.kind == 'arg' ? operands.splice(0, 1) : operands.splice(0));
-        } else if (isNamed(spec)) {
-          const shared = this.long.get(kebab(spec.key))!;
+    this.levels.forEach(({ operands, groups }, index) => {
+      for (const { specs, values } of groups)
+        for (const spec of specs)
+          if (isPositional(spec)) {
+            if (index == leaf)
+              this.put([[values, spec]], spec.kind == 'arg' ? operands.splice(0, 1) : operands.splice(0));
+          } else if (isNamed(spec)) {
+            const shared = this.long.get(kebab(spec.key))!;
 
-          if (shared.spec != spec) continue;
+            if (shared.spec != spec) continue;
 
-          if (spec.kind != 'flag') this.put(shared.levels, values, shared.raw);
-          else if (shared.flag !== undefined)
-            for (const [at, own] of shared.levels) values[at][own.key] = shared.flag;
-        }
+            if (spec.kind != 'flag') this.put(shared.into, shared.raw);
+            else if (shared.flag !== undefined)
+              for (const [values, own] of shared.into) values[own.key] = shared.flag;
+          }
 
       if (operands.length) throw new Usage(`Unexpected argument "${operands[0]}".`);
     });
 
-    return values;
+    return this.levels.map(({ groups }) => groups[0].values);
   }
 
-  private declare(spec: Spec, index: number, owner: string) {
+  private declare(spec: Spec, values: Values, owner: string) {
     const name = kebab(spec.key);
     let shared = this.long.get(name);
 
@@ -197,8 +205,8 @@ class Reader {
 
       shared.spec = spec;
       shared.owner = owner;
-      shared.levels.push([index, spec]);
-    } else this.long.set(name, (shared = { spec, owner, levels: [[index, spec]], raw: [] }));
+      shared.into.push([values, spec]);
+    } else this.long.set(name, (shared = { spec, owner, into: [[values, spec]], raw: [] }));
 
     const letter = spec.config.short;
 
@@ -261,14 +269,14 @@ class Reader {
     }
   }
 
-  private put(levels: [number, Spec][], values: Record<string, unknown>[], raw: string[]) {
-    const [, spec] = levels.at(-1)!;
+  private put(into: [Values, Spec][], raw: string[]) {
+    const [, spec] = into.at(-1)!;
     let value: unknown;
 
     if (spec.kind == 'list' && spec.config.split)
       raw = raw.flatMap((value) => value.split(spec.config.split!).map((piece) => piece.trim()).filter(Boolean));
 
-    for (const [at, own] of levels) {
+    for (const [values, own] of into) {
       if (isPlural(own)) {
         const { min, max, default: fallback } = own.config;
 
@@ -287,7 +295,7 @@ class Reader {
         continue;
       }
 
-      values[at][own.key] = value ??= isPlural(spec)
+      values[own.key] = value ??= isPlural(spec)
         ? raw.map((item) => read(spec, item, this.cwd))
         : read(spec, raw.at(-1)!, this.cwd);
     }
@@ -295,3 +303,4 @@ class Reader {
 }
 
 export { Reader, valueType, kebab, label, isNamed, isPlural, isPositional, isRequired, Usage };
+export type { Group, Values };

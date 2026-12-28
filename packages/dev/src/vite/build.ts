@@ -1,35 +1,36 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
 import { build, type InlineConfig } from "vite";
 
-import { nodeMode, viteConfigFile } from "./config";
-import { host as app } from "./plugin";
-import { PRERENDER_ENTRY } from "./project";
+import { nodeMode, pickup, viteConfigFile } from "./config";
+import type { Kept } from "./modules";
+import type { Platform } from "../platform";
+import { command } from "./plugin";
+import { hasPages, resolveProject } from "./project";
 
 export interface BuildOptions {
   /** Unminified client output with stable filenames and no sourcemaps. */
   pretty?: boolean;
   /** Default true; false builds in memory. */
   write?: boolean;
-  /** Default true; false skips prerendering, leaving every page to the browser. Otherwise each static page renders to `dist/client/<path>/index.html` after the build, keeping the empty shell as `200.html`; skipped when `write` is false, and a failure warns and leaves every page to the browser. */
-  html?: boolean;
   /** Default true; false skips copying `.env` files into `process.env` - during the build and at the built server's boot. `env` reads them either way. */
   env?: boolean;
 }
 
-const host = ({ env: dotenv = true }: BuildOptions) => [app(dotenv), env()];
+/** The host and what a project adds to it, for one build. */
+export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept, platform?: Platform) => [...command(dotenv, kept, platform), env(), pickup(root)];
 
-export function clientBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { pretty = false, write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: plugins(root, options, kept, platform),
     build: {
       write,
       outDir: "dist/client",
@@ -42,14 +43,14 @@ export function clientBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function serverBuild(root: string, options: BuildOptions = {}): InlineConfig {
+export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { write = true } = options;
 
   return {
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: host(options),
+    plugins: plugins(root, options, kept, platform),
     build: {
       write,
       ssr: existsSync(join(root, "server.ts")) ? "/server.ts" : "/.expressive/server.ts",
@@ -60,42 +61,25 @@ export function serverBuild(root: string, options: BuildOptions = {}): InlineCon
   };
 }
 
-export function prerenderBuild(root: string, outDir: string, options: BuildOptions = {}): InlineConfig {
-  const { pretty = false } = options;
-
-  return {
-    root,
-    mode: nodeMode(),
-    configFile: viteConfigFile(root),
-    plugins: host(options),
-    logLevel: "warn",
-    build: {
-      outDir,
-      emptyOutDir: true,
-      minify: false,
-      copyPublicDir: false,
-      modulePreload: false,
-      rollupOptions: {
-        input: PRERENDER_ENTRY,
-        preserveEntrySignatures: "strict",
-        output: { format: "es", entryFileNames: "prerender.js", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
-      },
-    },
-  };
-}
-
-/** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
-export async function runBuild(root = process.cwd(), options: BuildOptions = {}): Promise<void> {
+/**
+ * `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present.
+ *
+ * A project with pages needs a `platform`, whose `built` then finishes them, unless `write` is false. Unstable, as `Platform` is.
+ */
+export async function runBuild(root = process.cwd(), options: BuildOptions = {}, platform?: Platform): Promise<void> {
   if (options.env !== false) register();
 
-  await build(clientBuild(root, options));
-  await build(serverBuild(root, options));
+  const kept: Kept = [];
 
-  if (options.html === false || options.write === false) return;
+  await build(clientBuild(root, options, kept, platform));
+  await build(serverBuild(root, options, kept, platform));
 
-  try {
-    await (await import("./prerender")).prerender(root, options);
-  } catch (error) {
-    console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-  }
+  if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return;
+
+  await platform.built({
+    dir: resolve(root, "dist", "client"),
+    async *pages() {
+      yield* (await import("./prerender")).prerender(root, options, kept, platform);
+    },
+  });
 }

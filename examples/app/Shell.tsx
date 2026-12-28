@@ -1,6 +1,6 @@
 import { Model } from '@expressive/mvc';
 import { Component, get, ref } from '@expressive/mvc';
-import { BrowserRouter, Link, NavLinks, Route, Router } from '@expressive/router';
+import { BrowserRouter, Link, NavLinks, Route, Router } from '@expressive/url';
 
 import Logo from './Logo';
 import Theme, { Toggle } from './Theme';

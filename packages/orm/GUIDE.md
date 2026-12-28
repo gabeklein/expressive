@@ -79,6 +79,15 @@ Options, in any order:
 - `null` - nullable; the value is `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills; on Postgres a missing column is tolerated and reads `undefined`.
 - `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
+- `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
+- `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
+- `internal` - both: never sent or listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
+
+  All three bind a client's requests to the class alone - rules and server code use the property as any other.
+
+  An entity a server function returns, or a route's `Response.json`, sends its `toJSON()`: the columns a client can read, a relation as its id. Override that to send more or less - `toJSON() { return { ...super.toJSON(), initials: this.initials } }` - or return a related entity beside it.
+
+  **A row or a copy is not covered.** What `query`, `insert`, `entity.columns`, `entity.get()` or `{ ...entity }` gives is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
@@ -277,28 +286,30 @@ Each connection holds its own copy. Two tabs or processes on the same store don'
 
 ```ts
 import { Remote, SQLiteConnection } from '@expressive/sql';
-import { types } from './entities';   // { User, Post }, shared by both sides
+import { types, Post, User } from './entities';   // types = { User, Post }, shared by both sides
 
 // client
 const db = Remote.new(types, request => api.database(request));
 
 // server
-const serve = Remote.handle(await SQLiteConnection.new(types, "app.db"), {
-  expose: { User: ["name", "email"], Post: ["author", "title"] },
-  check(request, user: Session){
-    if (!user)
-      throw new Error("Sign in first.");
-  }
+const host = await SQLiteConnection.new(types, "app.db");
+
+User.read = () => true;
+Post.read = () => true;
+Post.write = () => ({ author: caller().user });
+
+const serve = Remote.handle(host, {
+  expose: { User: ["name", "email"], Post: ["author", "title"] }
 });
 
-export const database = (request: unknown, user: Session) => serve(request, user);
+export const database = (request: unknown) => serve(request);
 ```
 
 The packages declare no side effects, so a client bundle importing only `Type`, fields and `Remote` from `@expressive/sql` or `@expressive/postgres` leaves out the drivers and `sql-formatter` - it is the same size as importing them from `@expressive/orm`.
 
 Requests name each class by the key it is bound under and each field by its property - `{ op: "select", type: "Post", where: [["author", "=", 1]] }` - never a table or column, so the server alone decides where they are stored. Bind classes as an object, under the same keys on both sides. `Remote.new` throws when given an array, or two classes sharing a table - a subset can't travel.
 
-The server validates each request and runs it as the class's own statics would: fields check values, a subset scopes every read and write - an upsert can't take over a row outside it - a fixed field rejects updates and a key can't change, and fields defaulting to `now`, like `created` and `updated`, take the server's clock. Its `before` and `after` hooks run. Values must be plain - a relation travels as its id, and an object reaches only a `json` field. A request may carry up to 100 conditions and 1000 values in a list.
+The server validates each request and runs it as the class's own statics would: fields check values, a subset scopes every read and write - an upsert can't take over a row outside it - a fixed field rejects updates and a key can't change, and fields defaulting to `now`, like `created` and `updated`, take the server's clock. Its [hooks](#hooks) run. Values must be plain - a relation travels as its id, and an object reaches only a `json` field. A request may carry up to 100 conditions and 1000 values in a list.
 
 A refusal is a `Remote.Error` with a `code`:
 
@@ -308,13 +319,92 @@ A refusal is a `Remote.Error` with a `code`:
 | `malformed` | the request isn't of the documented shape | 400 |
 | `unknown` | a class not served, or a property not shared | 400 |
 | `invalid` | a value its field refuses, or a write the class forbids - the message says which | 400 |
+| `denied` | a read or write the class's [rules](#rules) refuse this caller | 403 |
 | `failed` | anything after validation - a constraint, a hook, the database - as `Request failed.`, with the original as `cause`, so table and column names never reach the client. Log `cause` yourself | 500 |
 
-Errors thrown by `check` pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.
+Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.
 
-`Remote.handle` serves every class its connection binds by key, to anyone who reaches it. `expose` names the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
+`Remote.handle` serves a class only by the rules it has: a static `read` and `write`, see [Rules](#rules). One with neither isn't served. These classes load in the browser too, so server code assigns the rules rather than the class body - each class [declares them without one](#rules), which compiles to nothing. `expose` narrows further, naming the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. A property the client's class marks `{ write: false }` or `internal` is left out of an insert. An update giving it throws `denied` without a request, even for an unchanged value - leave it out of what a form saves. One with an `update` value, as `date.updated` has, is dropped instead, and a loaded entity holds the client's own value until read again. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
 
 Reads, inserts and writes by id travel, with relations and instance writes. `count`, writes by filter, `Query`, `transaction` and live rows don't. Values must survive your transport: send `Date` with a codec that keeps it.
+
+### From a server module
+
+With `@expressive/web` or `@expressive/rpc`, a client module imports an entity class from a server module and uses it - no `Remote` to wire:
+
+```ts
+// api/notes.ts
+import { Type, str, num } from "@expressive/orm";
+
+export class Note extends Type {
+  owner = num();
+  text = str();
+
+  protected static read(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+
+  protected static write(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+}
+
+// a page
+import { Note } from "../api/notes";
+
+const note = await Note.insert({ owner, text: "Hello" });
+const mine = await Note.load({ text: isLike("H%") });
+
+await note.set({ text: "Hi" });
+await note.delete();
+```
+
+**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties - none of them applies to a row your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+
+The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
+
+- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, when its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one. The next use asks again.
+- `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
+- A relation reads as its id. `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
+- A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
+- A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
+- A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
+- A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
+- A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
+- The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
+
+#### A Query on a page
+
+`Query` takes a class from a server module as a table. Import it from the package as usual - except on `@expressive/postgres`, whose page import adds `pg` and PGlite chunks to the client build: add `@expressive/orm` as a dependency and import it from there:
+
+```ts
+import { Query } from "@expressive/orm";
+import { Author } from "../api/authors";
+import { Post } from "../api/posts";
+
+const rows = await Query(where => {
+  const post = where(Post);
+
+  where(post.author.name).equal("Ann");
+  where(post.views).over(10);
+  where(post.title).asc();
+
+  return { title: post.title, by: post.author.name };
+});
+```
+
+The page builds the query and sends its outline as one request, to the class with the longest path among those it names; the server checks every part against its own classes and builds its own.
+
+- Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
+- Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
+- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves such columns out.
+- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else.
+- The request passes one class's gates, once, and no gate runs for another. A query names only classes behind gates that request passed - a class behind another gate is unknown to it, so `admin/` and `billing/` classes, each behind its own gate, join in a server function instead. Depth is a class's path: `api/admin/staff.ts`'s `Staff` is at `/api/admin/staff/staff`, one in `api/admin/index.ts` at `/api/admin/staff` - no deeper than a class of `api/notes.ts`. Give a class under a gate a longer path than the classes it joins, or name it first: among equals the request goes to the first one named.
+- A relation to a class behind a gate its own class is not behind is followed only when the page also uses that class, under its own name - in a `Query` of its own, say; an import nothing uses compiles away.
+- A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
+- A select sends 1000 rows at most; a count is not capped and takes no limit or offset. A query names 8 tables at most, lists 1000 values in all.
+- The join is the only bound on a query's cost - give the database a statement timeout.
+- Until a class's schema has arrived the query waits, then builds - `String(query)` says so meanwhile.
 
 ### Command line
 
@@ -712,6 +802,61 @@ async function respond(request: Request, defer: (task: Promise<unknown>) => void
 Work the request starts in the background still runs in the session, on its client - so end the client only once that work settles. Here `handle` hands it over, and `defer` is however the runtime keeps work alive past the response; anything started after the response, and not handed over, may find the client ended. Statements on one `Client` queue, one at a time, as `pg` requires; a `Pool` - `pg`'s or any with its `totalCount` and `idleCount` - runs them side by side.
 
 Statements outside a session use the connection's own pool, which opens a socket only when one runs - awaiting the connection runs `sync` there, so where each request brings its own client, leave it unawaited and sync the schema from a deploy step. Inside a session with a client, `sync` and awaiting the connection reject. A `PGlite` given to `PGLiteConnection` counts as a client, so statements outside a session wait out a session's transaction on it.
+
+## Rules
+
+```ts
+class Upload extends Type {
+  owner = num();
+  path = str();
+
+  protected static read(): Type.Rule<Upload> {
+    return caller().staff || { owner: caller().user };
+  }
+
+  protected static write(op: string): Type.Rule<Upload> {
+    return op != "delete" && { owner: caller().user };
+  }
+}
+```
+
+`read` and `write` decide what [`Remote.handle`](#remote) serves; your own server code never passes through them. Each is called per request and returns a rule - `write` receives `"insert"`, `"update"` or `"delete"`. Return `Type.Rule` of the class and its properties are type-checked:
+
+| Returns | Means |
+|---|---|
+| `true` | every row |
+| a filter, as `query` takes | the rows matching it |
+| `false`, nothing, an empty filter | refused |
+
+Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
+
+- A class without `read` can't be read, and one without `write` can't be written - neither implies the other.
+- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client, the field's default or the class's `subset`. An update or delete reaches only rows inside it, and an update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default or the `subset` alone.
+- A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
+- An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
+- An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.
+- They are ordinary statics: a subclass inherits its parent's, one it declares replaces it, and `super.read()` reaches it - so a base class can carry one rule for many. Annotate a base's rule too, `Type.Rule<Base>`: TypeScript holds a subclass to the type it infers from a bare `return true`.
+- In a class the browser also loads, a rule in the body ships there - declare it there without one, and assign it from server code: `Upload.read = () => true`. Both are `protected` on `Type`, so only a class declaring them can be assigned from outside - one whose parent has no rule with a body:
+
+  ```ts
+  static read?(): Type.Rule<Upload>;
+  static write?(op: "insert" | "update" | "delete"): Type.Rule<Upload>;
+  ```
+- A rule runs synchronously - resolve who is calling before the request reaches the handler. What it throws reaches the caller as thrown, so it can refuse with your own error.
+
+A rule takes no argument: it reads who is calling from wherever your server keeps that for the request. `caller()` above is yours to supply - a framework's session lookup, or `AsyncLocalStorage` where nothing provides one:
+
+```ts
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const callers = new AsyncLocalStorage<{ user?: number, staff?: boolean }>();
+const caller = () => callers.getStore() || {};
+const serve = Remote.handle(db);
+
+async function handle(request: Remote.Request, user?: number){
+  return callers.run({ user }, () => serve(request));
+}
+```
 
 ## Hooks
 

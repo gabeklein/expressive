@@ -1,28 +1,34 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Page } from "./render";
+import type { Page } from "../platform";
+import { Web } from "@expressive/web/web";
+import type { Kept } from "./modules";
 
 const launch = vi.hoisted(() => vi.fn());
 
 vi.mock("./render", () => ({ launch }));
 
-import { fill, prerender } from "./prerender";
+import { prerender as run } from "./prerender";
 
-const PAGE = "export default () => null";
-const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
+const web = Web.new();
+const prerender = async (root: string, options = {}, kept?: Kept) => {
+  const pages: Page[] = [];
+
+  for await (const page of run(root, options, kept, web)) pages.push(page);
+
+  return pages;
+};
 
 const dirs: string[] = [];
 let warn: ReturnType<typeof vi.spyOn>;
-let log: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   launch.mockReset();
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  log = vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -30,11 +36,11 @@ afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-function built(files: Record<string, string>, shell = SHELL) {
+function built(files: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), "prerender-"));
   dirs.push(root);
 
-  for (const [file, source] of Object.entries({ ...files, "dist/client/index.html": shell })) {
+  for (const [file, source] of Object.entries(files)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), source);
   }
@@ -49,7 +55,7 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
     paths: async () => listed,
     render: async (path: string) => {
       const page = render(path);
-      return page && (typeof page == "string" ? page : { path, html: path, css: "", head: "", ...page });
+      return page && (typeof page == "string" ? page : { path, files: [], output: path, ...page });
     },
     close,
   });
@@ -58,38 +64,34 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
 }
 
 describe("prerender", () => {
-  it("will write each static page and keep the shell as 200.html", async () => {
-    const root = built({ "app/index.tsx": PAGE });
-    const { close } = renderer(() => ({}), ["/", "/about", "/docs/intro", "/blog/hello/", "/about"]);
-    const client = join(root, "dist", "client");
-    const page = (path: string) => readFileSync(join(client, path, "index.html"), "utf8");
+  it("will yield each listed page once as rendered, its path encoded as a browser reports it", async () => {
+    const { close } = renderer(() => ({}), ["/", "/about", "/blog/hello/", "/about", "/blog/a b", "/blog/caf%C3%A9"]);
+    const kept: Kept = [];
 
-    expect(await prerender(root)).toEqual(["/", "/about", "/docs/intro", "/blog/hello"]);
-    expect(readFileSync(join(client, "200.html"), "utf8")).toBe(SHELL);
-    expect(page("blog/hello")).toContain(`<div id="root" data-prerender="/blog/hello">/blog/hello</div>`);
-    expect(page("")).toContain(`<div id="root" data-prerender="/">/</div>`);
-    expect(page("docs/intro")).toContain(">/docs/intro</div>");
+    expect(await prerender("/app", { pretty: true }, kept)).toEqual(
+      ["/", "/about", "/blog/hello", "/blog/a%20b", "/blog/caf%C3%A9"].map(path => ({ path, files: [], output: path })),
+    );
+    expect(launch).toHaveBeenCalledWith("/app", { pretty: true }, kept, web);
     expect(close).toHaveBeenCalled();
-    expect(launch).toHaveBeenCalledWith(root, {});
-    expect(log).toHaveBeenCalledWith("Prerendered 4 pages.");
   });
 
-  it("will summarize route decisions and warn for empty, failed or unmatched pages", async () => {
-    const root = built({ "app/index.tsx": PAGE });
-
+  it("will say why a page has no output, and warn for a failed or unmatched one", async () => {
     renderer(path => {
       if (path == "/a") return { path: "/" };
-      if (path == "/b") return { html: "<!--fragment--> <!--/fragment-->" };
       if (path == "/c") throw new Error("broke");
       if (path == "/d") return "decided";
       if (path == "/e") return null;
       if (path == "/typo") return "unmatched";
       return {};
-    }, ["/a", "/b", "/c", "/d", "/e", "/f", "/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
+    }, ["/a", "/c", "/d", "/e", "/f", "/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
 
-    expect(await prerender(root)).toEqual(["/f"]);
+    expect(await prerender("/app")).toEqual([
+      { path: "/a", files: [], left: "redirect" },
+      { path: "/d", files: [], left: "redirect" },
+      { path: "/e", files: [], left: "server" },
+      { path: "/f", files: [], output: "/f" },
+    ]);
     expect(warn.mock.calls.map(([message]: unknown[]) => message)).toEqual([
-      "/b rendered nothing at build - left to the client.",
       "/c was not prerendered: broke",
       "/typo matches no route - not prerendered.",
       "relative is not an absolute path - not prerendered.",
@@ -98,10 +100,9 @@ describe("prerender", () => {
       "/%E0%A4%A is not an absolute path - not prerendered.",
       "7 is not an absolute path - not prerendered.",
     ]);
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 needs the server and renders in the browser - 2 redirect or not-found pages render in the browser.");
   });
 
-  it("will count pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
+  it("will tell pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
     const { launch: real } = await vi.importActual<typeof import("./render")>("./render");
     const packages = fileURLToPath(new URL("../../../", import.meta.url));
     const config = `export default { resolve: { alias: [
@@ -120,113 +121,28 @@ describe("prerender", () => {
           static paths = () => ["/blog/a", "/blog/gone", "/blgo/typo"];
           render() { const { slug } = this; if (slug == "gone") throw new NotFound(); return <h1>{slug}</h1>; }
         }`,
-    }, `<html><head></head><body><div id="root"></div></body></html>`);
+    });
 
     launch.mockImplementationOnce(real);
 
-    expect(await prerender(root)).toEqual(["/", "/blog/a"]);
+    const pages = await prerender(root);
+
+    expect(pages.filter(page => page.output).map(({ path }) => path)).toEqual(["/", "/blog/a"]);
+    expect(pages.filter(page => page.left == "redirect")).toHaveLength(4);
     expect(warn.mock.calls.map(([message]: unknown[]) => message)).toEqual(["/blgo/typo matches no route - not prerendered."]);
-    expect(log).toHaveBeenCalledWith("Prerendered 2 pages - 4 redirect or not-found pages render in the browser.");
   });
 
-  it("will render a path encoded, as a browser reports it, into its decoded folder", async () => {
-    const root = built({ "app/index.tsx": PAGE });
-    const render = vi.fn((path: string) => ({ html: path }));
-
-    renderer(render, ["/blog/a b", "/blog/caf%C3%A9"]);
-
-    expect(await prerender(root, { pretty: true })).toEqual(["/blog/a%20b", "/blog/caf%C3%A9"]);
-    expect(render.mock.calls.map(([path]) => path)).toEqual(["/blog/a%20b", "/blog/caf%C3%A9"]);
-    expect(readFileSync(join(root, "dist", "client", "blog", "a b", "index.html"), "utf8")).toContain(`data-prerender="/blog/a%20b"`);
-    expect(readFileSync(join(root, "dist", "client", "blog", "café", "index.html"), "utf8")).toContain(">/blog/caf%C3%A9</div>");
-    expect(launch).toHaveBeenCalledWith(root, { pretty: true });
-  });
-
-  it("will summarize one route decision", async () => {
-    const root = built({ "app/index.tsx": PAGE });
-    renderer(path => path == "/old" ? { path: "/" } : {}, ["/", "/old"]);
-
-    expect(await prerender(root)).toEqual(["/"]);
-    expect(warn).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 1 redirect or not-found page renders in the browser.");
-  });
-
-  it("will leave pages that call the server to the client quietly", async () => {
-    const root = built({ "app/index.tsx": PAGE });
-
-    renderer(path => (path == "/" ? {} : null), ["/", "/a", "/b"]);
-
-    expect(await prerender(root)).toEqual(["/"]);
-    expect(warn).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith("Prerendered 1 page - 2 need the server and render in the browser.");
-  });
-
-  it("will render a single-file app at its root", async () => {
-    const root = built({ "app.tsx": "export default () => null" });
-    renderer(() => ({ html: "app" }), ["/"]);
-
-    expect(await prerender(root)).toEqual(["/"]);
-    expect(readFileSync(join(root, "dist", "client", "index.html"), "utf8")).toContain(">app</div>");
-  });
-
-  it("will close the renderer if listing paths fails", async () => {
-    const root = built({ "app/index.tsx": PAGE });
+  it("will close the renderer if listing paths fails, or reading stops early", async () => {
     const close = vi.fn();
 
     launch.mockResolvedValueOnce({ paths: async () => { throw new Error("no list"); }, render: vi.fn(), close });
 
-    await expect(prerender(root)).rejects.toThrow("no list");
+    await expect(prerender("/app")).rejects.toThrow("no list");
     expect(close).toHaveBeenCalled();
-  });
 
-  it("will throw if the shell has no head or no empty root", async () => {
-    const message = `Prerendering needs a <head> and an empty <div id="root"> in the shell.`;
+    const early = renderer(() => ({}), ["/", "/about"]);
 
-    await expect(prerender(built({ "app.tsx": "" }, `<html><head></head><body><div data-id="root"></div></body></html>`))).rejects.toThrow(message);
-    await expect(prerender(built({ "app.tsx": "" }, `<html><body><div id="root"></div></body></html>`))).rejects.toThrow(message);
-    expect(launch).not.toHaveBeenCalled();
-  });
-});
-
-describe("fill", () => {
-  const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
-
-  it("will list the files its render loaded on the root", () => {
-    expect(fill(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
-      `<div id="root" data-prerender="/a" data-prerender-load="[&quot;app/a,b.tsx&quot;,&quot;app/\\&quot;c\\&quot;.mdx&quot;]"><p>x</p></div>`
-    );
-  });
-
-  it("will put head elements before the shell's title and the rules last in the head", () => {
-    expect(fill(SHELL, page)).toBe(
-      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"><title>Shell</title>` +
-      `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
-    );
-  });
-
-  it("will insert content verbatim, escaping a style end tag in the rules", () => {
-    const out = fill(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
-
-    expect(out).toBe(
-      `<html><head><title data-prerender>$\`</title><title>Shell</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
-      `<body><div id="root" data-prerender="/">$'</div></body></html>`
-    );
-  });
-
-  it("will look for the shell's title only in its head, outside comments", () => {
-    const shell = `<html><head><!-- <title>old</title> --></head><body><div id="root"></div></body></html>`;
-    const out = fill(shell, { html: "<svg><title>icon</title></svg>", css: "", head: "<title>Hi</title>", path: "/" });
-
-    expect(out).toBe(`<html><head><!-- <title>old</title> --><title data-prerender>Hi</title></head><body><div id="root" data-prerender="/"><svg><title>icon</title></svg></div></body></html>`);
-  });
-
-  it("will put head elements at the end of a head without a title, and skip what is empty", () => {
-    const shell = `<html><head></head><body><div class="app" id='root'>\n</div></body></html>`;
-
-    expect(fill(shell, { ...page, css: "" })).toBe(
-      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"></head>` +
-      `<body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
-    );
-    expect(fill(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
+    for await (const _ of run("/app", {}, undefined, web)) break;
+    expect(early.close).toHaveBeenCalled();
   });
 });

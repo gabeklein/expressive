@@ -48,6 +48,18 @@ export class Field<T = unknown> {
   /** May be left out of an insert. */
   optional = false;
   unique = false;
+  /**
+   * Whether a served class shares it with clients. `false` leaves it out of rows and refuses a filter or order naming it.
+   *
+   * A key is always shared. Rules and server code are unaffected.
+   */
+  read = true;
+  /**
+   * Whether a client may set it on a served class. `false` refuses an insert or update naming it.
+   *
+   * On a key, clients can't choose one for a new row. Rules and server code are unaffected.
+   */
+  write = true;
   /** `true`, or the index's name. */
   index: boolean | string = false;
   increment = false;
@@ -176,7 +188,8 @@ export function match(primary: Field, id: unknown): [string, string, unknown][] 
 }
 
 export function plain(field: Field, value: unknown): unknown {
-  return value instanceof Date ? value.getTime()
+  return Array.isArray(value) ? value.map(item => plain(field, item))
+    : value instanceof Date ? value.getTime()
     : "entity" in field && value && typeof value == "object" ? (value as { id?: unknown }).id
     : value;
 }

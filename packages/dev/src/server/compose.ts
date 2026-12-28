@@ -18,11 +18,11 @@ export interface Parts {
  * A build's page routes, for the shell fallback.
  *
  * With it, other methods than GET and HEAD skip `assets` for a bare 404.
- * Without `patterns` (a single-file app), every navigation is a page.
+ * Without `patterns` (a single-file app), every navigation is a page; `false` is no app, where no path is.
  * Dev and the public `compose` leave it out.
  */
 export interface Pages {
-  patterns?: string[];
+  patterns?: string[] | false;
   /** `build.assetsDir`, never answered with the shell. Default `"assets"`. */
   assetsDir?: string;
 }
@@ -54,9 +54,9 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
 
       const owned = api && owns(api, new URL(forward.url).pathname);
 
-      if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev).then(mutable);
+      if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev, server).then(mutable);
       if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
-      if (await called(server, forward)) return callApi(forward, server!, dev).then(mutable);
+      if (await called(server, forward)) return callApi(forward, server!, dev, api).then(mutable);
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {
@@ -73,10 +73,7 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
     } catch (error) {
       const calls = (api && (await isCall(api, request)) && api) || ((await called(server, request)) && server);
 
-      if (!calls) return refuse(error, dev);
-      if (!(error instanceof HttpError)) console.error(error);
-
-      return failure(error, await errorsOf(calls), dev);
+      return calls ? failure(error, await errorsOf(calls), dev) : refuse(error, dev);
     }
   };
 }
@@ -119,7 +116,7 @@ const called = async (server: Api | undefined, request: Request) => !!server && 
 
 async function errorsOf(api: Api) {
   try {
-    return endpointsOf(await api.routes());
+    return endpointsOf(await api.routes(), [], [], api.prefix);
   } catch {
     return [];
   }
@@ -164,7 +161,7 @@ async function page(request: Request, assets: Assets, { patterns, assetsDir = "a
   const reply = await assets.fetch(request);
   const { pathname } = new URL(request.url);
 
-  if (reply.status !== 404 || pathname.startsWith(`/${assetsDir}/`)) return reply;
+  if (reply.status !== 404 || patterns === false || pathname.startsWith(`/${assetsDir}/`)) return reply;
   if (patterns && routed(patterns, pathname, false)) return (await shell(request, assets, 200, reply)) ?? reply;
 
   const navigation = request.headers.get("accept")?.includes("text/html");

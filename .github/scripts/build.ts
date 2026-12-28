@@ -6,14 +6,17 @@ const packages = new Map<string, { dir: string; deps: string[] }>();
 for await (const file of new Glob('packages/*/package.json').scan()) {
   const manifest = await Bun.file(file).json();
 
+  const peers = Object.keys({ ...manifest.peerDependencies }).filter(
+    (name) => !manifest.peerDependenciesMeta?.[name]?.optional
+  );
+
   if (manifest.scripts?.build)
     packages.set(manifest.name, {
       dir: dirname(file),
-      deps: Object.keys({
-        ...manifest.dependencies,
-        ...manifest.peerDependencies,
-        ...manifest.devDependencies
-      })
+      deps: [
+        ...peers,
+        ...Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })
+      ]
     });
 }
 

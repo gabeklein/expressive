@@ -4,7 +4,7 @@ Guide for the examples playground - a Vite app whose pages ship as crawlable, pr
 
 ## Pages are code-first
 
-Each crawlable page exists to serve the source being demonstrated: prerendered output lists every file as copy-pasteable code, which hydration swaps for the live editor. Agents crawling these pages are looking for "how to do a thing" - the source is the content. Never add marketing or pitch prose to these pages.
+Each crawlable page exists to serve the source being demonstrated: prerendered output lists every file as copy-pasteable code, which hydration swaps for a read-only viewer beside the running example. Agents crawling these pages are looking for "how to do a thing" - the source is the content. Never add marketing or pitch prose to these pages.
 
 ## Page conventions (`pages/**/App.tsx`)
 
