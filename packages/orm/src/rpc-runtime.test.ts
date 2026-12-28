@@ -8,6 +8,8 @@ import { one } from './one';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn } from './where';
 
+const AT = { address: "/api/x", gates: ["/api"] };
+
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
   static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
@@ -16,7 +18,8 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const send = vi.fn(async (body: unknown) => structuredClone(await served["server"]()(structuredClone(body))));
+  const answer = served["server"](AT);
+  const send = vi.fn(async (body: unknown) => structuredClone(await answer(structuredClone(body))));
   const type: Any = Thin["client"]({ address: `/api/${name}`, name }, send);
 
   return { type, send };
@@ -76,7 +79,7 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: {},
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },

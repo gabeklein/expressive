@@ -1,9 +1,8 @@
-import { argsOf, attempt, decode, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, attempt, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
 import { ensureInstalled, pass, within } from "../context";
 import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
-import { heldBy, servedAt, type Passed } from "../remote";
 import { reserved, walk, type Tree } from "../route";
 
 export interface HandlerOptions {
@@ -49,26 +48,12 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const key = path.join("/");
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
-    const passed: Passed = async type => {
-      const address = servedAt(type)?.split("/").filter(Boolean).slice(prefix.length) ?? [];
-      const other = walk(tree, address.slice(0, -1), address.at(-1) ?? "");
-      const shared = (depth: number) => address.slice(0, depth).join("/") === path.slice(0, -1).slice(0, depth).join("/");
-
-      return !!other && heldBy(other.fn)?.type === type && other.seats.every((seat, depth) => !seat || shared(depth));
-    };
-
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), async () => respond(await attempt(() => invoke(found.fn, args, passed), [], dev, table)), found.seats, fail));
+      within(request, path.slice(0, -1), async () => respond(await attempt(() => found.fn(...args), [], dev, table)), found.seats, fail));
   };
 }
 
 type Fail = (error: unknown, headers?: Record<string, string>) => Promise<Response>;
-
-const invoke = (fn: (...args: any[]) => unknown, args: unknown[], passed: Passed) => {
-  const held = heldBy(fn);
-
-  return held ? held.answer(args[0], passed) : fn(...args);
-};
 
 async function answer(request: Request, signature: Signature | undefined, sites: boolean, fail: Fail, run: (args: unknown[]) => Promise<Response>): Promise<Response> {
   const refused = refusal(request, sites);
@@ -89,8 +74,6 @@ async function answer(request: Request, signature: Signature | undefined, sites:
 }
 
 const unseated: Seats = async () => undefined;
-const param = (part: string) => part === "*" || part.startsWith(":");
-const alike = (part: string, own = "") => part === own || !param(part) && !param(own) && part === decode(own);
 
 /** Answer a call to one of `endpoints`, found by its path: the endpoint's, then the call's name. */
 export async function dispatch(request: Request, endpoints: () => Endpoint[], dev: boolean, seats = unseated, skip = 0): Promise<Response> {
@@ -102,31 +85,8 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
 
   if (!fn) return fail(new NotFound("Not found."));
 
-  const passed: Passed = async type => {
-    const holds = async ({ exports }: Endpoint) => Object.values((await exports()).calls).some(call => heldBy(call as Function)?.type === type);
-
-    if (await holds(found!.endpoint)) return true;
-    if (!servedAt(type)) await Promise.all(list.map(endpoint => endpoint.exports().catch(() => {})));
-
-    const { pattern } = found!.endpoint;
-    const address = servedAt(type);
-
-    if (!address) return false;
-
-    const folder = address.split("/").filter(Boolean).slice(skip, -1);
-    const others = list.filter(endpoint => endpoint.pattern.join("/") === folder.join("/"));
-
-    if (!(await Promise.all(others.map(endpoint => holds(endpoint).catch(() => false)))).some(Boolean)) return false;
-
-    const differs = folder.findIndex((part, i) => !alike(part, pattern[i]));
-    const shared = differs < 0 ? folder.length : differs;
-    const gates = await Promise.all(folder.concat("").map((_, depth) => seats(folder.slice(0, depth))));
-
-    return !folder.slice(shared).some(param) && !gates.slice(shared + 1).some(Boolean);
-  };
-
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, async () => respond(await attempt(() => invoke(fn, args, passed), list, dev, ERRORS)), fail).catch(fail));
+    inFolder({ request, found, seats }, async () => respond(await attempt(() => fn(...args), list, dev, ERRORS)), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;

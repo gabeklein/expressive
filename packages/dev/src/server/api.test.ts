@@ -443,60 +443,6 @@ describe("api calls", () => {
     expect((await fetch("/base/api", call())).status).toBe(404);
   });
 
-  it("will tell a class's server which other classes sit behind only gates the request passed", async () => {
-    const types: Record<string, Function> = {};
-
-    class Asks {
-      static server() {
-        return (body: { to: string }, passed: (type: Function) => Promise<boolean>) => passed(types[body.to]);
-      }
-    }
-
-    const made = (name: string) => (types[name] = { [name]: class extends Asks {} }[name]);
-    const held = (path: string[], name: string) => callable(path, { [name]: made(name) }, {}, {}, { [name.toLowerCase()]: name });
-    const gate = vi.fn();
-
-    const fetch = serve([
-      route(["shop"], { default: () => gate("shop") }, "gate"),
-      route(["admin"], { default: () => gate("admin") }, "gate"),
-      route(["café"], { default: () => gate("café") }, "gate"),
-      route(["org", ":id"], { default: () => gate("org") }, "gate"),
-      held(["open"], "Open"),
-      held(["shop"], "Shop"),
-      held(["shop", "books"], "Book"),
-      held(["shop", "pens"], "Pen"),
-      held(["admin", "staff"], "Staff"),
-      held(["café", "notes"], "Brew"),
-      held(["café", "desk"], "Bean"),
-      held(["org", ":id", "notes"], "Note"),
-      held(["org", ":id", "desk"], "Desk"),
-    ]);
-
-    const passed = async (path: string, to: string) => (await fetch(path, call([{ to }]))).json();
-
-    for (const path of ["/api/shop/books/book", "/api/caf%C3%A9/notes/brew", "/api/org/7/notes/note", "/api/open/open", "/api/admin/staff/staff"])
-      await fetch(path, call([{ to: "Open" }]));
-
-    gate.mockClear();
-
-    expect(await passed("/api/shop/books/book", "Pen")).toBe(true);
-    expect(await passed("/api/shop/books/book", "Shop")).toBe(true);
-    expect(await passed("/api/shop/books/book", "Open")).toBe(true);
-    expect(await passed("/api/caf%C3%A9/notes/brew", "Bean")).toBe(true);
-    expect(await passed("/api/org/7/notes/note", "Desk")).toBe(true);
-    expect(gate.mock.calls).toEqual([["shop"], ["shop"], ["shop"], ["café"], ["org"]]);
-
-    gate.mockClear();
-
-    expect(await passed("/api/shop/books/book", "Staff")).toBe(false);
-    expect(await passed("/api/admin/staff/staff", "Book")).toBe(false);
-
-    for (const to of ["Shop", "Book", "Staff", "Bean", "Desk"])
-      expect(await passed("/api/open/open", to)).toBe(false);
-
-    expect(gate.mock.calls).toEqual([["shop"], ["admin"]]);
-  });
-
   it("will answer a call that is a class through its static server, called on the class beside the module's functions, under the folder's gate", async () => {
     class Table {
       static rows: string[] = [];
@@ -558,6 +504,62 @@ describe("api calls", () => {
     const refused = await fetch("/api/shop/books/book", call([{ add: "Emma" }]));
 
     expect([refused.status, (await refused.json()).detail, Book.rows]).toEqual([403, "Shut.", ["Dune"]]);
+  });
+
+  describe("gates of a class", () => {
+    const seen = new Map<string, string[]>();
+    const Table = () => class {
+      static server({ address, gates }: { address: string; gates: string[] }) {
+        seen.set(address, gates);
+
+        return () => Object.fromEntries(seen);
+      }
+    };
+    const table = (path: string[], load?: ApiRoute["load"]): ApiRoute => ({ ...callable(path, { T: Table() }, {}, {}, { t: "T" }), ...(load && { load }) });
+    const gate = (path: string[]) => route(path, { default: () => true }, "gate");
+
+    beforeEach(() => seen.clear());
+
+    it("will list the folders on its path with a gate or a param, for every class before the first is called", async () => {
+      const inApi = [gate([]), gate(["admin"]), gate(["admin", "staff"]), gate(["other"]), table(["notes"]), table(["admin", "staff"]), table(["admin", "log"]), callable(["plain"], {}, { add: [] })];
+      const inApp = [gate(["org", ":id"]), gate(["org", ":id", "report"]), table(["org", ":id", "report"]), table(["org", ":id", "open"]), table(["home"])];
+      const api: Api = { prefix: "/api", routes: () => inApi };
+      const server: Api = { prefix: "", routes: () => inApp };
+      const app = compose({}, { api, server, dev: true });
+      const all = {
+        "/api/notes/t": ["/api"],
+        "/api/admin/staff/t": ["/api", "/api/admin", "/api/admin/staff"],
+        "/api/admin/log/t": ["/api", "/api/admin"],
+        "/org/:id/report/t": ["/org/:id", "/org/:id/report"],
+        "/org/:id/open/t": ["/org/:id"],
+        "/home/t": [],
+      };
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual(all);
+      seen.clear();
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({});
+    });
+
+    it("will list the root of `_` modules as /", async () => {
+      const app = compose({}, { server: { prefix: "", routes: () => [gate([]), table(["home"])] } });
+
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({ "/home/t": ["/"] });
+    });
+
+    it("will answer a class beside a module or a folder that can't load", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"]), table(["broken"], async () => { throw new Error("Broken."); })] };
+      const app = compose({}, { api, server: { prefix: "", routes: async () => { throw new Error("No table."); } } });
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual({ "/api/notes/t": [] });
+    });
+
+    it("will set up a class at its own address when handle throws before it is called", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"])] };
+      const app = compose({ handle: () => { throw new Forbidden("Held."); } }, { api });
+
+      expect((await app(new Request("http://localhost/api/notes/t", call([{}])))).status).toBe(403);
+      expect([...seen.keys()]).toEqual(["/api/notes/t"]);
+    });
   });
 });
 

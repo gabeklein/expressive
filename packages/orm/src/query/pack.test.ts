@@ -8,6 +8,8 @@ import { Type } from '../Type';
 import { Query } from './Query';
 import { now } from './Value';
 
+const AT = { address: "/api/x", gates: ["/api"] };
+
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
   static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
@@ -33,16 +35,17 @@ function world(){
   }
 
   const db = Memory.new({ Author, Post });
-  const passed = vi.fn(async (_type: Function) => true);
   const sent = vi.fn();
+
+  [Author, Post].forEach(type => type["server"](AT));
 
   const stand = (served: typeof Type, address = "", name = served.name): Any => Thin["client"]({ address, name }, async (body: Any) => {
     sent(served, body.op);
 
-    return structuredClone(await (served as Any)["server"]()(structuredClone(body), passed));
+    return structuredClone(await (served as Any)["server"](AT)(structuredClone(body)));
   });
 
-  return { db, passed, sent, stand, Author, Post, authors: stand(Author), posts: stand(Post) };
+  return { db, sent, stand, Author, Post, authors: stand(Author), posts: stand(Post) };
 }
 
 async function seeded(){
@@ -104,7 +107,7 @@ describe("client query", () => {
   })
 
   it("will join through a relation", async () => {
-    const { posts, passed, Author } = await seeded();
+    const { posts } = await seeded();
 
     const rows = await Query((where: Any) => {
       const post = where(posts);
@@ -119,7 +122,6 @@ describe("client query", () => {
       { title: "One", by: "Ann", editor: { id: 2, name: "Ben", org: 2 } },
       { title: "Three", by: "Ann" }
     ]);
-    expect(passed).toHaveBeenCalledWith(Author);
   })
 
   it("will select a table whole, without what is internal", async () => {
@@ -202,6 +204,7 @@ describe("client query", () => {
     Memory.new({ Pick, Holder });
     Pick.read = () => true;
     Holder.read = () => true;
+    Pick["server"](AT);
 
     const holders = stand(Holder);
 
@@ -404,7 +407,7 @@ describe("client query", () => {
 
     expect(rows).toEqual([{ title: "One", by: "Ann" }, { title: "Three", by: "Ann", editor: "Ann" }]);
 
-    const mine: Any = Thin["client"]({ address: "", name: "Mine" }, async (body: unknown) => structuredClone(await Mine["server"]()(structuredClone(body))));
+    const mine: Any = Thin["client"]({ address: "", name: "Mine" }, async (body: unknown) => structuredClone(await Mine["server"](AT)(structuredClone(body))));
 
     await Mine.insert({ title: "a" } as Any);
     await Mine.connection.insert("post", { title: "b", views: 6 });
@@ -498,8 +501,9 @@ describe("client query", () => {
     let open = false;
 
     Bard.read = () => open;
+    Bard["server"](AT);
 
-    const tales: Any = Thin["client"]({ address: "", name: "Tale" }, async (body: unknown) => structuredClone(await (Tale as Any)["server"]()(structuredClone(body), async () => true)));
+    const tales: Any = Thin["client"]({ address: "", name: "Tale" }, async (body: unknown) => structuredClone(await (Tale as Any)["server"](AT)(structuredClone(body))));
 
     await expect(Query((where: Any) => where(tales).bard.name)).rejects.toThrow("Bard isn't served to this request, so bard can't be queried through.");
 
@@ -566,7 +570,7 @@ describe("client query", () => {
     const stand = (served: typeof Type, address: string, name = served.name): Any => Thin["client"]({ address, name }, async (body: Any) => {
       sent(served, body.op);
 
-      return structuredClone(await (served as Any)["server"]()(structuredClone(body), async (type: Function) => type !== Poet));
+      return structuredClone(await (served as Any)["server"]({ address, gates: served === Poet ? ["/api", "/api/admin"] : ["/api"] })(structuredClone(body)));
     });
 
     const poems = stand(Poem, "/api/Poem");

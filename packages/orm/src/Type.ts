@@ -4,6 +4,7 @@ import { event, listener, observer, touch } from '@expressive/mvc/observable';
 import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
+import { guard } from './gates';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
@@ -1037,13 +1038,16 @@ abstract class Type extends Model {
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
+   * A query or a relation reaches another class only where that class is served behind no gate but those in `gates`, the ones this class is behind.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
-  protected static server(this: Type.Class): (body: unknown) => Promise<unknown>;
+  protected static server(this: Type.Class, served: { address: string; gates: readonly string[] }): (body: unknown) => Promise<unknown> {
+    const { address, gates } = served;
 
-  protected static server(this: Type.Class): (body: unknown, passed?: (type: Function) => Promise<boolean>) => Promise<unknown> {
-    return async (body, passed) => (await import('./remote')).serve(this as unknown as typeof Type, body, passed);
+    guard(this, address, gates);
+
+    return async body => (await import('./remote')).serve(this as unknown as typeof Type, body, gates);
   }
 
   /** Select and decode rows - the path under `query`. */
