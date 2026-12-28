@@ -72,7 +72,7 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 - `target`: `"node"` (default) or `"fetch"`, which bundles every dependency.
 - `port`: dev and the default node server.
 - `handle({ request, env, ctx, next })`: middleware around every request. Return a `Response`, or nothing to pass. One that wraps the app returns the wrapper's result, with `next()` called inside.
-- `env` from `@expressive/dev` reads `.env` files. `index.dev.ts` sets `settings.env`, the bindings `handle` gets in dev.
+- `env` from `@expressive/dev` reads `.env` files. `expressive env` writes its types to `env.d.ts` - under pnpm, install `@expressive/env` too, or they name a package the app can't resolve. `index.dev.ts` sets `settings.env`, the bindings `handle` gets in dev.
 
 ## Commands
 

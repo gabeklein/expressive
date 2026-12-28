@@ -15,6 +15,8 @@ tsconfig: `"jsxImportSource": "@expressive/web"` - dom's runtime and its `Model`
 
 `@expressive/web` exports `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
 
+Under pnpm the skills of the packages below are not in the app's `node_modules/@expressive`: `expressive-dom` and `expressive-url` are at `$(realpath node_modules/@expressive/web)/../<pkg>/skills/`, `expressive-rpc` and `expressive-inspect` beside `realpath` of the `dev` there.
+
 ## Layout
 
 ```
@@ -480,6 +482,7 @@ const db = connect(env.DATABASE_URL);
 - `env` reads keys on the server; in the browser only `PUBLIC_` keys, read at build - any other throws. A custom prefix: `env({ prefix: "CLIENT" })` from `@expressive/env/vite` in `vite.config.ts`, which replaces the host's.
 - The same files fill `process.env` in dev, during `dev build` and at the built server's boot, for dependencies that read it - keys already set and `NODE_ENV` are left alone. `--no-env` skips this; `env` reads the files either way. Elsewhere - a script, a tool, a `--no-env` app opting back in - call `registerEnv()` from `@expressive/web/server` first.
 - Mode is `NODE_ENV`, for client and server alike - `development` in dev, `production` for a build and a built server it is unset for. Files load from the working directory; a `vite.config.ts` `root` elsewhere splits the two sides.
+- Under pnpm, also install `@expressive/env` - `env.d.ts` names it, and types no key while the app can't resolve it.
 - Types: run `expressive env` (a `prepare` script fits) - dev does not create `env.d.ts`, only refreshes it on `.env` changes.
 
 ## Prerendering
