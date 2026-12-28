@@ -7,13 +7,14 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type UserConfig, type ViteDevServer } from "vite";
+import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type PluginOption, type UserConfig, type ViteDevServer } from "vite";
 import { Current } from "@expressive/rpc";
 
-import { web } from "../web";
-import { clientBuild, runBuild, serverBuild } from "./build";
+import { Platform } from "../platform";
+import { Browser } from "../web";
+import { buildApp, clientBuild, serverBuild } from "./build";
 import type { Kept } from "./modules";
-import { expressive, runtime } from "./plugin";
+import { command, expressive, runtime } from "./plugin";
 
 const PAGE = "export default function Page(){ return <h1>hi</h1> }";
 const ROUTED = (label: string) => `import { Route } from "@expressive/dev"; export default class A extends Route { label = ${JSON.stringify(label)}; }`;
@@ -31,6 +32,10 @@ const ALIASED: InlineConfig["resolve"] = { alias: [{ find: /^@expressive\/([^/]+
 beforeAll(async () => {
   (globalThis as any).hostMvc = await import("@expressive/mvc");
 });
+
+class Native extends Platform {
+  name = "@acme/native";
+}
 
 describe("vite host", () => {
   const dirs: string[] = [];
@@ -54,7 +59,7 @@ describe("vite host", () => {
     return root;
   }
 
-  async function serve(root: string, host = expressive(), resolve = SOURCES, plugins: Plugin[] = []) {
+  async function serve(root: string, host: Plugin = expressive(), resolve = SOURCES, plugins: Plugin[] = []) {
     const server = await createServer({
       root,
       configFile: false,
@@ -415,9 +420,9 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve a platform's own names, and no page where it has no html", async () => {
+  it("will serve a platform's own names, and no page where it has no document", async () => {
     const files = { "app/index.tsx": "export default () => null", "index.ts": `export default { target: "fetch" };` };
-    const native = () => expressive({ name: "@acme/native" });
+    const native = () => expressive(Native)[0] as Plugin;
     const root = project({ ...files, "server.ts": "" });
     const load = async (command: "serve" | "build") => {
       const plugin = native();
@@ -453,9 +458,38 @@ describe("vite host", () => {
     expect((await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).status).toBe(404);
   });
 
+  it("will create a platform with its plugins from a Vite config, giving way to the command's", async () => {
+    const closed = vi.fn();
+    const applied = vi.fn(() => true);
+
+    class Mine extends Native {
+      plugins = () => [{ name: "dev" }, { name: "build", apply: "build" as const }, { name: "either", apply: applied }];
+      protected new() {
+        return closed;
+      }
+    }
+
+    const root = project({ "api/a.ts": "" });
+    const names = async (command: "serve" | "build", ...plugins: PluginOption[]) =>
+      (await resolveConfig({ root, configFile: false, logLevel: "silent", plugins }, command)).plugins.map(({ name }) => name).filter(name => /^(expressive|dev|build|either)$/.test(name));
+
+    expect(await names("serve", expressive(Mine))).toEqual(["expressive", "dev", "either"]);
+    expect(await names("build", expressive(Mine))).toEqual(["expressive", "build", "either"]);
+    expect(applied).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ command: "build" }));
+    expect(await names("serve", expressive(Mine), expressive(), ...command(true, undefined, Native.new()))).toEqual(["expressive"]);
+
+    const [host] = expressive(Mine) as [Plugin];
+
+    (host.closeServer as Function)({ reason: "restart" });
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it("will build, prerender and serve with a platform's package where the app can't resolve this one", { timeout: 30_000 }, async () => {
     const alias = [{ find: /^@acme\/web(?=\/|$)/, replacement: `${PACKAGES}dev/src` }, { find: /^@expressive\/dev(?=\/|$)/, replacement: "/not-installed" }, ...(SOURCES.alias as object[])];
-    const platform = { ...web, name: "@acme/web" };
+    class Web extends Browser {
+      name = "@acme/web";
+    }
+
     const root = project({
       "vite.config.mjs": `export default { logLevel: "silent", resolve: { alias: [${alias.map(({ find, replacement }: any) => `{ find: ${find}, replacement: ${JSON.stringify(replacement)} }`).join(", ")}] } };`,
       "app/index.tsx": `import { Route } from "@acme/web"; export default class Home extends Route { Index() { return <h1>home</h1>; } }`,
@@ -464,14 +498,14 @@ describe("vite host", () => {
     });
     const read = (path: string) => readFileSync(join(root, "dist", path), "utf8");
 
-    await runBuild(root, {}, platform);
+    await buildApp(root, {}, Web.new());
 
     expect(read("client/index.html")).toContain("<h1>home</h1>");
     expect(read("client/about/index.html")).toContain("<h2>about</h2>");
     expect(read("server/index.js")).toContain(`import("@acme/web/server")`);
     expect(read("server/app.js")).not.toContain("not-installed");
 
-    const server = await serve(root, expressive(platform), { alias } as InlineConfig["resolve"]);
+    const server = await serve(root, expressive(Web)[0] as Plugin, { alias } as InlineConfig["resolve"]);
 
     expect((await server.transformRequest("/.expressive/routes.tsx"))?.code).not.toMatch(/not-installed|@expressive\/dev"/);
     expect((await server.transformRequest("/app/index.tsx"))?.code).toMatch(/dev\/src\/jsx-dev-runtime/);

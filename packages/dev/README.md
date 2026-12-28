@@ -1005,8 +1005,10 @@ vanish under `app/`, or an edit changes what it generates.
 
 `@expressive/dev/vite` exports the `expressive()` plugin for a hand-written Vite config; add
 `@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
-It also exports `runDev` and `runBuild`, which the CLI's commands call. Each takes a `Platform`, for a
-package that shows an app's pages its own way - unstable, and not for apps.
+It also exports `runBuild`, which builds as `expressive dev build` does. Under `expressive dev` the
+command's own host replaces one from the Vite config.
+`@expressive/dev/command` exports `Platform` and `Dev`, for a package that shows an app's pages its own
+way: it extends both, and ships its `Dev` as the command - unstable, and not for apps.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/dev/server`;
 the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.

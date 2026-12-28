@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
-import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type Rollup, type UserConfig, type ViteDevServer } from "vite";
+import { createServerModuleRunner, normalizePath, parseSync, runnerImport, type EnvironmentModuleNode, type HotUpdateOptions, type BuildOptions, type Plugin, type PluginOption, type Rollup, type UserConfig, type ViteDevServer } from "vite";
 import { createNodeImportMeta, ESModulesEvaluator, ModuleRunner, type EvaluatedModuleNode } from "vite/module-runner";
 
 import type { Settings } from "../settings";
@@ -15,7 +15,8 @@ import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
 import { GENERATED, importRel, caller, mainEntry, prerenderEntry, PRERENDER_ENTRY, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
-import type { Platform } from "./platform";
+import type { Model } from "@expressive/mvc";
+import type { Platform } from "../platform";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
@@ -23,7 +24,7 @@ import { devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
-import { web } from "../web";
+import { Browser } from "../web";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -90,18 +91,53 @@ const boot = (platform: string, app: string, dotenv: boolean) =>
 
 const SHARED = ["@expressive/mvc", "@expressive/jsx", "@expressive/dom", "@expressive/url", "@expressive/inspect", "@expressive/rpc", "@expressive/env", "@expressive/dev"];
 
+/** Hosts `expressive dev` made, which one from the project's own Vite config yields to. */
+const COMMANDS = new WeakSet<object>();
+
+const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
+  Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
+
+const added = (platform?: Platform) => (platform?.plugins?.() ?? []).map(option => each(option, plugin => ({ ...plugin, apply: plugin.apply ?? "serve" })));
+
+const yielding = ({ apply, ...plugin }: Plugin): Plugin => ({
+  ...plugin,
+  apply: (config, env) => !config.plugins?.some(other => other && COMMANDS.has(other)) && (typeof apply == "function" ? apply(config, env) : !apply || apply === env.command),
+});
+
 /**
  * The app host as a Vite plugin, for a hand-written Vite config.
  *
  * Serves the virtual shell, entry and route tree under `/.expressive/`, and the `api/` folder beside them.
- * Add `inspect()` from `@expressive/inspect/vite` beside it for the dev relay.
+ * Add `hot()` from `@expressive/dom/vite` beside it for hot reload, and `inspect()` from `@expressive/inspect/vite` for the dev relay.
  * The built server's `index.js` copies `.env` files into `process.env` before the app loads.
+ * Under `expressive dev` it gives way to the command's own.
  */
-export function expressive(platform?: Platform): Plugin<Host> {
-  return host(true, undefined, platform);
+export function expressive(): Plugin<Host>;
+/**
+ * The app host on a platform, with the platform's own plugins - `Type` is created here, its options at their defaults.
+ *
+ * Unstable, as `Platform` is.
+ */
+export function expressive(Type: Model.Type<Platform>): PluginOption[];
+export function expressive(Type?: Model.Type<Platform>) {
+  const platform = Type?.new();
+  const plugin = yielding(host(true, undefined, platform));
+
+  if (!platform) return plugin;
+
+  return [{ ...plugin, closeServer: () => void platform.set(null) }, ...added(platform).map(option => each(option, yielding))];
 }
 
-export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Plugin<Host> {
+/** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
+export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
+  const plugin = host(dotenv, kept, platform);
+
+  COMMANDS.add(plugin);
+
+  return [plugin, ...added(platform)];
+}
+
+function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()): Plugin<Host> {
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
@@ -610,7 +646,7 @@ export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Pl
 
       const paged = hasPages(project);
       const entries = project.appDir ? clientEntries(root, project.appDir) : paged ? [importRel(root, project.appPath!)] : [];
-      const input = paged && platform.html ? join(root, "index.html") : `/${GENERATED}/${MAIN}`;
+      const input = paged && platform.document ? join(root, "index.html") : `/${GENERATED}/${MAIN}`;
 
       return {
         root,
@@ -726,7 +762,7 @@ export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Pl
           return generated;
       }
 
-      if (platform.html && id === htmlId && !existsSync(htmlId)) return htmlId;
+      if (platform.document && id === htmlId && !existsSync(htmlId)) return htmlId;
       if (own(id, importer)) return this.resolve(id, fileURLToPath(import.meta.url), { skipSelf: true });
 
       const api = !options.ssr && existsSync(apiDir);
@@ -857,7 +893,7 @@ export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Pl
             "",
           ].join("\n");
         case htmlId:
-          return project.htmlPath ? undefined : platform.html?.();
+          return project.htmlPath ? undefined : platform.document?.();
       }
     },
 
@@ -916,7 +952,7 @@ export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Pl
 
     transformIndexHtml: {
       order: "pre",
-      handler: html => platform.html?.(html),
+      handler: html => platform.document?.(html),
     },
 
     configureServer(server) {
@@ -1177,8 +1213,8 @@ export function host(dotenv: boolean, kept?: Kept, platform: Platform = web): Pl
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
-      const paged = hasPages(project) && !!platform.html;
-      const shell = (url: string) => server.transformIndexHtml("/index.html", platform.html!(project.htmlPath && readFileSync(project.htmlPath, "utf8")), url);
+      const paged = hasPages(project) && !!platform.document;
+      const shell = (url: string) => server.transformIndexHtml("/index.html", platform.document!(project.htmlPath && readFileSync(project.htmlPath, "utf8")), url);
       const replayed = new WeakSet<object>();
       const skipped = skipList(server);
 

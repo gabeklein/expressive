@@ -1,4 +1,4 @@
-import type { Page } from "../vite/platform";
+import type { Page } from "../platform";
 import { GENERATED } from "../vite/project";
 import { LOADED, PRERENDERED } from "./marks";
 

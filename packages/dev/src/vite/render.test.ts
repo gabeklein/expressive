@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Kept } from "./modules";
-import type { Page } from "./platform";
+import type { Page } from "../platform";
 import { launch } from "./render";
 
 const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));

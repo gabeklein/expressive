@@ -1,12 +1,11 @@
 import { register } from "@expressive/env";
-import hot from "@expressive/dom/vite";
 import { env } from "@expressive/env/vite";
 import inspect from "@expressive/inspect/vite";
 import { createServer } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
-import type { Platform } from "./platform";
-import { host as app } from "./plugin";
+import type { Platform } from "../platform";
+import { command } from "./plugin";
 
 export interface DevOptions {
   /** Serve inspect's `/__inspect` relay - default `true`. */
@@ -17,9 +16,11 @@ export interface DevOptions {
   env?: boolean;
 }
 
-/** `expressive dev` - a Vite dev server with the host plugin and, unless turned off, inspect's relay. */
+/** `expressive dev` - a Vite dev server with the host plugin and, unless turned off, inspect's relay. Resolves once the server closes, not as it restarts. */
 export async function runDev(root = process.cwd(), { inspect: relay = true, port, env: dotenv = true }: DevOptions = {}, platform?: Platform): Promise<void> {
-  const host = app(dotenv, undefined, platform);
+  const [host, ...added] = command(dotenv, undefined, platform);
+  let close!: () => void;
+  const closed = new Promise<void>(resolve => (close = resolve));
 
   if (dotenv) register();
 
@@ -27,7 +28,7 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     root,
     mode: nodeMode(),
     configFile: viteConfigFile(root),
-    plugins: [host, hot(), env(), relay && inspect(), ...(await pickup(root))],
+    plugins: [host, ...added, env(), relay && inspect(), ...(await pickup(root)), { name: "expressive:closed", closeServer: ({ reason }) => void (reason === "close" && close()) }],
     server: port === undefined ? undefined : { port },
   });
 
@@ -35,4 +36,5 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
 
   await server.listen(port ?? configured);
   server.printUrls();
+  await closed;
 }

@@ -4,15 +4,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { web } from "../web";
+import { Platform, type Page } from "../platform";
+import { Browser } from "../web";
 import type { Kept } from "./modules";
-import type { Page } from "./platform";
 
 const launch = vi.hoisted(() => vi.fn());
 
 vi.mock("./render", () => ({ launch }));
 
-import { prerender } from "./prerender";
+import { prerender as run } from "./prerender";
+
+const web = Browser.new();
+const prerender = (root: string, options = {}, kept?: Kept) => run(root, options, kept, web);
 
 const PAGE = "export default () => null";
 const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
@@ -59,9 +62,13 @@ function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatch
   return { close };
 }
 
+class Native extends Platform {
+  name = "@acme/native";
+}
+
 describe("prerender", () => {
-  it("will write nothing without an app, or for a platform without html", async () => {
-    expect(await prerender(built({ "app/index.tsx": PAGE }), {}, [], { name: "@acme/native" })).toEqual([]);
+  it("will write nothing without an app, or for a platform without a document", async () => {
+    expect(await run(built({ "app/index.tsx": PAGE }), {}, [], Native.new())).toEqual([]);
     expect(await prerender(built({ "api/(health).ts": "" }))).toEqual([]);
     expect(launch).not.toHaveBeenCalled();
   });

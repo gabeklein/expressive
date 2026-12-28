@@ -1,10 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { web } from "../web";
 import type { BuildOptions } from "./build";
 import type { Kept } from "./modules";
-import type { Platform } from "./platform";
+import type { Platform } from "../platform";
 import { hasPages, resolveProject } from "./project";
 import { launch } from "./render";
 
@@ -13,8 +12,8 @@ export const FALLBACK = "200.html";
 const PATH = /^\/[^?#]*$/;
 
 /** Write `dist/client/<path>/index.html` for each static page, keeping the empty shell as `200.html`. */
-export async function prerender(root: string, options: BuildOptions = {}, kept?: Kept, platform: Platform = web): Promise<string[]> {
-  if (!platform.html || !hasPages(resolveProject(root))) return [];
+export async function prerender(root: string, options: BuildOptions, kept: Kept | undefined, platform: Platform): Promise<string[]> {
+  if (!platform.document || !hasPages(resolveProject(root))) return [];
 
   const dir = join(root, "dist", "client");
   const shell = readFileSync(join(dir, "index.html"), "utf8");
@@ -22,7 +21,7 @@ export async function prerender(root: string, options: BuildOptions = {}, kept?:
   let served = 0;
   let decided = 0;
 
-  platform.html(shell, { html: "", css: "", head: "", path: "/" });
+  platform.document(shell, { html: "", css: "", head: "", path: "/" });
 
   writeFileSync(join(dir, FALLBACK), shell);
 
@@ -65,7 +64,7 @@ export async function prerender(root: string, options: BuildOptions = {}, kept?:
         const folder = join(dir, decodeURI(path));
 
         mkdirSync(folder, { recursive: true });
-        writeFileSync(join(folder, "index.html"), platform.html(shell, page));
+        writeFileSync(join(folder, "index.html"), platform.document(shell, page));
         written.push(path);
       } catch (error) {
         console.warn(`${path} was not prerendered: ${(error as Error).message}`);

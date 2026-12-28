@@ -6,7 +6,7 @@ import { build, type InlineConfig } from "vite";
 import { plugins, type BuildOptions } from "./build";
 import { nodeMode, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
-import type { Page, Platform } from "./platform";
+import type { Page, Platform } from "../platform";
 import { PRERENDER_ENTRY } from "./project";
 
 export interface Renderer {

@@ -7,9 +7,9 @@ import { build, type InlineConfig } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
-import type { Platform } from "./platform";
-import { host as app } from "./plugin";
-import { web } from "../web";
+import type { Platform } from "../platform";
+import { command } from "./plugin";
+import { Browser } from "../web";
 
 export interface BuildOptions {
   /** Unminified client output with stable filenames and no sourcemaps. */
@@ -23,7 +23,7 @@ export interface BuildOptions {
 }
 
 /** The host and what a project adds to it, for one build. */
-export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept, platform?: Platform) => [app(dotenv, kept, platform), env(), pickup(root)];
+export const plugins = (root: string, { env: dotenv = true }: BuildOptions, kept?: Kept, platform?: Platform) => [...command(dotenv, kept, platform), env(), pickup(root)];
 
 export function clientBuild(root: string, options: BuildOptions = {}, kept?: Kept, platform?: Platform): InlineConfig {
   const { pretty = false, write = true } = options;
@@ -64,7 +64,17 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
 }
 
 /** `expressive dev build` - the client into `dist/client`, then the server into `dist/server/index.js` from `server.ts` if present, then any prerendered pages. */
-export async function runBuild(root = process.cwd(), options: BuildOptions = {}, platform: Platform = web): Promise<void> {
+export async function runBuild(root = process.cwd(), { html = true, ...options }: BuildOptions = {}): Promise<void> {
+  const browser = Browser.new({ html });
+
+  try {
+    await buildApp(root, options, browser);
+  } finally {
+    browser.set(null);
+  }
+}
+
+export async function buildApp(root: string, options: BuildOptions, platform: Platform): Promise<void> {
   if (options.env !== false) register();
 
   const kept: Kept = [];
@@ -72,11 +82,13 @@ export async function runBuild(root = process.cwd(), options: BuildOptions = {},
   await build(clientBuild(root, options, kept, platform));
   await build(serverBuild(root, options, kept, platform));
 
-  if (options.html === false || options.write === false) return;
+  if (options.write === false) return;
 
-  try {
-    await (await import("./prerender")).prerender(root, options, kept, platform);
-  } catch (error) {
-    console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-  }
+  await platform.built?.(async () => {
+    try {
+      await (await import("./prerender")).prerender(root, options, kept, platform);
+    } catch (error) {
+      console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
+    }
+  });
 }

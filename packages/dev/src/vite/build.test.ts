@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { PluginOption } from "vite";
 
 const build = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -7,8 +8,8 @@ const prerender = vi.hoisted(() => vi.fn(async () => []));
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), build }));
 vi.mock("./prerender", () => ({ prerender }));
 vi.mock("./plugin", async importOriginal => {
-  const { host, ...rest } = await importOriginal<typeof import("./plugin")>();
-  return { ...rest, host: vi.fn(host) };
+  const { command, ...rest } = await importOriginal<typeof import("./plugin")>();
+  return { ...rest, command: vi.fn(command) };
 });
 
 const registered = vi.hoisted(() => vi.fn());
@@ -16,20 +17,21 @@ const registered = vi.hoisted(() => vi.fn());
 vi.mock("@expressive/env", () => ({ register: registered }));
 
 import { prerenderBuild } from "./render";
-import { clientBuild, runBuild, serverBuild } from "./build";
-import { host } from "./plugin";
-import { web } from "../web";
+import { buildApp, clientBuild, runBuild, serverBuild } from "./build";
+import { command } from "./plugin";
+import { Platform } from "../platform";
+import { Browser } from "../web";
 
 it("will build the client, the server, then prerender", async () => {
   await runBuild("/app", { pretty: true });
 
   expect(build.mock.calls.map(([config]: any) => config.build.outDir)).toEqual(["dist/client", "dist/server"]);
   expect(build.mock.calls[0]).toMatchObject([{ root: "/app", build: { minify: false } }]);
-  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], web);
+  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], expect.any(Browser));
 
   const [, , kept] = prerender.mock.calls[0] as unknown[];
 
-  expect(vi.mocked(host).mock.calls.map(([, given]) => given === kept)).toEqual([true, true]);
+  expect(vi.mocked(command).mock.calls.map(([, given]) => given === kept)).toEqual([true, true]);
 });
 
 it("will register .env before building", async () => {
@@ -72,13 +74,30 @@ it("will bundle the prerender entry as one module", () => {
   expect(prerenderBuild("/app", "/out", { pretty: true }).build!.rollupOptions!.output).toMatchObject({ assetFileNames: "[name].[ext]" });
 });
 
-it("will build for a given platform", async () => {
-  const platform = { name: "@acme/native" };
+it("will build for a given platform, prerendering as it asks once both are built", async () => {
+  class Native extends Platform {
+    name = "@acme/native";
+    built = vi.fn((prerender: () => Promise<void>) => prerender());
+    plugins = (): PluginOption[] => [{ name: "both" }, [Promise.resolve({ name: "build", apply: "build" as const })], false];
+  }
 
-  await runBuild("/app", {}, platform);
+  const native = Native.new();
 
-  expect(vi.mocked(host).mock.lastCall![2]).toBe(platform);
-  expect(prerender).toHaveBeenLastCalledWith("/app", {}, [], platform);
+  prerender.mockClear();
+  build.mockClear();
+  await buildApp("/app", {}, native);
+
+  expect(native.built).toHaveBeenCalledAfter(build);
+  expect(prerender).toHaveBeenCalledWith("/app", {}, [], native);
+
+  const [, both, [later], none] = (build.mock.lastCall as any)[0].plugins;
+
+  expect([both, await later, none]).toEqual([{ name: "both", apply: "serve" }, { name: "build", apply: "build" }, false]);
+
+  native.built.mockRejectedValueOnce(new Error("no simulator"));
+  await expect(buildApp("/app", {}, native)).rejects.toThrow("no simulator");
+  await buildApp("/app", { write: false }, native);
+  expect(native.built).toHaveBeenCalledTimes(2);
 });
 
 it("will build the working directory by default", async () => {
