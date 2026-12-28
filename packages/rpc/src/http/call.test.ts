@@ -303,6 +303,37 @@ describe("failure", () => {
     expect(await response.json()).toEqual({ type: "#Gone", detail: "Gone", status: 410 });
   });
 
+  it("will log an error whose fields can't be sent, and why, and reply 500", async () => {
+    class Looped extends Error { self = this; }
+    class Poisoned extends Error {
+      constructor(message: string) {
+        super(message);
+        Object.defineProperty(this, "bad", { enumerable: true, get() { throw new Error("getter"); } });
+      }
+    }
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      for (const [thrown, why] of [[new Looped("Looped"), "circular"], [new Poisoned("Poisoned"), "getter"]] as const) {
+        const errors = { Looped, Poisoned };
+        const handle = handler(route(() => { throw thrown; }, { run: async () => 1 }), { errors });
+        const direct = failure(thrown, [{ pattern: [], signatures: {}, exports: async () => ({ calls: {}, classes: errors }) }], false);
+
+        for (const response of [await handle(fetched(request("/", "run", "[]"))), await direct]) {
+          expect(response!.status).toBe(500);
+          expect(await response!.json()).toEqual({ status: 500, detail: "Internal error." });
+        }
+
+        const causes = logged.mock.calls.splice(0).map(([error]) => error);
+
+        expect(causes.filter(error => error === thrown)).toHaveLength(2);
+        expect(causes.filter(error => error !== thrown).map(String)).toEqual([expect.stringContaining(why), expect.stringContaining(why)]);
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("will take the status an error class gives through a getter", async () => {
     class Busy extends Error { get status() { return 503; } }
     const endpoints: Endpoint[] = [{ pattern: [], signatures: {}, exports: async () => ({ calls: {}, classes: { "#Busy": Busy } }) }];

@@ -114,7 +114,12 @@ export function failure(error: unknown, endpoints: Endpoint[], dev: boolean, hea
 }
 
 async function failed(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
-  return respond(await fault(error, endpoints, dev, errors), headers);
+  try {
+    return respond(await fault(error, endpoints, dev, errors), headers);
+  } catch (cause) {
+    console.error(error);
+    return respond(await fault(cause, [], dev, {}), headers);
+  }
 }
 
 function respond(outcome: Outcome, headers?: Record<string, string>): Response {
