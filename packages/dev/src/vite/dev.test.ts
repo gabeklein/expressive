@@ -88,8 +88,11 @@ it("will take its mode from NODE_ENV", async () => {
   vi.unstubAllEnvs();
 });
 
-it("will run until the server closes, through a restart", async () => {
+it("will run until the server closes, through a restart, exiting 0 where a signal ends it", async () => {
   const done = vi.fn();
+  const { exitCode } = process;
+
+  process.exitCode = undefined;
 
   closing.auto = false;
   server.printUrls.mockClear();
@@ -97,6 +100,8 @@ it("will run until the server closes, through a restart", async () => {
   const running = runDev("/app").then(done);
 
   await vi.waitFor(() => expect(server.printUrls).toHaveBeenCalled());
+  expect(process.exitCode).toBe(0);
+  process.exitCode = exitCode;
 
   const plugin = createServer.mock.lastCall![0].plugins.at(-1) as Exclude<Closing, false>;
 

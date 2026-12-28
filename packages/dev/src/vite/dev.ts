@@ -41,5 +41,6 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     throw error;
   }
   server.printUrls();
+  process.exitCode ??= 0;
   await closed;
 }
