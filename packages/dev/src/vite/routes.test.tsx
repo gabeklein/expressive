@@ -533,7 +533,7 @@ describe("serverModules", () => {
       "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
       "app/(admin)/_claims.ts: `(claims)` is a folder: its server module is `app/(admin)/(claims)/_index.ts`.",
       "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
-      "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => Session.new()",
+      "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
       "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
       "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",
     ]);

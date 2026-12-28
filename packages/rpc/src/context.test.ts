@@ -3,7 +3,7 @@ import { Context, get, set, Model } from "@expressive/mvc";
 
 import { bind, Current, headersOf, install, layer, within, type Gate, type Seat } from "./context";
 import { Cookies } from "./cookies";
-import { Conflict, Forbidden, Redirect } from "./errors";
+import { Forbidden, Redirect } from "./errors";
 
 const request = (url = "/", cookie = "") => new Request(`http://localhost${url}`, { headers: { cookie } });
 const call = <T>(segments: string[], run: () => T) => within(request("/" + segments.join("/")), segments, run);
@@ -258,7 +258,7 @@ describe("gates", () => {
 
   it("will run a function gate per call, its Models found by get() in the call and gone after", async () => {
     class Session extends Model { user = "ada"; }
-    const gate = vi.fn(() => Session.new());
+    const gate = vi.fn(() => void Session.new());
 
     const first = await walk(request(), ["app"], [undefined, gate], () => Session.get());
     const second = await walk(request(), ["app", "inner"], [undefined, gate], () => Session.get());
@@ -284,7 +284,7 @@ describe("gates", () => {
     const call = walk(request(), [], [async () => {
       new Session().set();
       await tick();
-      return Tenant.new();
+      Tenant.new();
     }], run);
 
     await tick();
@@ -297,7 +297,7 @@ describe("gates", () => {
 
   it("will keep each call's Models apart", async () => {
     class Session extends Model { user = ""; }
-    const gate = () => Session.new({ user: Current.get().url.searchParams.get("user")! });
+    const gate = () => void Session.new({ user: Current.get().url.searchParams.get("user")! });
 
     const users = await Promise.all(["ada", "bob"].map(user => walk(request(`/?user=${user}`), [], [gate], async () => (await tick(), Session.get().user))));
 
@@ -325,7 +325,7 @@ describe("gates", () => {
     process.on("uncaughtException", failed);
 
     try {
-      await expect(walk(request(), ["app"], [undefined, () => (built = Session.new())], run)).rejects.toThrow("Expired.");
+      await expect(walk(request(), ["app"], [undefined, () => void (built = Session.new())], run)).rejects.toThrow("Expired.");
       await tick();
     } finally {
       process.off("uncaughtException", failed);
@@ -360,7 +360,7 @@ describe("gates", () => {
       }
     }
 
-    const profile = await walk(request(), [], [() => Session.new()], () => Profile.get());
+    const profile = await walk(request(), [], [() => void Session.new()], () => Profile.get());
 
     expect(profile.name).toBe("ada");
     expect(profile.get(null)).toBe(true);
@@ -369,7 +369,7 @@ describe("gates", () => {
   it("will not refuse a call for a Model its gate destroys", async () => {
     class Temp extends Model {}
 
-    expect(await walk(request(), [], [() => (Temp.new().set(null), true)], () => "ok")).toBe("ok");
+    expect(await walk(request(), [], [() => void Temp.new().set(null)], () => "ok")).toBe("ok");
   });
 
   it("will end the seats below a gate before the Models it built", async () => {
@@ -383,14 +383,14 @@ describe("gates", () => {
     }
     const ended: boolean[] = [];
 
-    await walk(request(), ["admin", "panel"], [undefined, () => Session.new(), Panel], () => Panel.get());
+    await walk(request(), ["admin", "panel"], [undefined, () => void Session.new(), Panel], () => Panel.get());
 
     expect(ended).toEqual([false]);
   });
 
   it("will end each call's gate layer with it, overlapping calls keeping their own", async () => {
     class Session extends Model { user = "ada"; }
-    const gate = () => Session.new();
+    const gate = () => void Session.new();
     let release!: () => void;
     const held = new Promise<void>(resolve => (release = resolve));
 
@@ -422,7 +422,7 @@ describe("gates", () => {
     }));
 
     try {
-      await walk(request(), [], [() => true], () => void Late.new());
+      await walk(request(), [], [() => {}], () => void Late.new());
       await tick();
     } finally {
       spy.mockRestore();
@@ -440,7 +440,7 @@ describe("gates", () => {
     }
     class Panel extends Model {}
 
-    const [admin, panel] = await walk(request(), ["admin", "panel"], [() => Session.new(), () => Admin.new(), Panel], () => [Admin.get(), Panel.get()]);
+    const [admin, panel] = await walk(request(), ["admin", "panel"], [() => void Session.new(), () => void Admin.new(), Panel], () => [Admin.get(), Panel.get()]);
 
     expect(admin).toBeInstanceOf(Admin);
     expect(panel.get(null)).toBe(true);
@@ -525,42 +525,10 @@ describe("layer", () => {
     expect(() => layer(() => {})).toThrow("Server Model resolves only within a request.");
   });
 
-  it("will pass a gate that returns anything truthy, and answer one that returns a Response", async () => {
-    expect(await (await open(() => true, ok)).text()).toBe("below");
-    expect(await (await open(async () => ({ user: "ada" }), ok)).text()).toBe("below");
+  it("will pass a gate that finishes, and answer one that returns a Response", async () => {
+    expect(await (await open(() => {}, ok)).text()).toBe("below");
+    expect(await (await open(() => 42, ok)).text()).toBe("below");
     expect(await (await open(() => new Response("gate"), ok)).text()).toBe("gate");
-  });
-
-  it("will refuse a gate that returns anything falsy, nothing below it run", async () => {
-    const below = vi.fn(ok);
-
-    for (const value of [undefined, null, false, 0, ""])
-      for (const gate of [() => value, async () => value]) {
-        const res = await open(gate, below);
-
-        expect([res.status, await res.json()]).toEqual([403, { message: "Forbidden" }]);
-      }
-
-    expect(below).not.toHaveBeenCalled();
-    expect(error).not.toHaveBeenCalled();
-  });
-
-  it("will warn once of a gate that returns nothing", async () => {
-    const gate = () => {};
-
-    await open(gate, ok, request("/claims?token=1"));
-    await open(gate, ok, request("/claims?token=1"));
-    await open(() => null, ok);
-
-    expect(warn.mock.calls).toEqual([["A gate returned nothing, refusing /claims - return true to pass."]]);
-  });
-
-  it("will refuse with an Error a gate returns", async () => {
-    const below = vi.fn(ok);
-    const res = await open(() => new Conflict("Taken."), below);
-
-    expect([res.status, await res.json()]).toEqual([409, { message: "Taken." }]);
-    expect(below).not.toHaveBeenCalled();
   });
 
   it("will answer a route's value by the body rule, nothing as 204", async () => {
@@ -581,17 +549,9 @@ describe("layer", () => {
     expect(await res.text()).toBe("handled");
     expect(handler).toHaveBeenCalledWith(expect.any(Request), env, expect.objectContaining({ props: {} }));
     expect(await (await open(() => () => {})).status).toBe(204);
+    expect(await (await open(() => () => {}, ok)).text()).toBe("below");
     expect((await open(() => () => () => {})).status).toBe(500);
     expect(error).toHaveBeenCalledWith(new TypeError("A fetch handler returned a function - return a Response."));
-  });
-
-  it("will refuse when a gate's fetch handler returns no Response, nothing below it run", async () => {
-    const below = vi.fn(ok);
-
-    for (const value of [undefined, false, true, "denied"]) expect((await open(() => () => value, below)).status).toBe(500);
-
-    expect(below).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledWith(new TypeError("A gate's fetch handler returned no Response - it answers the request, so return one."));
   });
 
   it("will hand an unbound request's fetch handler an empty env", async () => {
@@ -623,7 +583,7 @@ describe("layer", () => {
     }
 
     const below = vi.fn(ok);
-    const res = await open(() => Session.new(), below);
+    const res = await open(() => void Session.new(), below);
 
     expect(res.status).toBe(403);
     expect(below).not.toHaveBeenCalled();
@@ -633,7 +593,7 @@ describe("layer", () => {
     const seen: unknown[] = [];
 
     await within(request(), [], () =>
-      layer(() => seen.push(Current.get().params), () => layer(() => void seen.push(Current.get().params), undefined, { params: { id: "7" } }), { params: { org: "a" } }));
+      layer(() => void seen.push(Current.get().params), () => layer(() => void seen.push(Current.get().params), undefined, { params: { id: "7" } }), { params: { org: "a" } }));
 
     expect(seen).toEqual([{ org: "a" }, { id: "7" }]);
     expect(await call([], () => Current.get().params)).toEqual({});
@@ -643,7 +603,7 @@ describe("layer", () => {
     class Session extends Model { user = "ada"; }
     let session!: Session;
 
-    const res = await open(() => (session = Session.new()), () => layer(() => Session.get().user));
+    const res = await open(() => void (session = Session.new()), () => layer(() => Session.get().user));
 
     expect(await res.text()).toBe("ada");
     expect(session.get(null)).toBe(true);
@@ -731,18 +691,6 @@ describe("layer", () => {
 
       expect(await (await open(gate, async () => { throw new Forbidden("No."); })).text()).toBe("403");
       expect(await (await open(gate, () => { throw new Forbidden("No."); })).text()).toBe("403");
-    });
-
-    it("will withhold the reply when the gate then returns something falsy", async () => {
-      const cancel = vi.fn();
-      const res = await open(async () => {
-        await Current.get().next();
-        return false;
-      }, async () => new Response(new ReadableStream({ cancel })));
-
-      expect(res.status).toBe(403);
-      expect(cancel).toHaveBeenCalled();
-      expect(warn).not.toHaveBeenCalled();
     });
 
     it("will throw a second time, in a route and in a call, but not when read", async () => {
@@ -965,25 +913,6 @@ describe("layer", () => {
       expect(await res.text()).toBe("sent");
     });
 
-    it("will discard a Response returned while an unawaited send waits for Models", async () => {
-      class Session extends Model {
-        async new() {
-          await tick();
-        }
-      }
-
-      const cancel = vi.fn();
-      const res = await open(() => {
-        Session.new();
-        void Current.get().send("sent");
-        return new Response(new ReadableStream({ cancel }));
-      });
-
-      expect(await res.text()).toBe("sent");
-      await tick();
-      expect(cancel).toHaveBeenCalled();
-    });
-
     it("will run nothing below a gate that sends unawaited", async () => {
       class Slow extends Model {
         async new() {
@@ -996,7 +925,6 @@ describe("layer", () => {
       const waited = await open(() => {
         Slow.new();
         void Current.send(401);
-        return true;
       }, below);
 
       await tick();

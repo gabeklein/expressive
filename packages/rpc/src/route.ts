@@ -15,7 +15,7 @@ export interface Tree {
  * A layer of calls behind a gate - the gate runs before every call within, root first.
  *
  * The gate is a function, whose activated Models are the call's own, or a Model class seated as the
- * layer's instance. A function passes by returning something truthy, else refuses with a 403. A plain object nested in the tree adds a path segment without a gate. Throws if
+ * layer's instance. A plain object nested in the tree adds a path segment without a gate. Throws if
  * a child is named `with` or `then`, which client nodes keep.
  *
  * @example

@@ -9,5 +9,5 @@ export default () => {
   if (!gate || gate == "guest") throw new Redirect("/login");
   if (gate == "banned") throw new Banned("Banned from the gate.");
 
-  return Gate.new();
+  Gate.new();
 };

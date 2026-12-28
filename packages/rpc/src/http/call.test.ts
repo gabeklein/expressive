@@ -90,7 +90,7 @@ describe("call dispatch", () => {
     const params = async () => Current.get().params;
     const at = (...pattern: string[]): Endpoint => ({ pattern, signatures: { params: [] }, exports: async () => ({ calls: { params }, classes: {} }) });
     const folders = [at("blog", ":slug", "*"), at("raw", ":id"), at("room", ":id", "note", ":id")];
-    const seats: Seats = async pattern => (pattern.length ? () => seen.push([pattern.join("/"), Current.get().params]) : undefined);
+    const seats: Seats = async pattern => (pattern.length ? () => void seen.push([pattern.join("/"), Current.get().params]) : undefined);
 
     expect(await send(folders, request("/blog/a%20b/c/d", "params"), false, seats)).toEqual({ status: 200, body: { slug: "a b", "*": "c/d" } });
     expect(await send(folders, request("/raw/%E0", "params"))).toEqual({ status: 200, body: { id: "%E0" } });
@@ -217,7 +217,7 @@ describe("handler of a tree", () => {
     status = 409;
   }
 
-  const api = route(() => Session.new(), {
+  const api = route(() => void Session.new(), {
     whoami: async () => Session.get().user,
     claim: {
       create: async (name: string) => { throw new Duplicate(`${name} exists`); },
@@ -419,7 +419,7 @@ describe("a server the app runs", () => {
     const { Current, Session, User, route, handler } = await fresh();
     const api = {
       auth: { login: async (token: string) => void Session.set({ token }) },
-      me: route(() => (User.new().name = Session.get().token!), {
+      me: route(() => void (User.new().name = Session.get().token!), {
         whoami: async () => [Current.get().url.pathname, User.get().name],
       }),
     };

@@ -1534,7 +1534,7 @@ export default () => <h1>{String([greet, total])}</h1>;
 `,
     'app/(desk)/_index.ts': `import { word } from '../../api/word';
 
-export default () => true;
+export default () => {};
 
 export async function greet(name: string) { return word + ' ' + name; }
 `,
@@ -1648,7 +1648,7 @@ export default class Vault extends Route {
   }
 }
 `,
-    'api/vault/index.ts': `export default () => true;
+    'api/vault/index.ts': `export default () => {};
 `,
     'api/vault/open.ts': `export async function open() { return 'open'; }
 `

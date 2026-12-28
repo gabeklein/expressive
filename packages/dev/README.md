@@ -339,7 +339,7 @@ export const GET = () => ({ hello: "world" });
 ```
 
 **4. Gates.** A folder's `index.ts` default-exports a gate. It runs before every route and call in
-the folder, and those named for it beside the folder. Return something truthy to pass, throw to refuse.
+the folder, and those named for it beside the folder - throw to refuse.
 
 ```ts
 // api/admin/index.ts
@@ -347,8 +347,6 @@ import { Current, Forbidden } from "@expressive/dev/server";
 
 export default () => {
   if (Current.get().cookies.admin !== "root") throw new Forbidden("Admins only.");
-
-  return true;
 };
 ```
 
@@ -587,9 +585,8 @@ export async function POST() {
   base path. A `fetch` that needs `this` goes bound: `() => app.fetch.bind(app)`.
 - A folder's `index.ts` default-exports its gate. It runs before every route and call in the folder
   and below, and the route and calls named for the folder beside it, outermost first - for paths no
-  route matches too. Return something truthy to pass - `true`, or a Model it built. Throw to refuse
-  (an `HttpError` answers its status as JSON `{ message }`, anything else a logged 500); returning
-  nothing or anything falsy refuses with a 403. Return a `Response` or a fetch handler to answer;
+  route matches too. Finish to pass; throw to refuse (an `HttpError` answers its status as JSON
+  `{ message }`, anything else a logged 500); return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
   params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one that exports nothing or
@@ -619,7 +616,7 @@ module's `Error` subclasses and types too. It gets a typed stub, and the functio
 
 ```ts
 // api/account/index.ts - the gate for account/, (account).ts and account.ts
-export default () => Session.new();
+export default () => void Session.new();
 
 // api/(account).ts - GET /api/account
 export const GET = () => Session.get().user;
@@ -713,7 +710,7 @@ app/(admin)/
 
 ```ts
 // app/(admin)/_index.ts
-export default () => Session.new(); // gates every call in (admin)/ and below
+export default () => void Session.new(); // gates every call in (admin)/ and below
 
 export class Taken extends Error { status = 409; }
 
@@ -736,8 +733,8 @@ import { rename, Taken } from "./_index";
 - A `_` module's `default` is a gate, never a call - a re-exported one too (`export { default } from
   "../../api/gate"`), though `export *` carries no default: `_index.ts`'s gates every call in its
   folder and below, a named module's only its own. Gates run outermost first - `app/_index.ts`'s
-  first - before every call, each time, with `api/` gates' semantics: return something truthy to
-  pass, throw to refuse (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
+  first - before every call, each time, with `api/` gates' semantics: finish to pass, throw to refuse
+  (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.
 - A `_` module may be imported directly only from its own folder and below - client and server code
@@ -783,7 +780,6 @@ import { rename, Taken } from "./_index";
   // app/(order)/[id]/_index.ts
   export default function (this: { id: string }) {
     if (!mine(this.id)) throw new Forbidden("Not your order.");
-    return true;
   }
 
   export async function total(): Promise<number>;

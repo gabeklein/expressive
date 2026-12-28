@@ -31,7 +31,7 @@ describe("api routes", () => {
   it("will answer a verb on its module's path, a value as JSON and nothing as 204", async () => {
     const fetch = serve([
       route(["hello"], { GET: () => ({ hello: "world" }), DELETE: () => {} }),
-      route([], { default: () => true }, "gate"),
+      route([], { default: () => {} }, "gate"),
     ]);
 
     expect(await (await fetch("/api/hello")).json()).toEqual({ hello: "world" });
@@ -54,7 +54,7 @@ describe("api routes", () => {
   it("will hand handlers and gates the params on their path as this, a rest as a list, and a catch-all its own", async () => {
     const seen: unknown[] = [];
     const fetch = serve([
-      route(["org", ":id"], { default() { return seen.push(this); } }, "gate"),
+      route(["org", ":id"], { default() { seen.push(this); } }, "gate"),
       route(["org", ":id", "page", ":n"], { GET() { return this; } }),
       { ...route(["org", ":id", "docs", "*"], { GET() { return this; } }), rest: "path" },
       route(["org", ":id", "any"], { default() { return [this, Current.get().params]; } }),
@@ -93,7 +93,7 @@ describe("api routes", () => {
   it("will answer a static name over a param beside it, under the folder's gate, never as the param", async () => {
     const seen: string[] = [];
     const fetch = serve([
-      route(["convoy"], { default: () => seen.push("gate") }, "gate"),
+      route(["convoy"], { default: () => void seen.push("gate") }, "gate"),
       route(["convoy"], { GET: () => "list" }),
       route(["convoy", ":id"], { GET: () => `detail ${Current.get().params.id}` }),
       route(["convoy", "maker", ":id"], { GET: () => `maker ${Current.get().params.id}` }),
@@ -109,7 +109,7 @@ describe("api routes", () => {
       route(["files"], { default: () => Current.get().params }),
       route(["files", "list"], { GET: () => "list" }),
       route(["files", "deep", ":id"], { GET: () => "deep" }),
-      route(["files", "deep", "box"], { default: () => true }, "gate"),
+      route(["files", "deep", "box"], { default: () => {} }, "gate"),
       route(["files", "deep", "box", "x"], { POST: () => "x" }),
       route(["photo", ":id"], { GET: () => "photo" }),
     ]);
@@ -127,7 +127,7 @@ describe("api routes", () => {
   });
 
   it("will answer a JSON 404 for a path no module serves, an empty segment and a folder index with only a gate", async () => {
-    const fetch = serve([route(["admin"], { default: () => true }, "gate"), route(["hello"], { GET: () => "hi" })]);
+    const fetch = serve([route(["admin"], { default: () => {} }, "gate"), route(["hello"], { GET: () => "hi" })]);
 
     for (const path of ["/api/nope", "/api//hello", "/api/hello/", "/api/admin", "/api"]) {
       const reply = await fetch(path);
@@ -144,7 +144,7 @@ describe("api routes", () => {
 
   it("will match case-sensitively, fixed before a param before the rest, without backtracking", async () => {
     const fetch = serve([
-      route(["admin"], { default: () => true }, "gate"),
+      route(["admin"], { default: () => {} }, "gate"),
       route(["admin", "list"], { GET: () => "list" }),
       route([":org"], { GET: () => "org" }),
       route([":org", "users"], { GET: () => "users" }),
@@ -169,7 +169,7 @@ describe("api routes", () => {
   describe("gates", () => {
     it("will run each folder's gate outermost first, with its folder's params, on matched and unmatched paths", async () => {
       const seen: unknown[] = [];
-      const gate = (name: string) => () => seen.push([name, Current.get().params]);
+      const gate = (name: string) => () => void seen.push([name, Current.get().params]);
       const fetch = serve([
         route([], { default: gate("root") }, "gate"),
         route([":org"], { default: gate("org") }, "gate"),
@@ -202,7 +202,7 @@ describe("api routes", () => {
       }
 
       let session: Session | undefined;
-      const fetch = serve([route(["account"], { default: () => (session = Session.new()) }, "gate"), route(["account", "me"], { GET: () => Session.get().user })]);
+      const fetch = serve([route(["account"], { default: () => void (session = Session.new()) }, "gate"), route(["account", "me"], { GET: () => Session.get().user })]);
       const me = await fetch("/api/account/me", { headers: { "x-user": "ada" } });
 
       expect(await me.text()).toBe("ada");
@@ -282,14 +282,14 @@ describe("api routes", () => {
 
   it("will answer a route on its folder's path, under the folder's gate, never by the gate", async () => {
     const seen: string[] = [];
-    const fetch = serve([route(["account"], { default: () => seen.push("gate"), GET: () => "gate" }, "gate"), route(["account"], { GET: () => "own" })]);
+    const fetch = serve([route(["account"], { default: () => void seen.push("gate"), GET: () => "gate" }, "gate"), route(["account"], { GET: () => "own" })]);
 
     expect(await (await fetch("/api/account")).text()).toBe("own");
     expect(seen).toEqual(["gate"]);
   });
 
   it("will dispatch only a known verb, so a method named default never runs a gate as the route", async () => {
-    const gate = vi.fn(() => true);
+    const gate = vi.fn();
     const fetch = serve([route(["account"], { default: gate }, "gate"), route(["account"], { GET: () => "own" })]);
     const reply = await fetch("/api/account", { method: "default" });
 
@@ -384,7 +384,7 @@ describe("api calls", () => {
         reply.headers.set("x-wrapped", String(reply.status));
         return reply;
       } }, "gate"),
-      route(["account"], { default: () => Session.new() }, "gate"),
+      route(["account"], { default: () => void Session.new() }, "gate"),
       callable(["account", "me"], { async who() { return Session.get().user; } }, { who: [] }),
     ]);
     const signed = await fetch("/api/account/me/who", call(undefined, { "x-user": "ada" }));
@@ -397,7 +397,7 @@ describe("api calls", () => {
   it("will answer a route and the calls on its path, never the calls' module as a route, both under the folder's gate", async () => {
     const seen: string[] = [];
     const fetch = serve([
-      route(["account"], { default: () => seen.push("gate") }, "gate"),
+      route(["account"], { default: () => void seen.push("gate") }, "gate"),
       route(["account"], { GET: () => "verb" }),
       callable(["account"], { async rename(name: string) { return `${name}!`; }, GET: () => "calls" }, { rename: ["name"] }),
       callable(["shelf"], { async list() { return []; }, default: () => "calls" }, { list: [] }),
@@ -424,7 +424,7 @@ describe("api calls", () => {
   it("will match a call's route by its decoded path, under a gate whose folder needs encoding too", async () => {
     const seen: string[] = [];
     const fetch = serve([
-      route(["café"], { default: () => seen.push("gate") }, "gate"),
+      route(["café"], { default: () => void seen.push("gate") }, "gate"),
       callable(["café", "my notes"], { async list() { return "notes"; } }, { list: [] }),
       callable(["(x)"], { async x() { return "x"; } }, { x: [] }),
     ]);
@@ -446,7 +446,7 @@ describe("api calls", () => {
 
 describe("verifyGate", () => {
   it("will throw on a default that is no function", () => {
-    expect(() => verifyGate("app/_index.ts", { default: 1 })).toThrow("app/_index.ts: its default is number, but a `_` module's default is its gate - a function: export default () => Session.new()");
+    expect(() => verifyGate("app/_index.ts", { default: 1 })).toThrow("app/_index.ts: its default is number, but a `_` module's default is its gate - a function: export default () => { Session.new() }");
     expect(() => verifyGate("app/_index.ts", { default: () => {}, save: async () => {} })).not.toThrow();
     expect(() => verifyGate("app/_index.ts", {})).not.toThrow();
   });

@@ -24,7 +24,7 @@ const STALE = "export const Params is gone - a param is a [name] folder or file 
 
 const INDEX = /(^|\/)index\.[^/.]+$/;
 
-const NO_GATE = "Exports nothing - an index is its folder's gate, export default () => Session.new(), or calls.";
+const NO_GATE = "Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.";
 
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
@@ -42,7 +42,7 @@ export function problems(name: string, names: Iterable<string>, kind: Kind, root
 
   if ((kind !== "call" || index) && all.includes("Params")) found.push(STALE);
   if (index && verbs.length) found.push(`exports ${ticks(verbs)}, but an index doesn't serve its folder's own path - serve them from a route named for it: ${root ? "api/(<name>).ts" : routeFor(callsFor(name))}.`);
-  if (kind === "gate" && classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => Session.new()");
+  if (kind === "gate" && classDefault) found.push("A folder's default is its gate - a function, not a class: export default () => { Session.new() }");
 
   if (kind === "route") {
     if (gate && verbs.length) found.push("A default answers every method - export it or verbs, not both.");

@@ -75,7 +75,7 @@ import { search as searchAttorneys } from "./attorney/search";
 
 export type * as types from "./claim/search";        // types ride beside it
 
-export default () => Session.new();                // the gate
+export default () => { Session.new(); };           // the gate
 
 export async function hello() { return "hi"; }      // its own calls, as before
 
@@ -150,21 +150,22 @@ Inside a call, `Session.get()` finds that instance; `Current.get()` is the reque
 
 ### Function gates
 
-An index's default may instead be a function, run before each call in its folder and below, root first. It passes by returning something truthy - `true`, or a Model it built. It refuses by throwing, or by activating a Model whose `new()` fails. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
+An index's default may instead be a function, run before each call in its folder and below, root first. It refuses by throwing, or by activating a Model whose `new()` fails. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
 
 ```ts
 // api/index.ts
 import { Session } from "../lib/session";   // a Model - non-Error classes cannot be exported from api/
 
-export default () => Session.new();   // its async new() verifies the token, throwing Unauthorized to refuse
+export default () => {
+  Session.new();   // its async new() verifies the token, throwing Unauthorized to refuse
+};
 ```
 
 - A failed `new()` refuses with its own error and status, and is not reported elsewhere.
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
-- Returning nothing, `null`, `false`, `0` or `""` refuses with a 403 - nothing also warns once on the server, as a likely missing `return`. A returned `Error` refuses as if thrown.
-- Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - a handler returning no `Response` is a logged 500. The reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other truthy value only passes - read a Model below by its `.get()`.
-- `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on, anything else falsy withholds it:
+- Finishing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value is ignored - a returned Model is not handed on.
+- `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on:
 
   ```ts
   export default async () => {
@@ -315,7 +316,7 @@ Where the app already runs a server - Bun, Node, a Worker - the calls can live i
 // server/api.ts
 import { route } from "@expressive/rpc/http";
 
-export const api = route(() => Session.new(), {
+export const api = route(() => void Session.new(), {
   claim: { search, create },
   admin: route(Admin, { users: { ban } }),
 });
@@ -350,7 +351,7 @@ await api.admin.users.ban(7);
 - The process loads its call modules itself - a long-lived job queue, db handle or `bun:sqlite` is shared with the calls.
 - Import the tree as a type only - a value import ships server code to the client. Error classes come from a module both sides import.
 - In dev, proxy the base to the server: `server: { proxy: { "/api": "http://localhost:8787" } }` in `vite.config.ts`.
-- A gate is a function, passing by returning something truthy, or a Model class; it runs before every call beneath it.
+- A gate is a function or Model class; it runs before every call beneath it.
 - After the first `handler` or `scoped`, a static `Model.get()` outside a call throws - instructions (`get(JobManager)`) and Models' own lookups are unaffected.
 
 ## Build and deploy

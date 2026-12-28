@@ -211,7 +211,7 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path)
     }));
 }
 
-const GATE = "a `_` module's default is its gate - a function: export default () => Session.new()";
+const GATE = "a `_` module's default is its gate - a function: export default () => { Session.new() }";
 
 /** Why `_` module `name`'s default, of kind `kind`, is no gate. */
 export const notGate = (name: string, kind: string) => `${name}: its default is ${kind}, but ${GATE}`;

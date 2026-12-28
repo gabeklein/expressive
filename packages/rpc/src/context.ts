@@ -3,7 +3,6 @@ import { Context, Model } from "@expressive/mvc";
 import { resolver } from "@expressive/mvc/host";
 
 import { bodyOf, capped, originOf, parsed } from "./body";
-import { Forbidden } from "./errors";
 import { refusal, toReply, withHeaders, type Source } from "./reply";
 
 interface Layer {
@@ -55,7 +54,6 @@ interface Frame {
 
 export type Seat = Model.Type;
 
-/** Passes by returning anything truthy, refuses by throwing or returning anything else. */
 export type Gate = () => unknown;
 
 let installed = false;
@@ -216,22 +214,6 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
   return join(await stage(frame, fn, below => walk(below, steps, at, run, seats, fail, depths), depths[at - 1] ?? EMPTY, fail, true));
 }
 
-const SILENT = new WeakSet<Gate>();
-
-function verdict(gate: Gate, result: unknown, wrapped: boolean) {
-  const nothing = result === undefined;
-
-  if (result instanceof Error) throw result;
-  if (result || (wrapped && nothing)) return;
-
-  if (nothing && !SILENT.has(gate)) {
-    SILENT.add(gate);
-    console.warn(`A gate returned nothing, refusing ${new URL(frame().exchange.origin.url).pathname} - return true to pass.`);
-  }
-
-  throw new Forbidden("Forbidden");
-}
-
 const noop = () => {};
 const TRACKED = new WeakSet<ReadableStream>();
 
@@ -343,12 +325,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       return answer(await result(request, bound.get(origin)?.env ?? {}, ctx), false);
     }
 
-    if (gate && below) {
-      if (st.decided) return;
-      if (!handler) throw new TypeError("A gate's fetch handler returned no Response - it answers the request, so return one.");
-      verdict(run, result, !!st.pending);
-    }
-
+    if (st.decided) return;
     if (below) return st.decide(await (st.pending ?? down()));
 
     st.decide(toReply(result === undefined ? [] : [200, result], source => track(source, frame)));
@@ -381,7 +358,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 /**
  * Run a gate or route in the request's scope, resolving with its reply once decided.
  *
- * With `below`, `run` is a gate: `Current.get().next` runs `below`, and returning something truthy passes.
+ * With `below`, `run` is a gate: `Current.get().next` runs `below`, and returning nothing passes.
  * Without, `run` is a route: its returned value is the body. `params` is what `Current.get().params`
  * reads in `run`. A throw answers its `HttpError` status, else a logged 500 - its message with `dev`.
  * Throws outside a request.

@@ -4,8 +4,6 @@ import { greeting } from "../../api/vault";
 
 export default () => {
   if (Current.get().cookies.vault != "open") throw new Forbidden("The vault is shut.");
-
-  return true;
 };
 
 export async function enter() {

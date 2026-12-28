@@ -60,8 +60,8 @@ describe("compose", () => {
     const order: string[] = [];
     const save = async (name: string) => [...order.splice(0), name];
     const app = compose({}, { api, server: { prefix: "", routes: () => [
-      { name: "app/_index.ts", path: [], kind: "gate", load: () => ({ default: () => order.push("root") }) },
-      { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "gate", load: () => ({ default: () => order.push("report") }) },
+      { name: "app/_index.ts", path: [], kind: "gate", load: () => ({ default: () => void order.push("root") }) },
+      { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "gate", load: () => ({ default: () => void order.push("report") }) },
       { name: "app/(admin)/_report.ts", path: ["admin", "report"], kind: "call", calls: { save: ["name"] }, load: () => ({ save }) },
     ] } });
     const post = (path: string, method = "POST") => app(new Request(`http://localhost${path}`, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : '{"name":"a"}' }), { assets });
