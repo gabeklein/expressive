@@ -310,6 +310,32 @@ describe("load", () => {
   });
 });
 
+describe("fromServer", () => {
+  const row = (values: object) => ({ id: 1, title: "a", body: null, ...values });
+
+  it("will wait for the schema, then give the entity a load would", async () => {
+    const { type } = notes();
+    const made = await type.insert({ title: "a", body: "b" });
+    const { type: fresh } = notes();
+
+    expect(() => fresh.fromServer(row({}))).toThrow(Promise);
+
+    const entity = type.fromServer(row({ id: made.id, title: "c" }));
+
+    expect(entity).toBe(made);
+    expect(entity).toMatchObject({ title: "c", body: undefined });
+    expect(type.fromServer(row({ id: 99 }))).toBeInstanceOf(type);
+  });
+
+  it("will give back a row without its key", async () => {
+    const { type } = notes();
+    const sent = { title: "a" };
+
+    await type.query();
+    expect(type.fromServer(sent)).toBe(sent);
+  });
+});
+
 describe("one", () => {
   it("will resolve the entity matching", async () => {
     const { type } = notes();

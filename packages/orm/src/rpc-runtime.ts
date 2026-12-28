@@ -260,6 +260,14 @@ class Type extends Model {
     return type as typeof Type;
   }
 
+  /** The entity for a row a call returned - the row itself if it lacks a key. Throws a promise of the schema until it arrives. */
+  protected static fromServer(this: Class, row: Values){
+    if (!served(this).schema)
+      throw schema(this);
+
+    return key(this).every(name => row[name] != null) ? settle(this, read(row)) : row;
+  }
+
   /**
    * The properties a `Query` builds on, from the class's schema.
    *

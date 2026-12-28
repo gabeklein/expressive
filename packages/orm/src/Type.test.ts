@@ -440,10 +440,10 @@ describe("toJSON", () => {
     const member = await Member.new({ ...values, team });
 
     expect(member.team).toBe(team);
-    expect(member.toJSON()).toEqual({ id: member.id, name: "Ann", admin: true, joined, team: team.id, former: undefined });
+    expect(member.toJSON()).toEqual({ id: member.id, name: "Ann", admin: true, joined, team: team.id, former: null });
     expect(JSON.parse(JSON.stringify({ team, list: [member] }))).toEqual({
       team: { id: team.id, name: "Red" },
-      list: [{ id: member.id, name: "Ann", admin: true, joined: joined.toISOString(), team: team.id }]
+      list: [{ id: member.id, name: "Ann", admin: true, joined: joined.toISOString(), team: team.id, former: null }]
     });
   });
 
