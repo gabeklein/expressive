@@ -85,7 +85,8 @@ export function serverFor(classes: Record<string, Record<string, unknown>>, gate
   if (!last) return served;
 
   const now: Standing = new Map(Object.entries(classes).map(([address, named]) => [address, Object.entries(named)[0]]));
-  const gone = [...last].filter(([address, [, type]]) => now.get(address)?.[1] !== type);
+  const types = new Set([...now.values()].map(([, type]) => type));
+  const gone = [...last].filter(([, [, type]]) => !types.has(type));
 
   last.clear();
   now.forEach((held, address) => last.set(address, held));
