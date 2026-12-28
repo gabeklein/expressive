@@ -2,7 +2,7 @@
 
 Email components and rendering for [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom): table layouts, inlined styles and a plain-text part.
 
-> Draft, not published. Its output has not been checked in real mail clients yet - Outlook on Windows and Gmail first.
+> Experimental, not published. Its output has not been checked in real mail clients yet - Outlook on Windows and Gmail first.
 
 ```tsx
 import {
