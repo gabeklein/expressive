@@ -109,6 +109,20 @@
         "vite",
       ],
     },
+    "packages/email": {
+      "name": "@expressive/email",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@expressive/dom": "workspace:*",
+        "@expressive/mvc": "workspace:*",
+        "@types/node": "^25.2.0",
+        "tsdown": "^0.20.1",
+      },
+      "peerDependencies": {
+        "@expressive/dom": "^0.14.3",
+        "@expressive/mvc": "^0.100.0",
+      },
+    },
     "packages/env": {
       "name": "@expressive/env",
       "version": "0.2.4",
@@ -606,6 +620,8 @@
     "@expressive/dev": ["@expressive/dev@workspace:packages/dev"],
 
     "@expressive/dom": ["@expressive/dom@workspace:packages/dom"],
+
+    "@expressive/email": ["@expressive/email@workspace:packages/email"],
 
     "@expressive/env": ["@expressive/env@workspace:packages/env"],
 

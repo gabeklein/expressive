@@ -7,6 +7,8 @@ import { door } from '../style/claim';
 import { unmatched } from '../style/diagnose';
 import type { Appearance, Style } from '../style/claim';
 import { enterAppearance } from '../style/protocol';
+import { activeRoot } from '../render/host';
+import type { Root } from '../render/host';
 import { owner } from './adapter';
 import { latest } from './hot';
 
@@ -105,7 +107,13 @@ function renderedAppearance(fiber: Rendered): Appearance | undefined {
 }
 
 function authored(value: RenderNode, appearance: Appearance | undefined): Appearance | undefined {
-  return authorAppearance(authorOf(value), appearance);
+  const author = authorOf(value) as Rendered & { root?: Root } | undefined;
+
+  // Written by a component of another host's tree, so nothing here leads back to its rules.
+  if (author?.root && author.root.host !== activeRoot().host)
+    return { author, context: renderedAppearance(author)!.context, entries: appearance?.entries || [] };
+
+  return authorAppearance(author, appearance);
 }
 
 /**
