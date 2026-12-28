@@ -63,7 +63,7 @@ test("keeps the class on the server", async ({ page, open, request }) => {
 
   for (const kept of KEPT) expect(loaded).not.toContain(kept);
 
-  expect((await request.get("/api/journal/Entry")).status()).toBe(405);
+  expect((await request.get("/api/journal/entry")).status()).toBe(405);
 });
 
 test("reports the size of the package in the client build", async ({}, { project, annotations }) => {
