@@ -511,6 +511,7 @@ describe("importErrors", () => {
 
     expect(importErrors(route(["account"]), ["Note"], scan, [route(["account", "note", "tags"])], [])).toEqual([`${note}where api/account/note/tags.ts is - rename one.`]);
     expect(importErrors(route(["account"]), ["Note"], { ...scan, calls: ["note"] }, [], [])).toEqual([`${note}as note is - rename one.`]);
+    expect(importErrors(route(["account"]), ["Note"], { ...scan, calls: ["note"] }, [], [], "a `_` module")).toEqual(["Note is served at /account/note, as note is - rename one."]);
     expect(importErrors(route(["account"]), ["Note"], { ...scan, remotes: [...scan.remotes, { ...scan.remotes[0], name: "NOTE" }] }, [], [])).toEqual([`${note}as NOTE is - rename one.`]);
     expect(importErrors(route(["account"]), ["Note"], scan, [], [beside])).toEqual(["`Note` is also exported by api/account/index.ts, and both would cross as /api/account#Note - rename one."]);
   });

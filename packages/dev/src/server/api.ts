@@ -210,7 +210,18 @@ export function endpointsOf(routes: ApiRoute[], path: string[] = [], raw = path,
         const answer = (id: string, name: string) => {
           const address = `${prefix}/${[...at, id].join("/")}`;
 
-          return (body: unknown) => serverFor({ [address]: { [name]: exports[name] } })[address](body);
+          return (body: unknown) => {
+            let call;
+
+            try {
+              call = serverFor({ [address]: { [name]: exports[name] } })[address];
+            } catch (error) {
+              console.error(error);
+              throw error;
+            }
+
+            return call(body);
+          };
         };
 
         return {
