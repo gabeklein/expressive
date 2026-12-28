@@ -38,6 +38,50 @@ function serve(...replies: Reply[]) {
   return fetch;
 }
 
+describe("clientFor", () => {
+  it("will have a base with a static client make the stand-in, sending to the class's own address", async () => {
+    const { clientFor } = client();
+    const fetch = serve({ body: "kept" });
+    const Base = { client: vi.fn((link: shared.Link, send: shared.Send) => ({ ...link, send })) };
+    const made = clientFor(Base, "/admin/notes", "UserNote") as ReturnType<typeof Base.client>;
+
+    expect(Base.client.mock.calls[0]).toEqual([{ address: "/admin/notes/user-note", name: "UserNote" }, expect.any(Function)]);
+    expect(await made.send({ op: "add" })).toBe("kept");
+    expect(fetch).toHaveBeenCalledWith("/admin/notes/user-note", expect.objectContaining({ method: "POST", body: `[{"op":"add"}]` }));
+    expect((clientFor(Base, "/", "Note") as typeof made).address).toBe("/note");
+  });
+
+  it("will send through the call given in place of its own", async () => {
+    const { clientFor } = client();
+    const through = vi.fn(async (..._args: unknown[]) => "filled");
+    const send = clientFor({ client: (_: shared.Link, send: shared.Send) => send }, "/:id/notes", "Note", through) as shared.Send;
+
+    expect(await send("hi")).toBe("filled");
+    expect(through.mock.calls).toEqual([["/:id/notes", "note", ["hi"]]]);
+  });
+
+  it("will make a class from another's stand-in as its subclass, sending to its own address", async () => {
+    const { clientFor } = client();
+    const fetch = serve({ body: [{ id: 1 }] });
+    const fixture = "../example/vendor/rpc-runtime.js";
+    const { Table } = await import(/* @vite-ignore */ fixture);
+    const A = clientFor(Table, "/notes", "A") as { new (): object; all(): Promise<object[]> };
+    const B = clientFor(A, "/notes", "B") as typeof A;
+
+    expect(B.prototype).toBeInstanceOf(A);
+    expect(A.prototype).toBeInstanceOf(Table);
+    expect((await B.all())[0]).toBeInstanceOf(B);
+    expect(fetch).toHaveBeenCalledWith("/notes/b", expect.objectContaining({ body: "[{}]" }));
+  });
+
+  it("will throw if the base has no static client", () => {
+    const { clientFor } = client();
+
+    expect(() => clientFor(class Table {}, "/todos", "Cart")).toThrow("Cart: its base Table has no static client().");
+    expect(() => clientFor(undefined, "/todos", "Cart")).toThrow("Cart: its base has no static client().");
+  });
+});
+
 describe("call", () => {
   it("will POST the arguments to its path with no connection id, and resolve the value alone", async () => {
     history.replaceState(null, "", "/blog/hello/edit?draft=1");

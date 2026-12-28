@@ -65,10 +65,9 @@ type Call = (...args: unknown[]) => unknown;
 export type Seats = (pattern: string[]) => Promise<Seat | Gate | undefined>;
 
 export interface Fault {
-  error?: string;
+  id?: string;
   message: string;
-  stack?: string;
-  [field: string]: unknown;
+  fields?: Record<string, unknown>;
 }
 
 export type Outcome = { value: unknown } | { error: Fault; status?: number };
@@ -191,9 +190,13 @@ export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean,
   }
 
   const id = await classId(endpoints, error, errors);
-  const { status } = error as { status?: unknown };
 
-  if (id) return { error: { ...error, error: id, message: error.message }, status: typeof status == "number" ? status : undefined };
+  if (id) {
+    const { status } = error as { status?: unknown };
+    const { message, stack, ...fields } = { ...error } as Record<string, unknown>;
+
+    return { error: { id, message: error.message, fields }, status: typeof status == "number" ? status : undefined };
+  }
 
   console.error(error);
 
@@ -201,7 +204,7 @@ export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean,
 
   warn(error);
 
-  return { error: { message: error.message, stack: error.stack } };
+  return { error: { message: error.message, fields: { stack: error.stack } } };
 }
 
 const warned = new WeakSet<Function>();

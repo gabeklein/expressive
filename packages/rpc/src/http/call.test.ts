@@ -6,6 +6,7 @@ import type { Endpoint, Seats } from "../call";
 import { Current, install } from "../context";
 import { Cookies } from "../cookies";
 import { Forbidden, MethodNotAllowed } from "../errors";
+import { registry } from "../registry";
 import { route } from "../route";
 import { dispatch, failure, handler, scoped } from "./call";
 
@@ -300,6 +301,37 @@ describe("failure", () => {
     expect(response.headers.get("x-a")).toBe("1");
     expect(response.headers.get("content-type")).toBe("application/problem+json");
     expect(await response.json()).toEqual({ type: "#Gone", detail: "Gone", status: 410 });
+  });
+
+  it("will take the status an error class gives through a getter", async () => {
+    class Busy extends Error { get status() { return 503; } }
+    const endpoints: Endpoint[] = [{ pattern: [], signatures: {}, exports: async () => ({ calls: {}, classes: { "#Busy": Busy } }) }];
+
+    expect((await failure(new Busy("Busy"), endpoints, false)).status).toBe(503);
+  });
+
+  it("will carry a field of any name but the reply's own to the client, and never a declared stack", async () => {
+    class Refused extends Error {
+      error = "insufficient_funds";
+      message = "Refused";
+      id = 7;
+      fields = ["amount"];
+      stack = "server.ts:1";
+    }
+    const endpoints: Endpoint[] = [{ pattern: [], signatures: {}, exports: async () => ({ calls: {}, classes: { "#Refused": Refused } }) }];
+
+    for (const dev of [false, true]) {
+      const body = await (await failure(new Refused(), endpoints, dev)).json();
+
+      expect(body).toEqual({ type: "#Refused", detail: "Refused", error: "insufficient_funds", id: 7, fields: ["amount"] });
+
+      const { define, rebuild } = registry();
+      const Client = define("#Refused", "Refused");
+      const error = rebuild(body);
+
+      expect(error).toBeInstanceOf(Client);
+      expect(error).toMatchObject({ message: "Refused", error: "insufficient_funds", id: 7, fields: ["amount"] });
+    }
   });
 });
 

@@ -217,7 +217,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     bound.add(source);
 
     const ready = Array.from(joins).filter(({ left, right }) => (
-      bound.has(left.table!) && bound.has((right as Field | DataField).table!)
+      bound.has(left.table!) && (!(right instanceof Field || right instanceof DataField) || bound.has(right.table!))
     ));
 
     const rows = source instanceof DataTable ? source.output : await store.rows(source as evaluate.Table, where(source));
