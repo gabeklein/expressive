@@ -7,8 +7,7 @@ export default defineConfig({
   outDir: 'dist',
   outExtensions: () => ({ js: '.js' }),
   entry: {
-    index: 'src/index.ts',
-    preview: 'src/preview.tsx'
+    index: 'src/index.ts'
   },
   platform: 'neutral',
   external: [/^@expressive\//],

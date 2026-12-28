@@ -32,14 +32,12 @@ const { html, text } = await render(<Receipt total="$20" url="https://example.co
 
 Styles with no equivalent in email, such as `position`, make `render` reject and name the element.
 
-To see an email in a page as it will be sent, wrap it in `Preview`:
+`<Email>` is optional: `render` takes any component. Use it to set the inbox preview text, language or body style.
+
+On a page, `<Email>` shows its children as they will be sent, so a template is its own preview:
 
 ```tsx
-import { Preview } from "@expressive/email/preview";
-
-<Preview>
-  <Receipt total="$20" url="https://example.com" />
-</Preview>
+export default () => <Receipt total="$20" url="https://example.com" />;
 ```
 
 Sending is yours: pass `html` and `text` to any mail service.

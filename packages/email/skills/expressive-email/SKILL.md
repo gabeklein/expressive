@@ -42,13 +42,15 @@ style(Receipt, {
 const { html, text } = await render(<Receipt total="$20" url="https://example.com" />);
 ```
 
-`render` needs a whole document and rejects on any error. Sending is the app's.
+`render` takes any component and rejects on any error. Sending is the app's.
+
+`<Email>` is optional in `render`: without one the document has the defaults, and an inbox shows the body's first words beside the subject.
 
 ## Components
 
 Each takes its element's attributes; `style` and `_rule` override its defaults.
 
-- `Email` - the document. `preview` is the inbox text beside the subject; `style` applies to the body. A `<title>` or `<meta>` anywhere inside goes to the head.
+- `Email` - sets the document: `preview` is the inbox text beside the subject, `lang`, `dir`, and `style` for the body. Nests: an inner one overrides only what it sets. On a page it shows a preview instead, see below. A `<title>` or `<meta>` anywhere in an email goes to the head.
 - `Container` - centered, 600px wide at most; `style={{ maxWidth: 480 }}` for another width.
 - `Heading` (`level`, default 1), `Text`, `Hr`, `Link` (opens a new tab), `Button`.
 
@@ -82,26 +84,25 @@ States and media queries go in a `<style>` in the head, marked `!important` over
 
 ## Preview
 
-`Preview` from `@expressive/email/preview` shows its children as `render` writes them, in an `<iframe>` that runs no scripts. It needs a page rendered by `@expressive/dom`.
+On a page rendered by `@expressive/dom`, `<Email>` shows its children as `render` writes them, in an `<iframe>` that runs no scripts. A component on a page with no `<Email>` around it is the web version, not the email.
 
 ```tsx
-<Preview fallback="Rendering…" catch={(error, self) => { self.fallback = error.message; }}>
+<Email fallback="Rendering…" catch={(error, self) => { self.fallback = error.message; }}>
   <Receipt total="$20" url="https://example.com" />
-</Preview>
+</Email>
 ```
 
-- Renders again when children change, and in Vite after a hot update, keeping its scroll position.
+- Renders again when a prop changes, and in Vite after a hot update, keeping its scroll position.
 - What `render` rejects goes to its `catch`, or the nearest above.
-- The frame is as wide as its container and as tall as the window; `style` overrides.
+- The frame fills an element with a height, else is as tall as the window. `style` is the email's body, not the frame.
 - Models above it are available to the email. The email is not live - a Model changing later does not render it again. Pass what changes as props, or change `key`.
-- A caller's `_rule` does not reach elements written directly inside `<Preview>`. Put them in a component with its own `style()`.
 
-In an `@expressive/dev` app, a folder of templates can be routes, framed by one `Preview`. A route's default export is the email with sample props; the template is a named export for sending:
+In an `@expressive/dev` app, a template can be a route. Its default export is the email with sample props; the template is a named export for sending:
 
 ```tsx
 // emails/app/(receipt).tsx - /receipt
 export function Receipt({ total }: { total: string }) {
-  return <Email>…</Email>;
+  return <Email preview={`You paid ${total}`}>…</Email>;
 }
 
 export default function Sample() {
@@ -109,10 +110,12 @@ export default function Sample() {
 }
 ```
 
+For templates without their own `<Email>`, wrap them once in the parent route:
+
 ```tsx
 // emails/app/index.tsx
 import { NavLinks, Route } from '@expressive/dev';
-import { Preview } from '@expressive/email/preview';
+import { Email } from '@expressive/email';
 import type { Component } from '@expressive/mvc';
 
 export default class Emails extends Route {
@@ -122,7 +125,7 @@ export default class Emails extends Route {
     return (
       <>
         <NavLinks />
-        {path !== '/' && <Preview key={path}>{children}</Preview>}
+        {path !== '/' && <Email key={path}>{children}</Email>}
       </>
     );
   }
@@ -155,6 +158,7 @@ it.each(Object.entries(samples))('%s', async (_, { default: Sample }) => {
 
 ## Notes
 
+- A whole `<html>` of your own is kept, and needs a `<head>`. Options of an `<Email>` around it are ignored.
 - Image and link URLs must be absolute.
 - `Css` adds `msoPaddingAlt`, `msoTextRaise`, `msoLineHeightRule` and `msoHide` to the web pack.
 - `text` is read from the output: links as `label (url)`, lists marked, images by `alt`. Hidden and `aria-hidden` elements are left out.

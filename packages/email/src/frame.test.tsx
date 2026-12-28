@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
-import { render as mount } from '@expressive/dom';
+import { render as mount, style } from '@expressive/dom';
 import { renderToString } from '@expressive/dom/server';
 import { Component, get, pending, set } from '@expressive/mvc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import '../test.setup';
 import { Email } from './email';
-import { Preview } from './preview';
 
 let unmount: (() => void) | undefined;
 
@@ -26,19 +25,16 @@ function show(node: Component.Node) {
 
 const Bad = () => <div style={{ position: 'absolute' }} />;
 
-describe('Preview', () => {
+describe('Email in a page', () => {
   it('will show children as an email, in a frame without scripts', async () => {
     const { frame, html } = show(
-      <Preview style={{ height: 300 }}>
-        <Email>
-          <div style={{ display: 'flex' }}>hello</div>
-        </Email>
-      </Preview>
+      <Email>
+        <div style={{ display: 'flex' }}>hello</div>
+      </Email>
     );
 
     await vi.waitFor(() => expect(html()).toMatch(/^<!DOCTYPE.*<table.*hello/));
     expect(frame()!.getAttribute('sandbox')).not.toContain('allow-scripts');
-    expect(frame()!.style.height).toBe('300px');
   });
 
   it('will show its fallback until rendered', async () => {
@@ -53,11 +49,9 @@ describe('Preview', () => {
     }
 
     const { root, frame, html } = show(
-      <Preview fallback={<i>wait</i>}>
-        <Email>
-          <Late />
-        </Email>
-      </Preview>
+      <Email fallback={<i>wait</i>}>
+        <Late />
+      </Email>
     );
 
     await vi.waitFor(() => expect(ready).toBeDefined());
@@ -73,11 +67,9 @@ describe('Preview', () => {
 
     show(
       <Component catch={(error) => void caught(error.message)}>
-        <Preview>
-          <Email>
-            <Bad />
-          </Email>
-        </Preview>
+        <Email>
+          <Bad />
+        </Email>
       </Component>
     );
 
@@ -100,12 +92,12 @@ describe('Preview', () => {
 
       render() {
         return (
-          <Preview
+          <Email
             catch={(error, self) => {
               self.fallback = error.message;
             }}>
-            <Email>{this.body}</Email>
-          </Preview>
+            {this.body}
+          </Email>
         );
       }
     }
@@ -138,11 +130,7 @@ describe('Preview', () => {
       }
 
       render() {
-        return (
-          <Preview>
-            <Email>{this.body}</Email>
-          </Preview>
-        );
+        return <Email>{this.body}</Email>;
       }
     }
 
@@ -181,11 +169,7 @@ describe('Preview', () => {
       }
 
       render() {
-        return (
-          <Preview>
-            <Email>{this.body}</Email>
-          </Preview>
-        );
+        return <Email>{this.body}</Email>;
       }
     }
 
@@ -209,7 +193,9 @@ describe('Preview', () => {
     const caught = vi.fn();
 
     class Late extends Component {
-      value = set(() => new Promise<string>((done) => setTimeout(done, 10, 'late')));
+      value = set(
+        () => new Promise<string>((done) => setTimeout(done, 10, 'late'))
+      );
 
       render() {
         return <p>{this.value}</p>;
@@ -226,11 +212,9 @@ describe('Preview', () => {
       render() {
         return (
           this.open && (
-            <Preview catch={(error) => void caught(error)}>
-              <Email>
-                <Late />
-              </Email>
-            </Preview>
+            <Email catch={(error) => void caught(error)}>
+              <Late />
+            </Email>
           )
         );
       }
@@ -247,20 +231,14 @@ describe('Preview', () => {
   });
 
   it('will finish in a page rendered on the server', async () => {
-    const { html } = await renderToString(
-      <Preview>
-        <Email>hello</Email>
-      </Preview>
-    );
+    const { html } = await renderToString(<Email>hello</Email>);
 
     expect(html).toContain('hello');
     await expect(
       renderToString(
-        <Preview>
-          <Email>
-            <Bad />
-          </Email>
-        </Preview>
+        <Email>
+          <Bad />
+        </Email>
       )
     ).rejects.toThrow('no equivalent in email');
   });
@@ -278,11 +256,9 @@ describe('Preview', () => {
     }
 
     show(
-      <Preview>
-        <Email>
-          <Late />
-        </Email>
-      </Preview>
+      <Email>
+        <Late />
+      </Email>
     );
 
     await vi.waitFor(() => expect(ready).toBeDefined());
@@ -310,14 +286,45 @@ describe('Preview', () => {
 
     const { html } = show(
       <Theme>
-        <Preview>
-          <Email>
-            <Reads />
-          </Email>
-        </Preview>
+        <Email>
+          <Reads />
+        </Email>
       </Theme>
     );
 
     await vi.waitFor(() => expect(html()).toContain('dark'));
+  });
+
+  it('will show one frame when nested, the inner options over the outer', async () => {
+    const Template = () => (
+      <Email lang="fr">
+        <p>hello</p>
+      </Email>
+    );
+    const { root, html } = show(
+      <Email dir="rtl" lang="en">
+        <Template />
+      </Email>
+    );
+
+    await vi.waitFor(() => expect(html()).toContain('hello'));
+    expect(root.querySelectorAll('iframe')).toHaveLength(1);
+    expect(html()).toContain('<html dir="rtl" lang="fr">');
+    expect(html()).not.toContain('<iframe');
+  });
+
+  it('will keep rules of the component that wrote its children', async () => {
+    const Page = () => (
+      <Email>
+        <p _note>hello</p>
+      </Email>
+    );
+
+    style(Page, { _note: { color: 'red' } });
+
+    const { html } = show(<Page />);
+
+    await vi.waitFor(() => expect(html()).toMatch(/<p style="[^"]*color: red/));
+    expect((await renderToString(<Page />)).html).toContain('color: red');
   });
 });

@@ -89,14 +89,17 @@ describe('render', () => {
     expect(html).toMatch(/<html><head><\/head><body>Hi<\/body><\/html>$/);
   });
 
-  it('will throw without a document', async () => {
-    await expect(render(<p>Hi</p>)).rejects.toThrow('wrap it in <Email>');
+  it('will throw where there is nothing to send', async () => {
+    await expect(render(null)).rejects.toThrow('nothing to send');
+  });
+
+  it('will throw for a document of your own without a head', async () => {
     await expect(
       render(
         <html>
           <body>Hi</body>
         </html>
       )
-    ).rejects.toThrow('wrap it in <Email>');
+    ).rejects.toThrow('needs a <head>');
   });
 });

@@ -45,4 +45,32 @@ describe('Email', () => {
       '<td style="padding: 8px; font-family: Helvetica, Arial, sans-serif; font-size: 16px;">Hi</td>'
     );
   });
+
+  it('will nest, an inner one overriding only what it sets', async () => {
+    const { html } = await render(
+      <Email lang="fr" preview="Outer" style={{ color: 'red', margin: 4 }}>
+        <Email preview="Inner" style={{ color: 'blue' }}>
+          <p>Salut</p>
+        </Email>
+      </Email>
+    );
+
+    expect(html.match(/<body/g)).toHaveLength(1);
+    expect(html).toContain('lang="fr"');
+    expect(html).toContain('>Inner&nbsp;');
+    expect(html).not.toContain('Outer');
+    expect(html).toMatch(/<body style="[^"]*margin: 4px;[^"]*color: blue;/);
+  });
+
+  it('will write the same document without one', async () => {
+    const Body = () => <p style={{ padding: 8 }}>Hi</p>;
+
+    expect(await render(<Body />)).toEqual(
+      await render(
+        <Email>
+          <Body />
+        </Email>
+      )
+    );
+  });
 });
