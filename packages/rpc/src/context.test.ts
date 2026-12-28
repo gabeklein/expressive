@@ -938,6 +938,18 @@ describe("layer", () => {
       }
     }
 
+    it("will cancel the body of a Response returned after the reply was decided", async () => {
+      const cancel = vi.fn();
+      const res = await open(() => {
+        void Current.send("sent");
+        return new Response(new ReadableStream({ cancel }));
+      }, ok);
+
+      expect(await res.text()).toBe("sent");
+      await tick();
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+
     it("will run nothing below a gate that sends unawaited", async () => {
       const below = vi.fn(ok);
       const res = await open(() => void Current.send(401), below);

@@ -345,7 +345,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
       if (st.decided) {
         if (result !== undefined) console.warn("A value returned after the reply was decided is ignored.");
-        return;
+        return discard(result);
       }
 
       await st.ready();
