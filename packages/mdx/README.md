@@ -1,9 +1,9 @@
 # @expressive/mdx
 
-`.mdx` pages for an [`@expressive/dev`](https://www.npmjs.com/package/@expressive/dev) app, unstyled or on a ready-made look for articles and documentation.
+`.mdx` pages for an [`@expressive/web`](https://www.npmjs.com/package/@expressive/web) app, unstyled or on a ready-made look for articles and documentation.
 
 ```bash
-npm install @expressive/dev @expressive/mdx @expressive/mvc vite
+npm install @expressive/web @expressive/mdx @expressive/mvc vite
 ```
 
 ```tsx

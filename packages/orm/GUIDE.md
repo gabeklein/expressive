@@ -330,7 +330,7 @@ Reads, inserts and writes by id travel, with relations and instance writes. `cou
 
 ### From a server module
 
-With `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module and uses it - no `Remote` to wire:
+With `@expressive/web` or `@expressive/rpc`, a client module imports an entity class from a server module and uses it - no `Remote` to wire:
 
 ```ts
 // api/notes.ts

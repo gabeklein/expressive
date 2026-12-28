@@ -1,8 +1,16 @@
-# @expressive/dev
+# @expressive/web
 
-`expressive dev` and `expressive dev build` for an Expressive app: Vite underneath, `@expressive/dom`
-as the renderer, `@expressive/url` for the tree that `app/` generates, and `@expressive/inspect`
-on the dev server.
+Web apps on Expressive, with one install and one command: pages from files, server calls, `api/`
+routes and static prerendering, over Vite.
+
+```bash
+npm install @expressive/web @expressive/mvc
+npx expressive dev
+```
+
+An app imports everything but Models from this package. `@expressive/dom` renders its pages,
+`@expressive/url` routes the tree `app/` generates, and `@expressive/dev` serves it - for `api/` alone,
+install that one instead.
 
 ## Project layout
 
@@ -29,7 +37,7 @@ api/                      optional server code under /api (api/, below)
   account/index.ts        -               default: the gate for account/ and what is named account; the rest plain code
   store.ts                -               plain code the app doesn't import, never served
 index.ts                  optional server settings: export default config({ port, handle, target })
-server.ts                 optional server entry over the built app from @expressive/dev/fetch or /node (Server entry, below)
+server.ts                 optional server entry over the built app from @expressive/web/fetch or /node (Server entry, below)
 index.dev.ts              optional, dev only: index.ts's settings plus env(), the bindings a host would pass
 index.html                optional custom shell (#root and the entry script are injected if missing)
 vite.config.ts            optional, merged under the host's config
@@ -58,7 +66,7 @@ A Vite plugin can make a file type it compiles into pages, declaring it in its `
 api: { expressiveRoutes: { extensions: [".mdx"], describe: module => ({ label, meta }) } }
 ```
 
-`RouteType` from `@expressive/dev/vite` types the object. Files of a declared type follow these rules:
+`RouteType` from `@expressive/web/vite` types the object. Files of a declared type follow these rules:
 
 - In a route folder each is a page by its plain name, its `default` export the page: `(docs)/guide.mdx` serves
   `/docs/guide`. Parentheses fail generation; `[name]` is a param.
@@ -90,8 +98,8 @@ and `pages`, in place of an `index.tsx`. The folder's own path is then a 404, un
 A project with no Vite config gets `@expressive/mdx`'s plugin added when it is installed; with one, add `mdx()` from
 `@expressive/mdx/vite` to it.
 
-JSX compiles against `@expressive/dev`'s runtime, which is `@expressive/dom`'s. Set
-`"jsxImportSource": "@expressive/dev"` in the app's tsconfig; the types carry dom's `Model`
+JSX compiles against `@expressive/web`'s runtime, which is `@expressive/dom`'s. Set
+`"jsxImportSource": "@expressive/web"` in the app's tsconfig; the types carry dom's `Model`
 augmentation (`Model.get()` and friends), so nothing else is needed.
 
 The tsconfig's `include` must list `api/`, `index.ts` and `index.dev.ts` beside `app/` - nothing
@@ -109,7 +117,7 @@ A route module's `default` export is its route - the only export that counts.
   `index` the folder's own path alone. It never frames: the routes below its folder render without
   it, inside the nearest Route above. It takes the params on its path as props, each typed as the
   `[name]` module's Route declares it, else a string - `({ id }: { id: string })`. Its state is its own.
-- A class extending `Route` from `@expressive/dev`: the route and its level's state - fields,
+- A class extending `Route` from `@expressive/web`: the route and its level's state - fields,
   `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
   `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
   state or guard level with no frame of its own.
@@ -132,7 +140,7 @@ included, and re-render when those change:
 
 ```tsx
 // app/(blog)/index.tsx - /blog, and the frame of every route in (blog)/
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 import { Component, set } from "@expressive/mvc";
 import { posts } from "../../api/blog";
 
@@ -232,7 +240,7 @@ the ones it uses as fields, and the field's initial value sets the param's type 
 
 ```tsx
 // app/(room)/[id]/index.tsx - /room and /room/:id; (notes).tsx beside it serves /room/:id/notes
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 import { set } from "@expressive/mvc";
 import { enter } from "../../../api/room";
 
@@ -248,7 +256,7 @@ export default class Room extends Route {
 
 ```tsx
 // app/(order)/index.tsx - /order alone: a function frames nothing, so the detail below never shows it
-import { Link } from "@expressive/dev";
+import { Link } from "@expressive/web";
 
 export default () => (
   <>
@@ -343,7 +351,7 @@ the folder, and those named for it beside the folder - throw to refuse.
 
 ```ts
 // api/admin/index.ts
-import { Current, Forbidden } from "@expressive/dev/server";
+import { Current, Forbidden } from "@expressive/web/server";
 
 export default () => {
   if (Current.get().cookies.admin !== "root") throw new Forbidden("Admins only.");
@@ -355,7 +363,7 @@ export default () => {
 
 ```ts
 // index.ts
-import { config } from "@expressive/dev";
+import { config } from "@expressive/web";
 
 export default config({
   handle: ({ next }) => db.session(() => next()),
@@ -371,7 +379,7 @@ without a client, write an HTTP route.
 
 `index.ts` runs on the server - in dev on Vite's module runner, in production inside
 `dist/server/index.js`, which serves `dist/client` (with `public/`, copied only there) and the shell
-for client routes, as [handle](#handle) details. Its default export is `config({ ... })` from `@expressive/dev`,
+for client routes, as [handle](#handle) details. Its default export is `config({ ... })` from `@expressive/web`,
 an identity function that types the settings: `target`, `port` and `handle`. Any other key fails
 the dev server and the build by name.
 
@@ -385,10 +393,10 @@ A root `server.ts` beside `index.ts` replaces it - the build bundles it as `dist
 keeping its exports. It imports the app - `handle`, `api/` calls and routes, pages and the shell,
 what the default entry serves - in one of two shapes:
 
-- `@expressive/dev/fetch`: `{ fetch(request, env?, ctx?) }`. The name is the interface, not the
+- `@expressive/web/fetch`: `{ fetch(request, env?, ctx?) }`. The name is the interface, not the
   deploy target - Bun on the node target imports it too. Pages and files come from `env.ASSETS` on
   the fetch target, from `dist/client` on Node.
-- `@expressive/dev/node`: a Node request listener, `(req, res)`, over `dist/client`. Node target
+- `@expressive/web/node`: a Node request listener, `(req, res)`, over `dist/client`. Node target
   only. It answers every request - as Express middleware, `express().use(handler)`, nothing after
   it runs. A request it cannot read gets 400.
 
@@ -411,7 +419,7 @@ Node:
 ```ts
 // server.ts
 import { createServer } from "node:http";
-import handler from "@expressive/dev/node";
+import handler from "@expressive/web/node";
 
 createServer(handler).listen(8080);
 ```
@@ -421,7 +429,7 @@ Bun serves a default export with `fetch` - `bun dist/server/index.js`, on Bun's 
 
 ```ts
 // server.ts
-import app from "@expressive/dev/fetch";
+import app from "@expressive/web/fetch";
 
 export default app;
 ```
@@ -436,7 +444,7 @@ runs the app below and resolves its reply - to return, rewrite or wrap:
 
 ```ts
 // index.ts
-import { config } from "@expressive/dev";
+import { config } from "@expressive/web";
 import { db } from "./db";
 
 export default config({
@@ -496,11 +504,11 @@ export default config({
 
 `env` is the request's bindings - see env and index.dev.ts, below.
 
-`compose(settings)` from `@expressive/dev/server` builds the app without a server, for tests of
+`compose(settings)` from `@expressive/web/server` builds the app without a server, for tests of
 `handle` - pages come from a stubbed `assets`, and options `env` and `ctx` stand in for the host's:
 
 ```ts
-import { compose } from "@expressive/dev/server";
+import { compose } from "@expressive/web/server";
 import settings from "../index.ts";
 
 const app = compose(settings);
@@ -674,7 +682,7 @@ import { rename, Taken } from "../api/account";
   `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
   contract is `@expressive/rpc`'s, under "Classes from a package".
 
-`Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
+`Current` (from `@expressive/web/server`) is the request in progress, readable from any server
 Model or function in a call, a gate or a route: `.url`, `.cookies`, `.request`, `.params`, `.env`,
 and `setHeader` for the reply. Gates and routes also read the body and reply through it - `json()`,
 `text()`, `send()` and `ctx`.
@@ -884,11 +892,11 @@ binding:
 
 ```ts
 // index.ts
-import { config } from "@expressive/dev";
+import { config } from "@expressive/web";
 import { db } from "./db";   // SQLiteConnection.new(types) - no source
 import { d1 } from "./d1";   // the app's adapter from a D1 binding to sql's Engine
 
-declare module "@expressive/dev" { interface Env { DB: D1Database } }
+declare module "@expressive/web" { interface Env { DB: D1Database } }
 
 export default config({
   target: "fetch",
@@ -898,8 +906,8 @@ export default config({
 
 ```ts
 // server.ts
-import type { Env } from "@expressive/dev";
-import app from "@expressive/dev/fetch";
+import type { Env } from "@expressive/web";
+import app from "@expressive/web/fetch";
 import { db } from "./db";
 import { d1 } from "./d1";
 import { sweep } from "./jobs";
@@ -920,7 +928,7 @@ In dev, `index.dev.ts` gives `handle` the same bindings from wrangler's local pl
 
 ```ts
 // index.dev.ts - read by `expressive dev` instead of index.ts; never built
-import type { Env } from "@expressive/dev";
+import type { Env } from "@expressive/web";
 import { getPlatformProxy } from "wrangler";
 import settings from "./index";
 
@@ -944,7 +952,7 @@ prerendered home page for client routes.
 `.env` files are built in - `@expressive/env` covers files, modes and types.
 
 ```ts
-import { env } from "@expressive/dev";
+import { env } from "@expressive/web";
 
 const db = connect(env.DATABASE_URL);
 ```
@@ -955,14 +963,20 @@ const db = connect(env.DATABASE_URL);
 - The same files fill `process.env` in dev, during `dev build` and at the built server's boot, for
   dependencies that read it - keys already set and `NODE_ENV` are left alone. `--no-env` skips
   this; `env` reads the files either way. A script or tool outside these - or a `--no-env` app
-  opting back in - calls `registerEnv()` from `@expressive/dev/server` first.
+  opting back in - calls `registerEnv()` from `@expressive/web/server` first.
 - The mode is `NODE_ENV`, for client and server alike: `development` in dev, `production` for a
   build and for a built server it is unset for. Files load from the working directory, so a
   `vite.config.ts` `root` elsewhere splits the two sides.
 - Run `expressive env` to write `env.d.ts` (a `prepare` script fits); dev only refreshes it when
   `.env` changes. Its keys type `env` and `Env`.
 
-## From 0.7
+## From @expressive/dev
+
+Pages were part of `@expressive/dev` before 0.10. Install `@expressive/web` in its place and rename the
+import in every file, `jsxImportSource` and `env.d.ts` included: each entry kept its name. In a Vite config of
+your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it.
+
+### From 0.7
 
 | 0.7 | 0.8 |
 | --- | --- |
@@ -976,7 +990,7 @@ const db = connect(env.DATABASE_URL);
 | a folder `index` function framing the routes below | a `Route` class with `Layout({ children })` - a function `index` is the folder's own page alone |
 | a class `default` (Model or Component) as route state | a `Route` class |
 | a folder `Catch` handling `NotFound` | `Default({ path })` on the folder's Route |
-| a root `Router` export | gone - the root renders dev's `Router` |
+| a root `Router` export | gone - the root renders the package's `Router` |
 | `api/hello.ts` with verbs | `api/(hello).ts` |
 | `api/account/index.ts` with verbs | `api/(account).ts` beside `api/account/`; an `index.ts` serves no verbs |
 | `api/account.ts` with calls | unchanged |
@@ -1003,14 +1017,12 @@ Nothing is written into the project. The shell, the client entry and the generat
 are virtual, addressed under `/.expressive/`. The router module regenerates when files appear or
 vanish under `app/`, or an edit changes what it generates.
 
-`@expressive/dev/vite` exports `expressive()`, the host's plugins for a hand-written Vite config; add
-`@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
+`@expressive/web/vite` exports `expressive()`, the host's plugins for a hand-written Vite config, hot
+reload included. The CLI adds them and `@expressive/inspect/vite`.
 It also exports `runBuild`, which builds as `expressive dev build` does. Under `expressive dev` the
 command's own host replaces one from the Vite config.
-`@expressive/dev/command` exports `Platform` and `Dev`, for a package that shows an app's pages its own
-way: its command file registers a `Platform` with `Dev.for()` and ships `Dev` - unstable, and not for apps.
-`config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/dev/server`;
-the built app is `@expressive/dev/fetch` or `@expressive/dev/node`. The build generates them over
+`config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/web/server`;
+the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.
 
 ### Prerendering
@@ -1031,7 +1043,7 @@ is skipped unless its Route class has `static paths()`, returning the absolute p
 
 ```tsx
 // app/(blog)/[slug].tsx
-import { Route } from "@expressive/dev";
+import { Route } from "@expressive/web";
 
 const posts = import.meta.glob("../../posts/*.md");
 

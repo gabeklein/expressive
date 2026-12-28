@@ -1,0 +1,108 @@
+---
+name: expressive-dev
+description: The base of an Expressive app over Vite (@expressive/dev) - expressive dev and dev build serving an api/ folder alone, with routes, gates, settings and a server entry. Use when a project installs @expressive/dev without @expressive/web, or when writing a package that shows an app's pages its own way.
+---
+
+# @expressive/dev
+
+`expressive dev` and `expressive dev build` for a project with only `api/`. An app with pages installs `@expressive/web`, which brings this package - its skill is `expressive-web`, and its app imports nothing from here. `app/` or `app.tsx` without it stops both commands.
+
+```bash
+npm install @expressive/dev @expressive/mvc
+```
+
+tsconfig `include`: `["api", "index.ts", "index.dev.ts", "env.d.ts"]`.
+
+## Layout
+
+```
+api/                 (name).ts is a route, anything else plain code
+  (hello).ts         /api/hello
+  photo/[id].ts      /api/photo/:id    a param - no parentheses
+  files/[...rest].ts /api/files/*
+  admin/index.ts     default: the gate for admin/ and what is below
+  store.ts           plain code, never served
+index.ts             optional settings
+index.dev.ts         optional, dev only: settings plus env()
+server.ts            optional server entry
+public/              static files
+```
+
+Any address that is neither a route nor a file is a 404. Calls - `api/` functions a client imports - need pages, so they are `@expressive/web`'s.
+
+## Routes and gates
+
+A route exports a function per method. It returns a `Response`, or a value sent as JSON. Params are strings on `this`; the request is on `Current`.
+
+```ts
+// api/photo/[id].ts
+import { Current, NotFound } from "@expressive/dev/server";
+
+export async function GET(this: { id: string }) {
+  const size = Current.get().url.searchParams.get("size");
+  const photo = await find(this.id, size);
+
+  if (!photo) throw new NotFound();
+  return photo;
+}
+```
+
+- A thrown `HttpError` (`BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, …) answers its status with `{ message }`. Anything else is logged and answers 500.
+- A method the module lacks replies 405; `HEAD` runs `GET`.
+- A folder's `index.ts` default export is its gate, run before everything below it, outermost first. Throw to refuse:
+
+```ts
+// api/admin/index.ts
+import { Current, Unauthorized } from "@expressive/dev/server";
+
+export default () => {
+  if (Current.get().request.headers.get("authorization") != `Bearer ${KEY}`) throw new Unauthorized();
+};
+```
+
+## Settings
+
+```ts
+// index.ts
+import { config } from "@expressive/dev";
+
+export default config({ port: 8080, handle: ({ next }) => db.session(() => next()) });
+```
+
+- `target`: `"node"` (default) or `"fetch"`, which bundles every dependency.
+- `port`: dev and the default node server.
+- `handle({ request, env, ctx, next })`: middleware around every request. Return a `Response`, or nothing to pass. One that wraps the app returns the wrapper's result, with `next()` called inside.
+- `env` from `@expressive/dev` reads `.env` files. `index.dev.ts` sets `settings.env`, the bindings `handle` gets in dev.
+
+## Commands
+
+```
+expressive dev                 dev server; a Model edited in place keeps its state
+expressive dev --port <n>
+expressive dev build           dist/server/index.js
+node dist/server/index.js      run it - port from index.ts, default 3000
+```
+
+A root `server.ts` replaces the built entry. It imports the app from `@expressive/dev/fetch` (`{ fetch(request, env?, ctx?) }`) or `@expressive/dev/node` (a Node listener), which exist only in a build.
+
+`expressive()` from `@expressive/dev/vite` is the same host for a hand-written Vite config; under `expressive dev` it gives way to the command's.
+
+## Another platform
+
+For a package that shows pages its own way, never an app. Unstable.
+
+```ts
+// the package's command file, its "expressive" bin
+import { main } from "@expressive/cli";
+import { Dev, Platform } from "@expressive/dev/command";
+
+class Native extends Platform {
+  name = "@acme/native";
+}
+
+Dev.for(Native);
+
+export default main(import.meta, Dev, { as: "expressive", name: "dev" });
+```
+
+`Platform`'s members and what the package must export are JSDoc on hover. The scan of `app/`, its route rules, `Route` and `Router` stay this package's. A project takes one platform - a second fails `dev` and `dev build`.
