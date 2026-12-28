@@ -16,7 +16,7 @@ export default class Dev extends Model {
    * Call it from a package's command file, never from a module an app imports.
    * A project takes one platform: a second class throws, the same one again does nothing.
    */
-  static platform(Type: Model.Type<Platform>) {
+  static for(Type: Model.Type<Platform>) {
     if (registered && registered !== Type) throw new Error(`${registered.name} and ${Type.name} both show an app's pages - a project takes one platform, so remove one's package.`);
 
     registered = Type;

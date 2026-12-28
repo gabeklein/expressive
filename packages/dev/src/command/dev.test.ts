@@ -76,9 +76,9 @@ it("will run on the platform registered, with its options, and refuse a second",
     name = "@acme/native";
   }
 
-  Dev.platform(Web);
-  Dev.platform(Web);
-  expect(() => Dev.platform(Native)).toThrow("Web and Native both show an app's pages");
+  Dev.for(Web);
+  Dev.for(Web);
+  expect(() => Dev.for(Native)).toThrow("Web and Native both show an app's pages");
 
   expect(await dev(["--open"], out)).toBe(0);
   expect((runDev.mock.lastCall as unknown[])[2]).toMatchObject({ name: "@acme/web", open: true });
