@@ -6,6 +6,7 @@ import { parse } from "./codec";
 import { Current, install } from "./context";
 import { NotFound } from "./errors";
 import { dispatch } from "./http/call";
+import { serverFor } from "./remote";
 
 const signed = (calls: Record<string, unknown>) => Object.fromEntries(Object.keys(calls).map(name => [name, []]));
 
@@ -236,5 +237,72 @@ describe("error ids", () => {
     const endpoints: Endpoint[] = [broken, { pattern: [], signatures: signed(calls), exports: async () => ({ calls, classes: { "#Shut": Shut } }) }];
 
     expect(await call(endpoints, "/", "shut")).toEqual({ status: 500, body: { type: "#Shut", detail: "Shut." } });
+  });
+});
+
+describe("an instance of a class served", () => {
+  const setup = () => {
+    class Note {
+      static server() {
+        return () => {};
+      }
+
+      toJSON() {
+        return { id: 1 };
+      }
+    }
+
+    const loaded = vi.fn(async () => {
+      serverFor({ "/notes/note": { Note } }, { "/notes/note": [] });
+
+      return { calls: {}, classes: {} };
+    });
+
+    const broken = vi.fn(async (): Promise<never> => {
+      throw new Error("Broken module.");
+    });
+
+    const run = async (value: unknown) => {
+      const first: Endpoint = { pattern: ["first"], signatures: { get: [] }, exports: async () => ({ calls: { get: () => value }, classes: {} }) };
+      const endpoints = [first, { pattern: ["notes"], signatures: {}, exports: loaded }, { pattern: ["broken"], signatures: {}, exports: broken }];
+      const request = new Request("http://localhost/first/get", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" });
+
+      return (await dispatch(request, () => endpoints, false)).text();
+    };
+
+    return { Note, loaded, run };
+  };
+
+  it("will be sent with its address, its module loaded to learn it", async () => {
+    const { Note, loaded, run } = setup();
+
+    expect(JSON.parse(await run([new Note()]))).toEqual([{ $class: [{ id: 1 }, "/notes/note"] }]);
+    expect(JSON.parse(await run(new Note()))).toEqual({ $class: [{ id: 1 }, "/notes/note"] });
+    expect(loaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("will look once for a class not served, and not for a plain value", async () => {
+    const { loaded, run } = setup();
+
+    class Other {
+      toJSON() {
+        return "other";
+      }
+    }
+
+    expect(await run({ a: 1, at: new Date(0) })).toContain("$date");
+    expect(loaded).not.toHaveBeenCalled();
+
+    expect(await Promise.all([run(new Other()), run(new Other())])).toEqual([`"other"`, `"other"`]);
+    expect(await run([new Other(), { toJSON: () => 1, constructor: undefined }])).toBe(`["other",1]`);
+    expect(loaded).toHaveBeenCalledTimes(1);
+  });
+
+  it("will not be taken from a client", async () => {
+    const { run } = setup();
+    const take: Endpoint = { pattern: ["take"], signatures: { it: ["value"] }, exports: async () => ({ calls: { it: vi.fn() }, classes: {} }) };
+
+    await run(1);
+    expect(await call([take], "/take", "it", { args: [{ $class: [{ id: 1 }, "/notes/note"] }] })).toMatchObject({ status: 400 });
   });
 });

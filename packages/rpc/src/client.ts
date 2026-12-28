@@ -56,6 +56,36 @@ export function client<T = any>(initial: ClientOptions = {}) {
   const options = { ...initial };
   const { add, define, rebuild } = registry({ ...ERRORS, ...initial.errors });
 
+  const standIns = new Map<string, { fromServer?(value: unknown): unknown }>();
+
+  async function made(text: string): Promise<unknown> {
+    const waited = new Set<object>();
+
+    const read = (value: unknown, addresses: string[]) => {
+      const Type = addresses.map(address => standIns.get(address)).find(Type => Type?.fromServer);
+
+      if (!Type) return value;
+
+      try {
+        return Type.fromServer!(value);
+      } catch (thrown) {
+        if (!(thrown instanceof Promise)) throw thrown;
+        if (waited.has(Type)) return thrown.catch(() => {}), value;
+
+        waited.add(Type);
+        throw thrown;
+      }
+    };
+
+    for (;;)
+      try {
+        return parse(text, read);
+      } catch (thrown) {
+        if (!(thrown instanceof Promise)) throw thrown;
+        await thrown.catch(() => {});
+      }
+  }
+
   function configure(next: ClientOptions): void {
     Object.assign(options, next);
 
@@ -87,7 +117,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
     if (res.status === 204) return undefined;
     if (type === "application/problem+json") throw rebuild(parse(await res.text()) as Problem);
-    if (res.ok && type === "application/json") return parse(await res.text());
+    if (res.ok && type === "application/json") return made(await res.text());
 
     throw Object.assign(new HttpError(await res.text()), { status: res.status });
   }
@@ -102,6 +132,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
    *
    * `through` sends its calls - `call`, unless given.
    * `Base.client({ address, name }, send)` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
+   * Its static `fromServer(value)`, if any, makes each instance a call returns, of what its `toJSON` gave. A promise it throws is awaited and the value tried once more - thrown again, the value arrives as it was sent.
    */
   function clientFor(Base: unknown, path: string, name: string, through: (path: string, name: string, body: unknown[]) => Promise<unknown> = call): unknown {
     const base = Base as { name?: string; client?: (link: Link, send: Send) => unknown } | undefined;
@@ -110,7 +141,12 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
     const id = kebab(name);
 
-    return base.client({ address: `${path.replace(/\/$/, "")}/${id}`, name }, body => through(path, id, [body]));
+    const address = `${path.replace(/\/$/, "")}/${id}`;
+    const Type = base.client({ address, name }, body => through(path, id, [body]));
+
+    standIns.set(address, Type as object);
+
+    return Type;
   }
 
   function node(path: string[], scope: CallOptions): any {

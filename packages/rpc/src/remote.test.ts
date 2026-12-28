@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, expect, it, vi } from "vitest";
 
 import { Current, install, within } from "./context";
-import { serverFor as served } from "./remote";
+import { addressesOf, serverFor as served } from "./remote";
 
 const serverFor = (classes: Record<string, Record<string, unknown>>, gates: Record<string, string[]> = {}) =>
   served(classes, { ...Object.fromEntries(Object.keys(classes).map(address => [address, []])), ...gates });
@@ -148,5 +148,40 @@ describe("serverFor", () => {
     expect(() => serverFor({ "/a/note": { Note }, "/a/lost": { Lost } })).toThrow("/a/lost: Lost has no static server()");
     expect(() => serverFor({ "/a/gone": { Gone: undefined } })).toThrow("/a/gone: Gone has no static server()");
     expect(() => serverFor({ "/a/bare": { Bare: { server: () => ({}) } } })).toThrow("/a/bare: Bare's static server() must return the function answering its requests.");
+  });
+});
+
+describe("addressesOf", () => {
+  class Note {
+    static server() {
+      return () => {};
+    }
+  }
+
+  class Memo extends Note {}
+
+  it("will give where a class, or the nearest it extends, is served", () => {
+    expect(addressesOf(new Memo())).toBeUndefined();
+
+    serverFor({ "/a/note": { Note }, "/b/note": { Note } });
+    expect(addressesOf(new Memo())).toEqual(["/a/note", "/b/note"]);
+
+    serverFor({ "/memo": { Memo } });
+    expect(addressesOf(new Memo())).toEqual(["/memo"]);
+    expect(addressesOf({})).toBeUndefined();
+  });
+
+  it("will leave out an address no longer served", () => {
+    class Old {
+      static server = Note.server;
+    }
+
+    const last = new Map();
+
+    served({ "/old": { Old } }, { "/old": [] }, last);
+    expect(addressesOf(new Old())).toEqual(["/old"]);
+
+    served({}, {}, last);
+    expect(addressesOf(new Old())).toBeUndefined();
   });
 });

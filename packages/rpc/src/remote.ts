@@ -24,9 +24,19 @@ interface Kept {
   call(body: unknown): unknown;
 }
 
+/** The addresses the class of `value`, or the nearest it extends, is served at. */
+export function addressesOf(value: object): string[] | undefined {
+  for (let proto = Object.getPrototypeOf(value); proto; proto = Object.getPrototypeOf(proto)) {
+    const found = [...(KEPT.get(proto.constructor) ?? [])].filter(([, { behind }]) => behind !== CLOSED).map(([address]) => address);
+
+    if (found.length) return found;
+  }
+}
+
 /** The classes a dev host served last, by address - each with the name it is exported by. */
 export type Standing = Map<string, [name: string, type: unknown]>;
 
+const CLOSED = JSON.stringify([""]);
 const KEPT = new WeakMap<object, Map<string, Kept>>();
 
 function setup(run: () => unknown, label: string): (...args: unknown[]) => unknown {

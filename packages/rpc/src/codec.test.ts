@@ -41,6 +41,25 @@ describe("encode", () => {
     expect(encode("text")).toBe("text");
   });
 
+  it("will tag an instance of a class served, its toJSON's value encoded", () => {
+    class Note {
+      constructor(public at: Date, public inner?: Note) {}
+
+      toJSON() {
+        return { at: this.at, inner: this.inner };
+      }
+    }
+
+    const named = (value: object) => (value instanceof Note ? ["/a/note", "/note"] : undefined);
+    const value = [new Note(new Date(0), new Note(new Date(1)))];
+
+    expect(encode(value, named)).toEqual([{
+      $class: [{ at: { $date: new Date(0).toISOString() }, inner: { $class: [{ at: { $date: new Date(1).toISOString() } }, "/a/note", "/note"] } }, "/a/note", "/note"],
+    }]);
+    expect(encode(value)).toEqual([{ at: { $date: new Date(0).toISOString() }, inner: { at: { $date: new Date(1).toISOString() } } }]);
+    expect(encode({ $class: ["x", "/note"] }, named)).toEqual({ $escape: { $class: ["x", "/note"] } });
+  });
+
   it("will refuse a circular structure, but not a value seen twice", () => {
     const shared = { n: 1 };
     const loop: Record<string, unknown> = {};
@@ -80,6 +99,14 @@ describe("decode", () => {
     expect(1 in back.list && 0 in back.list).toBe(true);
     expect(back.escaped).toEqual({ $set: "plain" });
     expect(back.nested.deep[0].at).toEqual(when);
+  });
+
+  it("will read an instance through what is given, inner first, and refuse one without", () => {
+    const read = (value: unknown, addresses: string[]) => ({ value, addresses });
+    const sent = { $class: [{ inner: { $class: [{ $date: new Date(0).toISOString() }, "/b"] } }, "/a", "/c"] };
+
+    expect(decode(sent, read)).toEqual({ value: { inner: { value: new Date(0), addresses: ["/b"] } }, addresses: ["/a", "/c"] });
+    expect(() => decode(sent)).toThrow("Cannot take an instance of a class.");
   });
 
   it("will read plain JSON as itself", () => {
