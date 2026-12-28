@@ -345,6 +345,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 
     if (gate && below) {
       if (st.decided) return;
+      if (!handler) throw new TypeError("A gate's fetch handler returned no Response - it answers the request, so return one.");
       verdict(run, result, !!st.pending);
     }
 

@@ -395,7 +395,7 @@ describe("an index", () => {
     });
 
     expect(await apiErrors(root, SOURCES)).toEqual([
-      "api/a/index.ts: Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.",
+      "api/a/index.ts: Exports nothing - an index is its folder's gate, export default () => Session.new(), or calls.",
       "api/b/index.ts: `Default` is not served - did you mean `default`?",
       "api/c/index.ts: exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(c).ts.",
     ]);

@@ -163,7 +163,7 @@ export default () => Session.new();   // its async new() verifies the token, thr
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
 - Returning nothing, `null`, `false`, `0` or `""` refuses with a 403 - nothing also warns once on the server, as a likely missing `return`. A returned `Error` refuses as if thrown.
-- Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other truthy value only passes - read a Model below by its `.get()`.
+- Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - a handler returning no `Response` is a logged 500. The reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other truthy value only passes - read a Model below by its `.get()`.
 - `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on, anything else falsy withholds it:
 
   ```ts

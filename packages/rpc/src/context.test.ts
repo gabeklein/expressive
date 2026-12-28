@@ -535,7 +535,7 @@ describe("layer", () => {
     const below = vi.fn(ok);
 
     for (const value of [undefined, null, false, 0, ""])
-      for (const gate of [() => value, async () => value, () => () => value]) {
+      for (const gate of [() => value, async () => value]) {
         const res = await open(gate, below);
 
         expect([res.status, await res.json()]).toEqual([403, { message: "Forbidden" }]);
@@ -581,9 +581,17 @@ describe("layer", () => {
     expect(await res.text()).toBe("handled");
     expect(handler).toHaveBeenCalledWith(expect.any(Request), env, expect.objectContaining({ props: {} }));
     expect(await (await open(() => () => {})).status).toBe(204);
-    expect(await (await open(() => () => true, ok)).text()).toBe("below");
     expect((await open(() => () => () => {})).status).toBe(500);
     expect(error).toHaveBeenCalledWith(new TypeError("A fetch handler returned a function - return a Response."));
+  });
+
+  it("will refuse when a gate's fetch handler returns no Response, nothing below it run", async () => {
+    const below = vi.fn(ok);
+
+    for (const value of [undefined, false, true, "denied"]) expect((await open(() => () => value, below)).status).toBe(500);
+
+    expect(below).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(new TypeError("A gate's fetch handler returned no Response - it answers the request, so return one."));
   });
 
   it("will hand an unbound request's fetch handler an empty env", async () => {
@@ -977,10 +985,22 @@ describe("layer", () => {
     });
 
     it("will run nothing below a gate that sends unawaited", async () => {
+      class Slow extends Model {
+        async new() {
+          await tick();
+        }
+      }
+
       const below = vi.fn(ok);
       const res = await open(() => void Current.send(401), below);
+      const waited = await open(() => {
+        Slow.new();
+        void Current.send(401);
+        return true;
+      }, below);
 
-      expect(res.status).toBe(401);
+      await tick();
+      expect([res.status, waited.status]).toEqual([401, 401]);
       expect(below).not.toHaveBeenCalled();
       expect(error).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();

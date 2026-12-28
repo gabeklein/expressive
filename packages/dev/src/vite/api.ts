@@ -24,7 +24,7 @@ const STALE = "export const Params is gone - a param is a [name] folder or file 
 
 const INDEX = /(^|\/)index\.[^/.]+$/;
 
-const NO_GATE = "Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.";
+const NO_GATE = "Exports nothing - an index is its folder's gate, export default () => Session.new(), or calls.";
 
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
