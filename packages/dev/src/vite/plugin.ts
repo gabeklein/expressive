@@ -1020,6 +1020,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
       const routing: Api = {
         prefix: apiPrefix,
+        last: new Map(),
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
@@ -1027,6 +1028,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
 
       let serverTable: Promise<ServerTable> | undefined;
       let lastTable: ServerTable | undefined;
+      const serverLast: Api["last"] = new Map();
 
       /**
        * The `_` modules that serve as routes; those that break the rules serve nothing, each a gate refusing every call at or below it.
@@ -1097,7 +1099,7 @@ export function host(dotenv: boolean, kept?: Kept): Plugin<Host> {
         let table: Promise<ServerTable> | undefined;
         const once = () => (table ??= serverTabled());
 
-        return { prefix: base.slice(0, -1), routes: async () => (await once()).routes, table: once };
+        return { prefix: base.slice(0, -1), last: serverLast, routes: async () => (await once()).routes, table: once };
       };
 
       /** Whether a POST names one of `paths`, a module's calls. */

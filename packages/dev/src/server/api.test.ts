@@ -554,6 +554,30 @@ describe("api calls", () => {
       expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual({ "/api/notes/t": [] });
     });
 
+    it("will shut a class out of the others in dev once its module or its folder can't load, until it does again", async () => {
+      let broken = false;
+      let gone = false;
+      const T = Table();
+      const load = async () => {
+        if (broken) throw new Error("Broken.");
+        return { T };
+      };
+      const api: Api = { prefix: "/api", last: new Map(), routes: () => [table(["notes"]), table(["staff"], load), ...(broken ? [gate(["staff"])] : [])] };
+      const server: Api = { prefix: "", last: new Map(), routes: async () => { if (gone) throw new Error("No table."); return [table(["home"], async () => ({ T: Home }))]; } };
+      const Home = Table();
+      const app = compose({}, { api, server, dev: true });
+      const lists = async () => (await app(new Request("http://localhost/api/notes/t", call([{}])))).json();
+      const open = { "/api/notes/t": [], "/api/staff/t": [], "/home/t": [] };
+
+      expect(await lists()).toEqual(open);
+      broken = true;
+      expect(await lists()).toEqual({ ...open, "/api/staff/t": [""] });
+      gone = true;
+      expect(await lists()).toEqual({ ...open, "/api/staff/t": [""], "/home/t": [""] });
+      broken = gone = false;
+      expect(await lists()).toEqual(open);
+    });
+
     it("will set up a class at its own address when handle throws before it is called", async () => {
       const api: Api = { prefix: "/api", routes: () => [table(["notes"])] };
       const app = compose({ handle: () => { throw new Forbidden("Held."); } }, { api });
