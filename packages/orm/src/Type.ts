@@ -569,6 +569,22 @@ abstract class Type extends Model {
     throw new Error(`${this}.columns is read-only.`);
   }
 
+  /**
+   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read.
+   *
+   * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
+   */
+  toJSON(): object {
+    const { fields } = this.constructor as typeof Type;
+    const { parts = [] } = fields.get("id")!;
+
+    return Object.fromEntries(Object.entries(this.columns).filter(([key]) => {
+      const field = fields.get(key)!;
+
+      return field.read || key == "id" || parts.includes(field);
+    }));
+  }
+
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */
   protected async onDelete?(): Promise<void>;
 
