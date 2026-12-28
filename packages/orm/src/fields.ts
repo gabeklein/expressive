@@ -78,15 +78,16 @@ function field<T, F extends Field = Field>(
     const type = subject.constructor as Type.Class;
     let fields = FIELDS.get(type);
 
-    if (!fields)
-      FIELDS.set(type, fields = new Map());
-
-    if (!fields.has(key)) {
+    if (!fields) {
       const taken = typeof subject.toJSON != "function" ? "toJSON" : Object.hasOwn(subject, "columns") && "columns";
 
       if (taken)
         throw new Error(`${type.name}.${taken} can't be a property - it would replace Type's own. Name it otherwise; { column: "${taken}" } keeps a column's name.`);
 
+      FIELDS.set(type, fields = new Map());
+    }
+
+    if (!fields.has(key)) {
       const field = create(key, type);
 
       for (const other of fields.values())
