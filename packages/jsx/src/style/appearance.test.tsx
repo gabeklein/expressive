@@ -5,6 +5,7 @@ import * as hot from '@expressive/mvc/hot';
 
 import { createAppearanceRoute, createStyleScope, resolveAppearance, styled as hasStyles } from './appearance';
 import { Style, style as register } from './stylesheet';
+import { render as renderOn } from '../render/render';
 import { attached, flushMicrotasks, mount, render, rules, styled, useHost } from '../../test.setup';
 
 useHost(styled);
@@ -883,6 +884,38 @@ describe('authoring scope', () => {
     const term = place(<><Maker /><Shower /></>).querySelector('dfn')!;
 
     expect(term.className).toBe('Shower_term');
+  });
+
+  it('will keep the rules of the component that wrote a node, in a render on another host', () => {
+    const other = attached();
+
+    class Frame extends Component {
+      children?: Component.Node = undefined;
+
+      new() {
+        return renderOn(<main>{this.children}</main>, other, { ...styled });
+      }
+
+      render() {
+        return null;
+      }
+    }
+
+    function Plain() {
+      return <Frame><i>plain</i></Frame>;
+    }
+
+    function Author() {
+      return <Frame><dfn _term>term</dfn></Frame>;
+    }
+
+    style(Author, { _term: { color: 'red' } });
+
+    place(<Author />);
+    expect(other.querySelector('dfn')!.className).toBe('Author_term');
+
+    place(<Plain />);
+    expect(other.querySelector('i')!.className).toBe('');
   });
 
   it('will keep base declarations of a wrapper on its roots', () => {
