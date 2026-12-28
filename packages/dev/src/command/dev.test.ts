@@ -65,7 +65,7 @@ it("will list build in help", async () => {
   expect(out.log.mock.calls[0][0]).toMatch(/^Usage: expressive dev \[options\] \[command\]\n[^]*build +Build for production/);
 });
 
-it("will run on the platform registered, with its options, and refuse a second", async () => {
+it("will run on the platform registered, with its options, and run nothing with a second", async () => {
   class Web extends Platform {
     static help = "Web options";
     name = "@acme/web";
@@ -78,7 +78,6 @@ it("will run on the platform registered, with its options, and refuse a second",
 
   Dev.for(Web);
   Dev.for(Web);
-  expect(() => Dev.for(Native)).toThrow("Web and Native both show an app's pages");
 
   expect(await dev(["--open"], out)).toBe(0);
   expect((runDev.mock.lastCall as unknown[])[2]).toMatchObject({ name: "@acme/web", open: true });
@@ -87,4 +86,16 @@ it("will run on the platform registered, with its options, and refuse a second",
   expect(await dev(["--no-html"], out)).toBe(2);
   expect(await dev(["--help"], out)).toBe(0);
   expect(out.log.mock.lastCall![0]).toMatch(/Web options:\n +--open/);
+
+  vi.clearAllMocks();
+  Dev.for(Native);
+
+  for (const argv of [[], ["build"]]) {
+    expect(await dev(argv, out)).toBe(1);
+    expect(out.error).toHaveBeenLastCalledWith("Native and Web each show an app's pages - a project takes one platform, so remove the other packages.");
+  }
+
+  expect(runDev).not.toHaveBeenCalled();
+  expect(buildApp).not.toHaveBeenCalled();
+  expect(await dev(["--help"], out)).toBe(0);
 });

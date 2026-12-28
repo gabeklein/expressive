@@ -4,7 +4,14 @@ import { Model } from "@expressive/mvc";
 import type { Platform } from "../platform";
 import { Browser } from "../web";
 
-let registered: Model.Type<Platform> | undefined;
+const registered = new Set<Model.Type<Platform>>();
+
+/** Throws where packages registered more than one platform. */
+export function onePlatform() {
+  const names = [...registered].map(({ name }) => name).sort();
+
+  if (names.length > 1) throw new Error(`${names.join(" and ")} each show an app's pages - a project takes one platform, so remove the other packages.`);
+}
 
 /** `expressive dev`, with `build` below it. Unstable, as `Platform` is. */
 export default class Dev extends Model {
@@ -14,15 +21,13 @@ export default class Dev extends Model {
    * Show an app's pages with `Type`, its options and commands added to `expressive dev`.
    *
    * Call it from a package's command file, never from a module an app imports.
-   * A project takes one platform: a second class throws, the same one again does nothing.
+   * A project takes one platform: with a second class, `dev` and `dev build` fail. The same one again does nothing.
    */
   static for(Type: Model.Type<Platform>) {
-    if (registered && registered !== Type) throw new Error(`${registered.name} and ${Type.name} both show an app's pages - a project takes one platform, so remove one's package.`);
-
-    registered = Type;
+    registered.add(Type);
   }
 
-  platform: Platform = add(registered ?? Browser);
+  platform: Platform = add([...registered][0] ?? Browser);
 
   port = opt({ short: "p", type: "number", valid: n => Number.isInteger(n) && n >= 0 && n <= 65535, help: "port to listen on - over index.ts's port and Vite's" });
 
@@ -36,6 +41,8 @@ export default class Dev extends Model {
   });
 
   async run() {
+    onePlatform();
+
     const { runDev } = await import("../vite/dev");
 
     await runDev(process.cwd(), { inspect: this.inspect, port: this.port, env: this.env }, this.platform);
