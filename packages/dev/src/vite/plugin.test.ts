@@ -1255,9 +1255,7 @@ describe("vite host", () => {
     "app/(shop)/index.tsx": "import { price } from '../../api/shop'; export default () => price",
     "app/(tally)/index.tsx": "import { add, bound } from '../../api/tally'; export default () => [add, bound]",
     "api/tally.ts": `
-      import type { Model } from "@expressive/mvc";
-import { Current } from "@expressive/rpc";
-import { Web } from "@expressive/web/web";
+      import { Current } from "@expressive/rpc";
       export class Over extends Error { status = 409 }
       export async function add(a: number, b: number) { if (a > 9) throw new Over("Too big"); return a + b }
       export async function bound() { return ((globalThis.hostCurrent ?? Current).get().env as any).NAME; }

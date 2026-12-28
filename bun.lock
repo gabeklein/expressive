@@ -388,6 +388,7 @@
         "@expressive/cli": "^0.4.0",
         "@expressive/dev": "^0.9.0",
         "@expressive/dom": "^0.14.3",
+        "@expressive/env": "^0.2.4",
         "@expressive/url": "^0.13.1",
         "vite": "^8.3.0",
       },

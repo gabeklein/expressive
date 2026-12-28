@@ -15,6 +15,6 @@ An app with pages moves by its imports. Replace `@expressive/dev` with `@express
 
 - `expressive dev` and `expressive dev build` work as before. With pages and only `@expressive/dev` installed they stop, naming `@expressive/web`.
 - `@expressive/dev` no longer exports `Link`, `NavLinks`, the styling and rendering names, `/jsx-runtime` or `/jsx-dev-runtime`, and no longer depends on `@expressive/dom`.
-- `expressive()` from `/vite` includes hot reload. Remove `hot()` from `@expressive/dom/vite` beside it.
+- `expressive()` from `/vite` includes hot reload. Remove `hot()` from `@expressive/dom/vite` beside it: with both, the page fails to load.
 - `runBuild` from `@expressive/dev/vite` takes a platform in place of `html`, which moved to `@expressive/web/vite`'s.
 - `@expressive/mdx` runs on `@expressive/web`, still picked up where it is installed.

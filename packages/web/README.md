@@ -974,7 +974,7 @@ const db = connect(env.DATABASE_URL);
 
 Pages were part of `@expressive/dev` before 0.10. Install `@expressive/web` in its place and rename the
 import in every file, `jsxImportSource` and `env.d.ts` included: each entry kept its name. In a Vite config of
-your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it.
+your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it, and with both the page fails to load.
 
 ### From 0.7
 
