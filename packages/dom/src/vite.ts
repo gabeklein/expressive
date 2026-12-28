@@ -13,9 +13,9 @@ const COMPONENT = /^[A-Z]/;
 const RENDERER = /^@expressive\/(dom|jsx)(\/|$)/;
 const FUNCTION = ['ArrowFunctionExpression', 'FunctionExpression'];
 const RUNTIME = /\/jsx-(dev-)?runtime$/;
-const REFRESH = '@expressive/dom/jsx-dev-runtime';
+const DOM_RUNTIME = '@expressive/dom/jsx-dev-runtime';
 const REEXPORT = /\b(?:export\s*\*|(?:import|export)\s*\{[^}]*\bhot\b[^}]*\})\s*from\s*["']([^"']+\/jsx-dev-runtime)["']/g;
-const DEFAULT = '__default';
+const DEFAULT = '__expressive_default';
 
 const imports = (body: Node[]) => body.filter((node) => node.type == 'ImportDeclaration');
 
@@ -40,7 +40,7 @@ function nameDefault(code: string, body: Node[]) {
   if (/Declaration$/.test(declaration.type))
     return code.slice(0, declaration.start) + code.slice(declaration.start).replace(/^(class|(?:async\s+)?function(?:\s*\*)?)\s*/, `$1 ${DEFAULT} `);
 
-  return `${code.slice(0, node.start)}${code.slice(node.start).replace(/^export[^]*?\bdefault\b/, `const ${DEFAULT} =`)}\nexport { ${DEFAULT} as default };`;
+  return `${code.slice(0, node.start)}${code.slice(node.start).replace(/^export(?:\s|\/\*[^]*?\*\/|\/\/.*)*default\b/, `const ${DEFAULT} =`)}\nexport { ${DEFAULT} as default };`;
 }
 
 /**
@@ -235,7 +235,7 @@ export default function expressive(): Plugin {
     if (RENDERER.test(source)) return true;
     if (passed.includes(source)) return false;
 
-    const file = (await locate(source, importer))?.split('?')[0];
+    const file = (await locate(source, importer).catch(() => undefined))?.split('?')[0];
 
     if (!file) return false;
 
@@ -259,7 +259,7 @@ export default function expressive(): Plugin {
       if (await runtimes.get(dev)) return dev;
     }
 
-    return sources.some((source) => RENDERER.test(source)) ? REFRESH : undefined;
+    return sources.some((source) => RENDERER.test(source)) ? DOM_RUNTIME : undefined;
   }
 
   return {
@@ -280,7 +280,7 @@ export default function expressive(): Plugin {
     },
     configResolved(config) {
       root = config.root;
-      locate = config.createResolver();
+      locate = config.createResolver?.() ?? locate;
     },
     async transform(code, id, options) {
       const [file] = id.split('?');

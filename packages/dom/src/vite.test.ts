@@ -151,7 +151,7 @@ it('will name a module by its path from the project root', async () => {
   const plugin = expressive();
   const context = { parse: parseAst, resolve: async () => null };
 
-  (plugin.configResolved as Function)({ root: '/project', createResolver: () => async () => undefined });
+  (plugin.configResolved as Function)({ root: '/project' });
 
   const { code } = await (plugin.transform as Function).call(context, 'class A {}', '/project/src/app.js');
   const outside = await (plugin.transform as Function).call(context, 'class A {}', '/elsewhere/app.js');
@@ -160,7 +160,7 @@ it('will name a module by its path from the project root', async () => {
   expect(outside.code).toContain('accept("/elsewhere/app.js",');
 });
 
-it('will append the binding and keep source maps', async () => {
+it('will append the binding', async () => {
   const { code, map } = (await transform('class A {}', '/src/app.js?t=123'))!;
 
   expect(code).toContain(`import { accept as __accept } from '@expressive/mvc/hot';`);
@@ -252,23 +252,24 @@ describe('unnamed default', () => {
   const code = async (source: string) => (await transform(DOM + CARD + source))!.code;
 
   it.each([
-    ['a function', 'export default function () { return jsxDEV("p", {}); }', 'export default function __default () { return'],
-    ['an async function', 'export default async function () { return jsxDEV("p", {}); }', 'export default async function __default () { return'],
-    ['an arrow', 'export default () => jsxDEV("p", {});', 'const __default = () => jsxDEV("p", {});'],
-    ['an expression body', 'export default ({ list }) => { return list.map(() => jsxDEV("li", {})); };', 'const __default = ({ list }) =>']
+    ['a function', 'export default function () { return jsxDEV("p", {}); }', 'export default function __expressive_default () { return'],
+    ['an async function', 'export default async function () { return jsxDEV("p", {}); }', 'export default async function __expressive_default () { return'],
+    ['one with a comment', 'export /* default */ default () => jsxDEV("p", {});', 'const __expressive_default = () =>'],
+    ['an arrow', 'export default () => jsxDEV("p", {});', 'const __expressive_default = () => jsxDEV("p", {});'],
+    ['an expression body', 'export default ({ list }) => { return list.map(() => jsxDEV("li", {})); };', 'const __expressive_default = ({ list }) =>']
   ])('will register %s rendering JSX', async (_, source, bound) => {
     const output = await code(source);
 
     expect(output).toContain(bound);
-    expect(output).toContain('__refresh("/src/app.js", { Card, default: __default });');
+    expect(output).toContain('__refresh("/src/app.js", { Card, default: __expressive_default });');
   });
 
   it('will export a bound expression', async () => {
-    expect(await code('export default () => jsxDEV("p", {});')).toContain('export { __default as default };');
+    expect(await code('export default () => jsxDEV("p", {});')).toContain('export { __expressive_default as default };');
   });
 
   it('will register one with no other component', async () => {
-    expect(await inject(DOM + 'export default () => jsxDEV("p", {});')).toContain('{ default: __default }');
+    expect(await inject(DOM + 'export default () => jsxDEV("p", {});')).toContain('{ default: __expressive_default }');
   });
 
   it.each([
@@ -278,15 +279,15 @@ describe('unnamed default', () => {
     const { code } = (await transform(`${runtime}class Store {}\nexport default ${source};`))!;
 
     expect(code).not.toContain('__refresh');
-    expect(code).toContain('"default": __default');
+    expect(code).toContain('"default": __expressive_default');
   });
 
   it('will patch a class', async () => {
     const output = await code('export default class extends Card {}');
 
-    expect(output).toContain('export default class __default extends Card {}');
-    expect(output).toContain('__accept("/src/app.js", { default: __default })');
-    expect(output).toContain('__default = __hot.default;');
+    expect(output).toContain('export default class __expressive_default extends Card {}');
+    expect(output).toContain('__accept("/src/app.js", { default: __expressive_default })');
+    expect(output).toContain('__expressive_default = __hot.default;');
   });
 });
 
@@ -303,6 +304,7 @@ describe('runtime of another package', () => {
     const plugin = expressive();
     const resolver = vi.fn(async (id: string) => {
       const file = `${id.split('/')[0]}.js`;
+      if (id == 'closed/jsx-dev-runtime') throw new Error('Missing specifier');
       return file in files ? `${join(root, file)}?v=1` : id == 'gone/jsx-dev-runtime' ? join(root, 'gone.js') : undefined;
     });
 
@@ -335,6 +337,7 @@ describe('runtime of another package', () => {
     ['without dom\'s hot', { 'host.js': "export { jsxDEV } from '@expressive/dom/jsx-dev-runtime';" }],
     ['re-exporting itself', { 'host.js': "export * from 'host/jsx-dev-runtime';" }],
     ['which can not be read', { 'host.js': "export * from 'gone/jsx-dev-runtime';" }],
+    ['which does not export it', { 'host.js': "export * from 'closed/jsx-dev-runtime';" }],
     ['which can not be resolved', {}]
   ])('will not register components on one %s', async (_, files) => {
     const { run } = await hosted(files as Record<string, string>);
@@ -363,9 +366,9 @@ describe('exports', () => {
     ['a default declaration', 'export default function App() {}', '"default": App'],
     ['a default specifier', 'export { Store as default };', '"default": Store'],
     ['a default snapshot by local name', 'export default Store;', '"default": Store'],
-    ['an unnamed default function', 'export default function () {}', '"default": __default'],
-    ['an unnamed default class', 'export default class {}', '"default": __default'],
-    ['a default expression', 'export default { a: 1 };', '"default": __default']
+    ['an unnamed default function', 'export default function () {}', '"default": __expressive_default'],
+    ['an unnamed default class', 'export default class {}', '"default": __expressive_default'],
+    ['a default expression', 'export default { a: 1 };', '"default": __expressive_default']
   ])('will record %s', async (_, code, expected) => {
     expect(await exports(code)).toBe(expected);
   });
@@ -519,16 +522,16 @@ describe('replaced export', () => {
 
   it('will refresh an edited unnamed default', async () => {
     const next = () => 1;
-    const { hot } = await edit(page, { __default: App }, page, { __default: next }, { default: next });
+    const { hot } = await edit(page, { __expressive_default: App }, page, { __expressive_default: next }, { default: next });
 
     expect(hot.invalidate).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['an unnamed default takes a name', page, { __default: App }, DOM + 'export default function Page() {}', { Page: () => 1 }, 'Page'],
-    ['an unnamed default stops rendering JSX', page, { __default: App }, DOM + 'export default () => null;', { __default: () => null }, '__default'],
+    ['an unnamed default takes a name', page, { __expressive_default: App }, DOM + 'export default function Page() {}', { Page: () => 1 }, 'Page'],
+    ['an unnamed default stops rendering JSX', page, { __expressive_default: App }, DOM + 'export default () => null;', { __expressive_default: () => null }, '__expressive_default'],
     ['a component becomes a class', DOM + 'export default function Page() {}', { Page: App }, 'export default class Page {}', { Page: Store }, 'Page'],
-    ['a class outside the binding changes', 'class A {}\nexport default mixin();', { A: Store, __default: Store }, 'class A {}\nexport default mixin();', { A: Store, __default: class extends Model {} }, '__default']
+    ['a class outside the binding changes', 'class A {}\nexport default mixin();', { A: Store, __expressive_default: Store }, 'class A {}\nexport default mixin();', { A: Store, __expressive_default: class extends Model {} }, '__expressive_default']
   ])('will invalidate importers when %s', async (_, from, before, to, after, local) => {
     const { hot } = await edit(from, before, to, after, { default: (after as any)[local] });
 

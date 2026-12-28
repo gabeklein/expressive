@@ -1,6 +1,5 @@
 ---
 "@expressive/dom": patch
-"@expressive/mvc": patch
 "@expressive/react": patch
 ---
 

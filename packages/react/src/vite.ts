@@ -10,7 +10,7 @@ const RUNTIMES = ['@expressive/mvc', '@expressive/mvc/hot'];
 const STYLED = '@expressive/react/jsx-dev-runtime';
 const REFRESH_REG = 'function $RefreshReg$(';
 const REFRESH_SIG = 'function $RefreshSig$(';
-const DEFAULT = '__default';
+const DEFAULT = '__expressive_default';
 
 function installed(root: string) {
   const from = createRequire(resolve(root, 'package.json'));
@@ -65,7 +65,7 @@ function nameDefault(code: string, body: Node[]) {
   if (/Declaration$/.test(declaration.type))
     return code.slice(0, declaration.start) + code.slice(declaration.start).replace(/^(class|(?:async\s+)?function(?:\s*\*)?)\s*/, `$1 ${DEFAULT} `);
 
-  return `${code.slice(0, node.start)}${code.slice(node.start).replace(/^export[^]*?\bdefault\b/, `const ${DEFAULT} =`)}\nexport { ${DEFAULT} as default };`;
+  return `${code.slice(0, node.start)}${code.slice(node.start).replace(/^export(?:\s|\/\*[^]*?\*\/|\/\/.*)*default\b/, `const ${DEFAULT} =`)}\nexport { ${DEFAULT} as default };`;
 }
 
 /**
@@ -192,8 +192,8 @@ ${update}
     for (const key in __exports) {
       const after = next[key];
       const { prototype, name } = Object(after);
-      const hosted = __bound[key].startsWith('class ') ? prototype instanceof __Model || prototype?.isReactComponent : !(prototype instanceof __Model) && typeof after == 'function' && /^[A-Z]/.test(name);
-      if (after !== __exports[key] && !(hosted && __bound[key] == __next[key])) changed ||= key;
+      const hosted = __bound[key]?.startsWith('class ') ? prototype instanceof __Model || prototype?.isReactComponent : !(prototype instanceof __Model) && typeof after == 'function' && /^[A-Z]/.test(name);
+      if (after !== __exports[key] && !(hosted && __bound[key] && __bound[key] == __next[key])) changed ||= key;
       __exports[key] = after;
     }
     __bound = __next;

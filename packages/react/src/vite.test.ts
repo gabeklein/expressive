@@ -166,7 +166,7 @@ it('will name a module by its path from the project root', async () => {
   expect(outside.code).toContain('accept("/elsewhere/app.js",');
 });
 
-it('will append the binding and keep source maps', async () => {
+it('will append the binding', async () => {
   const { code, map } = (await transform('class A {}', '/src/app.js?t=123'))!;
 
   expect(code).toContain(`import { accept as __accept } from '@expressive/mvc/hot';`);
@@ -207,9 +207,9 @@ describe('exports', () => {
     ['will record a default function', 'export default function App() {}', '"default": App'],
     ['will record a default specifier', 'export { Store as default };', '"default": Store'],
     ['will record a default snapshot by local name', 'export default Store;', '"default": Store'],
-    ['will record an unnamed default function', 'export default function () {}', '"default": __default'],
-    ['will record an unnamed default class', 'export default class {}', '"default": __default'],
-    ['will record a default expression', 'export default { a: 1 };', '"default": __default']
+    ['will record an unnamed default function', 'export default function () {}', '"default": __expressive_default'],
+    ['will record an unnamed default class', 'export default class {}', '"default": __expressive_default'],
+    ['will record a default expression', 'export default { a: 1 };', '"default": __expressive_default']
   ])('%s', async (_, code, expected) => {
     expect(await exports(code)).toBe(expected);
   });
@@ -335,17 +335,17 @@ describe('update', () => {
 
 describe('unnamed default', () => {
   it.each([
-    ['a class', 'export default class extends A {}', 'export default class __default extends A {}'],
-    ['a function', 'export default async function () {}', 'export default async function __default () {}'],
-    ['an expression', 'export default () => null;', 'const __default = () => null;'],
-    ['an expression by a later export', 'export default () => null;', '\nexport { __default as default };']
+    ['a class', 'export default class extends A {}', 'export default class __expressive_default extends A {}'],
+    ['a function', 'export default async function () {}', 'export default async function __expressive_default () {}'],
+    ['an expression', 'export /* default */ default () => null;', 'const __expressive_default = () => null;'],
+    ['an expression by a later export', 'export default () => null;', '\nexport { __expressive_default as default };']
   ])('will name %s', async (_, code, expected) => {
     expect((await transform(`class A {}\n${code}`))!.code).toContain(expected);
   });
 
   it('will patch a class', async () => {
-    expect(await inject('export default class extends A {}')).toContain('__accept("/src/app.js", { default: __default })');
-    expect(await inject('export default class extends A {}')).toContain('__default = __hot.default;');
+    expect(await inject('export default class extends A {}')).toContain('__accept("/src/app.js", { default: __expressive_default })');
+    expect(await inject('export default class extends A {}')).toContain('__expressive_default = __hot.default;');
   });
 });
 
@@ -371,17 +371,25 @@ describe('replaced export', () => {
   }
 
   it.each([
-    ['an unnamed function', page, { A, __default: Page }, page, () => 1],
-    ['a default taking a name', page, { A, __default: Page }, 'class A {}\nexport default function Page() {}', Edited],
+    ['an unnamed function', page, { A, __expressive_default: Page }, page, () => 1],
+    ['a default taking a name', page, { A, __expressive_default: Page }, 'class A {}\nexport default function Page() {}', Edited],
     ['a component replacing a class', 'export default class Page {}', { Page: Store }, 'export default function Page() {}', Page],
-    ['a class the binding can not patch', 'class A {}\nexport default mixin();', { A, __default: Store }, 'class A {}\nexport default mixin();', class extends Model {}],
+    ['a class the binding can not patch', 'class A {}\nexport default mixin();', { A, __expressive_default: Store }, 'class A {}\nexport default mixin();', class extends Model {}],
     ['a class which is not a Model', 'export default class Plain {}', { Plain }, 'export default class Plain {}', class Plain {}]
   ])('will invalidate importers for %s', async (_, from, before, to, value) => {
-    const local = to.includes('Plain') ? 'Plain' : to.includes('Page') ? 'Page' : '__default';
+    const local = to.includes('Plain') ? 'Plain' : to.includes('Page') ? 'Page' : '__expressive_default';
     const invalidate = await edit(from, before, to, { A, [local]: value }, value);
 
     expect(invalidate).toHaveBeenCalledOnce();
     expect(invalidate).toHaveBeenCalledWith('"default" export cannot be hot-patched.');
+  });
+
+  it('will invalidate importers of an export the newer module did not have', async () => {
+    const { hot } = await run(page, { locals: { A, __expressive_default: Page }, data: { expressive: {}, expressiveAt: 2, expressiveBound: {} }, at: 1 });
+
+    hot.accept.mock.calls[0][0]({ default: Edited });
+
+    expect(hot.invalidate).toHaveBeenCalledOnce();
   });
 
   it('will leave a React class to React Refresh', async () => {
@@ -398,7 +406,7 @@ describe('replaced export', () => {
 
     await inject('class A {}', undefined, plugin);
 
-    expect(await inject('export default 1;', undefined, plugin)).toContain('"default": __default');
+    expect(await inject('export default 1;', undefined, plugin)).toContain('"default": __expressive_default');
   });
 });
 
