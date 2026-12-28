@@ -567,6 +567,24 @@ describe("vite host", () => {
     expect((globalThis as any).configLoads).toBe(loads);
   });
 
+  it("will keep serving pages through the running server where a restart fails", async () => {
+    const mine = Browser.new();
+    const root = project({
+      "vite.config.mjs": `const load = (globalThis.pageLoads = (globalThis.pageLoads ?? 0) + 1); export default { plugins: [{ name: "mark", transformIndexHtml: html => html + "<!--load " + load + "-->", configureServer() { if (load == 2) throw new Error("no"); } }] };`,
+      "app/index.tsx": PAGE,
+    });
+    const server = await createServer({ root, configFile: join(root, "vite.config.mjs"), logLevel: "silent", plugins: command(true, undefined, mine), resolve: SOURCES, optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0, watch: null } });
+    const load = async () => /load \d/.exec(await (await mine.page("/")).text())![0];
+
+    servers.push(server);
+    await server.listen();
+    expect(await load()).toBe("load 1");
+    await server.restart();
+    expect(await load()).toBe("load 1");
+    await server.restart();
+    expect(await load()).toBe("load 3");
+  });
+
   it("will build, prerender and serve with a platform's package where the app can't resolve this one", { timeout: 30_000 }, async () => {
     const alias = [{ find: /^@acme\/web(?=\/|$)/, replacement: `${PACKAGES}dev/src` }, { find: /^@expressive\/dev(?=\/|$)/, replacement: "/not-installed" }, ...(SOURCES.alias as object[])];
     class Web extends Browser {

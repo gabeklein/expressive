@@ -16,7 +16,7 @@ export class Browser extends Platform {
 
   /** Makes `index.html` the client's input, and keeps the dev server for `page`. */
   htmlPlugin(): Plugin {
-    return { ...html(), configureServer: server => void (this.#server = server) };
+    return { ...html(), configureServer: server => () => void (this.#server = server) };
   }
 
   plugins(): PluginOption[] {
