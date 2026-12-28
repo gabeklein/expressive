@@ -64,6 +64,35 @@ describe("serverFor", () => {
     expect(Gated.server).toHaveBeenCalledTimes(3);
   });
 
+  it("will shut out a class no longer served at an address, or replaced there, until it is served again", () => {
+    const made = () => ({ server: vi.fn(({ gates }: { gates: string[] }) => () => gates) });
+    const [A, B, B2] = [made(), made(), made()];
+    const last = new Map();
+    const pass = (classes: Record<string, Record<string, unknown>>) => served(classes, { "/a": [], "/b": ["/"] }, last);
+    const behind = ({ server }: typeof A) => server.mock.calls.map(([{ gates }]) => gates);
+
+    pass({ "/a": { A }, "/b": { B } });
+    pass({ "/a": { A }, "/b": { B } });
+    expect([behind(A), behind(B)]).toEqual([[[]], [["/"]]]);
+
+    pass({ "/a": { A } });
+    pass({ "/a": { A } });
+    expect([behind(A), behind(B)]).toEqual([[[]], [["/"], [""]]]);
+
+    pass({ "/a": { A }, "/b": { B } });
+    pass({ "/a": { A }, "/b": { B2 } });
+    expect([behind(A), behind(B), behind(B2)]).toEqual([[[]], [["/"], [""], ["/"], [""]], [["/"]]]);
+  });
+
+  it("will serve the rest where a class no longer served can't be set up again", () => {
+    const Fails = { server: vi.fn(() => () => 1).mockImplementationOnce(() => () => 1).mockImplementation(() => { throw new Error("No."); }) };
+    const last = new Map();
+
+    served({ "/f": { Fails } }, { "/f": [] }, last);
+    expect(served({}, {}, last)).toEqual({});
+    expect(Fails.server).toHaveBeenCalledTimes(2);
+  });
+
   it("will call a static server in no request, and the function it returns in the one asking", async () => {
     install();
 

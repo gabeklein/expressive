@@ -24,6 +24,9 @@ interface Kept {
   call(body: unknown): unknown;
 }
 
+/** The classes a dev host served last, by address - each with the name it is exported by. */
+export type Standing = Map<string, [name: string, type: unknown]>;
+
 const KEPT = new WeakMap<object, Map<string, Kept>>();
 
 function setup(run: () => unknown, label: string): (...args: unknown[]) => unknown {
@@ -47,9 +50,10 @@ function setup(run: () => unknown, label: string): (...args: unknown[]) => unkno
  *
  * Calls a class's static `server({ address, name, gates })` once an address, on that class and in no request - the function it returns answers every `send`.
  * `gates` lists by address the folders each class is behind - a class whose list changes is asked again.
+ * With `last`, `classes` is every class now served, and `last` is brought up to date: one it held that is gone or replaced is asked again behind `""`, a gate no request passes.
  * Throws if a class has no static `server`, or one that throws or returns no function.
  */
-export function serverFor(classes: Record<string, Record<string, unknown>>, gates: Record<string, string[]>): Record<string, (body: unknown) => unknown> {
+export function serverFor(classes: Record<string, Record<string, unknown>>, gates: Record<string, string[]>, last?: Standing): Record<string, (body: unknown) => unknown> {
   const served: Record<string, (body: unknown) => unknown> = {};
 
   for (const [address, named] of Object.entries(classes)) {
@@ -77,6 +81,19 @@ export function serverFor(classes: Record<string, Record<string, unknown>>, gate
     kept.set(address, { server, behind, call });
     served[address] = call;
   }
+
+  if (!last) return served;
+
+  const now: Standing = new Map(Object.entries(classes).map(([address, named]) => [address, Object.entries(named)[0]]));
+  const gone = [...last].filter(([address, [, type]]) => now.get(address)?.[1] !== type);
+
+  last.clear();
+  now.forEach((held, address) => last.set(address, held));
+
+  for (const [address, [name, type]] of gone)
+    try {
+      serverFor({ [address]: { [name]: type } }, { [address]: [""] });
+    } catch {}
 
   return served;
 }

@@ -2,7 +2,7 @@ import { basename, dirname, relative, sep } from "node:path";
 
 import type { Exports, Signature } from "../call";
 import { kebab } from "../kebab";
-import { serverFor } from "../remote";
+import { serverFor, type Standing } from "../remote";
 import { RESERVED, type Tree as CallTree } from "../route";
 import type { ErrorClass, Parent, ClientClass } from "./scan";
 import type { Leaf, Tree } from "./surface";
@@ -79,6 +79,8 @@ export const pathOf = ({ pattern }: Located) => "/" + pattern.join("/");
 
 export class Manifest<E extends Exposed = Exposed> {
   readonly modules = new Map<string, E>();
+
+  protected readonly last: Standing = new Map();
 
   classId(at: Located, name: string): string {
     return `${pathOf(at)}#${at.module ? `${at.module}:${name}` : name}`;
@@ -335,7 +337,7 @@ export class Calls extends Manifest {
         lists[address] = behind(exposed, base, pattern => gates.has(pattern));
       }
 
-    const held = serverFor(classes, lists);
+    const held = serverFor(classes, lists, this.last);
 
     const make = async (layer: Layer<() => Promise<unknown>>): Promise<CallTree> => {
       const tree: CallTree = {};
