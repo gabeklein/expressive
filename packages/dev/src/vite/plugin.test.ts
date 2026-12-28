@@ -59,7 +59,7 @@ describe("vite host", () => {
     return root;
   }
 
-  async function serve(root: string, host: Plugin = expressive(), resolve = SOURCES, plugins: Plugin[] = []) {
+  async function serve(root: string, host: PluginOption = expressive(), resolve = SOURCES, plugins: PluginOption[] = []) {
     const server = await createServer({
       root,
       configFile: false,
@@ -143,12 +143,12 @@ describe("vite host", () => {
     const host = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" }), host);
 
-    expect(await host.api!.config()).toEqual({ port: 0 });
+    expect(await host[0].api!.config()).toEqual({ port: 0 });
   });
 
   it("will resolve index.ts's imports through the app's aliases when building", async () => {
     const root = project({ "index.ts": 'import { target } from "~/target"; export default { target };', "lib/target.ts": 'export const target = "fetch";', "app/index.tsx": PAGE });
-    const config = (await (expressive().config as Function)({ root, resolve: { alias: { "~": join(root, "lib") } } }, { command: "build", mode: "production", isSsrBuild: true })) as UserConfig;
+    const config = (await (expressive()[0].config as Function)({ root, resolve: { alias: { "~": join(root, "lib") } } }, { command: "build", mode: "production", isSsrBuild: true })) as UserConfig;
 
     expect(config.build?.rollupOptions?.preserveEntrySignatures).toBe("strict");
   });
@@ -386,7 +386,7 @@ describe("vite host", () => {
     const host = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "build");
     const resolve = vi.fn(async (id: string) => ({ id: `own:${id}` }));
-    const hook = host.resolveId as (this: unknown, id: string, importer: string, options: object) => Promise<unknown>;
+    const hook = host[0].resolveId as (this: unknown, id: string, importer: string, options: object) => Promise<unknown>;
     const at = (file: string) => join(realpathSync(root), ".expressive", file);
 
     expect(await hook.call({ resolve }, "@expressive/rpc", at("call.ts"), {})).toEqual({ id: "own:@expressive/rpc" });
@@ -405,22 +405,23 @@ describe("vite host", () => {
 
   it("will keep the prerender entry as a build's input, and the shell otherwise", async () => {
     const root = project({ "app.tsx": "export default () => <h1>hi</h1>" });
-    const input = async (input: string) => (await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()], build: { rollupOptions: { input } } }, "build")).build.rollupOptions.input;
+    const input = async (input: string | string[]) => (await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [expressive()], build: { rollupOptions: { input } } }, "build")).build.rollupOptions.input;
 
     expect(await input("/.expressive/prerender.tsx")).toBe("/.expressive/prerender.tsx");
     expect(await input("/x.ts")).toBe(join(realpathSync(root), "index.html"));
+    expect(await input(["/x.ts"])).toEqual(["/x.ts", join(realpathSync(root), "index.html")]);
   });
 
   it("will serve the prerender build a call module that stops at the server", async () => {
     const root = project({ "app/index.tsx": PAGE });
     const host = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host], build: { rollupOptions: { input: "/.expressive/prerender.tsx" } } }, "build");
-    const load = host.load as (this: unknown, id: string, options?: object) => Promise<unknown>;
+    const load = host[0].load as (this: unknown, id: string, options?: object) => Promise<unknown>;
 
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve a platform's own names, and no page where it has no document", async () => {
+  it("will serve a platform's own names, and no address as a page where it has none", async () => {
     const files = { "app/index.tsx": "export default () => null", "index.ts": `export default { target: "fetch" };` };
     const native = () => expressive(Native)[0] as Plugin;
     const root = project({ ...files, "server.ts": "" });
@@ -458,12 +459,48 @@ describe("vite host", () => {
     expect((await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).status).toBe(404);
   });
 
+  it("will send what a platform makes of a page, once the gates and handle ran, with the route's status", async () => {
+    const page = vi.fn(async (url: string) => new Response(`{"open":"${url}"}`, { status: 202, headers: { "content-type": "application/x-page", vary: "cookie" } }));
+
+    class Other extends Native {
+      page = page;
+    }
+
+    const at = async (files: Record<string, string>) => {
+      const server = await serve(project({ "app/index.tsx": "export default () => null", ...files }), expressive(Other));
+
+      await server.listen(0);
+      return async (path: string, accept = "text/html") => {
+        const reply = await fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept } });
+        return [reply.status, reply.headers.get("content-type"), reply.headers.get("vary"), await reply.text()];
+      };
+    };
+
+    const plain = await at({});
+
+    expect(await plain("/?a=1")).toEqual([200, "application/x-page", "cookie, accept", `{"open":"/?a=1"}`]);
+    expect(await plain("/nope")).toEqual([404, "application/x-page", "cookie, accept", `{"open":"/nope"}`]);
+
+    page.mockClear();
+
+    const handled = await at({
+      "index.ts": `export default { async handle({ request, next }) { if (request.url.endsWith("/")) return new Response("no", { status: 403 }); const reply = await next(); return new Response("<" + await reply.text() + ">", reply); } };`,
+      "api/(gate).ts": "",
+      "app/_secret.ts": "export async function secret() {}",
+    });
+
+    expect((await handled("/"))[0]).toBe(403);
+    expect((await handled("/app/_secret.ts?raw"))[0]).toBe(404);
+    expect(page).not.toHaveBeenCalled();
+    expect(await handled("/nope")).toEqual([404, "application/x-page", "cookie, accept", `<{"open":"/nope"}>`]);
+  });
+
   it("will create a platform with its plugins from a Vite config, giving way to the command's", async () => {
     const closed = vi.fn();
     const applied = vi.fn(() => true);
 
     class Mine extends Native {
-      plugins = () => [{ name: "dev" }, { name: "build", apply: "build" as const }, { name: "either", apply: applied }];
+      plugins = () => [{ name: "dev", apply: "serve" as const }, [{ name: "build", apply: "build" as const }], { name: "either", apply: applied }];
       protected new() {
         return closed;
       }
@@ -500,7 +537,9 @@ describe("vite host", () => {
     }
 
     class Mine extends Browser {
-      plugins = () => [new Titles() as Plugin];
+      plugins() {
+        return [...super.plugins(), new Titles() as Plugin];
+      }
     }
 
     const mine = Mine.new();
@@ -557,12 +596,12 @@ describe("vite host", () => {
 
   it("will serve a call module that fills params from the page as called, rejecting a call with them outside a page, its remote sending through that call, and rpc's own with no app/", async () => {
     const root = project({ "app/index.tsx": PAGE });
-    const host = expressive();
+    const [host] = expressive();
     await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "serve");
     const load = (plugin: Plugin, at = root) => (plugin.load as (this: unknown, id: string) => Promise<string>).call({}, join(realpathSync(at), ".expressive/call.ts"));
     const config = await resolveConfig({ root, configFile: false, logLevel: "silent", plugins: [host] }, "build");
     const worker = (await config.worker.plugins([])).plugins.find(({ name }) => name === "expressive:worker")!;
-    const plain = expressive();
+    const [plain] = expressive();
     const single = project({ "app.tsx": PAGE });
 
     const lone = (await (await resolveConfig({ root: single, configFile: false, logLevel: "silent", plugins: [plain] }, "build")).worker.plugins([])).plugins.find(({ name }) => name === "expressive:worker")!;
@@ -617,17 +656,17 @@ describe("vite host", () => {
   });
 
   it("will throw if config is read before the dev server runs", async () => {
-    await expect(expressive().api!.config()).rejects.toThrow("The dev server is not running.");
+    await expect(expressive()[0].api!.config()).rejects.toThrow("The dev server is not running.");
   });
 
   it("will read no config without index.ts, or one without a default", async () => {
     const host = expressive();
     await serve(project({ "app/index.tsx": PAGE }), host);
-    expect(await host.api!.config()).toEqual({});
+    expect(await host[0].api!.config()).toEqual({});
 
     const other = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export const port = 1;" }), other);
-    expect(await other.api!.config()).toEqual({});
+    expect(await other[0].api!.config()).toEqual({});
   });
 
   const DEV = `import settings from "./index";\n(settings as any).env = () => ({});\nexport default settings;\n`;
@@ -636,20 +675,20 @@ describe("vite host", () => {
     const host = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };", "index.dev.ts": DEV }), host);
 
-    expect(await host.api!.config()).toEqual({ port: 0, env: expect.any(Function) });
-    expect(await host.api!.config()).toEqual({ port: 0, env: expect.any(Function) });
+    expect(await host[0].api!.config()).toEqual({ port: 0, env: expect.any(Function) });
+    expect(await host[0].api!.config()).toEqual({ port: 0, env: expect.any(Function) });
 
     const alone = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.dev.ts": "export default { port: 2, env: () => ({}) };" }), alone);
-    expect(await alone.api!.config()).toEqual({ port: 2, env: expect.any(Function) });
+    expect(await alone[0].api!.config()).toEqual({ port: 2, env: expect.any(Function) });
 
     const bare = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };", "index.dev.ts": "export const port = 1;" }), bare);
-    await expect(bare.api!.config()).rejects.toThrow("index.dev.ts: no default export");
+    await expect(bare[0].api!.config()).rejects.toThrow("index.dev.ts: no default export");
 
     const wrong = expressive();
     await serve(project({ "app/index.tsx": PAGE, "index.dev.ts": "export default { env: { DB: 1 } };" }), wrong);
-    await expect(wrong.api!.config()).rejects.toThrow("index.dev.ts: `env` is a function returning the bindings");
+    await expect(wrong[0].api!.config()).rejects.toThrow("index.dev.ts: `env` is a function returning the bindings");
   });
 
   it("will refuse env set in index.ts, and a bindings export in index.dev.ts, pointing at index.dev.ts", async () => {
@@ -661,9 +700,9 @@ describe("vite host", () => {
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default {};", "index.dev.ts": `export const bindings = 1; export default {};` }), bindings);
     await serve(project({ "app/index.tsx": PAGE, "index.ts": "export default 1;", "index.dev.ts": `export default {};` }), number);
 
-    await expect(misplaced.api!.config()).rejects.toThrow("index.ts: `env` is set in index.dev.ts, never index.ts.");
-    await expect(bindings.api!.config()).rejects.toThrow("index.dev.ts: `bindings` became `settings.env`, set in index.dev.ts.");
-    await expect(number.api!.config()).rejects.toThrow("index.ts: the default export is not config({ ... }).");
+    await expect(misplaced[0].api!.config()).rejects.toThrow("index.ts: `env` is set in index.dev.ts, never index.ts.");
+    await expect(bindings[0].api!.config()).rejects.toThrow("index.dev.ts: `bindings` became `settings.env`, set in index.dev.ts.");
+    await expect(number[0].api!.config()).rejects.toThrow("index.ts: the default export is not config({ ... }).");
   });
 
   it("will switch to index.dev.ts when it is added, and back when it is removed", async () => {
@@ -671,13 +710,13 @@ describe("vite host", () => {
     const root = project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" });
     await serve(root, host);
 
-    expect(await host.api!.config()).toEqual({ port: 0 });
+    expect(await host[0].api!.config()).toEqual({ port: 0 });
 
     writeFileSync(join(root, "index.dev.ts"), DEV);
-    expect(await host.api!.config()).toEqual({ port: 0, env: expect.any(Function) });
+    expect(await host[0].api!.config()).toEqual({ port: 0, env: expect.any(Function) });
 
     rmSync(join(root, "index.dev.ts"));
-    expect(await host.api!.config()).toEqual({ port: 0 });
+    expect(await host[0].api!.config()).toEqual({ port: 0 });
   });
 
   const SEEN = "export default { handle: ({ env }: any) => { const g = globalThis as any; const same = g.seenEnv === env; g.seenEnv = env; return Response.json({ db: env.DB, name: env.DEV_NAME, calls: g.envCalls, same }); } };";
@@ -722,7 +761,7 @@ describe("vite host", () => {
   });
 
   it("will resolve the working directory as the root by default", async () => {
-    const host = expressive() as any;
+    const [host] = expressive() as any;
     await expect(host.config({}, { command: "serve", mode: "development" })).rejects.toThrow("Missing app.tsx");
   });
 
@@ -770,7 +809,7 @@ describe("vite host", () => {
 
     const page = await fetch(new URL("/deep/link", server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } });
 
-    expect([page.status, page.headers.get("vary")]).toEqual([200, "Accept"]);
+    expect([page.status, page.headers.get("vary")]).toEqual([200, "accept"]);
   });
 
   it("will leave requests that are not for a page to Vite", async () => {
@@ -1509,11 +1548,11 @@ describe("vite host", () => {
     await expect(build(quiet(serverBuild(old)))).rejects.toThrow("`fetch` and `around` became `handle`.");
     await expect(build(quiet(clientBuild(misplaced)))).rejects.toThrow("index.ts: `env` is set in index.dev.ts, never index.ts.");
     await serve(bindings, host);
-    await expect(host.api!.config()).rejects.toThrow("`bindings` became `settings.env`, set in index.dev.ts.");
+    await expect(host[0].api!.config()).rejects.toThrow("`bindings` became `settings.env`, set in index.dev.ts.");
 
     const hosted = expressive();
     await serve(project({ "index.ts": "export default { target: 'fetch', host: () => ({}) };", "app/index.tsx": PAGE }), hosted);
-    await expect(hosted.api!.config()).rejects.toThrow("`host` became server.ts beside index.ts");
+    await expect(hosted[0].api!.config()).rejects.toThrow("`host` became server.ts beside index.ts");
   });
 
   it("will run handle in dev around calls, pages and public files, but not Vite's own requests", async () => {

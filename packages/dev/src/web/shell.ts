@@ -20,10 +20,15 @@ const SHELL = `\
 const ROOT = /(<div\b[^>]*(?<![-\w])id=["']root["'][^>]*)>\s*<\/div>/;
 const HEAD = /<(title|meta|link)\b/g;
 
-/** The document an app opens in: a project's `index.html` with the root and script it needs, or this one - around `page`, if it was rendered at build. */
-export function indexHtml(source = SHELL, page?: Page): string {
-  if (page) return fill(source, page);
+/** What `@expressive/dom/server` renders a page to. */
+export interface Rendered {
+  html: string;
+  css: string;
+  head: string;
+}
 
+/** The document an app opens in: a project's `index.html` with the root and script it needs, or this one. */
+export function indexHtml(source = SHELL): string {
   let out = source;
 
   if (!/id=["']root["']/.test(out)) out = injectBeforeBody(out, `<div id="root"></div>`);
@@ -40,7 +45,7 @@ function injectBeforeBody(html: string, tag: string): string {
 }
 
 /** Put a rendered page into the shell: markup in `#root`, hoisted elements ahead of the head's `<title>`, rules last in the head. */
-function fill(shell: string, { html, css, head, path, files = [] }: Page): string {
+export function fill(shell: string, { path, files }: Page, { html, css, head }: Rendered): string {
   if (!ROOT.test(shell) || !shell.includes("</head>")) throw new Error(`Prerendering needs a <head> and an empty <div id="root"> in the shell.`);
 
   const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");

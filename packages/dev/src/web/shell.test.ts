@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { indexHtml } from "./shell";
+import { fill, indexHtml, type Rendered } from "./shell";
 
 const SHELL = `<html><head><title>Shell</title></head><body><div id="root"></div></body></html>`;
 
@@ -26,24 +26,26 @@ describe("indexHtml", () => {
   });
 });
 
-describe("indexHtml for a page rendered at build", () => {
+const filled = (shell: string, { path, files = [], ...output }: Rendered & { path: string; files?: string[] }) => fill(shell, { path, files }, output);
+
+describe("fill", () => {
   const page = { html: "<h1>Hi</h1>", css: ".a{color: red;}", head: `<title>Hi</title><meta name="x" content="y"><link rel="icon" href="/i">`, path: `/a"&b` };
 
   it("will list the files its render loaded on the root", () => {
-    expect(indexHtml(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
+    expect(filled(SHELL, { html: "<p>x</p>", css: "", head: "", path: "/a", files: ["app/a,b.tsx", 'app/"c".mdx'] })).toContain(
       `<div id="root" data-prerender="/a" data-prerender-load="[&quot;app/a,b.tsx&quot;,&quot;app/\\&quot;c\\&quot;.mdx&quot;]"><p>x</p></div>`
     );
   });
 
   it("will put head elements before the shell's title and the rules last in the head", () => {
-    expect(indexHtml(SHELL, page)).toBe(
+    expect(filled(SHELL, page)).toBe(
       `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"><title>Shell</title>` +
       `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
     );
   });
 
   it("will insert content verbatim, escaping a style end tag in the rules", () => {
-    const out = indexHtml(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
+    const out = filled(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
 
     expect(out).toBe(
       `<html><head><title data-prerender>$\`</title><title>Shell</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
@@ -53,7 +55,7 @@ describe("indexHtml for a page rendered at build", () => {
 
   it("will look for the shell's title only in its head, outside comments", () => {
     const shell = `<html><head><!-- <title>old</title> --></head><body><div id="root"></div></body></html>`;
-    const out = indexHtml(shell, { html: "<svg><title>icon</title></svg>", css: "", head: "<title>Hi</title>", path: "/" });
+    const out = filled(shell, { html: "<svg><title>icon</title></svg>", css: "", head: "<title>Hi</title>", path: "/" });
 
     expect(out).toBe(`<html><head><!-- <title>old</title> --><title data-prerender>Hi</title></head><body><div id="root" data-prerender="/"><svg><title>icon</title></svg></div></body></html>`);
   });
@@ -61,10 +63,10 @@ describe("indexHtml for a page rendered at build", () => {
   it("will put head elements at the end of a head without a title, and skip what is empty", () => {
     const shell = `<html><head></head><body><div class="app" id='root'>\n</div></body></html>`;
 
-    expect(indexHtml(shell, { ...page, css: "" })).toBe(
+    expect(filled(shell, { ...page, css: "" })).toBe(
       `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"></head>` +
       `<body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
     );
-    expect(indexHtml(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
+    expect(filled(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
   });
 });

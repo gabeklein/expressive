@@ -23,40 +23,56 @@ export abstract class Platform extends Model {
    * - `/client` exports `start(App, preload?)`, which shows the app, and `Root`, the `Route` around its pages, for a 404 and an error nothing caught.
    * - `/jsx-runtime` and `/jsx-dev-runtime` are its JSX.
    * - `/server`, `/fetch` and `/node` re-export this package's.
-   * - `/render`, needed only with `document`, exports `render(node, { signal })`, which resolves the `html`, `css` and `head` of a page rendered at build.
+   * - `/render`, needed only to read `Built.pages`, exports `render(node, { signal })`, whose result becomes a page's `output`.
    */
   abstract name: string;
 
   /**
    * Vite plugins the platform adds - new ones each call, as every build and dev server has its own.
    *
-   * One without `apply` runs in the dev server only.
-   * A build also applies them where it reads route modules, without `buildEnd` and `closeBundle`.
+   * They run in the dev server, every build, and where a build reads route modules, there without `buildEnd` and `closeBundle`. `apply` narrows it.
+   * They follow the host, which makes `/.expressive/main.tsx` the client's input if the project has pages. It starts the app; a plugin can put its own input in its place.
    */
   plugins?(): PluginOption[];
 
   /**
-   * Returns the whole `index.html` document.
+   * Resolves what the dev server sends for a page opened at `url`, a path with any query.
    *
-   * `source` is the project's own `index.html`, if any, or a document this returned before. What is missing from it is added: at least the module script `/.expressive/main.tsx`, which starts the app.
-   * With `page`, `source` is the built document: put the page in it, for `start` to take over, and add nothing else. Throw if it can't hold one - an empty page comes first, to find out.
-   * Without this, no address is a page, and nothing renders at build.
+   * It is asked after gates and `handle`, which can change the response.
+   * Its status is replaced: 200, or 404 where no route matches.
+   * Without this, no address is a page.
    */
-  document?(source?: string, page?: Page): string;
+  page?(url: string): Promise<Response>;
 
   /**
-   * Called when `dist/client` and `dist/server` are written.
+   * Called when `dist/client` and `dist/server` are written, if the project has pages.
    *
-   * `prerender` renders each static page into `dist/client`. If it can't, it warns and leaves every page to the browser. Any other error fails the build.
+   * An error fails the build.
    */
-  built?(prerender: () => Promise<void>): Promise<void> | void;
+  built?(build: Built): Promise<void> | void;
 }
 
-/** A page rendered at build: what `/render` resolved, the path it is for, and the route modules it used, which `preload` takes. */
+/** A finished build, as `Platform.built` gets it. */
+export interface Built {
+  /** Absolute path of `dist/client`. */
+  dir: string;
+  /**
+   * Render each static page, one at a time as it is read.
+   *
+   * A path that fails, or that no route matches, warns and is left out.
+   * Throws if no page can be rendered, as when the bundle doesn't load.
+   */
+  pages(): AsyncIterable<Page>;
+}
+
+/** A static page of a build. */
 export interface Page {
-  html: string;
-  css: string;
-  head: string;
+  /** The address, encoded as a browser reports it. */
   path: string;
-  files?: string[];
+  /** What the platform's `/render` resolved - unset with `left`. */
+  output?: unknown;
+  /** The route modules its render used, which `preload` takes. */
+  files: string[];
+  /** Why it has no output: its render called the server, or answered with a redirect or a 404. */
+  left?: "server" | "redirect";
 }

@@ -19,14 +19,13 @@ function project(files: Record<string, string>) {
 }
 
 describe("resolveProject", () => {
-  it("will find a single-file app with an index.ts and index.html", () => {
-    const root = project({ "src/app.tsx": "", "index.ts": "", "index.html": "" });
+  it("will find a single-file app with an index.ts", () => {
+    const root = project({ "src/app.tsx": "", "index.ts": "" });
 
     expect(resolveProject(root)).toEqual({
       root,
       appPath: join(root, "src/app.tsx"),
       configPath: join(root, "index.ts"),
-      htmlPath: join(root, "index.html"),
     });
   });
 

@@ -14,7 +14,7 @@ import { check } from "../server/check";
 import { compose, routed, type Pages } from "../server/compose";
 import { layered, staticFile } from "../server/local";
 import { env as envFiles } from "@expressive/env";
-import { GENERATED, importRel, caller, mainEntry, prerenderEntry, PRERENDER_ENTRY, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
+import { GENERATED, MAIN, importRel, caller, mainEntry, prerenderEntry, PRERENDER_ENTRY, PLAIN_CALL, WORKER_CALL, PRERENDER_CALL, hasPages, resolveProject, appModule, fetchModule, localModule, nodeModule, serverEntry, type Project } from "./project";
 import type { Model } from "@expressive/mvc";
 import type { Platform } from "../platform";
 import { Exposure } from "./remote";
@@ -29,7 +29,7 @@ import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
 
-const MAIN = "main.tsx";
+const EMPTY = `/${GENERATED}/empty.ts`;
 const ROUTES = "routes.tsx";
 const SERVER = "server.ts";
 const APP = "app.ts";
@@ -97,7 +97,7 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform?: Platform) => (platform?.plugins?.() ?? []).map(option => each(option, plugin => altered(plugin, { apply: plugin.apply ?? "serve" })));
+const added = (platform: Platform) => platform.plugins?.() ?? [];
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
@@ -122,34 +122,39 @@ const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
  * The built server's `index.js` copies `.env` files into `process.env` before the app loads.
  * Under `expressive dev` it gives way to the command's own.
  */
-export function expressive(): Plugin<Host>;
+export function expressive(): [Plugin<Host>, Plugin];
 /**
  * The app host on a platform, with the platform's own plugins - `Type` is created here, its options at their defaults.
  *
  * Unstable, as `Platform` is.
  */
-export function expressive(Type: Model.Type<Platform>): PluginOption[];
+export function expressive(Type: Model.Type<Platform>): [Plugin<Host>, ...PluginOption[]];
 export function expressive(Type?: Model.Type<Platform>) {
-  if (!Type) return yielding(host(true));
+  if (!Type) {
+    const browser = Browser.new();
+
+    return [yielding(host(true, browser)), yielding(browser.document())];
+  }
 
   const platform = Type.new();
   const end = () => void platform.set(null);
 
-  return [altered(yielding(host(true, undefined, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
+  return [altered(yielding(host(true, platform), end), { closeServer: end }), ...added(platform).map(option => each(option, plugin => yielding(plugin)))];
 }
 
 /** The host and `platform`'s plugins, as `expressive dev` and its `build` run them. */
-export function command(dotenv: boolean, kept?: Kept, platform?: Platform): [Plugin<Host>, ...PluginOption[]] {
-  const plugin: Plugin<Host> = Object.assign(host(dotenv, kept, platform, () => [plugin, ...added(platform)]), { [COMMAND]: true });
+export function command(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new()): [Plugin<Host>, ...PluginOption[]] {
+  const plugin: Plugin<Host> = Object.assign(host(dotenv, platform, kept, () => [plugin, ...added(platform)]), { [COMMAND]: true });
 
   return [plugin, ...added(platform)];
 }
 
-function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), given?: () => PluginOption[]): Plugin<Host> {
+function host(dotenv: boolean, platform: Platform, kept?: Kept, given?: () => PluginOption[]): Plugin<Host> {
   let root = process.cwd();
   let project: Project;
   let generatedDir: string;
   let mainId: string;
+  let emptyId: string;
   let routesId: string;
   let serverId: string;
   let appId: string;
@@ -655,7 +660,7 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
 
       const paged = hasPages(project);
       const entries = project.appDir ? clientEntries(root, project.appDir) : paged ? [importRel(root, project.appPath!)] : [];
-      const input = paged && platform.document ? join(root, "index.html") : `/${GENERATED}/${MAIN}`;
+      const input = paged ? MAIN : EMPTY;
 
       return {
         root,
@@ -676,7 +681,8 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
       types = routeTypes(config.plugins);
       stubs = stubbed(root, types, platform.name);
       generatedDir = join(root, GENERATED);
-      mainId = join(generatedDir, MAIN);
+      mainId = join(root, MAIN);
+      emptyId = join(root, EMPTY);
       routesId = join(generatedDir, ROUTES);
       serverId = join(generatedDir, SERVER);
       appId = join(generatedDir, APP);
@@ -756,6 +762,7 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
 
       switch (generated) {
         case mainId:
+        case emptyId:
         case routesId:
         case serverId:
         case appId:
@@ -769,7 +776,6 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
           return generated;
       }
 
-      if (platform.document && id === htmlId && !existsSync(htmlId)) return htmlId;
       if (own(id, importer)) return this.resolve(id, fileURLToPath(import.meta.url), { skipSelf: true });
 
       const api = !options.ssr && existsSync(apiDir);
@@ -855,9 +861,9 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
           if (prerendering) return PRERENDER_CALL;
 
           return project.appDir ? caller(platform.name) : PLAIN_CALL;
+        case emptyId:
+          return "";
         case mainId:
-          if (!hasPages(project)) return "";
-
           return mainEntry(platform.name, project.appPath && importRel(generatedDir, project.appPath));
         case routesId:
           failed = true;
@@ -899,8 +905,6 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
             `export const before = settings && typeof settings == "object" ? { ...settings } : settings;`,
             "",
           ].join("\n");
-        case htmlId:
-          return project.htmlPath ? undefined : platform.document?.();
       }
     },
 
@@ -955,11 +959,6 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
 
         this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(platform.name, entry.fileName, dotenv) });
       },
-    },
-
-    transformIndexHtml: {
-      order: "pre",
-      handler: html => platform.document?.(html),
     },
 
     configureServer(server) {
@@ -1221,8 +1220,15 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
       server.watcher.on("add", saved);
       server.watcher.on("change", saved);
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
-      const paged = hasPages(project) && !!platform.document;
-      const shell = (url: string) => server.transformIndexHtml("/index.html", platform.document!(project.htmlPath && readFileSync(project.htmlPath, "utf8")), url);
+      const paged = hasPages(project) && !!platform.page;
+      const opened = async (url: string, pathname: string) => {
+        const { body, headers } = await platform.page!(url);
+        const reply = new Response(body, { status: await pageStatus(pathname), headers });
+
+        reply.headers.append("vary", "accept");
+
+        return reply;
+      };
       const replayed = new WeakSet<object>();
       const skipped = skipList(server);
 
@@ -1314,7 +1320,7 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
 
               if (navigation)
                 try {
-                  return new Response(await shell(pathname + search), { status: await pageStatus(pathname), headers: { "content-type": "text/html", vary: "accept" } });
+                  return await opened(pathname + search, pathname);
                 } catch (error) {
                   fell = { request: forward, error };
                 }
@@ -1359,13 +1365,7 @@ function host(dotenv: boolean, kept?: Kept, platform: Platform = Browser.new(), 
           if (!file && (!paged || req.method !== "GET" || !req.headers.accept?.includes("text/html"))) return next();
 
           try {
-            if (file) return await send(res, file);
-
-            const html = await shell(req.originalUrl!);
-            res.statusCode = await pageStatus(new URL(req.originalUrl!, "http://x").pathname);
-            res.setHeader("Content-Type", "text/html");
-            res.setHeader("Vary", "Accept");
-            res.end(html);
+            await send(res, file || (await opened(req.originalUrl!, new URL(req.originalUrl!, "http://x").pathname)));
           } catch (error) {
             next(error);
           }

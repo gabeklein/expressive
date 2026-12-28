@@ -10,20 +10,17 @@ export interface Project {
   appPath?: string;
   appDir?: string;
   configPath?: string;
-  htmlPath?: string;
 }
 
 export const GENERATED = ".expressive";
 
 export function resolveProject(root: string): Project {
   const indexTs = join(root, "index.ts");
-  const indexHtml = join(root, "index.html");
 
   return {
     root,
     ...appEntry(root),
     configPath: existsSync(indexTs) ? indexTs : undefined,
-    htmlPath: existsSync(indexHtml) ? indexHtml : undefined,
   };
 }
 
@@ -48,6 +45,9 @@ function appEntry(root: string): Pick<Project, "appDir" | "appPath"> {
 
 /** Whether `project` has pages - without `app/` or `app.tsx` it is `api/` alone. */
 export const hasPages = ({ appDir, appPath }: Project): boolean => !!(appDir ?? appPath);
+
+/** The client's input where the project has pages, which starts the app. */
+export const MAIN = `/${GENERATED}/main.tsx`;
 
 export const PRERENDER_ENTRY = `/${GENERATED}/prerender.tsx`;
 const SETTLE = 30_000;
@@ -114,7 +114,7 @@ export default async function page(path) {
 ${routed ? "    routes.used?.clear();\n" : ""}    const output = await scope.run(mark, () => render(jsx(${routed ? "routes.default" : "App"}, { path }), { signal: abort.signal }));
     if (mark.called) return null;
     if (mark.failed) throw mark.failed[0];
-    return { ...output, path: router ? router.path : path${routed ? ", files: [...(routes.used ?? [])]" : ""} };
+    return { output, path: router ? router.path : path, files: ${routed ? "[...(routes.used ?? [])]" : "[]"} };
   } catch (error) {
     if (mark.called) return null;
     if (error?.[Symbol.for("${UNMATCHED}")]) return "unmatched";

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
@@ -9,6 +9,7 @@ import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
 import type { Platform } from "../platform";
 import { command } from "./plugin";
+import { hasPages, resolveProject } from "./project";
 import { Browser } from "../web";
 
 export interface BuildOptions {
@@ -82,13 +83,12 @@ export async function buildApp(root: string, options: BuildOptions, platform: Pl
   await build(clientBuild(root, options, kept, platform));
   await build(serverBuild(root, options, kept, platform));
 
-  if (options.write === false) return;
+  if (options.write === false || !hasPages(resolveProject(root))) return;
 
-  await platform.built?.(async () => {
-    try {
-      await (await import("./prerender")).prerender(root, options, kept, platform);
-    } catch (error) {
-      console.warn(`Prerendering failed - every page renders in the browser: ${(error as Error).message}`);
-    }
+  await platform.built?.({
+    dir: resolve(root, "dist", "client"),
+    async *pages() {
+      yield* (await import("./prerender")).prerender(root, options, kept, platform);
+    },
   });
 }
