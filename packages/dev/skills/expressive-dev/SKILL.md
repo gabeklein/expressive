@@ -325,8 +325,8 @@ export default () => legacy.fetch;
   - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. One from a route arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
   - Only the calls client code imports are callable, in dev too - registered as the importing module is transformed, so a call nothing imports 404s. A namespace import, `export *` or a dynamic `import()` of the module takes all of its calls. The server build holds a plain module only through what reaches it - a route's or gate's import, or the client's calls and error classes by name - so one nothing reaches (fixtures, dev tooling) never ships.
   - Static paths only: an imported call below a `[name]` folder fails dev and the build - take the id as an argument, or move the call to a `_` module, which takes params.
-  - The client may import a plain module's async functions, `Error` subclasses and types - importing any other name fails; only types from a route.
-  - Re-exports of other `api/` modules' calls and `Error` classes cross: `export * as orders from "./orders"`, `export { search } from "./catalog"`, `export *`. Each is served at its declaring module's path, under its gates, once the client imports it.
+  - The client may import a plain module's async functions, `Error` subclasses, [remote classes](#remote-classes) and types - importing any other name fails; only types from a route.
+  - Re-exports of other `api/` modules' calls and classes cross: `export * as orders from "./orders"`, `export { search } from "./catalog"`, `export *`. Each is served at its declaring module's path, under its gates, once the client imports it.
   - Guarding a page: a required field on its route class calls, `set(() => members(this.id), true)`, read in `render()`, so the folder gates run before the page shows. A `Redirect` (or a subclass) navigates - any other error, 3xx `status` included, reaches `catch()`; settling what it returns builds the route again. Every call still runs its gates.
 - `Cookies` (from `@expressive/dev/server`): a subclass declares cookies as fields; `AppCookies.get()` reads this request's and `AppCookies.set({ ... })` sends `Set-Cookie` with the reply. `Current` is the lower level, in calls, gates and routes: `.request`, `.url`, `.cookies`, `.params`, `.env`, read-only, and `setHeader(name, value)`. Gates and routes also read the body and reply through it - `json(check?)`, `text()`, `send`, `ctx` - `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
@@ -365,9 +365,39 @@ import { rename, Taken } from "./_index";
 - A `_` default that isn't a function at runtime refuses every call below it with 500 - dev and both builds.
 - A `_` module in a `[name]/` folder is served at its real path (`(order)/[id]/_index.ts`'s `total` is `POST /order/:id/total`; `_notes.ts` beside it `POST /order/:id/notes/<call>`). Its calls and default gate read the matched params on `this` as strings - `export default function (this: { id: string }) { ... }`; gates above run outermost first, each with its own level's params. Give each call a bare overload - `export async function total(): Promise<number>;` above `export async function total(this: { id: string }) { ... }` - so the client calls it without `this`. The client fills params from the page's path as the call is made - after an `await`, the page the user is on by then; before a navigation, the page it was made on; a call made outside the folder's pages rejects, naming the param it lacks. Param paths are page-only: anywhere else, a worker included, such a call rejects; other calls go out as they are. Params on `this` are client input - decoded, unvalidated, any string (`/`, `..` included); a page's `id = 0` doesn't constrain the call, and `POST /order/new/total` reaches `[id]`'s `total` with id `"new"` - check them like arguments. A module beside a param folder that a param path also serves, call name included, fails the build (`(vault)/_ledger.ts`'s `x` beside `(vault)/[id]/_index.ts`'s `x`) - unless its folder routes a page, which the param never takes (`(order)/(new)/` with an index beside `(order)/[id]/`). A `_` module in a `[...name]/` folder fails generation. A param never collides with `/api` or `build.assetsDir` - a static name wins over a param.
 - Fail generation: `(_x)`; any `_` folder; `_.ts` (use `_index.ts`); a module or route name holding `" : * # ? % \`; a `_` file in a plain folder; a `_` file that isn't an ES module script; two `_` modules on one path (`_index.ts` + `_index.tsx`); any link under `app/` (file or folder, wherever it points - move the files in); an unreadable folder under `app/`. Dotfiles, `node_modules` and tests are skipped, links included.
-- Fail the build (in dev, refuse that module's calls - below): `_name.ts` beside a `(name)/` folder; a call under `/api` beside an `api/` folder, or under `build.assetsDir` (every segment compared - the message names the folder, module or call to rename); a class gate; a gate with no call at or below it; a `_` module that doesn't parse. A `_index.ts` call named like a sibling module or route is fine - different path or method. The build also fails on a problem in an unimported `_` module, as for `api/`.
+- Fail the build (in dev, refuse that module's calls - below): `_name.ts` beside a `(name)/` folder; a call under `/api` beside an `api/` folder, or under `build.assetsDir` (every segment compared - the message names the folder, module or call to rename); a class gate; a gate with no call or remote class at or below it; a `_` module that doesn't parse. A `_index.ts` call named like a sibling module or route is fine - different path or method. The build also fails on a problem in an unimported `_` module, as for `api/`.
 - Privacy is by real path: a hard link without a `_` name is an ordinary client file - importing it (`?raw` too) ships it; inlining it as a `data:` URI fails when its bytes match a server script.
 - Dev: editing a `_` module re-registers its calls; adding or removing one updates routing. A save under `app/` logs each `_` problem once. A broken module serves nothing: a call at or below its path (below a broken gate, all it gates) answers 500 naming the problem; pages, other modules, `handle` and every POST that isn't a call keep working. A broken module's gate refuses inside dispatch, so a `handle` rewriting the URL reaches it too. Its own unrouted calls are told apart by its exported names as last scanned, read from its text when it doesn't parse; while generation fails, the last listing's calls answer its error. Unknown, so passed on: a call added since, or any call when generation broke before the session's first POST. A link added under `app/` fails generation on the next change. Any request for a `_` file - path, `/@fs/`, `/@id/`, any query - answers 404, module stubs aside.
+
+## Remote classes
+
+A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. Contract, and what the package ships: `expressive-rpc/SKILL.md#classes-from-a-package`.
+
+```ts
+// api/library.ts
+import { Table } from "some-store";
+
+export class Book extends Table {
+  title = "";
+}
+
+// app/(library)/index.tsx
+import { Book } from "../../api/library";
+
+class Shelved extends Book {}          // a subclass on the client, where the package's client class allows
+
+await Shelved.add({ title: "Dune" });  // whatever the package's client class offers
+```
+
+- The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
+- Served as `POST /api/<module>/<class>`, the name in kebab case (`UserProfile` at `user-profile`) - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error. Another export, module or folder at that path fails dev and the build.
+- Only a class client code imports by name is served, in dev too; a namespace import, `export *` or dynamic `import()` takes every one, and in dev so does a page of a plugin's file type (`.mdx`) importing the module directly. An import nothing uses still serves its class, so a relation can reach it - take one used as a type with `import type`. The build drops the client class of one nothing uses.
+- Plain modules, an `index.ts` and `_` modules - one in a route stays on the server, as all its exports do. Re-exported by another `api/` module, it is served where it is declared, under that folder's gates.
+- Static paths only in `api/`: an imported class below a `[name]` folder fails dev and the build. In a `_` module of a `[name]/` folder its calls fill params from the page, as that module's do.
+- Generation loads the class blank: extend it at module scope, call its statics from methods. A static called as a route module loads fails generation (`Book.all is not a function`).
+- Prerendering loads the client class from `rpc-runtime`. A send during a page's render is a call - that page stays in the browser.
+- A class whose base has no `static server`, or whose `server` throws, is async or returns no function, answers its own calls 500 - naming it in dev - at the first call, not at startup. The module's other calls run.
+- Dev follows edits to the class's module. Restart after changing a package's `rpc-runtime` or `package.json`.
 
 ## env and index.dev.ts
 

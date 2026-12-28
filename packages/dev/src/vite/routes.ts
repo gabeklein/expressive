@@ -2,6 +2,9 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 
+import { kebab } from "@expressive/rpc/protocol";
+import { isClass, moduleOf } from "@expressive/rpc/vite";
+
 import type { Key } from "./params";
 import { contentOf, isScript, isServer, misnamed, MODULE, paramOf, parenthesised, renamed, routeOf, skipped, UNDERSCORE, unsafe } from "./names";
 import { importRel, UNMATCHED } from "./project";
@@ -251,24 +254,30 @@ export async function serverModules(appDir: string, modules: Modules, taken: Rec
   return listed.map(({ file, name, path, gate, problems }) => ({ file, name, path, gate, problems }));
 }
 
+/** What a module serves, by the segment it is served at - its calls, and its classes in kebab case. */
+const servedBy = ({ calls, classes }: Listed) => new Map([...calls.map(call => [call, `${call}()`] as const), ...classes.map(name => [kebab(name), name] as const)]);
+
 /**
- * The calls a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger".
+ * The calls and classes a module's static segment takes from one beside a param - `/vault/ledger/x` answers what `/vault/:id/x` would for id "ledger".
  * A static name that routes a page, at `pages`, is never the param's, so it takes nothing.
  */
-function shadows({ name, path, calls }: Listed, listed: Listed[], pages: Set<string>): string[] {
+function shadows(module: Listed, listed: Listed[], pages: Set<string>): string[] {
+  const { name, path } = module;
+  const served = servedBy(module);
   const param = (part: string) => part.startsWith(":");
 
   return listed.flatMap(other => {
     const taken = (part: string, i: number) => param(part) && !param(path[i]) && !pages.has(path.slice(0, i + 1).join("/"));
     const covers = other.path.length === path.length && other.path.some(taken) && other.path.every((part, i) => param(part) || part === path[i]);
-    const shared = covers ? calls.filter(call => other.calls.includes(call)) : [];
+    const shared = covers ? [...servedBy(other)].filter(([at]) => served.has(at)) : [];
 
-    return shared.map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, which ${other.name}'s ${call}() at /${[...other.path, call].join("/")} serves for that value - rename one.`);
+    return shared.map(([at, what]) => `${name}: ${served.get(at)} would serve /${[...path, at].join("/")}, which ${other.name}'s ${what} at /${[...other.path, at].join("/")} serves for that value - rename one.`);
   });
 }
 
 /** What would put a module's calls under `prefix`, compared on every segment - its folder or name, or a call completing it. */
-function under({ file, name, path, calls }: Listed, prefix: string, owner: string): string[] {
+function under(module: Listed, prefix: string, owner: string): string[] {
+  const { file, name, path } = module;
   const at = prefix.toLowerCase().split("/");
   const same = (part: string, i: number) => part.toLowerCase() === at[i];
 
@@ -281,7 +290,7 @@ function under({ file, name, path, calls }: Listed, prefix: string, owner: strin
 
   if (at.length != path.length + 1 || !path.every(same)) return [];
 
-  return calls.filter(call => same(call, path.length)).map(call => `${name}: ${call}() would serve /${[...path, call].join("/")}, under /${prefix}, which ${owner} - rename it.`);
+  return [...servedBy(module)].filter(([at]) => same(at, path.length)).map(([at, what]) => `${name}: ${what} would serve /${[...path, at].join("/")}, under /${prefix}, which ${owner} - rename it.`);
 }
 
 async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
@@ -323,9 +332,9 @@ async function scanApp(appDir: string, modules: Modules): Promise<RouteNode> {
   return root;
 }
 
-type Listed = ServerModule & { calls: string[] };
+type Listed = ServerModule & { calls: string[]; classes: string[] };
 
-type Read = { gate: boolean; classDefault?: boolean; calls: string[] } | { error: string };
+type Read = { gate: boolean; classDefault?: boolean; calls: string[]; classes: string[] } | { error: string };
 
 /** Each `_` module's gate, class default and calls, or why it doesn't parse. */
 async function readServer(root: RouteNode): Promise<Map<string, Read>> {
@@ -342,7 +351,9 @@ async function readServer(root: RouteNode): Promise<Map<string, Read>> {
     try {
       const { exports, classDefault } = await scanExports(source, file);
 
-      return [file, { gate: exports.includes("default"), classDefault, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
+      const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && isClass(value) && value.superClass && !(value.superClass.type === "Identifier" && value.superClass.name === "Error")).map(([name]) => name);
+
+      return [file, { gate: exports.includes("default"), classDefault, classes, calls: asyncExports(file, source, exports.filter(key => key !== "default")) }];
     } catch (error) {
       return [file, { error: message(error) }];
     }
@@ -358,7 +369,7 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
     const own = (node.server ?? []).map(({ file, module }) => {
       const name = nameOf(appDir, file);
       const scan = read.get(file)!;
-      const { gate, classDefault, calls } = "error" in scan ? { gate: false, classDefault: false, calls: [] } : scan;
+      const { gate, classDefault, calls, classes } = "error" in scan ? { gate: false, classDefault: false, calls: [], classes: [] } : scan;
       const at = module ? [...path, module] : path;
       const folder = module && node.children.find(child => child.dir && child.segment.toLowerCase() === module.toLowerCase())?.dir;
       const problems: string[] = [];
@@ -367,18 +378,18 @@ async function listServer(root: RouteNode, appDir: string): Promise<Listed[]> {
       if (folder) problems.push(`${name}: \`${basename(folder)}\` is a folder: its server module is \`${nameOf(appDir, join(folder, `_index${extname(file)}`))}\`.`);
       if (classDefault) problems.push(notGate(name, "a class"));
 
-      const listed = { file, name, path: at, gate, calls, problems };
+      const listed = { file, name, path: at, gate, calls, classes, problems };
 
       modules.push(listed);
 
-      return { listed, module, calls: !!calls.length || "error" in scan };
+      return { listed, module, calls: !!calls.length || !!classes.length || "error" in scan };
     });
 
     const below = node.children.filter(child => !child.isLeaf).map(child => visit(child, [...path, child.param ? `:${child.param.name}` : child.segment])).some(Boolean);
     const any = below || own.some(({ calls }) => calls);
 
     for (const { listed, module, calls } of own)
-      if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: \`_\` names are server modules, and its default gates nothing - ${module ? "the module exports no async function" : "no `_` module at or below its folder exports an async function"}. Export a call, or remove the gate.`);
+      if (listed.gate && !(module ? calls : any)) listed.problems.push(`${listed.name}: \`_\` names are server modules, and its default gates nothing - ${module ? "the module exports no async function or remote class" : "no `_` module at or below its folder exports an async function or a remote class"}. Export a call, or remove the gate.`);
 
     return any;
   })(root, []);

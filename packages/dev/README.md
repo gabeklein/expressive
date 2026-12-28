@@ -661,10 +661,17 @@ import { rename, Taken } from "../api/account";
   the build. A `_` module's calls may take params - see below.
 - The client may import a plain module's async functions, `Error` subclasses and types - any other
   name fails - and only types from a route.
-- A module may re-export calls and `Error` classes of other `api/` modules, an `index.ts` collecting
+- A module may re-export calls and classes of other `api/` modules, an `index.ts` collecting
   them for the app say: `export * as orders from "./orders"`, `export { search } from "./catalog"`
   or `export *`. Each is served where it is declared, under that module's gates, and only once the
   client imports it.
+- A class extending one a package's `rpc-runtime` exports is imported too: the page gets the
+  package's client class, and each use is one call to the server's class, under the folder's gates.
+  Only a class the client imports by name is served - in dev, a page of a plugin's file type, `.mdx`
+  say, takes every one of a module it imports directly. An import nothing uses counts, so take a class used
+  only as a type with `import type`. It lives in a plain module, an `index.ts` or a
+  `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
+  contract is `@expressive/rpc`'s, under "Classes from a package".
 
 `Current` (from `@expressive/dev/server`) is the request in progress, readable from any server
 Model or function in a call, a gate or a route: `.url`, `.cookies`, `.request`, `.params`, `.env`,
@@ -808,7 +815,7 @@ import { rename, Taken } from "./_index";
 - The build fails on a `_` module that breaks a rule of its own: `_name.ts` beside a `(name)/` folder;
   a call under `/api` beside an `api/` folder, or under `build.assetsDir` - every segment compared,
   the message naming the folder, module or call to rename; a class gate; a
-  gate with no call at or below it; a module that doesn't parse. A `_index.ts` call named like a
+  gate with no call or remote class at or below it; a module that doesn't parse. A `_index.ts` call named like a
   sibling module or route is fine - `POST /admin/report` is not `POST /admin/report/<name>`, and
   pages answer GET. The build also fails on a problem in a `_` module nothing imports, as for `api/`.
 - Privacy follows a file's real path: a hard link is a path of its own, so one without a `_` name is
