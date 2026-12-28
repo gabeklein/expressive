@@ -87,7 +87,7 @@ Options, in any order:
 
   An entity a server function returns, or a route's `Response.json`, sends its `toJSON()`: the columns a client can read, a relation as its id. Override that to send more or less - `toJSON() { return { ...super.toJSON(), initials: this.initials } }` - or return a related entity beside it.
 
-  **A row is not covered.** One from `query`, `insert` or `entity.columns` is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
+  **A row or a copy is not covered.** What `query`, `insert`, `entity.columns`, `entity.get()` or `{ ...entity }` gives is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.

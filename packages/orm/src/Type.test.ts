@@ -473,6 +473,30 @@ describe("toJSON", () => {
     expect(seat.toJSON()).toEqual({ id: seat.id, row: "A", number: 1 });
   });
 
+  it("will send a key marked internal", async () => {
+    class Token extends Type {
+      id = key(internal);
+      name = str();
+    }
+
+    await Memory.new([Token]);
+
+    const token = await Token.new({ name: "a" });
+
+    expect(token.toJSON()).toEqual({ id: token.id, name: "a" });
+  });
+
+  it.each(["toJSON", "columns"])("will throw for a column named %s", (name) => {
+    class Shadow extends Type {
+      constructor(...args: ConstructorParameters<typeof Type>){
+        super(...args);
+        Object.defineProperty(this, name, { value: str(null), configurable: true, enumerable: true, writable: true });
+      }
+    }
+
+    expect(() => Shadow.fields).toThrow(`Shadow.${name} can't be a column`);
+  });
+
   it("will send what a class overriding it returns", async () => {
     class Named extends Type {
       name = str();

@@ -82,6 +82,9 @@ function field<T, F extends Field = Field>(
       FIELDS.set(type, fields = new Map());
 
     if (!fields.has(key)) {
+      if (key == "toJSON" || key == "columns")
+        throw new Error(`${type.name}.${key} can't be a column - name the property otherwise and give it { column: "${key}" }.`);
+
       const field = create(key, type);
 
       for (const other of fields.values())
