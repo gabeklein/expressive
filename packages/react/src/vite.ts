@@ -10,6 +10,7 @@ const RUNTIMES = ['@expressive/mvc', '@expressive/mvc/hot'];
 const STYLED = '@expressive/react/jsx-dev-runtime';
 const REFRESH_REG = 'function $RefreshReg$(';
 const REFRESH_SIG = 'function $RefreshSig$(';
+const DEFAULT = '__expressive_default';
 
 function installed(root: string) {
   const from = createRequire(resolve(root, 'package.json'));
@@ -48,6 +49,23 @@ function $RefreshSig$() {
   };
 }
 `;
+}
+
+/**
+ * Name an unnamed default export, so it can be bound like any other. A function
+ * or class takes the name in its declaration, any other expression a `const`.
+ */
+function nameDefault(code: string, body: Node[]) {
+  const node = body.find((node) => node.type == 'ExportDefaultDeclaration');
+
+  if (!node || node.declaration.id || node.declaration.type == 'Identifier') return code;
+
+  const { declaration } = node;
+
+  if (/Declaration$/.test(declaration.type))
+    return code.slice(0, declaration.start) + code.slice(declaration.start).replace(/^(class|(?:async\s+)?function(?:\s*\*)?)\s*/, `$1 ${DEFAULT} `);
+
+  return `${code.slice(0, node.start)}${code.slice(node.start).replace(/^export(?:\s|\/\*[^]*?\*\/|\/\/.*)*default\b/, `const ${DEFAULT} =`)}\nexport { ${DEFAULT} as default };`;
 }
 
 /**
@@ -90,9 +108,13 @@ function scan(body: Node[]) {
     } else if (node.type == 'ExportDefaultDeclaration') {
       const { declaration } = node;
 
-      collect(declaration);
-
-      if (declaration.id) exports.default = declaration.id.name;
+      if (declaration.id || declaration.type == 'Identifier') {
+        collect(declaration);
+        exports.default = (declaration.id || declaration).name;
+      } else {
+        exports.default = DEFAULT;
+        if (declaration.type == 'ClassDeclaration') add(DEFAULT, declaration);
+      }
     } else collect(node);
   }
 
@@ -136,32 +158,45 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
       break;
     }`;
 
+/** The name a binding is known by - `default` for an unnamed default export. */
+const keyOf = (name: string) => (name == DEFAULT ? 'default' : name);
+const record = (names: string[]) => names.map((name) => (name == DEFAULT ? `default: ${name}` : name)).join(', ');
+
 const patchClasses = (id: string, classes: string[]) => `\
-  const __hot = __accept(${id}, { ${classes.join(', ')} });
-  ${classes.map((name) => `${name} = __hot.${name};`).join('\n  ')}`;
+  const __hot = __accept(${id}, { ${record(classes)} });
+  ${classes.map((name) => `${name} = __hot.${keyOf(name)};`).join('\n  ')}`;
 
 /** plugin-react has each module import itself, so one saved again as it loads runs after its newer version. It then takes the classes in place and changes nothing. */
 const newest = (classes: string[], update: string) => `\
   const __at = Number(new URL(import.meta.url).searchParams.get('t'));
   if (__at < import.meta.hot.data.expressiveAt) {
-  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${name} || ${name};`).join('\n  ')}
+  ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${keyOf(name)} || ${name};`).join('\n  ')}
   } else {
   import.meta.hot.data.expressiveAt = __at;
 ${update}
   }`;
 
+/**
+ * An export is hot-patched only while it stays the same class or component - its
+ * name and kind match in both versions. Any other changed export invalidates importers.
+ */
 const acceptUpdates = (update: string, record: string) => `\
 if (import.meta.hot) {
 ${update}
   const __exports = { ${record} };
+  let __bound = import.meta.hot.data.expressiveBound;
   import.meta.hot.accept((next) => {
     if (!next) return;
+    const __next = import.meta.hot.data.expressiveBound;
     let changed;
     for (const key in __exports) {
       const after = next[key];
-      if (after !== __exports[key] && !(after?.prototype instanceof __Model) && (typeof after != 'function' || !/^[A-Z]/.test(after.name))) changed ||= key;
+      const { prototype, name } = Object(after);
+      const hosted = __bound[key]?.startsWith('class ') ? prototype instanceof __Model || prototype?.isReactComponent : !(prototype instanceof __Model) && typeof after == 'function' && /^[A-Z]/.test(name);
+      if (after !== __exports[key] && !(hosted && __bound[key] && __bound[key] == __next[key])) changed ||= key;
       __exports[key] = after;
     }
+    __bound = __next;
     if (changed) import.meta.hot.invalidate(\`"\${changed}" export cannot be hot-patched.\`);
   });
 }`;
@@ -171,25 +206,26 @@ ${update}
  * reloads the page; after an update, a changed component is left to React
  * Refresh and any other changed export invalidates importers.
  */
-function inject(id: string, body: Node[], ssr = false) {
-  const { classes, hidden, exports } = scan(body);
-
-  if (!classes.length) return '';
-
+function inject(id: string, { classes, hidden, exports }: ReturnType<typeof scan>, ssr = false) {
   const key = JSON.stringify(id);
-  const list = classes.join(', ');
-  const record = Object.entries(exports).map(([name, local]) => `${JSON.stringify(name)}: ${local}`);
+  const list = record(classes);
+  const exported = Object.entries(exports).map(([name, local]) => `${JSON.stringify(name)}: ${local}`);
+  const bound = Object.fromEntries(Object.entries(exports).map(([name, local]) => [name, classes.includes(local) ? `class ${local}` : local]));
   const effect = ssr ? 'replace it instead of patching' : 'will trigger a full reload';
   const notes = Object.fromEntries(
-    hidden.map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
+    hidden.map(keyOf).map((name) => [name, `[expressive] ${name} (${id}) declares #private members, so edits to its module ${effect}. Use _ properties instead to keep HMR.`])
   );
   const replace = ssr ? server(notes, list) : browser(key, notes, list);
-  const update = `${patchClasses(key, classes)}\n${replace}`;
+  const update = [
+    patchClasses(key, classes),
+    `  import.meta.hot.data.expressiveBound = ${JSON.stringify(bound)};`,
+    replace
+  ].join('\n');
 
   const lines = [
     `import { Model as __Model } from '@expressive/mvc';`,
     `import { accept as __accept } from '@expressive/mvc/hot';`,
-    acceptUpdates(ssr ? update : newest(classes, update), record.join(', '))
+    acceptUpdates(ssr ? update : newest(classes, update), exported.join(', '))
   ];
 
   return `\n${lines.join('\n')}\n`;
@@ -200,6 +236,8 @@ export default function expressive(): Plugin {
   let root = '';
   let runtime: Promise<string | null | undefined> | undefined;
   let warned = false;
+
+  const seen = new Set<string>();
 
   return {
     name: '@expressive/react:hot',
@@ -229,7 +267,7 @@ export default function expressive(): Plugin {
         console.warn('[expressive] Styled components need @vitejs/plugin-react 5 for React Refresh - edits to them will not refresh.');
       }
 
-      if (!code.includes('class')) return styled && { code, map: null };
+      if (!code.includes('class') && !seen.has(file)) return styled && { code, map: null };
 
       runtime ||= this.resolve('@expressive/mvc/hot').then((found) => found && dirname(found.id));
 
@@ -237,9 +275,13 @@ export default function expressive(): Plugin {
 
       if (own && file.startsWith(own)) return styled && { code, map: null };
 
-      const output = inject(file.startsWith(root + '/') ? file.slice(root.length) : file, this.parse(code).body as Node[], options?.ssr);
+      const body = this.parse(code).body as Node[];
+      const found = scan(body);
 
-      if (output || styled) return { code: code + output, map: null };
+      if (found.classes.length) seen.add(file);
+      else if (!seen.has(file)) return styled && { code, map: null };
+
+      return { code: nameDefault(code, body) + inject(file.startsWith(root + '/') ? file.slice(root.length) : file, found, options?.ssr), map: null };
     }
   };
 }

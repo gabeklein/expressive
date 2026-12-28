@@ -416,6 +416,40 @@ export class Guard extends Component {
   }
 }
 `,
+  'unnamed.tsx': `import { Component } from '@expressive/mvc';
+
+export function Caption() {
+  return <i>caption</i>;
+}
+
+export default class extends Component {
+  count = 0;
+
+  render() {
+    return <p><button id="unnamed" onClick={() => this.count++}>unnamed {this.count}</button><Caption /></p>;
+  }
+}
+`,
+  'phrase.ts': `import { Model } from '@expressive/mvc';
+
+export class Phrase extends Model {}
+
+export default () => 'phrase';
+`,
+  'phrased.tsx': `import phrase from './phrase';
+
+export const Phrased = () => <p id="phrase">{phrase()}</p>;
+`,
+  'titled.tsx': `import { Component } from '@expressive/mvc';
+
+export class Rule extends Component {
+  render() {
+    return <hr />;
+  }
+}
+
+export default () => <div><b id="titled">old</b><Rule /></div>;
+`,
   'stage.tsx': `import { Component, pending, set } from '@expressive/mvc';
 
 function Scene() {
@@ -511,6 +545,9 @@ import { Vault } from './vault';
 import { Deck } from './deck';
 import { Guard } from './guard';
 import { Stage } from './stage';
+import Unnamed from './unnamed';
+import { Phrased } from './phrased';
+import Titled from './titled';
 ${badge ? "import { Wrapper } from './badge';\nimport { Shelf } from './folio';\nimport { Hued } from './tint';\n" : ''}
 export const App = () => (
   <Component for={Settings}>
@@ -534,6 +571,9 @@ export const App = () => (
     <Deck />
     <Guard />
     <Stage />
+    <Unnamed />
+    <Phrased />
+    <Titled />
     ${badge ? '<Wrapper /><Shelf /><Hued />' : ''}
   </Component>
   </Component>
@@ -1088,6 +1128,20 @@ async function run(mode: Mode) {
       await until(async () => (await (await fetch(`${base}/__inspect`)).json()).length > 0);
       await browser.eval(`window.__probe = 'alive'`);
     };
+
+    await scenario('unnamed defaults update beside another component or class', async () => {
+      await browser.eval(`document.getElementById('unnamed').click()`);
+      await see('#unnamed', 'unnamed 1');
+      await edit('unnamed.tsx', '>unnamed {', '>patched {');
+      await see('#unnamed', 'patched 1');
+      await edit('phrase.ts', "'phrase'", "'edited'");
+      await see('#phrase', 'edited');
+      await edit('titled.tsx', '>old<', '>new<');
+      await see('#titled', 'new');
+      await edit('titled.tsx', '() => <div>', 'function Titled() { return <div>', '>new<', '>named<', '</div>;', '</div>; }');
+      await see('#titled', 'named');
+      check(await alive(), 'page reloaded');
+    });
 
     await scenario('class with private members reloads on edit and says why', async () => {
       await see('#vault', 'vault k');
@@ -1983,6 +2037,137 @@ export default class Counter extends Route {
   return ok ? 0 : 1;
 }
 
+async function functionPage() {
+  const dir = join(ROOT, 'function-page');
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const file = join(dir, 'app/(section)/(page).tsx');
+  const store = join(dir, 'app/(section)/(store).tsx');
+  const badge = join(dir, 'ui/badge.tsx');
+  const badgeView = (label: string) => `export const Badge = () => <b id="badge">${label}</b>;
+`;
+  const page = (title: string, card: string, color: string, open = 'export default () =>', close = '') => `import { style } from '@expressive/dev';
+import { Badge } from '../../ui/badge';
+
+const Title = ({ children }) => <h2 id="title">{children}</h2>;
+
+style(Title, { color: '${color}' });
+
+export function Card() {
+  return <p id="card">${card}</p>;
+}
+
+${open} <main><Title>${title}</Title><Card /><Badge /></main>;${close}
+`;
+  const storePage = (title: string, label: string) => `import { Component } from '@expressive/mvc';
+
+export class Tally extends Component {
+  count = 0;
+
+  render() {
+    return <button id="tally" onClick={() => this.count++}>${label} {this.count}</button>;
+  }
+}
+
+export default function () {
+  return <main><h2 id="title">${title}</h2><Tally /></main>;
+}
+`;
+  write(dir, {
+    'app/index.tsx': `export default props => props.children;
+`,
+    'app/(section)/index.tsx': `import { Route } from '@expressive/dev';
+
+export default class Section extends Route {
+  count = 0;
+
+  Layout({ children }) {
+    return <section><button id="count" onClick={() => this.count++}>{this.count}</button>{children}</section>;
+  }
+}
+`,
+    'app/(section)/(page).tsx': page('old', 'card', 'rgb(1, 1, 1)'),
+    'app/(section)/(store).tsx': storePage('old', 'tally'),
+    'ui/badge.tsx': badgeView('badge'),
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-function-page'),
+    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  const save = saving(vite);
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  const browser = new Browser();
+  const shows = (selector: string, value: string) => until(async () => (await browser.text(selector)) == value).catch(async () => {
+    throw new Error(`${selector} is ${JSON.stringify(await browser.text(selector))}, not ${JSON.stringify(value)}`);
+  });
+  const colored = (value: string) => until(async () => (await browser.eval(`getComputedStyle(document.getElementById('title')).color`)) == value).catch(() => {
+    throw new Error(`the style() edit to ${value} never applied`);
+  });
+  const kept = async (edit: string) => {
+    if ((await browser.eval('window.__probe')) != 'alive') throw new Error(`the ${edit} edit reloaded the page`);
+    await shows('#count', '1');
+  };
+  let ok = false;
+
+  try {
+    await browser.open(`http://127.0.0.1:${port}/section/page`, join(ROOT, '.chrome-function-page'));
+    await shows('#title', 'old');
+    await colored('rgb(1, 1, 1)');
+    await browser.eval(`window.__probe = 'alive'`);
+    await browser.eval(`document.getElementById('count').click()`);
+    await shows('#count', '1');
+
+    await save(file, page('new', 'card', 'rgb(1, 1, 1)'));
+    await shows('#title', 'new');
+    await kept('unnamed default');
+    await save(file, page('new', 'edited', 'rgb(1, 1, 1)'));
+    await shows('#card', 'edited');
+    await kept('named component');
+    await save(file, page('new', 'edited', 'rgb(2, 2, 2)'));
+    await colored('rgb(2, 2, 2)');
+    await kept('style()');
+    await save(badge, badgeView('imported'));
+    await shows('#badge', 'imported');
+    await kept('imported component');
+
+    await browser.eval(`history.pushState(null, '', '/section/store'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await shows('#tally', 'tally 0');
+    await browser.eval(`document.getElementById('tally').click()`);
+    await shows('#tally', 'tally 1');
+    await save(store, storePage('new', 'tally'));
+    await shows('#title', 'new');
+    await shows('#tally', 'tally 1');
+    await save(store, storePage('new', 'total'));
+    await shows('#tally', 'total 1');
+    await kept('unnamed default beside a class');
+
+    await browser.eval(`history.pushState(null, '', '/section/page'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await shows('#title', 'new');
+    await save(file, page('named', 'edited', 'rgb(2, 2, 2)', 'export default function Page() { return', ' }'));
+    await shows('#title', 'named');
+    await save(file, page('again', 'edited', 'rgb(2, 2, 2)', 'export default function Page() { return', ' }'));
+    await shows('#title', 'again');
+    ok = true;
+    console.log('PASS [dev] function components edited - an unnamed default beside a component or class, a style() rule, an import - without a reload, and a default given a name');
+  } catch (error) {
+    console.log(`FAIL [dev] function component edit - ${error instanceof Error ? error.message : error}`);
+  } finally {
+    await teardown('function-page', () => browser.close(), shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 async function mdxPage() {
   const dir = join(ROOT, 'mdx-page');
   const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'mdx', 'dev'];
@@ -2077,6 +2262,7 @@ try {
     failed += await guard('route-default', routeDefault);
     failed += await guard('component-page', componentPage);
     failed += await guard('route-hooks', routeHooks);
+    failed += await guard('function-page', functionPage);
     failed += await guard('mdx-page', mdxPage);
     for (const mode of ['react', 'strict', 'dom'] as const) failed += await guard(mode, () => run(mode));
   } else console.log(`No Chrome at ${CHROME} - set CHROME to run the browser modes.`);
