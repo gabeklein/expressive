@@ -120,7 +120,7 @@ function respond(outcome: Outcome, headers?: Record<string, string>): Response {
   if ("value" in outcome)
     return outcome.value === undefined ? new Response(null, { status: 204, headers }) : reply(200, outcome.value, "application/json", headers);
 
-  const { error: type, message: detail, ...fields } = outcome.error;
+  const { id: type, message: detail, fields } = outcome.error;
   const status = statusOf(outcome.status);
   const own = outcome.status ?? (type === undefined ? status : undefined);
 
