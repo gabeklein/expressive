@@ -357,6 +357,7 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
   const taken = (names === "*" ? [...scan.calls, ...errors, ...remotes, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
   const calls = taken.filter(name => scan.calls.includes(name));
   const classes = taken.filter(name => remotes.includes(name));
+  const prefix = from === PLAIN ? "/api/" : "/";
   const below = from === PLAIN && route.path.some(part => part.startsWith(":"));
 
   for (const name of taken)
@@ -379,8 +380,8 @@ export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteS
     const other = routes.find(({ path }) => at.every((part, i) => part === path[i]));
     const twin = [...scan.calls, ...remotes.filter(other => other !== name)].find(other => (remotes.includes(other) ? kebab(other) : other) === kebab(name));
 
-    if (other) found.push(`${name} is served at /api/${at.join("/")}, where ${other.name} is - rename one.`);
-    if (twin) found.push(`${name} is served at /api/${at.join("/")}, as ${twin} is - rename one.`);
+    if (other) found.push(`${name} is served at ${prefix}${at.join("/")}, where ${other.name} is - rename one.`);
+    if (twin) found.push(`${name} is served at ${prefix}${at.join("/")}, as ${twin} is - rename one.`);
   }
 
   for (const [other, exported] of beside)

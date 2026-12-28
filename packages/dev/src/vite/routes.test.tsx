@@ -489,6 +489,20 @@ describe("serverModules", () => {
     ]);
   });
 
+  it("will fail a static module's class where one beside a param, or a call, serves at its address too", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "(vault)/[id]/index.tsx": PAGE,
+      "(vault)/[id]/_index.ts": "import { Table } from 'store'; export class UserNote extends Table {} export class Memo extends Table {}",
+      "(vault)/_ledger.ts": "import { Table } from 'store'; export class UserNote extends Table {} export async function memo() {}",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(vault)/_ledger.ts: UserNote would serve /vault/ledger/user-note, which app/(vault)/[id]/_index.ts's UserNote at /vault/:id/user-note serves for that value - rename one.",
+      "app/(vault)/_ledger.ts: memo() would serve /vault/ledger/memo, which app/(vault)/[id]/_index.ts's Memo at /vault/:id/memo serves for that value - rename one.",
+    ]);
+  });
+
   it("will pass a static module's call where its folder routes a page, which a param beside it never takes", async () => {
     const listed = await servers({
       "index.tsx": PAGE,

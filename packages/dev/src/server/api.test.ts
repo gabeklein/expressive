@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 import { Current, Forbidden } from "@expressive/rpc";
 
@@ -485,7 +485,11 @@ describe("api calls", () => {
     expect(Table.rows).toEqual([]);
     expect(Table.made).toBe(1);
 
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    onTestFinished(() => logged.mockRestore());
     expect((await fetch("/api/shop/books/bare", call([{}]))).status).toBe(500);
+    expect(logged.mock.calls).toEqual([[expect.objectContaining({ message: expect.stringContaining("/api/shop/books/bare: Bare has no static server()") })]]);
 
     const bare = await fetch("/api/shop/7/bare/bare", call([{}]));
 
