@@ -1279,6 +1279,31 @@ describe("vite host", () => {
     expect(bundle).not.toMatch(/UNUSED_MARK|SPARE_MARK|RESET_MARK|OTHER_MARK/);
   });
 
+  it("will log an error a built call throws unexpectedly, its reply generic", async () => {
+    const root = project({
+      "server.ts": `import app from "@expressive/dev/fetch"; export default app;`,
+      "index.ts": `export default { target: "fetch" };`,
+      "app/index.tsx": "import { boom } from '../api/x'; export default () => String(boom);",
+      "api/x.ts": "export async function boom() { throw new Error('no database'); }",
+    });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: ALIASED });
+
+    await build(quiet(clientBuild(root)));
+    await build(quiet(serverBuild(root)));
+
+    const { default: app } = await import(join(root, "dist/server/index.js"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const reply = await app.fetch(new Request("http://localhost/api/x/boom", { method: "POST", headers: { "content-type": "application/json" }, body: "[]" }));
+
+      expect([reply.status, await reply.json()]).toEqual([500, { status: 500, detail: "Internal error." }]);
+      expect(error.mock.calls).toEqual([[new Error("no database")]]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it("builds the fetch entry from index.ts alone, bundling neither index.dev.ts's imports, node:fs, nor router or dom code", async () => {
     const root = project({
       "index.ts": `

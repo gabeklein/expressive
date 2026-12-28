@@ -647,7 +647,8 @@ import { rename, Taken } from "../api/account";
 - The folder gates run before a call as before a route: a refusal rejects the call with the gate's
   error, Models a gate activates are found by `X.get()` in the call, and `next` wraps it.
 - An `Error` subclass a plain module exports crosses with the calls: thrown on the server, it
-  rejects on the client as the same class, its fields kept - one a gate throws too. A gate that
+  rejects on the client as the same class, its fields kept - one a gate throws too. Any other error is
+  logged on the server and rejects as a 500 whose message shows in dev only. A gate that
   answers a call with its own `Response` rejects it with an `HttpError` of that status.
 - Only the calls client code imports are callable, in dev as in the build; an unimported export is
   no endpoint. Dev registers them as it transforms the importing module, so a call nothing has

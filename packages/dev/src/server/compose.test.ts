@@ -436,6 +436,21 @@ describe("handle", () => {
     expect(error).toHaveBeenCalledTimes(3);
   });
 
+  it("will log an error a call throws once, and none the client receives by class", async () => {
+    const boom = new Error("no database");
+    class Shut extends Error {}
+    const throws = (thrown: Error) => [{ ...routes[0], calls: { boom: [] }, classes: { Shut: "Shut" }, load: () => ({ boom: async () => { throw thrown; }, Shut }) }];
+    const served = (thrown: Error) => compose({ handle: ({ next }) => next() }, { api: { prefix: "/api", routes: () => throws(thrown) } })(call("boom", []));
+
+    const refused = compose({ handle: () => { throw new Shut("shut"); } }, { api: { prefix: "/api", routes: () => throws(boom) } })(call("boom", []));
+
+    expect(await (await served(new Shut("shut"))).json()).toEqual({ type: "Shut", detail: "shut" });
+    expect(await (await refused).json()).toEqual({ type: "Shut", detail: "shut" });
+    expect(error).not.toHaveBeenCalled();
+    expect(await (await served(boom)).json()).toEqual({ status: 500, detail: "Internal error." });
+    expect(error.mock.calls).toEqual([[boom]]);
+  });
+
   it("will give handle the host's env and ctx, with stand-ins for what the host lacks", async () => {
     const host = { waitUntil: vi.fn(), passThroughOnException: vi.fn(), props: { a: 1 } };
     const late = Promise.reject(new Error("late"));

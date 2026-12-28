@@ -73,10 +73,7 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
     } catch (error) {
       const calls = (api && (await isCall(api, request)) && api) || ((await called(server, request)) && server);
 
-      if (!calls) return refuse(error, dev);
-      if (!(error instanceof HttpError)) console.error(error);
-
-      return failure(error, await errorsOf(calls), dev);
+      return calls ? failure(error, await errorsOf(calls), dev) : refuse(error, dev);
     }
   };
 }
