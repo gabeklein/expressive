@@ -85,7 +85,7 @@ Options, in any order:
 
   All three bind a client's requests to the class alone - rules and server code use the property as any other.
 
-  **What your own code returns is not covered.** An entity or row that a server function or route returns carries every column, `internal` ones and those of a loaded relation included - return the properties you mean to send: `({ id: user.id, name: user.name })`.
+  **What your own code returns is not covered.** An entity or row returned from a server function carries every column, `internal` ones included. So does a row a route returns, and an entity in its `Response.json` - returning the entity itself from a route is a 500. An entity also carries each related entity already loaded anywhere on the server, whole, whether or not your function read it. Return the properties you mean to send: `({ id: user.id, name: user.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
