@@ -1,6 +1,6 @@
 ---
 name: expressive-cli
-description: Commands from Model classes (@expressive/cli) - argv onto fields, subcommands, help, and a command shared by several packages. Use when writing a CLI, adding a subcommand, or shipping packages that contribute to one command.
+description: Commands from Model classes (@expressive/cli) - argv onto fields, subcommands, help, and a command shared by several packages. Use when writing a CLI, adding a subcommand, sharing options between commands, or shipping packages that contribute to one command.
 ---
 
 # @expressive/cli
@@ -46,6 +46,31 @@ Help: `--help`, `-h`, `help` in place of a command (`sql help sync`), or a group
 A class's own `static help` describes it - in its parent's listing and atop its own help. `cmd({ help })` overrides it. Without either, listing a `lazy` or `peer` command imports its module to read the static, so keep command modules cheap to import - heavy dependencies go inside `run()`. A missing `peer` lists as `(not installed)`; routing to it exits 2 with an install command.
 
 Routing reads each class from a bare instance, never activated, so help and usage errors start nothing. A class on the path is therefore constructed twice per run - keep construction free of side effects; work goes in `new()` or `run()`. A field calling `X.new()` starts even for help. `parse` and `valid` run against that bare instance, so they see only the value - don't read `this`.
+
+## Added options
+
+`add(Class)` accepts another Model's options and commands as this command's own - no name to type.
+
+```ts
+class Server extends Model {
+  static help = "Server options";   // its heading in help
+
+  port = opt({ short: "p", default: 3000 });
+  open = flag({ help: "open the browser" });
+}
+
+class Dev extends Model {
+  server = add(Server);
+
+  run() { listen(this.server.port); }          // dev -p 80
+}
+```
+
+The field holds a child Model with its own values and lifecycle; `Dev` gains no fields. Reach the command from it with `get(Dev)`. Its `run` is not called, and it can't declare `arg` or `args`. An option both declare is one option, filling both; a command both declare throws.
+
+`add(() => import("./server"))` imports a default-exported class when the command is reached, before its options are read. The function may resolve to `undefined` - nothing is added and the field is `undefined` - so a command can take options from a package only when it is installed. A failed import fails the command; help still prints, noting it. The class must declare its inputs with the same copy of `@expressive/cli` - another throws.
+
+Fields are read once construction ends, so `add` - like every input - goes in a field initializer or the constructor, not `new()`.
 
 ## One command across packages
 
