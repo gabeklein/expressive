@@ -79,6 +79,7 @@
       },
       "devDependencies": {
         "@expressive/mvc": "workspace:^",
+        "@expressive/orm": "workspace:*",
         "@playwright/test": "^1.63.0",
         "@types/node": "^25.2.0",
         "tally": "workspace:*",

@@ -35,6 +35,7 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 - `null` - nullable, value `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills.
 - `unique`, `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
+- For clients of a served class - rules and server code ignore these: `{ write: false }` sent, never taken (`admin = bool({ write: false, fallback: false })`; on a key, clients can't choose one) - needs `null`, `optional` or a fallback for clients to insert; `{ read: false }` taken, never sent, filtered or ordered by (a key is always read); `internal` both, and not listed. A `write` rule scopes rows, not properties - every property it doesn't name is the client's to set without one of these.
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.
 - A datatype - portable, declared by orm: `str` takes `text`, `varchar`/`char` with `length`, `uuid`; `num` takes `integer` (default), `smallint`, `bigint`, `real`, `double`, `decimal`/`numeric` with `precision` and `scale`; `date` takes `timestamp` (default), `date`, `time`, with `timezone` on `timestamp` and `time`; `bool` takes `boolean`. Write it as an object - `str({ datatype: "varchar", length: 255 })` - or with `@expressive/sql`'s `sql.*` shorthand. Any other is a type error.
@@ -124,6 +125,17 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 ```
 
 Requests carry the class's key and field properties - `{ op, type: "Post", where: [["author", "=", 1]] }` - never table or column, so the server alone decides storage. Bind by object under the same keys on both sides; an array, or two classes sharing a table (subsets), throws. The server validates the request and runs it as the class's statics would - values checked, subset scoping every read and write (upserts included), fixed fields and keys refused on update, fields defaulting to `now` on its clock - and its hooks run. Values are plain: a relation travels as its id, objects only to `json`; at most 100 conditions and 1000 list values. Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied` (its rules refuse this caller) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included); errors from `check` pass through as thrown. `expose` names the classes served and the properties each shares (read, filter, write; `id` and key parts always; a hidden field with a default is dropped quietly so the server fills it); `check(request, context)` refuses by throwing or narrows a select by pushing onto `where`. A class is served by its static `read` and `write`, see Rules and hooks: neither, and it is `unknown`; a read or write its rules refuse is `denied`. Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
+
+### From a server module
+
+Under `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module (`api/notes.ts`) and calls it - no `Remote` wiring. The client gets a stand-in from the package's `rpc-runtime`; class body, fields and getters stay on the server. Each request passes the folder's gates to the function `Class.server()` returns, answering as `Remote.handle` does - every stored property but those marked `internal`, nothing of a class with neither rule. So give the class its static `read` and `write` - its body never reaches the browser.
+
+- Runs: `load`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. Rows are entities on Model, one per key per class; a client `class Shown extends Note` adds members.
+- Throws, naming the method: `get(id)`, `new`, `where`, `count`, `Query`, writes by filter, insert options. A relation reads as its id.
+- The class's schema - key, properties and their kinds - is asked from the server once, before the first request.
+- A read sends 1000 rows at most - one matching more is `invalid`; give a limit and offset.
+- A refusal throws an `Error` named `RemoteError` with `code`.
+- Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.
 
 ## Read and write
 

@@ -13,6 +13,7 @@
     "paths": {
       "@expressive/mvc/*": ["../mvc/src/*"],
       "@expressive/orm/driver": ["../orm/src/driver"],
+      "@expressive/orm/rpc-runtime": ["../orm/src/rpc-runtime"],
       "@expressive/*": ["../*/src"]
     }
   },

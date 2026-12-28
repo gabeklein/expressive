@@ -79,6 +79,11 @@ Options, in any order:
 - `null` - nullable; the value is `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills; on Postgres a missing column is tolerated and reads `undefined`.
 - `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
+- `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
+- `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
+- `internal` - both: it stays on the server, never listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
+
+  All three bind clients alone - rules and server code use the property as any other.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
@@ -315,9 +320,51 @@ A refusal is a `Remote.Error` with a `code`:
 
 Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.
 
-`Remote.handle` serves a class only by the rules it has: a static `read` and `write`, see [Rules](#rules). One with neither isn't served. These classes load in the browser too, so server code assigns the rules rather than the class body - each class [declares them without one](#rules), which compiles to nothing. `expose` narrows further, naming the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
+`Remote.handle` serves a class only by the rules it has: a static `read` and `write`, see [Rules](#rules). One with neither isn't served. These classes load in the browser too, so server code assigns the rules rather than the class body - each class [declares them without one](#rules), which compiles to nothing. `expose` narrows further, naming the classes served and the properties each shares - read, filtered and written; a class it leaves out isn't served, and properties it leaves out never leave the server and can't be filtered on. `id` and key parts are always shared. A hidden field the client fills on its own - a default, `created`, `updated` - is dropped quietly so the server sets it, and the recency field can still order reads. A property the client's class marks `{ write: false }` or `internal` is left out of an insert. An update giving it throws `denied` without a request, even for an unchanged value - leave it out of what a form saves. One with an `update` value, as `date.updated` has, is dropped instead, and a loaded entity holds the client's own value until read again. `check` runs for each valid request with the context you pass the handler - throw to refuse it, or push onto a select's `where` to narrow its rows.
 
 Reads, inserts and writes by id travel, with relations and instance writes. `count`, writes by filter, `Query`, `transaction` and live rows don't. Values must survive your transport: send `Date` with a codec that keeps it.
+
+### From a server module
+
+With `@expressive/dev` or `@expressive/rpc`, a client module imports an entity class from a server module and uses it - no `Remote` to wire:
+
+```ts
+// api/notes.ts
+import { Type, str, num } from "@expressive/orm";
+
+export class Note extends Type {
+  owner = num();
+  text = str();
+
+  protected static read(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+
+  protected static write(): Type.Rule<Note> {
+    return { owner: caller().user };
+  }
+}
+
+// a page
+import { Note } from "../api/notes";
+
+const note = await Note.insert({ owner, text: "Hello" });
+const mine = await Note.load({ text: isLike("H%") });
+
+await note.set({ text: "Hi" });
+await note.delete();
+```
+
+The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
+
+- The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, before its first request.
+- `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
+- A relation reads as its id. `get(id)`, `new`, `where`, `count`, a `Query`, writes by filter and insert options throw, naming the method.
+- A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
+- A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
+- A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
+- A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
+- The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
 
 ### Command line
 
