@@ -322,6 +322,19 @@ describe("remote classes", () => {
     expect(seen()).toEqual([["/api", "/api/admin"], ["/"]]);
   });
 
+  it("will shut out a class a later build no longer serves", async () => {
+    const server = vi.fn((_: { gates: string[] }) => () => {});
+    const manifest = calls(NOTES);
+    const run = () => manifest.build(new Map(), async () => ({ Note }), route as never, vi.fn());
+    const Note = class { static server = server; };
+
+    await run();
+    manifest.modules.clear();
+    await run();
+
+    expect(server.mock.calls.map(([{ gates }]) => gates)).toEqual([[], [""]]);
+  });
+
   it("will throw if a served class has no static server", async () => {
     await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/note: Note has no static server()");
   });
