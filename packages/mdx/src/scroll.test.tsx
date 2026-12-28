@@ -2,7 +2,7 @@
 
 import { Component } from '@expressive/mvc';
 import { render } from '@expressive/dom';
-import { Route } from '@expressive/dev';
+import { Route } from '@expressive/web';
 import { BrowserRouter } from '../test.router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

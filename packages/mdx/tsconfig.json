@@ -4,7 +4,7 @@
     "module": "esnext",
     "useDefineForClassFields": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "@expressive/dev",
+    "jsxImportSource": "@expressive/web",
     "lib": [
       "ES2023",
       "DOM",
@@ -20,6 +20,12 @@
       "node"
     ],
     "paths": {
+      "@expressive/web": [
+        "../web/src"
+      ],
+      "@expressive/web/*": [
+        "../web/src/*"
+      ],
       "@expressive/dev": [
         "../dev/src"
       ],

@@ -1,5 +1,5 @@
 import { Component, ref } from '@expressive/mvc';
-import type { JSX } from '@expressive/dev';
+import type { JSX } from '@expressive/web';
 
 import { style } from './theme';
 

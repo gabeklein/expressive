@@ -1,5 +1,5 @@
 import { BrowserRouter as Browser, Router as Base } from '@expressive/url';
-import { Router as Dev } from '@expressive/dev';
+import { Router as Dev } from '@expressive/web';
 
 const files = (Dev as any)[Symbol.for('@expressive/dev#files')];
 

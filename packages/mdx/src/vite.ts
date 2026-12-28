@@ -5,7 +5,7 @@ import rehypeShiki, { type RehypeShikiOptions } from '@shikijs/rehype';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkMdxFrontmatter from 'remark-mdx-frontmatter';
-import type { RouteType } from '@expressive/dev/vite';
+import type { RouteType } from '@expressive/web/vite';
 import type { Plugin } from 'vite';
 
 import { documentsOf } from './documents';
@@ -123,7 +123,7 @@ function publish(code: string, file: string) {
     code.replace(CONTENT, 'function MDXContent(') +
     [
       `import { Compiled as _Compiled } from "@expressive/mdx";`,
-      `import { jsx as _contentJsx } from "@expressive/dev/jsx-runtime";`,
+      `import { jsx as _contentJsx } from "@expressive/web/jsx-runtime";`,
       `export default function MDXPage(props) {`,
       `  return _contentJsx(_Compiled, { toc, file: ${JSON.stringify(file)}, children: _contentJsx(MDXContent, props) });`,
       `}`
@@ -136,7 +136,7 @@ const EXPORT =
 
 /** Refresh the page where it is mounted; changed frontmatter, or a module with exports of its own, updates its importers. */
 const refresh = (id: string) => `
-import { hot as _hot } from "@expressive/dev/jsx-dev-runtime";
+import { hot as _hot } from "@expressive/web/jsx-dev-runtime";
 if (import.meta.hot) {
   _hot(${JSON.stringify(id)}, { MDXPage, MDXContent });
   import.meta.hot.accept(next => {
@@ -156,7 +156,7 @@ function describe({ frontmatter }: Record<string, unknown>) {
 }
 
 /**
- * Compiles `.mdx` for an `@expressive/dev` app - its JSX runtime, `Mdx` as the provider.
+ * Compiles `.mdx` for an `@expressive/web` app - its JSX runtime, `Mdx` as the provider.
  *
  * After its language, a code block takes a title and lines to mark: ```` ```ts title="app.ts" {2,4-6} ````. `> [!NOTE]` and GitHub's other alerts are callouts.
  * Each module exports `frontmatter`, `toc` and its content as `default`. Headings get slug ids, and an `h2` with what follows it is a `section`.
@@ -188,7 +188,7 @@ export default function mdx({
   const base = rollup({
     mdExtensions: [],
     ...options,
-    jsxImportSource: '@expressive/dev',
+    jsxImportSource: '@expressive/web',
     providerImportSource: '@expressive/mdx',
     remarkPlugins: remark,
     rehypePlugins: rehype
