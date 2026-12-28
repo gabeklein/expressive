@@ -2921,7 +2921,7 @@ describe("vite host", () => {
     const SHOP = {
       ...STORE,
       "app/index.tsx": "import { Book } from '../api/shop/books'; export default () => <h1>{Book.name}</h1>;",
-      "api/shop/index.ts": `${RPC} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Forbidden('Shut.'); };`,
+      "api/shop/index.ts": `${RPC} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Forbidden('Shut.'); return true; };`,
       "api/shop/books.ts": "import { Table } from 'store'; export class Book extends Table { title = ''; shelf = 'SERVER_MARK'; } export class Draft extends Book {} export class Spare extends Table {} export async function count() { return 1; }",
     };
 
@@ -3019,7 +3019,7 @@ describe("vite host", () => {
         ...STORE,
         "app/index.tsx": PAGE,
         "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
-        "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
+        "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => true;",
       };
       const built = await buildBoth(kept);
 
