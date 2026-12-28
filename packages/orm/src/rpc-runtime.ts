@@ -1,0 +1,377 @@
+import { Model } from '@expressive/mvc';
+
+import { Where } from './where';
+
+type Values = Record<string, any>;
+type Class = typeof Type & (new (row?: Values) => Type & Values);
+
+interface Link {
+  address: string;
+  name: string;
+}
+
+type Send = (body: unknown) => Promise<any>;
+
+interface Schema {
+  name: string;
+  key: string[];
+  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  related: Record<string, Schema>;
+}
+
+interface Served {
+  send: Send;
+  type: Function;
+  depth: number;
+  schema?: Schema;
+  asked?: Promise<Schema>;
+  equipped?: Promise<unknown>;
+  query?: { fields: Map<string, unknown>; connection: unknown };
+}
+
+const SERVED = new WeakMap<object, Served>();
+const NAMED = new Map<string, Map<string, Function>>();
+const LOADED = new WeakMap<object, Map<string, Type>>();
+
+function served(type: object): Served {
+  for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
+    const found = SERVED.get(next);
+
+    if (found)
+      return found;
+  }
+
+  throw new Error(`${(type as Class).name} has no class on a server behind it - only a class imported from a server module extends this Type.`);
+}
+
+function schema(type: object): Promise<Schema> {
+  const from = served(type);
+
+  return from.asked ||= ask(type, { op: "schema" }).then(
+    (schema: Schema) => from.schema = schema,
+    (error: unknown) => {
+      from.asked = undefined;
+      throw error;
+    }
+  );
+}
+
+/** Whether a 404 is the host's own, for a class the page doesn't use - the server throws a gate's as a subclass of the plain error that carries it. */
+const unserved = (cause: Error & { status?: number }) => cause.status == 404 && Object.getPrototypeOf(Object.getPrototypeOf(cause)) == Error.prototype;
+
+function refused(name: string, cause: Error){
+  const { document, reportError } = globalThis as { document?: unknown; reportError?(error: Error): void };
+  const unsent = cause instanceof TypeError || cause.name == "AbortError";
+
+  if (document && reportError && !unsent && !unserved(cause))
+    reportError(new Error(`${name} was refused by its server as it was imported: ${cause.message}`, { cause }));
+}
+
+function equipped(type: object){
+  const from = served(type);
+
+  if (from.query)
+    return from.query;
+
+  const waiting = from.equipped ||= Promise.all([import('./query/pack'), schema(type)]).then(
+    ([{ equip }, schema]) => from.query = equip(from.type, schema, {
+      depth: from.depth,
+      ask: body => ask(type, body),
+      stale: () => from.asked = from.equipped = from.query = undefined,
+      named(name){
+        const [found, other] = NAMED.get(name)?.values() || [];
+
+        return other ? undefined : found;
+      }
+    }),
+    (error: unknown) => {
+      from.equipped = undefined;
+      throw error;
+    }
+  );
+
+  waiting.catch(() => {});
+
+  throw waiting;
+}
+
+function key(type: object){
+  return served(type).schema!.key;
+}
+
+async function ask(type: object, body: Values){
+  const { data, error } = await served(type).send({ v: 1, ...body });
+
+  if (error)
+    throw Object.assign(new Error(error.message), { name: "RemoteError", code: error.code });
+
+  return data;
+}
+
+function loaded(type: object){
+  return LOADED.get(type) || LOADED.set(type, new Map()).get(type)!;
+}
+
+function refuse(type: Function, method: string): never {
+  throw new Error(`${type.name}.${method} doesn't run on a client yet.`);
+}
+
+function plain(value: unknown): unknown {
+  return value instanceof Type ? value.id : Array.isArray(value) ? value.map(plain) : value;
+}
+
+function sent(values: Values){
+  const data: Values = {};
+
+  for (const key in values)
+    if (values[key] !== undefined)
+      data[key] = plain(values[key]);
+
+  return data;
+}
+
+function read(row: Values){
+  for (const key in row)
+    if (row[key] === null)
+      row[key] = undefined;
+
+  return row;
+}
+
+function constraints(where: Values = {}){
+  const found: [string, string, unknown?][] = [];
+
+  for (const key in where)
+    for (const item of [where[key]].flat())
+      if (item instanceof Where) {
+        if (!item.skip)
+          found.push([key, item.op!, plain(item.value)]);
+      }
+      else if (item === null)
+        found.push([key, "IS NULL"]);
+      else if (item !== undefined)
+        found.push([key, "=", plain(item)]);
+
+  return found;
+}
+
+async function select(type: Class, where?: Values, limit?: number, offset?: number): Promise<Values[]> {
+  if (limit === 0)
+    return [];
+
+  await schema(type);
+
+  const rows: Values[] = await ask(type, {
+    op: "select",
+    where: constraints(where),
+    limit: limit === Infinity ? undefined : limit,
+    offset
+  });
+
+  return rows.map(read);
+}
+
+function slot(type: Class, row: Values){
+  return JSON.stringify(key(type).map(name => row[name]));
+}
+
+function at(type: Class, id: unknown){
+  const names = key(type);
+
+  return JSON.stringify(names.length > 1 ? names.map(name => (id as Values)[name]) : [id]);
+}
+
+async function keyed(type: Class, id: unknown, method: string){
+  const { key } = await schema(type);
+  const names = Object.keys(Object(id));
+  const whole = key.length > 1 && names.length == key.length && key.every(name => names.includes(name));
+
+  if (typeof id == "object" && !whole)
+    refuse(type, method);
+}
+
+function identify(entity: Type & Values){
+  const names = key(entity.constructor);
+
+  return names.length > 1 ? Object.fromEntries(names.map(name => [name, entity[name]])) : entity[names[0]];
+}
+
+function apply<T extends Values>(entity: T, row: Values){
+  for (const name in row)
+    if (JSON.stringify(entity[name]) !== JSON.stringify(row[name]))
+      (entity as Values)[name] = row[name];
+
+  return entity;
+}
+
+function settle(type: Class, row: Values){
+  const entities = loaded(type);
+  const at = slot(type, row);
+  const held = entities.get(at);
+
+  if (held && !held.get(null))
+    return apply(held, row);
+
+  const entity: Type = (Model.new as Function).call(type, row);
+
+  entities.set(at, entity);
+
+  return entity;
+}
+
+function drop(type: Class, at: string){
+  const entities = loaded(type);
+  const entity = entities.get(at);
+
+  entities.delete(at);
+  entity?.set(null);
+}
+
+async function update(type: Class, id: unknown, values: Values){
+  const data = sent(values);
+
+  await schema(type);
+
+  return read(await ask(type, { op: "update", id, data }) || data);
+}
+
+/**
+ * Base of the class standing in, in a client build, for an entity class a server module exports.
+ *
+ * `@expressive/rpc` calls `client` for each; its statics send to the function that class's `server` returns.
+ * The class asks its server for its schema - key and properties - once, before its first request.
+ * Rows load as entities - one per primary key per class, their values managed properties.
+ */
+class Type extends Model {
+  declare id: string | number;
+
+  constructor(row?: Values){
+    super(row);
+    Object.assign(this, row);
+  }
+
+  protected static client(this: typeof Type, { address, name }: Link, send: Send): typeof Type {
+    const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
+
+    SERVED.set(type, { send, type, depth: address.split("/").length });
+    NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
+    schema(type).catch(cause => refused(name, cause));
+
+    return type as typeof Type;
+  }
+
+  /**
+   * The properties a `Query` builds on, from the class's schema.
+   *
+   * Until the schema arrives, reading it throws a promise of it - `Query` waits and builds again.
+   */
+  static get fields(){
+    return equipped(this).fields;
+  }
+
+  /** The name a `Query` prints for the class. */
+  static get table(){
+    return this.name;
+  }
+
+  /**
+   * What sends a `Query` to the class's server.
+   *
+   * Until the schema arrives, reading it throws a promise of it.
+   */
+  static get connection(){
+    return equipped(this).connection;
+  }
+
+  static get(this: Class, id?: unknown): any {
+    if (id !== undefined && id !== false)
+      refuse(this, "get(id)");
+
+    return (super.get as Function)(id);
+  }
+
+  static new(..._args: any[]): any {
+    refuse(this, "new()");
+  }
+
+  static where(this: Class){
+    refuse(this, "where()");
+  }
+
+  static count(this: Class){
+    refuse(this, "count()");
+  }
+
+  static async query(this: Class, where?: Values, limit?: number, from?: unknown){
+    if (typeof where == "function")
+      refuse(this, "query(callback)");
+
+    if (from)
+      refuse(this, "query(where, limit, from)");
+
+    return (await select(this, where, limit)).map(row => Object.freeze(row));
+  }
+
+  static async load(this: Class, where?: Values, limit?: number, offset?: number){
+    return (await select(this, where, limit, offset)).map(row => settle(this, row));
+  }
+
+  static async one(this: Class, where?: Values | false, expect?: boolean){
+    const [entity] = await this.load(where || undefined, 1);
+
+    if (!entity && where !== false && expect !== false)
+      throw new Error(`No ${this.name} found with: \n${JSON.stringify(where, null, 2)}\n`);
+
+    return entity;
+  }
+
+  static async insert(this: Class, values: Values, options?: unknown){
+    if (options)
+      refuse(this, "insert(values, options)");
+
+    await schema(this);
+
+    const row = await ask(this, { op: "insert", data: sent(values), returns: true });
+
+    return row && settle(this, read(row));
+  }
+
+  static async update(this: Class, id: unknown, values: Values){
+    await keyed(this, id, "update(filter, values)");
+
+    const patch = await update(this, id, values);
+    const entity = loaded(this).get(at(this, id));
+
+    if (entity)
+      apply(entity, patch);
+  }
+
+  static async delete(this: Class, id: unknown){
+    await keyed(this, id, "delete(filter)");
+    await ask(this, { op: "remove", id });
+    drop(this, at(this, id));
+  }
+
+  set(arg1?: unknown, arg2?: unknown): any {
+    if (!arg1 || typeof arg1 != "object")
+      return (super.set as Function)(arg1, arg2);
+
+    const self = this.is;
+    const type = self.constructor as Class;
+
+    return schema(type).then(() => update(type, identify(self), arg1)).then(patch => (
+      (Model.prototype.set as Function).call(apply(self, patch))
+    ));
+  }
+
+  async delete(){
+    const self = this.is;
+    const type = self.constructor as Class;
+
+    await schema(type);
+    await ask(type, { op: "remove", id: identify(self) });
+    drop(type, slot(type, self));
+  }
+}
+
+export { Type };

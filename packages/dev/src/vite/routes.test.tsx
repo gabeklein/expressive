@@ -489,6 +489,20 @@ describe("serverModules", () => {
     ]);
   });
 
+  it("will fail a static module's class where one beside a param, or a call, serves at its address too", async () => {
+    const error: Error = await servers({
+      "index.tsx": PAGE,
+      "(vault)/[id]/index.tsx": PAGE,
+      "(vault)/[id]/_index.ts": "import { Table } from 'store'; export class UserNote extends Table {} export class Memo extends Table {}",
+      "(vault)/_ledger.ts": "import { Table } from 'store'; export class UserNote extends Table {} export async function memo() {}",
+    }).catch(error => error);
+
+    expect(error.message.split("\n").sort()).toEqual([
+      "app/(vault)/_ledger.ts: UserNote would serve /vault/ledger/user-note, which app/(vault)/[id]/_index.ts's UserNote at /vault/:id/user-note serves for that value - rename one.",
+      "app/(vault)/_ledger.ts: memo() would serve /vault/ledger/memo, which app/(vault)/[id]/_index.ts's Memo at /vault/:id/memo serves for that value - rename one.",
+    ]);
+  });
+
   it("will pass a static module's call where its folder routes a page, which a param beside it never takes", async () => {
     const listed = await servers({
       "index.tsx": PAGE,
@@ -525,14 +539,17 @@ describe("serverModules", () => {
       "(admin)/_pair.ts": CALL,
       "(a)/_index.ts": GATE,
       "(a)/_n.ts": GATE,
+      "(b)/_n.ts": GATE + "; export class Note extends Table {}",
+      "(c)/_n.ts": GATE + "; export class Taken extends Error {}",
       "(e)/_class.ts": "export default class Gate {} " + CALL,
     }).catch(error => error);
 
     expect(error.message.split("\n").sort()).toEqual([
-      "app/(a)/_index.ts: `_` names are server modules, and its default gates nothing - no `_` module at or below its folder exports an async function. Export a call, or remove the gate.",
-      "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function. Export a call, or remove the gate.",
+      "app/(a)/_index.ts: `_` names are server modules, and its default gates nothing - no `_` module at or below its folder exports an async function or a remote class. Export a call, or remove the gate.",
+      "app/(a)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function or remote class. Export a call, or remove the gate.",
       "app/(admin)/_claims.ts: `(claims)` is a folder: its server module is `app/(admin)/(claims)/_index.ts`.",
       "app/(admin)/_pair.ts: `(Pair)` is a folder: its server module is `app/(admin)/(Pair)/_index.ts`.",
+      "app/(c)/_n.ts: `_` names are server modules, and its default gates nothing - the module exports no async function or remote class. Export a call, or remove the gate.",
       "app/(e)/_class.ts: its default is a class, but a `_` module's default is its gate - a function: export default () => { Session.new() }",
       "app/(room)/_chat.ts: `(chat)` is a folder: its server module is `app/(room)/(chat)/_index.ts`.",
       "app/_api.ts: `(api)` is a folder: its server module is `app/(api)/_index.ts`.",

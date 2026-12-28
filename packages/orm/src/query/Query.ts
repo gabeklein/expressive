@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder } from './Builder';
+import { Builder, thenable } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -227,6 +227,64 @@ function Query<T extends {}>(from: Query.Function<T>): Query.Selects<T>;
 function Query(from: Query.Function<void>): Query<number>;
 
 function Query(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
+  try {
+    return build(factory);
+  }
+  catch (pending) {
+    if (!waits(pending))
+      throw pending;
+
+    return later(factory, pending);
+  }
+}
+
+const waits = (value: unknown): value is PromiseLike<unknown> => typeof Object(value).then == "function";
+
+function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>, first: PromiseLike<unknown>){
+  let pending: PromiseLike<unknown> | undefined = first;
+  let built: Promise<{ made: any }> | undefined;
+
+  const ready = () => built ||= (async () => {
+    for (let tries = 0; ; tries++) {
+      const wait = pending;
+
+      pending = undefined;
+      await (tries ? wait : Promise.resolve(wait).catch(() => {}));
+
+      try {
+        return { made: build(factory) };
+      }
+      catch (next) {
+        if (!waits(next))
+          throw next;
+
+        if (tries > 20)
+          throw new Error("Query kept waiting on a class's schema.");
+
+        pending = next;
+      }
+    }
+  })().catch(error => {
+    built = undefined;
+    throw error;
+  });
+
+  const query = (run: (made: any) => any) => thenable(() => ready().then(({ made }) => run(made)), {
+    get: () => ready().then(({ made }) => run(made).get()),
+    one: (orFail?: boolean) => ready().then(({ made }) => run(made).one(orFail)),
+    toString: () => "Query waiting on a class's schema.",
+    params: [] as unknown[]
+  });
+
+  const whole = query(made => made);
+
+  const { call, apply, bind } = Function.prototype;
+  const callable = Object.assign(Object.create(Object.getPrototypeOf(whole)), { call, apply, bind });
+
+  return Object.setPrototypeOf(Object.assign((...args: unknown[]) => query(made => made(...args)), whole), callable);
+}
+
+function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
   function where(arg1: any, ...rest: any[]): any {
     if (typeof arg1 == "function")
       return builder.use(arg1, ...rest);

@@ -7,6 +7,7 @@ import type { ModuleRunner } from "vite/module-runner";
 import { isClass, moduleOf } from "@expressive/rpc/vite";
 
 import { pickup, viteConfigFile } from "./config";
+import { forwardsOf } from "./api";
 import { canonical, STYLE } from "./private";
 import { extendsRoute, MEMBERS, type Loaded, type Modules, type RouteTypes } from "./routes";
 import { scanExports } from "./scan";
@@ -22,9 +23,20 @@ const COMPONENT = "expressive:component";
 const ROUTE = "expressive:route";
 const SCRIPT = /\.[cm]?[jt]sx?$/;
 
+const BLANK = `const Blank = new Proxy(Error, {
+  get(target, key, type) {
+    if (typeof key != "string" || key in target || key == "then" || key == "toJSON") return Reflect.get(target, key);
+
+    const early = () => new Error(\`\${type.name}.\${key} is read at generation, where a server module's class is blank - read it, or await a Query on the class, from a method.\`);
+
+    throw Object.defineProperty(early(), "then", { value: (_, reject) => reject(early()) });
+  },
+});
+`;
+
 /**
  * What a route module imports that generation must not run: `api/` modules, `app/`'s `_` files and the built server app load empty
- * but for a blank class per class one exports by name, which a route may extend,
+ * but for a blank class per class one exports by name, or re-exports from another, which a route may extend - what reading any other static throws is thenable, so a `Query` waits on it,
  * and stylesheets as a CSS module whose classes read as their own names.
  */
 export function stubbed(root: string, types?: RouteTypes) {
@@ -38,14 +50,21 @@ export function stubbed(root: string, types?: RouteTypes) {
       if (BUILT.test(id)) return CALLS + id;
       if (STYLE.test(id.split("?")[0])) return SHEET;
 
-      const resolved = await context.resolve(id, importer, { skipSelf: true });
+      const from = importer && fileOf(importer);
+      const resolved = await context.resolve(id, from, { skipSelf: true });
 
       if (resolved && api(resolved.id)) return stubOf(resolved.id.split("?")[0]);
     },
-    load(id: string) {
+    async load(context: Pick<Rollup.PluginContext, "resolve">, id: string) {
+      const served = async (from: string, file: string) => {
+        const found = await context.resolve(from, file, { skipSelf: true });
+
+        return !!found && api(found.id);
+      };
+
       if (id === "\0" + COMPONENT) return 'export { Component } from "@expressive/mvc";\n';
       if (id === "\0" + ROUTE) return 'export { Route } from "@expressive/dev";\n';
-      if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${blanks(id)}export {};\nexport default undefined;\n`;
+      if (id.startsWith(CALLS) || api(id.split("?")[0])) return `${await blanks(id, served)}export {};\nexport default undefined;\n`;
       if (id === SHEET) return 'export default new Proxy({}, { get: (_, key) => (typeof key == "string" ? key : undefined) });\n';
     },
   };
@@ -54,15 +73,26 @@ export function stubbed(root: string, types?: RouteTypes) {
 /** The id generation loads server module `file` under, where a route imports it. */
 export const stubOf = (file: string) => `${CALLS}${file}.js`;
 
-function blanks(id: string) {
-  const file = (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
+const fileOf = (id: string) => (id.startsWith(CALLS) ? id.slice(CALLS.length).replace(/\.js$/, "") : id).split("?")[0];
+
+async function blanks(id: string, api: (from: string, file: string) => Promise<boolean>) {
+  const file = fileOf(id);
 
   if (!SCRIPT.test(file) || !existsSync(file)) return "";
 
-  const { exports } = moduleOf(file, readFileSync(file, "utf8"));
+  const source = readFileSync(file, "utf8");
+  const { exports } = moduleOf(file, source);
   const classes = [...exports].filter(([name, value]) => name !== "default" && isClass(value));
 
-  return classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Error {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
+  const forwards = await Promise.all(
+    forwardsOf(file, source).map(async ({ name, take, from }) => {
+      const as = name === undefined ? "" : ` as ${JSON.stringify(name)}`;
+
+      return (await api(from, file)) ? `export ${take === "*" ? `*${as}` : `{ ${JSON.stringify(take)}${as} }`} from ${JSON.stringify(from)};\n` : "";
+    }),
+  );
+
+  return forwards.join("") + (classes.length ? BLANK : "") + classes.map(([name], i) => `const blank${i} = { ${JSON.stringify(name)}: class extends Blank {} }[${JSON.stringify(name)}];\nexport { blank${i} as ${JSON.stringify(name)} };\n`).join("");
 }
 
 const modules = (load: Modules["load"], types?: RouteTypes): Modules => ({
@@ -126,7 +156,7 @@ export function routeModules(root: string, { resolve, mode }: Pick<UserConfig, "
         return id === ENTRY ? "\0" + ENTRY : stubs.resolveId(this, id, importer);
       },
       load(id) {
-        if (id !== "\0" + ENTRY) return stubs.load(id);
+        if (id !== "\0" + ENTRY) return stubs.load(this, id);
 
         return [
           'const Component = await import("@expressive/mvc").then(mvc => mvc.Component, () => undefined);',

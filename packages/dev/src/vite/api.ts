@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, extname, join, relative } from "node:path";
 
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
-import { moduleOf, scanModule, type ErrorClass, type Exposed, type Sources, type Value } from "@expressive/rpc/vite";
+import { kebab } from "@expressive/rpc/protocol";
+import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type ClientClass, type Sources, type Value } from "@expressive/rpc/vite";
 import type { ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
@@ -85,18 +86,19 @@ export function asyncExports(file: string, source: string, names: string[]): str
   return names.filter(key => isFunction(exports.get(key)) && (exports.get(key) as ESTree.Function).async);
 }
 
-/** A call module's calls and error classes, and what is wrong with a module's exports. */
+/** A call module's calls, error classes and remote classes, and what is wrong with a module's exports. */
 export interface RouteScan {
   calls: string[];
   signatures: Exposed["signatures"];
   errors: ErrorClass[];
+  remotes: ClientClass[];
   problems: string[];
   named?: Record<string, string[]>;
   types?: string[];
   forwarded?: string[];
 }
 
-/** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses cross to the client beside them. */
+/** Classify a module's exports: verbs and a default serve HTTP, async functions are calls, Error subclasses and a call module's remote classes cross to the client beside them. */
 export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name" | "file" | "kind" | "path">, source: string, sources: Sources, owned: (file: string) => boolean): Promise<RouteScan> {
   const { exports: names, classDefault } = await scanExports(source, file);
   const found = problems(name, names, kind, !path.length, !!classDefault);
@@ -104,7 +106,7 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   if (kind !== "call") {
     const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
-    return { calls: [], signatures, errors, problems: [...found, ...wrong] };
+    return { calls: [], signatures, errors, remotes: [], problems: [...found, ...wrong] };
   }
 
   if (INDEX.test(name) && !exporting(moduleOf(file, source))) found.push(NO_GATE);
@@ -128,7 +130,14 @@ export async function callScan(file: string, source: string, sources: Sources, o
     else found.push(problem);
   }
 
-  return { calls, signatures, errors, problems: found, named, ...exportedElsewhere(body, names) };
+  return { calls, signatures, errors, remotes: await remotesOf(file, source, sources, owned), problems: found, named, ...exportedElsewhere(body, names) };
+}
+
+/** A module's exported classes whose base its package's rpc-runtime exports. */
+async function remotesOf(file: string, source: string, sources: Sources, owned: (file: string) => boolean): Promise<ClientClass[]> {
+  const classes = [...moduleOf(file, source).exports].filter(([name, value]) => name !== "default" && classNode(value)).map(([name]) => name);
+
+  return classes.length ? (await scanModule(file, source, sources, owned, new Set(classes))).remotes : [];
 }
 
 /** A module's export names that never reach it as values: type-only ones, less any `values` also exports, and ones re-exported from another module. */
@@ -338,30 +347,45 @@ const PLAIN = "a plain module";
 
 /**
  * What is wrong with the client importing `names` from plain module `route` - `"*"` for the whole module.
- * `beside` are the other modules on its path, with the calls and error classes each exports.
+ * `beside` are the other modules on its path, with the names each exports and the segments its remote classes are served at.
  */
 export function importErrors(route: ApiFile, names: string[] | "*", scan: RouteScan, routes: ApiFile[], beside: [ApiFile, string[]][], from = PLAIN): string[] {
   const errors = scan.errors.map(({ name }) => name);
   const found = [...scan.problems];
   const named = scan.named ?? {};
-  const taken = (names === "*" ? [...scan.calls, ...errors, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
+  const remotes = scan.remotes.map(({ name }) => name);
+  const taken = (names === "*" ? [...scan.calls, ...errors, ...remotes, ...Object.keys(named)] : names).filter(name => !scan.types?.includes(name));
   const calls = taken.filter(name => scan.calls.includes(name));
+  const classes = taken.filter(name => remotes.includes(name));
+  const prefix = from === PLAIN ? "/api/" : "/";
+  const below = from === PLAIN && route.path.some(part => part.startsWith(":"));
 
   for (const name of taken)
     if (named[name]) found.push(...named[name]);
-    else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - ${from === PLAIN ? "only a call or Error class declared in api/ crosses that way" : "a call is declared in the module the client imports it from"}.`);
-    else if (!calls.includes(name) && !errors.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
+    else if (scan.forwarded?.includes(name)) found.push(`\`${name}\` is re-exported from another module - ${from === PLAIN ? "only a call, Error or remote class declared in api/ crosses that way" : "a call is declared in the module the client imports it from"}.`);
+    else if (!calls.includes(name) && !errors.includes(name) && !remotes.includes(name)) found.push(`\`${name}\` is not a call - the client imports only async functions, Error classes and types from ${from}.`);
 
-  if (calls.length && from === PLAIN && route.path.some(part => part.startsWith(":")))
+  if (calls.length && below)
     found.push(`${calls.map(call => `${call}()`).join(", ")} - a call can't sit below a [name] folder, which it has no page URL to fill from; move it to a static path and take the value as an argument.`);
+
+  if (below) for (const name of classes) found.push(`${name} is served at /api/${[...route.path, kebab(name)].join("/")}, below a [name] folder of api/, which no page URL fills - move it to a static path.`);
 
   for (const call of calls) {
     const other = routes.find(({ kind, path }) => kind === "route" && path.join("/") === [...route.path, call].join("/"));
     if (other) found.push(`${call}() matches the route ${other.name} - rename one.`);
   }
 
-  for (const [other, classes] of beside)
-    for (const name of [...calls, ...errors.filter(name => taken.includes(name))].filter(name => classes.includes(name))) found.push(crossing(route, other, name).slice(route.name.length + 2));
+  for (const name of classes) {
+    const at = [...route.path, kebab(name)];
+    const other = routes.find(({ path }) => at.every((part, i) => part === path[i]));
+    const twin = [...scan.calls, ...remotes.filter(other => other !== name)].find(other => (remotes.includes(other) ? kebab(other) : other) === kebab(name));
+
+    if (other) found.push(`${name} is served at ${prefix}${at.join("/")}, where ${other.name} is - rename one.`);
+    if (twin) found.push(`${name} is served at ${prefix}${at.join("/")}, as ${twin} is - rename one.`);
+  }
+
+  for (const [other, exported] of beside)
+    for (const name of [...calls, ...classes, ...errors.filter(name => taken.includes(name))].filter(name => exported.includes(name) || classes.includes(name) && exported.includes(kebab(name)))) found.push(crossing(route, other, name).slice(route.name.length + 2));
 
   return found;
 }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { Model } from "@expressive/mvc";
 import { Current, Forbidden } from "@expressive/rpc";
 
@@ -299,7 +299,7 @@ describe("api routes", () => {
 });
 
 describe("api calls", () => {
-  const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}): ApiRoute => ({ ...route(path, exports, "call"), calls, classes });
+  const callable = (path: string[], exports: Exports, calls: Record<string, string[] | null>, classes: Record<string, string> = {}, remotes: Record<string, string> = {}): ApiRoute => ({ ...route(path, exports, "call"), calls, classes, remotes });
 
   const call = (body?: unknown, headers: Record<string, string> = {}) => ({
     method: "POST",
@@ -441,6 +441,150 @@ describe("api calls", () => {
     expect(await (await fetch("/base/api/shop/buy", call())).json()).toBe(1);
     expect((await fetch("/base/api/plain/buy", call())).status).toBe(404);
     expect((await fetch("/base/api", call())).status).toBe(404);
+  });
+
+  it("will answer a call that is a class through its static server, called on the class beside the module's functions, under the folder's gate", async () => {
+    class Table {
+      static rows: string[] = [];
+
+      static made = 0;
+
+      static server(this: typeof Table) {
+        Table.made++;
+
+        return (body: { add?: string }) => {
+          if (body.add) this.rows.push(body.add);
+
+          return [this.name, ...this.rows];
+        };
+      }
+    }
+
+    class Book extends Table {
+      static rows: string[] = [];
+    }
+
+    class Bare {}
+
+    class Broken {
+      static server() {
+        throw new Error("No table.");
+      }
+    }
+
+    const shut = { shut: false };
+    const fetch = serve([
+      route(["shop"], { default: () => { if (shut.shut) throw new Forbidden("Shut."); return true; } }, "gate"),
+      callable(["shop", "books"], { Book, Bare, Broken, async count() { return Book.rows.length; } }, { count: [] }, {}, { book: "Book", bare: "Bare", broken: "Broken" }),
+      callable(["shop", ":id", "bare"], { Bare }, {}, {}, { bare: "Bare" }),
+    ]);
+
+    expect(await (await fetch("/api/shop/books/book", call([{ add: "Dune" }]))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/book", call({ body: {} }))).json()).toEqual(["Book", "Dune"]);
+    expect(await (await fetch("/api/shop/books/count", call())).json()).toBe(1);
+    expect(Table.rows).toEqual([]);
+    expect(Table.made).toBe(1);
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    onTestFinished(() => logged.mockRestore());
+    expect((await fetch("/api/shop/books/bare", call([{}]))).status).toBe(500);
+    expect(logged.mock.calls).toEqual([[expect.objectContaining({ message: expect.stringContaining("/api/shop/books/bare: Bare has no static server()") })]]);
+
+    const bare = await fetch("/api/shop/7/bare/bare", call([{}]));
+
+    expect([bare.status, (await bare.json()).detail]).toEqual([500, "/api/shop/:id/bare/bare: Bare has no static server() - the package its base is from must define one to answer its rpc-runtime."]);
+
+    const broken = await fetch("/api/shop/books/broken", call([{}]));
+
+    expect([broken.status, (await broken.json()).detail]).toEqual([500, "/api/shop/books/broken: Broken's static server() threw - No table."]);
+
+    shut.shut = true;
+
+    const refused = await fetch("/api/shop/books/book", call([{ add: "Emma" }]));
+
+    expect([refused.status, (await refused.json()).detail, Book.rows]).toEqual([403, "Shut.", ["Dune"]]);
+  });
+
+  describe("gates of a class", () => {
+    const seen = new Map<string, string[]>();
+    const Table = () => class {
+      static server({ address, gates }: { address: string; gates: string[] }) {
+        seen.set(address, gates);
+
+        return () => Object.fromEntries(seen);
+      }
+    };
+    const table = (path: string[], load?: ApiRoute["load"]): ApiRoute => ({ ...callable(path, { T: Table() }, {}, {}, { t: "T" }), ...(load && { load }) });
+    const gate = (path: string[]) => route(path, { default: () => true }, "gate");
+
+    beforeEach(() => seen.clear());
+
+    it("will list the folders on its path with a gate or a param, for every class before the first is called", async () => {
+      const inApi = [gate([]), gate(["admin"]), gate(["admin", "staff"]), gate(["other"]), table(["notes"]), table(["admin", "staff"]), table(["admin", "log"]), callable(["plain"], {}, { add: [] })];
+      const inApp = [gate(["org", ":id"]), gate(["org", ":id", "report"]), table(["org", ":id", "report"]), table(["org", ":id", "open"]), table(["home"]), table(["team", ":key"])];
+      const api: Api = { prefix: "/api", routes: () => inApi };
+      const server: Api = { prefix: "", routes: () => inApp };
+      const app = compose({}, { api, server, dev: true });
+      const all = {
+        "/api/notes/t": ["/api"],
+        "/api/admin/staff/t": ["/api", "/api/admin", "/api/admin/staff"],
+        "/api/admin/log/t": ["/api", "/api/admin"],
+        "/org/:id/report/t": ["/org/:id", "/org/:id/report"],
+        "/org/:id/open/t": ["/org/:id"],
+        "/home/t": [],
+        "/team/:key/t": ["/team/:key"],
+      };
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual(all);
+      seen.clear();
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({});
+    });
+
+    it("will list the root of `_` modules as /", async () => {
+      const app = compose({}, { server: { prefix: "", routes: () => [gate([]), table(["home"])] } });
+
+      expect(await (await app(new Request("http://localhost/home/t", call([{}])))).json()).toEqual({ "/home/t": ["/"] });
+    });
+
+    it("will answer a class beside a module or a folder that can't load", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"]), table(["broken"], async () => { throw new Error("Broken."); })] };
+      const app = compose({}, { api, server: { prefix: "", routes: async () => { throw new Error("No table."); } } });
+
+      expect(await (await app(new Request("http://localhost/api/notes/t", call([{}])))).json()).toEqual({ "/api/notes/t": [] });
+    });
+
+    it("will shut a class out of the others in dev once its module or its folder can't load, until it does again", async () => {
+      let broken = false;
+      let gone = false;
+      const T = Table();
+      const load = async () => {
+        if (broken) throw new Error("Broken.");
+        return { T };
+      };
+      const api: Api = { prefix: "/api", last: new Map(), routes: () => [table(["notes"]), table(["staff"], load), ...(broken ? [gate(["staff"])] : [])] };
+      const server: Api = { prefix: "", last: new Map(), routes: async () => { if (gone) throw new Error("No table."); return [table(["home"], async () => ({ T: Home }))]; } };
+      const Home = Table();
+      const app = compose({}, { api, server, dev: true });
+      const lists = async () => (await app(new Request("http://localhost/api/notes/t", call([{}])))).json();
+      const open = { "/api/notes/t": [], "/api/staff/t": [], "/home/t": [] };
+
+      expect(await lists()).toEqual(open);
+      broken = true;
+      expect(await lists()).toEqual({ ...open, "/api/staff/t": [""] });
+      gone = true;
+      expect(await lists()).toEqual({ ...open, "/api/staff/t": [""], "/home/t": [""] });
+      broken = gone = false;
+      expect(await lists()).toEqual(open);
+    });
+
+    it("will set up a class at its own address when handle throws before it is called", async () => {
+      const api: Api = { prefix: "/api", routes: () => [table(["notes"])] };
+      const app = compose({ handle: () => { throw new Forbidden("Held."); } }, { api });
+
+      expect((await app(new Request("http://localhost/api/notes/t", call([{}])))).status).toBe(403);
+      expect([...seen.keys()]).toEqual(["/api/notes/t"]);
+    });
   });
 });
 

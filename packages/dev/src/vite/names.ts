@@ -95,4 +95,5 @@ export function renamed(entry: string, dir: boolean, api: boolean): string | und
   if (param) return;
   if (OLD.test(raw)) return "a route is named (name) - one plain name in parentheses, no brackets.";
   if (/^[:*]/.test(raw)) return named;
+  if (api) return unsafe(raw, "a name in api/");
 }

@@ -10,7 +10,7 @@ it("will export Sql as a member of the expressive command", async () => {
   const out = { log: vi.fn(), error: vi.fn() };
 
   expect(Sql).toBe((await import("./cli")).default);
-  expect(main).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/bin\.ts$/) }), Sql, { as: "expressive" });
+  expect(main).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringMatching(/bin\.ts$/) }), Sql, { as: "expressive", name: "sql" });
 
   expect(await command(Sql)(["help", "sync"], out, "expressive sql")).toBe(0);
   expect(out.log.mock.calls.pop()![0]).toMatch(/^Usage: expressive sql sync \[options\] <entry>\n\nCreate missing tables/);
