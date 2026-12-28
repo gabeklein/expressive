@@ -59,7 +59,11 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit --incremental",
     "coverage": "vitest run --coverage",
-    "test": "bun run typecheck && bun run coverage"
+    "test": "bun run typecheck && bun run coverage",
+    "example": "cd example && node ../dist/cli.js dev",
+    "example:build": "cd example && node ../dist/cli.js dev build",
+    "example:start": "cd example && node dist/server/index.js",
+    "example:e2e": "cd example && playwright test"
   },
   "dependencies": {
     "@expressive/cli": "^0.4.0",
@@ -77,6 +81,7 @@
   "devDependencies": {
     "@expressive/dom": "workspace:*",
     "@expressive/mvc": "workspace:^",
+    "@playwright/test": "^1.63.0",
     "@types/node": "^25.2.0",
     "tsdown": "^0.20.1"
   },

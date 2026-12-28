@@ -7,7 +7,7 @@ import type { Plugin, ViteDevServer } from 'vite';
 import inspect from '../../packages/inspect/src/vite';
 import domHot from '../../packages/dom/src/vite';
 import reactHot from '../../packages/react/src/vite';
-import { expressive } from '../../packages/dev/src/vite';
+import { expressive } from '../../packages/web/src/vite';
 import mdx from '../../packages/mdx/src/vite';
 import { Browser, CHROME, until, within } from './chrome';
 
@@ -1374,11 +1374,11 @@ export class Session extends Base {
 
 async function settings() {
   const dir = join(ROOT, 'settings');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
-    'index.ts': `import { config } from '@expressive/dev';
+    'index.ts': `import { config } from '@expressive/web';
 import { label } from './label';
 
 export default config({
@@ -1463,7 +1463,7 @@ export default settings;
 
 async function api() {
   const dir = join(ROOT, 'api');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
@@ -1575,7 +1575,7 @@ export const GET = () => label + suffix + ' old';
 
 async function modules() {
   const dir = join(ROOT, 'modules');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
@@ -1677,13 +1677,13 @@ const rpcSource = (): Plugin => ({
 
 async function gates() {
   const dir = join(ROOT, 'gates');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   let ok = false;
 
   write(dir, {
     'app/index.tsx': `export default props => props.children;
 `,
-    'app/(vault)/index.tsx': `import { Route } from '@expressive/dev';
+    'app/(vault)/index.tsx': `import { Route } from '@expressive/web';
 import { open } from '../../api/vault/open';
 
 export default class Vault extends Route {
@@ -1754,8 +1754,8 @@ export default class Vault extends Route {
 
 async function params() {
   const dir = join(ROOT, 'params');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
-  const room = (id: string) => `import { Route } from '@expressive/dev';
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
+  const room = (id: string) => `import { Route } from '@expressive/web';
 
 export default class Room extends Route {
   id = '${id}';
@@ -1783,7 +1783,7 @@ export default class Room extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-params'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -1820,9 +1820,9 @@ export default class Room extends Route {
 
 async function routeDefault() {
   const dir = join(ROOT, 'route-default');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(counter).tsx');
-  const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/dev';
+  const page = (label: string, title: string, initial: number, field: string) => `import { Route } from '@expressive/web';
 
 export default class Counter extends Route {
   count = ${field};
@@ -1847,7 +1847,7 @@ export default class Counter extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-route-default'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -1898,7 +1898,7 @@ export default class Counter extends Route {
 
 async function componentPage() {
   const dir = join(ROOT, 'component-page');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(login).tsx');
   const page = (label: string) => `import { Component } from '@expressive/mvc';
 
@@ -1921,7 +1921,7 @@ export default class Login extends Component {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-component-page'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -1958,9 +1958,9 @@ export default class Login extends Component {
 
 async function routeHooks() {
   const dir = join(ROOT, 'route-hooks');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(counter)/index.tsx');
-  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/dev';
+  const page = (label: string, frame = 'frame', lost = 'no') => `import { Route } from '@expressive/web';
 
 export default class Counter extends Route {
   count = 0;
@@ -1991,7 +1991,7 @@ export default class Counter extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-route-hooks'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -2039,13 +2039,13 @@ export default class Counter extends Route {
 
 async function functionPage() {
   const dir = join(ROOT, 'function-page');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'dev', 'web'];
   const file = join(dir, 'app/(section)/(page).tsx');
   const store = join(dir, 'app/(section)/(store).tsx');
   const badge = join(dir, 'ui/badge.tsx');
   const badgeView = (label: string) => `export const Badge = () => <b id="badge">${label}</b>;
 `;
-  const page = (title: string, card: string, color: string, open = 'export default () =>', close = '') => `import { style } from '@expressive/dev';
+  const page = (title: string, card: string, color: string, open = 'export default () =>', close = '') => `import { style } from '@expressive/web';
 import { Badge } from '../../ui/badge';
 
 const Title = ({ children }) => <h2 id="title">{children}</h2>;
@@ -2075,7 +2075,7 @@ export default function () {
   write(dir, {
     'app/index.tsx': `export default props => props.children;
 `,
-    'app/(section)/index.tsx': `import { Route } from '@expressive/dev';
+    'app/(section)/index.tsx': `import { Route } from '@expressive/web';
 
 export default class Section extends Route {
   count = 0;
@@ -2095,7 +2095,7 @@ export default class Section extends Route {
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-function-page'),
-    plugins: [rpcSource(), expressive(), domHot(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
@@ -2170,7 +2170,7 @@ export default class Section extends Route {
 
 async function mdxPage() {
   const dir = join(ROOT, 'mdx-page');
-  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'mdx', 'dev'];
+  const packages = ['mvc', 'jsx', 'dom', 'url', 'env', 'inspect', 'mdx', 'dev', 'web'];
   const page = join(dir, 'app/(docs)/guide.mdx');
   const section = join(dir, 'app/(docs)/index.tsx');
   const docs = (label: string, extra = '') => `import { Mdx } from '@expressive/mdx';
@@ -2195,7 +2195,7 @@ ${extra}}
     root: dir,
     logLevel: 'silent',
     cacheDir: join(ROOT, '.vite-mdx-page'),
-    plugins: [rpcSource(), expressive(), domHot(), mdx(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
+    plugins: [rpcSource(), expressive(), mdx(), { name: 'sources', enforce: 'post', config(config) { config.optimizeDeps!.include = []; } }],
     resolve: { alias: [{ find: /^@expressive\/env$/, replacement: join(src('env'), 'browser.ts') }, ...packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }])] },
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
