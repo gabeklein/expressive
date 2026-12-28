@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import Module from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseAst, type Plugin } from 'vite';
@@ -107,6 +108,19 @@ describe('prebundle', () => {
 
   it('will not prebundle a missing runtime', () => {
     expect(include(project({ '@expressive/mvc': ['hot'] }))).toEqual(['@expressive/mvc/hot']);
+  });
+
+  it('will not prebundle a runtime only NODE_PATH reaches', () => {
+    const { _initPaths: reload } = Module as unknown as { _initPaths(): void };
+
+    vi.stubEnv('NODE_PATH', join(project(ALL), 'node_modules'));
+    reload();
+
+    const found = include(project({}));
+
+    vi.unstubAllEnvs();
+    reload();
+    expect(found).toEqual([]);
   });
 
   it('will resolve from the working directory, or a root relative to it', () => {
