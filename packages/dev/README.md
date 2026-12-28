@@ -1003,7 +1003,7 @@ Nothing is written into the project. The shell, the client entry and the generat
 are virtual, addressed under `/.expressive/`. The router module regenerates when files appear or
 vanish under `app/`, or an edit changes what it generates.
 
-`@expressive/dev/vite` exports the `expressive()` plugin for a hand-written Vite config; add
+`@expressive/dev/vite` exports `expressive()`, the host's plugins for a hand-written Vite config; add
 `@expressive/dom/vite` beside it for hot reload. The CLI adds both and `@expressive/inspect/vite`.
 It also exports `runBuild`, which builds as `expressive dev build` does. Under `expressive dev` the
 command's own host replaces one from the Vite config.

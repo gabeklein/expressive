@@ -39,7 +39,7 @@ export abstract class Platform extends Model {
    * Resolves what the dev server sends for a page opened at `url`, a path with any query.
    *
    * It is asked after gates and `handle`, which can change the response.
-   * Its status is replaced: 200, or 404 where no route matches.
+   * Its status is replaced: 200, or 404 where no route matches. `Vary: Accept` is added.
    * Without this, no address is a page.
    */
   page?(url: string): Promise<Response>;

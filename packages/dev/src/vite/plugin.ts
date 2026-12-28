@@ -115,8 +115,9 @@ const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
 };
 
 /**
- * The app host as a Vite plugin, for a hand-written Vite config.
+ * The app host as Vite plugins, for a hand-written Vite config.
  *
+ * The first is the host, with its `api`; the second gives Vite the `index.html`.
  * Serves the virtual shell, entry and route tree under `/.expressive/`, and the `api/` folder beside them.
  * Add `hot()` from `@expressive/dom/vite` beside it for hot reload, and `inspect()` from `@expressive/inspect/vite` for the dev relay.
  * The built server's `index.js` copies `.env` files into `process.env` before the app loads.
