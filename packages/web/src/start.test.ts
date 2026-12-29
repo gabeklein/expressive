@@ -96,6 +96,23 @@ describe("start", () => {
     expect(document.getElementById("root")!.hasAttribute("data-prerender")).toBe(false);
   });
 
+  it("will put back the shell's tags the page replaced, once it takes over", async () => {
+    const body = (path: string) => `<div id="root" data-prerender="${path}" data-prerender-head="<title>Shell</title>"><h1>Home</h1></div>`;
+
+    page("/", `<title data-prerender>Home</title>`, body("/"));
+
+    const { hydrate } = boot(async () => {});
+
+    expect(document.head.innerHTML).toBe("<title>Home</title>");
+    await vi.waitFor(() => expect(hydrate).toHaveBeenCalled());
+    expect(document.head.innerHTML).toBe("<title>Home</title><title>Shell</title>");
+    expect(document.getElementById("root")!.hasAttribute("data-prerender-head")).toBe(false);
+
+    page("/other", `<title data-prerender>Home</title>`, body("/"));
+    boot();
+    expect(document.head.innerHTML).toBe("<title>Shell</title>");
+  });
+
   it("will preload nothing for a mark that isn't a list", async () => {
     page("/", "", `<div id="root" data-prerender="/" data-prerender-load="["></div>`);
 

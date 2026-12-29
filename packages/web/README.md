@@ -949,9 +949,6 @@ prerendered home page for client routes.
 
 ## Environment
 
-Under pnpm, install `@expressive/env` too: the `env.d.ts` that `expressive env` writes names it, and types no
-key while the app can't resolve it.
-
 `.env` files are built in - `@expressive/env` covers files, modes and types.
 
 ```ts
@@ -976,7 +973,7 @@ const db = connect(env.DATABASE_URL);
 ## From @expressive/dev
 
 Pages were part of `@expressive/dev` before 0.10. Install `@expressive/web` in its place and rename the
-import in every file, `jsxImportSource` and `env.d.ts` included: each entry kept its name. In a Vite config of
+import in every file, `jsxImportSource` and `declare module` included: each entry kept its name. In a Vite config of
 your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it, and with both the page fails to load.
 
 ### From 0.7
@@ -1033,7 +1030,9 @@ the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build ge
 `expressive dev build` renders each page in Node with `renderToString` from
 `@expressive/dom/server` after the build, and writes it to `dist/client/<path>/index.html`: the
 markup goes in `#root`, its hoisted `<title>`, `<meta>` and `<link>` go ahead of the shell's own
-`<title>`, and the style rules it used go in a `<style>`. The client hydrates a page prerendered
+`<title>`, and the style rules it used go in a `<style>`. `index.html`'s own `<title>`, `<meta>`
+and canonical link are the defaults: a tag the page renders for the same thing replaces it, in the
+file and in the browser, until the page leaves. The client hydrates a page prerendered
 for its own path, adopting the markup in place, and renders anything else fresh. Before hydrating
 it loads the route modules that page's render used.
 

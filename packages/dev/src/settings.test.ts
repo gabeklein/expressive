@@ -3,9 +3,11 @@ import { expect, expectTypeOf, it } from "vitest";
 
 import { config } from "./settings";
 
-declare module "@expressive/env" {
-  interface Env {
-    readonly FROM_DOTENV?: string;
+declare global {
+  namespace Expressive {
+    interface Env {
+      readonly FROM_DOTENV?: string;
+    }
   }
 }
 
