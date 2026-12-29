@@ -59,10 +59,6 @@ export default defineConfig({
     alias: {
       '@examples': at('../examples'),
       '@common': at('../examples/common')
-    },
-    dedupe: [
-      '@expressive/mvc',
-      '@expressive/web'
-    ]
+    }
   }
 });
