@@ -7,6 +7,7 @@ import { Route } from "@expressive/url";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { Router } from "../client/router";
 import { location, mount } from "../../test.setup";
 import { routed } from "../server/compose";
 import { generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type Modules } from "./routes";
@@ -81,7 +82,7 @@ function go(path: string) {
 }
 
 const shows = (read: () => unknown, expected: unknown) => vi.waitFor(() => expect(read()).toBe(expected));
-const update = (detail?: string[]) => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail }));
+const update = (files?: string[]) => (Router as any)[Symbol.for("@expressive/dev#updated")](files);
 
 const ROUTE = `import { Route } from "@expressive/web";`;
 const PAGE = "export default () => <h1>page</h1>;";

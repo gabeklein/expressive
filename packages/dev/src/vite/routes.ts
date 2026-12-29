@@ -147,7 +147,7 @@ export async function generateRoutes(appDir: string, outDir: string, modules: Mo
     `const loads = { ${files.map(([file, alias]) => `${JSON.stringify(file)}: ${alias}`).join(", ")} };`,
     "export const preload = files => Promise.allSettled(files.map(file => loads[file]?.preload()));",
     "",
-    'if (import.meta.hot) import.meta.hot.on("vite:afterUpdate", payload => window.dispatchEvent(new CustomEvent("expressive:route-update", { detail: payload.updates.map(update => update.path) })));',
+    'if (import.meta.hot) import.meta.hot.on("vite:afterUpdate", payload => Router[Symbol.for("@expressive/dev#updated")](payload.updates.map(update => update.path)));',
     "",
     "const App = (props) => (\n  <Router {...props}>{files(", tree, "  )}</Router>\n);\n",
     "export default App;\n",

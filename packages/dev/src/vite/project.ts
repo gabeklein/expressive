@@ -148,9 +148,10 @@ export { define };
 
 const fill = (path, name) => {
   if (!path.includes("/:")) return path;
-  if (typeof document == "undefined") ${NO_PAGE}
 
-  const at = location.pathname;
+  const at = typeof document == "undefined" ? globalThis[Symbol.for("@expressive/dev#live")]?.() : location.pathname;
+
+  if (at === undefined) ${NO_PAGE}
 
   return import("${platform}").then(({ Router }) => Router[Symbol.for("@expressive/dev#call")](path, name, at));
 };

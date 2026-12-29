@@ -14,7 +14,7 @@ type Source = Module | (() => Promise<Module>);
 
 const UNMATCHED = Symbol.for("@expressive/dev#unmatched");
 const ACCEPTS = Symbol.for("@expressive/dev#accepts");
-const HOT = "expressive:route-update";
+const LIVE = Symbol.for("@expressive/dev#live");
 const EXTERNAL = /^([a-z][a-z\d+.-]*:|\/\/)/i;
 
 const HOSTS = new WeakMap<Route, Route>();
@@ -43,7 +43,18 @@ const REBUILD = new WeakMap<Route, () => void>();
 const EMPTY = <></>;
 const FRAMES = new WeakMap<Route, { type: Function; name: string; read: () => boolean }>();
 
-const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV && typeof window != "undefined";
+const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
+const UPDATES = new Set<(files?: string[]) => void>();
+
+/** Whether pages render for output, read once - no window, and no host saying its app is live without one. */
+export function rendering() {
+  return typeof window == "undefined" && !(LIVE in globalThis);
+}
+
+const watched = () => DEV && !rendering();
+
+/** Tell mounted routes which files a hot update replaced. */
+export const updated = (files?: string[]) => [...UPDATES].forEach(update => update(files));
 
 const relative = (url: string) => !/^([a-z][a-z\d+.-]*:|[/#?])/i.test(url);
 
@@ -191,7 +202,7 @@ function compose(route: Route, frame: () => Component.Node): Component.Node {
 
 /** Extend one instance as its class can't. */
 function extend(self: Route) {
-  if (!filed(self)) return void (DEV && idle(self));
+  if (!filed(self)) return void (watched() && idle(self));
 
   const put = (key: string, value: unknown) => Object.defineProperty(self, key, { configurable: true, writable: true, value });
   const { Fallback, render: frame } = self;
@@ -214,7 +225,7 @@ function extend(self: Route) {
     for (const key of ["Layout", "Index", "Default"] as const)
       if (declared(self, key))
         (self as unknown as Record<string, Function>)[key] = function (this: Route, props: { children?: Component.Node }) {
-          const frames = DEV && key == "Layout" && !declared(self, "render");
+          const frames = watched() && key == "Layout" && !declared(self, "render");
           let read = false;
           const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
           const content = place(self, declared(self, key)!.call(this, given), key);
@@ -229,7 +240,7 @@ function extend(self: Route) {
   if (self.fallback === null) self.fallback = false;
   if (Fallback && self.fallback === false) self.fallback = <Fallback />;
 
-  if (!DEV) return;
+  if (!watched()) return;
 
   MOUNTED.add(self);
 
@@ -464,7 +475,7 @@ function caught(route: Route, error: Error): Promise<void> {
   const own = handler(route, error);
 
   if (!route.matched) return Promise.resolve();
-  if (!own || typeof window === "undefined") return Promise.reject(error);
+  if (!own || rendering()) return Promise.reject(error);
 
   return new Promise<void>((resolve, reject) => {
     const initial = route.fallback;
@@ -475,7 +486,7 @@ function caught(route: Route, error: Error): Promise<void> {
       if (done) return;
       done = true;
       unwatch();
-      window.removeEventListener(HOT, retry);
+      UPDATES.delete(retry);
       route.fallback = initial;
 
       if (REPORTED.has(route)) {
@@ -492,10 +503,10 @@ function caught(route: Route, error: Error): Promise<void> {
     const retry = () => end();
     const unwatch = route.router.set("path", () => end(undefined, true));
 
-    if (own !== lost) window.addEventListener(HOT, retry);
+    if (own !== lost) UPDATES.add(retry);
     route.set(null, () => {
       unwatch();
-      window.removeEventListener(HOT, retry);
+      UPDATES.delete(retry);
     });
 
     let result: unknown;
@@ -614,21 +625,21 @@ export function load(source: Source | undefined, file: string, used?: Set<string
     }
 
     protected new() {
-      if (typeof window == "undefined") return;
+      if (rendering()) return;
 
       const self = this.is;
-      const update = (event: Event) => {
+      const update = (files?: string[]) => {
         const Type = loaded;
 
-        if (!Type?.prototype || !(Type.prototype instanceof Route) || !(event as CustomEvent<string[]>).detail?.includes("/" + file)) return;
+        if (!Type?.prototype || !(Type.prototype instanceof Route) || !files?.includes("/" + file)) return;
         if (methodSource(Type, "new") !== BUILT.get(self)) self.built++;
       };
 
       LOADS.add(self);
-      window.addEventListener(HOT, update);
+      UPDATES.add(update);
       return () => {
         LOADS.delete(self);
-        window.removeEventListener(HOT, update);
+        UPDATES.delete(update);
       };
     }
 

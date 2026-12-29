@@ -89,6 +89,31 @@ it("will leave an error to the server render, even under a catch()", async () =>
   await expect(serve("/page", () => { throw new NotFound("gone"); }, Frame)).rejects.toThrow("gone");
 });
 
+it("will hand an error to catch() without a window where the host says its app is live", async () => {
+  const live = Symbol.for("@expressive/dev#live");
+  const caught = vi.fn();
+
+  class Frame extends Route {
+    catch(error: Error) {
+      caught(error.message);
+      this.fallback = <p>caught</p>;
+    }
+
+    render() {
+      return <>{this.children}</>;
+    }
+  }
+
+  Object.assign(globalThis, { [live]: () => "/page" });
+
+  try {
+    void serve("/page", () => { throw new NotFound("gone"); }, Frame).catch(() => {});
+    await vi.waitFor(() => expect(caught).toHaveBeenCalledWith("gone"));
+  } finally {
+    delete (globalThis as Record<symbol, unknown>)[live];
+  }
+});
+
 it("will not warn of a frame without its children on the server", async () => {
   const warn = vi.spyOn(console, "warn");
 
