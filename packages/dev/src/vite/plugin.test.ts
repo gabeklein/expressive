@@ -162,6 +162,7 @@ describe("vite host", () => {
 
     expect(await from("@expressive/web/jsx-runtime")).toBe(join(root, "site/node_modules/@expressive/web/index.js"));
     expect(await from("@expressive/mvc/hot")).toBe(join(root, "site/node_modules/@expressive/mvc/index.js"));
+    for (const { config } of Object.values(environments)) expect(config.resolve.dedupe).toEqual(["@expressive/web", "@expressive/mvc"]);
   });
 
   it("will share linked Expressive packages between the host and the module runner", async () => {

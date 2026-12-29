@@ -16,11 +16,13 @@ import { scanExports } from "./scan";
 export const ROUTES_ENV = "expressive_routes";
 
 /**
- * What resolves from the app wherever it is imported - compiling adds imports of the platform's JSX, and in dev of mvc,
- * to source of a package which may have neither. An app without mvc has none to give.
+ * Packages every importer takes from the app, for `resolve.dedupe`.
+ *
+ * Compiling adds imports of the platform's JSX, and in dev of mvc, to source of a package which may have neither.
+ * Vite looks for these from the app's root alone, so mvc is left out where the root doesn't reach it.
  */
 export function appOwned(root: string, platform: string) {
-  const holds = (dir: string): boolean => existsSync(join(dir, "node_modules/@expressive/mvc")) || (dir !== dirname(dir) && holds(dirname(dir)));
+  const holds = (dir: string): boolean => existsSync(join(dir, "node_modules/@expressive/mvc/package.json")) || (dir !== dirname(dir) && holds(dirname(dir)));
 
   return holds(root) ? [platform, "@expressive/mvc"] : [platform];
 }
