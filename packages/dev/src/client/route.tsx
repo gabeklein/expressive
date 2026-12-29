@@ -408,8 +408,22 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
   const content = fill(tree);
 
-  return claims.length ? jsx(Fragment, { children: [content, ...claims] }) : content;
+  return claims.length ? beside(content, claims) : content;
 }
+
+/** Put routes after what a route returned - in the `<body>` of a document, which nothing may follow. */
+function beside(content: Component.Node, claims: Component.Node[]): Component.Node {
+  const type = isElement(content) && typeOf(content);
+  const { children } = propsOf(content);
+  const within = childrenOf(children);
+
+  if (type == "body") return jsx("body", { ...propsOf(content), children: [...within, ...claims] });
+  if (type == "html" && within.some(isBody)) return jsx("html", { ...propsOf(content), children: within.map(child => isBody(child) ? beside(child as Component.Node, claims) : child) });
+
+  return jsx(Fragment, { children: [content, ...claims] });
+}
+
+const isBody = (node: unknown) => isElement(node) && typeOf(node) == "body";
 
 /** The generated route that built a route class - none for other models. */
 export const hostOf = (model: Model) => HOSTS.get(model as Route);

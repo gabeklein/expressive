@@ -204,9 +204,41 @@ it("will build pages and the shell in the document the root layout writes", { ti
   expect(read("index.html")).toContain("<title>Site</title>");
 });
 
+it("will write the document of a layout that places a route, without a link to the page it is on", { timeout: 60_000 }, async () => {
+  const root = project({
+    "vite.config.mjs": CONFIG,
+    "app/index.css": "",
+    "app/index.tsx": `
+      import { Route } from "@expressive/web";
+      const Frame = ({ children }: any) => <main>{children}</main>;
+      export default class Site extends Route {
+        Layout({ children }: { children?: any }) {
+          return (
+            <html lang="fr">
+              <head><title>Site</title><link rel="icon" href="/icon.svg" /><link rel="canonical" href={"https://site.dev" + this.router.path} /></head>
+              <body><Route as={Frame}><Route to="about" /></Route>{children}</body>
+            </html>
+          );
+        }
+        Index() { return <h1>hi</h1>; }
+        Default() { return <h1>lost</h1>; }
+      }`,
+    "app/(about).tsx": PAGE,
+  });
+
+  await runBuild(root);
+
+  const [shell, about] = ["200.html", "about/index.html"].map(path => readFileSync(join(root, "dist/client", path), "utf8"));
+
+  expect(shell).toContain(`<title>Site</title><link rel="icon" href="/icon.svg">`);
+  expect(shell).not.toContain("canonical");
+  expect(about).toContain(`href="https://site.dev/about"`);
+  expect(about).toContain("<main>");
+});
+
 it("will build the pages alone in a document that doesn't render without them", { timeout: 60_000 }, async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const root = project({ "vite.config.mjs": CONFIG.replace("./", "/sub/"), "app/index.tsx": LAYOUT("Site", `<script src="./theme.ts" />`, `if (!tries++) throw new Error("no window");`) + "let tries = 0;", "app/theme.ts": "", "app/(about).tsx": PAGE });
+  const root = project({ "vite.config.mjs": CONFIG.replace("./", "/sub/"), "app/index.css": "", "app/index.tsx": LAYOUT("Site", `<script src="./theme.ts" />`, `if (!tries++) throw new Error("no window");`) + "let tries = 0;", "app/theme.ts": "", "app/(about).tsx": PAGE });
 
   await runBuild(root);
   expect(readFileSync(join(root, "dist/client/200.html"), "utf8")).toContain("<title>App</title>");

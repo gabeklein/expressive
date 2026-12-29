@@ -4,6 +4,8 @@ import { dirname, join, relative } from "node:path";
 import { scripts } from "./scripts";
 import { fill, type Rendered } from "./shell";
 
+/** A tag naming the page it is on, which is none. */
+const NOWHERE = /<(?:link|meta)\s[^>]*\/\.expressive\b[^>]*>/g;
 const WRITES = /<html[\s>]/;
 
 export interface Outlined {
@@ -21,7 +23,7 @@ type Place = Parameters<typeof scripts>[2];
 export function entryOf(root: string): string {
   const app = join(root, "app");
 
-  if (existsSync(app)) return join(app, readdirSync(app).find(name => /^index\.[^.]+$/.test(name)) ?? "index.tsx");
+  if (existsSync(app)) return join(app, readdirSync(app).find(name => /^index\.[jt]sx?$/.test(name)) ?? "index.tsx");
 
   return [join(root, "app.tsx"), join(root, "src/app.tsx")].find(existsSync)!;
 }
@@ -56,7 +58,7 @@ export async function placed(shell: NonNullable<Rendered["shell"]>, entry: strin
 
 /** The shell around no page: its tags stay for good, so without the marks of a page's. */
 function around(shell: string, document: Rendered) {
-  return fill(shell, { path: "/", files: [] }, { ...document, html: "" })
+  return fill(shell, { path: "/", files: [] }, { ...document, html: "", head: document.head.replace(NOWHERE, "") })
     .replace(/ data-prerender(-\w+)?="[^"]*"/g, "")
     .replace(/(<(?:title|meta|link)) data-prerender/g, "$1");
 }
