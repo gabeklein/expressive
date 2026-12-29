@@ -1,0 +1,62 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+
+import { scripts } from "./scripts";
+import { fill, type Rendered } from "./shell";
+
+const WRITES = /<html[\s>]/;
+
+export interface Outlined {
+  /** The shell with what the root route says of the document. */
+  shell: string;
+  /** Whether the root route wrote an `<html>`. */
+  written: boolean;
+  /** Why it could not be rendered. */
+  error?: Error;
+}
+
+type Place = Parameters<typeof scripts>[2];
+
+/** The file whose component surrounds an app's pages. */
+export function entryOf(root: string): string {
+  const app = join(root, "app");
+
+  if (existsSync(app)) return join(app, readdirSync(app).find(name => /^index\.[^.]+$/.test(name)) ?? "index.tsx");
+
+  return [join(root, "app.tsx"), join(root, "src/app.tsx")].find(existsSync)!;
+}
+
+/** Put what surrounds every page into `shell`, warning where the root route writes an `<html>` that isn't there. */
+export async function outlined(shell: string, root: string, document: () => Promise<unknown>, place: Place, warn: (message: string) => void): Promise<Outlined> {
+  const entry = entryOf(root);
+  const name = relative(root, entry);
+  const writes = () => existsSync(entry) && WRITES.test(readFileSync(entry, "utf8"));
+  let found: Rendered | undefined;
+
+  try {
+    found = (await document()) as Rendered | undefined;
+  } catch (error) {
+    if (writes()) warn(`The <html> of ${name} did not render in Node, so the document is without it until scripts load: ${(error as Error).message}`);
+
+    return { shell, written: false, error: error as Error };
+  }
+
+  if (found?.shell) return { shell: around(shell, { ...found, shell: await placed(found.shell, entry, place) }), written: true };
+  if (writes()) warn(`The <html> of ${name} surrounds only some pages, so the document is without it until scripts load. ${LAYOUT}`);
+
+  return { shell, written: false };
+}
+
+export const LAYOUT = "Return it from the `Layout` of a Route in app/index.tsx.";
+
+/** A document's scripts, each where `place` puts it. */
+export async function placed(shell: NonNullable<Rendered["shell"]>, entry: string, place: Place) {
+  return { ...shell, head: await scripts(shell.head, dirname(entry), place) };
+}
+
+/** The shell around no page: its tags stay for good, so without the marks of a page's. */
+function around(shell: string, document: Rendered) {
+  return fill(shell, { path: "/", files: [] }, { ...document, html: "" })
+    .replace(/ data-prerender(-\w+)?="[^"]*"/g, "")
+    .replace(/(<(?:title|meta|link)) data-prerender/g, "$1");
+}

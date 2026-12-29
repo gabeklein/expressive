@@ -39,7 +39,7 @@ api/                      optional server code under /api (api/, below)
 index.ts                  optional server settings: export default config({ port, handle, target })
 server.ts                 optional server entry over the built app from @expressive/web/fetch or /node (Server entry, below)
 index.dev.ts              optional, dev only: index.ts's settings plus env(), the bindings a host would pass
-index.html                optional custom shell (#root and the entry script are injected if missing)
+index.html                optional, instead of an `<html>` in the root `Layout` (#root and the entry script are injected if missing)
 vite.config.ts            optional, merged under the host's config
 ```
 
@@ -1024,6 +1024,46 @@ command's own host replaces one from the Vite config.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/web/server`;
 the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.
+
+### The document
+
+The root route's `Layout` can return the whole document, in place of an `index.html`:
+
+```tsx
+// app/index.tsx
+import { Component } from "@expressive/mvc";
+import { Route } from "@expressive/web";
+
+export default class Site extends Route {
+  locale = "en";
+
+  Layout({ children }: { children?: Component.Node }) {
+    return (
+      <html lang={this.locale}>
+        <head>
+          <title>Site</title>
+          <link rel="icon" href="/icon.svg" />
+          <script src="./theme.ts" />
+        </head>
+        <body className="app">{children}</body>
+      </html>
+    );
+  }
+}
+```
+
+Every page opens in it, prerendered or not: dev and the build render the `Layout` in Node down to
+`<body>`, running no page. Its attributes and head tags then stay live in the browser. An app of one
+page can return it from that page's function instead. Charset, viewport, `#root` and the entry script
+are added for you.
+
+`<script src="./theme.ts">` names a file beside the route. It is bundled on its own as a classic
+script, which runs before the first paint, or as a module with `type="module"`. It can import other
+scripts and JSON, but no server code. Other assets belong in `public/`.
+
+If the `Layout` throws in Node, calls the server or takes over 5 seconds, a warning says why and
+pages open in the default document until scripts load. A build fails for a missing script, or for an
+`<html>` that surrounds only some pages.
 
 ### Prerendering
 

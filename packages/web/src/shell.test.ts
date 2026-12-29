@@ -81,3 +81,16 @@ describe("fill", () => {
     );
   });
 });
+
+it("will put what a layout says of the document over the shell's own", () => {
+  const link = `<link rel="icon" href="/i.svg">`;
+  const shell = `<html lang="de" class="x"><head><title>Shell</title>${link}<style data-prerender>a{}</style>\n</head><body><div id="root"></div></body></html>`;
+  const html = filled(shell, { path: "/", html: "", css: "b{}", head: `${link}<meta name="a" content="b">`, shell: { html: ` lang="en"`, body: ` class="app"`, head: "<script></script>" } });
+
+  expect(html).toMatch(/^<html class="x" lang="en"><head>/);
+  expect(html).toContain(`<body class="app">`);
+  expect(html).toContain("<script></script>");
+  expect(html.split(link)).toHaveLength(2);
+  expect(html.match(/<style.*?<\/style>/g)).toEqual(["<style data-prerender>b{}</style>"]);
+  expect(filled(shell, { path: "/", html: "", css: "", head: "", shell: { html: "", body: "", head: "" } })).toContain(`<html lang="de" class="x">`);
+});
