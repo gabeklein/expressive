@@ -1,6 +1,5 @@
 import { Field } from '@expressive/orm';
-import { DataTable } from '@expressive/orm/driver';
-import { Builder } from '@expressive/orm/driver';
+import { Builder, DataTable } from '@expressive/orm/driver';
 import { Generator } from '../connection/Generator';
 
 export type Timestamps = "ms" | "seconds" | "iso";
@@ -23,7 +22,15 @@ export function now(field?: Field, timestamps: Timestamps = "ms"){
   }
 }
 
+function keys(table: Builder.ITable){
+  const key = table.type!.fields.get('id')!;
+  return (key.parts || [key]).map(part => part.column);
+}
+
 export class SQLiteGenerator extends Generator {
+  private nested?: boolean;
+  private self?: string;
+
   constructor(query: Builder, protected timestamps?: Timestamps){
     super(query);
   }
@@ -42,29 +49,74 @@ export class SQLiteGenerator extends Generator {
   }
 
   protected update(){
-    const { updates, tables } = this.query;
-
+    const { updates } = this.query;
     const [main] = updates.keys();
 
-    if (!updates.size)
-      return
+    if (!main)
+      return;
 
-    const output = [
+    const tables = Array.from(this.query.tables.values());
+    const others = tables.filter(table => table !== main);
+    const set = this.set(updates);
+
+    if (others.some(table => table.optional)) {
+      const alias = 'T' + tables.length;
+
+      this.self = keys(main)
+        .map(column => `${this.escape(`${alias}.${column}`)} = ${this.column(main, column)}`)
+        .join(' AND ');
+
+      return ['UPDATE', this.target(main.name, alias), set, 'FROM', this.table(tables[0]), this.joins(tables[0])];
+    }
+
+    return [
       'UPDATE',
-      this.escape(main),
-      this.set(updates)
-    ]
+      this.target(main.name, main.alias),
+      set,
+      others.length ? `FROM ${others.map(table => this.table(table)).join(', ')}` : undefined
+    ];
+  }
 
-    const using = Array.from(tables.values()).filter(table => table !== main);
+  protected delete(){
+    const { deletes, tables } = this.query;
+    const [main] = deletes;
 
-    for (const { name, optional } of using)
-      if (optional)
-        throw new Error(`Can't update through ${name}, a left-joined table.`);
+    if (!main || tables.size == 1)
+      return super.delete();
 
-    if (using.length)
-      output.push('FROM', using.map(table => this.table(table)).join(', '));
+    const [first] = tables.values();
 
-    return output;
+    this.nested = true;
+
+    return [
+      'DELETE FROM',
+      this.escape(main.name),
+      `WHERE (${keys(main).map(column => this.escape(column))}) IN (SELECT`,
+      keys(main).map(column => this.column(main, column)).join(', '),
+      'FROM',
+      this.table(first),
+      this.joins(first)
+    ];
+  }
+
+  protected where(){
+    const where = super.where();
+
+    if (this.nested)
+      return [...where || [], ')'];
+
+    if (!this.self)
+      return where;
+
+    return ['WHERE', this.self, ...where ? [`AND (${where[1]})`] : []];
+  }
+
+  private target(name: string, alias?: string){
+    return this.escape(name) + (alias ? ` AS ${this.escape(alias)}` : '');
+  }
+
+  private column({ alias, name }: Builder.ITable, column: string){
+    return this.escape(`${alias || name}.${column}`);
   }
 
   protected limit(){

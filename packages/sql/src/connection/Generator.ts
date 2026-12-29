@@ -32,6 +32,7 @@ function tablesOf(value: unknown): Builder.ITable[] {
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
+ * Throws for a query writing to two tables, and for an update or delete with a limit or order.
  * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
@@ -41,6 +42,14 @@ export class Generator {
   constructor(public query: Builder){}
 
   toString() {
+    const { deletes, inserts, limit, offset, order, updates } = this.query;
+
+    if (inserts.size + updates.size + deletes.size > 1)
+      throw new Error('A query can write to only one table.');
+
+    if (updates.size + deletes.size && (limit || offset || order.size))
+      throw new Error("An update or delete can't be limited or ordered.");
+
     this.bound = [];
 
     const parts = [
@@ -256,15 +265,12 @@ export class Generator {
     return `SET ${sets}`;
   }
 
-  /** `UPDATE` head. Throws when the query updates more than one table. */
+  /** `UPDATE` head. */
   protected update(){
     const { updates } = this.query;
 
     if(!updates.size)
       return;
-
-    if(updates.size > 1)
-      throw new Error('Engine does not support multi-table updates.');
 
     const [ main ] = updates.keys();
 

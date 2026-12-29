@@ -366,15 +366,24 @@ class Builder {
   }
 
   /**
-   * Add a condition - a join when `right` is a column, else a filter.
+   * Add a condition - a join when `right` is a column or a table, by its key, else a filter.
    *
    * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
    *
-   * Throws for `null` against a non-nullable column.
+   * Throws for `null` against a non-nullable column, and for a table without a single `id`.
    */
   where(left: Field, op: string, right: unknown){
     if (typeof right == "function")
       right = right();
+
+    const table = this.tables.get(right as {});
+
+    if (table) {
+      right = table.fields.get("id") || (right as Record<string, Field>).id;
+
+      if (!right || (right as Field).parts)
+        throw new Error(`Can't compare ${left} to ${table}, which has no single id.`);
+    }
 
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
