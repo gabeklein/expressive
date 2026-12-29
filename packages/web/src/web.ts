@@ -10,6 +10,14 @@ import { documentOf, html } from "./html";
 import type { Rendered } from "./shell";
 
 const SCRIPTS = "/.expressive/script/";
+const MODULES = "/.expressive/module/";
+/** Taken from Vite, which would load a module's address as a file. */
+const OURS = /\bsrc="\/(?=\.expressive\/(?:script|module)\/)/g;
+
+interface Script {
+  file: string;
+  module: boolean;
+}
 
 /** The browser: HTML pages rendered by `@expressive/dom`. */
 export class Web extends Platform {
@@ -21,7 +29,7 @@ export class Web extends Platform {
 
   #server?: ViteDevServer;
   #config?: ResolvedConfig;
-  #scripts = new Map<string, { file: string; module: boolean }>();
+  #scripts = new Map<string, Script>();
   #sources = new Set<string>();
   #warned?: string;
 
@@ -31,11 +39,12 @@ export class Web extends Platform {
 
   async page(url: string, document: () => Promise<unknown>) {
     const server = this.#server!;
-    const { root, logger } = server.config;
+    const { root, base, logger } = server.config;
+    const named = new Map<string, Script>();
     const place = (file: string, module: boolean) => {
-      const path = encodeURI(`${SCRIPTS}${relative(root, file).split(sep).join("/")}`);
+      const path = encodeURI(`${module ? MODULES : SCRIPTS}${relative(root, file).split(sep).join("/")}`);
 
-      this.#scripts.set(path, { file, module });
+      named.set(path, { file, module });
       return path;
     };
     let warned: string | undefined;
@@ -45,8 +54,9 @@ export class Web extends Platform {
     });
 
     this.#warned = warned;
+    this.#scripts = named;
 
-    return new Response(await server.transformIndexHtml("/index.html", shell, url), { headers: { "content-type": "text/html" } });
+    return new Response(await server.transformIndexHtml("/index.html", shell.replace(OURS, `vite-ignore src="${base}`), url), { headers: { "content-type": "text/html" } });
   }
 
   async built({ dir, document, pages }: Built) {

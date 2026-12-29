@@ -27,7 +27,8 @@ const STYLE = new RegExp(`<style ${PRERENDERED}>[\\s\\S]*?</style>\\n`);
 const DETAIL = /^(og:(?:image|video|audio)):.+/;
 const ATTRIBUTE = /([^\s=>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
 
-const SPACED = new RegExp(`\\s*${ATTRIBUTE.source}`, "g");
+const NAMED = /\s+([^\s=>"'/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g;
+const OPENING = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<(html|body)\b((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
 
 /** What `@expressive/dom/server` renders a page to. */
 export interface Rendered {
@@ -74,18 +75,15 @@ function keyOf(tag: string) {
 
 /** Give the shell's `<html>` and `<body>` the attributes a layout wrote on its own, over theirs. */
 function dressed(html: string, around: Rendered["shell"]) {
-  for (const tag of ["html", "body"] as const) {
-    const attributes = around?.[tag];
+  return html.replace(OPENING, (whole, _, tag?: string, own?: string) => {
+    const attributes = tag && around?.[tag.toLowerCase() as "html" | "body"];
 
-    if (attributes)
-      html = html.replace(new RegExp(`<${tag}\\b([^>]*)>`), (_, own: string) => {
-        const said = new Set([...attributes.matchAll(ATTRIBUTE)].map(([, name]) => name.toLowerCase()));
+    if (!attributes) return whole;
 
-        return `<${tag}${own.replace(SPACED, (match, name) => (said.has(name.toLowerCase()) ? "" : match))}${attributes}>`;
-      });
-  }
+    const said = new Set([...attributes.matchAll(NAMED)].map(([, name]) => name));
 
-  return html;
+    return `<${tag}${own!.replace(NAMED, (match, name) => (said.has(name.toLowerCase()) ? "" : match))}${attributes}>`;
+  });
 }
 
 /**
@@ -101,7 +99,8 @@ export function fill(shell: string, { path, files }: Page, { html, css, head, sh
   const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const mark = attribute(path);
   const load = files.length ? ` ${LOADED}="${attribute(JSON.stringify(files))}"` : "";
-  const marked = head.replace(TAGS, tag => (!keyOf(tag) && shell.includes(tag) ? "" : tag)).replace(HEAD, `<$1 ${PRERENDERED}`) + (around?.head ?? "");
+  const present = new Set(shell.match(TAGS));
+  const marked = head.replace(TAGS, tag => (!keyOf(tag) && present.has(tag) ? "" : tag)).replace(HEAD, `<$1 ${PRERENDERED}`) + (around?.head ?? "");
   const style = css ? `<style ${PRERENDERED}>${css.replace(/<\/(style)/gi, "<\\/$1")}</style>\n` : "";
   const end = shell.indexOf("</head>");
   const said = new Set((head.match(TAGS) || []).map(keyOf));

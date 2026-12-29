@@ -513,6 +513,7 @@ export default class Site extends Route {
 - Charset, viewport, `#root` and the entry script are added.
 - In the browser, attributes of `<html>` and `<body>` and the head's `<title>`, `<meta>` and `<link>` stay live, and a page's own replace them (`expressive-dom/SKILL.md#head-elements`).
 - `<script src="./file.ts">`, relative to the route file, is bundled on its own: classic, so it runs before the first paint, or after parsing with `type="module"`. It runs once per page load, never on a render. It imports scripts and JSON only; `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file. A `src` starting with `/` or a URL is left as written.
+- A class such a script adds to `<html>` stays beside the `Layout`'s own `className`; any other attribute both write is the `Layout`'s once it renders.
 - `href` is left as written: serve the file from `public/`.
 - With an `index.html` too, the `Layout` wins where both say something.
 

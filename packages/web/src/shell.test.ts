@@ -94,3 +94,14 @@ it("will put what a layout says of the document over the shell's own", () => {
   expect(html.match(/<style.*?<\/style>/g)).toEqual(["<style data-prerender>b{}</style>"]);
   expect(filled(shell, { path: "/", html: "", css: "", head: "", shell: { html: "", body: "", head: "" } })).toContain(`<html lang="de" class="x">`);
 });
+
+it("will find the shell's own html and body tags, whatever else reads as one", () => {
+  const said = { html: ` hidden=""`, body: ` class="app"`, head: "" };
+  const link = `<link rel="icon" href="/i.svg">`;
+  const html = filled(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden><head><script>"<body>"</script></head><BODY><div id="root"></div></BODY></HTML>`, { path: "/", html: "", css: "", head: link, shell: said });
+
+  expect(html).toContain(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden="">`);
+  expect(html).toContain(`<script>"<body>"</script>`);
+  expect(html).toContain(`<BODY class="app">`);
+  expect(html.split("<link")).toHaveLength(3);
+});

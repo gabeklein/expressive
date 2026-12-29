@@ -128,7 +128,7 @@ const LAYOUT = (title: string, script?: string, first = "") => `
 
 it("will open pages in the document the root layout writes, with its scripts", { timeout: 20_000 }, async () => {
   const warn = vi.fn();
-  const root = project({ "app/index.tsx": LAYOUT("One", `<script src="./theme.ts" />`), "app/theme.ts": `import "./key";`, "app/key.ts": "console.log(1);", "api/secret.ts": "" });
+  const root = project({ "app/index.tsx": LAYOUT("One", `<script src="./theme.ts" /><script type="module" src="./theme.ts" />`), "app/theme.ts": `import "./key";`, "app/key.ts": "console.log(1);", "api/secret.ts": "" });
   const server = await serve({ root, base: "/sub/", plugins: [expressive()], resolve: SOURCES });
   const at = (path: string) => fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: "text/html" } });
   const open = async () => (await at("")).text();
@@ -141,13 +141,14 @@ it("will open pages in the document the root layout writes, with its scripts", {
 
   const html = await open();
 
-  expect(html).toMatch(/<html lang="fr">[^]*<title>One<\/title><script src="\/sub\/\.expressive\/script\/app\/theme\.ts"><\/script>[^]*<body class="app">/);
+  expect(html).toMatch(/<html lang="fr">[^]*<title>One<\/title><script\s+src="\/sub\/\.expressive\/script\/app\/theme\.ts"><\/script><script type="module"\s+src="\/sub\/\.expressive\/module\/app\/theme\.ts"><\/script>[^]*<body class="app">/);
   expect(html).not.toContain("data-prerender");
 
   const script = await at(".expressive/script/app/theme.ts");
 
   expect(script.headers.get("content-type")).toBe("text/javascript");
-  expect(await script.text()).toContain("console.log(1)");
+  expect(await script.text()).toMatch(/^\(function/);
+  expect(await (await at(".expressive/module/app/theme.ts")).text()).toMatch(/^\/\/#region|^\/\/ app|^console/);
   expect(await (await at(".expressive/script/api/secret.ts")).text()).toContain("<title>One</title>");
 
   const send = vi.spyOn(server.ws, "send");

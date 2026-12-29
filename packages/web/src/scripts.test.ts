@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { resolveConfig } from "vite";
@@ -60,6 +60,8 @@ it("will not carry server code, however it is reached", async () => {
   for (const [spec, name] of [["../api/secret", "api/secret.ts"], ["../api/secret.ts?raw", "api/secret.ts"], ["./_secret", "app/_secret.ts"], ["./_in/a", "app/_in/a.ts"], ["./link", "api/secret.ts"]])
     await expect(made(`import x from "${spec}"; console.log(x);`)).rejects.toThrow(`A <script> of the document imports ${name} - it is server code, and the client gets none of it.`);
 
+  if (existsSync(join(root, "API"))) await expect(made(`import x from "../API/secret"; console.log(x);`)).rejects.toThrow("it is server code");
+
   symlinkSync(join(root, "real"), join(root, "app/_linked"));
   rmSync(join(root, "api"), { recursive: true });
   symlinkSync(join(root, "real"), join(root, "api"));
@@ -69,7 +71,7 @@ it("will not carry server code, however it is reached", async () => {
 it("will not carry anything but script", async () => {
   write({ "app/x.css": "a { b: c }", "app/x.txt": "x" });
 
-  for (const spec of ["./x.css", "./x.css?inline", "./x.txt?raw"]) await expect(made(`import x from "${spec}"; console.log(x);`)).rejects.toThrow("it can import only scripts and JSON.");
+  for (const spec of ["./x.css", "./x.css?inline", "./x.txt?raw", "./theme.ts?raw"]) await expect(made(`import x from "${spec}"; console.log(x);`)).rejects.toThrow("it can import only scripts and JSON.");
 
   await expect(made(`console.log(new URL("./x.txt?inline", import.meta.url));`)).rejects.toThrow("app/theme.ts reads import.meta.url");
 });
