@@ -1,44 +1,39 @@
 <h1 align="center">@expressive/app</h1>
 
 <p align="center">
-  MVC-native JSX rendering for NativeScript apps.
+  Native apps on Expressive: pages from files and server calls, rendered to NativeScript views.
 </p>
 
 ---
 
-`@expressive/app` renders Expressive MVC components to NativeScript views - the native counterpart of `@expressive/dom`.
+> Experimental and unreleased. It runs on the iOS simulator; Android and real devices are untested.
 
-```bash
-npm install @expressive/mvc @expressive/app @nativescript/core
 ```
-
-```jsonc
-{
-  "compilerOptions": {
-    "jsx": "react-jsx",
-    "jsxImportSource": "@expressive/app"
-  }
-}
+app/index.tsx          the first screen
+app/(order)/[id].tsx   /order/7
+api/orders.ts          server functions, called like local ones
+nativescript.config.ts
 ```
 
 ```tsx
-import { Component } from '@expressive/mvc';
-import { run } from '@expressive/app';
+// app/(order)/[id].tsx
+import { Route } from '@expressive/app';
+import { set } from '@expressive/mvc';
+import { total } from '../../api/orders';
 
-class Counter extends Component {
-  count = 0;
+export default class Order extends Route {
+  id = '';
+  amount = set(() => total(this.id), true);
 
   render() {
     return (
       <stackLayout>
-        <label>Count: {this.count}</label>
-        <button onTap={() => this.count++}>Increment</button>
+        <label>Order {this.id}: {this.amount}</label>
+        <button onTap={() => this.go('/')}>Home</button>
       </stackLayout>
     );
   }
 }
-
-run(<Counter />);
 ```
 
-Add `expressive(webpack)` from `@expressive/app/webpack` to the app's `webpack.config.js` for TSX and hot reload. Usage and conventions: [skills/expressive-app/SKILL.md](skills/expressive-app/SKILL.md).
+Setup, running, builds and conventions: [skills/expressive-app/SKILL.md](skills/expressive-app/SKILL.md).

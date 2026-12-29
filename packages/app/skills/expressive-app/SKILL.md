@@ -1,50 +1,62 @@
 ---
 name: expressive-app
-description: Expressive MVC's native app renderer (@expressive/app) - renders Component classes to NativeScript views on iOS and Android. Use when building or debugging an @expressive/app app - run/render, native tags and events, style() on views, refs, webpack hot reload. Core Model API lives in the expressive-mvc skill.
+description: Native apps on Expressive MVC (@expressive/app) - pages from an app/ folder and server calls from api/, rendered to NativeScript views on iOS and Android. Use when building or debugging an @expressive/app app - setup, routes and calls natively, native tags and events, style() on views, refs, hot reload, builds. File routes and api/ rules live in the expressive-dev skill, the Model API in expressive-mvc.
 ---
 
-# Native app renderer
+# Native apps
 
-`@expressive/app` renders MVC components to NativeScript views - `@nativescript/core` is a peer. Same core as expressive-dom, native views instead of DOM.
+Experimental and unreleased. Runs on the iOS simulator, in dev and as an unsigned release build. Android, real devices and signed builds are untested.
 
-## Status
+`@expressive/app` is a platform on `@expressive/dev`: `app/` holds file routes, `api/` holds server functions, as in expressive-dev. Import everything from `@expressive/app` - not `@expressive/dev`, `/web` or `/dom`. `@nativescript/core` 9.2 or newer is a peer.
 
-Verified on the iOS simulator; Android and hot `style()` edits are untested. Import only the package root, its JSX runtime entries and `/webpack`.
+## Setup
+
+```ts
+// nativescript.config.ts
+import type { NativeScriptConfig } from '@nativescript/core';
+
+export default {
+  id: 'com.example.app',
+  appPath: 'app',
+  appResourcesPath: 'App_Resources',
+  bundler: 'vite',
+  bundlerConfigPath: 'node_modules/@expressive/app/dist/config.js'
+} as NativeScriptConfig;
+```
 
 ```jsonc
-{
-  "compilerOptions": {
-    "jsx": "react-jsx",
-    "jsxImportSource": "@expressive/app"
-  }
-}
+// package.json
+{ "main": ".expressive/main.tsx" }
 ```
 
-```js
-// webpack.config.js
-const webpack = require('@nativescript/webpack');
-const { expressive } = require('@expressive/app/webpack');
-
-module.exports = (env) => {
-  webpack.init(env);
-  expressive(webpack);
-  return webpack.resolveConfig();
-};
+```jsonc
+// tsconfig.json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@expressive/app" } }
 ```
 
-`expressive(webpack)` compiles `.tsx` and, under `ns run`, replaces NativeScript's per-module hot accept with state-keeping hot reload.
+`main` is generated from `app/`. Keep the Vite config out of the project root - `expressive dev` would read it as its own. An app needs no entry of its own.
 
-## Run
+## Run and build
 
-```tsx
-// app/app.tsx
-import { run } from '@expressive/app';
-import { Home } from './home';
+- Dev: `npx ns run ios`. NativeScript's Vite server compiles the app and serves `api/` to it.
+- Server: `npx expressive dev build` writes `dist/server`. It records the calls the app imports; any other server function answers 404.
+- App: `API_URL=https://api.example.com npx ns build ios --release`. `API_URL` is where calls go, fixed at build. Without it every call fails.
+- Build both from the same source. An installed app keeps calling the functions it was built with, so keep those served after a deploy.
 
-run(<Home />);
-```
+`expressive dev` does not start NativeScript yet.
 
-`run(node)` starts the app on a root `GridLayout`. To mount into an existing layout or `ContentView` - a `Page` built elsewhere - use `render(node, view)`, which returns an unmount function and replaces a root rendered into that view before. A layout keeps views it already holds, ahead of rendered ones; a `ContentView`'s content is replaced. Each time NativeScript recreates the root (Android activity recreation), `run` remounts from scratch - Model state does not carry over. An error no `catch()` handles is an uncaught exception, which ends a NativeScript app.
+The dev server answers this machine only and refuses other origins. For a device, set `NS_HMR_PREFER_LAN_HOST=1` or `NS_HMR_HOST=<address>` - anyone on the network can then call `api/`.
+
+## Routes
+
+`Route`, `Router` and params work as in expressive-dev, with history in memory and no address bar.
+
+- Navigate with `this.go('/order/7')` or `Router.get().back()`. `Link` and `NavLinks` render HTML, so they are not exported.
+- `Redirect` to another origin is not followed; it reaches `Catch` as an error.
+- An address nothing matches shows a plain "Not found" screen, an uncaught error "Something went wrong" with a retry. Declare `Default` or `Catch` for your own.
+- Android activity recreation remounts from scratch - Model state does not carry over.
+
+To render into a layout or `ContentView` built elsewhere, use `render(node, view)` from `@expressive/app/client`. It returns an unmount function.
 
 ## Tags and props
 
@@ -83,7 +95,7 @@ Rules with conditions - `:state`, `@media`, `$` conditions - have no native equi
 
 ## Hot reload
 
-Under `ns run`, edits to `render()`, methods and `style()` rules patch in place - Model state and `map` rows survive. A Model class that cannot be patched - a new field, `#private` members - fails the update, logging why, and the CLI restarts the app. Edits to plain modules, and changed exports that are neither Model classes nor components, re-run their importers. In dev, `run()` stops NativeScript remounting the root on each edit; under `render()` alone, NativeScript reloads the page after each update - state resets and the old root is not unmounted.
+Edits to `render()`, methods and `style()` rules patch in place - Model state survives. An edited `new()` on a route builds that route again. A Model class that cannot be patched - a new field, `#private` members - restarts the app, logging why. Changed exports that are neither Model classes nor components re-run their importers.
 
 ## Portals
 
