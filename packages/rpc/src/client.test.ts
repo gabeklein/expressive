@@ -74,6 +74,124 @@ describe("clientFor", () => {
     expect(fetch).toHaveBeenCalledWith("/notes/b", expect.objectContaining({ body: "[{}]" }));
   });
 
+  describe("fromServer", () => {
+    const base = (fromServer?: (value: any) => unknown) => ({ client: ({ address }: shared.Link) => ({ address, fromServer }) });
+    const tag = (value: unknown, ...at: string[]) => ({ $class: [value, ...at] });
+
+    it("will make each instance a call returns, by the first address it knows", async () => {
+      const { call, clientFor } = client();
+
+      clientFor(base(value => ["made", value]), "/a", "Note");
+      clientFor(base(), "/a", "Plain");
+      serve({ body: { one: tag({ id: 1, inner: tag(2, "/a/note") }, "/gone/note", "/a/plain", "/a/note"), many: [tag(3, "/a/plain"), tag(4, "/gone/note")] } });
+
+      expect(await call("/a", "all", [])).toEqual({ one: ["made", { id: 1, inner: ["made", 2] }], many: [3, 4] });
+    });
+
+    it("will wait for a promise it throws, then ask again", async () => {
+      const { call, clientFor } = client();
+      let ready = false;
+      const make = vi.fn((value: unknown) => {
+        if (!ready) throw Promise.resolve().then(() => void (ready = true));
+        return ["made", value];
+      });
+
+      clientFor(base(make), "/a", "Note");
+      serve({ body: [tag(1, "/a/note"), tag(2, "/a/note")] });
+
+      expect(await call("/a", "all", [])).toEqual([["made", 1], ["made", 2]]);
+      expect(make).toHaveBeenCalledTimes(3);
+    });
+
+    it("will give the value as it was sent if it keeps waiting, and ask anew in the next reply", async () => {
+      const { call, clientFor } = client();
+      const refuse = vi.fn(() => {
+        throw Promise.reject(new Error("Sign in first."));
+      });
+
+      clientFor(base(refuse), "/a", "Note");
+      clientFor(base(refuse), "/a", "Memo");
+      serve({ body: [tag(1, "/a/note"), tag(2, "/a/memo")] }, { body: tag(3, "/a/note") });
+
+      expect(await call("/a", "all", [])).toEqual([1, 2]);
+      expect(refuse).toHaveBeenCalledTimes(2);
+
+      refuse.mockImplementation(() => "made" as never);
+      expect(await call("/a", "all", [])).toBe("made");
+    });
+
+    it("will give the value as it was sent if it waits again once settled", async () => {
+      const { call, clientFor } = client();
+      const wait = vi.fn(() => {
+        throw Promise.resolve();
+      });
+
+      clientFor(base(wait), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      expect(await call("/a", "all", [])).toBe(1);
+      expect(wait).toHaveBeenCalledTimes(2);
+    });
+
+    it("will stop waiting when the call is aborted or times out", async () => {
+      const { api, clientFor } = client();
+      const stop = new AbortController();
+      const never = () => {
+        throw new Promise(() => {});
+      };
+
+      clientFor(base(never), "/a", "Note");
+      serve({ body: tag(1, "/a/note") }, { body: tag(1, "/a/note") });
+
+      await expect(api.a.with({ timeout: 20 }).one()).rejects.toThrow(/timed out|timeout/i);
+
+      const waiting = api.a.with({ signal: stop.signal }).one();
+
+      setTimeout(() => stop.abort(new Error("Gone.")), 10);
+      await expect(waiting).rejects.toThrow("Gone.");
+    });
+
+    it("will leave no listener on a signal once it has waited", async () => {
+      const { api, clientFor } = client();
+      const { signal } = new AbortController();
+      const added = vi.spyOn(signal, "addEventListener");
+      const removed = vi.spyOn(signal, "removeEventListener");
+
+      clientFor(base(() => {
+        throw Promise.reject(new Error("Sign in first."));
+      }), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      expect(await api.a.with({ signal }).one()).toBe(1);
+      expect(added).toHaveBeenCalledTimes(1);
+      expect(removed.mock.calls).toEqual([added.mock.calls[0].slice(0, 2)]);
+    });
+
+    it("will not start waiting for a call aborted as its reply was read", async () => {
+      const { api, clientFor } = client();
+      const stop = new AbortController();
+
+      clientFor(base(() => {
+        stop.abort(new Error("Gone."));
+        throw new Promise(() => {});
+      }), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      await expect(api.a.with({ signal: stop.signal }).one()).rejects.toThrow("Gone.");
+    });
+
+    it("will throw what else it throws", async () => {
+      const { call, clientFor } = client();
+
+      clientFor(base(() => {
+        throw new Error("Odd row.");
+      }), "/a", "Note");
+      serve({ body: tag(1, "/a/note") });
+
+      await expect(call("/a", "all", [])).rejects.toThrow("Odd row.");
+    });
+  });
+
   it("will throw if the base has no static client", () => {
     const { clientFor } = client();
 

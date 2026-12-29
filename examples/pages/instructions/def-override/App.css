@@ -1,0 +1,23 @@
+.meters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s3);
+  width: 100%;
+}
+
+.meters section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+.meters output {
+  font-family: var(--font-mono);
+  font-size: var(--t-xl);
+  color: var(--accent);
+}

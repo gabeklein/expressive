@@ -74,22 +74,14 @@ export class PostgresGenerator extends Generator {
       this.set(updates)
     ]
 
-    if (tables.size > 1) {
-      const using = Array
-        .from(tables.values())
-        .filter(table => table !== main)
-        .map(table => ({
-          table,
-          conditions: table.joins
-            .map(x => this.filter(x.left, x.op, x.right))
-            .join(' AND ')
-        }));
+    const using = Array.from(tables.values()).filter(table => table !== main);
 
-      output.push(
-        'FROM', using.map(({ table }) => this.table(table)).join(', '),
-        'WHERE', using.map(x => x.conditions).join(' AND ')
-      );
-    }
+    for (const { name, optional } of using)
+      if (optional)
+        throw new Error(`Can't update through ${name}, a left-joined table.`);
+
+    if (using.length)
+      output.push('FROM', using.map(table => this.table(table)).join(', '));
 
     return output;
   }

@@ -3,10 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, expect, it, vi } from "vitest";
 
 import { Current, install, within } from "./context";
-import { serverFor as served } from "./remote";
-
-const serverFor = (classes: Record<string, Record<string, unknown>>, gates: Record<string, string[]> = {}) =>
-  served(classes, { ...Object.fromEntries(Object.keys(classes).map(address => [address, []])), ...gates });
+import { addressesOf, serverFor } from "./remote";
 
 describe("serverFor", () => {
   class Base {
@@ -31,7 +28,7 @@ describe("serverFor", () => {
     const server = vi.fn(() => answer);
     const served = serverFor({ "/note": { Note: { server } } });
 
-    expect(server.mock.calls).toEqual([[{ address: "/note", name: "Note", gates: [] }]]);
+    expect(server.mock.calls).toEqual([[{ address: "/note", name: "Note" }]]);
 
     served["/note"](1);
     served["/note"](2);
@@ -50,61 +47,6 @@ describe("serverFor", () => {
     Kept.server = vi.fn((): (() => string) => () => "new");
     expect([ask(), ask()]).toEqual(["new", "new"]);
     expect(Kept.server).toHaveBeenCalledTimes(1);
-  });
-
-  it("will give a class the gates it is behind, asking again only when they change", () => {
-    const Gated = { server: vi.fn(({ gates }: { gates: string[] }) => () => gates) };
-    const ask = (...gates: string[]) => serverFor({ "/a/gated": { Gated } }, { "/a/gated": gates })["/a/gated"](0);
-
-    expect([ask("/"), ask("/")]).toEqual([["/"], ["/"]]);
-    expect(Gated.server).toHaveBeenCalledTimes(1);
-
-    expect(ask("/", "/a")).toEqual(["/", "/a"]);
-    expect(ask("/,/a")).toEqual(["/,/a"]);
-    expect(Gated.server).toHaveBeenCalledTimes(3);
-  });
-
-  it("will shut out a class no longer served at an address, or replaced there, until it is served again", () => {
-    const made = () => ({ server: vi.fn(({ gates }: { gates: string[] }) => () => gates) });
-    const [A, B, B2] = [made(), made(), made()];
-    const last = new Map();
-    const pass = (classes: Record<string, Record<string, unknown>>) => served(classes, { "/a": [], "/b": ["/"] }, last);
-    const behind = ({ server }: typeof A) => server.mock.calls.map(([{ gates }]) => gates);
-
-    pass({ "/a": { A }, "/b": { B } });
-    pass({ "/a": { A }, "/b": { B } });
-    expect([behind(A), behind(B)]).toEqual([[[]], [["/"]]]);
-
-    pass({ "/a": { A } });
-    pass({ "/a": { A } });
-    expect([behind(A), behind(B)]).toEqual([[[]], [["/"], [""]]]);
-
-    pass({ "/a": { A }, "/b": { B } });
-    pass({ "/a": { A }, "/b": { B2 } });
-    expect([behind(A), behind(B), behind(B2)]).toEqual([[[]], [["/"], [""], ["/"], [""]], [["/"]]]);
-  });
-
-  it("will not shut out a class still served at another address, nor one gone twice", () => {
-    const Both = { server: vi.fn((_: { gates: string[] }) => () => 1) };
-    const last = new Map();
-    const lists = { "/a": [], "/b": [] };
-
-    served({ "/a": { Both }, "/b": { Both } }, lists, last);
-    served({ "/a": { Both } }, lists, last);
-    expect(Both.server).toHaveBeenCalledTimes(2);
-
-    served({}, {}, last);
-    expect(Both.server.mock.calls.slice(2).map(([{ gates }]) => gates)).toEqual([[""]]);
-    expect(last.size).toBe(0);
-  });
-
-  it("will serve the rest where a class no longer served can't be set up again", () => {
-    const Fails = { server: vi.fn(() => () => 1).mockImplementationOnce(() => () => 1).mockImplementation(() => { throw new Error("No."); }) };
-    const last = new Map();
-
-    served({ "/f": { Fails } }, { "/f": [] }, last);
-    expect(served({}, {}, last)).toEqual({});
-    expect(Fails.server).toHaveBeenCalledTimes(2);
   });
 
   it("will call a static server in no request, and the function it returns in the one asking", async () => {
@@ -148,5 +90,41 @@ describe("serverFor", () => {
     expect(() => serverFor({ "/a/note": { Note }, "/a/lost": { Lost } })).toThrow("/a/lost: Lost has no static server()");
     expect(() => serverFor({ "/a/gone": { Gone: undefined } })).toThrow("/a/gone: Gone has no static server()");
     expect(() => serverFor({ "/a/bare": { Bare: { server: () => ({}) } } })).toThrow("/a/bare: Bare's static server() must return the function answering its requests.");
+  });
+});
+
+describe("addressesOf", () => {
+  class Note {
+    static server() {
+      return () => {};
+    }
+  }
+
+  class Memo extends Note {}
+
+  it("will give where a class is served, and nothing for a subclass that is not", () => {
+    expect(addressesOf(new Note())).toBeUndefined();
+
+    serverFor({ "/a/note": { Note }, "/b/note": { Note } });
+    expect(addressesOf(new Note())).toEqual(["/a/note", "/b/note"]);
+    expect(addressesOf(new Memo())).toBeUndefined();
+
+    for (const other of [{ constructor: Note }, Object.assign(Object.create(null), { constructor: Note }), Object.create(new Note())])
+      expect(addressesOf(other)).toBeUndefined();
+
+    serverFor({ "/memo": { Memo } });
+    expect(addressesOf(new Memo())).toEqual(["/memo"]);
+    expect(addressesOf({})).toBeUndefined();
+  });
+
+  it("will give nothing for a class whose static server failed", () => {
+    class Bad {
+      static server() {
+        throw new Error("No table.");
+      }
+    }
+
+    expect(() => serverFor({ "/bad": { Bad } })).toThrow("No table.");
+    expect(addressesOf(new Bad())).toBeUndefined();
   });
 });

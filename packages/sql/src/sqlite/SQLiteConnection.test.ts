@@ -2262,6 +2262,363 @@ describe("prepare", () => {
   })
 })
 
+describe("column conditions", () => {
+  class Item extends Type {
+    code = num();
+    a = num(null);
+    b = num(null);
+  }
+
+  class Part extends Type {
+    item = num();
+    x = num();
+    y = num();
+  }
+
+  class Copy extends Type {
+    item = num();
+  }
+
+  class Blank extends Type {
+    item = num();
+    gone = num(null);
+  }
+
+  async function seed(){
+    await TestConnection.new([Item, Part, Copy, Blank]);
+
+    for (const [code, a, b] of [[1, 1, 1], [2, 1, 2], [3]])
+      await Item.insert({ code, a, b });
+
+    for (const [item, x, y] of [[1, 1, 1], [1, 1, 2], [2, 1, 2]])
+      await Part.insert({ item, x, y });
+  }
+
+  it("will filter the first table", async () => {
+    await seed();
+
+    const first = (then?: (where: Query.Where, item: Query.From<Item>) => void) => Query(where => {
+      const item = where(Item);
+
+      where(item.a).equal(item.b);
+      then?.(where, item);
+    });
+
+    expect(await first()).toBe(1);
+    expect(await first((where, item) => where(Copy, { item: item.code }))).toBe(1);
+    expect(await Copy.query({})).toEqual([{ id: 1, item: 1 }]);
+    expect(await first((where, item) => where(item).update({ a: 9, b: 9 }))).toBe(1);
+    expect(await Item.count({ a: 9 })).toBe(1);
+    expect(await first((where, item) => where(item).delete())).toBe(1);
+    expect((await Item.query({ id: asc() })).map(item => item.id)).toEqual([2, 3]);
+  })
+
+  it("will filter the first table against a joined one", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, optional as true);
+
+      where(part.item!).equal(item.code);
+      where(item.b).equal(part.y!);
+      where(item.id).asc();
+
+      return { item: item.code, part: part.id! };
+    });
+
+    expect(await pairs()).toEqual([{ item: 1, part: 1 }, { item: 2, part: 3 }]);
+    expect(await pairs(true)).toEqual([{ item: 1, part: 1 }, { item: 2, part: 3 }, { item: 3, part: undefined }]);
+  })
+
+  it("will filter a joined table", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, optional as true);
+
+      where(part.item!).equal(item.code);
+      where(part.x!).equal(part.y!);
+      where(item.id).asc();
+
+      return { item: item.code, part: part.id! };
+    });
+
+    expect(await pairs()).toEqual([{ item: 1, part: 1 }]);
+    expect(await pairs(true)).toEqual([{ item: 1, part: 1 }, { item: 2, part: undefined }, { item: 3, part: undefined }]);
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+
+      where(part.item).equal(item.code);
+      where(part.x).equal(part.y);
+      where(Copy, { item: item.code });
+    })).toBe(1);
+  })
+
+  it("will join by a condition naming a later table", async () => {
+    await seed();
+    await Copy.insert({ item: 1 });
+
+    const count = (linked: boolean) => Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+      const copy = where(Copy);
+
+      where(part.x).equal(copy.item);
+      where(linked ? copy.item : part.item).equal(item.code);
+    });
+
+    expect(await count(false)).toBe(3);
+    expect(await count(true)).toBe(3);
+  })
+
+  it("will throw for an update through a left join", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      const item = where(Item);
+      const part = where(Part, true);
+
+      where(part.item!).equal(item.code);
+      where(item).update({ a: 7 });
+    })).toThrow("Can't update through part, a left-joined table.");
+  })
+
+  it("will match nothing by an empty argument", async () => {
+    await seed();
+
+    const equal = Query(where => (a: number | undefined) => {
+      where(where(Item).a).equal(a);
+    });
+
+    expect(await equal(1)).toBe(2);
+    expect(await equal(null as any)).toBe(0);
+  })
+
+  it("will left join a class whose read rule matches an empty column", async () => {
+    await seed();
+
+    const on = { address: "/api/item", gates: ["/api"] };
+
+    for (const [type, rule] of [[Item, true], [Part, true], [Blank, { gone: null }]] as [any, unknown][]) {
+      type.read = () => rule;
+      type.server(on);
+    }
+
+    await Blank.insert({ item: 1 });
+    await Blank.insert({ item: 2, gone: 5 });
+
+    const joins = (table: number) => ({ l: [table, "item"], o: "=", r: { f: [0, "code"] } });
+
+    expect(await (Item as any).server(on)({
+      v: 1,
+      op: "query",
+      args: [],
+      tree: {
+        tables: [{ type: "Item" }, { type: "Blank", optional: true }, { type: "Part" }],
+        where: [joins(1), joins(2)],
+        order: [[[2, "id"], "asc"]],
+        returns: { m: [["part", { f: [2, "id"] }], ["blank", { f: [1, "id"] }]], n: [] }
+      }
+    })).toEqual({ data: [{ part: 1, blank: 1 }, { part: 2, blank: 1 }, { part: 3, blank: undefined }] });
+  })
+
+  it("will write to the rows a left join matched", async () => {
+    await seed();
+
+    const write = (then: (where: Query.Where, part: Query.Join<Part>) => void) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, true);
+
+      where(part.item!).equal(item.code);
+      then(where, part);
+    });
+
+    expect(await write((where, part) => where(part).update({ y: 9 }))).toBe(3);
+    expect(await Part.count({ y: 9 })).toBe(3);
+  })
+
+  it("will update through a join", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+
+      where(where(item.a).equal(1), where(item.b).equal(1));
+      where(item.b).equal(2);
+      where(part.item).equal(item.code);
+      where(item.b).equal(part.y);
+      where(item).update({ a: 7 });
+    })).toBe(1);
+
+    expect((await Item.query({ id: asc() })).map(item => item.a)).toEqual([1, 7, undefined]);
+  })
+
+  it("will keep an OR group within the other conditions", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(where(item.a).equal(1), where(item.b).equal(2));
+      where(item.b).equal(1);
+      where(item).delete();
+    })).toBe(1);
+
+    expect(await Item.count({})).toBe(2);
+  })
+
+  it("will keep a client's OR group within a read rule", async () => {
+    await seed();
+    Object.assign(Item, { read: () => ({ b: 1 }) });
+    (Item as any).server({ address: "/api/item", gates: ["/api"] });
+
+    const condition = (key: string, v: number) => ({ l: [0, key], o: "=", r: { v } });
+
+    expect(await (Item as any).server({ address: "/api/item", gates: ["/api"] })({
+      v: 1,
+      op: "query",
+      args: [],
+      tree: {
+        tables: [{ type: "Item" }],
+        where: [{ g: [condition("a", 1), condition("b", 2)] }],
+        order: [],
+        returns: { o: { f: [0, "id"] } }
+      }
+    })).toEqual({ data: [1] });
+  })
+})
+
+describe("relation conditions", () => {
+  class Team extends Type {
+    name = str();
+  }
+
+  class User extends Type {
+    name = str();
+    rank = num();
+    team = one(Team);
+    boss = one(User, null);
+  }
+
+  class Post extends Type {
+    rank = num();
+    title = str();
+    author = one(User);
+    editor = one(User, null);
+  }
+
+  class Copy extends Type {
+    title = str();
+  }
+
+  async function seed(){
+    await TestConnection.new([Team, User, Post, Copy]);
+
+    for (const name of ["Core", "Ops"])
+      await Team.insert({ name });
+
+    for (const [name, team, boss] of [["Ann", 1], ["Bob", 2, 1], ["Cat", 1]] as [string, number, number?][])
+      await User.insert({ name, team, boss, rank: await User.count({}) + 1 });
+
+    for (const [title, author, editor] of [["Bob", 1, 2], ["b", 2], ["c", 1, 1]] as [string, number, number?][])
+      await Post.insert({ title, author, editor, rank: await Post.count({}) + 1 });
+  }
+
+  it("will join a table by a relation read after it", async () => {
+    await seed();
+
+    const pairs = (by: (post: Query.From<Post>) => Query.From<User>["id"] | undefined, optional?: true) => Query(where => {
+      const post = where(Post);
+      const user = where(User, optional as true);
+
+      where(user.id!).equal(by(post)!);
+      where(post.id).asc();
+
+      return { post: post.id, user: user.name!, author: post.author.team.name, editor: post.editor.team!.name };
+    });
+
+    const one = { post: 1, user: "Bob", author: "Core", editor: "Ops" };
+    const two = { post: 2, user: undefined, author: "Ops", editor: undefined };
+    const three = { post: 3, user: "Ann", author: "Core", editor: "Core" };
+
+    expect(await pairs(post => post.editor.id)).toEqual([one, three]);
+    expect(await pairs(post => post.editor.id, true)).toEqual([one, two, three]);
+    expect(await pairs(post => post.editor.boss!.id)).toEqual([{ ...one, user: "Ann" }]);
+  })
+
+  it("will filter by a relation's column", async () => {
+    await seed();
+
+    const posts = (by: (where: Query.Where, post: Query.From<Post>) => void) => Query(where => {
+      const post = where(Post);
+
+      by(where, post);
+
+      return post.id;
+    });
+
+    expect(await posts((where, post) => where(post.title).equal(post.editor.name!))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.name).equal(post.title))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.id).equal(post.author.id))).toEqual([3]);
+    expect(await posts((where, post) => {
+      const user = where(User);
+
+      where(post.editor.name).equal(user.name);
+      where(user.name).equal("Ann");
+    })).toEqual([3]);
+    expect(await Query((where, { add }) => {
+      const post = where(Post);
+      const user = where(User);
+      const team = where(Team);
+
+      where(user.rank).equal(add(post.rank, 1));
+      where(team.name).equal(user.team.name);
+      where(post.id).asc();
+
+      return { post: post.id, team: team.name };
+    })).toEqual([{ post: 1, team: "Ops" }, { post: 2, team: "Core" }]);
+    expect(await Query(where => {
+      const data = where([{ name: "Bob" }]);
+      const post = where(Post);
+
+      where(post.editor.name).equal(data.name);
+
+      return post.id;
+    })).toEqual([1]);
+  })
+
+  it("will write only rows a relation matched", async () => {
+    await seed();
+
+    const write = (then: (where: Query.Where, tables: { post: Query.From<Post>, user: Query.From<User> }) => void) => Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.editor.id!);
+      then(where, { post, user });
+    });
+
+    expect(await write((where, { user }) => where(Copy, { title: user.name }))).toBe(2);
+
+    expect(() => write((where, { post }) => where(post).update({ title: "z" }))).toThrow("Can't update through user, a left-joined table.");
+
+    expect(await Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.author.id);
+      where(user.name).equal("Bob");
+      where(post).update({ title: user.name });
+    })).toBe(1);
+    expect((await Post.query({ id: asc() })).map(post => post.title)).toEqual(["Bob", "Bob", "c"]);
+  })
+})
+
 describe("quoting", () => {
   const values = ["it's", 'say "hi"', "back\\slash \\'", "x\\' OR 1=1 --"];
 

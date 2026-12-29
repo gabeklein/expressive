@@ -4,7 +4,6 @@ import { event, listener, observer, touch } from '@expressive/mvc/observable';
 import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
-import { guard } from './gates';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
@@ -570,7 +569,7 @@ abstract class Type extends Model {
   }
 
   /**
-   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read.
+   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read, an empty one as `null`.
    *
    * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
    */
@@ -582,7 +581,7 @@ abstract class Type extends Model {
       const field = fields.get(key)!;
 
       return field.read || key == "id" || parts.includes(field);
-    }));
+    }).map(([key, value]) => [key, value ?? null]));
   }
 
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */
@@ -1054,16 +1053,13 @@ abstract class Type extends Model {
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
-   * A query or a relation reaches another class only where that class is served behind no gate but those in `gates`, the ones this class is behind.
+   * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
+   * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
-  protected static server(this: Type.Class, served: { address: string; gates: readonly string[] }): (body: unknown) => Promise<unknown> {
-    const { address, gates } = served;
-
-    guard(this, address, gates);
-
-    return async body => (await import('./remote')).serve(this as unknown as typeof Type, body, gates);
+  protected static server(this: Type.Class, _served: { address: string }): (body: unknown) => Promise<unknown> {
+    return async body => (await import('./remote')).serve(this as unknown as typeof Type, body);
   }
 
   /** Select and decode rows - the path under `query`. */
@@ -1795,6 +1791,7 @@ export {
   adopt,
   buildConstraints,
   ordering,
+  root,
   narrow,
   newest,
   select,

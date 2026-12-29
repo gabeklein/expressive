@@ -57,8 +57,8 @@ function unmanaged(target: object, key: string, value: unknown) {
   });
 }
 
-/** Define a managed, reactive property using a descriptor config. */
-function apply(target: object, key: string, config: Config) {
+/** Define a managed, reactive property using a descriptor config. `seed` replaces the config's value. */
+function apply(target: object, key: string, config: Config, seed?: [unknown]) {
   const read = () => access(target, key);
 
   function set(value: unknown, silent?: boolean) {
@@ -97,7 +97,8 @@ function apply(target: object, key: string, config: Config) {
     }
   });
 
-  if ('value' in config) set(config.value, true);
+  if (seed) set(seed[0], true);
+  else if ('value' in config) set(config.value, true);
 }
 
 /**

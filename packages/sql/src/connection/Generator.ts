@@ -4,6 +4,7 @@ import { Builder, Computed, DataField, DataTable, Parameter, QueryTemplate } fro
 import { escape } from '../utils';
 
 type Expression = Builder["filters"];
+type Cond = Builder.ITable["joins"][number];
 
 const OPERATORS = new Set(['=', '<>', '!=', '<', '<=', '>', '>=', 'LIKE', 'IN', 'NOT IN']);
 
@@ -17,12 +18,24 @@ function isValue(input: unknown){
   );
 }
 
+function tablesOf(value: unknown): Builder.ITable[] {
+  if (value instanceof Field || value instanceof DataField)
+    return [value.table!];
+
+  if (value instanceof Computed)
+    return [...tablesOf(value.left), ...tablesOf(value.right)];
+
+  return Array.isArray(value) ? value.flatMap(tablesOf) : [];
+}
+
 /**
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
  */
 export class Generator {
+  private joined = new Set<Cond>();
+
   constructor(public query: Builder){}
 
   toString() {
@@ -56,6 +69,7 @@ export class Generator {
       return false;
 
     const [[table, data]] = inserts;
+    const [source] = tables.values();
 
     const keys: string[] = [];
     const values: string[] = [];
@@ -75,7 +89,7 @@ export class Generator {
 
     return this.insertWith(this.with(), [into, `(${keys})`], [
       `SELECT ${values}`,
-      tables.size > 1 && this.from()
+      tables.size > 1 && [this.from(), this.joins(source)]
     ]);
   }
 
@@ -183,23 +197,32 @@ export class Generator {
     return `${side(left, false)} ${operator} ${side(right, true)}`;
   }
 
-  /** `JOIN` clauses for every table but `main`. Throws for a table without a join condition. */
+  /** `JOIN` clauses for every table read but `main`, each condition on the last table it names. */
   protected joins(main: Builder.ITable){
+    const { inserts, tables } = this.query;
+    const joins = Array.from(tables.values(), table => table.joins).flat();
+    const placed = new Set([main]);
     const output: string[] = [];
 
-    for(const table of this.query.tables.values()){
-      if(table === main)
+    for(const table of tables.values()){
+      if(table === main || inserts.has(table))
         continue;
 
-      const { name, optional } = table;
+      placed.add(table);
 
-      if(table.joins.length === 0)
-        throw new Error(`Table ${name} has no joins.`);
+      const mode = table.optional ? "LEFT" : "INNER";
+      const conds: string[] = [];
 
-      const mode = optional ? "LEFT" : "INNER";
-      const conds = table.joins.map(x => this.filter(x.left, x.op, x.right));
+      for(const cond of joins){
+        const uses = tablesOf([cond.left, cond.right]);
 
-      output.push(`${mode} JOIN ${this.table(table)} ON ${conds.join(' AND ')}`);
+        if(uses.includes(table) && uses.every(other => placed.has(other))){
+          this.joined.add(cond);
+          conds.push(this.filter(cond.left, cond.op, cond.right));
+        }
+      }
+
+      output.push(`${mode} JOIN ${this.table(table)} ON ${conds.join(' AND ') || '1 = 1'}`);
     }
 
     if(output.length)
@@ -344,19 +367,39 @@ export class Generator {
     return `${this.reference(left)} ${op} ${right}`;
   }
 
-  /** `WHERE` clause - top level joined with AND, alternating with OR by depth. */
+  /**
+   * `WHERE` clause - top level joined with AND, alternating with OR by depth.
+   *
+   * Includes every condition between columns `joins` did not render. Throws for a table none of them ties to the main one.
+   */
   protected where() {
-    const { filters } = this.query;
+    const { deletes, filters, inserts, tables, updates } = this.query;
+    const [main] = [...updates.keys(), ...deletes, ...tables.values()];
+    const joins = Array.from(tables.values(), table => table.joins).flat();
 
-    if (!filters.size) return;
+    const links = [...joins, ...filters.children].flatMap(item => "children" in item ? [] : [tablesOf([item.left, item.right])]);
+    const linked = new Set([main]);
+
+    for (const table of linked)
+      links.forEach(uses => uses.includes(table) && uses.forEach(other => linked.add(other)));
+
+    for (const table of tables.values())
+      if (!linked.has(table) && !inserts.has(table))
+        throw new Error(`Table ${table.name} has no joins.`);
+
+    const output = joins
+      .filter(cond => !this.joined.has(cond))
+      .map(cond => this.filter(cond.left, cond.op, cond.right));
+
+    const alone = !output.length && filters.size === 1;
 
     const combine = (group: Expression, or?: boolean): string => {
       return Array
         .from(group.children, (cond, i) => {
           if ("children" in cond) {
             const inner = combine(cond, !or);
-            const first = or !== false && i === 0;
-            return cond.size === 1 || first ? inner : `(${inner})`;
+            const bare = cond.size === 1 || (or === undefined ? alone : or && i === 0);
+            return bare ? inner : `(${inner})`;
           }
 
           return this.filter(cond.left, cond.op, cond.right);
@@ -364,7 +407,11 @@ export class Generator {
         .join(or ? ' OR ' : ' AND ');
     };
 
-    return ['WHERE', combine(filters)];
+    if (filters.size)
+      output.push(combine(filters));
+
+    if (output.length)
+      return ['WHERE', output.join(' AND ')];
   }
 
   /** `ORDER BY` clause. */

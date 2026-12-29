@@ -3,6 +3,7 @@
   "pages": [
     "state-classes",
     "reactivity",
+    "base-classes",
     "collections",
     "components",
     "context",

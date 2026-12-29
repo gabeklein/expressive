@@ -154,9 +154,9 @@ await Note.add({ text: "Hello" });   // whatever the package's client class offe
 The base carries one static per side:
 
 - In `rpc-runtime`: `static client({ address, name }, send)` returns the client's class. `send(body)` is one call to `address` - through the folder's gates, [values](#values) both ways, resolving what the server's function returned.
-- In the entry the server imports: `static server({ address, name, gates })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there and any `AsyncLocalStorage` reads as it did when the server loaded, so read the caller, and use a connection, in the function. What it closes over is shared by every user.
+- In the entry the server imports: `static server({ address, name })` returns the function answering each `body`. Called on the app's own class once, in no request - `Current` throws there and any `AsyncLocalStorage` reads as it did when the server loaded, so read the caller, and use a connection, in the function. What it closes over is shared by every user.
 
-`gates` lists the folders on the class's path that have a gate or take a path param, outermost first - `["/", "/admin"]`. Each gate has admitted the request before the function runs; a param folder without one is listed because its param tells one request from another. To reach another of the package's classes from it, record each class's `gates` in `server` and allow only one whose every gate is in the answering class's own list - no gate runs for it, so refuse a class with any other gate, or none recorded. In dev, a class no longer served - its module broken, its import gone - is set up once more behind `""`, which no request passes; a later call with real gates replaces it.
+A gate guards requests to the class at its address, nothing more. Where the function reaches another of the package's classes, no gate of that one runs - the package checks access itself, by rules of the class's own, say.
 
 ```ts
 // rpc-runtime.js
@@ -186,6 +186,25 @@ rpc carries `body` and the answer and reads neither - an operation goes in `body
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
+
+### An instance a call returns
+
+A call may return an instance of a class served, anywhere in its value - so may the function `server` returned, answering `send`. It arrives as the client's class when both sides opt in:
+
+- Server: a `toJSON()` on the instance - only what it gives is sent, beside the class's address.
+- `rpc-runtime`: a static `fromServer(value)` on the class `client` returned makes the instance.
+
+```ts
+// server.js
+toJSON() { return { id: this.id, text: this.text }; }
+
+// rpc-runtime.js
+static fromServer(value) { return Object.assign(new this(), value); }
+```
+
+`fromServer` is synchronous - throw a promise to wait for something first; it is called once more when that resolves. If it rejects, or a promise is thrown again, the value arrives as `toJSON` gave it. The call's `timeout` and `signal` cover the wait.
+
+The value arrives plain, though typed as the class, when its own class is not served - a subclass of one that is does not count - or has no `fromServer`, or the page never uses it - an import nothing uses is dropped from the build, so name the class where you need its methods. A page's own subclass is not made: `class Shown extends Note` gets a `Note`. A client can't send an instance - an argument holding one is a 400; send its id.
 
 ### One per import path
 

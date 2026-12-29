@@ -1082,8 +1082,8 @@ describe("remote classes", () => {
     await server.transformRequest("/api/admin/notes.ts");
 
     expect(await post("/admin/notes", "note", [{ add: { text: "hi" } }], "user")).toMatchObject({ status: 403 });
-    expect(await post("/admin/notes", "note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { id: 1, text: "hi" } });
-    expect(await post("/admin/notes", "note", [{}], "admin")).toMatchObject({ status: 200, body: [{ id: 1, text: "hi" }] });
+    expect(await post("/admin/notes", "note", [{ add: { text: "hi" } }], "admin")).toEqual({ status: 200, body: { $class: [{ id: 1, text: "hi" }, "/admin/notes/note"] } });
+    expect(await post("/admin/notes", "note", [{}], "admin")).toEqual({ status: 200, body: [{ $class: [{ id: 1, text: "hi" }, "/admin/notes/note"] }] });
     expect(await post("/admin/notes", "fail", [], "admin")).toMatchObject({ status: 500, body: { type: "Invalid", detail: "Bad note." } });
     expect(await post("/admin/notes", "fill", [], "admin")).toMatchObject({ status: 500, body: { type: "Full", detail: "No room." } });
     expect(await post("/admin/notes", "Invalid", [{}], "admin")).toMatchObject({ status: 404 });
@@ -1114,9 +1114,9 @@ describe("remote classes", () => {
     const stub = (await server.transformRequest("/api/kinds.ts"))!.code;
 
     expect(stub).toContain(`export const Kind = /* @__PURE__ */ clientFor(r0, at, "Kind");\nexport const Sub = /* @__PURE__ */ clientFor(Kind, at, "Sub");`);
-    expect(await post("/kinds", "sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { id: 1, text: "sub" } });
+    expect(await post("/kinds", "sub", [{ add: { text: "sub" } }], "user")).toEqual({ status: 200, body: { $class: [{ id: 1, text: "sub" }, "/kinds/sub"] } });
     expect(await post("/kinds", "kind", [{}], "user")).toEqual({ status: 200, body: [] });
-    expect(await post("/kinds", "sub", [{}], "user")).toEqual({ status: 200, body: [{ id: 1, text: "sub" }] });
+    expect(await post("/kinds", "sub", [{}], "user")).toEqual({ status: 200, body: [{ $class: [{ id: 1, text: "sub" }, "/kinds/sub"] }] });
   });
 
   it("will stub a class again once its linked package gains or loses its rpc-runtime", async () => {
@@ -1175,7 +1175,7 @@ describe("remote classes", () => {
 
     expect(stub).toContain(`export const Note = /* @__PURE__ */ clientFor(`);
     expect(stub).not.toContain("Secret");
-    expect(await post("/notes", "note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { id: 1, text: "hi" } });
+    expect(await post("/notes", "note", [{ add: { text: "hi" } }])).toEqual({ status: 200, body: { $class: [{ id: 1, text: "hi" }, "/notes/note"] } });
     expect(await post("/notes", "hidden")).toMatchObject({ status: 404 });
     expect(await post("/notes", "Secret", [{}])).toMatchObject({ status: 404 });
 
@@ -1210,7 +1210,7 @@ describe("remote classes", () => {
     expect(entry).not.toContain("the faults package");
     expect(readdirSync(join(root, "dist/server"))).toEqual(["index.js"]);
     expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "user")).toMatchObject({ status: 403 });
-    expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { id: 1, text: "built" } });
+    expect(await post("/api/admin/notes/note", { add: { text: "built" } }, "admin")).toMatchObject({ status: 200, body: { $class: [{ id: 1, text: "built" }, "/api/admin/notes/note"] } });
     expect(await post("/api/admin/notes/fail", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Invalid" } });
     expect(await post("/api/admin/notes/fill", undefined, "admin")).toMatchObject({ status: 500, body: { type: "Full" } });
   });

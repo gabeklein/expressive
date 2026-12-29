@@ -1,6 +1,5 @@
 import { Field } from '../Field';
-import { clears } from '../gates';
-import { allowed, MOST, RemoteError, type Entity } from '../remote';
+import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
 import { Builder } from './Builder';
 import { Computed } from './Computed';
@@ -44,7 +43,7 @@ const NAME = /^[A-Za-z_$][\w$]*$/;
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value == "object" && !Array.isArray(value);
 const index = (value: unknown, below: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) < below;
 
-async function query(root: Entity, input: unknown, args: unknown, gates: readonly string[]): Promise<unknown> {
+async function query(root: Entity, input: unknown, args: unknown): Promise<unknown> {
   let nodes = 0;
   let listed = 0;
 
@@ -64,7 +63,7 @@ async function query(root: Entity, input: unknown, args: unknown, gates: readonl
   const proxies: Record<string, unknown>[] = [];
   const values: unknown[] = [];
   const scopes = new Map<Entity, Type.Constraint[]>();
-  const tables = () => [...builder.tables.values()];
+  const tables = () => proxies.map(proxy => builder.tables.get(proxy)!);
 
   const inside = (type: Entity) => {
     const primary = type.fields.get("id")!;
@@ -169,7 +168,7 @@ async function query(root: Entity, input: unknown, args: unknown, gates: readonl
     if (scopes.has(type))
       return;
 
-    if (type !== root && !clears(gates, type))
+    if (type !== root && (!answered(type) || type.connection !== root.connection))
       throw new RemoteError("unknown", `Type ${type.name} is not served by this connection.`);
 
     scopes.set(type, allowed(type, "select"));
@@ -278,7 +277,7 @@ async function query(root: Entity, input: unknown, args: unknown, gates: readonl
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-    if (i ? !joined || ahead : table.joins.length)
+    if (ahead || i && !joined)
       throw new RemoteError("invalid", i
         ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);

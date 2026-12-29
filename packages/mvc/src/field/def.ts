@@ -1,4 +1,4 @@
-import { listener } from '../observable';
+import { listener, unwrap, watch } from '../observable';
 import { defer, PENDING, Model, uid } from '../model';
 import { apply, store } from '../store';
 
@@ -24,10 +24,25 @@ declare namespace def {
     /** Runs when the instance is destroyed. */
     destroy?: () => void;
   }
+
+  interface Options<M extends Model = any> {
+    /**
+     * Decides what happens when a subclass redeclares a field claimed by `def(this)`.
+     *
+     * `next` is the subclass value, or the placeholder symbol of an instruction. Return nothing for the
+     * default - start from a plain value, observe an instruction. Return `true` to discard the override,
+     * with a warning, `false` to give up the field. A throw fails activation. Runs from the most derived
+     * instruction down, so the base class decides last.
+     */
+    overridden?: (this: M, key: Extract<Model.Field<M>, string>, next: unknown) => boolean | void;
+  }
 }
 
-const APPLY = new Map<symbol, [def.Factory, Model[]] | null>();
+const APPLY = new Map<unknown, [def.Factory, Model[], def.Options['overridden']] | null>();
 const RESET = () => APPLY.clear();
+
+/** Instructions claimed per field by `def(this)`, base class first. */
+const CLAIMED = new WeakMap<Model, Map<string, symbol[]>>();
 
 /**
  * Custom instruction - define a managed property from a factory run when the instance activates.
@@ -50,7 +65,27 @@ const RESET = () => APPLY.clear();
  *   return { value: 0, destroy: () => clearInterval(timer) };
  * });
  */
-function def<T>(arg1: def.Factory<T>) {
+function def<T>(factory: def.Factory<T>, options?: def.Options): [T] extends [void] ? unknown : T;
+
+/**
+ * Keep the instructions declared so far when a subclass redeclares their fields.
+ *
+ * Call in the constructor of the class declaring them, after `super()` - throws once active. A plain
+ * value replaces the config's `value`; the factory finds it in `values[key]`. A replacing instruction
+ * defines the field; the kept factory still runs, with `set` called for each value the field holds, as
+ * an effect - `value` and `get` are unused. A field redeclared as `undefined` is not overridden.
+ *
+ * @example
+ * constructor(...args: Model.Args) {
+ *   super(...args);
+ *   def(this);
+ * }
+ */
+function def(self: Model): void;
+
+function def(arg1: def.Factory | Model, options?: def.Options): unknown {
+  if (arg1 instanceof Model) return claim(arg1);
+
   if (!PENDING.size || (PENDING.size == 1 && PENDING.has(RESET)))
     throw new Error(
       'Instruction created with no Model under construction.'
@@ -60,48 +95,133 @@ function def<T>(arg1: def.Factory<T>) {
 
   const token = Symbol('field-' + uid());
 
-  APPLY.set(token, [arg1, [...PENDING].filter((x) => x instanceof Model) as Model[]]);
+  APPLY.set(token, [arg1, [...PENDING].filter((x) => x instanceof Model) as Model[], options?.overridden]);
 
-  return token as [T] extends [void] ? unknown : T;
+  return token;
+}
+
+function claim(self: Model) {
+  if (!PENDING.has(self))
+    throw new Error(`def(this) must be called in a constructor - ${self} is already active.`);
+
+  const claimed = CLAIMED.get(self) || new Map<string, symbol[]>();
+
+  CLAIMED.set(self, claimed);
+
+  for (const key of Object.keys(self)) {
+    const value = (self as any)[key];
+    const tokens = claimed.get(key) || [];
+
+    if (APPLY.get(value) && !tokens.includes(value)) claimed.set(key, [...tokens, value]);
+  }
+}
+
+/** Settle which instruction or value holds a field, asking claimed instructions most derived first. */
+function resolve(self: Model, key: string, value: unknown) {
+  const claims = (CLAIMED.get(self)?.get(key) || []).filter((x) => x !== value && APPLY.has(x));
+  let winner = value === undefined && claims.length ? claims.pop() : value;
+  let observers: symbol[] = [];
+  let seed: [unknown] | undefined;
+
+  for (const token of claims.reverse()) {
+    const [, pending, overridden] = APPLY.get(token)!;
+    const output = overridden?.call(self, key, winner);
+
+    discard(self, pending);
+
+    if (output === false) continue;
+
+    if (!output && APPLY.has(winner)) {
+      observers.push(token);
+      continue;
+    }
+
+    if (output) console.warn(`${self}.${key} is kept by its base class - the override was discarded.`);
+
+    seed = output ? undefined : [winner];
+    observers = [];
+    winner = token;
+  }
+
+  return { winner, observers, seed };
 }
 
 Model.on({
   setup(self) {
-    const data = store(self);
+    const data = store(self) as Record<string, unknown>;
 
-    for (const key in self) {
-      const property: PropertyDescriptor = Object.getOwnPropertyDescriptor(self, key) || {};
-      const entry = APPLY.get(property.value);
+    function run(key: string, token: unknown) {
+      const entry = APPLY.get(token);
 
-      if (entry === null)
+      if (!entry)
         throw new Error(
           `${self}.${key} has an instruction applied to another Model.`
         );
-
-      if (!entry) continue;
 
       if (key[0] == '_')
         throw new Error(`${self}.${key} is unmanaged - instructions cannot apply to _ keys.`);
 
       const [instruction, pending] = entry;
 
-      APPLY.set(property.value, null);
+      APPLY.set(token, null);
       discard(self, pending);
-      delete (self as any)[key];
 
-      const output = instruction.call(self, key, self, data);
-
-      if (!output) continue;
-
+      const output = instruction.call(self, key, self, data as any);
       const desc = typeof output == 'function' ? { destroy: output } : output;
 
-      if (desc.destroy) listener(self, desc.destroy, null);
-      if (desc.init) defer(self, desc.init);
+      if (desc?.destroy) listener(self, desc.destroy, null);
+      if (desc?.init) defer(self, desc.init);
 
-      apply(self, key, desc);
+      return desc;
+    }
+
+    for (const key in self) {
+      const property: PropertyDescriptor = Object.getOwnPropertyDescriptor(self, key) || {};
+
+      if (!('value' in property)) continue;
+
+      const { winner, observers, seed } = resolve(self, key, property.value);
+
+      if (!APPLY.has(winner)) continue;
+
+      delete (self as any)[key];
+      if (seed) data[key] = seed[0];
+
+      const desc = run(key, winner) || (seed && {});
+
+      if (desc) {
+        const kept: [unknown] | undefined = seed && key in data ? [data[key]] : undefined;
+
+        if (kept) delete data[key];
+        apply(self, key, desc, kept);
+      }
+
+      for (const token of observers) observe(self, key, run(key, token));
     }
   }
 });
+
+/** Pass each value of a field to the setter of an instruction it replaced. */
+function observe(self: Model, key: string, config: def.Config | void) {
+  let previous: unknown;
+
+  if (typeof config?.set != 'function') return;
+
+  watch(self, (current) => {
+    const next = unwrap((current as any)[key]);
+    const { set } = config;
+
+    if (typeof set != 'function' || (next === undefined && previous === undefined)) return;
+
+    try {
+      set(next, previous);
+    } catch (err) {
+      if (typeof err != 'boolean') throw err;
+    }
+
+    previous = next;
+  });
+}
 
 /**
  * Drop pending Models constructed after `self` and before the instruction -
@@ -115,4 +235,9 @@ function discard(self: Model, pending: Model[]) {
     else PENDING.delete(item);
 }
 
-export { def };
+/** `overridden` for an instruction no other value or instruction can stand in for. */
+function fixed(this: Model, key: string): never {
+  throw new Error(`${this}.${key} is claimed by its base class and cannot be redeclared.`);
+}
+
+export { def, fixed };

@@ -647,7 +647,7 @@ describe("join", () => {
       `[Error: Cannot use bar.color = foo.color in a group.]`);
   });
 
-  it.skip("will filter for comparisons to later tables", async () => {
+  it("will join by comparisons to later tables", async () => {
     const query = Query(where => {
       const foo = where(Foo);
       const bar = where(Bar);
@@ -660,13 +660,12 @@ describe("join", () => {
 
     expect<Returns>(query);
     expect(String(query)).toMatchInlineSnapshot(`
-      SELECT
+      "SELECT
         COUNT(*)
       FROM
         foo
-        INNER JOIN bar ON bar.color = foo.color
-      WHERE
-        foo.name = bar.name
+        INNER JOIN bar ON foo.name = bar.name
+        AND bar.color = foo.color"
     `);
   })
 
@@ -1390,6 +1389,15 @@ describe("generator", () => {
       where(Foo);
       where(Bar);
     })).toThrow("Table bar has no joins.");
+
+    class Baz extends Table {
+      bar = one(Bar);
+    }
+
+    expect(() => Query(where => {
+      where(Foo);
+      return where(Baz).bar.id;
+    })).toThrow("Table baz has no joins.");
   })
 
   it("will throw for an empty update", () => {
