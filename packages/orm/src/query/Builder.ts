@@ -366,7 +366,7 @@ class Builder {
   }
 
   /**
-   * Add a condition - a join when `right` is a column, else a filter.
+   * Add a condition - a join when `right` is a column or a table, by its key, else a filter.
    *
    * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
    *
@@ -375,6 +375,9 @@ class Builder {
   where(left: Field, op: string, right: unknown){
     if (typeof right == "function")
       right = right();
+
+    if (this.tables.has(right as {}))
+      right = (right as Record<string, Field>).id;
 
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);

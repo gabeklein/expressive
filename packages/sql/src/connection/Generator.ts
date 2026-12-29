@@ -39,6 +39,11 @@ export class Generator {
   constructor(public query: Builder){}
 
   toString() {
+    const { deletes, inserts, updates } = this.query;
+
+    if (inserts.size + updates.size + deletes.size > 1)
+      throw new Error('A query can write to only one table.');
+
     const parts = [
       this.insert() || [
         this.with(),
@@ -248,15 +253,12 @@ export class Generator {
     return `SET ${sets}`;
   }
 
-  /** `UPDATE` head. Throws when the query updates more than one table. */
+  /** `UPDATE` head. */
   protected update(){
     const { updates } = this.query;
 
     if(!updates.size)
       return;
-
-    if(updates.size > 1)
-      throw new Error('Engine does not support multi-table updates.');
 
     const [ main ] = updates.keys();
 
