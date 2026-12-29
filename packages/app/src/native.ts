@@ -1,0 +1,54 @@
+import type { Plugin } from 'vite';
+
+const CORE = /(^|[\\/])@nativescript[\\/]core([\\/]|$)/;
+const EMPTY = '\0expressive:nativescript';
+const BUNDLE = '@expressive/app:bundle';
+const ENTRY = 'virtual:entry-with-polyfills';
+
+/**
+ * Fits the host to NativeScript, whose own Vite config builds the client from its entry.
+ *
+ * Its dev server answers this machine alone, and no other origin, unless `NS_HMR_HOST` or `NS_HMR_PREFER_LAN_HOST` asks for a device on the network.
+ *
+ * A build outside it only checks the client and records the calls it makes, for the server build. Where route modules load in Node, NativeScript is empty.
+ */
+export function native(): Plugin {
+  let bundled = false;
+
+  return {
+    name: '@expressive/app:native',
+    enforce: 'pre',
+    config(config, { command, isSsrBuild }) {
+      const { rolldownOptions, rollupOptions } = config.build ?? {};
+
+      bundled = (config.plugins as Plugin[]).flat(Infinity as 1).some((plugin) => plugin && plugin.name == BUNDLE);
+
+      if (bundled) for (const options of [rolldownOptions, rollupOptions]) if (options) options.input = ENTRY;
+
+      const { NS_HMR_HOST, NS_HMR_PREFER_LAN_HOST } = process.env;
+      const lan = /^(1|true)$/i.test(NS_HMR_PREFER_LAN_HOST ?? '') || !!NS_HMR_HOST;
+      const scan = !bundled && command == 'build' && !isSsrBuild;
+
+      return {
+        define: { __API_URL__: JSON.stringify(process.env.API_URL ?? '') },
+        ...(bundled && command == 'serve' && { server: { host: lan || '127.0.0.1', cors: false } }),
+        ...(scan && { build: { rolldownOptions: { external: [/^@nativescript\//] } } })
+      };
+    },
+    resolveId(id) {
+      if (this.environment.config.consumer == 'server' && CORE.test(id)) return EMPTY;
+    },
+    load(id) {
+      if (id == EMPTY) return 'export {};';
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        if (!bundled && this.environment.config.consumer == 'client') for (const file in bundle) delete bundle[file];
+      }
+    }
+  };
+}
+
+/** Marks NativeScript's own Vite config, whose build is the app. */
+export const bundle = (): Plugin => ({ name: BUNDLE });
