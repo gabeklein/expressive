@@ -1,31 +1,27 @@
 import { defineConfig } from 'tsdown';
 
-const shared = {
+export default defineConfig({
+  clean: true,
   dts: { compilerOptions: { paths: {} } },
   sourcemap: true,
-  outDir: 'dist'
-};
-
-export default defineConfig([
-  {
-    ...shared,
-    clean: true,
-    outExtensions: () => ({ js: '.js' }),
-    entry: {
-      index: 'src/index.ts',
-      'jsx-runtime': 'src/jsx-runtime.ts',
-      'jsx-dev-runtime': 'src/jsx-dev-runtime.ts'
-    },
-    format: ['esm'],
-    outputOptions: {
-      exports: 'named',
-      chunkFileNames: 'chunk-[name]-[hash].js'
-    }
+  outDir: 'dist',
+  outExtensions: () => ({ js: '.js' }),
+  entry: {
+    index: 'src/index.ts',
+    client: 'src/client.ts',
+    config: 'src/config.ts',
+    server: 'src/server.ts',
+    fetch: 'src/fetch.ts',
+    node: 'src/node.ts',
+    cli: 'src/cli.ts',
+    'jsx-runtime': 'src/jsx-runtime.ts',
+    'jsx-dev-runtime': 'src/jsx-dev-runtime.ts',
+    vite: 'src/vite.ts'
   },
-  {
-    ...shared,
-    entry: { webpack: 'src/webpack.ts', loader: 'src/loader.ts' },
-    format: ['cjs'],
-    outputOptions: { exports: 'named' }
+  platform: 'node',
+  format: ['esm'],
+  outputOptions: {
+    exports: 'named',
+    chunkFileNames: 'chunk-[name]-[hash].js'
   }
-]);
+});

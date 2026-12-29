@@ -1,7 +1,7 @@
 {
   "name": "@expressive/app",
   "version": "0.0.0",
-  "description": "MVC-native JSX rendering for NativeScript apps.",
+  "description": "Native apps on Expressive: pages from files and server calls, rendered to NativeScript views. Experimental.",
   "license": "MIT",
   "author": {
     "name": "Gabe Klein",
@@ -25,6 +25,22 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./fetch": {
+      "types": "./dist/fetch.d.ts",
+      "default": "./dist/fetch.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
     "./jsx-runtime": {
       "types": "./dist/jsx-runtime.d.ts",
       "default": "./dist/jsx-runtime.js"
@@ -33,13 +49,17 @@
       "types": "./dist/jsx-dev-runtime.d.ts",
       "default": "./dist/jsx-dev-runtime.js"
     },
-    "./webpack": {
-      "types": "./dist/webpack.d.cts",
-      "default": "./dist/webpack.cjs"
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "default": "./dist/config.js"
     }
   },
   "engines": {
-    "node": ">=20"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public"
@@ -51,8 +71,13 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.2.1",
-    "acorn": "^8.15.0"
+    "@expressive/cli": "^0.4.0",
+    "@expressive/dev": "^0.9.0",
+    "@expressive/jsx": "^0.2.4",
+    "@expressive/rpc": "^0.6.2",
+    "@expressive/url": "^0.13.1",
+    "@nativescript/vite": "^8.4.1",
+    "vite": "^8.3.0"
   },
   "peerDependencies": {
     "@expressive/mvc": "^0.100.0",
@@ -63,5 +88,8 @@
     "@nativescript/core": "~9.2.2",
     "@types/node": "^25.2.0",
     "tsdown": "^0.20.1"
+  },
+  "bin": {
+    "expressive": "dist/cli.js"
   }
 }
