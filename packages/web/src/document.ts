@@ -15,8 +15,8 @@ export interface Outlined {
   shell: string;
   /** Whether the root route wrote an `<html>`. */
   written: boolean;
-  /** Of what a page's `<head>` holds besides title, meta and link elements, what `shell` is without. */
-  own(head: string): string;
+  /** What the root route's `<head>` held besides title, meta and link elements, as `shell` has it. */
+  head?: string;
   /** Why it could not be rendered. */
   error?: Error;
 }
@@ -32,8 +32,6 @@ export function entryOf(root: string): string {
   return [join(root, "app.tsx"), join(root, "src/app.tsx")].find(existsSync)!;
 }
 
-const whole = (head: string) => head;
-
 /** Put what surrounds every page into `shell`, warning where the root route writes an `<html>` that isn't there. */
 export async function outlined(shell: string, root: string, document: () => Promise<unknown>, place: Place, warn: (message: string) => void): Promise<Outlined> {
   const entry = entryOf(root);
@@ -46,22 +44,18 @@ export async function outlined(shell: string, root: string, document: () => Prom
   } catch (error) {
     if (writes()) warn(`The <html> of ${name} did not render in Node, so the document is without it until scripts load: ${(error as Error).message}`);
 
-    return { shell, written: false, own: whole, error: error as Error };
+    return { shell, written: false, error: error as Error };
   }
 
   if (found?.shell) {
-    const made = (found.shell.head.match(ELEMENT) || []).map(element => NOWHERE.test(element));
+    const said = await placed({ ...found.shell, head: unmade(found.shell.head) }, entry, place);
 
-    return {
-      shell: around(shell, { ...found, shell: await placed({ ...found.shell, head: unmade(found.shell.head) }, entry, place) }),
-      written: true,
-      own: head => (head.match(ELEMENT) || []).filter((_, i) => made[i]).join(""),
-    };
+    return { shell: around(shell, { ...found, shell: said }), written: true, head: said.head };
   }
 
   if (writes()) warn(`The <html> of ${name} surrounds only some pages, so the document is without it until scripts load. ${LAYOUT}`);
 
-  return { shell, written: false, own: whole };
+  return { shell, written: false };
 }
 
 export const LAYOUT = "Return it from the `Layout` of a Route in app/index.tsx.";

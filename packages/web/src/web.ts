@@ -77,7 +77,7 @@ export class Web extends Platform {
 
       return urls.get(key)!;
     };
-    const { shell, written, own, error } = await outlined(readFileSync(file, "utf8"), root, document, place, console.warn);
+    const { shell, written, head, error } = await outlined(readFileSync(file, "utf8"), root, document, place, console.warn);
 
     writeFileSync(file, shell);
 
@@ -95,7 +95,7 @@ export class Web extends Platform {
             return;
           }
 
-          output.shell = await placed({ ...output.shell, head: own(output.shell.head) }, entryOf(root), place);
+          output.shell = { ...(await placed(output.shell, entryOf(root), place)), over: head };
         }
 
         yield page;

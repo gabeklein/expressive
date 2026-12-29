@@ -208,6 +208,7 @@ it("will write the document of a layout that places a route, without what it mad
   const root = project({
     "vite.config.mjs": CONFIG,
     "app/index.css": "",
+    "app/theme.ts": "",
     "app/index.tsx": `
       import { Route } from "@expressive/web";
       const Frame = ({ children }: any) => <main>{children}</main>;
@@ -217,7 +218,7 @@ it("will write the document of a layout that places a route, without what it mad
 
           return (
             <html lang="fr" data-path={path} className={"site at" + path.replace("/", "-")}>
-              <head><title>{"At " + path}</title><base href={"https://site.dev" + path} /><link rel="icon" href="/icon.svg" /><link rel="canonical" href={"https://site.dev" + path} /><script>{"let first;"}</script><script type="application/ld+json">{JSON.stringify({ url: path })}</script></head>
+              <head><title>{"At " + path}</title><base href={"https://site.dev" + path} /><link rel="icon" href="/icon.svg" /><link rel="canonical" href={"https://site.dev" + path} /><script>{"let first;"}</script>{path == "/about" && <script>{"let about;"}</script>}<script type="application/ld+json">{JSON.stringify({ url: path })}</script><script src="./theme.ts" /></head>
               <body className={path.slice(1)}><Route as={Frame}><Route to="about" /></Route>{children}</body>
             </html>
           );
@@ -235,10 +236,10 @@ it("will write the document of a layout that places a route, without what it mad
   expect(shell).toContain(`<html lang="fr" class="site">`);
   expect(shell).toContain(`<link rel="icon" href="/icon.svg">`);
   expect(shell).toContain("<body>");
-  expect(shell).toContain("<script>let first;</script>");
+  expect(shell).toMatch(/<script>let first;<\/script><script src="[^"]+"><\/script>/);
   expect(shell).not.toMatch(/nowhere|canonical|<base|ld\+json/);
-  expect(about.match(/let first;/g)).toHaveLength(1);
-  expect(about).toContain(`<base href="https://site.dev/about"><script type="application/ld+json">{"url":"/about"}</script>`);
+  expect(about).toMatch(/<base href="https:\/\/site\.dev\/about"><script>let first;<\/script><script>let about;<\/script><script type="application\/ld\+json">{"url":"\/about"}<\/script><script src="[^"]+"><\/script>/);
+  expect(about.match(/<script>let first|<script src=/g)).toHaveLength(2);
   expect(about).not.toContain("nowhere");
   expect(about).toContain(`<link data-prerender rel="canonical" href="https://site.dev/about">`);
   expect(about).toContain("<main>");

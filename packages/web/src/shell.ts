@@ -36,7 +36,13 @@ export interface Rendered {
   css: string;
   head: string;
   /** What the root layout's `<html>` said of the document. */
-  shell?: { html: string; body: string; head: string };
+  shell?: {
+    html: string;
+    body: string;
+    head: string;
+    /** What of the shell's head `head` replaces. */
+    over?: string;
+  };
 }
 
 /** The document an app opens in: a project's `index.html` with the root and script it needs, or this one. */
@@ -93,7 +99,7 @@ function dressed(html: string, around: Rendered["shell"]) {
  * The shell's own tags for what the page says leave the head, listed on the root for `start` to fall back to.
  */
 export function fill(shell: string, { path, files }: Page, { html, css, head, shell: around }: Rendered): string {
-  shell = shell.replace(STYLE, "");
+  shell = shell.replace(STYLE, "").replace(around?.over || "", "");
 
   if (!ROOT.test(shell) || !shell.includes("</head>")) throw new Error(`Prerendering needs a <head> and an empty <div id="root"> in the shell.`);
 
