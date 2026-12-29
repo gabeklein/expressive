@@ -599,7 +599,7 @@ function nests(value: unknown, seen = new Set<unknown>()): boolean {
 
   const held = Object(value);
 
-  if (seen.has(value) || !Array.isArray(held) && Object.getPrototypeOf(held) !== Object.prototype)
+  if (seen.has(value) || !Array.isArray(held) && ![Object.prototype, null].includes(Object.getPrototypeOf(held)))
     return false;
 
   seen.add(value);

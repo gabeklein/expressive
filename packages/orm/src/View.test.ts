@@ -864,12 +864,17 @@ describe("mistakes", () => {
       author = { user: this.#user };
     }
 
+    class Bare extends View {
+      #user = join(User);
+      author = Object.assign(Object.create(null), { name: this.#user.name });
+    }
+
     class Spread extends View {
       #user = join(User);
       author = { ...this.#user };
     }
 
-    for (const type of [Shown, Private, Relation, Again, Shape, Listed, Held, Spread])
+    for (const type of [Shown, Private, Relation, Again, Shape, Listed, Held, Bare, Spread])
       for (let i = 0; i < 2; i++)
         expect(() => type.fields).toThrow(`${type.name}.author holds more than one column - keep a join in a # field`);
 

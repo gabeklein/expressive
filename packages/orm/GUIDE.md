@@ -772,7 +772,7 @@ await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
 await PostCard.get(1);
 ```
 
-It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A subclass can't read its base's joins, so keep a view's joins in one class. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
 
 A join after the first needs a condition comparing its columns to one from a join above it:
 
@@ -792,7 +792,7 @@ class PostTag extends View {
 - An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the view's columns - reading it throws otherwise. An `id` you declare is taken as unique, unchecked.
 - `join(Tag, on, true)` is a left join, its columns `undefined` where nothing matches. Its conditions can't be grouped, or read a relation of `Tag`.
 - A joined class's `subset` applies.
-- To compare a relation, name its id: `where(comment.post.id).equal(this.post.id)`.
+- To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
 - A view of one class, with no condition, `subset` or relation's column, also writes to that class - its hooks and `update` columns run, and an insert throws if the view leaves out a column the row needs. Any other is read-only.
 - A loaded entity follows writes only on a view that writes. Another holds what it read; load again for a later row.
 - In a `Query`, only a view of one class, with no condition or relation's column, can be left joined.
