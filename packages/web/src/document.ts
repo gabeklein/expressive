@@ -4,8 +4,10 @@ import { dirname, join, relative } from "node:path";
 import { scripts } from "./scripts";
 import { fill, type Rendered } from "./shell";
 
-/** A tag naming the page it is on, which is none. */
-const NOWHERE = /<(?:link|meta)\s[^>]*\/\.expressive\b[^>]*>/g;
+/** In what a layout made from the path of the page, here none. */
+const NOWHERE = /expressivenowhere/i;
+const TAG = /<(?:(?:base|link|meta)\b(?:"[^"]*"|[^">])*|title\b[^>]*>[^<]*<\/title)>/g;
+const ATTRIBUTE = / ([^\s=]+)="([^"]*)"/g;
 const WRITES = /<html[\s>]/;
 
 export interface Outlined {
@@ -58,7 +60,19 @@ export async function placed(shell: NonNullable<Rendered["shell"]>, entry: strin
 
 /** The shell around no page: its tags stay for good, so without the marks of a page's. */
 function around(shell: string, document: Rendered) {
-  return fill(shell, { path: "/", files: [] }, { ...document, html: "", head: document.head.replace(NOWHERE, "") })
+  const { html, body, head } = document.shell!;
+
+  return fill(shell, { path: "/", files: [] }, { ...document, html: "", head: tags(document.head), shell: { html: attributes(html), body: attributes(body), head: tags(head) } })
     .replace(/ data-prerender(-\w+)?="[^"]*"/g, "")
     .replace(/(<(?:title|meta|link)) data-prerender/g, "$1");
 }
+
+const tags = (head: string) => head.replace(TAG, tag => (NOWHERE.test(tag) ? "" : tag));
+
+const attributes = (all: string) => all.replace(ATTRIBUTE, (own, name, value: string) => {
+  if (!NOWHERE.test(value)) return own;
+
+  const rest = name == "class" && value.split(/\s+/).filter(word => !NOWHERE.test(word)).join(" ");
+
+  return rest ? ` class="${rest}"` : "";
+});

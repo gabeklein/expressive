@@ -204,7 +204,7 @@ it("will build pages and the shell in the document the root layout writes", { ti
   expect(read("index.html")).toContain("<title>Site</title>");
 });
 
-it("will write the document of a layout that places a route, without a link to the page it is on", { timeout: 60_000 }, async () => {
+it("will write the document of a layout that places a route, without what it made of the path", { timeout: 60_000 }, async () => {
   const root = project({
     "vite.config.mjs": CONFIG,
     "app/index.css": "",
@@ -213,10 +213,12 @@ it("will write the document of a layout that places a route, without a link to t
       const Frame = ({ children }: any) => <main>{children}</main>;
       export default class Site extends Route {
         Layout({ children }: { children?: any }) {
+          const { path } = this.router;
+
           return (
-            <html lang="fr">
-              <head><title>Site</title><link rel="icon" href="/icon.svg" /><link rel="canonical" href={"https://site.dev" + this.router.path} /></head>
-              <body><Route as={Frame}><Route to="about" /></Route>{children}</body>
+            <html lang="fr" data-path={path} className={"site at" + path.replace("/", "-")}>
+              <head><title>{"At " + path}</title><base href={"https://site.dev" + path} /><link rel="icon" href="/icon.svg" /><link rel="canonical" href={"https://site.dev" + path} /></head>
+              <body className={path.slice(1)}><Route as={Frame}><Route to="about" /></Route>{children}</body>
             </html>
           );
         }
@@ -230,9 +232,12 @@ it("will write the document of a layout that places a route, without a link to t
 
   const [shell, about] = ["200.html", "about/index.html"].map(path => readFileSync(join(root, "dist/client", path), "utf8"));
 
-  expect(shell).toContain(`<title>Site</title><link rel="icon" href="/icon.svg">`);
-  expect(shell).not.toContain("canonical");
-  expect(about).toContain(`href="https://site.dev/about"`);
+  expect(shell).toContain(`<html lang="fr" class="site">`);
+  expect(shell).toContain(`<link rel="icon" href="/icon.svg">`);
+  expect(shell).toContain("<body>");
+  expect(shell).not.toMatch(/nowhere|canonical|<base/);
+  expect(about).not.toContain("nowhere");
+  expect(about).toContain(`<link data-prerender rel="canonical" href="https://site.dev/about">`);
   expect(about).toContain("<main>");
 });
 

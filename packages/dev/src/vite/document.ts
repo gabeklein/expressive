@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { GENERATED, UNMATCHED } from "./project";
+import { UNMATCHED } from "./project";
 
 const SETTLE = 5_000;
 
-/** A path only the root route answers. */
-const NOWHERE = `/${GENERATED}`;
+/** A path only the root route answers - one word, which a platform finds in what was made from it. */
+const NOWHERE = "/expressivenowhere";
 
 /** The app as generated code hands it over to be rendered here. */
 export interface Parts {
