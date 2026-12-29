@@ -60,7 +60,7 @@ The dev server answers this machine only and refuses other origins. For a device
 
 - Navigate with `this.go('/order/7')` or `Router.get().back()`. `Link` and `NavLinks` render HTML, so they are not exported.
 - A server function a page shares with nothing above it can sit beside the route, in a `_` module, as on the web.
-- `Redirect` to another origin is not followed; it reaches `Catch` as an error.
+- `Redirect` to another origin is not supported.
 - An address nothing matches shows a plain "Not found" screen, an uncaught error "Something went wrong" with a retry. Declare `Default` or `Catch` for your own.
 - Android activity recreation remounts from scratch - Model state does not carry over.
 

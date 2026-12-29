@@ -31,7 +31,7 @@ Each touches one package and can land alone. Nothing changes on the web.
 
 - How `expressive dev` starts NativeScript.
 - Where a build's API address is set. Now the `API_URL` variable.
-- Redirects to another origin. Now an error.
+- Redirects to another origin. Not supported yet.
 - A workspace with both platforms: `/app` registers only where the project's package.json lists it; `/web` always does.
 - Installed apps calling functions a deploy removed.
 
