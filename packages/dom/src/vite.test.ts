@@ -37,6 +37,9 @@ interface Run {
   plugin?: Plugin;
 }
 
+/** Names a module may declare for itself, so the injected code can't use them bare. */
+const OWN = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
+
 async function run(code: string, options: Run) {
   const { locals, replace = {}, before, next, ssr = false, data = {}, at, plugin } = options;
   const output = await inject(code, ssr, plugin);
@@ -49,8 +52,8 @@ async function run(code: string, options: Run) {
 
   const refresh = vi.fn();
 
-  const taken = new Function('hot', 'globalThis', '__accept', '__Model', '__refresh', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
-    hot, host, accept, Model, refresh, ...Object.values(locals)
+  const taken = new Function(...OWN, 'hot', 'globalThis', '__accept', '__Model', '__refresh', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
+    ...OWN, hot, host, accept, Model, refresh, ...Object.values(locals)
   );
 
   if ('next' in options) hot.accept.mock.calls[0][0](next);
@@ -444,19 +447,6 @@ describe('update', () => {
 
     expect(location.reload).toHaveBeenCalledTimes(1);
     expect(announce.mock.calls[0][0].detail).toEqual({ module: '/src/app.js', class: 'Local', reason: 'class changed shape' });
-  });
-
-  it('will reload though the module names its own globals', async () => {
-    class Local extends Model {}
-    const names = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
-    const shadows = Object.fromEntries(names.map((name) => [name, 'mine']));
-
-    const { location } = await update({
-      locals: { ...locals, Local, ...shadows },
-      before: { Store, Local: class Local extends Model {}, Plain }
-    });
-
-    expect(location.reload).toHaveBeenCalledTimes(1);
   });
 
   it('will leave a class it could not patch to the host on the server', async () => {

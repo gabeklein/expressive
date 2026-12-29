@@ -33,6 +33,9 @@ interface Run {
   plugin?: Plugin;
 }
 
+/** Names a module may declare for itself, so the injected code can't use them bare. */
+const OWN = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
+
 async function run(code: string, { locals, replace = {}, before, ssr = false, data = {}, at, plugin }: Run) {
   const output = await inject(code, ssr, plugin);
   const url = `http://localhost/src/app.js${at ? `?t=${at}` : ''}`;
@@ -42,8 +45,8 @@ async function run(code: string, { locals, replace = {}, before, ssr = false, da
   const host = { console, CustomEvent, dispatchEvent: (event: Event) => dispatchEvent(event), location, sessionStorage, URL };
   const accept = vi.fn((_id: string, classes: Record<string, unknown>) => ({ ...classes, ...replace }));
 
-  const taken = new Function('hot', 'globalThis', '__accept', '__Model', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
-    hot, host, accept, Model, ...Object.values(locals)
+  const taken = new Function(...OWN, 'hot', 'globalThis', '__accept', '__Model', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
+    ...OWN, hot, host, accept, Model, ...Object.values(locals)
   );
 
   return { hot, accept, taken, location: location! };
@@ -270,19 +273,6 @@ describe('update', () => {
 
     expect(location.reload).toHaveBeenCalledTimes(1);
     expect(announce.mock.calls[0][0].detail).toEqual({ module: '/src/app.js', class: 'Local', reason: 'class changed shape' });
-  });
-
-  it('will reload though the module names its own globals', async () => {
-    class Local extends Model {}
-    const names = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
-    const shadows = Object.fromEntries(names.map((name) => [name, 'mine']));
-
-    const { location } = await run(source, {
-      locals: { Store, Local, Plain, App, value: 1, ...shadows },
-      before: { Store, Local: class Local extends Model {}, Plain }
-    });
-
-    expect(location.reload).toHaveBeenCalledTimes(1);
   });
 
   it('will leave a class it could not patch to the host on the server', async () => {
