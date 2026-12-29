@@ -333,6 +333,41 @@ describe("select", () => {
   })
 })
 
+describe("template join", () => {
+  class Basket extends Type {
+    label = str();
+  }
+
+  class Step extends Type {
+    basket = one(Basket);
+    state = str();
+  }
+
+  it("will left join the latest row by a subquery, with an offset", async () => {
+    await TestConnection.new([Basket, Step]);
+
+    const [a, b] = [await Basket.insert({ label: "a" }), await Basket.insert({ label: "b" })];
+
+    await Basket.insert({ label: "c" });
+    await Step.insert({ basket: a, state: "new" });
+    await Step.insert({ basket: a, state: "paid" });
+    await Step.insert({ basket: b, state: "new" });
+
+    const rows = await Query((where, sql) => {
+      const basket = where(Basket);
+      const latest = where(Step, true);
+
+      where(latest.id).equal(sql`(SELECT id FROM step WHERE basket_id = ${basket.id} ORDER BY id DESC LIMIT 1)`);
+      where(basket.id).asc();
+      where(2, 1);
+
+      return { label: basket.label, state: latest.state };
+    });
+
+    expect(rows).toEqual([{ label: "b", state: "new" }, { label: "c", state: null }]);
+  })
+})
+
 describe("template", () => {
   class Foo extends Type {
     first = str();
@@ -348,6 +383,34 @@ describe("template", () => {
       );
     });
   });
+
+  it("will run raw SQL in a query", async () => {
+    const rows = await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where`${foo.first} LIKE ${"J%"}`;
+      where(where`${foo.color} = ${"red"}`, where`${foo.last} = ${"Smith"}`);
+      where(foo.first).asc();
+
+      return { name: sql<string>`${foo.first} || ' ' || ${foo.last}`, size: sql<number>`length(${foo.last})` };
+    });
+
+    expect(rows).toEqual([{ name: "Jane Smith", size: 5 }, { name: "John Doe", size: 3 }]);
+
+    await Query((where, sql) => {
+      const foo = where(Foo);
+
+      where(foo.first).equal("John");
+      where(foo).update({ color: sql`upper(${foo.color})` });
+    });
+
+    expect((await Query(where => where(Foo).color)).sort()).toEqual(["RED", "blue"]);
+
+    await Query((where, sql) => {
+      const foo = where(Foo);
+      where(foo).update({ color: sql`lower(${foo.color})` });
+    });
+  })
 
   it("will create a template", async () => {
     const template = Query(where => (color: string) => {
@@ -472,9 +535,9 @@ describe("insert", () => {
 
   it("will throw for bad value", async () => {
     const insert = () => Query(where => {
-      // @ts-expect-error
       where(Foo, {
         name: "foobar",
+        // @ts-expect-error
         color: 3
       });
     });
@@ -2149,7 +2212,7 @@ describe("prepare", () => {
     const query = Query((where, sql) => {
       where(Foo);
 
-      return sql("'oops");
+      return sql`'oops`;
     });
 
     await expect(query).rejects.toThrow(/^Error running SQL: unrecognized token: "'oops.*\nSELECT 'oops FROM `foo`$/);
@@ -2373,8 +2436,8 @@ describe("null", () => {
       return { n: row.n, s: row.s, row };
     });
 
-    expect(projected).toEqual({ n: undefined, s: undefined, row: { id: nulls.id, ...empty } });
-    await expect(Query(where => where(NullRow).n)).resolves.toEqual([undefined, undefined]);
+    expect(projected).toEqual({ n: null, s: null, row: { id: nulls.id, ...empty } });
+    await expect(Query(where => where(NullRow).n)).resolves.toEqual([null, null]);
   })
 
   it("will write null to clear each column", async () => {
