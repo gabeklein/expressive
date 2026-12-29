@@ -59,6 +59,8 @@ export default defineConfig({
     alias: {
       '@examples': at('../examples'),
       '@common': at('../examples/common')
-    }
+    },
+    /** The examples don't have it themselves, and Cloudflare's install won't find it for them. */
+    dedupe: ['@expressive/web']
   }
 });
