@@ -988,6 +988,21 @@ describe("served", () => {
     expect(await count("name", "LIKE", "A%")).toBe(1);
   });
 
+  it("will not compare to a whole join", () => {
+    const { Post, Tag } = setup();
+
+    class Whole extends View {
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => {
+        where(tag.post).equal(this.#post.id);
+        where(tag).match({ post: this.#post as Any });
+      });
+      id = this.#tag.id;
+    }
+
+    expect(() => Query(where => where(Whole))).toThrow("Whole compares to a whole join - name its id.");
+  });
+
   it("will not key by a column which can be empty", async () => {
     const { Post } = setup();
 

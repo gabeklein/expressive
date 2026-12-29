@@ -204,6 +204,9 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
     const where = clause(builder) as (...args: unknown[]) => unknown;
 
     builder._resolve = value => {
+      if (JOINED.has(value as object))
+        throw new Error(`${definition.name} compares to a whole join - name its id.`);
+
       const ref = refs.get(value);
 
       if (!ref)
