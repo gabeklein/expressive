@@ -51,8 +51,6 @@ export function rendering() {
   return typeof window == "undefined" && !(LIVE in globalThis);
 }
 
-const watched = () => DEV && !rendering();
-
 /** Tell mounted routes which files a hot update replaced. */
 export const updated = (files?: string[]) => [...UPDATES].forEach(update => update(files));
 
@@ -202,7 +200,7 @@ function compose(route: Route, frame: () => Component.Node): Component.Node {
 
 /** Extend one instance as its class can't. */
 function extend(self: Route) {
-  if (!filed(self)) return void (watched() && idle(self));
+  if (!filed(self)) return void (DEV && !rendering() && idle(self));
 
   const put = (key: string, value: unknown) => Object.defineProperty(self, key, { configurable: true, writable: true, value });
   const { Fallback, render: frame } = self;
@@ -225,7 +223,7 @@ function extend(self: Route) {
     for (const key of ["Layout", "Index", "Default"] as const)
       if (declared(self, key))
         (self as unknown as Record<string, Function>)[key] = function (this: Route, props: { children?: Component.Node }) {
-          const frames = watched() && key == "Layout" && !declared(self, "render");
+          const frames = DEV && !rendering() && key == "Layout" && !declared(self, "render");
           let read = false;
           const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
           const content = place(self, declared(self, key)!.call(this, given), key);
@@ -240,7 +238,7 @@ function extend(self: Route) {
   if (self.fallback === null) self.fallback = false;
   if (Fallback && self.fallback === false) self.fallback = <Fallback />;
 
-  if (!watched()) return;
+  if (!DEV || rendering()) return;
 
   MOUNTED.add(self);
 
