@@ -80,7 +80,7 @@ const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
 const PLACE = new WeakMap<Connection, string>();
-const PLACES = new Map<string, number>();
+const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const HOLDERS = new WeakMap<object, Holder>();
@@ -142,18 +142,26 @@ function ambient(type: Query.Table): Connection | undefined {
   return into;
 }
 
-/** What tells a connection of `names` from any other in the app - the same on every server running it. */
-function place(names: string[]){
+/**
+ * What tells `connection` from any other in the app, until it is destroyed - a hash of its classes' names.
+ *
+ * The same on every server, save where several of the same names are made in another order.
+ */
+function place(connection: Connection, names: string[]){
   const all = names.sort().join();
-  const nth = (PLACES.get(all) || 0) + 1;
   let hash = 0;
-
-  PLACES.set(all, nth);
+  let nth = 1;
 
   for (const char of all)
     hash = hash * 31 + char.charCodeAt(0) | 0;
 
-  return (hash >>> 0).toString(36) + (nth > 1 ? `.${nth}` : "");
+  const at = () => (hash >>> 0).toString(36) + (nth > 1 ? `.${nth}` : "");
+
+  while (PLACES.has(at()))
+    nth++;
+
+  PLACES.add(at());
+  PLACE.set(connection, at());
 }
 
 function bound(type: Query.Table){
@@ -340,7 +348,7 @@ abstract class Connection extends Model {
       return type;
     }));
 
-    PLACE.set(this, place([...this.using].map(type => NAMED.get(type) ?? type.name)));
+    place(this, [...this.using].map(type => NAMED.get(type) ?? type.name));
     hook(this);
 
     this.get(() => {
@@ -349,6 +357,7 @@ abstract class Connection extends Model {
 
     this.set(null, () => {
       forget(this);
+      PLACES.delete(PLACE.get(this)!);
 
       for (const type of this.using)
         if (type.connection === this) {

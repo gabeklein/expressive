@@ -492,9 +492,9 @@ function schema(type: Entity){
   const related: Record<string, unknown> = {};
 
   for (const next of found)
-    if (next !== type && Object.keys(related).length < 31)
+    if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
-        related[next.name] = { ...described(next), at: called(found, next.name) ? placed(next) : undefined };
+        related[next.name] = described(next);
       }
       catch {}
 
@@ -529,11 +529,15 @@ function called(found: Set<Entity>, name: unknown){
 /** What tells `type` from any other on a page, whichever class leads there - its connection, then its name on it. */
 function placed(type: Entity){
   const { connection } = type;
+
+  if (!connection)
+    return;
+
   const bound = root(type as unknown as typeof Type) as unknown as Entity;
   const name = (type: Query.Table) => NAMED.get(type) ?? type.name;
-  const [, twin] = [...connection.using].filter(other => name(other) === name(bound));
+  const nth = [...connection.using].filter(other => name(other) === name(bound)).indexOf(bound);
 
-  return twin ? undefined : `${PLACE.get(connection as Connection)}/${name(bound)}${type === bound ? "" : `.${type.name}`}`;
+  return `${PLACE.get(connection as Connection)}/${name(bound)}${nth > 0 ? `.${nth}` : ""}${type === bound ? "" : `/${type.name}`}`;
 }
 
 function described(type: Entity){
@@ -549,6 +553,7 @@ function described(type: Entity){
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
+        at: "entity" in field ? placed(field.entity as Entity) : undefined,
         nullable: field.nullable || undefined,
         optional: field.optional || field.increment || field.fallback !== undefined || undefined,
         unique: field.unique || undefined,

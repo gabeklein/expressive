@@ -361,7 +361,7 @@ await note.delete();
 
 **Security is yours to supply.** A class's `read` and `write` rules decide which rows a caller gets, each column's own `read`, `write` or `internal` which properties. Neither applies to a row your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open.
 
-**A folder's gate does not protect a class's rows.** It runs before a request to that class, and only that one. A caller who can reach any served class can read every other class of its connection by a hand-written [`Query`](#a-query-on-a-page), and read and write every class its relations lead to - whatever folder those are in, imported by a page or not - each as far as its own rules allow. So:
+**A folder's gate does not protect a class's rows.** It runs before a request to that class, and only that one. A caller who can reach any served class can read every other class of its connection by a hand-written [`Query`](#a-query-on-a-page), and read and write every class its relations lead to, on another connection too - whatever folder those are in, imported by a page or not - each as far as its own rules allow. So:
 
 - `read` returning `true` means every row, to everyone. Say who in the rule: `return caller().staff || { owner: caller().user }`.
 - Don't let a rule trust what only a gate has checked - a URL param, say: a request through another class carries that class's URL. Check what the rule reads, or read it from a session.

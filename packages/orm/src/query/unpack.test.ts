@@ -308,6 +308,17 @@ describe("query", () => {
     await expect(ask(named)).resolves.toEqual(refused);
   })
 
+  it("will not follow a relation to a class of another connection", async () => {
+    class Far extends Ruled {}
+    class Near extends Ruled { far = one(Far); }
+
+    Memory.new({ Far });
+    Memory.new({ Near });
+    Far.read = Near.read = () => true;
+
+    await expect((Near as Any)["server"](AT)({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Near" }, { from: [0, "far"] }], where: [], order: [] } })).resolves.toEqual({ error: { code: "unknown", message: "Type Far is not served by this connection." } });
+  })
+
   it("will answer for a class it is not the first table of", async () => {
     const { ask } = await seeded();
     const tree = { tables: [{ type: "Author" }, { type: "Post" }], where: [{ l: [1, "views"], o: "=", r: { f: [0, "org"] } }], order: [[[1, "id"], "asc"]], returns: { o: { f: [1, "title"] } } };

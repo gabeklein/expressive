@@ -168,7 +168,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     if (scopes.has(type))
       return;
 
-    if (type !== root && !answered(type))
+    if (type !== root && (!answered(type) || type.connection !== root.connection))
       throw new RemoteError("unknown", `Type ${type.name} is not served by this connection.`);
 
     scopes.set(type, allowed(type, "select"));

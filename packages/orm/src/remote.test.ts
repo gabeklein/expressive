@@ -1630,7 +1630,7 @@ describe("serve", () => {
 
       return { Team, User, Post };
     };
-    const at = async (type: typeof Ruled) => (await type["server"]({ address: `/${type.name}` })({ v: 1, op: "schema" }) as any).data.related.Team.at;
+    const at = async (type: typeof Ruled) => (await type["server"]({ address: `/${type.name}` })({ v: 1, op: "schema" }) as any).data.fields.team.at;
     const [a, b, c] = [world(), world(), world()];
     const serve = (type: typeof Ruled) => type["server"]({ address: "/x" })({ v: 1, op: "schema" }) as any;
 
@@ -1695,12 +1695,12 @@ describe("serve", () => {
 
     const ask = Pair["server"](AT);
 
-    await expect(ask({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: { Twin: { at: undefined } } } });
+    await expect(ask({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: {} } });
     await expect(A["server"](AT)({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { name: "Twin", at: expect.any(String) } });
     await expect(ask({ v: 1, op: "select", where: [], of: "Twin" })).resolves.toMatchObject({ error: { code: "unknown" } });
   });
 
-  it("will tell a subset from its class, and neither of two classes bound under one name", async () => {
+  it("will tell a subset from its class, and two classes bound under one name apart", async () => {
     class Post extends Ruled {
       live = bool({ fallback: true });
     }
@@ -1719,8 +1719,40 @@ describe("serve", () => {
       return (await type["server"](AT)({ v: 1, op: "schema" }) as any).data.at;
     };
 
-    expect(await at(Live)).toBe(`${await at(Post)}.Live`);
-    expect([await at(A), await at(B)]).toEqual([undefined, undefined]);
+    expect(await at(Live)).toBe(`${await at(Post)}/Live`);
+    expect(await at(B)).toBe(`${await at(A)}.1`);
+  });
+
+  it("will describe a relation to a class on no connection as one it can't answer for", async () => {
+    class Loose extends Ruled { static connection = undefined as any; }
+    class Holder extends Ruled { loose = one(Loose, null); }
+
+    Memory.new({ Holder });
+    Holder.read = Loose.read = () => true;
+
+    const { data } = await Holder["server"](AT)({ v: 1, op: "schema" }) as any;
+
+    expect(data.fields.loose).toMatchObject({ to: "Loose", at: undefined });
+    expect(data.related).toEqual({});
+  });
+
+  it("will tell a connection made again from one still there, and not from one destroyed", async () => {
+    const make = async () => {
+      class Again extends Ruled {}
+
+      const db = Memory.new({ Again });
+
+      Again.read = () => true;
+
+      return { db, at: (await Again["server"](AT)({ v: 1, op: "schema" }) as any).data.at };
+    };
+
+    const first = await make();
+    const second = await make();
+
+    expect(second.at).not.toBe(first.at);
+    first.db.set(null);
+    expect((await make()).at).toBe(first.at);
   });
 
   it("will not settle a refused write on a loaded entity", async () => {

@@ -15,7 +15,7 @@ type Send = (body: unknown) => Promise<any>;
 interface Schema {
   name: string;
   key: string[];
-  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  fields: Record<string, { type?: string; to?: string; at?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
   related: Record<string, Schema>;
   at?: string;
 }
@@ -227,20 +227,20 @@ function raw(entity: Values, name: string){
   }
 }
 
-function relation(to: string, id: unknown){
+function relation(to: string, at: string | undefined, id: unknown){
   return def((name, self: Type) => ({
     value: plain(id),
     get(_: unknown, read: () => unknown){
       const id = read();
 
-      return RAW == self || id == null ? id : related(self, name, to, id);
+      return RAW == self || id == null ? id : related(self, name, to, at, id);
     },
     set: plain
   }));
 }
 
-function related(self: Type, name: string, to: string, id: unknown){
-  const type = target(self.constructor, to);
+function related(self: Type, name: string, to: string, at: string | undefined, id: unknown){
+  const type = target(self.constructor, to, at);
 
   if (!type)
     throw new Error(`${self.constructor.name}.${name} is one ${to}, which its server doesn't share with this page - no rule of ${to} serves this caller, or it has a static server of its own. Read the id from columns.${name}.`);
@@ -271,32 +271,23 @@ function related(self: Type, name: string, to: string, id: unknown){
 }
 
 /** The class of a relation to `to` - the page's own stand-in, else one asking through the class that leads to it. */
-function target(from: object, to: string){
+function target(from: object, to: string, at?: string){
   const { root, type, schema } = served(from);
 
-  if (to == schema!.name)
-    return type;
+  if (!at || at == schema!.at)
+    return at && type;
 
-  const at = schema!.related[to]?.at;
-  const named = [...NAMED.get(to)?.values() || []];
-
-  for (const type of named) {
+  for (const type of NAMED.get(to)?.values() || []) {
     const { asked, schema } = served(type);
 
     if (asked && !schema)
       throw asked.catch(() => {});
   }
 
-  if (!at)
-    return named.length == 1 ? named[0] : undefined;
-
-  if (PLACED.has(at))
-    return PLACED.get(at);
-
-  if (!REACHED.has(at))
+  if (!PLACED.has(at) && !REACHED.has(at) && schema!.related[to])
     REACHED.set(at, reach(root || served(from), to));
 
-  return REACHED.get(at);
+  return PLACED.get(at) || REACHED.get(at);
 }
 
 function reach(root: Served, to: string){
@@ -446,7 +437,7 @@ class Type extends Model {
 
     for (const name in fields)
       if (fields[name].type == "one")
-        (this as Values)[name] = relation(fields[name].to!, (this as Values)[name]);
+        (this as Values)[name] = relation(fields[name].to!, fields[name].at, (this as Values)[name]);
   }
 
   /** This entity's row as the page has it - frozen, by property, a relation as its id. */

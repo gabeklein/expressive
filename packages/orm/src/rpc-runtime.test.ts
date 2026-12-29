@@ -79,7 +79,7 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: expect.stringMatching(/\/Author$/) } },
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
         at: expect.stringMatching(/\/Note$/),
         key: ["id"],
         fields: {
@@ -88,7 +88,7 @@ describe("schema", () => {
           body: { type: "str", nullable: true },
           rank: { type: "num", optional: true },
           tags: { type: "json", nullable: true },
-          author: { type: "one", to: "Author", nullable: true },
+          author: { type: "one", to: "Author", at: expect.stringMatching(/\/Author$/), nullable: true },
           written: { type: "date", optional: true }
         }
       }
@@ -655,7 +655,7 @@ describe("relation", () => {
     expect(user.team).not.toBeInstanceOf(refusing);
   });
 
-  it("will throw for a class its own server can't answer for, unless the page uses the one of its name", async () => {
+  it("will throw for a class its own server can't answer for, unless the page uses that class, not another of its name", async () => {
     const { Writer, Post, name } = posts();
 
     await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
@@ -669,14 +669,14 @@ describe("relation", () => {
 
     expect(() => post.writer).toThrow(refused);
 
+    Thin["client"]({ address: `/b/${name}`, name }, async () => ({ data: { name, key: ["id"], fields: {}, at: "other", related: {} } }));
+    await caught(() => post.writer);
+    expect(() => post.writer).toThrow(refused);
+
     Thin["client"]({ address: `/members/${name}`, name }, async body => answer(body));
     await caught(() => post.writer);
     await caught(() => post.writer);
     expect(post.writer.name).toBe("Ann");
-
-    Thin["client"]({ address: `/b/${name}`, name }, async () => ({ data: {} }));
-    await caught(() => post.writer);
-    expect(() => post.writer).toThrow(refused);
   });
 
   it("will throw what kept it from loading, until its entity is read again", async () => {
