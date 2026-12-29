@@ -39,10 +39,11 @@ async function run(code: string, { locals, replace = {}, before, ssr = false, da
   const body = output.replace(/^import .*$/gm, '').replaceAll('import.meta.hot', 'hot').replace('import.meta.url', JSON.stringify(url));
   const hot = { data: Object.assign(data, before && { expressive: before }), accept: vi.fn(), invalidate: vi.fn() };
   const location = ssr ? undefined : { reload: vi.fn() };
+  const host = { console, CustomEvent, dispatchEvent: (event: Event) => dispatchEvent(event), location, sessionStorage, URL };
   const accept = vi.fn((_id: string, classes: Record<string, unknown>) => ({ ...classes, ...replace }));
 
-  const taken = new Function('hot', 'location', '__accept', '__Model', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
-    hot, location, accept, Model, ...Object.values(locals)
+  const taken = new Function('hot', 'globalThis', '__accept', '__Model', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
+    hot, host, accept, Model, ...Object.values(locals)
   );
 
   return { hot, accept, taken, location: location! };
@@ -269,6 +270,19 @@ describe('update', () => {
 
     expect(location.reload).toHaveBeenCalledTimes(1);
     expect(announce.mock.calls[0][0].detail).toEqual({ module: '/src/app.js', class: 'Local', reason: 'class changed shape' });
+  });
+
+  it('will reload though the module names its own globals', async () => {
+    class Local extends Model {}
+    const names = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
+    const shadows = Object.fromEntries(names.map((name) => [name, 'mine']));
+
+    const { location } = await run(source, {
+      locals: { Store, Local, Plain, App, value: 1, ...shadows },
+      before: { Store, Local: class Local extends Model {}, Plain }
+    });
+
+    expect(location.reload).toHaveBeenCalledTimes(1);
   });
 
   it('will leave a class it could not patch to the host on the server', async () => {
