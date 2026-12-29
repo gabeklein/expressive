@@ -39,11 +39,19 @@ interface Expansion {
   variants: Variant[];
 }
 
+interface Layer {
+  label: string;
+  low?: boolean;
+  map: StyleMap;
+  pack?: Pack;
+}
+
 interface StyleScope {
   children: WeakMap<object, StyleScope>;
   expansions: Map<string, Expansion>;
   label: string;
   labels: Record<string, string>;
+  layers: readonly Layer[];
   local: readonly string[];
   low: Record<string, boolean>;
   macros: StyleMap;
@@ -66,6 +74,7 @@ const ownGroups = new WeakMap<StyleScope, Block>();
 const ancestors = new Map<string, Condition>();
 const chains = new WeakMap<StyleScope, Map<string, Chain>>();
 const contexts = new WeakMap<StyleScope, AppearanceContext>();
+const origins = new WeakMap<StyleScope, StyleScope>();
 const rootScopes = new WeakMap<object, StyleScope>();
 const STYLES = Symbol('@expressive/jsx.styles');
 const entered = new WeakSet<object>();
@@ -126,6 +135,7 @@ function createStyleScope(parent: StyleScope | undefined, value: unknown, label?
     expansions: new Map(),
     label: scopeLabel,
     labels,
+    layers: [...parent?.layers || [], { label: scopeLabel, low, map: value, pack }],
     local,
     low: lows,
     macros,
@@ -177,13 +187,16 @@ function createContext(scope: StyleScope): AppearanceContext {
   const cached = contexts.get(scope);
   if (cached) return cached;
 
+  const { base, target } = resolveBase(scope);
   const context: AppearanceContext = {
-    scope,
-    base: baseToken(scope),
+    scope: target,
+    base,
     resolve(props, tag) {
-      return resolveAppearance(scope, props, tag);
+      return resolveAppearance(target, props, tag);
     }
   };
+
+  if (target != scope) origins.set(target, scope);
 
   contexts.set(scope, context);
   return context;
@@ -193,6 +206,8 @@ function extendContext(parent: AppearanceContext | undefined, maps: readonly Sty
   if (!maps.length) return parent;
 
   let scope = parent?.scope as StyleScope | undefined;
+  scope = scope && origins.get(scope) || scope;
+
   const base: Declaration = { ...(scope && bases.get(scope)) };
   const anchors = new Set(scope && groups.get(scope));
 
@@ -247,21 +262,77 @@ function strip(macros: StyleMap, map: StyleMap, when: readonly string[], roots: 
   return rest;
 }
 
-function baseToken(scope: StyleScope) {
+function resolveBase(scope: StyleScope): { base?: object; target: StyleScope } {
   const base = bases.get(scope);
-  const anchors = groups.get(scope);
-  if (!base && !anchors) return undefined;
+  let anchors = groups.get(scope) || [];
+  let target = scope;
+
+  if (!base && !anchors.length) return { target };
 
   const frame: Frame = { name: scope.label };
   const expansion = expand(scope, base, new Map(), frame);
-  const blocks = [...toBlocks(expansion, frame, -0.5), ...anchors || []];
+
+  if (expansion.nested.length) {
+    delete frame.group;
+    [target, anchors] = applyMacroRules(scope, frame);
+  }
+
+  const blocks = [...toBlocks(expansion, frame, -0.5), ...anchors];
   const appearance: ResolvedAppearance = {};
 
   if (blocks.length) appearance.blocks = blocks;
-
   if (expansion.classes.length) appearance.classes = expansion.classes;
 
-  return createAppearanceToken(appearance);
+  return { base: createAppearanceToken(appearance), target };
+}
+
+function applyMacroRules(scope: StyleScope, frame: Frame): [StyleScope, Block[]] {
+  const maps = scope.layers.map((layer) => layer.map);
+  const anchors: Block[] = [];
+  let target: StyleScope | undefined;
+
+  scope.layers.forEach(({ label, low, map, pack }, index) => {
+    const written = writeMacroRules(scope, map, maps.slice(index + 1), frame);
+
+    target = createStyleScope(target, written, label, pack, low)!;
+
+    const own = ownGroups.get(target);
+    if (own) anchors.push(own);
+  });
+
+  return [target!, anchors];
+}
+
+function writeMacroRules(scope: StyleScope, map: StyleMap, later: StyleMap[], frame: Frame) {
+  const output: StyleMap = {};
+
+  for (const key of Object.keys(map)) {
+    const entry = flatten(map[key], key);
+
+    if (key[0] == '_') {
+      output[key] = merge(output[key], entry as StyleMap);
+      continue;
+    }
+
+    if (isCondition(key) && isObject(entry)) {
+      const inner = later.map((map) => flatten(map[key], key)).filter(isObject);
+      output[key] = writeMacroRules(scope, entry, inner, frame);
+      continue;
+    }
+
+    output[key] = entry;
+
+    const defined = isCondition(key) || typeof entry == 'function';
+    const replaced = later.some((map) => Object.hasOwn(map, key) && typeof map[key] != 'function');
+
+    if (defined || replaced) continue;
+
+    for (const nested of expand(scope, { [key]: entry }, new Map(), frame).nested)
+      for (const rule of Object.keys(nested))
+        output[rule] = merge(output[rule], nested[rule] as StyleMap);
+  }
+
+  return output;
 }
 
 function style<T extends object>(type: T, rules: StyleMap, pack?: Pack): T {
