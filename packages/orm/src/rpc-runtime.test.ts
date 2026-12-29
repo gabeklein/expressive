@@ -8,7 +8,7 @@ import { one } from './one';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn } from './where';
 
-const AT = { address: "/api/x", gates: ["/api"] };
+const AT = { address: "/api/x" };
 
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
@@ -79,7 +79,8 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: ["/api/Author"] } },
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: expect.stringMatching(/\/Author$/) } },
+        at: expect.stringMatching(/\/Note$/),
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },
@@ -179,7 +180,7 @@ describe("insert", () => {
   });
 
   it("will resolve nothing where the server answers no row", async () => {
-    const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async () => ({}));
+    const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async (body: Any) => body.op == "schema" ? { data: { name: "Drop", key: ["id"], fields: {}, related: {} } } : {});
 
     await expect(type.insert({ text: "x" })).resolves.toBeUndefined();
   });
@@ -621,9 +622,6 @@ describe("relation", () => {
 
     await User.insert({ team: await Team.insert({ name: "t", org, parent: top }) });
 
-    for (const type of [Org, Team])
-      type["server"]({ address: `/unused/${type.name}`, gates: ["/api"] });
-
     const { type, send } = stand(User);
     const [user] = await type.load();
 
@@ -644,28 +642,40 @@ describe("relation", () => {
     Team.write = undefined;
     await expect(team.set({ name: "v" })).rejects.toMatchObject({ code: "denied" });
 
-    const used = Thin["client"]({ address: "/unused/Team", name: "Crew" }, async (body: Any) => ({ data: body.op == "schema" ? { name: "Team", key: ["id"], fields: {}, related: {} } : [{ id: 2, name: "used" }] }));
+    const refusing = Thin["client"]({ address: "/shut/Team", name: "Shut" }, () => Promise.reject(new Error("No.")));
 
     await caught(() => user.team);
+    expect(user.team).toBe(team);
+
+    const answer = Team["server"](AT);
+    const used = Thin["client"]({ address: "/unused/Team", name: "Crew" }, async body => structuredClone(await answer(structuredClone(body))));
+
+    await (used as Any).load();
     expect(user.team).toBeInstanceOf(used);
+    expect(user.team).not.toBeInstanceOf(refusing);
   });
 
   it("will throw for a class its own server can't answer for, unless the page uses the one of its name", async () => {
-    const { Writer, Post, type, name } = posts();
+    const { Writer, Post, name } = posts();
 
     await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
 
-    const answer = Writer["server"]({ address: `/members/${name}`, gates: ["/api", "/members"] });
-    const [post] = await type.load();
-    const refused = `Post.writer is one ${name}, which its server doesn't share with this page - ${name} has another gate or no rule, or no client code imports it. Use ${name} from its server module here, or read the id from columns.writer.`;
+    const answer = Writer["server"](AT);
+
+    Writer["server"] = () => async () => {};
+
+    const [post] = await stand(Post).type.load();
+    const refused = `Post.writer is one ${name}, which its server doesn't share with this page - no rule of ${name} serves this caller, or it has a static server of its own. Read the id from columns.writer.`;
 
     expect(() => post.writer).toThrow(refused);
 
     Thin["client"]({ address: `/members/${name}`, name }, async body => answer(body));
     await caught(() => post.writer);
+    await caught(() => post.writer);
     expect(post.writer.name).toBe("Ann");
 
-    Thin["client"]({ address: `/b/${name}`, name }, async () => ({}));
+    Thin["client"]({ address: `/b/${name}`, name }, async () => ({ data: {} }));
+    await caught(() => post.writer);
     expect(() => post.writer).toThrow(refused);
   });
 
@@ -694,6 +704,21 @@ describe("relation", () => {
     await caught(() => post.writer);
     expect(post.writer).toMatchObject({ name: "Ann" });
     expect(post.writer).not.toBe(ann);
+  });
+
+  it("will load through the class that leads to it where a gate refuses the page's own", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const [post] = await type.load();
+    const writers = Thin["client"]({ address: `/admin/${name}`, name }, () => Promise.reject(new Error("Admins only.")));
+
+    await caught(() => post.writer);
+    await caught(() => post.writer);
+
+    expect(post.writer.name).toBe("Ann");
+    expect(post.writer).not.toBeInstanceOf(writers);
   });
 
   it("will ask for a thousand at a time", async () => {

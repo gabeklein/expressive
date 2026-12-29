@@ -79,6 +79,8 @@ const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
+const PLACE = new WeakMap<Connection, string>();
+const PLACES = new Map<string, number>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const HOLDERS = new WeakMap<object, Holder>();
@@ -138,6 +140,20 @@ function ambient(type: Query.Table): Connection | undefined {
   type.connection = into;
 
   return into;
+}
+
+/** What tells a connection of `names` from any other in the app - the same on every server running it. */
+function place(names: string[]){
+  const all = names.sort().join();
+  const nth = (PLACES.get(all) || 0) + 1;
+  let hash = 0;
+
+  PLACES.set(all, nth);
+
+  for (const char of all)
+    hash = hash * 31 + char.charCodeAt(0) | 0;
+
+  return (hash >>> 0).toString(36) + (nth > 1 ? `.${nth}` : "");
 }
 
 function bound(type: Query.Table){
@@ -324,6 +340,7 @@ abstract class Connection extends Model {
       return type;
     }));
 
+    PLACE.set(this, place([...this.using].map(type => NAMED.get(type) ?? type.name)));
     hook(this);
 
     this.get(() => {
@@ -626,4 +643,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW };
+export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };

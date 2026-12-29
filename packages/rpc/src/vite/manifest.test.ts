@@ -299,41 +299,11 @@ describe("remote classes", () => {
     const { tree, errors } = await calls(both).build(serverFor, new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
 
     expect(entry).toContain(`import { install, serverFor, verify } from "@expressive/rpc/protocol";`);
-    expect(entry).toContain(`const held = serverFor({ "/api/admin/notes/note": { Note: m0.Note } }, {"/api/admin/notes/note":[]});\nconst errors = { "Gone": m0.Gone };`);
+    expect(entry).toContain(`const held = serverFor({ "/api/admin/notes/note": { Note: m0.Note } });\nconst errors = { "Gone": m0.Gone };`);
     expect(entry).toContain(`      "note": held["/api/admin/notes/note"],\n`);
     expect((tree as any).admin.notes.note("hi")).toEqual(["noted", "hi"]);
     expect(Object.keys((tree as any).admin.notes)).toEqual(["note"]);
     expect(errors).toEqual({ Gone });
-  });
-
-  it("will tell a class which folders on its path have a gate, outermost first", async () => {
-    const server = vi.fn((_: { gates: string[] }) => () => {});
-    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/note" }] });
-    const gates = ["/app/api/index.ts", "/app/api/admin/index.ts", "/app/api/other/index.ts"].map(file => at(file)!);
-    const loaded = new Map(gates.map(({ pattern }) => [pattern.join("/"), async () => () => true]));
-    const seen = () => server.mock.calls.splice(0).map(([link]) => link.gates);
-    const load = async () => ({ Note: class { static server = server; } });
-
-    expect(calls(NOTES).source(gates, "/api")).toContain(`{"/api/admin/notes/note":["/api","/api/admin"]}`);
-    expect(calls(root).source(gates)).toContain(`{"/note":["/"]}`);
-
-    await calls(NOTES).build(serverFor, loaded, load, route as never, vi.fn(), "/api");
-    await calls(root).build(serverFor, loaded, load, route as never, vi.fn());
-
-    expect(seen()).toEqual([["/api", "/api/admin"], ["/"]]);
-  });
-
-  it("will shut out a class a later build no longer serves", async () => {
-    const server = vi.fn((_: { gates: string[] }) => () => {});
-    const manifest = calls(NOTES);
-    const run = () => manifest.build(serverFor, new Map(), async () => ({ Note }), route as never, vi.fn());
-    const Note = class { static server = server; };
-
-    await run();
-    manifest.modules.clear();
-    await run();
-
-    expect(server.mock.calls.map(([{ gates }]) => gates)).toEqual([[], [""]]);
   });
 
   it("will throw if a served class has no static server", async () => {

@@ -17,13 +17,12 @@ interface Schema {
   key: string[];
   fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
   related: Record<string, Schema>;
-  at?: string[];
+  at?: string;
 }
 
 interface Served {
   send: Send;
   type: Function;
-  depth: number;
   root?: Served;
   schema?: Schema;
   asked?: Promise<Schema>;
@@ -67,7 +66,12 @@ function schema(type: object): Promise<Schema> {
   const from = served(type);
 
   return from.asked ||= ask(type, { op: "schema" }).then(
-    (schema: Schema) => from.schema = schema,
+    (schema: Schema) => {
+      if (schema.at && !from.root)
+        PLACED.set(schema.at, from.type);
+
+      return from.schema = schema;
+    },
     (error: unknown) => {
       from.asked = undefined;
       throw error;
@@ -94,14 +98,8 @@ function equipped(type: object){
 
   const waiting = from.equipped ||= Promise.all([import('./query/pack'), schema(type)]).then(
     ([{ equip }, schema]) => from.query = equip(from.type, schema, {
-      depth: from.depth,
       ask: body => ask(type, body),
-      stale: () => from.asked = from.equipped = from.query = undefined,
-      named(name){
-        const [found, other] = NAMED.get(name)?.values() || [];
-
-        return other ? undefined : found;
-      }
+      stale: () => from.asked = from.equipped = from.query = undefined
     }),
     (error: unknown) => {
       from.equipped = undefined;
@@ -245,7 +243,7 @@ function related(self: Type, name: string, to: string, id: unknown){
   const type = target(self.constructor, to);
 
   if (!type)
-    throw new Error(`${self.constructor.name}.${name} is one ${to}, which its server doesn't share with this page - ${to} has another gate or no rule, or no client code imports it. Use ${to} from its server module here, or read the id from columns.${name}.`);
+    throw new Error(`${self.constructor.name}.${name} is one ${to}, which its server doesn't share with this page - no rule of ${to} serves this caller, or it has a static server of its own. Read the id from columns.${name}.`);
 
   const found = present(type, id);
 
@@ -275,33 +273,36 @@ function related(self: Type, name: string, to: string, id: unknown){
 /** The class of a relation to `to` - the page's own stand-in, else one asking through the class that leads to it. */
 function target(from: object, to: string){
   const { root, type, schema } = served(from);
-  const known = schema!.related[to]?.at;
 
   if (to == schema!.name)
     return type;
 
-  if (!known) {
-    const [found, other] = NAMED.get(to)?.values() || [];
+  const at = schema!.related[to]?.at;
+  const named = [...NAMED.get(to)?.values() || []];
 
-    return other ? undefined : found;
+  for (const type of named) {
+    const { asked, schema } = served(type);
+
+    if (asked && !schema)
+      throw asked.catch(() => {});
   }
 
-  for (const address of known)
-    if (PLACED.has(address))
-      return PLACED.get(address);
+  if (!at)
+    return named.length == 1 ? named[0] : undefined;
 
-  const [address] = known;
+  if (PLACED.has(at))
+    return PLACED.get(at);
 
-  if (!REACHED.has(address))
-    REACHED.set(address, reach(root || served(from), to, address));
+  if (!REACHED.has(at))
+    REACHED.set(at, reach(root || served(from), to));
 
-  return REACHED.get(address);
+  return REACHED.get(at);
 }
 
-function reach(root: Served, to: string, address: string){
+function reach(root: Served, to: string){
   const type = { [to]: class extends Type {} }[to];
 
-  SERVED.set(type, { root, type, depth: address.split("/").length, send: body => root.send({ ...body as object, of: to }) });
+  SERVED.set(type, { root, type, send: body => root.send({ ...body as object, of: to }) });
 
   return type;
 }
@@ -470,8 +471,7 @@ class Type extends Model {
   protected static client(this: typeof Type, { address, name }: Link, send: Send): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
-    SERVED.set(type, { send, type, depth: address.split("/").length });
-    PLACED.set(address, type);
+    SERVED.set(type, { send, type });
     NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
     schema(type).catch(cause => refused(name, cause));
 

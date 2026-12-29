@@ -6,7 +6,7 @@ import { one } from '../one';
 import { Type } from '../Type';
 import { isIn, notNull } from '../where';
 
-const AT = { address: "/api/x", gates: ["/api"] };
+const AT = { address: "/api/x" };
 
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
@@ -33,9 +33,7 @@ function world(){
   }
 
   const db = Memory.new({ Author, Post });
-  Author["server"](AT);
-
-  const ask = (tree: Any, args: Any = [], gates: Any = AT.gates) => (Post as Any)["server"]({ ...AT, gates })({
+  const ask = (tree: Any, args: Any = []) => (Post as Any)["server"](AT)({
     v: 1,
     op: "query",
     args,
@@ -205,9 +203,7 @@ describe("query", () => {
     await expect(ask({ tables: [{ type: "Post" }, { from: [0, "editor"] }], returns: { o: { f: [1, "hash"] } } })).resolves.toEqual(unknown("Author.hash isn't available to clients - it is internal, or not a stored property."));
     await expect(ask({ tables: [{ type: "Post" }, { type: "Loner" }] })).resolves.toEqual(unknown("Type Loner is not served by this connection."));
     await expect(ask({ tables: [{ type: "Post" }, { type: 5 }] })).resolves.toEqual(unknown("Type 5 is not served by this connection."));
-    await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }] }, [], [])).resolves.toEqual(unknown("Type Author is not served by this connection."));
-    await expect(ask({ tables: [{ type: "Post" }, { from: [0, "author"] }] }, [], [])).resolves.toEqual(unknown("Type Author is not served by this connection."));
-    await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title }, [], [])).resolves.toEqual(unknown("Type Elsewhere is not served by this connection."));
+    await expect(ask({ tables: [{ type: "Elsewhere" }], returns: title })).resolves.toEqual(unknown("Type Elsewhere is not served by this connection."));
     await expect(Post["server"](AT)({ v: 2, op: "query" })).resolves.toMatchObject({ error: { code: "version" } });
   })
 
@@ -294,16 +290,22 @@ describe("query", () => {
     await expect(editors()).resolves.toEqual({ error: { code: "denied", message: "Author can't be read." } });
   })
 
-  it("will name another class only behind gates the request passed", async () => {
+  it("will name another class by its rule alone, never one with its own server", async () => {
     const { ask, Author } = await seeded();
     const joined = { tables: [{ type: "Post" }, { from: [0, "author"] }, { from: [0, "editor"] }], returns: { o: { f: [1, "name"] } } };
+    const named = { tables: [{ type: "Author" }], returns: { o: { f: [0, "name"] } } };
     const refused = { error: { code: "unknown", message: "Type Author is not served by this connection." } };
 
-    Author["server"]({ ...AT, gates: ["/api", "/api/admin"] });
+    await expect(ask(joined)).resolves.toEqual({ data: ["Ann", "Ben"] });
+    await expect(ask(named)).resolves.toEqual({ data: ["Ann", "Ben"] });
 
+    Author.read = () => false;
+    await expect(ask(named)).resolves.toMatchObject({ error: { code: "denied" } });
+
+    Author.read = () => true;
+    Author["server"] = () => async () => {};
     await expect(ask(joined)).resolves.toEqual(refused);
-    await expect(ask(joined, [], ["/api", "/api/staff"])).resolves.toEqual(refused);
-    await expect(ask(joined, [], ["/api", "/api/admin", "/api/admin/more"])).resolves.toEqual({ data: ["Ann", "Ben"] });
+    await expect(ask(named)).resolves.toEqual(refused);
   })
 
   it("will answer for a class it is not the first table of", async () => {
@@ -367,17 +369,11 @@ describe("schema", () => {
     Org.read = () => true;
     Person.read = () => true;
 
-    await expect(Person["server"](AT)({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: {} } });
-
-    [Team, Den, Org].forEach(type => type["server"](AT));
-
     const { data } = await (Person as Any)["server"](AT)({ v: 1, op: "schema" }) as Any;
 
     expect(data).toMatchObject({ name: "Person", fields: { org: { to: "Org" }, boss: { to: "Person" } }, related: { Org: { name: "Org", key: ["id"], fields: { head: { to: "Person" } } } } });
     expect(Object.keys(data.related)).toEqual(["Org"]);
     expect(data.fields.den).toMatchObject({ to: "Den" });
-
-    await expect(Person["server"]({ ...AT, gates: [] })({ v: 1, op: "schema" })).resolves.toMatchObject({ data: { related: {} } });
   })
 
   it("will describe thirty-two classes at most", async () => {
@@ -390,10 +386,7 @@ describe("schema", () => {
     }
 
     Memory.new(classes);
-    classes.forEach(type => {
-      type.read = () => true;
-      type["server"](AT);
-    });
+    classes.forEach(type => type.read = () => true);
 
     const { data } = await classes[0]["server"](AT)({ v: 1, op: "schema" });
 
