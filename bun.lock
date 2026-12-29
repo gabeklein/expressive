@@ -408,12 +408,10 @@
       "name": "website",
       "version": "0.77.0",
       "dependencies": {
-        "@expressive/dom": "workspace:*",
         "@expressive/mdx": "workspace:*",
         "@expressive/mvc": "workspace:*",
         "@expressive/steps": "workspace:*",
         "@expressive/ui": "^0.13.0",
-        "@expressive/url": "workspace:*",
         "@expressive/web": "workspace:*",
         "lz-string": "^1.5.0",
       },

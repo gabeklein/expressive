@@ -1,7 +1,7 @@
 import '@examples/global.css';
 
-import { render } from '@expressive/dom';
-import { jsx } from '@expressive/dom/jsx-runtime';
+import { render } from '@expressive/web';
+import { jsx } from '@expressive/web/jsx-runtime';
 import { loadFrame } from '@examples/pages';
 
 const load = loadFrame();
