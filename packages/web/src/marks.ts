@@ -3,3 +3,6 @@ export const PRERENDERED = "data-prerender";
 
 /** On `#root`, the route modules its render used. */
 export const LOADED = "data-prerender-load";
+
+/** On a prerendered root: the `index.html` head tags the page replaced, for when it leaves. */
+export const REPLACED = "data-prerender-head";
