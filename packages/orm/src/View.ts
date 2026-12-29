@@ -1,7 +1,7 @@
 import { INLINE, SELECT, VIEW } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder, readonly, RELATED } from './query/Builder';
+import { Builder, readonly } from './query/Builder';
 import { clause, type Query } from './query/Query';
 import { Cond } from './query/Value';
 import { type Stored, Type } from './Type';
@@ -20,13 +20,10 @@ type On<T> = (self: Query.From<T>, where: Query.Where) => void;
 interface Source {
   type: Type.Class;
   on?: On<any>;
-  optional: boolean;
 }
 
 interface Definition {
   joins: Source[];
-  /** A column comes through a relation. */
-  deep: boolean;
   name: string;
 }
 
@@ -57,7 +54,7 @@ let count = 0;
 
 function begin(subject: Type){
   const type = subject.constructor;
-  const definition: Definition = { joins: [], deep: false, name: type.name };
+  const definition: Definition = { joins: [], name: type.name };
 
   current = definition;
   tokens = new Map();
@@ -153,9 +150,6 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
 
       const at = [...path, key];
 
-      if (path.length)
-        within.deep = true;
-
       if ("entity" in found)
         return pick(found.entity as Type.Class, join, at, nullable || found.nullable);
 
@@ -180,28 +174,19 @@ function at(columns: any[], { join, path }: Ref): Field {
   return path.reduce((from, key) => from[key], columns[join]);
 }
 
-function attach(definition: Definition, { type, on, optional }: Source, { builder, columns }: Recording){
+function attach(definition: Definition, { type, on }: Source, { builder, columns }: Recording){
   const index = columns.length;
   const before = new Set(builder.filters.children);
   const { limit, order, updates, deletes } = builder;
   const sizes = () => [order, updates, deletes].map(x => x.size).join();
   const had = sizes();
-  const self: any = apart(() => builder.use(type, optional));
+  const self: any = apart(() => builder.use(type));
   const { fields } = (builder.tables.get(self) || builder._views.get(self))!;
-  const tables = builder._views.get(self)?.tables || [builder.tables.get(self)!];
   const joins = () => [...builder.tables.values()].flatMap(table => table.joins);
   const held = new Set(joins());
   const reached = new Set<unknown>();
-  const [first] = tables;
 
   const only = () => new Error(`${definition.name} - a join takes conditions only.`);
-
-  const direct = (value: unknown) => {
-    if (optional && value instanceof Field && !("entity" in value) && !tables.includes(value.table!))
-      throw new Error(`${definition.name} can't put a condition on a relation of an optional join.`);
-
-    return value;
-  };
 
   columns.push(self);
 
@@ -214,7 +199,7 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
       const ref = refs.get(value);
 
       if (!ref)
-        return direct(value);
+        return value;
 
       const column = at(columns, ref);
 
@@ -224,14 +209,15 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
     };
 
     try {
-      on(self, ((...args: unknown[]) => {
+      const given: unknown = on(self, ((...args: unknown[]) => {
         if (typeof args[0] == "function" || Symbol.iterator in Object(args[0]))
           throw only();
 
-        direct(args[0]);
-
         return where(...args);
       }) as Query.Where);
+
+      if (given === null)
+        throw only();
     }
     finally {
       builder._resolve = _resolve;
@@ -251,18 +237,6 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
 
   if (index && !links.length)
     throw new Error(`${definition.name} joins ${type.name} without a condition to a table before it.`);
-
-  if (optional)
-    for (const item of added) {
-      if ("children" in item)
-        throw new Error(`${definition.name} can't group conditions in an optional join.`);
-
-      builder.filters.delete(item);
-      first.joins.push(item);
-    }
-
-  if (index && optional)
-    tables.forEach(table => RELATED.add(table));
 
   const own = new Set(fields.values());
   const matched = [...links, ...added].flatMap(item => (
@@ -284,18 +258,13 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
  * The class's own `read` rule does not apply - the View's does.
  */
 function join<T extends Type>(type: Type.Class<T>, on?: On<T>): Joined<T>;
-/** A left join - its columns are `undefined` where nothing matches `on`, which takes no grouped conditions. */
-function join<T extends Type>(type: Type.Class<T>, on: On<T>, optional: true): Joined<T, true>;
-function join(type: Type.Class, on?: On<any>, optional = false): any {
+function join(type: Type.Class, on?: On<any>): any {
   if (!current)
     throw new Error("join() is for a field of a View.");
 
-  const source = { type, on, optional };
+  const source = { type, on };
   const index = current.joins.push(source) - 1;
   const definition = current;
-
-  if (!index && optional)
-    throw new Error(`${definition.name}'s first join can't be optional.`);
 
   if (recording) {
     const single = attach(definition, source, recording);
@@ -304,7 +273,7 @@ function join(type: Type.Class, on?: On<any>, optional = false): any {
       (recording as { repeats?: string }).repeats ||= type.name;
   }
 
-  return pick(type, index, [], optional);
+  return pick(type, index, [], false);
 }
 
 async function refused(this: Function): Promise<never> {
@@ -416,21 +385,15 @@ abstract class View extends Type {
     throw new Error(`${this.name} is a View - it has no table.`);
   }
 
-  static [INLINE](builder: Builder, optional: boolean): {} {
-    const { fields, definition } = defined(this);
+  static [INLINE](builder: Builder): {} {
+    const { fields } = defined(this);
     const record: Recording & { repeats?: string } = { builder, columns: [] };
     const before = new Set(builder.tables.keys());
 
-    if (optional && (definition.deep || definition.joins.length > 1 || definition.joins[0].on))
-      throw new Error(`${this.name} joins conditions or relations of its own and can't be left joined.`);
-
-    if (optional)
-      attach(definition, { ...definition.joins[0], optional }, record);
-    else
-      apart(() => {
-        recording = record;
-        new (this as unknown as new () => View)().set(null);
-      });
+    apart(() => {
+      recording = record;
+      new (this as unknown as new () => View)().set(null);
+    });
 
     const own = fields.get("id")!;
     const ref = REFS.get(own);

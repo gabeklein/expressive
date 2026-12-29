@@ -167,25 +167,6 @@ describe("reads", () => {
     expect((await Pair.get([1, 2])).tagId).toBe(2);
   });
 
-  it("will left join", async () => {
-    const { seed, Post, Tag } = setup();
-    await seed();
-
-    class Maybe extends View {
-      #post = join(Post);
-      #tag = join(Tag, (tag, where) => {
-        where(tag.id).equal(this.#post.id);
-        where(tag.label).equal("a");
-      }, true);
-
-      label = this.#tag.label;
-    }
-
-    const label = (row: Type.Columns<Maybe>): string | undefined => row.label;
-
-    expect((await Maybe.query({ id: asc() })).map(label)).toEqual(["a", undefined, undefined]);
-  });
-
   it("will join in a Query", async () => {
     const { seed, PostCard, Tag } = setup();
     await seed();
@@ -199,35 +180,6 @@ describe("reads", () => {
 
       return { label: tag.label, card };
     })).resolves.toEqual([{ label: "b", card: ONE }]);
-  });
-
-  it("will left join in a Query", async () => {
-    const { seed, Post, PostCard, PublicUser, User } = setup();
-    await seed();
-
-    class Bob extends User {
-      static table = "user";
-      static subset = { name: "Bob" };
-    }
-
-    class Shown extends View {
-      #user = join(Bob);
-      name = this.#user.name;
-    }
-
-    const names = (type: typeof PublicUser | typeof Shown) => Query(where => {
-      const post = where(Post);
-      const user = where(type as typeof Shown, true);
-
-      where(user.id!).equal(post.id);
-      where(post.id).asc();
-
-      return user.name;
-    });
-
-    await expect(names(PublicUser)).resolves.toEqual(["Ann", "Bob", undefined]);
-    await expect(names(Shown)).resolves.toEqual([undefined, "Bob", undefined]);
-    expect(() => Query(where => { where(PostCard, true); })).toThrow("can't be left joined");
   });
 
   it("will keep every condition of a join", async () => {
@@ -294,18 +246,11 @@ describe("reads", () => {
       name = this.#user.name;
     }
 
-    class Maybe extends View {
-      #post = join(Post);
-      #user = join(PublicUser, (user, where) => { where(user.id).equal(this.#post.editor.id!); }, true);
-      name = this.#user.name;
-    }
-
     await expect(By.query()).resolves.toEqual([{ id: 1, name: "Bob" }]);
-    await expect(Maybe.query({ id: asc() })).resolves.toEqual([{ id: 1, name: "Bob" }, { id: 2 }, { id: 3 }]);
   });
 
   it("will filter by a relation's column", async () => {
-    const { seed, Post, Tag, User } = setup();
+    const { seed, Post, Tag } = setup();
     await seed();
 
     class Note extends Type {
@@ -346,30 +291,10 @@ describe("reads", () => {
       label = this.#tag.label;
     }
 
-    class Left extends View {
-      #post = join(Post);
-      #note = join(Note, (note, where) => {
-        where(note.id).equal(this.#post.id);
-        where(note.post.title).equal("One");
-      }, true);
-      text = this.#note.text;
-    }
-
-    class Right extends View {
-      #user = join(User);
-      #note = join(Note, (note, where) => {
-        where(note.id).equal(this.#user.id);
-        where(note.text).equal(note.post.title);
-      }, true);
-      text = this.#note.text;
-    }
-
     await expect(Titled.query()).resolves.toEqual([]);
     await expect(Noted.query()).resolves.toEqual([{ id: 1, title: "One", text: "n" }]);
     await expect(Repeated.query()).rejects.toThrow("can repeat a row for each Note");
     await expect(Alone.query()).rejects.toThrow("without a condition to a table before it");
-    await expect(Left.query()).rejects.toThrow("on a relation of an optional join");
-    await expect(Right.query()).rejects.toThrow("on a relation of an optional join");
   });
 
   it("will join a View not used before", async () => {
@@ -685,24 +610,10 @@ describe("mistakes", () => {
   });
 
   it("will throw for a class with no table", async () => {
-    const { db, Post, PublicUser, Tag, User } = setup();
+    const { db, PublicUser, User } = setup();
     await db;
 
     class None extends View {}
-
-    class First extends View {
-      #post = join(Post, () => {}, true);
-      title = this.#post.title;
-    }
-
-    class Grouped extends View {
-      #post = join(Post);
-      #tag = join(Tag, (tag, where) => {
-        where(tag.id).equal(this.#post.id);
-        where(where(tag.label).equal("a"), where(tag.label).equal("b"));
-      }, true);
-      label = this.#tag.label;
-    }
 
     class Note extends Type {
       author = one(PublicUser);
@@ -716,8 +627,6 @@ describe("mistakes", () => {
     }
 
     await expect(None.query()).rejects.toThrow("None joins no class");
-    expect(() => First.fields).toThrow("first join can't be optional");
-    await expect(Grouped.query()).rejects.toThrow("can't group conditions in an optional join");
     expect(() => Note.fields.get("author")!.reference).toThrow("cannot relate to PublicUser, a View");
     expect(() => { PublicUser.connection = db as Any; }).toThrow("uses the connection of the class it joins");
     expect(() => { PublicUser.table = "x"; }).toThrow("it has no table");
@@ -880,7 +789,13 @@ describe("mistakes", () => {
       title = this.#post.title;
     }
 
+    class Nothing extends View {
+      #post = join(Post, () => null);
+      title = this.#post.title;
+    }
+
     await expect(Limited.query()).rejects.toThrow("conditions only");
+    await expect(Nothing.query()).rejects.toThrow("conditions only");
     await expect(Wider.query()).rejects.toThrow("conditions only");
   });
 });
@@ -948,7 +863,7 @@ describe("served", () => {
     await expect(User.query()).resolves.toEqual(before);
   });
 
-  it("will refuse a page left joining a View which can't be", async () => {
+  it("will refuse a left join", async () => {
     const { seed, PostCard, PublicUser } = setup();
     await seed();
     PublicUser.read = PostCard.read = () => true;
@@ -961,7 +876,8 @@ describe("served", () => {
       const card = where(Card, true);
       where(card.id).equal(user.id);
       return user;
-    }))).rejects.toThrow("can't be left joined");
+    }))).rejects.toThrow("PostCard is a View and can't be left joined");
+    expect(() => Query(where => { where(PostCard, true); })).toThrow("PostCard is a View and can't be left joined");
   });
 
   it("will fail a page's Query over a broken View, not explaining it", async () => {

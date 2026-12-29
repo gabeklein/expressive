@@ -2723,16 +2723,6 @@ describe("view", () => {
     label = this.#tag.label;
   }
 
-  class Maybe extends View {
-    #post = join(Post);
-    #tag = join(Tag, (tag, where) => {
-      where(tag.id).equal(this.#post.id);
-      where(tag.label).equal("a");
-    }, true);
-
-    label = this.#tag.label;
-  }
-
   const made = new Date(1e12);
   const ONE = { id: 1, title: "One", made, by: "Ann", team: "Core", editor: "Bob", editors: "Core" };
   const TWO = { id: 2, title: "Two", made, by: "Bob", team: "Core", editor: undefined, editors: undefined };
@@ -2763,8 +2753,6 @@ describe("view", () => {
       { id: 1, title: "One", label: "a" },
       { id: 2, title: "One", label: "b" }
     ]);
-
-    expect((await Maybe.query({ id: asc() })).map(row => row.label)).toEqual(["a", undefined, undefined]);
   })
 
   it("will filter by a relation's column", async () => {
@@ -2810,14 +2798,6 @@ describe("view", () => {
       where(card.editor!).equal(user.name);
       return card;
     })).resolves.toEqual([ONE]);
-
-    await expect(Query(where => {
-      const post = where(Post);
-      const user = where(PublicUser, true);
-      where(user.id!).equal(post.id);
-      where(post.id).asc();
-      return user.name;
-    })).resolves.toEqual(["Ann", "Bob", undefined]);
   })
 
   it("will keep to reads", async () => {

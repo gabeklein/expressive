@@ -1,4 +1,4 @@
-import { SHARED } from '../Connection';
+import { INLINE, SHARED } from '../Connection';
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
@@ -202,12 +202,10 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       admit(found);
       types.push(found);
 
-      try {
-        proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
-      }
-      catch (error) {
-        throw table.optional ? new RemoteError("invalid", (error as Error).message) : error;
-      }
+      if (table.optional && INLINE in found)
+        throw new RemoteError("invalid", `${found.name} is a View and can't be left joined.`);
+
+      proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
     }
 
     if (builder.tables.size == size)

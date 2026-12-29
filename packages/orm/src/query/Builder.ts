@@ -34,7 +34,6 @@ declare namespace Builder {
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
-/** Tables a later condition filters by, not joins by - a relation's, or one left joined in a `View`. */
 const RELATED = new WeakSet<Builder.ITable>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
@@ -269,7 +268,10 @@ class Builder {
       if (typeof arg2 == "object")
         throw readonly(type);
 
-      return (type as any)[INLINE](this, arg2 === true);
+      if (arg2)
+        throw new Error(`${type.name} is a View and can't be left joined.`);
+
+      return (type as any)[INLINE](this);
     }
 
     const { fields, schema } = type;
@@ -658,6 +660,5 @@ export {
   NESTED,
   readonly,
   relate,
-  RELATED,
   thenable
 };
