@@ -1389,6 +1389,15 @@ describe("generator", () => {
       where(Foo);
       where(Bar);
     })).toThrow("Table bar has no joins.");
+
+    class Baz extends Table {
+      bar = one(Bar);
+    }
+
+    expect(() => Query(where => {
+      where(Foo);
+      return where(Baz).bar.id;
+    })).toThrow("Table baz has no joins.");
   })
 
   it("will throw for an empty update", () => {
