@@ -23,6 +23,8 @@ function isHoisted(type: unknown, props: Record<string, any>) {
   return HOISTED.has(type as string) && props.itemProp == null && props.itemprop == null;
 }
 
+const DETAIL = /^(og:(?:image|video|audio)):.+/;
+
 /**
  * What a head element says about the page, which one other element says at a time. Undefined for one that adds up, as a stylesheet does.
  *
@@ -32,9 +34,9 @@ function headKey(tag: string, get: (name: string) => unknown) {
   if (tag == 'title') return tag;
   if (tag == 'link') return String(get('rel')).toLowerCase() == 'canonical' ? 'canonical' : undefined;
 
-  const name = tag == 'meta' && (get('name') ?? get('property'));
+  const name = tag == 'meta' && (get('name') || get('property'));
 
-  return name ? `meta ${String(name).toLowerCase().split(':', 2).join(':')}` : undefined;
+  return name ? `meta ${String(name).toLowerCase().replace(DETAIL, '$1')}` : undefined;
 }
 
 function isStringified(key: string) {

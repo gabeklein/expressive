@@ -1,7 +1,7 @@
-import { Component } from '@expressive/mvc';
+import { Component, pending } from '@expressive/mvc';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { flushMicrotasks, lazy, mount } from '../test.setup';
+import { flushMicrotasks, lazy, mount, until } from '../test.setup';
 import { Portal, hydrate, render } from './index';
 import { renderToString } from './server';
 
@@ -93,6 +93,55 @@ describe('head', () => {
     expect(list()).toEqual(['shell', '1']);
   });
 
+  it('will treat other names in parts as their own', () => {
+    const Post = () => <><meta property="al:ios:url" content="post" /><title>One</title><title>Two</title></>;
+    const release = render(<div><meta property="al:ios:app_name" content="App" /><Post /></div>, document.body);
+
+    expect(list()).toEqual(['App', 'post']);
+    expect([...document.head.querySelectorAll('title')].map((each) => each.textContent)).toEqual(['Two']);
+    release();
+  });
+
+  it('will show the last mounted of separate trees', () => {
+    const first = render(<title>First</title>, document.createElement('div'));
+    const second = render(<title>Second</title>, document.createElement('div'));
+
+    expect(document.title).toBe('Second');
+    second();
+    expect(document.title).toBe('First');
+    first();
+  });
+
+  it('will leave out a page still held by a transition', async () => {
+    const [Lazy, loaded] = lazy<{ default: () => Component.Node }>();
+
+    class Tabs extends Component {
+      next = false;
+      fallback = <i>wait</i>;
+
+      render() {
+        return this.next ? <Next /> : <p>old</p>;
+      }
+    }
+
+    const Next = () => <><title>Next</title>{about('next')}<Lazy /></>;
+    const [tabs, root, release] = mount(Tabs);
+
+    const moved = pending(() => (tabs.next = true));
+    await until(() => expect(Lazy).toHaveBeenCalled());
+    expect(root.textContent).toBe('old');
+    expect(list()).toEqual([]);
+    expect(document.title).toBe('');
+
+    loaded.resolve({ default: () => <b>ready</b> });
+    await moved;
+    await until(() => expect(root.textContent).toBe('ready'));
+    expect(list()).toEqual(['next']);
+    expect(document.title).toBe('Next');
+
+    release();
+  });
+
   it('will follow an element that changes what it says', async () => {
     class Card extends Component {
       name = 'description';
@@ -161,6 +210,49 @@ describe('head', () => {
     expect(list()).toEqual(['layout']);
 
     release();
+  });
+
+  it('will rank components inside one portal by nesting', async () => {
+    const Inner = () => about('inner');
+
+    class Outer extends Toggles {
+      page = false;
+
+      render() {
+        return <Portal into={document.body}><section>{this.page && <Inner />}</section>{about('outer')}</Portal>;
+      }
+    }
+
+    class Shell extends Component {
+      outer = new Outer();
+
+      render() {
+        return <Portal into={document.body}><Panel>{this.outer}</Panel></Portal>;
+      }
+    }
+
+    const Panel = ({ children }: { children?: Component.Node }) => <>{about('panel')}{children}</>;
+    const [shell, , release] = mount(Shell);
+
+    expect(list()).toEqual(['outer']);
+
+    shell.outer.page = true;
+    await flushMicrotasks();
+    expect(list()).toEqual(['inner']);
+
+    release();
+  });
+
+  it('will keep a default a replaced element repeats', async () => {
+    document.head.innerHTML = '<meta name="description" content="layout">';
+
+    const { head, html } = await renderToString(<Site />);
+
+    document.head.insertAdjacentHTML('afterbegin', head);
+    document.body.innerHTML = html;
+    hydrate(<Site />, document.body)();
+
+    expect(list()).toEqual(['layout']);
   });
 
   it('will agree with the server, and hydrate over what it left', async () => {

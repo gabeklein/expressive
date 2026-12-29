@@ -8,15 +8,9 @@ interface Head {
   tags: Map<Fiber, globalThis.Node>;
   /** Tags the document came with, out while one replaces them, by what holds their place. */
   defaults: Map<Element, Comment>;
+  /** Tags mounted over the server's markup, until the pass ends. */
+  adopting: Set<Fiber>;
   due?: boolean;
-}
-
-interface Tag {
-  element: Element;
-  from: globalThis.Node;
-  key?: string;
-  place: globalThis.Node;
-  spot: globalThis.Node;
 }
 
 const RANGE = /^\/?(component|function|portal-root)$/;
@@ -59,42 +53,56 @@ function positionOf(node: globalThis.Node) {
   }
 }
 
+/** By place in the document - none between separate trees, which leaves tags as they mounted. */
 function order(a: globalThis.Node, b: globalThis.Node) {
-  return a === b ? 0 : a.compareDocumentPosition(b) & 4 ? -1 : 1;
+  const position = a.compareDocumentPosition(b);
+
+  return position & 1 ? 0 : position & 4 ? -1 : position && 1;
+}
+
+/** Of tags saying the same thing, those of the innermost component. */
+function innermost(tags: Fiber[]) {
+  const ranked = tags
+    .map((fiber) => ({ fiber, spot: fiber.start, ...positionOf(fiber.start) }))
+    .sort((a, b) => order(a.place, b.place) || order(a.from, b.from) || order(a.spot, b.spot));
+  const last = ranked[ranked.length - 1];
+
+  return ranked.filter((tag) => tag == last || tag.from === last.from && elementOf(tag.fiber).localName != 'title').map((tag) => tag.fiber);
 }
 
 /** Keep the innermost component's tags for each key in the document, and the rest out of it. */
-function arrange(head: Element, { defaults, tags }: Head) {
+function arrange(head: Element, { adopting, defaults, tags }: Head) {
   const present = [...tags.keys()].filter((fiber) => fiber.portalStart!.parentNode === head);
   const own = new Set([...tags.keys()].map(elementOf));
-  const shown = new Map<string, Tag[]>();
-  const rendered = present
-    .filter((fiber) => fiber.start.getRootNode() === tags.get(fiber)!.getRootNode())
-    .map((fiber): Tag => ({ element: elementOf(fiber), spot: fiber.start, key: keyOf(elementOf(fiber)), ...positionOf(fiber.start) }))
-    .sort((a, b) => order(a.place, b.place) || order(a.from, b.from) || order(a.spot, b.spot));
+  const said = new Map<string, Fiber[]>();
+  const shown = new Set<Fiber>();
 
-  for (const tag of rendered) {
-    if (!tag.key) continue;
+  for (const fiber of present) {
+    const key = keyOf(elementOf(fiber));
 
-    const group = shown.get(tag.key);
-
-    if (group && tag.key != 'title' && group[0].from === tag.from) group.push(tag);
-    else shown.set(tag.key, [tag]);
+    if (!key) shown.add(fiber);
+    else if (fiber.start.getRootNode() === tags.get(fiber)!.getRootNode()) said.set(key, [...said.get(key) || [], fiber]);
   }
+
+  for (const same of said.values())
+    for (const fiber of same.length > 1 ? innermost(same) : same) shown.add(fiber);
 
   for (const fiber of present) {
     const element = elementOf(fiber);
-    const key = keyOf(element);
-    const wins = !key || shown.get(key)?.some((tag) => tag.element === element);
 
-    if (!wins) element.remove();
-    else if (element.parentNode !== head) head.insertBefore(element, fiber.portalEnd!);
+    if (!shown.has(fiber)) element.remove();
+    else {
+      if (element.parentNode !== head) head.insertBefore(element, fiber.portalEnd!);
+      if (adopting.has(fiber)) retire(element, head, own, defaults);
+    }
   }
+
+  adopting.clear();
 
   for (const element of [...head.children]) {
     const key = keyOf(element);
 
-    if (own.has(element) || !key || !shown.has(key)) continue;
+    if (own.has(element) || !key || !said.has(key)) continue;
 
     const place = head.ownerDocument.createComment('');
 
@@ -103,15 +111,14 @@ function arrange(head: Element, { defaults, tags }: Head) {
   }
 
   for (const [element, place] of defaults)
-    if (!shown.has(keyOf(element)!)) {
+    if (!said.has(keyOf(element)!)) {
       place.replaceWith(element);
       defaults.delete(element);
     }
 }
 
 /** Retire the server's copy of a head element once the client's mounts over it. */
-function retire(element: Element, head: Element, { defaults, tags }: Head) {
-  const own = new Set([...tags.keys()].map(elementOf));
+function retire(element: Element, head: Element, own: Set<Element>, defaults: Map<Element, Comment>) {
   const twin = [...head.children, ...defaults.keys()].find((each) => !own.has(each) && each.outerHTML == element.outerHTML);
 
   if (!twin) return;
@@ -136,7 +143,7 @@ function portaled(fiber: Fiber, adopting: boolean) {
   if (!(LEAD in fiber.props!)) return;
 
   const head = fiber.portalContainer as Element;
-  const state: Head = heads.get(head) || { tags: new Map(), defaults: new Map() };
+  const state: Head = heads.get(head) || { tags: new Map(), defaults: new Map(), adopting: new Set() };
   const { tags } = state;
 
   heads.set(head, state);
@@ -144,7 +151,7 @@ function portaled(fiber: Fiber, adopting: boolean) {
   if (fiber.dead) tags.delete(fiber);
   else if (!tags.has(fiber)) {
     tags.set(fiber, activeRoot().container);
-    if (adopting) retire(elementOf(fiber), head, state);
+    if (adopting) state.adopting.add(fiber);
   }
 
   if (state.due) return;

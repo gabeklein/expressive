@@ -333,7 +333,7 @@ return <Portal into={document.body}><Dialog /></Portal>;
 Of those saying the same thing, only the innermost component's stay in the document, whichever mounted first; unmounting restores the next one out:
 
 - The same thing: a title, a meta with the same `name` or `property`, or `<link rel="canonical">`. Other links and metas add up.
-- `og:image` and its details (`og:image:width`) count as one, so a page's image replaces the layout's with its details.
+- `og:image`, `og:video` and `og:audio` each count as one with their details (`og:image:width`), so a page's image replaces the layout's and its details.
 - One component's repeats stay together, as several `og:image`. Of its titles, the last.
 - Between components not inside one another, the later in the page wins.
 - Elements already in the document's head are the outermost.
