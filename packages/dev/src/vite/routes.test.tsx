@@ -696,7 +696,7 @@ describe("staticPaths", () => {
     });
 
     expect(found.paths.sort()).toEqual(["/", "/about", "/docs", "/space"]);
-    expect(found.sources.map(file => file.split("/app/")[1]).sort()).toEqual(["(blog)/[slug].tsx", "(docs)/[...rest].tsx"]);
+    expect(found.sources.map(file => file.split("/app/").pop()).sort()).toEqual(["(blog)/[slug].tsx", "(docs)/[...rest].tsx"]);
   });
 });
 
