@@ -66,6 +66,18 @@ it("will import route modules in Node with the app's aliases, api/ and the built
   expect([...await modules.exports("export const a = 1; export default 2;", "/x.ts")]).toEqual(["a", "default"]);
 });
 
+it("will load a page of JSX from a package without the platform, with the app's", async () => {
+  const root = project({
+    "site/node_modules/@expressive/web/package.json": JSON.stringify({ name: WEB, type: "module", exports: { ".": "./index.js", "./*": "./index.js" } }),
+    "site/node_modules/@expressive/web/index.js": "export const jsx = type => type; export const jsxDEV = jsx;",
+    "site/app/index.tsx": 'export { default, shown } from "../../ui/button";',
+    "ui/button.tsx": "export default () => null; export const shown = <b />;",
+  });
+  const [page] = await routeModules(join(root, "site"), WEB).load([join(root, "site/app/index.tsx")]);
+
+  expect(page).toMatchObject({ module: { shown: "b" } });
+});
+
 it("will load a route module once for reads that share loads, until a file it evaluated changes", async () => {
   const root = project({
     "lib/shared.ts": "export const shared = 'first';",

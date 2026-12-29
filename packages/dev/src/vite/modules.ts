@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { loadConfigFromFile, loadEnv, mergeConfig, normalizePath, runnerImport, type InlineConfig, type Plugin, type PluginOption, type EnvironmentModuleGraph, type Rollup, type UserConfig } from "vite";
 import type { ModuleRunner } from "vite/module-runner";
@@ -14,6 +14,18 @@ import { scanExports } from "./scan";
 
 /** The dev server environment route modules load in for generation - the app's config, with server code stubbed. */
 export const ROUTES_ENV = "expressive_routes";
+
+/**
+ * Packages every importer takes from the app, for `resolve.dedupe`.
+ *
+ * Compiling adds imports of the platform's JSX, and in dev of mvc, to source of a package which may have neither.
+ * Vite looks for these from the app's root alone, so mvc is left out where the root doesn't reach it.
+ */
+export function appOwned(root: string, platform: string) {
+  const holds = (dir: string): boolean => existsSync(join(dir, "node_modules/@expressive/mvc/package.json")) || (dir !== dirname(dir) && holds(dirname(dir)));
+
+  return holds(root) ? [platform, "@expressive/mvc"] : [platform];
+}
 
 const ENTRY = "expressive:route-modules";
 const CALLS = "\0expressive:call:";
@@ -180,7 +192,7 @@ export function routeModules(root: string, name: string, { resolve, mode }: Pick
       define: Object.fromEntries(Object.entries(env).map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)])),
       configFile: false,
       logLevel: "silent",
-      resolve,
+      resolve: { ...resolve, dedupe: [...(resolve?.dedupe ?? []), ...appOwned(root, name)] },
       oxc: { jsx: { runtime: "automatic", importSource: name } },
       plugins: [plugin],
     } satisfies InlineConfig);
