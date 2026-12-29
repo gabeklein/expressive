@@ -2205,6 +2205,46 @@ describe("column conditions", () => {
     })).toBe(1);
   })
 
+  it("will join by a condition naming a later table", async () => {
+    await seed();
+    await Copy.insert({ item: 1 });
+
+    const count = (linked: boolean) => Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+      const copy = where(Copy);
+
+      where(part.x).equal(copy.item);
+      where(linked ? copy.item : part.item).equal(item.code);
+    });
+
+    expect(await count(false)).toBe(3);
+    expect(await count(true)).toBe(3);
+  })
+
+  it("will throw for an update through a left join", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      const item = where(Item);
+      const part = where(Part, true);
+
+      where(part.item!).equal(item.code);
+      where(item).update({ a: 7 });
+    })).toThrow("Can't update through part, a left-joined table.");
+  })
+
+  it("will match nothing by an empty argument", async () => {
+    await seed();
+
+    const equal = Query(where => (a: number | undefined) => {
+      where(where(Item).a).equal(a);
+    });
+
+    expect(await equal(1)).toBe(2);
+    expect(await equal(null as any)).toBe(0);
+  })
+
   it("will update through a join", async () => {
     await seed();
 

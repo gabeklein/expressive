@@ -664,8 +664,8 @@ describe("join", () => {
         COUNT(*)
       FROM
         foo
-        INNER JOIN bar ON bar.color = foo.color
-        AND foo.name = bar.name"
+        INNER JOIN bar ON foo.name = bar.name
+        AND bar.color = foo.color"
     `);
   })
 

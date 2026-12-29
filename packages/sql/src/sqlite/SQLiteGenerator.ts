@@ -57,6 +57,10 @@ export class SQLiteGenerator extends Generator {
 
     const using = Array.from(tables.values()).filter(table => table !== main);
 
+    for (const { name, optional } of using)
+      if (optional)
+        throw new Error(`Can't update through ${name}, a left-joined table.`);
+
     if (using.length)
       output.push('FROM', using.map(table => table.name).join(', '));
 

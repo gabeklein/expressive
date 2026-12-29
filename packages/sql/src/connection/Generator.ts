@@ -18,8 +18,8 @@ function isValue(input: unknown){
   );
 }
 
-function touches({ left, right }: Cond, table: Builder.ITable){
-  return left.table === table || (right as Field | DataField).table === table;
+function tablesOf({ left, right }: Cond){
+  return right instanceof Field || right instanceof DataField ? [left.table!, right.table!] : [left.table!];
 }
 
 /**
@@ -191,28 +191,32 @@ export class Generator {
     return `${side(left, false)} ${operator} ${side(right, true)}`;
   }
 
-  /** `JOIN` clauses for every table read but `main`. Throws for a table without a join condition. */
+  /** `JOIN` clauses for every table read but `main`, each condition on the last table it names. */
   protected joins(main: Builder.ITable){
     const { inserts, tables } = this.query;
+    const joins = Array.from(tables.values(), table => table.joins).flat();
+    const placed = new Set([main]);
     const output: string[] = [];
 
     for(const table of tables.values()){
       if(table === main || inserts.has(table))
         continue;
 
-      const { name, optional } = table;
-      const on = [...table.joins, ...main.joins.filter(cond => touches(cond, table))];
+      placed.add(table);
 
-      if(!on.length)
-        throw new Error(`Table ${name} has no joins.`);
+      const mode = table.optional ? "LEFT" : "INNER";
+      const conds: string[] = [];
 
-      const mode = optional ? "LEFT" : "INNER";
-      const conds = on.map(cond => {
-        this.joined.add(cond);
-        return this.filter(cond.left, cond.op, cond.right);
-      });
+      for(const cond of joins){
+        const uses = tablesOf(cond);
 
-      output.push(`${mode} JOIN ${this.table(table)} ON ${conds.join(' AND ')}`);
+        if(uses.includes(table) && uses.every(other => placed.has(other))){
+          this.joined.add(cond);
+          conds.push(this.filter(cond.left, cond.op, cond.right));
+        }
+      }
+
+      output.push(`${mode} JOIN ${this.table(table)} ON ${conds.join(' AND ') || '1 = 1'}`);
     }
 
     if(output.length)
@@ -368,7 +372,7 @@ export class Generator {
     const joins = Array.from(tables.values(), table => table.joins).flat();
 
     for (const table of tables.values())
-      if (table !== main && !inserts.has(table) && !joins.some(cond => touches(cond, table)))
+      if (table !== main && !inserts.has(table) && !joins.some(cond => tablesOf(cond).includes(table)))
         throw new Error(`Table ${table.name} has no joins.`);
 
     const output = joins
