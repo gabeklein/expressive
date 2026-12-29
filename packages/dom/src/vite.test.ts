@@ -38,6 +38,9 @@ interface Run {
   plugin?: Plugin;
 }
 
+/** Names a module may declare for itself, so the injected code can't use them bare. */
+const OWN = ['URL', 'Number', 'Object', 'console', 'sessionStorage', 'dispatchEvent', 'CustomEvent', 'location'];
+
 async function run(code: string, options: Run) {
   const { locals, replace = {}, before, next, ssr = false, data = {}, at, plugin } = options;
   const output = await inject(code, ssr, plugin);
@@ -45,12 +48,13 @@ async function run(code: string, options: Run) {
   const body = output.replace(/^(import|export) .*$/gm, '').replaceAll('import.meta.hot', 'hot').replace('import.meta.url', JSON.stringify(url));
   const hot = { data: Object.assign(data, before && { expressive: before }), accept: vi.fn(), invalidate: vi.fn() };
   const location = ssr ? undefined : { reload: vi.fn() };
+  const host = { console, CustomEvent, dispatchEvent: (event: Event) => dispatchEvent(event), location, sessionStorage, URL };
   const accept = vi.fn((_id: string, classes: Record<string, unknown>) => ({ ...classes, ...replace }));
 
   const refresh = vi.fn();
 
-  const taken = new Function('hot', 'location', '__accept', '__Model', '__refresh', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
-    hot, location, accept, Model, refresh, ...Object.values(locals)
+  const taken = new Function(...OWN, 'hot', 'globalThis', '__accept', '__Model', '__refresh', ...Object.keys(locals), `${body}\nreturn { ${Object.keys(locals).join(', ')} };`)(
+    ...OWN, hot, host, accept, Model, refresh, ...Object.values(locals)
   );
 
   if ('next' in options) hot.accept.mock.calls[0][0](next);
