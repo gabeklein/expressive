@@ -772,7 +772,7 @@ await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
 await PostCard.get(1);
 ```
 
-It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks a column and doesn't compute; a getter or method can. Mark each join `private`, so it isn't taken for part of the row. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation, an object of columns, or a join another field holds throws. Mark each join `private`, so it isn't taken for part of the row. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
 
 A join after the first needs a condition comparing its columns to one from a join above it:
 

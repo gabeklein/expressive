@@ -796,7 +796,7 @@ describe("mistakes", () => {
   });
 
   it("will throw for a column of its own, or an unknown one", () => {
-    const { Post, User } = setup();
+    const { User } = setup();
 
     class Own extends View {
       private user = join(User);
@@ -814,11 +814,6 @@ describe("mistakes", () => {
       user = join(User);
     }
 
-    class Whole extends View {
-      private post = join(Post);
-      author = this.post.author;
-    }
-
     class Sum extends View {
       private user = join(User);
       next = this.user.id + 1;
@@ -831,9 +826,69 @@ describe("mistakes", () => {
 
     expect(() => Plain.fields).toThrow("join() is for a field of a View");
     expect(() => Sum.fields).toThrow(/symbol/i);
-    expect(() => Whole.fields).toThrow("Whole.author is a relation");
-    expect(() => Whole.fields).toThrow("Whole.author is a relation");
     expect(() => Memory.new([Own])).toThrow("leave it out");
+  });
+
+  it("will throw for columns nested in a field", async () => {
+    const { seed, Post, PublicUser, User } = setup();
+    await seed();
+
+    class Relation extends View {
+      private post = join(Post);
+      author = this.post.author;
+    }
+
+    class Again extends View {
+      private user = join(PublicUser);
+      name = this.user.name;
+      author = this.user;
+    }
+
+    class Shape extends View {
+      private user = join(User);
+      author = { name: this.user.name };
+    }
+
+    class Listed extends View {
+      private user = join(User);
+      author = [{ of: [this.user.name] }];
+    }
+
+    class Held extends View {
+      private user = join(User);
+      author = { user: this.user };
+    }
+
+    class Spread extends View {
+      private user = join(User);
+      author = { ...this.user };
+    }
+
+    for (const type of [Relation, Again, Shape, Listed, Held, Spread])
+      for (let i = 0; i < 2; i++)
+        expect(() => type.fields).toThrow(`${type.name}.author isn't one column`);
+
+    class Assigned extends View {
+      private user = join(User);
+      name = this.user.name;
+      protected all: unknown = Object.assign(this, this.user);
+    }
+
+    expect(() => Assigned.fields).toThrow("can't spread a join");
+
+    const loop: Any = { text: "own", at: new Date(0), tags: [1] };
+
+    loop.self = loop;
+
+    class Extra extends View {
+      private user = join(PublicUser);
+      name = this.user.name;
+      note = loop;
+    }
+
+    expect([...Extra.fields.keys()]).toEqual(["id", "name"]);
+    await expect(Extra.query({ id: 1 })).resolves.toEqual([{ id: 1, name: "Ann" }]);
+    expect((await Extra.get(1)).note.text).toBe("own");
   });
 
   it("will throw for more than conditions in a join", async () => {

@@ -50,6 +50,9 @@ const REFS = new WeakMap<Field, Ref>();
 /** What a field may be given of a class's columns - true for the join itself, false for a relation. */
 const JOINED = new WeakMap<object, boolean>();
 
+/** Copied where a join is spread, which gives none of its columns. */
+const SPREAD = Symbol("spread");
+
 let current: Definition | undefined;
 let recording: Recording | undefined;
 let tokens = new Map<unknown, Ref>();
@@ -153,7 +156,7 @@ function refuse(message: string){
 
 function pick(type: Type.Class, join: number, path: string[], nullable: boolean): any {
   const within = current;
-  const columns = new Proxy({}, {
+  const columns = new Proxy({ [SPREAD]: true }, {
     get(_, key){
       if (typeof key != "string")
         return;
@@ -589,18 +592,40 @@ abstract class View extends Type {
   }
 }
 
+/** Whether a field holds more than one column - a relation, or an object or array of what a join gives. */
+function nests(value: unknown, seen = new Set<unknown>()): boolean {
+  if (JOINED.has(value as object))
+    return !!seen.size || !JOINED.get(value as object);
+
+  const held = Object(value);
+
+  if (seen.has(value) || !Array.isArray(held) && Object.getPrototypeOf(held) !== Object.prototype)
+    return false;
+
+  seen.add(value);
+
+  return SPREAD in held || Object.values(held).some(item => tokens.has(item) || nests(item, seen));
+}
+
 View.on({
   setup(self){
     current = undefined;
 
+    const held = new Set<unknown>();
+
+    if (SPREAD in self)
+      throw new Error(`${self.constructor.name} can't spread a join - a View takes a class's columns one by one.`);
+
     for (const key of Object.keys(self)) {
-      const joined = JOINED.get(Object.getOwnPropertyDescriptor(self, key)!.value);
+      const { value } = Object.getOwnPropertyDescriptor(self, key)!;
 
-      if (joined === false)
-        throw new Error(`${self.constructor.name}.${key} is a relation - a View takes its columns one by one.`);
+      if (held.has(value) || nests(value))
+        throw new Error(`${self.constructor.name}.${key} isn't one column - a View takes a class's columns one by one.`);
 
-      if (joined)
+      if (JOINED.has(value)) {
+        held.add(value);
         delete (self as any)[key];
+      }
     }
   }
 });
