@@ -1537,10 +1537,10 @@ describe("vite host", () => {
     expect(await (await handler.fetch(new Request("http://localhost/"), env)).json()).toEqual({ same: true });
     expect([...new Set(imports)].sort()).toEqual(["node:async_hooks"]);
     expect(code).not.toContain("index-dev-only");
-    expect(code).toMatch(/\/\/#region \S*rpc\/src\//);
+    expect(code).toMatch(/\/\/(?:#region)? \S*rpc\/src\//);
     expect(code).not.toMatch(/(from|import)\s*"node:(fs|path|util)"/);
     expect(code).not.toMatch(/octet-stream|immutable|function (layered|served|fileResponse|staticFile|local)\b|getBuiltinModule/);
-    expect(code).not.toMatch(/\/\/#region \S*(router|dom|env)\/src\/|\/\/#region \S*dev\/src\/client\//);
+    expect(code).not.toMatch(/\/\/(?:#region)? \S*(router|dom|env)\/src\/|\/\/(?:#region)? \S*dev\/src\/client\//);
     delete (globalThis as any).hostEnv;
   });
 
