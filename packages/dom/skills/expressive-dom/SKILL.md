@@ -328,7 +328,15 @@ return <Portal into={document.body}><Dialog /></Portal>;
 
 ## Head elements
 
-`<title>`, `<meta>` and `<link>` render into `document.head` from anywhere, leaving a `<!--portal-->` marker in place - write them where their data lives. A title goes ahead of the head's existing titles, so the latest mounted wins and unmounting restores the one before. Meta and link append and are not de-duplicated - the first matching one wins.
+`<title>`, `<meta>` and `<link>` render into `document.head` from anywhere, leaving a `<!--portal-->` marker in place - write them where their data lives.
+
+Of those saying the same thing, only the innermost component's stay in the document, whichever mounted first; unmounting restores the next one out:
+
+- The same thing: a title, a meta with the same `name` or `property`, or `<link rel="canonical">`. Other links and metas add up.
+- `og:image` and its details (`og:image:width`) count as one, so a page's image replaces the layout's with its details.
+- One component's repeats stay together, as several `og:image`. Of its titles, the last.
+- Between components not inside one another, the later in the page wins.
+- Elements already in the document's head are the outermost.
 
 They stay in place inside `<svg>` (not `<foreignObject>`), inside a shadow root, inside a `<head>` - including one a whole-document render writes - or with `itemProp` (microdata). Microdata props (`itemProp`, `itemScope`, `itemType`, `itemID`, `itemRef`) and `<meta charSet>`/`property` are typed with React's names.
 
@@ -342,7 +350,7 @@ render() {
 
 ## Server rendering
 
-`renderToString(node)` from `@expressive/dom/server` renders without a DOM and resolves to `{ html, css, head }`: the container's markup as `render()` leaves it, range comments included, the style rules it emitted, and its head elements - latest title first. Place `head` before any static `<title>` in the shell. Head elements inside a `<Portal>` are dropped, as the portal's content is.
+`renderToString(node)` from `@expressive/dom/server` renders without a DOM and resolves to `{ html, css, head }`: the container's markup as `render()` leaves it, range comments included, the style rules it emitted, and its head elements - the innermost of each, title first. Place `head` before any static `<title>` in the shell, and drop the shell's own tags for the same things. Head elements inside a `<Portal>` are dropped, as the portal's content is.
 
 ```tsx
 import { renderToString } from '@expressive/dom/server';
