@@ -105,7 +105,7 @@ describe("prerender", () => {
   it("will tell pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
     const { launch: real } = await vi.importActual<typeof import("./render")>("./render");
     const packages = fileURLToPath(new URL("../../../", import.meta.url));
-    const config = `export default { resolve: { alias: [
+    const config = `export default { build: { rolldownOptions: { checks: { pluginTimings: false } } }, resolve: { alias: [
       { find: /^@expressive\\/([^/]+)$/, replacement: ${JSON.stringify(packages)} + "$1/src" },
       { find: /^@expressive\\/([^/]+)\\/(.+)$/, replacement: ${JSON.stringify(packages)} + "$1/src/$2" },
     ] } };`;
