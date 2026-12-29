@@ -528,6 +528,12 @@ describe("vite host", () => {
     await vi.waitFor(async () => expect(await open()).toBe("broke"));
     edit("app/index.tsx", layout(""));
     await vi.waitFor(async () => expect(await open()).toBe("<title>Two</title>"));
+
+    edit("app/index.tsx", `export default () => <html><head><title>Page</title></head></html>;`);
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Page</title>"));
+    writeFileSync(join(root, "app/(about).tsx"), PAGE);
+    server.watcher.emit("add", join(server.config.root, "app/(about).tsx"));
+    await vi.waitFor(async () => expect(await open()).toContain("undefined"));
   });
 
   it("will create a platform with its plugins from a Vite config, giving way to the command's", async () => {
