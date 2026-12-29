@@ -2,6 +2,7 @@
 "@expressive/web": minor
 "@expressive/dev": minor
 "@expressive/dom": minor
+"@expressive/jsx": patch
 ---
 
 The root route's `Layout` can return the whole document - `<html>`, `<head>` and `<body>` around `{children}` - in place of an `index.html`.

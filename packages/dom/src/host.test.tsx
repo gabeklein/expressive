@@ -307,6 +307,35 @@ describe('head elements', () => {
     html.removeAttribute('class');
   });
 
+  it('will keep its head and html as they update behind a fallback', async () => {
+    const [Lazy, loaded] = lazy<{ default: () => Component.Node }>();
+
+    class Page extends Component {
+      name = 'one';
+      show = false;
+      fallback = <i>wait</i>;
+
+      render() {
+        return <html lang={this.name}><head><title>{this.name}</title></head><body>{this.show && <Lazy />}</body></html>;
+      }
+    }
+
+    const [page, root, release] = mount(Page);
+
+    page.show = true;
+    await flushMicrotasks();
+    page.name = 'two';
+    await flushMicrotasks();
+    expect(root.textContent).toBe('wait');
+
+    loaded.resolve({ default: () => <b>ready</b> });
+    await flushMicrotasks();
+    expect([root.textContent, document.title, document.documentElement.lang]).toEqual(['ready', 'two', 'two']);
+    expect(document.querySelectorAll('title')).toHaveLength(1);
+
+    release();
+  });
+
   it('will leave html, head and body elements of a whole document as they are', () => {
     const other = document.implementation.createHTMLDocument();
 

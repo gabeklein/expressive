@@ -80,7 +80,7 @@ function unwrap(value: VNode, parent: globalThis.Node): RenderNode {
   const into = offstage(activeDocument());
   const host = hostOf(parent) as Element;
 
-  if (host.nodeType == 9 || host.localName == 'html' || parent === into) return value;
+  if (host.nodeType == 9 || host.localName == 'html' || host === into as globalThis.Node) return value;
   if (value.type == 'head') return vnode(PORTAL, { into, children }, value.key);
 
   return vnode(Fragment, { children: [vnode(PORTAL, { into, children: vnode(value.type, props) }), children] }, value.key);
