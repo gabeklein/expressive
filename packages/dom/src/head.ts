@@ -8,9 +8,9 @@ interface Head {
   tags: Map<Fiber, globalThis.Node>;
   /** Tags the document came with, out while one replaces them, by what holds their place. */
   defaults: Map<Element, Comment>;
-  /** Tags mounted over the server's markup, until the pass ends. */
   /** Server copies of stylesheets, each in the head until the client's, by it, loads or goes. */
   leaving: Map<Element, Element>;
+  /** Tags mounted over the server's markup, until the pass ends. */
   adopting: Set<Fiber>;
   due?: boolean;
 }

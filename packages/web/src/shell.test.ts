@@ -98,10 +98,10 @@ it("will put what a layout says of the document over the shell's own", () => {
 it("will find the shell's own html and body tags, whatever else reads as one", () => {
   const said = { html: ` hidden=""`, body: ` data-c="3" class="app"`, head: "" };
   const link = `<link rel="icon" href="/i.svg">`;
-  const html = filled(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden><head><meta content="<body>"><script>"<body>"</script><noscript><body></noscript></head><BODY data-b="1"DATA-C="2"><body-part></body-part><div id="root"></div></BODY></HTML>`, { path: "/", html: "", css: "", head: link, shell: said });
+  const html = filled(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden><head><title><body></title><meta content="<body>"><script>"<body>"</script><noscript><body></noscript></head><BODY data-b="1"DATA-C="2"><body-part></body-part><div id="root"></div></BODY></HTML>`, { path: "/", html: "", css: "", head: link, shell: said });
 
   expect(html).toContain(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden="">`);
-  expect(html).toContain(`<meta content="<body>"><script>"<body>"</script><noscript><body></noscript>`);
+  expect(html).toContain(`<title><body></title><meta content="<body>"><script>"<body>"</script><noscript><body></noscript>`);
   expect(html).toContain(`<BODY data-b="1" data-c="3" class="app"><body-part>`);
   expect(html.split("<link")).toHaveLength(3);
 });
