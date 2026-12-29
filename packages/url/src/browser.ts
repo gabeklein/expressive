@@ -35,8 +35,11 @@ export class BrowserRouter extends Router {
     else if (delta) history.go(delta);
   }
 
-  protected new(): (() => void) | void {
-    if (typeof window == 'undefined') return super.new();
+  protected new() {
+    if (typeof window == 'undefined') {
+      this.entries = [this.url];
+      return () => {};
+    }
 
     this.locate(current());
     bindLocation(this);

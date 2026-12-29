@@ -150,6 +150,17 @@ describe('BrowserRouter', () => {
     });
   });
 
+  it('will leave its path as given without a window', () => {
+    withWindow(undefined, () => {
+      for (const path of ['/café', '/a b', '/x/../y', '//other/z', '/p?q=1']) {
+        const server = BrowserRouter.new({ path });
+
+        expect(server.path).toBe(path);
+        server.set(null);
+      }
+    });
+  });
+
   it('will keep history in memory without a window', async () => {
     const saved = window;
     const server = withWindow(undefined, () => BrowserRouter.new());
