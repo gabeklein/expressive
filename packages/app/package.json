@@ -1,6 +1,7 @@
 {
   "name": "@expressive/app",
   "version": "0.0.0",
+  "private": true,
   "description": "Native apps on Expressive: pages from files and server calls, rendered to NativeScript views. Experimental.",
   "license": "MIT",
   "author": {
