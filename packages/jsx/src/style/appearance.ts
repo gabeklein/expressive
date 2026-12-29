@@ -314,8 +314,9 @@ function writeMacroRules(scope: StyleScope, map: StyleMap, later: StyleMap[], fr
 
     if (key[0] == '_') output[key] = merge(output[key], entry as StyleMap);
     else if (isCondition(key)) {
-      const inner = later.map((map) => flatten(map[key], key)).filter(isObject);
-      const body = isObject(entry) && writeMacroRules(scope, entry, inner, frame);
+      const inner = later.filter((map) => Object.hasOwn(map, key)).map((map) => flatten(map[key], key));
+      const live = isObject(entry) && inner.every(isObject);
+      const body = live && writeMacroRules(scope, entry, inner as StyleMap[], frame);
 
       if (body) changed = true;
       output[key] = body || entry;

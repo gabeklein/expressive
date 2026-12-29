@@ -1687,11 +1687,13 @@ describe('conditions', () => {
       class Shade extends Panel {}
       class Bare extends Shade {}
       class Swapped extends Shade {}
+      class Dropped extends Shade {}
 
       sides(Awning, { peek: true });
       sides(Shade, { ':hover': { sneak: true } });
       sides(Bare, { ':hover': { sneak: false } });
       sides(Swapped, { ':hover': { sneak: false }, '@media print': { sneak: 'blue' } });
+      sides(Dropped, { ':hover': undefined, '@media print': { sneak: 'blue' } });
 
       expect(place(<Awning />).querySelector('div')!.className).toBe('Awning-group');
       expect(rules('Awning')).toEqual([
@@ -1709,6 +1711,8 @@ describe('conditions', () => {
       expect(rules('Swapped')).toEqual([
         '@media print { .Swapped_title-media_print { color: blue; } }'
       ]);
+
+      expect(place(<Dropped />).querySelector('b')!.className).toBe('Dropped_title-media_print');
     });
 
     it('will throw for a subcomponent', () => {
