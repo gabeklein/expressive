@@ -1,5 +1,6 @@
 export { Connection } from './Connection';
 export { default, Type } from './Type';
+export { join, View } from './View';
 export type { Columns, Compat, Insert } from './Type';
 export type { Infer, Key } from './fields';
 export { Field, json, key, str, num, bool, date, uuid, orNull, optional, unique, internal, index } from './fields';

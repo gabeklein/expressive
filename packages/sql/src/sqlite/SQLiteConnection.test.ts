@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, join as joined, json, key, lessThan, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, View } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 
 import { spy } from '../../test.setup';
@@ -2490,6 +2490,160 @@ describe("column conditions", () => {
         returns: { o: { f: [0, "id"] } }
       }
     })).toEqual({ data: [1] });
+  })
+})
+
+describe("view", () => {
+  class Team extends Type {
+    name = str();
+  }
+
+  class User extends Type {
+    name = str();
+    bio = str(null);
+    hash = str({ fallback: "none" });
+    team = one(Team);
+  }
+
+  class Post extends Type {
+    title = str();
+    draft = bool({ fallback: false });
+    made = date();
+    author = one(User);
+    editor = one(User, null);
+  }
+
+  class Tag extends Type {
+    label = str();
+    post = num();
+    first = num();
+  }
+
+  class PublicUser extends View {
+    private user = joined(User);
+    name = this.user.name;
+    bio = this.user.bio;
+  }
+
+  class PostCard extends View {
+    private post = joined(Post, (post, where) => {
+      where(post.draft).equal(false);
+      where(where(post.title).equal("One"), where(post.title).equal("Two"), where(post.title).equal("Three"));
+    });
+
+    title = this.post.title;
+    made = this.post.made;
+    by = this.post.author.name;
+    team = this.post.author.team.name;
+    editor = this.post.editor.name;
+    editors = this.post.editor.team.name;
+  }
+
+  class PostTag extends View {
+    private card = joined(PostCard);
+    private tag = joined(Tag, (tag, where) => {
+      where(tag.post).equal(this.card.id as number);
+      where(tag.post).equal(tag.first);
+    });
+
+    id = this.tag.id;
+    title = this.card.title;
+    label = this.tag.label;
+  }
+
+  class Maybe extends View {
+    private post = joined(Post);
+    private tag = joined(Tag, (tag, where) => {
+      where(tag.id).equal(this.post.id);
+      where(tag.label).equal("a");
+    }, true);
+
+    label = this.tag.label;
+  }
+
+  const made = new Date(1e12);
+  const ONE = { id: 1, title: "One", made, by: "Ann", team: "Core", editor: "Bob", editors: "Core" };
+  const TWO = { id: 2, title: "Two", made, by: "Bob", team: "Core", editor: undefined, editors: undefined };
+
+  async function seed(){
+    await TestConnection.new({ Team, User, Post, Tag });
+    await Team.insert({ name: "Core" });
+    await User.insert({ name: "Ann", bio: "hi", team: 1 });
+    await User.insert({ name: "Bob", team: 1 });
+    await Post.insert({ title: "One", made, author: 1, editor: 2 });
+    await Post.insert({ title: "Two", made, author: 2 });
+    await Post.insert({ title: "Three", made, author: 1, draft: true });
+    await Tag.insert({ label: "a", post: 1, first: 1 });
+    await Tag.insert({ label: "b", post: 1, first: 1 });
+    await Tag.insert({ label: "c", post: 2, first: 1 });
+  }
+
+  it("will read a join", async () => {
+    await seed();
+
+    await expect(PostCard.query({ id: asc() })).resolves.toEqual([ONE, TWO]);
+    await expect(PostCard.query({ made, team: "Core", editor: isNull() })).resolves.toEqual([TWO]);
+    await expect(PostCard.count({ title: isLike("T%") })).resolves.toBe(1);
+    await expect(PostCard.query({ id: asc() }, 1)).resolves.toEqual([ONE]);
+    expect((await PostCard.get(1)).columns).toEqual(ONE);
+
+    await expect(PostTag.query({ id: asc() })).resolves.toEqual([
+      { id: 1, title: "One", label: "a" },
+      { id: 2, title: "One", label: "b" }
+    ]);
+
+    expect((await Maybe.query({ id: asc() })).map(row => row.label)).toEqual(["a", undefined, undefined]);
+  })
+
+  it("will join in a Query", async () => {
+    await seed();
+
+    await expect(Query(where => {
+      const tag = where(Tag);
+      const card = where(PostCard);
+
+      where(card.id).equal(tag.post);
+      where(where(card.by).equal("Bob"), where(tag.label).equal("b"));
+      where(tag.id).asc();
+
+      return { label: tag.label, card };
+    })).resolves.toEqual([{ label: "b", card: ONE }, { label: "c", card: TWO }]);
+
+    await expect(Query(where => {
+      const card = where(PostCard);
+      where(card.by).equal(card.editor!);
+    })).resolves.toBe(0);
+
+    await expect(Query(where => {
+      const user = where(PublicUser);
+      const card = where(PostCard);
+      where(card.editor!).equal(user.name);
+      return card;
+    })).resolves.toEqual([ONE]);
+
+    await expect(Query(where => {
+      const post = where(Post);
+      const user = where(PublicUser, true);
+      where(user.id!).equal(post.id);
+      where(post.id).asc();
+      return user.name;
+    })).resolves.toEqual(["Ann", "Bob", undefined]);
+  })
+
+  it("will write one class's columns through to it", async () => {
+    await seed();
+
+    const full = await User.get(1);
+    const user = await PublicUser.get(1);
+
+    await user.set({ name: "Anna" });
+    expect(full.name).toBe("Anna");
+
+    await PublicUser.update({ name: "Bob" }, { bio: "yo" });
+    expect(await User.query({ id: 2 })).toEqual([{ id: 2, name: "Bob", bio: "yo", hash: "none", team: 1 }]);
+
+    await expect(PostCard.delete(1)).rejects.toThrow("read-only");
+    await expect(PublicUser.insert({ name: "x" })).rejects.toThrow("can't insert");
   })
 })
 

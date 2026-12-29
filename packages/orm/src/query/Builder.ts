@@ -1,3 +1,4 @@
+import { INLINE } from '../Connection';
 import { Field, omits, row } from '../Field';
 import type { Type } from '../Type';
 import { Query } from './Query';
@@ -55,6 +56,9 @@ class Builder {
   /** Tables by the column proxy handed to the query function. */
   tables = new Map<{}, Builder.ITable>();
   templates = new Set<QueryTemplate>();
+
+  _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[] }>();
+  _resolve?: (value: unknown) => unknown;
 
   deletes = new Set<Builder.ITable>();
   updates = new Map<Builder.ITable, Builder.Insert>();
@@ -181,13 +185,21 @@ class Builder {
   }
 
   table(proxy: {}){
-    const target = this.tables.get(proxy)!;
+    const view = this._views.get(proxy);
+    const target = this.tables.get(proxy) || view as unknown as Builder.ITable;
+
+    const write = () => {
+      if (view)
+        throw new Error(`${view.type.name} is a View - a Query writes to a class it joins.`);
+    };
 
     return <Query.Verbs<any>> {
       delete: () => {
+        write();
         this.deletes.add(target);
       },
       update: (data: Record<string, unknown>) => {
+        write();
         const updates: Builder.Insert = new Map();
 
         for (const key in data)
@@ -250,6 +262,13 @@ class Builder {
       throw new Error(
         `Joined entity ${type.name} does not share a connection with other tables in Query.`
       );
+
+    if (INLINE in type) {
+      if (typeof arg2 == "object")
+        throw new Error(`${type.name} is a View - a Query writes to a class it joins.`);
+
+      return (type as any)[INLINE](this, arg2 === true);
+    }
 
     const { fields, schema } = type;
     const { tables } = this;
@@ -373,6 +392,9 @@ class Builder {
     if (typeof right == "function")
       right = right();
 
+    if (this._resolve)
+      right = Array.isArray(right) ? right.map(this._resolve) : this._resolve(right);
+
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
 
@@ -383,6 +405,8 @@ class Builder {
         right.field = left;
         right.table.joins.push(where);
       }
+      else if (this._within(left.table!, right.table!))
+        this.filters.add(where);
       else
         left.table!.joins.push(where);
 
@@ -393,6 +417,13 @@ class Builder {
       right.digest = value => this.encode(left, value);
 
     return this.filters.add(left, op, right);
+  }
+
+  /** Whether a condition between two tables would land on a View's own left join, emptying its columns instead of filtering rows. */
+  _within(...sides: Builder.ITable[]){
+    const last = [...this.tables.values()].findLast(table => sides.includes(table))!;
+
+    return !!last.optional && [...this._views.values()].some(({ tables }) => tables.length > 1 && tables.includes(last));
   }
 
   /** Add in-memory rows as a table. */

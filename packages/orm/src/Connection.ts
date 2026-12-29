@@ -82,6 +82,14 @@ const LISTED = new WeakSet<Query.Table>();
 const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
+/** On a View - adds its joins to a `Query` builder, returning its columns. */
+const INLINE = Symbol("inline");
+/** On a View - whether it is read-only. */
+const FIXED = Symbol("fixed");
+/** On a View - reads its rows, as a connection's `select` does. */
+const SELECT = Symbol("select");
+/** Each View served to clients, by address - no connection lists one. */
+const SHARED = new Map<string, Query.Table>();
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
@@ -165,6 +173,9 @@ function place(connection: Connection, names: string[]){
 }
 
 function bound(type: Query.Table){
+  if (INLINE in type)
+    return type.connection;
+
   let own: PropertyDescriptor | undefined;
 
   while (!(own = Object.getOwnPropertyDescriptor(type, "connection")))
@@ -323,6 +334,9 @@ abstract class Connection extends Model {
     for (const [, type] of entries) {
       if (seen.has(type))
         throw new Error(`Type ${type.name} is bound twice.`);
+
+      if (INLINE in type)
+        throw new Error(`${type.name} is a View - leave it out of the connection.`);
 
       seen.add(type);
       check(new.target, type);
@@ -652,4 +666,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, FIXED, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SELECT, SHARED, VIEW };

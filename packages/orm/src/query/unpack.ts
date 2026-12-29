@@ -1,3 +1,4 @@
+import { SHARED } from '../Connection';
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
@@ -63,7 +64,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   const proxies: Record<string, unknown>[] = [];
   const values: unknown[] = [];
   const scopes = new Map<Entity, Type.Constraint[]>();
-  const tables = () => [...builder.tables.values()];
+  const slots: { fields: Map<string, Field>, tables: Builder.ITable[], own: Set<Cond> }[] = [];
 
   const inside = (type: Entity) => {
     const primary = type.fields.get("id")!;
@@ -83,7 +84,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     if (!inside(type)(field))
       throw new RemoteError("denied", `${type.name}.${ref[1]} can't be read.`);
 
-    return tables()[ref[0]].fields.get(ref[1])!;
+    return slots[ref[0]].fields.get(ref[1])!;
   };
 
   const bound = (value: unknown, check: (value: unknown) => unknown) => {
@@ -177,6 +178,8 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   list(tree.tables, TABLES).length || fail();
 
   for (const [i, table] of tree.tables.entries()) {
+    const { size } = builder.tables;
+
     if (!object(table))
       return fail();
 
@@ -188,7 +191,9 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       proxies.push(proxies[table.from[0]][table.from[1]] as Record<string, unknown>);
     }
     else {
-      const named = [...root.connection.using].filter(type => type.name === table.type) as Entity[];
+      const named = [...new Set([...root.connection.using, ...SHARED.values()])].filter(type => (
+        type.name === table.type && type.connection === root.connection
+      )) as Entity[];
       const found = named.includes(root) ? root : named.length == 1 ? named[0] : undefined;
 
       if (!found)
@@ -199,8 +204,18 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
     }
 
-    if (builder.tables.size != i + 1)
+    if (builder.tables.size == size)
       return fail();
+
+    const proxy = proxies[i];
+    const view = builder._views.get(proxy);
+    const tables = view ? view.tables : [builder.tables.get(proxy)!];
+
+    slots.push({
+      fields: (view || tables[0]).fields,
+      tables,
+      own: new Set("from" in table ? [] : tables.flatMap(table => table.joins))
+    });
   }
 
   for (const input of list(tree.where, NODES))
@@ -268,11 +283,15 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   else if (tree.returns !== undefined)
     return fail();
 
-  for (const [i, table] of tables().entries()) {
-    const earlier = tables().slice(0, i);
+  for (const [i, { fields, tables, own }] of slots.entries()) {
+    const earlier = slots.slice(0, i).flatMap(slot => slot.tables);
+    const [table] = tables;
+    const joins = [...tables.flatMap(table => table.joins), ...builder.filters.children].filter((item): item is Cond => (
+      item instanceof Cond && !own.has(item) && tables.includes(item.left.table!)
+    ));
     const reaches = (right: unknown) => right instanceof Field && earlier.includes(right.table!);
-    const joined = table.joins.some(({ op, right }) => op == "=" && reaches(right));
-    const ahead = table.joins.some(({ right }) => right instanceof Field && right.table !== table && !reaches(right));
+    const joined = joins.some(({ op, right }) => op == "=" && reaches(right));
+    const ahead = joins.some(({ right }) => right instanceof Field && !tables.includes(right.table!) && !reaches(right));
 
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
@@ -283,7 +302,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
         : `A condition between two columns starts with the joined table's.`);
 
     for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {
-      const left = table.fields.get(name)!;
+      const left = fields.get(name)!;
       const nothing = op == "IS NULL" || op == "IS NOT NULL";
       const cond = new Cond(left, nothing ? op == "IS NULL" ? "=" : "<>" : op, nothing ? null : stored(left, value));
 

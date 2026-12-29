@@ -1,7 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SELECT, SHARED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
@@ -1058,7 +1058,10 @@ abstract class Type extends Model {
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
-  protected static server(this: Type.Class, _served: { address: string }): (body: unknown) => Promise<unknown> {
+  protected static server(this: Type.Class, served: { address: string }): (body: unknown) => Promise<unknown> {
+    if (INLINE in this)
+      SHARED.set(served.address, this);
+
     return async body => (await import('./remote')).serve(this as unknown as typeof Type, body);
   }
 
@@ -1121,7 +1124,7 @@ async function select(
   from?: Type.Constraint[] | Type.Filter<any>,
   limit?: number,
   offset: number = 0
-){
+): Promise<any[]> {
   const { connection, subset, ref } = type;
   const constraints = Array.isArray(from) ? [...from] : buildConstraints({ ...from, ...subset });
   const query = [] as Type.Constraint[];
@@ -1130,6 +1133,10 @@ async function select(
     constraints.push(...settled(type, constraints));
   else if (!Array.isArray(from))
     constraints.push(...ordering(type, constraints));
+
+  const inline = INLINE in type;
+  const name = (field: Field) => inline ? field.key : field.column;
+  const checked = (field: Field, value: unknown) => inline ? present(value) : field.set(present(value), true);
 
   for (let [key, op, value] of constraints) {
     const field = type.fields.get(key);
@@ -1141,20 +1148,20 @@ async function select(
       const parts = locate(type, value) as unknown[];
 
       for (const [i, part] of field.parts.entries())
-        query.push([part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]);
+        query.push([name(part), op, op == "=" ? await checked(part, parts[i]) : undefined]);
     }
     else if (field) {
       const computed = BARE.has(op) ? undefined : op.includes("LIKE") ? value : Array.isArray(value)
-        ? Promise.all(value.map(v => field.set(present(v), true)))
-        : field.set(present(value), true);
+        ? Promise.all(value.map(v => checked(field, v)))
+        : checked(field, value);
 
-      query.push([field.column, op, await computed]);
+      query.push([name(field), op, await computed]);
     }
   }
 
   register(type);
 
-  return connection.select(ref, query, limit, offset);
+  return inline ? (type as any)[SELECT](query, limit, offset) : connection.select(ref, query, limit, offset);
 }
 
 const BARE = new Set(["asc", "desc", "IS NULL", "IS NOT NULL"]);
@@ -1695,7 +1702,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
     const self = from(type);
-    const { fields } = this.tables.get(self)!;
+    const { fields } = (this.tables.get(self) || this._views.get(self))!;
 
     for (const [key, op, value] of constraints) {
       const field = fields.get(key)!;
@@ -1800,6 +1807,7 @@ export {
   Type as default,
   Columns,
   Compat,
+  Conflict,
   Fills,
   Insert,
 };

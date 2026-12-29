@@ -1,4 +1,5 @@
 import { NameOf, Exact, field, Has, OptionsOf, PEEK, peek, presets } from "./fields";
+import { INLINE } from "./Connection";
 import { configure, Field, Nullable, underscore } from './Field';
 import type { Builder } from './query/Builder';
 import Type, { adopt } from "./Type";
@@ -13,7 +14,7 @@ class OneToOneField<T extends Type = Type> extends Field {
   lazy = false;
 
   use(query: Builder){
-    const table = query.use(this.entity, this.nullable) as Record<string, Field>;
+    const table = query.use(this.entity, this.nullable || !!this.table!.optional) as Record<string, Field>;
     query.where(table.id, "=", this);
     return table;
   }
@@ -126,7 +127,7 @@ declare namespace one {
  * In a `Query` it is the related table, joined - inner when required, left when nullable.
  * A write takes an entity, an id, or an object - with an `id` it is used by it, without one it is inserted as a new related row.
  * A filter takes the same; an object without `id` matches by its fields.
- * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key.
+ * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key, or be a `View`.
  *
  * @example
  * author = one(User);
@@ -140,6 +141,9 @@ function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...co
 
       Object.defineProperty(field, "reference", {
         get: () => {
+          if (INLINE in from)
+            throw new Error(`${parent.name}.${key} cannot relate to ${from.name}, a View - it has no table.`);
+
           const id = from.fields.get("id")!;
 
           if (id.parts)

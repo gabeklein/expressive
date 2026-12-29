@@ -1,1 +1,1 @@
-export { Type } from "@expressive/sql/rpc-runtime";
+export { Type, View } from "@expressive/sql/rpc-runtime";

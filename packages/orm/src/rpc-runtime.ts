@@ -598,4 +598,4 @@ class Type extends Model {
   }
 }
 
-export { Type };
+export { Type, Type as View };

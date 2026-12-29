@@ -1,4 +1,4 @@
-import { Connection, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, FIXED, INLINE, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
@@ -236,6 +236,13 @@ async function answer(
   decoded?: boolean
 ): Promise<unknown> {
   const scope = allowed(type, request.op);
+
+  if (request.op != "select" && (type as any)[FIXED])
+    throw new RemoteError("denied", `${type.name} is read-only.`);
+
+  if (request.op == "insert" && request.conflict && INLINE in type)
+    throw new RemoteError("invalid", `${type.name} is a View and takes no upsert.`);
+
   const primary = type.fields.get("id")!;
   const parts = primary.parts || [];
   const keyed = (field: Field) => field === primary || parts.includes(field);
@@ -530,7 +537,7 @@ function called(found: Set<Entity>, name: unknown){
 function placed(type: Entity){
   const { connection } = type;
 
-  if (!connection)
+  if (!connection || INLINE in type)
     return;
 
   const bound = root(type as unknown as typeof Type) as unknown as Entity;
