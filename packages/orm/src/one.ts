@@ -1,6 +1,6 @@
 import { NameOf, Exact, field, Has, OptionsOf, PEEK, peek, presets } from "./fields";
 import { configure, Field, Nullable, underscore } from './Field';
-import type { Builder } from './query/Builder';
+import { type Builder, relate } from './query/Builder';
 import Type, { adopt } from "./Type";
 
 const ONE = new WeakMap<Type.Class, Map<Type.Class, Field | null>>();
@@ -13,9 +13,7 @@ class OneToOneField<T extends Type = Type> extends Field {
   lazy = false;
 
   use(query: Builder){
-    const table = query.use(this.entity, this.nullable) as Record<string, Field>;
-    query.where(table.id, "=", this);
-    return table;
+    return relate(query, this, this.entity).proxy;
   }
 
   get(id: string | number){
@@ -123,7 +121,7 @@ declare namespace one {
  *
  * The column is `<property>_id` unless `{ column }` is given. `null` makes it nullable.
  * On an instance it reads the related entity, loaded with its parent - with `lazy`, on first read, suspending. In a row it reads the id.
- * In a `Query` it is the related table, joined - inner when required, left when nullable.
+ * In a `Query` it is the related table, joined - inner when required, left when nullable or read through a left join.
  * A write takes an entity, an id, or an object - with an `id` it is used by it, without one it is inserted as a new related row.
  * A filter takes the same; an object without `id` matches by its fields.
  * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key.

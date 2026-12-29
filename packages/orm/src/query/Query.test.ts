@@ -905,6 +905,45 @@ describe("relations", () => {
     expect(B.loaded.size).toBe(0);
   })
 
+  it("will left join a relation read through a left join", async () => {
+    await ready;
+
+    const query = Query(where => {
+      const d = where(D);
+      const b = where(B, true);
+
+      where(b.id!).equal(d.c.id!);
+      where(d.id).asc();
+
+      return { label: b.c!.label, c: b.c! };
+    });
+
+    type Row = { label: string | undefined, c: Type.Columns<C> | undefined };
+
+    expect<Query.Selects<Row>>(query);
+    // @ts-expect-error
+    expect<Query.Selects<{ label: string, c: Type.Columns<C> }>>(query);
+    await expect(query).resolves.toEqual([
+      { label: "hundred", c: { id: 1, value: 100, label: "hundred" } },
+      { label: undefined, c: undefined }
+    ]);
+  })
+
+  it("will write a relation as a table read through a left join", async () => {
+    await ready;
+
+    const query = Query(where => {
+      const e = where(E);
+      const b = where(B, true);
+
+      where(b.id!).equal(e.second.id);
+      where(e).update({ first: b.c! });
+    });
+
+    await expect(query).resolves.toBe(1);
+    await expect(E.query({})).resolves.toEqual([{ id: 1, first: 2, second: 2 }]);
+  })
+
   it("will select a missing joined table as undefined", async () => {
     await ready;
     const query = Query(where => {

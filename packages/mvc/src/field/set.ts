@@ -2,7 +2,7 @@ import { listener, capture, observer } from '../observable';
 import { event, Model, parent } from '../model';
 import { REPORT } from '../dispatch';
 import { access, compute, update } from '../store';
-import { def } from './def';
+import { def, fixed } from './def';
 
 declare namespace set {
   /**
@@ -115,7 +115,18 @@ function set<T>(
 ): T;
 
 function set<T = any>(value?: unknown, argument?: unknown): any {
-  return def<T>((key, subject) => {
+  let observed = false;
+
+  function overridden(this: Model, key: string, next: unknown) {
+    if (typeof next == 'symbol') {
+      observed = typeof argument == 'function';
+      return observed ? undefined : false;
+    }
+
+    if (typeof value == 'function' && value.length > 0) fixed.call(this, key);
+  }
+
+  return def<T>((key, subject, state) => {
     if (typeof value != 'function' && thenable(value))
       throw new TypeError(
         `Direct promises and thenables are not supported in set(${subject}.${key}). Use a factory - its result is awaited.`
@@ -147,7 +158,9 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
     let release: (() => void) | undefined;
 
     // One-shot factory
-    if (typeof value == 'function') {
+    const given = observed || key in state;
+
+    if (typeof value == 'function' && !given) {
       const factory = () => {
         if (!owned) return;
 
@@ -200,7 +213,7 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
 
       if (argument) config.init = init;
       else config.get = init;
-    } else if (value !== undefined) {
+    } else if (value !== undefined && !given) {
       config.value = value;
     }
 
@@ -228,7 +241,7 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
       };
 
     return config;
-  });
+  }, { overridden });
 }
 
 function attempt(fn: () => any): any {

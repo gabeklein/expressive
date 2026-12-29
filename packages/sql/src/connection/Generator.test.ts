@@ -2,7 +2,7 @@ import { format } from 'sql-formatter';
 import { describe, expect, it } from 'vitest';
 
 import { bool, date, now, num, one, Query, str, Type } from '@expressive/orm';
-import { Builder, DataTable } from '@expressive/orm/driver';
+import { Builder, DataTable, Parameter } from '@expressive/orm/driver';
 
 import { Connection } from './Connection';
 import { Generator } from './Generator';
@@ -1389,6 +1389,15 @@ describe("generator", () => {
       where(Foo);
       where(Bar);
     })).toThrow("Table bar has no joins.");
+
+    class Baz extends Table {
+      bar = one(Bar);
+    }
+
+    expect(() => Query(where => {
+      where(Foo);
+      return where(Baz).bar.id;
+    })).toThrow("Table baz has no joins.");
   })
 
   it("will throw for an empty update", () => {
@@ -1405,7 +1414,7 @@ describe("generator", () => {
       where(bar.color).equal(foo.name);
       where(foo).update({ name: "a" });
       where(bar).update({ color: "b" });
-    })).toThrow("Engine does not support multi-table updates.");
+    })).toThrow("A query can write to only one table.");
   })
 
   it("will throw for data without a dialect", () => {
@@ -1443,6 +1452,41 @@ describe("generator", () => {
     });
 
     expect(String(new Dialect(builder))).toMatchInlineSnapshot(`"WITH \`input\` AS (SELECT * FROM rows(?)) SELECT \`loose\`.\`id\` FROM \`loose\` INNER JOIN \`input\` ON \`loose\`.\`name\` = \`input\`.\`name\`"`);
+  })
+
+  it("will order parameters as rendered", () => {
+
+    class Dialect extends Generator {
+      protected jsonTable(table: DataTable){
+        return `SELECT * FROM rows(${this.param(table)})`;
+      }
+    }
+
+    class Loose extends Type {
+      rank = num();
+    }
+
+    const more = new Parameter(0);
+    let builder!: Builder;
+
+    Query(function(where, { add }){
+      builder = this;
+      this.params.push(more);
+
+      const loose = where(Loose);
+      const rank = add(loose.rank, more as any);
+
+      where(loose.rank).under(rank);
+      where(loose.rank).equal(where([{ rank: 1 }]).rank);
+      where(Loose, { rank });
+    });
+
+    const [, data] = builder.params;
+
+    for (let i = 0; i < 2; i++) {
+      expect(String(new Dialect(builder))).toMatchInlineSnapshot(`"WITH \`input\` AS (SELECT * FROM rows(?)) INSERT INTO \`loose\` (\`rank\`) SELECT \`loose\`.\`rank\` + ? FROM \`loose\` INNER JOIN \`input\` ON \`loose\`.\`rank\` = \`input\`.\`rank\` WHERE \`loose\`.\`rank\` < \`loose\`.\`rank\` + ?"`);
+      expect(builder.params).toEqual([data, more, more]);
+    }
   })
 
   it("will render literals, CTEs and tables through a dialect", () => {

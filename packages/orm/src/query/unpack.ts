@@ -63,7 +63,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   const proxies: Record<string, unknown>[] = [];
   const values: unknown[] = [];
   const scopes = new Map<Entity, Type.Constraint[]>();
-  const tables = () => [...builder.tables.values()];
+  const tables = () => proxies.map(proxy => builder.tables.get(proxy)!);
 
   const inside = (type: Entity) => {
     const primary = type.fields.get("id")!;

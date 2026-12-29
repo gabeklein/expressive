@@ -1,5 +1,5 @@
 import { join } from '../context';
-import { def } from './def';
+import { def, fixed } from './def';
 import { element } from '../element';
 import { event, listener, touch } from '../observable';
 import { Model, parent } from '../model';
@@ -113,7 +113,7 @@ function has(
     listener(subject, () => value.clear(), null);
 
     return { set: false, value };
-  });
+  }, { overridden: fixed });
 }
 
 /**

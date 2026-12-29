@@ -313,12 +313,12 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 
 - Return a column for its values, an object for rows of that shape, a table for its rows - frozen.
 - `where(a, b)` groups conditions with `or`; a group inside a group alternates to `and`.
-- Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key.
-- A `one()` relation joins on access - inner when required, left when nullable. `where(Other)` adds a table and needs a condition against another table's column - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins.
-- `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from - add it after the entity tables.
+- Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key; a relation takes a table - `match({ author: user })` - on a server, not a client.
+- A `one()` relation joins on access - inner when required, left when nullable or read through a left join; a condition on its columns filters rows. `where(Other)` adds a table and needs a condition tying it to the first, directly or through others - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins.
+- `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from.
 - A template's arguments are placeholders - compare with them, don't branch on them.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
-- A write resolves the rows affected. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
+- A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
 - A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL (not on `Memory`).
 - `String(query)` is the SQL, or the query's intent without one.
 

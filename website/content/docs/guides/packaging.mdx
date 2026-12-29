@@ -35,6 +35,8 @@ Consumers of your library install `@expressive/mvc` and their host adapter thems
 
 Model classes your library exports are ordinary exports. Subclassing, providing, and `get()`-ing them works across package boundaries because everyone resolves the same core - which is the point of the rules above.
 
+If consumers are meant to extend those classes, call `def(this)` in their constructors. Otherwise a consumer's field silently removes the behavior of an instruction it shares a name with - see [Base Classes](/docs/guides/base-classes).
+
 <br />
 
 ## Monorepos

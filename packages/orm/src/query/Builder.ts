@@ -33,6 +33,7 @@ declare namespace Builder {
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
+const RELATED = new WeakSet<Builder.ITable>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -365,13 +366,24 @@ class Builder {
   }
 
   /**
-   * Add a condition - a join when `right` is a column, else a filter.
+   * Add a condition - a join when `right` is a column or a table, by its key, else a filter.
    *
-   * Throws for `null` against a non-nullable column.
+   * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
+   *
+   * Throws for `null` against a non-nullable column, and for a table without a single `id`.
    */
   where(left: Field, op: string, right: unknown){
     if (typeof right == "function")
       right = right();
+
+    const table = this.tables.get(right as {});
+
+    if (table) {
+      right = table.fields.get("id") || (right as Record<string, Field>).id;
+
+      if (!right || (right as Field).parts)
+        throw new Error(`Can't compare ${left} to ${table}, which has no single id.`);
+    }
 
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
@@ -379,12 +391,15 @@ class Builder {
     if (right instanceof Field || right instanceof DataField){
       const where = new Cond(left, op, right, true);
 
-      if (right instanceof DataField){
+      const last = Array.from(this.tables.values()).filter(x => x === left.table || x === right.table).pop()!;
+
+      if (right instanceof DataField)
         right.field = left;
-        right.table.joins.push(where);
-      }
-      else
-        left.table!.joins.push(where);
+
+      if (RELATED.has(last))
+        return this.filters.add(where);
+
+      (right instanceof DataField ? right.table : left.table!).joins.push(where);
 
       return where;
     }
@@ -527,6 +542,28 @@ class Builder {
   }
 }
 
+/** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
+function relate(query: Builder, relation: Field, entity: Query.Table){
+  const from = relation.table!;
+  const proxy = query.use(entity, relation.nullable || !!from.optional) as Record<string, Field>;
+  const entries = Array.from(query.tables);
+  const added = entries.pop()!;
+  const table = added[1];
+  let at = entries.findIndex(([, other]) => other === from) + 1;
+
+  while (at < entries.length && RELATED.has(entries[at][1]))
+    at++;
+
+  entries.splice(at, 0, added);
+  query.tables.clear();
+  entries.forEach(([key, value]) => query.tables.set(key, value));
+
+  RELATED.add(table);
+  table.joins.push(new Cond(proxy.id, "=", relation, true));
+
+  return table;
+}
+
 function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = ""){
   table.fields.forEach((field, key) => {
     if (!field.absent)
@@ -601,5 +638,6 @@ export {
   Builder,
   MISSING,
   NESTED,
+  relate,
   thenable
 };

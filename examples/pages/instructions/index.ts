@@ -10,5 +10,6 @@ export default {
   has: '`has()` Pool',
   'map-insert': '`map()` Insert',
   map: '`map()` Factory',
-  def: '`def()`'
+  def: '`def()`',
+  'def-override': '`def(this)`'
 };

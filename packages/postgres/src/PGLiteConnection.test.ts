@@ -1338,14 +1338,21 @@ describe("insert", () => {
     });
   
     expect(String(insert)).toMatchInlineSnapshot(`
-      "INSERT INTO
+      "WITH
+        "input" AS (
+          SELECT
+            *
+          FROM
+            JSON_TO_RECORDSET($1) AS x ("name" TEXT, "email" TEXT, "age" INTEGER)
+        )
+      INSERT INTO
         "users" ("name", "email", "age")
       SELECT
         "input"."name",
         "input"."email",
         "input"."age"
       FROM
-        JSON_TO_RECORDSET($1) AS "input" ("name" TEXT, "email" TEXT, "age" INTEGER)"
+        "input""
     `);
   
     expect<unknown>(insert.params).toEqual([
@@ -1482,12 +1489,19 @@ describe("query", () => {
     });
 
     expect(String(query)).toMatchInlineSnapshot(`
-      "INSERT INTO
+      "WITH
+        "input" AS (
+          SELECT
+            *
+          FROM
+            JSON_TO_RECORDSET($1) AS x ("name" TEXT)
+        )
+      INSERT INTO
         "user" ("name")
       SELECT
         "input"."name"
       FROM
-        JSON_TO_RECORDSET($1) AS "input" ("name" TEXT)"
+        "input""
     `);
 
     expect(await query).toBe(3);
@@ -2114,6 +2128,120 @@ describe("renamed key column", () => {
 it.todo("will prevent reserved words as table names", () => {});
 it.todo("will handle type synonyms", () => {});
 
+describe("arguments", () => {
+  class Item extends Type {
+    code = num();
+    rank = num();
+  }
+
+  class Copy extends Type {
+    code = num();
+  }
+
+  async function seed(){
+    await TestConnection.new([Item, Copy]);
+
+    for (const code of [1, 2, 3])
+      await Item.insert({ code, rank: code * 10 });
+  }
+
+  const ranks = () => Query(where => {
+    const { code, rank } = where(Item);
+
+    where(code).asc();
+
+    return rank;
+  });
+
+  it("will bind a condition beside a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).under(code);
+
+      where(item.code).equal(data.code);
+
+      return item.code;
+    });
+
+    expect(await template(3)).toEqual([1, 2]);
+    expect(await template(2)).toEqual([1]);
+  })
+
+  it("will bind an update through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      where(item.code).equal(data.code);
+      where(item).update({ rank: 0 });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await ranks()).toEqual([10, 0, 30]);
+  })
+
+  it("will bind an insert through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      where(item.code).equal(data.code);
+      where(Copy, { code: item.code });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await Query(where => where(Copy).code)).toEqual([2]);
+  })
+
+  it("will bind conditions grouped after another", async () => {
+    await seed();
+
+    const matching = (then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (code: number, rank: number, other: number) => {
+        const item = where(Item);
+        const first = where(item.code).equal(code);
+
+        where(item.rank).under(rank);
+        where(first, where(item.code).equal(other));
+        then(where, item);
+      });
+
+    const update = matching((where, item) => where(item).update({ rank: 0 }));
+    const remove = matching((where, item) => where(item).delete());
+
+    expect(await update(1, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 20, 30]);
+    expect(await remove(2, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 30]);
+  })
+
+  it("will bind a selected argument after a condition", async () => {
+    await seed();
+
+    const template = Query(where => (code: number, tag: number) => {
+      const item = where(Item);
+
+      where(item.code).equal(code);
+
+      return { tag, rank: item.rank };
+    });
+
+    expect(await template(2, 7)).toEqual([{ tag: "7", rank: 20 }]);
+  })
+})
+
 describe("column conditions", () => {
   class Item extends Type {
     code = num();
@@ -2222,18 +2350,6 @@ describe("column conditions", () => {
     expect(await count(true)).toBe(3);
   })
 
-  it("will throw for an update through a left join", async () => {
-    await seed();
-
-    expect(() => Query(where => {
-      const item = where(Item);
-      const part = where(Part, true);
-
-      where(part.item!).equal(item.code);
-      where(item).update({ a: 7 });
-    })).toThrow("Can't update through part, a left-joined table.");
-  })
-
   it("will match nothing by an empty argument", async () => {
     await seed();
 
@@ -2298,6 +2414,479 @@ describe("column conditions", () => {
       where(Part);
       where(where(Item)).update({ a: 7 });
     })).toThrow("Table part has no joins.");
+  })
+})
+
+describe("relation conditions", () => {
+  class Team extends Type {
+    name = str();
+  }
+
+  class User extends Type {
+    name = str();
+    rank = num();
+    team = one(Team);
+    boss = one(User, null);
+  }
+
+  class Post extends Type {
+    rank = num();
+    title = str();
+    author = one(User);
+    editor = one(User, null);
+  }
+
+  class Copy extends Type {
+    title = str();
+  }
+
+  async function seed(){
+    await TestConnection.new([Team, User, Post, Copy]);
+
+    for (const name of ["Core", "Ops"])
+      await Team.insert({ name });
+
+    for (const [name, team, boss] of [["Ann", 1], ["Bob", 2, 1], ["Cat", 1]] as [string, number, number?][])
+      await User.insert({ name, team, boss, rank: await User.count({}) + 1 });
+
+    for (const [title, author, editor] of [["Bob", 1, 2], ["b", 2], ["c", 1, 1]] as [string, number, number?][])
+      await Post.insert({ title, author, editor, rank: await Post.count({}) + 1 });
+  }
+
+  it("will join a table by a relation read after it", async () => {
+    await seed();
+
+    const pairs = (by: (post: Query.From<Post>) => Query.From<User>["id"] | undefined, optional?: true) => Query(where => {
+      const post = where(Post);
+      const user = where(User, optional as true);
+
+      where(user.id!).equal(by(post)!);
+      where(post.id).asc();
+
+      return { post: post.id, user: user.name!, author: post.author.team.name, editor: post.editor.team!.name };
+    });
+
+    const one = { post: 1, user: "Bob", author: "Core", editor: "Ops" };
+    const two = { post: 2, user: undefined, author: "Ops", editor: undefined };
+    const three = { post: 3, user: "Ann", author: "Core", editor: "Core" };
+
+    expect(await pairs(post => post.editor.id)).toEqual([one, three]);
+    expect(await pairs(post => post.editor.id, true)).toEqual([one, two, three]);
+    expect(await pairs(post => post.editor.boss!.id)).toEqual([{ ...one, user: "Ann" }]);
+  })
+
+  it("will filter by a relation's column", async () => {
+    await seed();
+
+    const posts = (by: (where: Query.Where, post: Query.From<Post>) => void) => Query(where => {
+      const post = where(Post);
+
+      by(where, post);
+
+      return post.id;
+    });
+
+    expect(await posts((where, post) => where(post.title).equal(post.editor.name!))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.name).equal(post.title))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.id).equal(post.author.id))).toEqual([3]);
+    expect(await posts((where, post) => {
+      const user = where(User);
+
+      where(post.editor.name).equal(user.name);
+      where(user.name).equal("Ann");
+    })).toEqual([3]);
+    expect(await Query((where, { add }) => {
+      const post = where(Post);
+      const user = where(User);
+      const team = where(Team);
+
+      where(user.rank).equal(add(post.rank, 1));
+      where(team.name).equal(user.team.name);
+      where(post.id).asc();
+
+      return { post: post.id, team: team.name };
+    })).toEqual([{ post: 1, team: "Ops" }, { post: 2, team: "Core" }]);
+    expect(await Query(where => {
+      const data = where([{ name: "Bob" }]);
+      const post = where(Post);
+
+      where(post.editor.name).equal(data.name);
+
+      return post.id;
+    })).toEqual([1]);
+  })
+
+  it("will write only rows a relation matched", async () => {
+    await seed();
+
+    const write = (then: (where: Query.Where, tables: { post: Query.From<Post>, user: Query.From<User> }) => void) => Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.editor.id!);
+      then(where, { post, user });
+    });
+
+    expect(await write((where, { user }) => where(Copy, { title: user.name }))).toBe(2);
+
+    expect(await write((where, { post }) => where(post).update({ title: "z" }))).toBe(2);
+
+    expect(await Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.author.id);
+      where(user.name).equal("Bob");
+      where(post).update({ title: user.name });
+    })).toBe(1);
+    expect((await Post.query({ id: asc() })).map(post => post.title)).toEqual(["z", "Bob", "z"]);
+  })
+})
+
+describe("joined writes", () => {
+  class User extends Type {
+    id = key();
+    name = str();
+    nick = str(null);
+    boss = one(User, null);
+  }
+
+  class Item extends Type {
+    id = key();
+    title = str();
+    by = one(User, null);
+  }
+
+  class Vote extends Type {
+    item = num();
+    kind = str();
+    score = num();
+    note = str(null);
+    id = key(() => [this.item, this.kind]);
+  }
+
+  async function seed(){
+    await TestConnection.new([User, Item, Vote]);
+
+    for (const [name, boss] of [["Ann"], ["Bob", 1]] as [string, number?][])
+      await User.insert({ name, boss, nick: boss ? null : "A" });
+
+    for (const [title, by] of [["a", 1], ["b", 2], ["c"], ["d", 1]] as [string, number?][])
+      await Item.insert({ title, by });
+
+    for (const [item, kind, score] of [[1, "up", 1], [1, "down", 2], [2, "up", 3], [3, "up", 4]] as [number, string, number][])
+      await Vote.insert({ item, kind, score, note: item == 2 ? null : "n" });
+  }
+
+  const items = async () => (await Item.query({ id: asc() })).map(item => item.title).join("");
+  const votes = async () => (await Vote.query({ score: asc() })).map(vote => vote.score);
+
+  it("will delete by a relation's column", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(item.by.name).equal("Ann");
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("bc");
+    expect(await User.count({})).toBe(2);
+  })
+
+  it("will delete through a join once per row", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote);
+
+      where(vote.item).equal(item.id);
+      where(where(item.title).equal("a"), where(vote.score).equal(4));
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("bd");
+  })
+
+  it("will delete rows a left join did not match", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote, true);
+
+      where(vote.item!).equal(item.id);
+      where(vote.note!).equal(null);
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("ac");
+  })
+
+  it("will delete a left-joined table's rows", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote, true);
+
+      where(vote.item!).equal(item.id);
+      where(item.by.name).equal("Ann");
+      where(vote).delete();
+    })).toBe(2);
+    expect(await votes()).toEqual([3, 4]);
+  })
+
+  it("will delete by a composite key", async () => {
+    await seed();
+
+    const remove = (kind: string, optional?: true) => Query(where => {
+      const vote = where(Vote);
+      const item = where(Item, optional as true);
+
+      where(item.id!).equal(vote.item);
+      where(item.title!).equal("a");
+      where(vote.kind).equal(kind);
+      where(vote).delete();
+    });
+
+    expect(await remove("up")).toBe(1);
+    expect(await votes()).toEqual([2, 3, 4]);
+    expect(await remove("down", true)).toBe(1);
+    expect(await votes()).toEqual([3, 4]);
+  })
+
+  it("will write to the second of two tables of one class", async () => {
+    await seed();
+
+    const second = (optional: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) => Query(where => {
+      const first = where(Item);
+      const item = where(Item);
+
+      where(item.by.id).equal(first.by.id!);
+      where(first.title).equal("a");
+      where(item.title).not("a");
+
+      if (optional)
+        where(where(User, true).id!).equal(first.id);
+
+      then(where, item);
+    });
+
+    expect(await second(false, (where, item) => where(item).update({ title: "x" }))).toBe(1);
+    expect(await items()).toBe("abcx");
+    expect(await second(true, (where, item) => where(item).update({ title: "y" }))).toBe(1);
+    expect(await items()).toBe("abcy");
+    expect(await second(false, (where, item) => where(item).delete())).toBe(1);
+    expect(await items()).toBe("abc");
+  })
+
+  it("will delete by in-memory rows", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const vote = where(Vote);
+      const data = where([{ item: 1, kind: "down" }, { item: 3, kind: "up" }]);
+
+      where(vote.item).equal(data.item);
+      where(vote.kind).equal(data.kind);
+      where(vote).delete();
+    })).toBe(2);
+    expect(await votes()).toEqual([1, 3]);
+
+    expect(await Query(where => {
+      const data = where([{ title: "a" }, { title: "b" }]);
+      const item = where(Item);
+
+      where(item.title).equal(data.title);
+      where(item.by.name).equal("Bob");
+      where(item).delete();
+    })).toBe(1);
+    expect(await items()).toBe("acd");
+  })
+
+  it("will delete by a template's arguments", async () => {
+    await seed();
+
+    const remove = Query(where => (name: string, title: string) => {
+      const item = where(Item);
+
+      where(item.by.name).equal(name);
+      where(item.title).equal(title);
+      where(item).delete();
+    });
+
+    expect(await remove("Ann", "b")).toBe(0);
+    expect(await remove("Ann", "d")).toBe(1);
+    expect(await items()).toBe("abc");
+  })
+
+  it("will update through a left join", async () => {
+    await seed();
+
+    const update = (title: string, name?: string) => Query(where => {
+      const item = where(Item);
+
+      if (name)
+        where(item.by.name).equal(name);
+      else
+        where(where(item.by.nick).equal(null), where(item.by.name).equal("Bob"));
+
+      where(item).update({ title });
+    });
+
+    expect(await update("x", "Ann")).toBe(2);
+    expect(await items()).toBe("xbcx");
+    expect(await update("y")).toBe(2);
+    expect(await items()).toBe("xyyx");
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(item).update({ title: item.by.name });
+      where(item.by.boss!.name!).equal("Ann");
+    })).toBe(1);
+    expect(await items()).toBe("xBobyx");
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const user = where(User, true);
+
+      where(user.id!).equal(item.id);
+      where(item).update({ title: "z" });
+    })).toBe(4);
+    expect(await items()).toBe("zzzz");
+  })
+
+  it("will update a composite-keyed table through a left join", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const vote = where(Vote);
+      const item = where(Item, true);
+
+      where(item.id!).equal(vote.item);
+      where(item.title!).equal("a");
+      where(vote.kind).equal("down");
+      where(vote).update({ score: 9 });
+    })).toBe(1);
+    expect(await votes()).toEqual([1, 3, 4, 9]);
+  })
+
+  it("will join in-memory rows added after a table", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const data = where([{ title: "b", rank: 5 }, { title: "z", rank: 6 }]);
+
+      where(item.title).equal(data.title);
+      where(where(Vote).item).equal(item.id);
+
+      return item.title;
+    })).toEqual(["b"]);
+  })
+
+  it("will match a relation to a table", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const user = where(User, optional as true);
+
+      where(item).match({ by: user });
+      where(item.id).asc();
+
+      return { item: item.title, user: user.name! };
+    });
+
+    const some = [{ item: "a", user: "Ann" }, { item: "b", user: "Bob" }, { item: "d", user: "Ann" }];
+
+    expect(await pairs()).toEqual(some);
+    expect(await pairs(true)).toEqual([...some.slice(0, 2), { item: "c", user: undefined }, some[2]]);
+  })
+
+  it("will throw for a second write", async () => {
+    await seed();
+
+    const both = (then: (where: Query.Where, item: Query.From<Item>, vote: Query.From<Vote>) => void) => () => Query(where => {
+      const item = where(Item);
+      const vote = where(Vote);
+
+      where(vote.item).equal(item.id);
+      then(where, item, vote);
+    });
+
+    expect(both((where, item, vote) => {
+      where(item).delete();
+      where(vote).delete();
+    })).toThrow("A query can write to only one table.");
+    expect(both((where, item, vote) => {
+      where(item).update({ title: "x" });
+      where(vote).delete();
+    })).toThrow("A query can write to only one table.");
+  })
+
+  it("will bind several arguments", async () => {
+    await seed();
+
+    const matching = (left: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (title: string, score: number, below: number, other: number) => {
+        const item = where(Item);
+
+        where(item.title).not(title);
+
+        const data = where([{ kind: "up" }, { kind: "down" }]);
+        const vote = where(Vote);
+
+        where(vote.item).equal(item.id);
+        where(vote.kind).equal(data.kind);
+
+        const first = where(vote.score).equal(score);
+
+        where(item.id).under(below);
+        where(first, where(vote.score).equal(other));
+
+        if (left)
+          where(item.by.name).not("Cat");
+
+        then(where, item);
+      });
+
+    for (const left of [true, false]) {
+      const update = matching(left, (where, item) => where(item).update({ title: left ? "x" : "y" }));
+
+      expect(await update("b", 4, 3, 2)).toBe(1);
+      expect(await items()).toBe(left ? "xbcd" : "ybcd");
+    }
+
+    expect(await matching(true, (where, item) => where(item).delete())("b", 4, 3, 2)).toBe(1);
+    expect(await items()).toBe("bcd");
+    expect(await matching(false, (where, item) => where(item).delete())("c", 3, 3, 4)).toBe(1);
+    expect(await items()).toBe("cd");
+  })
+
+  it("will throw for a table without a single id as a value", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      where(where(Item).id).equal(where(Vote) as any);
+    })).toThrow("Can't compare item.id to vote, which has no single id.");
+    expect(() => Query(where => {
+      where(where(Item)).match({ by: where([{ x: 1 }]) as any });
+    })).toThrow("Can't compare item.by_id to input, which has no single id.");
+  })
+
+  it("will throw for a limited or ordered write", async () => {
+    await seed();
+
+    for (const verb of ["update", "delete"] as const)
+      for (const limited of [true, false])
+        expect(() => Query(where => {
+          const item = where(Item);
+
+          limited ? where(1) : where(item.id).asc();
+          where(item)[verb]({ title: "x" });
+        })).toThrow("An update or delete can't be limited or ordered.");
   })
 })
 

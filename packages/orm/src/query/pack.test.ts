@@ -316,6 +316,39 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will keep to rows a nullable relation matched", async () => {
+    const { posts, authors } = await seeded();
+
+    const pairs = (link: (where: Any, post: Any, other: Any) => void) => Query((where: Any) => {
+      const post = where(posts);
+      const other = where(authors);
+
+      link(where, post, other);
+      where(post.id).asc();
+
+      return { post: post.id, other: other.name, editor: post.editor.name, author: post.author.name };
+    });
+
+    expect(await pairs((where, post, other) => where(other.id).equal(post.editor.id))).toEqual([
+      { post: 1, other: "Ben", editor: "Ben", author: "Ann" }
+    ]);
+    expect(await pairs((where, post, other) => {
+      where(other.org).equal(post.views);
+      where(post.editor.name).asc();
+    })).toEqual([{ post: 3, other: "Ann", editor: undefined, author: "Ann" }]);
+
+    const compared = (column: (post: Any) => Any, relation: (post: Any) => Any) => Query((where: Any) => {
+      const post = where(posts);
+
+      where(column(post)).equal(relation(post));
+
+      return post.id;
+    });
+
+    expect(await compared(post => post.title, post => post.editor.name)).toEqual([]);
+    expect(await compared(post => post.id, post => post.author.org)).toEqual([1, 2]);
+  })
+
   it("will name tables in the order their joins need", async () => {
     const { posts, authors } = await seeded();
 

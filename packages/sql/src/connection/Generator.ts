@@ -18,21 +18,40 @@ function isValue(input: unknown){
   );
 }
 
-function tablesOf({ left, right }: Cond){
-  return right instanceof Field || right instanceof DataField ? [left.table!, right.table!] : [left.table!];
+function tablesOf(value: unknown): Builder.ITable[] {
+  if (value instanceof Field || value instanceof DataField)
+    return [value.table!];
+
+  if (value instanceof Computed)
+    return [...tablesOf(value.left), ...tablesOf(value.right)];
+
+  return Array.isArray(value) ? value.flatMap(tablesOf) : [];
 }
 
 /**
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
+ * Throws for a query writing to two tables, and for an update or delete with a limit or order.
+ * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
   private joined = new Set<Cond>();
+  private bound: Parameter[] = [];
 
   constructor(public query: Builder){}
 
   toString() {
+    const { deletes, inserts, limit, offset, order, updates } = this.query;
+
+    if (inserts.size + updates.size + deletes.size > 1)
+      throw new Error('A query can write to only one table.');
+
+    if (updates.size + deletes.size && (limit || offset || order.size))
+      throw new Error("An update or delete can't be limited or ordered.");
+
+    this.bound = [];
+
     const parts = [
       this.insert() || [
         this.with(),
@@ -46,6 +65,9 @@ export class Generator {
       this.upsert(),
       this.returning()
     ];
+
+    if (this.bound.length)
+      this.query.params = this.bound;
 
     return parts.flat(Infinity).filter(Boolean).join(' ');
   }
@@ -64,6 +86,7 @@ export class Generator {
 
     const [[table, data]] = inserts;
     const [source] = tables.values();
+    const cte = this.with();
 
     const keys: string[] = [];
     const values: string[] = [];
@@ -79,9 +102,9 @@ export class Generator {
     const into = ['INSERT INTO', this.escape(table.name)];
 
     if (!keys.length)
-      return [this.with(), into, 'DEFAULT VALUES'];
+      return [cte, into, 'DEFAULT VALUES'];
 
-    return this.insertWith(this.with(), [into, `(${keys})`], [
+    return this.insertWith(cte, [into, `(${keys})`], [
       `SELECT ${values}`,
       tables.size > 1 && [this.from(), this.joins(source)]
     ]);
@@ -208,7 +231,7 @@ export class Generator {
       const conds: string[] = [];
 
       for(const cond of joins){
-        const uses = tablesOf(cond);
+        const uses = tablesOf([cond.left, cond.right]);
 
         if(uses.includes(table) && uses.every(other => placed.has(other))){
           this.joined.add(cond);
@@ -242,15 +265,12 @@ export class Generator {
     return `SET ${sets}`;
   }
 
-  /** `UPDATE` head. Throws when the query updates more than one table. */
+  /** `UPDATE` head. */
   protected update(){
     const { updates } = this.query;
 
     if(!updates.size)
       return;
-
-    if(updates.size > 1)
-      throw new Error('Engine does not support multi-table updates.');
 
     const [ main ] = updates.keys();
 
@@ -323,8 +343,15 @@ export class Generator {
       return ["FROM", this.table(main)]
   }
 
-  /** A parameter placeholder. */
-  protected param(_from: Parameter){
+  /**
+   * A parameter placeholder - `?`, bound in the order rendered.
+   *
+   * A hook must render its parameters in the order they appear in the statement.
+   * An override without `super` binds in the order of `query.params`.
+   */
+  protected param(from: Parameter){
+    this.bound.push(from);
+
     return "?";
   }
 
@@ -333,6 +360,7 @@ export class Generator {
     if (!OPERATORS.has(op))
       throw new Error(`Unsupported operator: ${op}`);
 
+    const column = this.reference(left);
     const raw = (value: unknown) => (
       value === now ? this.now(left) :
       isValue(value) ? this.reference(value) :
@@ -358,21 +386,27 @@ export class Generator {
     else
       right = raw(right);
 
-    return `${this.reference(left)} ${op} ${right}`;
+    return `${column} ${op} ${right}`;
   }
 
   /**
    * `WHERE` clause - top level joined with AND, alternating with OR by depth.
    *
-   * Includes every condition between columns `joins` did not render. Throws for a table without one.
+   * Includes every condition between columns `joins` did not render. Throws for a table none of them ties to the main one.
    */
   protected where() {
     const { deletes, filters, inserts, tables, updates } = this.query;
     const [main] = [...updates.keys(), ...deletes, ...tables.values()];
     const joins = Array.from(tables.values(), table => table.joins).flat();
 
+    const links = [...joins, ...filters.children].flatMap(item => "children" in item ? [] : [tablesOf([item.left, item.right])]);
+    const linked = new Set([main]);
+
+    for (const table of linked)
+      links.forEach(uses => uses.includes(table) && uses.forEach(other => linked.add(other)));
+
     for (const table of tables.values())
-      if (table !== main && !inserts.has(table) && !joins.some(cond => tablesOf(cond).includes(table)))
+      if (!linked.has(table) && !inserts.has(table))
         throw new Error(`Table ${table.name} has no joins.`);
 
     const output = joins
