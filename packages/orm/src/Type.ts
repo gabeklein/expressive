@@ -288,7 +288,7 @@ class NotReady extends Connection {
 
 let DETACHED: Connection | undefined;
 
-const HANDLED = new WeakSet<object>();
+const HANDLED = new WeakMap<Type, unknown>();
 const AWAITED = new WeakSet<Type>();
 const PENDING = new WeakSet<Type>();
 const FRESH = 1000;
@@ -781,6 +781,7 @@ abstract class Type extends Model {
    *
    * Returns the loaded entity, or a placeholder whose columns suspend until its row lands. Concurrent calls share one instance.
    * Await it for the loaded entity. A missing row rejects with `No <Class> found with id <id>`.
+   * A failed load rejects too. Unless awaited before it fails, it is also reported to `catch` as `setup`.
    * A composite key takes its tuple or its `id` string.
    *
    * @example
@@ -840,7 +841,7 @@ abstract class Type extends Model {
       }
       catch (error) {
         if (AWAITED.has(entity))
-          HANDLED.add(error as object);
+          HANDLED.set(entity, error);
 
         throw error;
       }
@@ -1559,7 +1560,7 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
       if (!row) {
         const error = new Error(`No ${type.name} found with id ${id}`);
 
-        HANDLED.add(error);
+        HANDLED.set(entity, error);
         throw error;
       }
 
@@ -1568,6 +1569,9 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
     catch (error) {
       if (loaded.get(key) === entity)
         loaded.delete(key);
+
+      if (AWAITED.has(entity))
+        HANDLED.set(entity, error);
 
       throw error;
     }
@@ -1665,7 +1669,7 @@ async function adopt<T extends Type>(type: Type.Class<T>, id: T["id"]): Promise<
 
 Type.on({
   catch(error) {
-    if (!HANDLED.has(error as object))
+    if (HANDLED.get(this) !== error)
       return error;
   }
 });

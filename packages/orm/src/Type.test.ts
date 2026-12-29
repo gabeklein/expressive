@@ -950,6 +950,26 @@ describe("new", () => {
     expect(didCatch).toHaveBeenCalledWith(expect.objectContaining({ message: "Missing required field: name" }), "setup", undefined);
   })
 
+  it("will report failure not awaited beside one awaited", async () => {
+    const failure = new Error("Insert failed");
+    const didCatch = vi.fn();
+    const release = Model.on({ catch: didCatch });
+    const insert = spy(User.connection, "insert").mockRejectedValue(failure);
+
+    try {
+      await expect(User.new({ name: "John" })).rejects.toBe(failure);
+      User.new({ name: "Jane" });
+      await settled();
+    }
+    finally {
+      release();
+      insert.mockRestore();
+    }
+
+    expect(didCatch).toHaveBeenCalledOnce();
+    expect(didCatch).toHaveBeenCalledWith(failure, "setup", undefined);
+  })
+
   it("will reject on driver error", async () => {
     const failure = new Error("Insert failed");
     const didCatch = vi.fn();
@@ -2859,7 +2879,7 @@ describe("references", () => {
     expect(didCatch).toHaveBeenCalledWith(expect.any(Error), "setup", undefined);
   });
 
-  it("will reject and report a failed load", async () => {
+  it("will reject a failed load without reporting", async () => {
     const { User } = setup();
     const failure = new Error("Connection lost");
     const didCatch = vi.fn();
@@ -2869,13 +2889,38 @@ describe("references", () => {
 
     try {
       await expect(User.get(1)).rejects.toBe(failure);
+      await settled();
     }
     finally {
       release();
     }
 
-    expect(didCatch).toHaveBeenCalledWith(failure, "setup", undefined);
+    expect(didCatch).not.toHaveBeenCalled();
     expect(User.loaded.has(1)).toBe(false);
+  });
+
+  it("will report a failed load not awaited", async () => {
+    const { User } = setup();
+    const failure = new Error("Connection lost");
+    const reported = vi.fn();
+    const release = Model.on({
+      catch(error, kind){
+        reported((this as Type).id, error, kind);
+      }
+    });
+
+    spy(User.connection, "select").mockRejectedValue(failure);
+    User.get(1);
+
+    try {
+      await expect(User.get(2)).rejects.toBe(failure);
+      await settled();
+    }
+    finally {
+      release();
+    }
+
+    expect(reported.mock.calls).toEqual([[1, failure, "setup"]]);
   });
 
   it("will not evict a replacement", async () => {
