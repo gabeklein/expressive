@@ -32,17 +32,25 @@ function tablesOf(value: unknown): Builder.ITable[] {
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
+ * Throws for a query writing to two tables, and for an update or delete with a limit or order.
+ * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
   private joined = new Set<Cond>();
+  private bound: Parameter[] = [];
 
   constructor(public query: Builder){}
 
   toString() {
-    const { deletes, inserts, updates } = this.query;
+    const { deletes, inserts, limit, offset, order, updates } = this.query;
 
     if (inserts.size + updates.size + deletes.size > 1)
       throw new Error('A query can write to only one table.');
+
+    if (updates.size + deletes.size && (limit || offset || order.size))
+      throw new Error("An update or delete can't be limited or ordered.");
+
+    this.bound = [];
 
     const parts = [
       this.insert() || [
@@ -57,6 +65,9 @@ export class Generator {
       this.upsert(),
       this.returning()
     ];
+
+    if (this.bound.length)
+      this.query.params = this.bound;
 
     return parts.flat(Infinity).filter(Boolean).join(' ');
   }
@@ -75,6 +86,7 @@ export class Generator {
 
     const [[table, data]] = inserts;
     const [source] = tables.values();
+    const cte = this.with();
 
     const keys: string[] = [];
     const values: string[] = [];
@@ -90,9 +102,9 @@ export class Generator {
     const into = ['INSERT INTO', this.escape(table.name)];
 
     if (!keys.length)
-      return [this.with(), into, 'DEFAULT VALUES'];
+      return [cte, into, 'DEFAULT VALUES'];
 
-    return this.insertWith(this.with(), [into, `(${keys})`], [
+    return this.insertWith(cte, [into, `(${keys})`], [
       `SELECT ${values}`,
       tables.size > 1 && [this.from(), this.joins(source)]
     ]);
@@ -331,8 +343,15 @@ export class Generator {
       return ["FROM", this.table(main)]
   }
 
-  /** A parameter placeholder. */
-  protected param(_from: Parameter){
+  /**
+   * A parameter placeholder - `?`, bound in the order rendered.
+   *
+   * A hook must render its parameters in the order they appear in the statement.
+   * An override without `super` binds in the order of `query.params`.
+   */
+  protected param(from: Parameter){
+    this.bound.push(from);
+
     return "?";
   }
 
@@ -341,6 +360,7 @@ export class Generator {
     if (!OPERATORS.has(op))
       throw new Error(`Unsupported operator: ${op}`);
 
+    const column = this.reference(left);
     const raw = (value: unknown) => (
       value === now ? this.now(left) :
       isValue(value) ? this.reference(value) :
@@ -366,7 +386,7 @@ export class Generator {
     else
       right = raw(right);
 
-    return `${this.reference(left)} ${op} ${right}`;
+    return `${column} ${op} ${right}`;
   }
 
   /**

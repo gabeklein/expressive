@@ -838,6 +838,56 @@ describe("joined writes", () => {
     expect(await pairs()).toEqual(some);
     expect(await pairs(true)).toEqual([...some.slice(0, 2), { item: "c", user: undefined }, some[2]]);
   })
+
+  it("will bind several arguments", async () => {
+    await seed();
+
+    const matching = (left: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (title: string, score: number, below: number, other: number) => {
+        const item = where(Item);
+
+        where(item.title).not(title);
+
+        const data = where([{ kind: "up" }, { kind: "down" }]);
+        const vote = where(Vote);
+
+        where(vote.item).equal(item.id);
+        where(vote.kind).equal(data.kind);
+
+        const first = where(vote.score).equal(score);
+
+        where(item.id).under(below);
+        where(first, where(vote.score).equal(other));
+
+        if (left)
+          where(item.by.name).not("Cat");
+
+        then(where, item);
+      });
+
+    for (const left of [true, false]) {
+      const update = matching(left, (where, item) => where(item).update({ title: left ? "x" : "y" }));
+
+      expect(await update("b", 4, 3, 2)).toBe(1);
+      expect(await items()).toBe(left ? "xbcd" : "ybcd");
+    }
+
+    expect(await matching(true, (where, item) => where(item).delete())("b", 4, 3, 2)).toBe(1);
+    expect(await items()).toBe("bcd");
+    expect(await matching(false, (where, item) => where(item).delete())("c", 3, 3, 4)).toBe(1);
+    expect(await items()).toBe("cd");
+  })
+
+  it("will throw for a table without a single id as a value", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      where(where(Item).id).equal(where(Vote) as any);
+    })).toThrow("Can't compare item.id to vote, which has no single id.");
+    expect(() => Query(where => {
+      where(where(Item)).match({ by: where([{ x: 1 }]) as any });
+    })).toThrow("Can't compare item.by_id to input, which has no single id.");
+  })
 })
 
 describe("subscribe", () => {

@@ -2262,6 +2262,138 @@ describe("prepare", () => {
   })
 })
 
+describe("arguments", () => {
+  class Item extends Type {
+    code = num();
+    rank = num();
+  }
+
+  class Copy extends Type {
+    code = num();
+  }
+
+  async function seed(){
+    await TestConnection.new([Item, Copy]);
+
+    for (const code of [1, 2, 3])
+      await Item.insert({ code, rank: code * 10 });
+  }
+
+  const ranks = () => Query(where => {
+    const { code, rank } = where(Item);
+
+    where(code).asc();
+
+    return rank;
+  });
+
+  it("will bind a condition beside a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const item = where(Item);
+
+      where(item.code).under(code);
+
+      const data = where([{ code: 1 }, { code: 2 }]);
+
+      where(item.code).equal(data.code);
+
+      return item.code;
+    });
+
+    expect(await template(3)).toEqual([1, 2]);
+    expect(await template(2)).toEqual([1]);
+  })
+
+  it("will bind an update through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      const data = where([{ code: 1 }, { code: 2 }]);
+
+      where(item.code).equal(data.code);
+      where(item).update({ rank: 0 });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await ranks()).toEqual([10, 0, 30]);
+  })
+
+  it("will bind an insert through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      const data = where([{ code: 1 }, { code: 2 }]);
+
+      where(item.code).equal(data.code);
+      where(Copy, { code: item.code });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await Query(where => where(Copy).code)).toEqual([2]);
+  })
+
+  it("will bind an argument an insert returns", async () => {
+    await seed();
+
+    const template = Query(where => (tag: number, code: number) => {
+      const item = where(Item);
+      const copy = where(Copy, { code: item.code });
+
+      where(item.code).equal(code);
+
+      return { tag, code: copy.code };
+    });
+
+    expect(await template(7, 2)).toEqual([{ tag: 7, code: 2 }]);
+  })
+
+  it("will bind conditions grouped after another", async () => {
+    await seed();
+
+    const matching = (then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (code: number, rank: number, other: number) => {
+        const item = where(Item);
+        const first = where(item.code).equal(code);
+
+        where(item.rank).under(rank);
+        where(first, where(item.code).equal(other));
+        then(where, item);
+      });
+
+    const update = matching((where, item) => where(item).update({ rank: 0 }));
+    const remove = matching((where, item) => where(item).delete());
+
+    expect(await update(1, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 20, 30]);
+    expect(await remove(2, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 30]);
+  })
+
+  it("will bind a selected argument after a condition", async () => {
+    await seed();
+
+    const template = Query(where => (code: number, tag: number) => {
+      const item = where(Item);
+
+      where(item.code).equal(code);
+
+      return { tag, rank: item.rank };
+    });
+
+    expect(await template(2, 7)).toEqual([{ tag: 7, rank: 20 }]);
+  })
+})
+
 describe("column conditions", () => {
   class Item extends Type {
     code = num();
@@ -2888,6 +3020,69 @@ describe("joined writes", () => {
       where(item).update({ title: "x" });
       where(vote).delete();
     })).toThrow("A query can write to only one table.");
+  })
+
+  it("will bind several arguments", async () => {
+    await seed();
+
+    const matching = (left: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (title: string, score: number, below: number, other: number) => {
+        const item = where(Item);
+
+        where(item.title).not(title);
+
+        const data = where([{ kind: "up" }, { kind: "down" }]);
+        const vote = where(Vote);
+
+        where(vote.item).equal(item.id);
+        where(vote.kind).equal(data.kind);
+
+        const first = where(vote.score).equal(score);
+
+        where(item.id).under(below);
+        where(first, where(vote.score).equal(other));
+
+        if (left)
+          where(item.by.name).not("Cat");
+
+        then(where, item);
+      });
+
+    for (const left of [true, false]) {
+      const update = matching(left, (where, item) => where(item).update({ title: left ? "x" : "y" }));
+
+      expect(await update("b", 4, 3, 2)).toBe(1);
+      expect(await items()).toBe(left ? "xbcd" : "ybcd");
+    }
+
+    expect(await matching(true, (where, item) => where(item).delete())("b", 4, 3, 2)).toBe(1);
+    expect(await items()).toBe("bcd");
+    expect(await matching(false, (where, item) => where(item).delete())("c", 3, 3, 4)).toBe(1);
+    expect(await items()).toBe("cd");
+  })
+
+  it("will throw for a table without a single id as a value", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      where(where(Item).id).equal(where(Vote) as any);
+    })).toThrow("Can't compare item.id to vote, which has no single id.");
+    expect(() => Query(where => {
+      where(where(Item)).match({ by: where([{ x: 1 }]) as any });
+    })).toThrow("Can't compare item.by_id to input, which has no single id.");
+  })
+
+  it("will throw for a limited or ordered write", async () => {
+    await seed();
+
+    for (const verb of ["update", "delete"] as const)
+      for (const limited of [true, false])
+        expect(() => Query(where => {
+          const item = where(Item);
+
+          limited ? where(1) : where(item.id).asc();
+          where(item)[verb]({ title: "x" });
+        })).toThrow("An update or delete can't be limited or ordered.");
   })
 })
 

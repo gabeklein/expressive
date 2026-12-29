@@ -48,10 +48,6 @@ export class SQLiteGenerator extends Generator {
     return `SELECT ${fields.join(', ')} FROM json_each(${param})`;
   }
 
-  toString(){
-    return super.toString() + (this.nested ? ')' : '');
-  }
-
   protected update(){
     const { updates } = this.query;
     const [main] = updates.keys();
@@ -105,6 +101,9 @@ export class SQLiteGenerator extends Generator {
 
   protected where(){
     const where = super.where();
+
+    if (this.nested)
+      return [...where || [], ')'];
 
     if (!this.self)
       return where;
