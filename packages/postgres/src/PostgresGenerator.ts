@@ -16,11 +16,13 @@ export function now(field?: Field){
   }
 }
 
-const WHOLE = new Set(['%', '&', '|', '^', '<<', '>>', '~']);
+const BITS = new Set(['&', '|', '^', '<<', '>>', '~']);
 
 export class PostgresGenerator extends Generator {
   private self?: string;
-  private math?: { whole: boolean, selected: boolean, cast: string };
+  private math?: { whole: boolean, cast: string };
+  private casts = false;
+  private selecting = false;
 
   protected now(field?: Field){
     return now(field);
@@ -37,30 +39,49 @@ export class PostgresGenerator extends Generator {
     return `SELECT * FROM json_to_recordset(${param}) AS x(${types})`;
   }
 
+  protected select() {
+    this.selecting = true;
+
+    return super.select();
+  }
+
+  protected from() {
+    this.selecting = false;
+
+    return super.from();
+  }
+
+  protected returning() {
+    this.selecting = true;
+
+    return super.returning();
+  }
+
   protected param(from: Parameter): string {
-    return '$' + (this.query.params.indexOf(from) + 1) + (this.math?.cast || '');
+    const { cast = '' } = this.math || {};
+
+    this.casts ||= !!cast;
+
+    return '$' + (this.query.params.indexOf(from) + 1) + cast;
   }
 
   protected computed(from: Computed<unknown>): string {
     const { math } = this;
-    const { returns } = this.query;
     const { left, operator, right } = from;
 
-    const whole = math?.whole || WHOLE.has(operator);
-    const selected = math ? math.selected : returns === from || returns instanceof Map && [...returns.values()].includes(from);
+    const whole = math?.whole || BITS.has(operator);
     const inferred = whole && [left, right].some(side => side !== undefined && !(side instanceof Parameter));
 
-    this.math = {
-      whole,
-      selected,
-      cast: inferred ? '' : whole ? '::integer' : selected ? '::float8' : '::numeric'
-    };
+    if (!math)
+      this.casts = false;
+
+    this.math = { whole, cast: inferred ? '' : whole ? '::integer' : '::numeric' };
 
     const output = super.computed(from);
 
     this.math = math;
 
-    return output;
+    return !math && this.selecting && this.casts ? `(${output})::float8` : output;
   }
 
   protected update() {
