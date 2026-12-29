@@ -58,7 +58,11 @@ interface Host {
   hydration?: Hydration;
   /** Resolve a string `Portal` target - a selector, for dom. Without it, targets must be nodes. */
   locate?(into: string, parent: globalThis.Node): Container;
-  /** Called once a portal and its children mount, `adopted` if its anchor came from existing markup. */
+  /**
+   * Called once a portal and its children mount, `adopted` if its anchor came from existing markup.
+   *
+   * Called again, not `adopted`, when it updates, when a suspension hides or shows it, and when it unmounts - `fiber.dead` then.
+   */
   portaled?(fiber: Fiber, adopted: boolean): void;
   /** Redirect a child before it mounts, as dom sends `<title>` to the head. */
   hoist?(value: RenderNode, parent: globalThis.Node): RenderNode;

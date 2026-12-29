@@ -95,6 +95,7 @@ function hide(owner: Fiber, boundary: Boundary) {
   owner.portals = portals(owner, []).map((portal) => {
     const content = fragment(portal.root!);
     moveRange(portal.portalStart!, portal.portalEnd!, content);
+    portal.root!.host.portaled?.(portal, false);
     return [portal, content];
   });
 
@@ -120,6 +121,7 @@ function reveal(owner: Fiber) {
     if (!portal.dead) {
       place(portal, content);
       attach(content);
+      portal.root!.host.portaled?.(portal, false);
     }
 
   owner.portals = undefined;
