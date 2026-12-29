@@ -789,7 +789,7 @@ class PostTag extends View {
 }
 ```
 
-- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. An `id` you declare is taken as unique, unchecked.
+- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. It can't be a column that may be empty, such as one through a nullable relation. An `id` you declare is taken as unique, unchecked.
 - Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
 - A joined class's `subset` applies.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.

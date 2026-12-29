@@ -2914,6 +2914,17 @@ describe("view", () => {
     })).resolves.toEqual([ONE]);
   })
 
+  it("will bind the values it filters by", async () => {
+    await seed();
+
+    const odd = "a\\' OR '1'='1";
+
+    await User.update(1, { name: odd });
+    await expect(PublicUser.query({ name: odd })).resolves.toMatchObject([{ id: 1, name: odd }]);
+    await expect(PublicUser.query({ id: isIn([1, 99]), name: isLike("a%") })).resolves.toHaveLength(1);
+    await expect(PublicUser.query({ name: isLike("x' OR '1'='1") })).resolves.toEqual([]);
+  })
+
   it("will select a composite key", async () => {
     class Pair extends View {
       #post = join(Post);

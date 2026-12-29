@@ -58,7 +58,7 @@ class Builder {
   tables = new Map<{}, Builder.ITable>();
   templates = new Set<QueryTemplate>();
 
-  _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[] }>();
+  _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[], toString(): string }>();
   _resolve?: (value: unknown) => unknown;
 
   deletes = new Set<Builder.ITable>();
@@ -484,7 +484,7 @@ class Builder {
         const { parts } = table.fields.get("id")!;
         const probe = parts ? parts[0].key : "id";
 
-        target[property] = table.optional && raw[use + "." + probe] == null ? undefined : await entry(this, table, raw, use + ".");
+        target[property] = raw[use + "." + probe] == null ? undefined : await entry(this, table, raw, use + ".");
       }
 
       objects.forEach(freeze);

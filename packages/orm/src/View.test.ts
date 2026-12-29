@@ -384,6 +384,7 @@ describe("reads", () => {
 
     const named = { id: "[1,2]", row: 1, place: 2, name: "A" };
 
+    expect(String(Query(where => where(Named)))).toMatch(/select Named$/);
     await expect(Query(where => where(Named))).resolves.toEqual([named]);
     await expect(Query(where => ({ seat: where(Named) }))).resolves.toEqual([{ seat: named }]);
     await expect(Named.query({ id: "[1,2]" as Any })).resolves.toEqual([{ id: "[1,2]", row: 1, place: 2, name: "A" }]);
@@ -607,9 +608,22 @@ describe("mistakes", () => {
       label = this.#tag.label;
     }
 
+    class Coded extends View {
+      #slug = join(Slug);
+      #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#slug.post); });
+      id = this.#tag.id;
+      code = this.#slug.code;
+    }
+
+    class Doubled extends View {
+      #post = join(Post);
+      #coded = join(Coded, (coded, where) => { where(coded.code).equal(this.#post.title); });
+      label = this.#coded.code;
+    }
+
     await Slug.insert({ post: 1 });
 
-    for (const type of [Own, Empty, Tagged])
+    for (const type of [Own, Empty, Tagged, Doubled])
       await expect((type as Any).query()).rejects.toThrow("can repeat a row");
   });
 
@@ -820,6 +834,11 @@ describe("served", () => {
     const answer = (PublicUser as Any)["server"]({ address: "/x" });
 
     await expect(answer({ v: 1, op: "schema" })).resolves.toMatchObject({ error: { code: "unknown" } });
+    await expect(answer({ v: 1, op: "remove", id: 1 })).resolves.toMatchObject({ error: { code: "unknown" } });
+
+    (PublicUser as Any).write = () => true;
+    await expect(answer({ v: 1, op: "remove", id: 1 })).resolves.toMatchObject({ error: { code: "denied" } });
+    delete (PublicUser as Any).write;
   });
 
   it("will serve its columns only, by its own rule", async () => {
@@ -939,6 +958,28 @@ describe("served", () => {
     expect(await count("name", "=", null)).toBe(0);
     expect(await count("bio", "=", null)).toBe(1);
     expect(await count("bio", "!=", null)).toBe(1);
+    expect(await count("name", "<>", null)).toBe(2);
+    expect(await count("name", "IN", ["Ann", "Bob", "x"])).toBe(2);
+    expect(await count("name", "LIKE", "A%")).toBe(1);
+  });
+
+  it("will not key by a column which can be empty", async () => {
+    const { Post } = setup();
+
+    class Editor extends View {
+      #post = join(Post);
+      id = this.#post.editor.id as Any;
+    }
+
+    class Pair extends View {
+      #post = join(Post);
+      id = key(() => [this.post, this.editor]);
+      post = this.#post.id;
+      editor = this.#post.editor.id;
+    }
+
+    expect(() => Editor.fields).toThrow("User.id can be empty here");
+    expect(() => Pair.fields).toThrow("User.id can be empty here");
   });
 
   it("will not key by a column kept from clients", () => {

@@ -235,7 +235,7 @@ async function answer(
   check?: (request: Remote.Request) => unknown,
   decoded?: boolean
 ): Promise<unknown> {
-  if (request.op != "select" && INLINE in type)
+  if (request.op != "select" && INLINE in type && (type["read"] || type["write"]))
     throw new RemoteError("denied", `${type.name} is a View and read-only.`);
 
   const scope = allowed(type, request.op);

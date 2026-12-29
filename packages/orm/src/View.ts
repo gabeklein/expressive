@@ -3,16 +3,16 @@ import { Field } from './Field';
 import { field, FIELDS } from './fields';
 import { Builder, readonly } from './query/Builder';
 import { clause, type Query } from './query/Query';
-import { Cond } from './query/Value';
+import { Cond, Parameter } from './query/Value';
 import { type Stored, Type } from './Type';
 
-type Leaf<T, V, N> =
+type Leaf<V, N> =
   [NonNullable<V>] extends [Type] ? Joined<NonNullable<V>, undefined extends V ? true : N> :
   N extends true ? V | undefined : V;
 
 /** What `join` returns - a class's columns to assign to a View's fields, a relation as its own columns. */
 type Joined<T, N = false> = {
-  readonly [K in Exclude<keyof T, Exclude<keyof Type, "id">> as Stored<T[K]> extends true ? K : never]: Leaf<T, T[K], N>
+  readonly [K in Exclude<keyof T, Exclude<keyof Type, "id">> as Stored<T[K]> extends true ? K : never]: Leaf<T[K], N>
 };
 
 type On<T> = (self: Query.From<T>, where: Query.Where) => void;
@@ -100,7 +100,7 @@ function derive(key: string, type: Type.Class, ref: Ref): Field {
     throw new Error(`${type.name}.${key} is a join's column - only a View takes one.`);
 
   if (key == "id")
-    shown(ref);
+    keyed(ref);
 
   const column: Field = Object.create(field);
   const own: Partial<Field> = {
@@ -123,10 +123,15 @@ function derive(key: string, type: Type.Class, ref: Ref): Field {
   return column;
 }
 
-/** A key is always sent to clients, so it can't be a column kept from them. */
-function shown({ field }: Ref){
-  if (!field.read && !field.primary && !field.parent!.fields.get("id")!.parts?.includes(field))
-    throw new Error(`${field.parent!.name}.${field.key} is kept from clients, and an id is sent to them.`);
+/** A key is sent to clients and names its entity, so it can't be a column kept from them, or an empty one. */
+function keyed({ field, nullable }: Ref){
+  const { read, primary, parent, key } = field;
+
+  if (!read && !primary && !parent!.fields.get("id")!.parts?.includes(field))
+    throw new Error(`${parent!.name}.${key} is kept from clients, and an id is sent to them.`);
+
+  if (nullable || field.nullable)
+    throw new Error(`${parent!.name}.${key} can be empty here, and an id can't.`);
 }
 
 /** A field which throws as its class is read - thrown sooner, Model reports the instance as never activated. */
@@ -356,7 +361,7 @@ abstract class View extends Type {
 
       try {
         if (first)
-          fields.get("id")!.parts?.forEach(part => shown(REFS.get(part)!));
+          fields.get("id")!.parts?.forEach(part => keyed(REFS.get(part)!));
       }
       catch (error) {
         CHECKED.delete(fields);
@@ -411,14 +416,14 @@ abstract class View extends Type {
       const ref = REFS.get(field);
       const column: Field = Object.create(ref ? at(record.columns, ref) : field);
 
-      for (const name of ["key", "nullable", "primary"] as const)
+      for (const name of ["key", "nullable", "primary", "unique"] as const)
         Object.defineProperty(column, name, { value: field[name], writable: true, enumerable: true, configurable: true });
 
       columns.set(key, column);
       Object.defineProperty(proxy, key, { enumerable: true, value: column });
     }
 
-    builder._views.set(proxy, { type: this, fields: columns, tables: [...builder.tables].flatMap(([key, table]) => before.has(key) ? [] : table) });
+    builder._views.set(proxy, { type: this, fields: columns, tables: [...builder.tables].flatMap(([key, table]) => before.has(key) ? [] : table), toString: () => this.name });
 
     return Object.freeze(proxy);
   }
@@ -429,14 +434,24 @@ abstract class View extends Type {
     const { fields } = builder._views.get(self)!;
     const selected: Record<string, Field> = {};
 
+    const bind = (field: Field, value: unknown, op: string) => {
+      const bound = op.includes("LIKE") ? value : builder.encode(field, value);
+      const param = Object.assign(new Parameter(), { toParam: () => bound });
+
+      builder.params.push(param);
+
+      return param;
+    };
+
     for (const [key, op, value = null] of constraints) {
       const field = fields.get(key)!;
-      const not = op == "!=" || op == "IS NOT NULL";
+      const not = op == "!=" || op == "<>" || op == "IS NOT NULL";
 
       if (op == "asc" || op == "desc")
         builder.order.has(field) || builder.order.set(field, op);
       else if (value !== null || field.nullable)
-        builder.where(field, not ? "<>" : op == "IS NULL" ? "=" : op, value);
+        builder.where(field, not ? "<>" : op == "IS NULL" ? "=" : op, value === null ? null :
+          Array.isArray(value) ? value.map(item => bind(field, item, op)) : bind(field, value, op));
       else if (!not)
         builder.where(field, "IN", []);
     }
@@ -498,4 +513,3 @@ View.on({
 });
 
 export { join, View };
-export type { Joined };

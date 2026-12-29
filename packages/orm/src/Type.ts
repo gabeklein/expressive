@@ -1053,7 +1053,7 @@ abstract class Type extends Model {
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
-   * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
+   * A query names any class of the connection, or served `View` of them, and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
    * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.

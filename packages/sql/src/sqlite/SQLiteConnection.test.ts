@@ -3820,6 +3820,17 @@ describe("view", () => {
     })).resolves.toEqual([{ pair }]);
   })
 
+  it("will bind the values it filters by", async () => {
+    await seed();
+
+    const odd = "a\0b' OR '1'='1";
+
+    await User.update(1, { name: odd });
+    await expect(PublicUser.query({ name: odd })).resolves.toEqual([{ id: 1, name: odd, bio: "hi" }]);
+    await expect(PublicUser.query({ name: isIn([odd, "\\' OR 1=1 --"]) })).resolves.toHaveLength(1);
+    await expect(PublicUser.query({ name: isLike("x' OR '1'='1") })).resolves.toEqual([]);
+  })
+
   it("will keep to reads", async () => {
     await seed();
 

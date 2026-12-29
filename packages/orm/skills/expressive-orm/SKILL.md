@@ -344,7 +344,7 @@ export class PostCard extends View {
 
 - Reads as any class: `query`, `get`, `load`, `one`, `count`, `where`, a table in `Query`. Not in the connection; no `str()` columns; not a target of `one` / `many`.
 - Fields pick one column, never compute - use a getter. Rows are flat: a relation or an object of columns throws. Hold joins in `#` fields, not `private` - a join in any other field throws. Methods and subclasses can't read them, so keep a View's joins in one class.
-- `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. A declared `id` is not checked.
+- `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. An `id` that may be empty throws too. A declared `id` is otherwise not checked.
 - Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.#post.id)`.
 - Joins are inner; a column through a nullable relation is `undefined` where empty. A `Query` can't left join a View.
 - Read-only: every write throws, and so does declaring `write`. Write to a joined class. An entity's, a list's and a `Query`'s writes still typecheck.
