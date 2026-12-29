@@ -1562,6 +1562,8 @@ describe('conditions', () => {
   describe('rules returned by a macro at the base', () => {
     class Sides extends Style {
       $print = '@media print';
+      call(color: unknown) { return { _title: { color: (color as () => string)() } }; }
+      wrap() { return { padding: '1px', sneak: 'green', $print: { sneak: 'black' } }; }
       sneak(color: unknown = 'red') { return { _title: { color } }; }
       peek() { return { ':hover': { _title: { color: 'red' } } }; }
       misplace() { return { ':hover': { _Title: {} } }; }
@@ -1615,6 +1617,54 @@ describe('conditions', () => {
       expect(titleOf(<Derived />)).toBe('blue');
       expect(titleOf(<Last />)).toBe('green');
       expect(titleOf(<Cleared />)).toBe('black');
+    });
+
+    it('will apply for a macro given a function', () => {
+      class Called extends Panel {}
+      class Replaced extends Called {}
+
+      sides(Called, { call: () => 'red' });
+      sides(Replaced, { call: () => 'blue' });
+
+      expect(titleOf(<Called />)).toBe('red');
+      expect(titleOf(<Replaced />)).toBe('blue');
+    });
+
+    it('will apply through another macro, beside its declarations', () => {
+      class Wrapped extends Panel {}
+
+      sides(Wrapped, { wrap: true });
+
+      place(<Wrapped />);
+      expect(rules('Wrapped')).toEqual([
+        '.Wrapped { padding: 1px; }',
+        '.Wrapped_title { color: green; }',
+        '@media print { .Wrapped_title-media_print { color: black; } }'
+      ]);
+    });
+
+    it('will apply over pack rules and in a subcomponent map', () => {
+      class Lidded extends Component {
+        Lid() { return <i><b _title /></i>; }
+        render() { return <div><this.Lid /></div>; }
+      }
+
+      Sides.use({ _title: { color: 'blue', margin: '1px' } })(Lidded, { _Lid: { sneak: true } });
+
+      const title = getComputedStyle(place(<Lidded />).querySelector('b')!);
+      expect(title.color).toBe('red');
+      expect(title.margin).toBe('1px');
+    });
+
+    it('will share inherited rules and one group per layer', () => {
+      class Lamp extends Panel {}
+      class Lantern extends Lamp {}
+
+      sides(Lamp, { ':hover': { _note: { color: 'blue' } } });
+      sides(Lantern, { peek: true, ':focus': { _note: { color: 'red' } } });
+
+      place(<Lamp />);
+      expect(place(<Lantern />).querySelector('div')!.className).toBe('Lamp-group Lantern-group');
     });
 
     it('will use the pack of a subclass which redefines the macro', () => {
