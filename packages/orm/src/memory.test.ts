@@ -5,6 +5,7 @@ import { Memory, memory } from './memory';
 import { one } from './one';
 import { Builder } from './query/Builder';
 import { Query } from './query/Query';
+import { now } from './query/Value';
 import { Type } from './Type';
 import { asc } from './where';
 
@@ -908,6 +909,7 @@ describe("argument values", () => {
     day = date(null, { datatype: "date" });
     on = bool(null);
     meta = json<{}>(null);
+    total = num(null, { datatype: "bigint" });
     by = one(User, null);
   }
 
@@ -1079,6 +1081,60 @@ describe("argument values", () => {
 
     expect(await each(6, "Ann")).toBe(1);
     expect(await Vote.one({ kind: "Ann" })).toMatchObject({ item: 7, score: 6 });
+  })
+
+  it("will divide what an argument was added to", async () => {
+    await seedVotes();
+
+    const half = Query((where, { add, div }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return { a: div(add(vote.score, by), 2), b: div(vote.score, into) };
+    });
+
+    expect(await half(3, 4)).toEqual([{ a: 2.5, b: .5 }]);
+  })
+
+  it("will take a fraction inside a remainder", async () => {
+    await seedVotes();
+
+    const turn = Query((where, { mod, mul }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return mod(mul(vote.score, by), into);
+    });
+
+    expect(await turn(3.5, 4)).toEqual([3]);
+  })
+
+  it("will throw for math, a column or now in in-memory rows", async () => {
+    await seedVotes();
+
+    const plain = "In-memory rows take plain values, not a column, math or now.";
+    const row = { kind: "x", item: 1, score: 1 };
+
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(Vote, { ...row, score: add(1, by) }, row);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(where(Vote).score).equal(where([{ score: add(1, by) }]).score as any);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => {
+      where(Vote, { ...row, score: add(1, 2) }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      where(Vote, { ...row, at: now }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      const vote = where(Vote);
+
+      where(vote.score).equal(where([{ score: vote.item }]).score as any);
+    })).toThrow(plain);
+    expect(await scores()).toEqual([1, 2, 3]);
   })
 
   it("will match and list arguments", async () => {

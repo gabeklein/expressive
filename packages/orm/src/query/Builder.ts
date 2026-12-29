@@ -328,7 +328,7 @@ class Builder {
 
   put(into: Builder.Insert, field: Field, value: unknown){
     value = resolve(value, input => {
-      const output = this.digest(input, field);
+      const output = fit(this, input, field);
 
       if (output === undefined)
         throw new Error(`Can't assign an undefined argument to \`${field}\`.`);
@@ -361,29 +361,7 @@ class Builder {
   digest(value: unknown, field: Field){
     refuseWithin(value);
 
-    if (value instanceof Field || value instanceof Value)
-      return value;
-
-    if (value === null){
-      if (field.nullable)
-        return null;
-
-      throw new Error(`Column ${field} is not nullable.`);
-    }
-
-    if (value === undefined){
-      if (!field.nullable && !omits(field))
-        throw new Error(`Can't assign to \`${field}\`. A value is required but got undefined.`);
-
-      return;
-    }
-
-    try {
-      return this.encode(field, value);
-    }
-    catch (err: unknown){
-      throw new Error(`Provided value for ${field} is not acceptable.\n${err instanceof Error ? err.message : err}`);
-    }
+    return fit(this, value, field);
   }
 
   /**
@@ -565,6 +543,32 @@ class Builder {
   }
 }
 
+function fit(builder: Builder, value: unknown, field: Field){
+  if (value instanceof Field || value instanceof Value)
+    return value;
+
+  if (value === null){
+    if (field.nullable)
+      return null;
+
+    throw new Error(`Column ${field} is not nullable.`);
+  }
+
+  if (value === undefined){
+    if (!field.nullable && !omits(field))
+      throw new Error(`Can't assign to \`${field}\`. A value is required but got undefined.`);
+
+    return;
+  }
+
+  try {
+    return builder.encode(field, value);
+  }
+  catch (err: unknown){
+    throw new Error(`Provided value for ${field} is not acceptable.\n${err instanceof Error ? err.message : err}`);
+  }
+}
+
 function resolve(value: unknown, digest?: Parameter["digest"]): unknown {
   if (typeof value == "function") {
     value = value();
@@ -594,11 +598,16 @@ function refuse(...values: unknown[]){
     throw new Error("A Query argument stands for one value - it can't be a list, row, limit, option or text, or part of one.");
 }
 
-function refuseWithin(value: unknown){
+function refuseWithin(value: unknown, seen = new Set<unknown>()){
   refuse(value);
 
-  if (value && (Array.isArray(value) || getPrototypeOf(value) === Object.prototype))
-    values(value).forEach(refuseWithin);
+  if (!value || seen.has(value))
+    return;
+
+  if (Array.isArray(value) || value instanceof Computed || getPrototypeOf(value) === Object.prototype) {
+    seen.add(value);
+    values(value).forEach(item => refuseWithin(item, seen));
+  }
 }
 
 /** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
