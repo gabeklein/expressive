@@ -1,7 +1,7 @@
 import { listener, capture } from '../observable';
 import { Model } from '../model';
 import { update } from '../store';
-import { def } from './def';
+import { def, fixed } from './def';
 
 const { defineProperty, defineProperties } = Object;
 
@@ -175,7 +175,7 @@ function proxy(target: Model, map: ref.Map<any, any> = defaultMap) {
       get: () => value,
       enumerable: false
     };
-  });
+  }, { overridden: fixed });
 }
 
 function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
@@ -214,7 +214,7 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
       get: () => set,
       enumerable: false
     };
-  });
+  }, { overridden: fixed });
 }
 
 export { ref };

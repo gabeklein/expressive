@@ -63,6 +63,10 @@ user = def<User>((key, self) => {
 
 Per-option contract: JSDoc on hover, or `node_modules/@expressive/mvc/dist/field/def.d.ts`.
 
+## Redeclared by a Subclass
+
+A subclass field of the same name replaces an instruction before it runs - silently. `def(this)` in the declaring class's constructor keeps it: a plain value becomes its starting value, found in `state[key]`; another instruction defines the field while this one's `set` receives each value. `def(factory, { overridden })` discards or rejects. See [extending.md](../extending.md).
+
 ## Snapshot Opt-Out
 
 A value with no exportable form - a handle, a lazy relation - declares it with `get(): never { throw false }`. Snapshots omit it, Model, `map()` and `has()` alike, and `Model.Export` types it `never`. A `false` thrown from deeper in the body counts too; any other throw propagates. `ref(this)` works this way. Meant for instruction values; using it elsewhere is allowed, at your own risk.
