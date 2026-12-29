@@ -60,6 +60,7 @@ class Builder {
 
   _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[] }>();
   _resolve?: (value: unknown) => unknown;
+  _left?: Builder.ITable;
 
   deletes = new Set<Builder.ITable>();
   updates = new Map<Builder.ITable, Builder.Insert>();
@@ -406,7 +407,7 @@ class Builder {
         right.field = left;
         right.table.joins.push(where);
       }
-      else if (this._within(left.table!, right.table!))
+      else if (!("entity" in right) && this._within(left.table!, right.table!))
         this.filters.add(where);
       else
         left.table!.joins.push(where);
@@ -435,11 +436,11 @@ class Builder {
     entries.forEach(([proxy, table]) => this.tables.set(proxy, table));
   }
 
-  /** Whether a condition between two tables would land on a View's own left join, emptying its columns instead of filtering rows. */
+  /** Whether a condition between two tables would land on a left join inside a View, emptying its columns instead of filtering rows. */
   _within(...sides: Builder.ITable[]){
     const last = [...this.tables.values()].findLast(table => sides.includes(table))!;
 
-    return !!last.optional && [...this._views.values()].some(({ tables }) => tables.length > 1 && tables.includes(last));
+    return !!last.optional && last !== this._left && (!!this._resolve || [...this._views.values()].some(({ tables }) => tables.length > 1 && tables.includes(last)));
   }
 
   /** Add in-memory rows as a table. */

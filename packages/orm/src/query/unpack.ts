@@ -201,7 +201,13 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
 
       admit(found);
       types.push(found);
-      proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
+
+      try {
+        proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
+      }
+      catch (error) {
+        throw table.optional ? new RemoteError("invalid", (error as Error).message) : error;
+      }
     }
 
     if (builder.tables.size == size)

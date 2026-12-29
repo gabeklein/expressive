@@ -83,6 +83,8 @@ function begin(subject: Type){
 function apart<T>(run: () => T): T {
   const held = [current, recording, tokens] as const;
 
+  recording = undefined;
+
   try {
     return run();
   }
@@ -97,8 +99,12 @@ function derive(key: string, type: Type.Class, ref: Ref): Field {
   if (!(INLINE in type))
     throw new Error(`${type.name}.${key} is a join's column - only a View takes one.`);
 
-  if (key == "id" && (ref.join || field.key != "id"))
-    within.keyed = false;
+  if (key == "id") {
+    shown(ref);
+
+    if (ref.join || field.key != "id")
+      within.keyed = false;
+  }
 
   const alone = writable(within);
   const column: Field = Object.create(field);
@@ -120,8 +126,22 @@ function derive(key: string, type: Type.Class, ref: Ref): Field {
   return column;
 }
 
-function writable({ joins, deep, keyed }: Definition){
+/** Whether it is one class's own rows - all it takes to be left joined. */
+function plain({ joins, deep, keyed }: Definition){
   return joins.length == 1 && !joins[0].on && !deep && keyed;
+}
+
+/** Whether a write goes to one class as it is. Its subset would be a condition the write skips. */
+function writable(definition: Definition){
+  const [first] = definition.joins;
+
+  return plain(definition) && !first.type.subset && !(first.type as any)[FIXED];
+}
+
+/** A key is always sent to clients, so it can't be a column kept from them. */
+function shown({ field }: Ref){
+  if (!field.read && !field.primary && !field.parent!.fields.get("id")!.parts?.includes(field))
+    throw new Error(`${field.parent!.name}.${field.key} is kept from clients, and an id is sent to them.`);
 }
 
 /** A field which throws as its class is read - thrown sooner, Model reports the instance as never activated. */
@@ -184,11 +204,19 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
   const self: any = apart(() => builder.use(type, optional));
   const { fields } = (builder.tables.get(self) || builder._views.get(self))!;
   const tables = builder._views.get(self)?.tables || [builder.tables.get(self)!];
-  const joins = () => tables.flatMap(table => table.joins);
+  const joins = () => [...builder.tables.values()].flatMap(table => table.joins);
   const held = new Set(joins());
+  const reached = new Set<unknown>();
   const [first] = tables;
 
   const only = () => new Error(`${definition.name} - a join takes conditions only.`);
+
+  const direct = (value: unknown) => {
+    if (optional && value instanceof Field && !("entity" in value) && !tables.includes(value.table!))
+      throw new Error(`${definition.name} can't put a condition on a relation of an optional join.`);
+
+    return value;
+  };
 
   columns.push(self);
 
@@ -199,13 +227,25 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
 
     builder._resolve = value => {
       const ref = refs.get(value);
-      return ref ? at(columns, ref) : value;
+
+      if (!ref)
+        return direct(value);
+
+      const column = at(columns, ref);
+
+      reached.add(column);
+
+      return column;
     };
+
+    builder._left = optional ? first : undefined;
 
     try {
       on(self, ((...args: unknown[]) => {
         if (typeof args[0] == "function" || Symbol.iterator in Object(args[0]))
           throw only();
+
+        direct(args[0]);
 
         return where(...args);
       }) as Query.Where);
@@ -223,7 +263,7 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
 
   const added = [...builder.filters.children].filter(item => !before.has(item));
   const links = [...joins().filter(cond => !held.has(cond)), ...added].filter((item): item is Cond => (
-    item instanceof Cond && item.right instanceof Field && !tables.includes(item.right.table!)
+    item instanceof Cond && reached.has(item.right)
   ));
 
   if (index && !links.length)
@@ -254,7 +294,7 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
  * A class's columns, for a View's fields to assign.
  *
  * Only a View's field initializer calls it. Mark the field `private`, so it isn't taken for part of the row.
- * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one on its own column.
+ * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one naming a join before it.
  * The class's own `read` rule does not apply - the View's does.
  */
 function join<T extends Type>(type: Type.Class<T>, on?: On<T>): Joined<T>;
@@ -317,11 +357,10 @@ function translate(type: Function, values: object, filters?: boolean): any {
 /** Throw unless a row can do without the columns a View leaves out - not saying which, as a client may be told. */
 function complete(type: Function){
   const { source, fields } = defined(type, true);
-  const { subset = {} } = source;
   const listed = new Set([...fields.values()].map(field => REFS.get(field)?.path[0]));
 
   for (const field of source.fields.values())
-    if (!listed.has(field.key) && !field.nullable && !field.parts && !omits(field) && !(field.key in subset))
+    if (!listed.has(field.key) && !field.nullable && !field.parts && !omits(field))
       throw new Error(`${type.name} can't insert - it leaves out a column the row needs.`);
 }
 
@@ -333,7 +372,7 @@ const filter = (value: unknown): value is object => typeof value == "object" && 
  * Its columns are the fields assigned from a `join`; it declares none of its own, has no table, and is left out of a connection.
  * Rules, methods and hooks of the classes it joins are not inherited. Served to clients, its own `read` decides the rows - a joined class's does not.
  * An entity's id is the first joined class's. Where a join can repeat that row, declare `id` - from the repeating join, or as a `key`.
- * Joining one class without a condition or a relation's column, it writes to that class. Otherwise it is read-only.
+ * Joining one class without a condition, a `subset` or a relation's column, it writes to that class. Otherwise it is read-only.
  *
  * @example
  * class User extends Type {
@@ -370,15 +409,17 @@ abstract class View extends Type {
 
       CHECKED.add(fields);
 
-      const { parts } = fields.get("id")!;
+      try {
+        const parts = first && fields.get("id")!.parts?.map(part => REFS.get(part)!);
 
-      if (first && parts && writable(definition)) {
-        const keys = first.type.fields.get("id")!.parts?.map(part => part.key);
+        parts?.forEach(shown);
 
-        if (String(parts.map(part => REFS.get(part)!.field.key)) != String(keys)) {
-          CHECKED.delete(fields);
+        if (parts && writable(definition) && String(parts.map(ref => ref.field.key)) != String(first.type.fields.get("id")!.parts?.map(part => part.key)))
           throw new Error(`${this.name}.id isn't the key of ${first.type.name}, which it writes to - name the same parts in the same order.`);
-        }
+      }
+      catch (error) {
+        CHECKED.delete(fields);
+        throw error;
       }
     }
 
@@ -423,7 +464,7 @@ abstract class View extends Type {
     const record: Recording & { repeats?: string } = { builder, columns: [] };
     const before = new Set(builder.tables.keys());
 
-    if (optional && !writable(definition))
+    if (optional && !plain(definition))
       throw new Error(`${this.name} joins conditions or relations of its own and can't be left joined.`);
 
     if (optional)
@@ -507,7 +548,6 @@ abstract class View extends Type {
     await null;
 
     const { source } = defined(this, true);
-    const { subset = {} } = source;
     const values = translate(this, data);
 
     if (partial)
@@ -515,7 +555,7 @@ abstract class View extends Type {
 
     complete(this);
 
-    return source["prepare"]({ ...values, ...subset });
+    return source["prepare"](values);
   }
 
   static async insert(this: Type.Class, data: Insert<any>, options?: Conflict<any>): Promise<any> {

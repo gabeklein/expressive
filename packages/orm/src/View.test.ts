@@ -305,6 +305,92 @@ describe("reads", () => {
     await expect(Maybe.query({ id: asc() })).resolves.toEqual([{ id: 1, name: "Bob" }, { id: 2 }, { id: 3 }]);
   });
 
+  it("will filter by a relation's column", async () => {
+    const { seed, Post, Tag, User } = setup();
+    await seed();
+
+    class Note extends Type {
+      id = key();
+      text = str();
+      post = one(Post);
+    }
+
+    await Note.insert({ text: "n", post: 1 });
+    await Note.insert({ text: "m", post: 2 });
+
+    class Titled extends View {
+      private post = join(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
+      title = this.post.title;
+    }
+
+    class Noted extends View {
+      private post = join(Post);
+      private note = join(Note, (note, where) => {
+        where(note.post.id).equal(this.post.id);
+        where(note.post.author.name).equal("Ann");
+      });
+      id = this.note.id;
+      title = this.post.title;
+      text = this.note.text;
+    }
+
+    class Repeated extends View {
+      private post = join(Post);
+      private note = join(Note, (note, where) => { where(note.post.id).equal(this.post.id); });
+      text = this.note.text;
+    }
+
+    class Alone extends View {
+      private tag = join(Tag);
+      private post = join(Post, (post, where) => { where(post.title).equal(post.author.name); });
+      id = this.post.id;
+      label = this.tag.label;
+    }
+
+    class Left extends View {
+      private post = join(Post);
+      private note = join(Note, (note, where) => {
+        where(note.id).equal(this.post.id);
+        where(note.post.title).equal("One");
+      }, true);
+      text = this.note.text;
+    }
+
+    class Right extends View {
+      private user = join(User);
+      private note = join(Note, (note, where) => {
+        where(note.id).equal(this.user.id);
+        where(note.text).equal(note.post.title);
+      }, true);
+      text = this.note.text;
+    }
+
+    await expect(Titled.query()).resolves.toEqual([]);
+    await expect(Noted.query()).resolves.toEqual([{ id: 1, title: "One", text: "n" }]);
+    await expect(Repeated.query()).rejects.toThrow("can repeat a row for each Note");
+    await expect(Alone.query()).rejects.toThrow("without a condition to a table before it");
+    await expect(Left.query()).rejects.toThrow("on a relation of an optional join");
+    await expect(Right.query()).rejects.toThrow("on a relation of an optional join");
+  });
+
+  it("will join a View not used before", async () => {
+    const { seed, Post } = setup();
+    await seed();
+
+    class Inner extends View {
+      private post = join(Post);
+      title = this.post.title;
+    }
+
+    class Outer extends View {
+      private post = join(Post);
+      protected inner = join(Inner, (inner, where) => { where(inner.id).equal(this.post.id); });
+      title = this.post.title;
+    }
+
+    await expect(Outer.count()).resolves.toBe(3);
+  });
+
   it("will match no row for an empty column which can't be", async () => {
     const { seed, PostCard, PublicUser } = setup();
     await seed();
@@ -841,6 +927,99 @@ describe("served", () => {
     const [card] = await Page.load();
     await expect(card.set({ title: "x" })).rejects.toThrow("read-only");
     await expect(Page.delete(1)).rejects.toThrow("read-only");
+  });
+
+  it("will not write past a joined class's subset", async () => {
+    const { seed, User } = setup();
+    await seed();
+
+    class Bob extends User {
+      static table = "user";
+      static subset = { name: "Bob" };
+    }
+
+    class OnlyBob extends Ruled {
+      private user = join(Bob);
+      name = this.user.name;
+      bio = this.user.bio;
+    }
+
+    class Again extends Ruled {
+      private bob = join(OnlyBob);
+      bio = this.bob.bio;
+    }
+
+    for (const type of [OnlyBob, Again]) {
+      type.read = type.write = () => true;
+
+      const answer = (type as Any)["server"]({ address: "/bob" });
+
+      for (const id of [1, 2]) {
+        await expect(answer({ v: 1, op: "update", id, data: { bio: "x" } })).resolves.toMatchObject({ error: { code: "denied" } });
+        await expect(answer({ v: 1, op: "remove", id })).resolves.toMatchObject({ error: { code: "denied" } });
+      }
+
+      await expect((type as Any).update(1, { bio: "x" })).rejects.toThrow("read-only");
+    }
+
+    await expect(OnlyBob.query()).resolves.toEqual([{ id: 2, name: "Bob", bio: undefined }]);
+    await expect(User.count({ bio: "x" })).resolves.toBe(0);
+  });
+
+  it("will refuse a page left joining a View which can't be", async () => {
+    const { seed, PostCard, PublicUser } = setup();
+    await seed();
+    PublicUser.read = PostCard.read = () => true;
+
+    const User = stand(PublicUser);
+    const Card = stand(PostCard);
+
+    await expect(Promise.resolve(Query((where: Any) => {
+      const user = where(User);
+      const card = where(Card, true);
+      where(card.id).equal(user.id);
+      return user;
+    }))).rejects.toThrow("can't be left joined");
+  });
+
+  it("will fail a page's Query over a broken View, not explaining it", async () => {
+    const { seed, Post, Tag } = setup();
+    await seed();
+
+    class Bad extends Ruled {
+      private post = join(Post);
+      private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id); });
+      label = this.tag.label;
+    }
+
+    Bad.read = () => true;
+
+    const answer = (Bad as Any)["server"]({ address: "/bad" });
+
+    await expect(answer({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Bad" }], where: [], order: [] } })).rejects.toThrow("can repeat a row");
+  });
+
+  it("will not key by a column kept from clients", () => {
+    class Account extends Type {
+      name = str();
+      secret = str(internal);
+    }
+
+    class Keyed extends View {
+      private account = join(Account);
+      id = this.account.secret;
+    }
+
+    class Parts extends View {
+      private account = join(Account);
+      id = key(() => [this.name, this.secret]);
+      name = this.account.name;
+      secret = this.account.secret;
+    }
+
+    expect(() => Keyed.fields).toThrow("secret is kept from clients");
+    expect(() => Parts.fields).toThrow("secret is kept from clients");
+    expect(() => Parts.fields).toThrow("secret is kept from clients");
   });
 
   it("will keep an internal column internal", async () => {

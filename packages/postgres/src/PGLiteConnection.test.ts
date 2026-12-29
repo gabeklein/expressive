@@ -2424,6 +2424,24 @@ describe("view", () => {
     ]);
   })
 
+  it("will filter by a relation's column", async () => {
+    class Titled extends View {
+      private post = join(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
+      title = this.post.title;
+    }
+
+    class Authored extends View {
+      private user = join(User);
+      private post = join(Post, (post, where) => { where(post.author.id).equal(this.user.id); });
+      id = this.post.id;
+      name = this.user.name;
+    }
+
+    await seed();
+    await expect(Titled.query()).resolves.toEqual([]);
+    await expect(Authored.query({ id: asc() })).resolves.toEqual([{ id: 1, name: "Ann" }, { id: 2, name: "Bob" }, { id: 3, name: "Ann" }]);
+  })
+
   it("will join in a Query", async () => {
     await seed();
 

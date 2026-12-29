@@ -345,9 +345,9 @@ export class PostCard extends View {
 - Reads as any class: `query`, `get`, `load`, `one`, `count`, `where`, a table in `Query`. Not in the connection; no `str()` columns; not a target of `one` / `many`.
 - Fields pick, never compute - use a getter. Mark joins `private`, or types take them for columns.
 - `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. A declared `id` is not checked.
-- Each join after the first needs a condition to one before it. `on` takes conditions only. A `one()` can't be compared - start from the class holding it.
-- `join(Class, on, true)` left joins, columns `undefined` where unmatched; no grouped conditions in it.
-- Writable with one join, no `on`, no relation column, and the class's own `id`; else writes throw. Types still offer them.
+- Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.post.id)`.
+- `join(Class, on, true)` left joins, columns `undefined` where unmatched; no grouped conditions or relations of `Class` in it.
+- Writable with one join, no `on`, no `subset` on the class, no relation column, and the class's own `id`; else writes throw. Types still offer them.
 - Entities of a read-only View don't follow writes - load again.
 - Served from a server module by its own `read` / `write` only: none, nothing served; joined classes' `read` rules do not narrow it. Use one to share some columns of a private class (`by` above, with `User` closed). `read` of `true` is every row to everyone. Not served by `Remote.handle`; no upserts from a page.
 
