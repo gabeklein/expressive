@@ -3686,19 +3686,18 @@ describe("view", () => {
     })).resolves.toEqual(["Ann", "Bob", undefined]);
   })
 
-  it("will write one class's columns through to it", async () => {
+  it("will keep to reads", async () => {
     await seed();
 
-    const full = await User.get(1);
     const user = await PublicUser.get(1);
 
-    await user.set({ name: "Anna" });
-    expect(full.name).toBe("Anna");
+    await User.update(1, { name: "Anna" });
+    expect(user.name).toBe("Ann");
+    await expect(PublicUser.query({ id: 1 })).resolves.toEqual([{ id: 1, name: "Anna", bio: "hi" }]);
 
-    await PublicUser.update({ name: "Bob" }, { bio: "yo" });
-    expect(await User.query({ id: 2 })).toEqual([{ id: 2, name: "Bob", bio: "yo", hash: "none", team: 1 }]);
-
-    await expect(PostCard.delete(1)).rejects.toThrow("read-only");
-    await expect(PublicUser.insert({ name: "x" })).rejects.toThrow("can't insert");
+    await expect(user.set({ name: "x" })).rejects.toThrow("read-only");
+    await expect(user.delete()).rejects.toThrow("read-only");
+    expect(() => Query(where => { where(where(PublicUser)).delete(); })).toThrow("read-only");
+    await expect(User.query({ id: 1 })).resolves.toMatchObject([{ name: "Anna" }]);
   })
 })

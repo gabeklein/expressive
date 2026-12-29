@@ -192,7 +192,7 @@ class Builder {
 
     const write = () => {
       if (view)
-        throw new Error(`${view.type.name} is a View - a Query writes to a class it joins.`);
+        throw readonly(view.type);
     };
 
     return <Query.Verbs<any>> {
@@ -267,7 +267,7 @@ class Builder {
 
     if (INLINE in type) {
       if (typeof arg2 == "object")
-        throw new Error(`${type.name} is a View - a Query writes to a class it joins.`);
+        throw readonly(type);
 
       return (type as any)[INLINE](this, arg2 === true);
     }
@@ -556,6 +556,10 @@ class Builder {
   }
 }
 
+function readonly({ name }: { name: string }){
+  return new Error(`${name} is a View and read-only - write to a class it joins.`);
+}
+
 /** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
 function relate(query: Builder, relation: Field, entity: Query.Table){
   const from = relation.table!;
@@ -652,6 +656,7 @@ export {
   Builder,
   MISSING,
   NESTED,
+  readonly,
   relate,
   RELATED,
   thenable

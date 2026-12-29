@@ -7,7 +7,6 @@ type Any = any;
 
 class Ruled extends View {
   static read?(): Type.Rule<any>;
-  static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;
 }
 
 function setup(){
@@ -458,24 +457,11 @@ describe("reads", () => {
     expect(() => Whole.fields).toThrow("is a composite key");
     await expect(Named.query({ id: isNull() as Any })).rejects.toThrow("composite key");
 
-    class Turned extends View {
-      #seat = join(Seat);
-      id = key(() => [this.place, this.row]);
-      row = this.#seat.row;
-      place = this.#seat.place;
-    }
-
-    expect(() => Turned.fields).toThrow("isn't the key of Seat");
-
-    await Named.update([1, 2], { name: "C" });
-    await expect(Named.update({ id: "[1,2]" } as Any, { name: "B", nope: 1 } as Any)).resolves.toBe(1);
-    await expect(Named.query({ id: "[1,2]" as Any })).resolves.toEqual([{ id: "[1,2]", row: 1, place: 2, name: "B" }]);
-    await expect(Named.delete([1, 2])).resolves.toBeUndefined();
-    await expect(Seat.count()).resolves.toBe(0);
-    await expect(Named.insert({ row: 3, place: 4, name: "D" })).resolves.toEqual({ id: "[3,4]", row: 3, place: 4, name: "D" });
+    await expect(Named.query({ id: "[1,2]" as Any })).resolves.toEqual([{ id: "[1,2]", row: 1, place: 2, name: "A" }]);
+    expect((await Named.get([1, 2])).name).toBe("A");
   });
 
-  it("will share entities with a class extending it", async () => {
+  it("will be extended by a class with no joins of its own", async () => {
     const { seed, PostCard, PublicUser } = setup();
     await seed();
 
@@ -488,7 +474,6 @@ describe("reads", () => {
     expect((await Loud.get(1)).shout).toBe("Ann!");
     expect((await Card.get(1)).columns).toEqual(ONE);
     expect(Card.table).toBe(PostCard.table);
-    expect(PublicUser.table).toBe("user");
   });
 
   it("will not run an instance's own setup to read", async () => {
@@ -559,102 +544,91 @@ describe("reads", () => {
 });
 
 describe("writes", () => {
-  it("will write one class's columns through to it", async () => {
-    const { seed, User, Post, PublicUser } = setup();
+  it("will refuse every write, in types too", async () => {
+    const { seed, User, PublicUser, PostCard } = setup();
     await seed();
-    await Post.delete({ id: greaterThan(0) });
 
-    const full = await User.get(1);
-    const user = await PublicUser.get(1);
-    const before = full.edited;
+    const ran = vi.fn();
+    const stops = [User, PublicUser as Any].map(type => type.on({ insert: ran, update: ran, delete: ran }));
+    const before = await User.query();
 
-    await new Promise(resolve => setTimeout(resolve, 5));
-    await user.set({ name: "Anna" });
+    for (const type of [PublicUser, PostCard] as Any[]) {
+      const entity = await type.get(1);
+      const refused = (run: Promise<unknown>) => expect(run).rejects.toThrow(`${type.name} is a View and read-only`);
 
-    expect(full.name).toBe("Anna");
-    expect(+full.edited).toBeGreaterThan(+before);
+      await refused(type.new({ name: "x" }));
+      await refused(type.insert({ name: "x" }));
+      await refused(type.insert({ id: 1, name: "x" }, { conflict: "update", on: "id" }));
+      await refused(type.update(1, { name: "x" }));
+      await refused(type.update({ id: 1 }, { name: "x" }));
+      await refused(type.delete(1));
+      await refused(type.delete({ id: 1 }));
+      await refused(Promise.resolve(entity.set({ id: 2 })));
+      await refused(entity.delete());
 
-    await full.set({ bio: "new" });
-    expect(user.bio).toBe("new");
+      for (const write of [
+        (where: Any) => where(where(type)).delete(),
+        (where: Any) => where(where(type)).update({ name: "x" }),
+        (where: Any) => { where(type, { name: "x" }); }
+      ])
+        expect(() => Query(write)).toThrow(`${type.name} is a View and read-only`);
+    }
 
-    await PublicUser.update(1, { name: "A" });
-    expect(full.name).toBe("A");
-    await expect(PublicUser.update({ name: "A" }, { bio: null })).resolves.toBe(1);
-    expect(user.bio).toBeUndefined();
+    // @ts-expect-error - a View is read-only
+    await expect(PublicUser.insert({ name: "x" })).rejects.toThrow("read-only");
+    // @ts-expect-error - a View is read-only
+    await expect(PublicUser.delete(1)).rejects.toThrow("read-only");
 
-    await expect(PublicUser.delete({ name: "A", hash: "x" } as Any)).rejects.toThrow("has no column hash");
-    await expect(PublicUser.update({ name: "A", hash: "x" } as Any, { name: "B" })).rejects.toThrow("has no column hash");
+    expect(ran).not.toBeCalled();
+    await expect(User.query()).resolves.toEqual(before);
 
-    await user.delete();
-    await expect(User.count({ id: 1 })).resolves.toBe(0);
-    await expect(PublicUser.delete({ name: "Bob" })).resolves.toBe(1);
+    await User.update(1, { bio: "x" });
+    expect(ran).toBeCalledTimes(1);
+    stops.forEach(stop => stop());
   });
 
-  it("will run the source's hooks", async () => {
+  it("will throw for a write rule", async () => {
+    const { db, User } = setup();
+    await db;
+
+    // @ts-expect-error - a View is read-only
+    class Ruling extends View {
+      #user = join(User);
+      name = this.#user.name;
+      protected static write(){ return true; }
+    }
+
+    await expect((Ruling as Any).query()).rejects.toThrow("Ruling declares write, but a View is read-only");
+  });
+
+  it("will keep what an entity read", async () => {
     const { seed, User, PublicUser } = setup();
     await seed();
 
-    const seen: string[] = [];
-    const stop = User.on({ update(row, next){ seen.push(`${row.hash} ${next.name}`); } });
-    const other = PublicUser.on({ update(row){ seen.push(Object.keys(row).join()); } });
+    const user = await PublicUser.get(1);
 
-    await (await PublicUser.get(1)).set({ name: "X" });
-    stop();
-    other();
+    await User.update(1, { name: "Anna" });
+    expect(user.name).toBe("Ann");
 
-    expect(seen).toEqual(["none X", "id,name,bio"]);
+    await PublicUser.load({ id: 1 });
+    expect(user.name).toBe("Anna");
+
+    await User.delete(1);
+    expect(user.name).toBe("Anna");
   });
 
-  it("will insert only where the rest fills itself", async () => {
-    const { db, Team, Tag, PublicUser } = setup();
-    await db;
-
-    class TagLabel extends View {
-      #tag = join(Tag);
-      label = this.#tag.label;
-    }
-
-    class TeamName extends View {
-      #team = join(Team);
-      title = this.#team.name;
-    }
-
-    await expect(TeamName.insert({ title: "x" })).resolves.toEqual({ id: 1, title: "x" });
-    expect((await TeamName.new({ title: "y" })).id).toBe(2);
-    await expect(TeamName.insert({ id: 1, title: "z" }, { conflict: "update", on: "id" })).resolves.toEqual({ id: 1, title: "z" });
-    await expect(Promise.resolve(TagLabel.new({ label: "x" }))).rejects.toThrow("TagLabel can't insert");
-    await expect(TeamName.insert({ title: "p" }, { conflict: "update", on: "id", keep: ["title"] })).resolves.toMatchObject({ title: "p" });
-    await expect(PublicUser.insert({ name: "x" })).rejects.toThrow("PublicUser can't insert");
-    await expect(TeamName.insert({ id: 1, title: "q" }, { conflict: "ignore" })).resolves.toBeUndefined();
-  });
-
-  it("will not write by an id which isn't the row's", async () => {
+  it("will name one column twice", async () => {
     const { seed, User } = setup();
     await seed();
 
     class ByName extends View {
       #user = join(User);
       id = this.#user.name;
-      bio = this.#user.bio;
+      name = this.#user.name;
+      also = this.#user.name;
     }
 
-    expect((await ByName.get("Ann")).bio).toBe("hi");
-    await expect((await ByName.get("Ann")).set({ bio: "x" })).rejects.toThrow("read-only");
-    await expect(ByName.delete("Ann")).rejects.toThrow("read-only");
-  });
-
-  it("will not write a join", async () => {
-    const { seed, PostCard } = setup();
-    await seed();
-    const card = await PostCard.get(1);
-
-    await expect(card.set({ title: "x" })).rejects.toThrow("PostCard is read-only");
-    await expect(card.delete()).rejects.toThrow("read-only");
-    await expect(PostCard.delete(1)).rejects.toThrow("read-only");
-    await expect(PostCard.update(1, { title: "x" })).rejects.toThrow("read-only");
-    await expect(Promise.resolve(PostCard.new({ title: "x", by: "", team: "" }))).rejects.toThrow("read-only");
-    expect(() => Query(where => { where(where(PostCard)).delete(); })).toThrow("is a View");
-    expect(() => Query(where => { where(PostCard, { title: "x" } as Any); })).toThrow("is a View");
+    expect((await ByName.get("Ann")).columns).toEqual({ id: "Ann", name: "Ann", also: "Ann" });
   });
 });
 
@@ -760,7 +734,7 @@ describe("mistakes", () => {
 
     expect(() => Taken.fields).toThrow("only a View takes one");
     open.set(null);
-    await expect(Promise.resolve((PublicUser as Any).new({}))).rejects.toThrow("can't insert");
+    Object.getPrototypeOf(Type).new.call(PublicUser).set(null);
   });
 
   it("will throw on a connection without queries", async () => {
@@ -930,11 +904,10 @@ describe("served", () => {
   });
 
   it("will serve its columns only, by its own rule", async () => {
-    const { seed, User, PublicUser } = setup();
+    const { seed, PublicUser } = setup();
     await seed();
 
     PublicUser.read = () => true;
-    PublicUser.write = op => op == "update" && { id: 1 };
 
     const Page = stand(PublicUser);
     const answer = (PublicUser as Any)["server"]({ address: "/y" });
@@ -942,85 +915,37 @@ describe("served", () => {
     await expect(Page.query({ name: "Ann" })).resolves.toEqual([{ id: 1, name: "Ann", bio: "hi" }]);
     await expect(Page.query({ hash: "none" })).rejects.toThrow("hash");
     await expect(answer({ v: 1, op: "select", where: [["name", "!=", "Ann"]] })).resolves.toMatchObject({ data: [{ name: "Bob" }] });
-    await expect(Page.insert({ name: "x" })).rejects.toThrow("can't take an insert");
-    await expect(answer({ v: 1, op: "update", id: 1, data: { name: "x" }, conflict: {} })).resolves.toHaveProperty("data");
-    await answer({ v: 1, op: "update", id: 1, data: { name: "Ann" } });
-
-    const [ann] = await Page.load({ id: 1 });
-    await ann.set({ name: "Zed" });
-    expect((await User.get(1)).name).toBe("Zed");
-
-    await answer({ v: 1, op: "update", id: 2, data: { name: "stolen" } });
-    expect((await User.get(2)).name).toBe("Bob");
-    await expect(answer({ v: 1, op: "update", id: 1, data: { hash: "x" } })).resolves.toMatchObject({ error: { code: "unknown" } });
   });
 
-  it("will not name a column it leaves out", async () => {
-    const { db, PublicUser } = setup();
-    await db;
-    PublicUser.write = () => true;
-
-    const answer = (PublicUser as Any)["server"]({ address: "/z" });
-    const { error } = await answer({ v: 1, op: "insert", data: { name: "x" } });
-
-    expect(error.message).not.toContain("team");
-    expect(error.code).toBe("invalid");
-
-    const upsert = await answer({ v: 1, op: "insert", data: { name: "x" }, conflict: { on: ["id"] } });
-
-    expect(upsert.error.message).toContain("takes no upsert");
-  });
-
-  it("will serve a join, read-only", async () => {
-    const { seed, PostCard } = setup();
-    await seed();
-    PostCard.read = () => ({ by: "Ann" });
-    PostCard.write = () => true;
-
-    const Page = stand(PostCard);
-
-    await expect(Page.query()).resolves.toEqual([ONE]);
-    await expect(Page.query({ by: "Bob" })).resolves.toEqual([]);
-    const [card] = await Page.load();
-    await expect(card.set({ title: "x" })).rejects.toThrow("read-only");
-    await expect(Page.delete(1)).rejects.toThrow("read-only");
-  });
-
-  it("will not write past a joined class's subset", async () => {
-    const { seed, User } = setup();
+  it("will refuse a page's writes, on the server too", async () => {
+    const { seed, User, PostCard, PublicUser } = setup();
     await seed();
 
-    class Bob extends User {
-      static table = "user";
-      static subset = { name: "Bob" };
+    const before = await User.query();
+
+    for (const type of [PostCard, PublicUser] as Any[]) {
+      type.read = () => true;
+
+      const Page = stand(type);
+      const answer = type["server"]({ address: "/w" });
+      const [entity] = await Page.load({ id: 1 });
+
+      await expect(entity.set({ name: "x", title: "x" })).rejects.toThrow("read-only");
+      await expect(entity.delete()).rejects.toThrow("read-only");
+      await expect(Page.insert({ name: "x" })).rejects.toThrow("read-only");
+      await expect(Page.update(1, { name: "x" })).rejects.toThrow("read-only");
+      await expect(Page.delete(1)).rejects.toThrow("read-only");
+
+      for (const request of [
+        { op: "insert", data: { name: "x" } },
+        { op: "insert", data: { name: "x" }, conflict: { on: ["id"], update: ["name"] } },
+        { op: "update", id: 1, data: { name: "x" } },
+        { op: "remove", id: 1 }
+      ])
+        await expect(answer({ v: 1, ...request })).resolves.toMatchObject({ error: { code: "denied" } });
     }
 
-    class OnlyBob extends Ruled {
-      #user = join(Bob);
-      name = this.#user.name;
-      bio = this.#user.bio;
-    }
-
-    class Again extends Ruled {
-      #bob = join(OnlyBob);
-      bio = this.#bob.bio;
-    }
-
-    for (const type of [OnlyBob, Again]) {
-      type.read = type.write = () => true;
-
-      const answer = (type as Any)["server"]({ address: "/bob" });
-
-      for (const id of [1, 2]) {
-        await expect(answer({ v: 1, op: "update", id, data: { bio: "x" } })).resolves.toMatchObject({ error: { code: "denied" } });
-        await expect(answer({ v: 1, op: "remove", id })).resolves.toMatchObject({ error: { code: "denied" } });
-      }
-
-      await expect((type as Any).update(1, { bio: "x" })).rejects.toThrow("read-only");
-    }
-
-    await expect(OnlyBob.query()).resolves.toEqual([{ id: 2, name: "Bob", bio: undefined }]);
-    await expect(User.count({ bio: "x" })).resolves.toBe(0);
+    await expect(User.query()).resolves.toEqual(before);
   });
 
   it("will refuse a page left joining a View which can't be", async () => {

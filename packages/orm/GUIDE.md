@@ -793,8 +793,8 @@ class PostTag extends View {
 - `join(Tag, on, true)` is a left join, its columns `undefined` where nothing matches. Its conditions can't be grouped, or read a relation of `Tag`.
 - A joined class's `subset` applies.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
-- A view of one class, with no condition, `subset` or relation's column, also writes to that class - its hooks and `update` columns run, and an insert throws if the view leaves out a column the row needs. Any other is read-only.
-- A loaded entity follows writes only on a view that writes. Another holds what it read; load again for a later row.
+- A view is read-only: `insert`, `update`, `delete`, `new` and an entity's `set` and `delete` throw, as does declaring a `write` rule. Write to a class it joins.
+- A loaded entity keeps what it read when a joined class is written. `load` it again for a later row.
 - In a `Query`, only a view of one class, with no condition or relation's column, can be left joined.
 
 [Served to a page](#from-a-server-module), a view sends its own columns by its own [rules](#rules). It inherits none: with no `read` it serves nothing, and the `read` of a class it joins does not narrow it. So a view can show an author's name where `User` itself is private - and its rule must be right about every row and column it has. `internal` and `{ read: false }` on a joined column still hold, so such a column can't be its `id`. `Remote.handle` does not serve views.

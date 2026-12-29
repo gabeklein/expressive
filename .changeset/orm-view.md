@@ -8,5 +8,5 @@
 
 - `#post = join(Post)` in the class body, then `title = this.#post.title` or, through a relation, `by = this.#post.author.name`. A second argument adds conditions, to the columns of an earlier join too.
 - It has no table and stays out of the connection. Statics, entities and `Query` read it as any class.
-- Served to a page, its own `read` and `write` decide alone, so a page can have an author's name while `User` stays private.
-- One class joined whole takes writes, through to its table. Any other View is read-only.
+- Served to a page, its own `read` decides alone, so a page can have an author's name while `User` stays private.
+- It is read-only. Write to a class it joins.

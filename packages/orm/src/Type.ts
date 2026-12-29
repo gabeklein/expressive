@@ -1135,7 +1135,6 @@ async function select(
     constraints.push(...ordering(type, constraints));
 
   const inline = INLINE in type;
-  const name = (field: Field) => inline ? field.key : field.column;
   const checked = (field: Field, value: unknown) => inline ? present(value) : field.set(present(value), true);
 
   for (let [key, op, value] of constraints) {
@@ -1148,14 +1147,14 @@ async function select(
       const parts = locate(type, value) as unknown[];
 
       for (const [i, part] of field.parts.entries())
-        query.push([name(part), op, op == "=" ? await checked(part, parts[i]) : undefined]);
+        query.push([part.column, op, op == "=" ? await checked(part, parts[i]) : undefined]);
     }
     else if (field) {
       const computed = BARE.has(op) ? undefined : op.includes("LIKE") ? value : Array.isArray(value)
         ? Promise.all(value.map(v => checked(field, v)))
         : checked(field, value);
 
-      query.push([name(field), op, await computed]);
+      query.push([field.column, op, await computed]);
     }
   }
 
@@ -1807,7 +1806,6 @@ export {
   Type as default,
   Columns,
   Compat,
-  Conflict,
   Fills,
   Insert,
 };
