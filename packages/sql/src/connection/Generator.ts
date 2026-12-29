@@ -18,8 +18,14 @@ function isValue(input: unknown){
   );
 }
 
-function tablesOf({ left, right }: Cond){
-  return right instanceof Field || right instanceof DataField ? [left.table!, right.table!] : [left.table!];
+function tablesOf(value: unknown): Builder.ITable[] {
+  if (value instanceof Field || value instanceof DataField)
+    return [value.table!];
+
+  if (value instanceof Computed)
+    return [...tablesOf(value.left), ...tablesOf(value.right)];
+
+  return Array.isArray(value) ? value.flatMap(tablesOf) : [];
 }
 
 /**
@@ -208,7 +214,7 @@ export class Generator {
       const conds: string[] = [];
 
       for(const cond of joins){
-        const uses = tablesOf(cond);
+        const uses = tablesOf([cond.left, cond.right]);
 
         if(uses.includes(table) && uses.every(other => placed.has(other))){
           this.joined.add(cond);
@@ -364,15 +370,21 @@ export class Generator {
   /**
    * `WHERE` clause - top level joined with AND, alternating with OR by depth.
    *
-   * Includes every condition between columns `joins` did not render. Throws for a table without one.
+   * Includes every condition between columns `joins` did not render. Throws for a table none of them ties to the main one.
    */
   protected where() {
     const { deletes, filters, inserts, tables, updates } = this.query;
     const [main] = [...updates.keys(), ...deletes, ...tables.values()];
     const joins = Array.from(tables.values(), table => table.joins).flat();
 
+    const links = [...joins, ...filters.children].flatMap(item => "children" in item ? [] : [tablesOf([item.left, item.right])]);
+    const linked = new Set([main]);
+
+    for (const table of linked)
+      links.forEach(uses => uses.includes(table) && uses.forEach(other => linked.add(other)));
+
     for (const table of tables.values())
-      if (table !== main && !inserts.has(table) && !joins.some(cond => tablesOf(cond).includes(table)))
+      if (!linked.has(table) && !inserts.has(table))
         throw new Error(`Table ${table.name} has no joins.`);
 
     const output = joins

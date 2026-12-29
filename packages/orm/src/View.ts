@@ -1,7 +1,7 @@
 import { FIXED, INLINE, SELECT, VIEW } from './Connection';
 import { Field, omits } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder } from './query/Builder';
+import { Builder, RELATED } from './query/Builder';
 import { clause, type Query } from './query/Query';
 import { Cond } from './query/Value';
 import { type Conflict, type Insert, type Stored, Type } from './Type';
@@ -240,8 +240,6 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
       return column;
     };
 
-    builder._left = optional ? first : undefined;
-
     try {
       on(self, ((...args: unknown[]) => {
         if (typeof args[0] == "function" || Symbol.iterator in Object(args[0]))
@@ -279,6 +277,9 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
       builder.filters.delete(item);
       first.joins.push(item);
     }
+
+  if (index && optional)
+    tables.forEach(table => RELATED.add(table));
 
   const own = new Set(fields.values());
   const matched = [...links, ...added].flatMap(item => (

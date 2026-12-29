@@ -683,7 +683,7 @@ const titles = await Query(where => {
 - Return a column for its values, an object for rows of that shape, a table for its rows - frozen, a table as from `query` at any depth (`undefined` for a missing left join).
 - `where(...conditions)` groups them with `or`; a group inside a group alternates to `and`.
 - Comparisons: `equal`, `not`, `over`, `under` (`true` for or-equal), `in`.
-- A `one()` relation joins on access: inner when required, left when nullable. `where(Other)` joins another table, `where(Other, true)` left joins it.
+- A `one()` relation joins on access: inner when required, left when nullable or read through a left join. A condition on its columns filters rows. `where(Other)` joins another table, `where(Other, true)` left joins it.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - `where(table).match({ kind, file })` adds an `equal` per key.
 - `sql.now` renders as the database's current time, matching the column it meets.

@@ -241,6 +241,20 @@ describe("query", () => {
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }, { l: [0, "views"], o: "=", r: { f: [1, "id"] } }] })).resolves.toEqual(invalid("A condition between two columns starts with the joined table's."));
   })
 
+  it("will keep to the positions a caller numbers its tables by", async () => {
+    const { ask } = await seeded();
+
+    await expect(ask({
+      tables: [{ type: "Post" }, { type: "Author" }, { from: [0, "editor"] }, { from: [0, "author"] }],
+      where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }],
+      order: [[[0, "id"], "asc"]],
+      returns: { m: [["other", { f: [1, "id"] }], ["editor", { f: [2, "id"] }]], n: [["author", 3]] }
+    })).resolves.toEqual({ data: [
+      { other: 1, editor: 2, author: { id: 1, name: "Ann", org: 1 } },
+      { other: 2, editor: undefined, author: { id: 2, name: "Ben", org: undefined } }
+    ] });
+  })
+
   it("will send a thousand rows at most", async () => {
     const { ask, db, Post } = world();
 

@@ -34,6 +34,7 @@ declare namespace Builder {
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
+/** Tables a later condition filters by, not joins by - a relation's, or one left joined in a `View`. */
 const RELATED = new WeakSet<Builder.ITable>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
@@ -60,7 +61,6 @@ class Builder {
 
   _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[] }>();
   _resolve?: (value: unknown) => unknown;
-  _left?: Builder.ITable;
 
   deletes = new Set<Builder.ITable>();
   updates = new Map<Builder.ITable, Builder.Insert>();
@@ -388,6 +388,8 @@ class Builder {
   /**
    * Add a condition - a join when `right` is a column, else a filter.
    *
+   * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
+   *
    * Throws for `null` against a non-nullable column.
    */
   where(left: Field, op: string, right: unknown){
@@ -403,14 +405,15 @@ class Builder {
     if (right instanceof Field || right instanceof DataField){
       const where = new Cond(left, op, right, true);
 
-      if (right instanceof DataField){
+      const last = Array.from(this.tables.values()).filter(x => x === left.table || x === right.table).pop()!;
+
+      if (right instanceof DataField)
         right.field = left;
-        right.table.joins.push(where);
-      }
-      else if (!("entity" in right) && this._within(left.table!, right.table!))
-        this.filters.add(where);
-      else
-        left.table!.joins.push(where);
+
+      if (RELATED.has(last))
+        return this.filters.add(where);
+
+      (right instanceof DataField ? right.table : left.table!).joins.push(where);
 
       return where;
     }
@@ -419,28 +422,6 @@ class Builder {
       right.digest = value => this.encode(left, value);
 
     return this.filters.add(left, op, right);
-  }
-
-  /** Move the table just added, a relation's, up to the one it is read from - ahead of any later table, whose conditions may name it. */
-  _follow(from: Builder.ITable){
-    const entries = [...this.tables];
-    const added = entries.pop()!;
-    let i = entries.findIndex(([, table]) => table === from) + 1;
-
-    while (i < entries.length && RELATED.has(entries[i][1]))
-      i++;
-
-    RELATED.add(added[1]);
-    entries.splice(i, 0, added);
-    this.tables.clear();
-    entries.forEach(([proxy, table]) => this.tables.set(proxy, table));
-  }
-
-  /** Whether a condition between two tables would land on a left join inside a View, emptying its columns instead of filtering rows. */
-  _within(...sides: Builder.ITable[]){
-    const last = [...this.tables.values()].findLast(table => sides.includes(table))!;
-
-    return !!last.optional && last !== this._left && (!!this._resolve || [...this._views.values()].some(({ tables }) => tables.length > 1 && tables.includes(last)));
   }
 
   /** Add in-memory rows as a table. */
@@ -575,6 +556,28 @@ class Builder {
   }
 }
 
+/** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
+function relate(query: Builder, relation: Field, entity: Query.Table){
+  const from = relation.table!;
+  const proxy = query.use(entity, relation.nullable || !!from.optional) as Record<string, Field>;
+  const entries = Array.from(query.tables);
+  const added = entries.pop()!;
+  const table = added[1];
+  let at = entries.findIndex(([, other]) => other === from) + 1;
+
+  while (at < entries.length && RELATED.has(entries[at][1]))
+    at++;
+
+  entries.splice(at, 0, added);
+  query.tables.clear();
+  entries.forEach(([key, value]) => query.tables.set(key, value));
+
+  RELATED.add(table);
+  table.joins.push(new Cond(proxy.id, "=", relation, true));
+
+  return table;
+}
+
 function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = ""){
   table.fields.forEach((field, key) => {
     if (!field.absent)
@@ -649,5 +652,7 @@ export {
   Builder,
   MISSING,
   NESTED,
+  relate,
+  RELATED,
   thenable
 };

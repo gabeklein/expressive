@@ -292,11 +292,12 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   for (const [i, { fields, tables, own }] of slots.entries()) {
     const earlier = slots.slice(0, i).flatMap(slot => slot.tables);
     const [table] = tables;
-    const joins = [...tables.flatMap(table => table.joins), ...builder.filters.children].filter((item): item is Cond => (
-      item instanceof Cond && !own.has(item) && tables.includes(item.left.table!)
-    ));
+    const joins = tables.flatMap(table => table.joins).filter(cond => !own.has(cond));
+    const filters = tables.length > 1 ? [...builder.filters.children].filter((item): item is Cond => (
+      item instanceof Cond && tables.includes(item.left.table!)
+    )) : [];
     const reaches = (right: unknown) => right instanceof Field && earlier.includes(right.table!);
-    const joined = joins.some(({ op, right }) => op == "=" && reaches(right));
+    const joined = [...joins, ...filters].some(({ op, right }) => op == "=" && reaches(right));
     const ahead = joins.some(({ right }) => right instanceof Field && !tables.includes(right.table!) && !reaches(right));
 
     const type = types[i];
