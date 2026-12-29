@@ -22,7 +22,8 @@ const SHELL = `\
 
 const ROOT = /(<div\b[^>]*(?<![-\w])id=["']root["'][^>]*)>\s*<\/div>/;
 const HEAD = /<(title|meta|link)\b/g;
-const TAGS = /<!--[\s\S]*?-->|<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>|<title\b[\s\S]*?<\/title\s*>|<(?:meta|link)\b(?:"[^"]*"|'[^']*'|[^"'>])*>/gi;
+const TAGS = /<!--[\s\S]*?-->|<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>|<title\b[\s\S]*?<\/title\s*>|<(?:meta|link)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^"'>])*>/gi;
+const DETAIL = /^(og:(?:image|video|audio)):.+/;
 const ATTRIBUTE = /([^\s=>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
 
 /** What `@expressive/dom/server` renders a page to. */
@@ -61,9 +62,9 @@ function keyOf(tag: string) {
 
   if (name.toLowerCase() == "link") return props.rel?.toLowerCase() == "canonical" ? "canonical" : undefined;
 
-  const about = props.name ?? props.property;
+  const about = props.name || props.property;
 
-  return about && `meta ${about.toLowerCase().split(":", 2).join(":")}`;
+  return about && `meta ${about.toLowerCase().replace(DETAIL, "$1")}`;
 }
 
 /**
