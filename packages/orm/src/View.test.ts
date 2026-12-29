@@ -947,6 +947,31 @@ describe("served", () => {
     await expect(ask()).resolves.toMatchObject({ error: { code: "invalid", message: "More than one class served here is named User." } });
   });
 
+  it("will compare to a View by its id", async () => {
+    const { seed, Post, PublicUser } = setup();
+    await seed();
+
+    class Pair extends View {
+      #post = join(Post);
+      id = key(() => [this.post, this.author]);
+      post = this.#post.id;
+      author = this.#post.author.id;
+    }
+
+    const by = Query(where => {
+      const post = where(Post);
+      const user = where(PublicUser);
+      where(post).match({ author: user } as Any);
+      return { title: post.title, by: user.name };
+    });
+
+    expect(await by).toContainEqual({ title: "One", by: "Ann" });
+    expect(() => Query(where => {
+      const post = where(Post);
+      where(post.id).equal(where(Pair) as Any);
+    })).toThrow("to Pair, which has no single id.");
+  });
+
   it("will answer a comparison to null as a class does", async () => {
     const { seed, PublicUser } = setup();
     await seed();

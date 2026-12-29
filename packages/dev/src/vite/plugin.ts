@@ -20,7 +20,7 @@ import type { Platform } from "../platform";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
-import { altered, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
+import { altered, appOwned, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
@@ -658,7 +658,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         appType: "custom",
         ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
         optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
-        resolve: { alias: hosted() },
+        resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
         worker: { plugins: () => [worker] },
         environments: { ssr: { resolve: { external: [...SHARED, owner] } }, ...(env.command === "serve" && { [ROUTES_ENV]: { consumer: "server", resolve: { external: [...SHARED, owner] }, optimizeDeps: { noDiscovery: true, include: [] } } }) },
         build: env.isSsrBuild || prerendering ? undefined : { rollupOptions: { input } },

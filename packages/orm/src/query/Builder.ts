@@ -124,8 +124,7 @@ class Builder {
     if (typeof returns === 'function')
       returns = returns();
 
-    const whole = (value: unknown) => this.tables.get(value as {}) || this._views.get(value as {}) as Builder.ITable | undefined;
-    const entity = whole(returns);
+    const entity = this.whole(returns);
 
     if (entity?.type) {
       const columns = new Map<string, Field>();
@@ -141,7 +140,7 @@ class Builder {
       const columns = new Map<string, unknown>();
       const nested = new Map<string, Builder.ITable>();
 
-      function scan(obj: any, path?: string) {
+      const scan = (obj: any, path?: string) => {
         getOwnPropertyNames(obj).forEach(key => {
           const use = path ? `${path}.${key}` : key;
           let selects = obj[key];
@@ -149,7 +148,7 @@ class Builder {
           if (typeof selects == 'function')
             selects = selects();
 
-          const table = whole(selects);
+          const table = this.whole(selects);
 
           if (table?.type) {
             nested.set(use, table);
@@ -159,14 +158,19 @@ class Builder {
             columns.set(use, selects);
           else
             scan(selects, use);
-        })
-      }
+        });
+      };
 
       scan(returns);
       NESTED.set(this, nested);
 
       this.returns = columns;
     }
+  }
+
+  /** The table or View `value` stands for, if one. */
+  private whole(value: unknown){
+    return this.tables.get(value as {}) || this._views.get(value as {}) as Builder.ITable | undefined;
   }
 
   /** Create `args` parameter placeholders for a template. */
@@ -388,11 +392,11 @@ class Builder {
   }
 
   /**
-   * Add a condition - a join when `right` is a column, else a filter.
+   * Add a condition - a join when `right` is a column or a table, by its key, else a filter.
    *
    * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
    *
-   * Throws for `null` against a non-nullable column.
+   * Throws for `null` against a non-nullable column, and for a table without a single `id`.
    */
   where(left: Field, op: string, right: unknown){
     if (typeof right == "function")
@@ -400,6 +404,15 @@ class Builder {
 
     if (this._resolve)
       right = Array.isArray(right) ? right.map(this._resolve) : this._resolve(right);
+
+    const table = this.whole(right);
+
+    if (table) {
+      right = table.fields.get("id") || (right as Record<string, Field>).id;
+
+      if (!right || (right as Field).parts)
+        throw new Error(`Can't compare ${left} to ${table}, which has no single id.`);
+    }
 
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);

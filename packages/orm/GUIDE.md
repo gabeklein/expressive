@@ -685,7 +685,7 @@ const titles = await Query(where => {
 - Comparisons: `equal`, `not`, `over`, `under` (`true` for or-equal), `in`.
 - A `one()` relation joins on access: inner when required, left when nullable or read through a left join. A condition on its columns filters rows. `where(Other)` joins another table, `where(Other, true)` left joins it.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
-- `where(table).match({ kind, file })` adds an `equal` per key.
+- `where(table).match({ kind, file })` adds an `equal` per key; a relation also takes a table - `match({ author: user })` - on a server, not a client.
 - `sql.now` renders as the database's current time, matching the column it meets.
 - A query is a `Promise` and runs when awaited, once per `then`.
 
@@ -709,7 +709,7 @@ await Query(where => {
 });
 ```
 
-A write resolves the rows affected. A function returned from the callback makes a template, built once:
+A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A function returned from the callback makes a template, built once:
 
 ```ts
 const byName = Query(where => (name: string) => {

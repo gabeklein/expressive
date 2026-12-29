@@ -1414,7 +1414,7 @@ describe("generator", () => {
       where(bar.color).equal(foo.name);
       where(foo).update({ name: "a" });
       where(bar).update({ color: "b" });
-    })).toThrow("Engine does not support multi-table updates.");
+    })).toThrow("A query can write to only one table.");
   })
 
   it("will throw for data without a dialect", () => {

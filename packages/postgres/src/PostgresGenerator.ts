@@ -1,5 +1,5 @@
 import { Field } from '@expressive/orm';
-import { DataTable, Parameter } from '@expressive/orm/driver';
+import { Builder, DataTable, Parameter } from '@expressive/orm/driver';
 import { Generator } from '@expressive/sql';
 
 export function now(field?: Field){
@@ -17,6 +17,8 @@ export function now(field?: Field){
 }
 
 export class PostgresGenerator extends Generator {
+  private self?: string;
+
   protected now(field?: Field){
     return now(field);
   }
@@ -36,54 +38,48 @@ export class PostgresGenerator extends Generator {
     return '$' + (this.query.params.indexOf(from) + 1);
   }
 
-  protected with(): string | undefined {
-    if(!this.query.updates.size)
-      return undefined;
+  protected update() {
+    const [main] = this.query.updates.keys();
 
-    return super.with();
+    return main && ['UPDATE', ...this.write(main, 'FROM', this.set(this.query.updates))];
   }
 
-  protected from(){
-    const [main] = this.query.tables.values();
+  protected delete() {
+    const [main] = this.query.deletes;
 
-    if(main instanceof DataTable){
-      const param = this.param(main);
-      const types = Array.from(main.used, field => {
-        return `"${field.column}" ${field.storage}`;
-      });
+    return main && ['DELETE FROM', ...this.write(main, 'USING')];
+  }
 
-      main.toParam = () => main.output;
-      
-      return [
-        `FROM json_to_recordset(${param}) AS "input" (${types})`
-      ];
+  protected where() {
+    const where = super.where();
+
+    if (!this.self)
+      return where;
+
+    return ['WHERE', this.self, ...where ? [`AND (${where[1]})`] : []];
+  }
+
+  /** Target and sources of a write - with a left join, the target reads itself again by key, since `ON` can't name it. */
+  private write(main: Builder.ITable, using: string, set?: string) {
+    const tables = Array.from(this.query.tables.values());
+    const others = tables.filter(table => table !== main);
+
+    if (others.some(table => table.optional)) {
+      const target = 'T' + tables.length;
+      const key = main.type!.fields.get('id')!;
+
+      this.self = (key.parts || [key])
+        .map(({ column }) => `${this.escape(`${target}.${column}`)} = ${this.escape(`${main.alias || main.name}.${column}`)}`)
+        .join(' AND ');
+
+      return [this.table({ ...main, alias: target }), set, using, this.table(tables[0]), this.joins(tables[0])];
     }
 
-    return super.from();
-  }
-
-  protected update() {
-    const { updates, tables } = this.query;
-    const [ main ] = updates.keys();
-
-    if (!updates.size) return;
-
-    const output = [
-      'UPDATE',
+    return [
       this.table(main),
-      this.set(updates)
-    ]
-
-    const using = Array.from(tables.values()).filter(table => table !== main);
-
-    for (const { name, optional } of using)
-      if (optional)
-        throw new Error(`Can't update through ${name}, a left-joined table.`);
-
-    if (using.length)
-      output.push('FROM', using.map(table => this.table(table)).join(', '));
-
-    return output;
+      set,
+      others.length ? `${using} ${others.map(table => this.table(table)).join(', ')}` : undefined
+    ];
   }
 
   escape(name: unknown) {
