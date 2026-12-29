@@ -1,6 +1,6 @@
 ---
 name: expressive-orm
-description: Expressive ORM core (@expressive/orm) - entities as @expressive/mvc Models extending Type, field helpers, keys, relations, references and the identity map, Query, transactions and sessions, live rows, the Memory driver and the driver contract. Use when defining entities, reading or writing rows, building a Query, observing entities, testing on Memory, or writing a driver.
+description: Expressive ORM core (@expressive/orm) - entities as @expressive/mvc Models extending Type, field helpers, keys, relations, references and the identity map, Query, Views over joins, transactions and sessions, live rows, the Memory driver and the driver contract. Use when defining entities, reading or writing rows, building a Query, observing entities, testing on Memory, or writing a driver.
 ---
 
 # Expressive ORM
@@ -321,6 +321,35 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - A write resolves the rows affected. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
 - A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL (not on `Memory`).
 - `String(query)` is the SQL, or the query's intent without one.
+
+## Views
+
+`View` - columns of other classes, from one table or a join. `join(Class, on?)` in a field initializer; fields assigned from it are the columns.
+
+```ts
+import { join, View } from '@expressive/sql';
+
+export class PostCard extends View {
+  private post = join(Post, (post, where) => { where(post.draft).equal(false) });
+  private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id) });
+
+  id = this.tag.id;            // a post repeats per tag
+  title = this.post.title;
+  by = this.post.author.name;  // through a relation
+  label = this.tag.label;
+
+  protected static read(){ return !!caller().user }
+}
+```
+
+- Reads as any class: `query`, `get`, `load`, `one`, `count`, `where`, a table in `Query`. Not in the connection; no `str()` columns; not a target of `one` / `many`.
+- Fields pick, never compute - use a getter. Mark joins `private`, or types take them for columns.
+- `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. A declared `id` is not checked.
+- Each join after the first needs a condition to one before it. `on` takes conditions only. A `one()` can't be compared - start from the class holding it.
+- `join(Class, on, true)` left joins, columns `undefined` where unmatched; no grouped conditions in it.
+- Writable with one join, no `on`, no relation column, and the class's own `id`; else writes throw. Types still offer them.
+- Entities of a read-only View don't follow writes - load again.
+- Served from a server module by its own `read` / `write` only: none, nothing served; joined classes' `read` rules do not narrow it. Use one to share some columns of a private class (`by` above, with `User` closed). `read` of `true` is every row to everyone. Not served by `Remote.handle`; no upserts from a page.
 
 ## Transactions
 

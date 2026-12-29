@@ -748,6 +748,57 @@ const posts = await get`
   )}`;
 ```
 
+## Views
+
+A class extending `View` holds columns of other classes - some of one table's, or a join of several. Each `join` takes a class, and the fields assigned from it are the columns.
+
+```ts
+import { join, View } from '@expressive/sql';
+
+export class PostCard extends View {
+  private post = join(Post, (post, where) => {
+    where(post.draft).equal(false);
+  });
+
+  title = this.post.title;
+  by = this.post.author.name; // through a relation
+
+  protected static read() {
+    return !!Session.get().user;
+  }
+}
+
+await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
+await PostCard.get(1);
+```
+
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks a column and doesn't compute; a getter or method can. Mark each join `private`, so it isn't taken for part of the row. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+
+A join after the first needs a condition on one of its own columns, usually to one from a join above it:
+
+```ts
+class PostTag extends View {
+  private post = join(Post);
+  private tag = join(Tag, (tag, where) => {
+    where(tag.post).equal(this.post.id);
+  });
+
+  id = this.tag.id; // a post has many tags, so its id would repeat
+  title = this.post.title;
+  label = this.tag.label;
+}
+```
+
+- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the view's columns - reading it throws otherwise. An `id` you declare is taken as unique, unchecked.
+- `join(Tag, on, true)` is a left join, its columns `undefined` where nothing matches.
+- A joined class's `subset` applies.
+- A condition can't compare a relation (`where(comment.post)`, a `one()`). Start from the class holding the relation, and read through it.
+- A view of one class, with no condition and no relation's column, also writes to that class - its hooks and `update` columns run, and an insert throws if the view leaves out a column the row needs. Any other is read-only.
+- A loaded entity follows writes only on a view that writes. Another holds what it read; load again for a later row.
+- In a `Query`, only a view that writes can be left joined.
+
+[Served to a page](#from-a-server-module), a view sends its own columns by its own [rules](#rules). It inherits none: with no `read` it serves nothing, and the `read` of a class it joins does not narrow it. So a view can show an author's name where `User` itself is private - and its rule must be right about every row and column it has. `internal` and `{ read: false }` on a joined column still hold. `Remote.handle` does not serve views.
+
 ## Transactions
 
 ```ts
