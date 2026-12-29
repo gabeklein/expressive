@@ -2394,6 +2394,243 @@ describe("arguments", () => {
   })
 })
 
+describe("argument values", () => {
+  class User extends Type {
+    name = str();
+  }
+
+  class Vote extends Type {
+    item = num();
+    kind = str();
+    score = num();
+    price = num(null, { datatype: "decimal", precision: 6, scale: 2 });
+    at = date(null);
+    day = date(null, { datatype: "date" });
+    on = bool(null);
+    meta = json<{}>(null);
+    by = one(User, null);
+  }
+
+  const scores = async () => (await Vote.query({ id: asc() })).map(vote => vote.score);
+
+  async function seedVotes(){
+    await TestConnection.new([User, Vote]);
+
+    await User.insert({ name: "Ann" });
+
+    for (const [i, kind] of ["a", "b", "c"].entries())
+      await Vote.insert({ item: i + 1, kind, score: i + 1, price: 1.25 });
+  }
+
+  it("will use an argument in math", async () => {
+    await seedVotes();
+
+    const bump = Query((where, { add }) => (kind: string, by: number) => {
+      const vote = where(Vote);
+
+      where(vote).update({ score: add(vote.score, by) });
+      where(vote.kind).equal(kind);
+    });
+
+    expect(await bump("b", 5)).toBe(1);
+    expect(await scores()).toEqual([1, 7, 3]);
+
+    const above = Query((where, { add, mul }) => (by: number, times: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).over(add(vote.item, by));
+      where(vote.score).over(mul(vote.item, times));
+      where(vote.score).asc();
+
+      return vote.kind;
+    });
+
+    expect(await above(2, 1.5)).toEqual(["b"]);
+    expect(await above(-1, .5)).toEqual(["a", "c", "b"]);
+  })
+
+  it("will use only arguments in math", async () => {
+    await seedVotes();
+
+    const equal = Query((where, { add, neg }) => (a: number, b: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).equal(add(neg(a), b));
+
+      return vote.kind;
+    });
+
+    expect(await equal(1, 3)).toEqual(["b"]);
+  })
+
+  it("will select math over an argument", async () => {
+    await seedVotes();
+
+    const select = Query((where, { add, div, mod, bit }) => (a: number, b: number, c: number, d: number, e: number, f: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+
+      return {
+        sum: add(vote.score, a),
+        part: div(vote.score, b),
+        price: add(vote.price!, c),
+        turn: mod(add(vote.score, d), e),
+        flip: bit.not(f)
+      };
+    });
+
+    expect(await select(.5, 2, 1, 4, 5, 1)).toEqual([{ sum: 3.5, part: 1.5, price: 2.25, turn: 2, flip: -2 }]);
+
+    const one = Query((where, { mul }) => (n: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+
+      return mul(vote.score, n);
+    });
+
+    expect(await one(1.5)).toEqual([4.5]);
+  })
+
+  it("will run with math left unused", async () => {
+    await seedVotes();
+
+    const query = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      add(vote.score, by);
+      where(vote.kind).equal("a");
+
+      return vote.score;
+    });
+
+    expect(await query(1)).toEqual([1]);
+  })
+
+  it("will treat null in math as missing", async () => {
+    await seedVotes();
+
+    const set = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+      where(vote).update({ price: add(vote.price!, by) });
+    });
+
+    expect(await set(null as any)).toBe(1);
+    expect((await Vote.one({ kind: "c" })).price).toBeUndefined();
+    expect(() => set("1" as any)).toThrow("Got '1' but an argument in math must be a number.");
+    expect(() => set(undefined as any)).toThrow("Got 'undefined' but an argument in math must be a number.");
+  })
+
+  it("will update with arguments", async () => {
+    await seedVotes();
+
+    const at = new Date(1.7e12);
+    const update = Query(where => (score: number, at: Date | null, day: Date, on: boolean, meta: {}, by: number, kind: string) => {
+      const vote = where(Vote);
+
+      where(vote).update({ score, at, day, on, meta, by });
+      where(vote.kind).equal(kind);
+    });
+
+    expect(await update(8, at, new Date(2024, 1, 3), true, { tags: [1] }, 1, "b")).toBe(1);
+    expect(await scores()).toEqual([1, 8, 3]);
+
+    const [row] = await Vote.query({ kind: "b" }, 1);
+
+    expect(row).toMatchObject({ score: 8, at, day: new Date(2024, 1, 3), on: true, meta: { tags: [1] }, by: 1 });
+
+    expect(await update(8, null, new Date(), false, {}, 1, "b")).toBe(1);
+    expect((await Vote.one({ kind: "b" })).at).toBeUndefined();
+  })
+
+  it("will check an argument assigned to a column", async () => {
+    await seedVotes();
+
+    const update = Query(where => (score: any, at: any) => {
+      where(where(Vote)).update({ score, at });
+    });
+
+    expect(() => update("x", null)).toThrow("Provided value for vote.score is not acceptable.\nGot 'x' but value must be a number.");
+    expect(() => update(null, null)).toThrow("Column vote.score is not nullable.");
+    expect(() => update(1, undefined)).toThrow("Can't assign an undefined argument to `vote.at`.");
+    expect(await scores()).toEqual([1, 2, 3]);
+  })
+
+  it("will insert arguments", async () => {
+    await seedVotes();
+
+    const at = new Date(1.7e12);
+    const insert = Query(where => (score: number, kind: string, at: Date) => {
+      where(Vote, { kind, at, item: 9, score });
+    });
+
+    expect(await insert(4, "d", at)).toBe(1);
+    expect(await Vote.one({ kind: "d" })).toMatchObject({ item: 9, score: 4, at });
+
+    const each = Query(where => (score: number, name: string) => {
+      const user = where(User);
+
+      where(Vote, { kind: user.name, item: 7, score });
+      where(user.name).equal(name);
+    });
+
+    expect(await each(6, "Ann")).toBe(1);
+    expect(await Vote.one({ kind: "Ann" })).toMatchObject({ item: 7, score: 6 });
+  })
+
+  it("will match and list arguments", async () => {
+    await seedVotes();
+
+    const match = Query(where => (score: number, kind: string) => {
+      const vote = where(Vote);
+
+      where(vote).match({ kind, score });
+
+      return vote.item;
+    });
+
+    expect(await match(2, "b")).toEqual([2]);
+    expect(await match(1, "b")).toEqual([]);
+
+    const list = Query((where, { add }) => (a: number, b: number, c: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).in([a, 1, add(b, c)]);
+      where(vote.score).asc();
+
+      return vote.kind;
+    });
+
+    expect(await list(9, 1, 2)).toEqual(["a", "c"]);
+    expect(() => list("x" as any, 1, 2)).toThrow("Got 'x' but value must be a number.");
+  })
+
+  it("will divide by an argument an engine binds as an integer", async () => {
+    const engine = await createEngine(":memory:");
+    const whole = (params: any[] = []) => params.map(value => Number.isInteger(value) ? BigInt(value) : value);
+    const db = await SQLiteConnection.new([User, Vote], {
+      source: {
+        ...engine,
+        all: (sql, params) => engine.all(sql, whole(params)),
+        get: (sql, params) => engine.get(sql, whole(params)),
+        run: (sql, params) => engine.run(sql, whole(params))
+      }
+    });
+
+    await Vote.insert({ item: 1, kind: "a", score: 5 });
+
+    const half = Query((where, { div }) => (by: number) => div(where(Vote).score, by));
+
+    expect(await half(2)).toEqual([2.5]);
+
+    await db.close();
+    await engine.close();
+  })
+})
+
 describe("column conditions", () => {
   class Item extends Type {
     code = num();

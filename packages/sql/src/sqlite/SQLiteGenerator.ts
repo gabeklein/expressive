@@ -1,5 +1,5 @@
 import { Field } from '@expressive/orm';
-import { Builder, DataTable } from '@expressive/orm/driver';
+import { Builder, Computed, DataTable, Parameter } from '@expressive/orm/driver';
 import { Generator } from '../connection/Generator';
 
 export type Timestamps = "ms" | "seconds" | "iso";
@@ -28,6 +28,7 @@ function keys(table: Builder.ITable){
 }
 
 export class SQLiteGenerator extends Generator {
+  private math?: boolean;
   private nested?: boolean;
   private self?: string;
 
@@ -37,6 +38,24 @@ export class SQLiteGenerator extends Generator {
 
   protected now(field?: Field){
     return now(field, this.timestamps);
+  }
+
+  protected param(from: Parameter){
+    const param = super.param(from);
+
+    return this.math ? `CAST(${param} AS REAL)` : param;
+  }
+
+  protected computed(from: Computed<unknown>): string {
+    const { math } = this;
+
+    this.math = true;
+
+    const output = super.computed(from);
+
+    this.math = math;
+
+    return output;
   }
 
   protected jsonTable(table: DataTable): string {
