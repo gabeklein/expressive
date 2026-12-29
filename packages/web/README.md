@@ -949,9 +949,6 @@ prerendered home page for client routes.
 
 ## Environment
 
-Under pnpm, install `@expressive/env` too: the `env.d.ts` that `expressive env` writes names it, and types no
-key while the app can't resolve it.
-
 `.env` files are built in - `@expressive/env` covers files, modes and types.
 
 ```ts

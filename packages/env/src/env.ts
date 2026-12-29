@@ -1,7 +1,15 @@
 import { load, mode } from "./files";
 
-/** Keys of the project's `.env` files - `expressive env` declares them in `env.d.ts`. */
-export interface Env {}
+declare global {
+  /** What an app declares about itself, for Expressive packages to read. Types only. */
+  namespace Expressive {
+    /** Keys of the project's `.env` files - `expressive env` declares them in `env.d.ts`. */
+    interface Env {}
+  }
+}
+
+/** Keys of the project's `.env` files, from `Expressive.Env`. */
+export interface Env extends Expressive.Env {}
 
 let cache: Record<string, string> | undefined;
 let filled: Set<string> | undefined;
