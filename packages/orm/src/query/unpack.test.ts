@@ -236,6 +236,8 @@ describe("query", () => {
       tables: [{ type: "Post" }, { type: "Author" }, { type: "Author", optional: true }],
       where: [{ l: [1, "id"], o: "<>", r: { f: [0, "id"] } }, equal(2, 1), { l: [2, "org"], o: "=", r: { f: [0, "views"] } }]
     })).resolves.toEqual(invalid("Author needs its own column equal to a column of a table before it."));
+    await expect(ask({ where: [{ l: [0, "views"], o: "=", r: { f: [0, "id"] } }] })).resolves.toEqual({ data: 0 });
+    await expect(ask({ where: [{ l: [0, "views"], o: ">", r: { f: [0, "id"] } }] })).resolves.toEqual({ data: 2 });
     await expect(ask({ tables: [{ type: "Post" }, { type: "Author" }], where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }, { l: [0, "views"], o: "=", r: { f: [1, "id"] } }] })).resolves.toEqual(invalid("A condition between two columns starts with the joined table's."));
   })
 
