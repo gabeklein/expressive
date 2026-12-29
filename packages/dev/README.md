@@ -32,7 +32,7 @@ export const GET = () => ({ hello: Current.get().url.searchParams.get("name") ??
 ```
 
 ```bash
-npx expressive dev          # reloads on an edit; a module exporting only a Model is patched in place
+npx expressive dev          # an edit reloads the modules it reaches, and state they hold starts over
 npx expressive dev build    # dist/server/index.js
 node dist/server/index.js
 ```

@@ -1,6 +1,7 @@
-import { argsOf, fault, inFolder, locate, refusal, type Endpoint, type Outcome, type Seats, type Signature } from "../call";
+import { argsOf, fault, inFolder, locate, refusal, type Endpoint, type Failed, type Seats, type Signature } from "../call";
 import { stringify } from "../codec";
 import { bodyOf } from "../body";
+import { addressesOf } from "../remote";
 import { ensureInstalled, pass, within } from "../context";
 import { ERRORS, MethodNotAllowed, NotFound } from "../errors";
 import { reserved, walk, type Tree } from "../route";
@@ -50,7 +51,7 @@ export function handler(tree: Tree, { dev = false, base = "", errors, signatures
     const fail = (error: unknown, headers?: Record<string, string>) => failed(error, [], dev, table, headers);
 
     return answer(request, Object.hasOwn(signatures, key) ? signatures[key] : undefined, false, fail, args =>
-      within(request, path.slice(0, -1), () => ran(() => found.fn(...args), fail), found.seats, fail));
+      within(request, path.slice(0, -1), () => ran(() => found.fn(...args), [], fail), found.seats, fail));
   };
 }
 
@@ -74,7 +75,7 @@ async function answer(request: Request, signature: Signature | undefined, sites:
   return run(args);
 }
 
-async function ran(run: () => unknown, fail: Fail): Promise<Response> {
+async function ran(run: () => unknown, endpoints: Endpoint[], fail: Fail): Promise<Response> {
   let value: unknown;
 
   try {
@@ -83,7 +84,36 @@ async function ran(run: () => unknown, fail: Fail): Promise<Response> {
     return fail(error);
   }
 
-  return respond({ value });
+  return value === undefined ? new Response(null, { status: 204 }) : reply(200, await written(value, endpoints), "application/json");
+}
+
+const SOUGHT = new WeakMap<Function, Promise<unknown> | true>();
+
+/** `value` as a reply's text - every endpoint is loaded, once a class, to learn whether one serves an instance in it. */
+async function written(value: unknown, endpoints: Endpoint[]): Promise<string> {
+  const unknown = new Set<Function>();
+
+  const text = stringify(value, item => {
+    const found = addressesOf(item);
+
+    if (!found && typeof item.constructor == "function" && SOUGHT.get(item.constructor) !== true) unknown.add(item.constructor);
+
+    return found;
+  });
+
+  if (!endpoints.length || !unknown.size) return text;
+
+  const news = [...unknown].filter(type => !SOUGHT.has(type));
+
+  if (news.length) {
+    const loading = Promise.all(endpoints.map(({ exports }) => exports().catch(() => {})));
+
+    for (const type of news) SOUGHT.set(type, loading.then(() => SOUGHT.set(type, true)));
+  }
+
+  await Promise.all([...unknown].map(type => SOUGHT.get(type)));
+
+  return stringify(value, addressesOf);
 }
 
 const unseated: Seats = async () => undefined;
@@ -99,7 +129,7 @@ export async function dispatch(request: Request, endpoints: () => Endpoint[], de
   if (!fn) return fail(new NotFound("Not found."));
 
   return answer(request, found!.endpoint.signatures[name], true, fail, args =>
-    inFolder({ request, found, seats }, () => ran(() => fn(...args), fail), fail).catch(fail));
+    inFolder({ request, found, seats }, () => ran(() => fn(...args), list, fail), fail).catch(fail));
 }
 
 type Fetch = (request: Request, ...rest: any[]) => Response | undefined | Promise<Response | undefined>;
@@ -134,15 +164,12 @@ async function failed(error: unknown, endpoints: Endpoint[], dev: boolean, error
   }
 }
 
-function respond(outcome: Outcome, headers?: Record<string, string>): Response {
-  if ("value" in outcome)
-    return outcome.value === undefined ? new Response(null, { status: 204, headers }) : reply(200, outcome.value, "application/json", headers);
+function respond({ error, status: given }: Failed, headers?: Record<string, string>): Response {
+  const { id: type, message: detail, fields } = error;
+  const status = statusOf(given);
+  const own = given ?? (type === undefined ? status : undefined);
 
-  const { id: type, message: detail, fields } = outcome.error;
-  const status = statusOf(outcome.status);
-  const own = outcome.status ?? (type === undefined ? status : undefined);
-
-  return reply(status, { ...fields, ...(type !== undefined && { type }), ...(own !== undefined && { status: own }), detail }, "application/problem+json", headers);
+  return reply(status, stringify({ ...fields, ...(type !== undefined && { type }), ...(own !== undefined && { status: own }), detail }), "application/problem+json", headers);
 }
 
 function statusOf(status?: number): number {
@@ -151,6 +178,6 @@ function statusOf(status?: number): number {
   return status !== undefined && status >= 400 && status < 600 ? status : 500;
 }
 
-function reply(status: number, value: unknown, type: string, headers: Record<string, string> = {}): Response {
-  return new Response(stringify(value), { status, headers: { ...headers, "content-type": type } });
+function reply(status: number, body: string, type: string, headers: Record<string, string> = {}): Response {
+  return new Response(body, { status, headers: { ...headers, "content-type": type } });
 }

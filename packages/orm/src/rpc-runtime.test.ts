@@ -8,7 +8,7 @@ import { one } from './one';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn } from './where';
 
-const AT = { address: "/api/x", gates: ["/api"] };
+const AT = { address: "/api/x" };
 
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
@@ -18,7 +18,7 @@ class Ruled extends Type {
 type Any = any;
 
 function stand(served: typeof Type, name = served.name){
-  const answer = served["server"](AT);
+  const answer = served["server"]({ ...AT, address: `/api/${name}` });
   const send = vi.fn(async (body: unknown) => structuredClone(await answer(structuredClone(body))));
   const type: Any = Thin["client"]({ address: `/api/${name}`, name }, send);
 
@@ -79,7 +79,8 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: expect.stringMatching(/\/Author$/) } },
+        at: expect.stringMatching(/\/Note$/),
         key: ["id"],
         fields: {
           id: { type: "num", optional: true },
@@ -87,7 +88,7 @@ describe("schema", () => {
           body: { type: "str", nullable: true },
           rank: { type: "num", optional: true },
           tags: { type: "json", nullable: true },
-          author: { type: "one", to: "Author", nullable: true },
+          author: { type: "one", to: "Author", at: expect.stringMatching(/\/Author$/), nullable: true },
           written: { type: "date", optional: true }
         }
       }
@@ -172,13 +173,14 @@ describe("insert", () => {
     const ann = await authors.insert({ name: "Ann" });
     const note = await type.insert({ title: "Hello", author: ann });
 
-    expect(note.author).toBe(1);
+    expect(note.author).toBe(ann);
+    expect(note.columns.author).toBe(1);
     await expect(type.query({ author: ann })).resolves.toHaveLength(1);
     await expect(type.query({ author: isIn([ann, 7]) })).resolves.toHaveLength(1);
   });
 
   it("will resolve nothing where the server answers no row", async () => {
-    const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async () => ({}));
+    const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async (body: Any) => body.op == "schema" ? { data: { name: "Drop", key: ["id"], fields: {}, related: {} } } : {});
 
     await expect(type.insert({ text: "x" })).resolves.toBeUndefined();
   });
@@ -307,6 +309,53 @@ describe("load", () => {
     await a.delete();
 
     await expect(Pick.query({ kind: asc() })).resolves.toEqual([expect.objectContaining({ kind: "b", note: "kept" })]);
+  });
+});
+
+describe("fromServer", () => {
+  const row = (values: object) => ({ id: 1, title: "a", body: null, ...values });
+
+  it("will wait for the schema, then give the entity a load would", async () => {
+    const { type } = notes();
+    const made = await type.insert({ title: "a", body: "b" });
+    const { type: fresh } = notes();
+
+    expect(() => fresh.fromServer(row({}))).toThrow(Promise);
+
+    const entity = type.fromServer(row({ id: made.id, title: "c" }));
+
+    expect(entity).toBe(made);
+    expect(entity).toMatchObject({ title: "c", body: undefined });
+    expect(type.fromServer(row({ id: 99 }))).toBeInstanceOf(type);
+  });
+
+  it("will give back what has no key", async () => {
+    const { type } = notes();
+
+    await type.query();
+
+    for (const sent of [{ title: "a" }, null, "a", [1]])
+      expect(type.fromServer(sent)).toBe(sent);
+  });
+
+  it("will take what an overridden toJSON adds, but nothing that is a member of an entity", async () => {
+    const { type } = notes();
+    const made = await type.insert({ title: "a" });
+    const odd = { set: "x", delete: "x", constructor: "x", is: "x", toString: "x" };
+
+    for (const id of [made.id, 99]) {
+      const entity = type.fromServer(row({ id, initials: "A", ...odd }));
+
+      expect(entity.initials).toBe("A");
+      expect(entity.is).toBe(entity);
+      expect(entity.set).toBeInstanceOf(Function);
+      expect(entity.delete).toBeInstanceOf(Function);
+      expect(entity.constructor).toBe(type);
+      expect(String(entity)).not.toBe("x");
+    }
+
+    await made.set({ title: "b" });
+    expect(made.title).toBe("b");
   });
 });
 
@@ -449,6 +498,329 @@ describe("entity", () => {
 
     expect(note.get(null)).toBe(true);
     await expect(type.load()).resolves.toEqual([]);
+  });
+});
+
+describe("relation", () => {
+  const caught = (read: () => unknown) => {
+    try {
+      read();
+    }
+    catch (thrown) {
+      return thrown as Any;
+    }
+  };
+
+  let named = 0;
+
+  function posts(){
+    const suffix = ++named;
+    const Writer = { [`Writer${suffix}`]: class extends Ruled { name = str(); } }[`Writer${suffix}`];
+
+    class Post extends Ruled {
+      title = str();
+      writer = one(Writer, null);
+    }
+
+    Memory.new({ Writer, Post });
+
+    for (const type of [Writer, Post]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    return { Writer, Post, name: Writer.name, ...stand(Post) };
+  }
+
+  it("will suspend until it loads, in one request for all its entity came with", async () => {
+    const { Writer, Post, type } = posts();
+
+    for (const name of ["Ann", "Bob"]) {
+      const writer = await Writer.insert({ name });
+
+      await Post.insert({ title: name, writer });
+      await Post.insert({ title: name, writer });
+    }
+
+    const writers = stand(Writer);
+    const loaded = await type.load({ id: asc() });
+    const waiting = caught(() => loaded[0].writer);
+
+    expect(waiting).toBeInstanceOf(Promise);
+    await waiting;
+
+    expect(loaded.map((post: Any) => post.writer.name)).toEqual(["Ann", "Ann", "Bob", "Bob"]);
+    expect(loaded[0].writer).toBe(loaded[1].writer);
+    expect(loaded[0].writer).toBe((await writers.type.load({ name: "Ann" }))[0]);
+    expect(writers.send.mock.calls.filter(([body]: Any) => body.op == "select")[0]).toEqual([{ v: 1, op: "select", where: [["id", "IN", [1, 2]]] }]);
+  });
+
+  it("will show in an effect once loaded, and follow a change", async () => {
+    const { Writer, Post, type } = posts();
+    const ann = await Writer.insert({ name: "Ann" });
+    const bob = await Writer.insert({ name: "Bob" });
+
+    await Post.insert({ title: "a", writer: ann });
+    stand(Writer);
+
+    const [post] = await type.load();
+    const seen: unknown[] = [];
+
+    post.get((current: Any) => {
+      seen.push(current.writer?.name);
+    });
+
+    await vi.waitFor(() => expect(seen).toEqual(["Ann"]));
+    await post.set({ writer: bob.id });
+    await vi.waitFor(() => expect(seen).toEqual(["Ann", "Bob"]));
+
+    post.writer = undefined;
+    await vi.waitFor(() => expect(seen).toEqual(["Ann", "Bob", undefined]));
+  });
+
+  it("will give and send its id without loading", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const { send } = stand(Writer);
+    const [post] = await type.load();
+
+    expect(post.columns).toEqual({ id: 1, title: "a", writer: 1 });
+    expect(JSON.parse(JSON.stringify({ post }))).toEqual({ post: { id: 1, title: "a", writer: 1 } });
+    expect(Object.isFrozen(post.columns)).toBe(true);
+    expect(post.get()).toEqual({ id: 1, title: "a", writer: 1 });
+    expect(() => post.columns = {}).toThrow("columns is read-only.");
+    expect(send.mock.calls.some(([body]: Any) => body.op == "select")).toBe(false);
+    expect(name).toBe(Writer.name);
+  });
+
+  it("will load one whose class the page never uses through the class that leads to it, writable", async () => {
+    class Org extends Ruled {
+      name = str();
+    }
+
+    class Team extends Ruled {
+      name = str();
+      org = one(Org);
+      parent = one(Team, null);
+    }
+
+    class User extends Ruled {
+      team = one(Team);
+    }
+
+    Memory.new({ Org, Team, User });
+
+    for (const type of [Org, Team, User]) {
+      type.read = () => true;
+      type.write = () => true;
+    }
+
+    const org = await Org.insert({ name: "o" });
+    const top = await Team.insert({ name: "top", org });
+
+    await User.insert({ team: await Team.insert({ name: "t", org, parent: top }) });
+
+    const { type, send } = stand(User);
+    const [user] = await type.load();
+
+    await caught(() => user.team);
+
+    const { team } = user;
+
+    expect(team.constructor.name).toBe("Team");
+    await caught(() => team.org);
+    await caught(() => team.parent);
+    expect([team.name, team.org.name, team.parent.name]).toEqual(["t", "o", "top"]);
+    expect(team.parent).toBeInstanceOf(team.constructor);
+
+    await team.set({ name: "u" });
+    await expect(Team.query({ name: "u" })).resolves.toHaveLength(1);
+    expect(send.mock.calls.filter(([body]: Any) => body.of == "Org").map(([body]: Any) => body.op)).toEqual(["schema", "select"]);
+
+    Team.write = undefined;
+    await expect(team.set({ name: "v" })).rejects.toMatchObject({ code: "denied" });
+
+    const refusing = Thin["client"]({ address: "/shut/Team", name: "Shut" }, () => Promise.reject(new Error("No.")));
+
+    await caught(() => user.team);
+    expect(user.team).toBe(team);
+
+    const answer = Team["server"](AT);
+    const used = Thin["client"]({ address: "/unused/Team", name: "Crew" }, async body => structuredClone(await answer(structuredClone(body))));
+
+    await (used as Any).load();
+    expect(user.team).toBeInstanceOf(used);
+    expect(user.team).not.toBeInstanceOf(refusing);
+  });
+
+  it("will throw for a class its own server can't answer for, unless the page uses that class, not another of its name", async () => {
+    const { Writer, Post, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const answer = Writer["server"](AT);
+
+    Writer["server"] = () => async () => {};
+
+    const [post] = await stand(Post).type.load();
+    const refused = `Post.writer is one ${name}, which its server doesn't share with this page - no rule of ${name} serves this caller, or it has a static server of its own. Read the id from columns.writer.`;
+
+    expect(() => post.writer).toThrow(refused);
+
+    Thin["client"]({ address: `/b/${name}`, name }, async () => ({ data: { name, key: ["id"], fields: {}, at: "other", related: {} } }));
+    await caught(() => post.writer);
+    expect(() => post.writer).toThrow(refused);
+
+    Thin["client"]({ address: `/members/${name}`, name }, async body => answer(body));
+    await caught(() => post.writer);
+    await caught(() => post.writer);
+    expect(post.writer.name).toBe("Ann");
+  });
+
+  it("will not load another class of its name in place of one with its own server", async () => {
+    const [Shut, Open] = ["shut", "open"].map(table => class Label extends Ruled { static table = table; name = str(); });
+
+    class Mid extends Ruled { label = one(Open); }
+    class Root extends Ruled { label = one(Shut); mid = one(Mid); }
+
+    Memory.new([Shut, Open, Mid, Root]);
+
+    for (const type of [Shut, Open, Mid, Root])
+      type.read = () => true;
+
+    const mid = await Mid.insert({ label: await Open.insert({ name: "other" }) });
+
+    await Root.insert({ label: await Shut.insert({ name: "own" }), mid });
+    Shut["server"] = () => async () => {};
+
+    const [root] = await stand(Root).type.load();
+
+    expect(() => root.label).toThrow("Root.label is one Label, which its server doesn't share with this page");
+    await caught(() => root.mid);
+    await caught(() => root.mid.label);
+    expect(root.mid.label.name).toBe("other");
+  });
+
+  it("will throw what kept it from loading, until its entity is read again", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+    Writer.read = () => ({ name: "Bob" });
+
+    const { type: writers } = stand(Writer);
+    const [post] = await type.load();
+
+    await caught(() => post.writer);
+
+    expect(() => post.writer).toThrow(`Failed to load Post.writer: no ${name} with id 1, or not one its read rule allows.`);
+    expect(() => post.writer).toThrow("Failed to load");
+
+    Writer.read = () => true;
+    await type.load();
+    await caught(() => post.writer);
+
+    const ann = post.writer;
+
+    expect(ann).toBeInstanceOf(writers);
+    ann.set(null);
+    await caught(() => post.writer);
+    expect(post.writer).toMatchObject({ name: "Ann" });
+    expect(post.writer).not.toBe(ann);
+  });
+
+  it("will load through the class that leads to it where a gate refuses the page's own", async () => {
+    const { Writer, Post, type, name } = posts();
+
+    await Post.insert({ title: "a", writer: await Writer.insert({ name: "Ann" }) });
+
+    const [post] = await type.load();
+    const writers = Thin["client"]({ address: `/admin/${name}`, name }, () => Promise.reject(new Error("Admins only.")));
+
+    await caught(() => post.writer);
+    await caught(() => post.writer);
+
+    expect(post.writer.name).toBe("Ann");
+    expect(post.writer).not.toBeInstanceOf(writers);
+  });
+
+  it("will ask for a thousand at a time", async () => {
+    const { Writer, type, name } = posts();
+    const { type: writers, send } = stand(Writer);
+
+    await type.query();
+    await writers.query();
+    send.mockClear();
+    send.mockImplementation(async ({ where }: Any) => ({ data: where[0][2].map((id: number) => ({ id, name })) }));
+
+    const made = Array.from({ length: 1001 }, (_, i) => type.fromServer({ id: i + 1, title: "a", writer: i + 1 }));
+
+    await Promise.all([caught(() => made[0].writer), caught(() => made[1000].writer)]);
+
+    expect(send.mock.calls.map(([body]: Any) => body.where[0][2].length)).toEqual([1000, 1]);
+    expect(made[1000].writer.id).toBe(1001);
+  });
+
+  it("will leave out of its request what is loaded, gone, empty or failed, each failing for itself", async () => {
+    const { Writer, Post, type } = posts();
+
+    for (const name of ["a", "b", "c", "d"])
+      await Post.insert({ title: name, writer: await Writer.insert({ name }) });
+
+    await Post.insert({ title: "none" });
+    Writer.read = () => ({ name: isIn(["a", "c", "d"]) });
+
+    const { type: writers, send } = stand(Writer);
+    const [a, b, c, d, none] = await type.load({ id: asc() });
+
+    await writers.load({ name: "c" });
+    d.set(null);
+    send.mockClear();
+    await caught(() => a.writer);
+
+    expect(send.mock.calls).toEqual([[{ v: 1, op: "select", where: [["id", "IN", [1, 2]]] }]]);
+    expect([a.writer.name, c.writer.name, none.writer]).toEqual(["a", "c", undefined]);
+    expect(() => b.writer).toThrow("Failed to load Post.writer: no Writer");
+
+    a.writer.set(null);
+    send.mockClear();
+    await caught(() => a.writer);
+    expect(send.mock.calls).toEqual([[{ v: 1, op: "select", where: [["id", "IN", [1]]] }]]);
+  });
+
+  it("will join a request already sent, and load for an entity made by hand", async () => {
+    const { Writer, Post, type } = posts();
+    const writer = await Writer.insert({ name: "Ann" });
+
+    await Post.insert({ title: "a", writer });
+    await Post.insert({ title: "b", writer });
+
+    const { type: writers, send } = stand(Writer);
+    const [first, second] = await type.load();
+    const made = (Model.new as Function).call(type, { id: 9, writer: 1 });
+
+    await writers.query();
+    send.mockClear();
+
+    const waiting = caught(() => made.writer);
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledTimes(1);
+    await Promise.all([waiting, caught(() => first.writer)]);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(made.writer).toBe(second.writer);
+  });
+
+  it("will not know a row's columns before the schema", async () => {
+    const { type } = posts();
+    const post = (Model.new as Function).call(type, { id: 1 });
+
+    await caught(() => post.columns);
+
+    expect(post.columns).toMatchObject({ id: 1 });
   });
 });
 

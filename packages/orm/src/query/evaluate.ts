@@ -160,7 +160,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     const against = Array.isArray(right) ? right.map(input => encode(cond, input, scope)) : encode(cond, right, scope);
 
     if (against == null)
-      return op === '=' ? field == null : op === '<>' && field != null;
+      return right == null && (op === '=' ? field == null : op === '<>' && field != null);
 
     return match(op, field, against);
   }
@@ -264,13 +264,17 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     const changed = new Map<Row, Row>();
 
     for (const scope of scopes) {
+      const row = scope.get(target);
       const assign: Row = {};
+
+      if (!row)
+        continue;
 
       data.forEach((input, field) => {
         assign[field.column] = value(input, scope, field);
       });
 
-      changed.set(scope.get(target)!, assign);
+      changed.set(row, assign);
     }
 
     for (const [row, assign] of changed)
@@ -280,7 +284,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
   }
 
   for (const target of deletes) {
-    const removed = new Set(scopes.map(scope => scope.get(target)!));
+    const removed = new Set(scopes.map(scope => scope.get(target)).filter(row => !!row));
 
     await store.delete(target as evaluate.Table, [...removed]);
     count = removed.size;

@@ -1,12 +1,14 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 type Node = { type: string; [key: string]: any };
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const INSTALLED = /[\\/]node_modules[\\/]/;
+const PACKAGE = /^@[^/]+\/[^/]+/;
 const RUNTIMES = ['@expressive/mvc', '@expressive/mvc/hot', '@expressive/jsx/jsx-runtime', '@expressive/jsx/jsx-dev-runtime', '@expressive/dom/jsx-runtime', '@expressive/dom/jsx-dev-runtime'];
 
 const COMPONENT = /^[A-Z]/;
@@ -114,7 +116,7 @@ const server = (notes: Record<string, string>, list: string) => `\
   for (const key in __notes)
     if (__before && __classes[key] !== __before[key] && !__warned[key]) {
       __warned[key] = true;
-      console.warn(__notes[key]);
+      globalThis.console.warn(__notes[key]);
     }`;
 
 const browser = (id: string, notes: Record<string, string>, list: string) => `\
@@ -122,9 +124,9 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
   const __flag = (key) => 'expressive:private:' + ${id} + ':' + key;
   for (const key in __notes)
     try {
-      if (sessionStorage.getItem(__flag(key)) == 'due') {
-        console.warn(__notes[key]);
-        sessionStorage.setItem(__flag(key), 'shown');
+      if (globalThis.sessionStorage.getItem(__flag(key)) == 'due') {
+        globalThis.console.warn(__notes[key]);
+        globalThis.sessionStorage.setItem(__flag(key), 'shown');
       }
     } catch {}
   const __before = import.meta.hot.data.expressive;
@@ -134,12 +136,12 @@ const browser = (id: string, notes: Record<string, string>, list: string) => `\
       const note = __notes[key];
       if (note)
         try {
-          if (!sessionStorage.getItem(__flag(key))) sessionStorage.setItem(__flag(key), 'due');
+          if (!globalThis.sessionStorage.getItem(__flag(key))) globalThis.sessionStorage.setItem(__flag(key), 'due');
         } catch {
-          console.warn(note);
+          globalThis.console.warn(note);
         }
-      dispatchEvent(new CustomEvent('expressive:reload', { detail: { module: ${id}, class: key, reason: note ? 'private members' : 'class changed shape' } }));
-      location.reload();
+      globalThis.dispatchEvent(new globalThis.CustomEvent('expressive:reload', { detail: { module: ${id}, class: key, reason: note ? 'private members' : 'class changed shape' } }));
+      globalThis.location.reload();
       break;
     }`;
 
@@ -153,7 +155,7 @@ const patchClasses = (id: string, classes: string[]) => `\
 
 /** In an import cycle, a module saved again as it loads runs after its newer version. It then takes the classes in place and changes nothing. */
 const newest = (classes: string[], update: string) => `\
-  const __at = Number(new URL(import.meta.url).searchParams.get('t'));
+  const __at = +new globalThis.URL(import.meta.url).searchParams.get('t');
   if (__at < import.meta.hot.data.expressiveAt) {
   ${classes.map((name) => `  ${name} = import.meta.hot.data.expressive.${keyOf(name)} || ${name};`).join('\n  ')}
   } else {
@@ -267,10 +269,14 @@ export default function expressive(): Plugin {
     apply: 'serve',
     enforce: 'post',
     config(config) {
-      const from = createRequire(resolve(config.root || '', 'package.json'));
+      const project = resolve(config.root || '');
+      const from = createRequire(join(project, 'package.json'));
       const include = RUNTIMES.filter((id) => {
+        const [name] = PACKAGE.exec(id)!;
+        const reached = from.resolve.paths(id)!.some((path) => !relative(dirname(path), project).startsWith('..') && existsSync(join(path, name)));
+
         try {
-          return INSTALLED.test(from.resolve(id));
+          return reached && INSTALLED.test(from.resolve(id));
         } catch {
           return false;
         }

@@ -4,6 +4,7 @@ import { route } from "../route";
 import type { Signature } from "../call";
 import { addressOf, callOf, Calls, groupLines, localsOf, locate, Manifest, type Exposed } from "./manifest";
 import type { Leaf, Tree } from "./surface";
+import { serverFor } from "../remote";
 
 const DIR = "/app/api";
 const at = (file: string) => locate(DIR, file);
@@ -217,7 +218,7 @@ describe("calls", () => {
       "/app/api/admin/users.ts": { ban },
     };
     const verify = vi.fn();
-    const { tree, errors, signatures } = await calls(TODOS, ROOT, USERS).build(new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify);
+    const { tree, errors, signatures } = await calls(TODOS, ROOT, USERS).build(serverFor, new Map([["admin", async () => gate]]), async file => modules[file], route as never, verify);
 
     expect(tree).toEqual({ ping, todos: { list }, admin: { users: { ban } } });
     expect(Object.getOwnPropertySymbols(tree.admin)).toHaveLength(1);
@@ -295,48 +296,18 @@ describe("remote classes", () => {
 
     const both = { ...NOTES, errors: [{ name: "Gone" }] };
     const entry = calls(both).source([], "/api");
-    const { tree, errors } = await calls(both).build(new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
+    const { tree, errors } = await calls(both).build(serverFor, new Map(), async () => ({ Note, Gone }), route as never, vi.fn());
 
     expect(entry).toContain(`import { install, serverFor, verify } from "@expressive/rpc/protocol";`);
-    expect(entry).toContain(`const held = serverFor({ "/api/admin/notes/note": { Note: m0.Note } }, {"/api/admin/notes/note":[]});\nconst errors = { "Gone": m0.Gone };`);
+    expect(entry).toContain(`const held = serverFor({ "/api/admin/notes/note": { Note: m0.Note } });\nconst errors = { "Gone": m0.Gone };`);
     expect(entry).toContain(`      "note": held["/api/admin/notes/note"],\n`);
     expect((tree as any).admin.notes.note("hi")).toEqual(["noted", "hi"]);
     expect(Object.keys((tree as any).admin.notes)).toEqual(["note"]);
     expect(errors).toEqual({ Gone });
   });
 
-  it("will tell a class which folders on its path have a gate, outermost first", async () => {
-    const server = vi.fn((_: { gates: string[] }) => () => {});
-    const root = exposed("/app/api/index.ts", { remotes: [{ ...note, address: "/note" }] });
-    const gates = ["/app/api/index.ts", "/app/api/admin/index.ts", "/app/api/other/index.ts"].map(file => at(file)!);
-    const loaded = new Map(gates.map(({ pattern }) => [pattern.join("/"), async () => () => true]));
-    const seen = () => server.mock.calls.splice(0).map(([link]) => link.gates);
-    const load = async () => ({ Note: class { static server = server; } });
-
-    expect(calls(NOTES).source(gates, "/api")).toContain(`{"/api/admin/notes/note":["/api","/api/admin"]}`);
-    expect(calls(root).source(gates)).toContain(`{"/note":["/"]}`);
-
-    await calls(NOTES).build(loaded, load, route as never, vi.fn(), "/api");
-    await calls(root).build(loaded, load, route as never, vi.fn());
-
-    expect(seen()).toEqual([["/api", "/api/admin"], ["/"]]);
-  });
-
-  it("will shut out a class a later build no longer serves", async () => {
-    const server = vi.fn((_: { gates: string[] }) => () => {});
-    const manifest = calls(NOTES);
-    const run = () => manifest.build(new Map(), async () => ({ Note }), route as never, vi.fn());
-    const Note = class { static server = server; };
-
-    await run();
-    manifest.modules.clear();
-    await run();
-
-    expect(server.mock.calls.map(([{ gates }]) => gates)).toEqual([[], [""]]);
-  });
-
   it("will throw if a served class has no static server", async () => {
-    await expect(calls(NOTES).build(new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/note: Note has no static server()");
+    await expect(calls(NOTES).build(serverFor, new Map(), async () => ({ Note: class {} }), route as never, vi.fn())).rejects.toThrow("/api/admin/notes/note: Note has no static server()");
   });
 
   it("will throw if a remote class takes a reserved name, or a path's", () => {

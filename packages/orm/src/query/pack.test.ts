@@ -8,7 +8,7 @@ import { Type } from '../Type';
 import { Query } from './Query';
 import { now } from './Value';
 
-const AT = { address: "/api/x", gates: ["/api"] };
+const AT = { address: "/api/x" };
 
 class Ruled extends Type {
   static read?(): Type.Rule<any>;
@@ -316,6 +316,39 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will keep to rows a nullable relation matched", async () => {
+    const { posts, authors } = await seeded();
+
+    const pairs = (link: (where: Any, post: Any, other: Any) => void) => Query((where: Any) => {
+      const post = where(posts);
+      const other = where(authors);
+
+      link(where, post, other);
+      where(post.id).asc();
+
+      return { post: post.id, other: other.name, editor: post.editor.name, author: post.author.name };
+    });
+
+    expect(await pairs((where, post, other) => where(other.id).equal(post.editor.id))).toEqual([
+      { post: 1, other: "Ben", editor: "Ben", author: "Ann" }
+    ]);
+    expect(await pairs((where, post, other) => {
+      where(other.org).equal(post.views);
+      where(post.editor.name).asc();
+    })).toEqual([{ post: 3, other: "Ann", editor: undefined, author: "Ann" }]);
+
+    const compared = (column: (post: Any) => Any, relation: (post: Any) => Any) => Query((where: Any) => {
+      const post = where(posts);
+
+      where(column(post)).equal(relation(post));
+
+      return post.id;
+    });
+
+    expect(await compared(post => post.title, post => post.editor.name)).toEqual([]);
+    expect(await compared(post => post.id, post => post.author.org)).toEqual([1, 2]);
+  })
+
   it("will name tables in the order their joins need", async () => {
     const { posts, authors } = await seeded();
 
@@ -526,11 +559,10 @@ describe("client query", () => {
     expect(await Query((where: Any) => where(Yours).name)).toEqual(["Ann", "Ben"]);
   })
 
-  it("will send through the class deepest in its server's folders, the first among equals", async () => {
+  it("will send through the first class named", async () => {
     const { stand, sent, Author, Post } = await seeded();
     const posts = stand(Post, "/api/Post");
     const authors = stand(Author, "/api/admin/Author");
-    const peers = stand(Author, "/api/Author");
 
     const joined = (first: Any, second: Any) => Query((where: Any) => {
       const a = where(first);
@@ -545,12 +577,11 @@ describe("client query", () => {
       return sent.mock.calls.filter(([, op]) => op == "query").at(-1)![0];
     };
 
-    expect(await asked(posts, authors)).toBe(Author);
+    expect(await asked(posts, authors)).toBe(Post);
     expect(await asked(authors, posts)).toBe(Author);
-    expect(await asked(posts, peers)).toBe(Post);
   })
 
-  it("will query through a relation to a class imported beside it, unless two share its name", async () => {
+  it("will query through a relation to a class the page never uses, but not one with its own server", async () => {
     class Poet extends Ruled {
       name = str();
     }
@@ -560,31 +591,20 @@ describe("client query", () => {
     }
 
     const db = Memory.new({ Poet, Poem });
-    const sent = vi.fn();
 
     Poet.read = () => true;
     Poem.read = () => true;
     await db.insert("poet", { name: "Ann" });
     await db.insert("poem", { poet_id: 1 });
 
-    const stand = (served: typeof Type, address: string, name = served.name): Any => Thin["client"]({ address, name }, async (body: Any) => {
-      sent(served, body.op);
+    const answer = (Poem as Any)["server"](AT);
+    const stand = (): Any => Thin["client"]({ address: "/api/Poem", name: "Poem" }, async (body: Any) => structuredClone(await answer(structuredClone(body))));
+    const names = (poems: Any) => Query((where: Any) => where(poems).poet.name);
 
-      return structuredClone(await (served as Any)["server"]({ address, gates: served === Poet ? ["/api", "/api/admin"] : ["/api"] })(structuredClone(body)));
-    });
+    expect(await names(stand())).toEqual(["Ann"]);
 
-    const poems = stand(Poem, "/api/Poem");
-    const names = () => Query((where: Any) => where(poems).poet.name);
-    const refused = "Poet isn't served to this request, so poet can't be queried through.";
-
-    stand(Poet, "/api/admin/Poet", "Bard");
-    await expect(names()).rejects.toThrow(refused);
-
-    stand(Poet, "/api/admin/Poet");
-    expect(await names()).toEqual(["Ann"]);
-    expect(sent.mock.calls.at(-1)).toEqual([Poet, "query"]);
-
-    stand(Poet, "/api/staff/Poet");
-    expect(names).toThrow(refused);
+    Poet["server"] = () => async () => {};
+    Thin["client"]({ address: "/api/Poet", name: "Poet" }, async () => ({}));
+    await expect(names(stand())).rejects.toThrow("Poet isn't served to this request, so poet can't be queried through.");
   })
 })

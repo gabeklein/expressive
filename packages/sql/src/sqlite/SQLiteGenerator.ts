@@ -55,25 +55,14 @@ export class SQLiteGenerator extends Generator {
       this.set(updates)
     ]
 
-    if (tables.size > 1) {
-      const using = Array.from(tables.values())
-        .filter(table => table !== main)
-        .map(table => {
-          if (table.joins.length === 0)
-            throw new Error(`Table ${table.name} has no joins.`);
+    const using = Array.from(tables.values()).filter(table => table !== main);
 
-          const conditions = table.joins
-            .map(x => this.filter(x.left, x.op, x.right))
-            .join(' AND ')
+    for (const { name, optional } of using)
+      if (optional)
+        throw new Error(`Can't update through ${name}, a left-joined table.`);
 
-          return { conditions, table };
-        });
-
-      output.push(
-        'FROM', using.map(x => x.table.name).join(', '),
-        'WHERE', using.map(x => x.conditions).join(' AND ')
-      )
-    }
+    if (using.length)
+      output.push('FROM', using.map(table => this.table(table)).join(', '));
 
     return output;
   }

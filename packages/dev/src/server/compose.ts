@@ -54,9 +54,9 @@ export function compose(settings: Settings = {}, { api, pages, server, dev = fal
 
       const owned = api && owns(api, new URL(forward.url).pathname);
 
-      if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev, server).then(mutable);
+      if (owned && (await isCall(api!, forward))) return callApi(forward, api!, dev).then(mutable);
       if (owned) return serveApi(forward, api!, dev).catch(error => refuse(error, dev)).then(reply => headless(forward, reply));
-      if (await called(server, forward)) return callApi(forward, server!, dev, api).then(mutable);
+      if (await called(server, forward)) return callApi(forward, server!, dev).then(mutable);
       if (!assets) return new Response("Not found.", { status: 404 });
 
       try {

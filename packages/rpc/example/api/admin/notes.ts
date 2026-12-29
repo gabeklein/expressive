@@ -10,6 +10,10 @@ export class Note extends Table {
   }
 }
 
+export async function newest() {
+  return { at: new Date(), note: (await Note.all()).at(-1) as Note };
+}
+
 export class Overdrawn extends LedgerError {}
 
 export async function overdraw() {

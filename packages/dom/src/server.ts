@@ -1,12 +1,13 @@
 import { PORTAL, flatten, fragment, hostOf, isBare, isVNode, settled, syncRoots, vnode } from '@expressive/jsx';
 import type { Claim, Declaration, Host, RenderNode as Node, Root, Styles } from '@expressive/jsx';
 
-import { ALIASES, BOOLEAN, RAW, VOID, isHoisted, isStringified } from './tags';
+import { ALIASES, BOOLEAN, RAW, VOID, headKey, isHoisted, isStringified } from './tags';
 
 const SKIPPED = new Set(['children', 'className', 'dangerouslySetInnerHTML', 'defaultChecked', 'defaultValue', 'innerHTML', 'innerText', 'key', 'ref', 'style', 'textContent']);
 const CONTENT = ['textContent', 'innerText'];
 const CLOSING: Record<string, RegExp> = { script: /<\/(script)/gi, style: /<\/(style)/gi };
 const ATTRIBUTE = /^[^\s"'<>/=\u0000-\u001f\u007f]+$/;
+const OWNER = /^(component|function)$/;
 const TAG = /^[a-zA-Z][^\s"'<>/=\u0000-\u001f\u007f]*$/;
 
 interface Output {
@@ -17,7 +18,7 @@ interface Output {
   /**
    * Hoisted `<title>`, `<meta>` and `<link>` elements, for the document head.
    *
-   * The latest title comes first. `html` keeps a marker in their place.
+   * Of those saying the same thing, only the innermost component's are here. The title comes first. `html` keeps a marker in their place.
    */
   head: string;
 }
@@ -228,19 +229,28 @@ async function renderToString(node: Node, options: Options = {}): Promise<Output
     if (rules.length || roots.size) syncRoots(sink);
 
     const css = [...rules, ...roots.values()].filter(Boolean).join('\n');
-    const pass: Pass = { sink, markers, head: [] };
+    const pass: Pass = { sink, markers, head: [], owners: [0], started: 0 };
     const html = serialize(asMarkup(container), pass);
 
-    return { html, css, head: pass.head.join('') };
+    return { html, css, head: innermost(pass.head) };
   } finally {
     unmount();
   }
 }
 
+interface Hoisted {
+  from: number;
+  key?: string;
+  markup: string;
+}
+
 interface Pass {
   sink: Styles;
   markers: boolean;
-  head: string[];
+  head: Hoisted[];
+  /** The components around the node being written, by the order they start in. */
+  owners: number[];
+  started: number;
   inHead?: boolean;
   selected?: string;
 }
@@ -250,6 +260,8 @@ function serialize(node: Markup, pass: Pass): string {
     case 3:
       return escape(node.nodeValue);
     case 8:
+      if (OWNER.test(node.nodeValue)) pass.owners.push(++pass.started);
+      else if (OWNER.test(node.nodeValue.slice(1))) pass.owners.pop();
       return pass.markers ? `<!--${node.nodeValue}-->` : '';
     case 1:
       return hoisted(node, pass);
@@ -258,13 +270,25 @@ function serialize(node: Markup, pass: Pass): string {
   }
 }
 
+/** Of the elements saying the same thing, those of the component that starts last - the title first. */
+function innermost(head: Hoisted[]) {
+  const shown = new Map<string, Hoisted>();
+
+  for (const each of head)
+    if (each.key && each.from >= (shown.get(each.key)?.from ?? 0)) shown.set(each.key, each);
+
+  const title = shown.get('title');
+  const rest = head.filter((each) => each.key != 'title' && (!each.key || shown.get(each.key)!.from == each.from));
+
+  return [...title ? [title] : [], ...rest].map((each) => each.markup).join('');
+}
+
 function hoisted(node: Markup, pass: Pass) {
   if (!isHoisted(node.tag, node.props) || node.svg || pass.inHead) return element(node, pass);
 
-  const markup = element(node, pass);
+  const { head, owners } = pass;
 
-  if (node.tag == 'title') pass.head.unshift(markup);
-  else pass.head.push(markup);
+  head.push({ from: owners[owners.length - 1], key: headKey(node.tag, (name) => node.props[name]), markup: element(node, pass) });
 
   return pass.markers ? '<!--portal-->' : '';
 }

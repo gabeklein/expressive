@@ -1322,7 +1322,7 @@ describe("vite host", () => {
 
   const STORE = {
     "node_modules/store/package.json": `{ "name": "store", "type": "module", "exports": { ".": "./index.js", "./rpc-runtime": "./rpc-runtime.js" } }`,
-    "node_modules/store/index.js": "const rows = new Map(); const lists = {}; export class Table { static server({ gates }) { lists[this.name] = gates; return ({ add, behind, all }) => { if (all) return lists; if (behind) return gates; const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
+    "node_modules/store/index.js": "const rows = new Map(); export class Table { static server() { return ({ add }) => { const kept = rows.get(this.name) ?? rows.set(this.name, []).get(this.name); if (add) kept.push({ ...new this(), ...add }); return kept; }; } }",
     "node_modules/store/rpc-runtime.js": "export class Table { static client({ address }, send) { return class extends this { static address = address; static add = values => send({ add: values }); }; } }",
   };
 
@@ -2063,10 +2063,9 @@ describe("vite host", () => {
       await server.transformRequest("/app/(order)/[id]/index.tsx");
       const stub = (await server.transformRequest("/app/(order)/[id]/_index.ts"))!.code;
       const post = { method: "POST", headers: { "content-type": "application/json" }, body: '[{ "add": { "n": 1 } }]' };
-      const both = async (path: string, body = post.body) => {
-        const init = { ...post, body };
-        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), init);
-        const prod = await app.fetch(new Request(`http://localhost${path}`, init), {}, {});
+      const both = async (path: string) => {
+        const dev = await fetch(new URL(path, server.resolvedUrls!.local[0]), post);
+        const prod = await app.fetch(new Request(`http://localhost${path}`, post), {}, {});
 
         return [dev.status, prod.status, dev.status === 200 && (await dev.json()), prod.status === 200 && (await prod.json())];
       };
@@ -2074,11 +2073,10 @@ describe("vite host", () => {
       expect(stub).toContain('const at = "/order/:id";');
       expect(stub).toContain('export const Line = /* @__PURE__ */ clientFor(r0, at, "Line");');
       expect(await both("/order/7/line")).toEqual([200, 200, [{ n: 1 }], [{ n: 1 }]]);
-      expect(await both("/order/7/line", '[{ "behind": true }]')).toEqual([200, 200, ["/", "/order/:id"], ["/", "/order/:id"]]);
       expect(await both("/order/7/idle")).toEqual([404, 404, false, false]);
     });
 
-    it("will shut a class no client module imports any more out of the others in dev, in api/ and `_` modules", async () => {
+    it("will stop serving a class no client module imports any more in dev, in api/ and `_` modules", async () => {
       const both = "import { Pen } from '../api/pens'; import { Ink } from '../api/ink'; import { Line } from './_index'; export default () => <h1>{[Pen, Ink, Line].length}</h1>;";
       const root = realpathSync(project({
         ...STORE,
@@ -2097,15 +2095,15 @@ describe("vite host", () => {
         await server.reloadModule(server.moduleGraph.getModuleById(join(root, "app/index.tsx"))!);
         await server.transformRequest("/app/index.tsx");
       };
-      const lists = async () => (await fetch(new URL("/api/pens/pen", server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: '[{ "all": true }]' })).json();
+      const asked = () => Promise.all(["/api/pens/pen", "/api/ink/ink", "/line"].map(async path => (await fetch(new URL(path, server.resolvedUrls!.local[0]), { method: "POST", headers: { "content-type": "application/json" }, body: "[{}]" })).status));
 
-      expect(await lists()).toEqual({ Pen: [], Ink: [], Line: [] });
+      expect(await asked()).toEqual([200, 200, 200]);
 
       await page("import { Pen } from '../api/pens'; export default () => <h1>{Pen.name}</h1>;");
-      await vi.waitFor(async () => expect(await lists()).toEqual({ Pen: [], Ink: [""], Line: [""] }));
+      await vi.waitFor(async () => expect(await asked()).toEqual([200, 404, 404]));
 
       await page(both);
-      await vi.waitFor(async () => expect(await lists()).toEqual({ Pen: [], Ink: [], Line: [] }));
+      await vi.waitFor(async () => expect(await asked()).toEqual([200, 200, 200]));
     });
 
     it("will fail a _ module under /api only beside an api/ folder", async () => {

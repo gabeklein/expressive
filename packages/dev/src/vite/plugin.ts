@@ -1057,7 +1057,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       const routing: Api = {
         prefix: apiPrefix,
-        last: new Map(),
         routes: () => (table ??= tableOf(apiFiles()!.routes)),
       };
 
@@ -1065,7 +1064,6 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let serverTable: Promise<ServerTable> | undefined;
       let lastTable: ServerTable | undefined;
-      const serverLast: Api["last"] = new Map();
 
       /**
        * The `_` modules that serve as routes; those that break the rules serve nothing, each a gate refusing every call at or below it.
@@ -1136,7 +1134,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         let table: Promise<ServerTable> | undefined;
         const once = () => (table ??= serverTabled());
 
-        return { prefix: base.slice(0, -1), last: serverLast, routes: async () => (await once()).routes, table: once };
+        return { prefix: base.slice(0, -1), routes: async () => (await once()).routes, table: once };
       };
 
       /** Whether a POST names one of `paths`, a module's calls. */

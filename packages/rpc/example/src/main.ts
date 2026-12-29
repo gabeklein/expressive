@@ -1,5 +1,5 @@
 import { configure, Forbidden, HttpError, NotFound, Unauthorized } from "@expressive/rpc";
-import { fill, Full, Note, Overdrawn, overdraw } from "../api/admin/notes";
+import { fill, Full, newest, Note, Overdrawn, overdraw } from "../api/admin/notes";
 import { stats } from "../api/admin/stats";
 import { theme } from "../api/prefs";
 import { add, done, list, ProOnly, type Todo } from "../api/todos";
@@ -92,6 +92,11 @@ $("note").onclick = () => attempt(async () => {
 $("notes").onclick = () => attempt(async () => {
   const notes: Shown[] = await Shown.all();
   $("noted").textContent = `${notes.length}: ${notes.map(note => note.label).join(", ")}`;
+});
+
+$("newest").onclick = () => attempt(async () => {
+  const { at, note } = await newest();
+  $("noted").textContent = `${note instanceof Note ? "a note" : "a row"}, ${at instanceof Date ? "dated" : "undated"}: ${note.text}`;
 });
 
 $("overdraw").onclick = () => attempt(overdraw);

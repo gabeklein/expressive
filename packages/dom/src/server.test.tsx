@@ -465,7 +465,7 @@ describe('renderToString', () => {
     expect(head).toBe('<title>A &amp; B</title><meta name="description" content="about">');
   });
 
-  it('will put the latest title first, as render() leaves the head', async () => {
+  it('will put the innermost title first, as render() leaves the head', async () => {
     const { head } = await serve(
       <div>
         <title>Outer</title>
@@ -475,7 +475,7 @@ describe('renderToString', () => {
       </div>
     );
 
-    expect(head).toBe('<title>Inner</title><title>Outer</title><meta name="a" content="1"><meta name="b" content="2">');
+    expect(head).toBe('<title>Inner</title><meta name="a" content="1"><meta name="b" content="2">');
   });
 
   it('will leave head elements in a head it renders, as for a whole document', async () => {

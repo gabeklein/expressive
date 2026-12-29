@@ -33,8 +33,8 @@ declare namespace Query {
   /** A table's columns inside a query - a relation property is its joined table. */
   type From<T = any> = { [K in Keys<T>]: Column<T[K]> } & { readonly [ENTITY]: T };
 
-  /** A left-joined table's columns - each may be absent. */
-  type Join<T = any> = { [K in Keys<T>]?: Column<T[K]> } & { readonly [ENTITY]: T };
+  /** A left-joined table's columns - each may be absent, as may those of a relation read through it. */
+  type Join<T = any> = { [K in Keys<T>]?: [NonNullable<T[K]>] extends [Type] ? Join<NonNullable<T[K]>> : Field<T[K]> } & { readonly [ENTITY]: T };
 
   type Value<V> = Field<V | undefined> | Computed<V>;
 
@@ -47,7 +47,7 @@ declare namespace Query {
 
   type Assigns<V> =
     [NonNullable<V>] extends [Type]
-      ? NonNullable<V> | Type.Columns<Extract<NonNullable<V>, Type>> | NonNullable<V>["id"] | From<NonNullable<V>> | Value<NonNullable<V>["id"]>
+      ? NonNullable<V> | Type.Columns<Extract<NonNullable<V>, Type>> | NonNullable<V>["id"] | From<NonNullable<V>> | Join<NonNullable<V>> | Value<NonNullable<V>["id"]>
       : V | Value<NonNullable<V>> | Moment<V>;
 
   type Writable<T> = Exclude<Keys<T>, "id">;

@@ -1,11 +1,10 @@
-import { Connection, LISTED, NAMED } from './Connection';
+import { Connection, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { buildConstraints, ordering, select, type Type } from './Type';
-import { clears } from './gates';
+import { buildConstraints, ordering, root, select, Type } from './Type';
 import { query } from './query/unpack';
 import { Where } from './where';
 
@@ -487,25 +486,58 @@ async function answer(
 const MOST = 1000;
 const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boolean, "bool"], [Date, "date"], [Object, "json"]]);
 
-function schema(type: Entity, gates: readonly string[]){
+function schema(type: Entity){
+  const own = described(type);
+  const found = reached(type);
   const related: Record<string, unknown> = {};
-  const seen = new Set([type]);
-  const found = described(type);
 
-  for (const next of found.to)
-    if (!seen.has(next) && seen.size < 32 && clears(gates, next)) {
-      seen.add(next);
-
+  for (const next of found)
+    if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
-        const other = described(next);
-
-        related[next.name] = other.schema;
-        found.to.push(...other.to);
+        related[next.name] = { ...described(next), at: placed(next) };
       }
       catch {}
-    }
 
-  return { ...found.schema, related };
+  return { ...own, at: placed(type), related };
+}
+
+/** Whether orm answers for `type` - not one whose own `server` does. */
+const answered = (type: Entity) => (type as unknown as typeof Type)["server"] === Type["server"];
+
+/** `type` and each class the relations a client sees lead to. */
+function reached(type: Entity){
+  const found = new Set([type]);
+
+  for (const { fields } of found) {
+    const parts = fields.get("id")!.parts || [];
+
+    for (const field of fields.values())
+      if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
+        found.add(field.entity as Entity);
+  }
+
+  return found;
+}
+
+/** The one class of `found` named `name` - none if two are. */
+function called(found: Set<Entity>, name: unknown){
+  const named = [...found].filter(type => type.name === name);
+
+  return named.length == 1 ? named[0] : undefined;
+}
+
+/** What tells `type` from any other on a page, whichever class leads there - its connection, then its name. */
+function placed(type: Entity){
+  const { connection } = type;
+
+  if (!connection)
+    return;
+
+  const bound = root(type as unknown as typeof Type) as unknown as Entity;
+  const { name } = bound;
+  const nth = [...connection.using].filter(other => other.name === name).indexOf(bound);
+
+  return `${PLACE.get(connection as Connection)}/${name}${nth > 0 ? `.${nth}` : ""}${type === bound ? "" : `/${type.name}`}`;
 }
 
 function described(type: Entity){
@@ -516,16 +548,12 @@ function described(type: Entity){
   const { parts } = primary;
   const fields: Record<string, Record<string, unknown>> = {};
 
-  const to: Entity[] = [];
-
   for (const field of type.fields.values())
-    if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field))) {
-      if ("entity" in field && (field.read || parts?.includes(field)))
-        to.push(field.entity as Entity);
-
+    if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field)))
       fields[field.key] = {
         type: "entity" in field ? "one" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
+        at: "entity" in field ? placed(field.entity as Entity) : undefined,
         nullable: field.nullable || undefined,
         optional: field.optional || field.increment || field.fallback !== undefined || undefined,
         unique: field.unique || undefined,
@@ -533,13 +561,23 @@ function described(type: Entity){
         read: field.read || field === primary || parts?.includes(field) ? undefined : false,
         write: field.write ? undefined : false
       };
-    }
 
-  return { to, schema: { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields } };
+  return { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields };
 }
 
-async function serve(type: typeof Type, body: unknown, gates: readonly string[]){
+async function serve(type: typeof Type, body: unknown): Promise<unknown> {
   try {
+    const { of, ...rest } = Object(body) as { of?: unknown };
+
+    if (of !== undefined) {
+      const other = called(reached(type as Entity), of);
+
+      if (!other)
+        throw new RemoteError("unknown", `${type.name} has no relation to ${show(of)} it can answer for.`);
+
+      return serve(other, rest);
+    }
+
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
 
@@ -547,8 +585,8 @@ async function serve(type: typeof Type, body: unknown, gates: readonly string[])
       valid({ ...request as object, op: "select", where: [] });
 
     return {
-      data: op == "schema" ? schema(type as Entity, gates)
-        : op == "query" ? await query(type as Entity, tree, args, gates)
+      data: op == "schema" ? schema(type as Entity)
+        : op == "query" ? await query(type as Entity, tree, args)
         : await answer(type as Entity, valid(request), undefined, undefined, true)
     };
   }
@@ -829,5 +867,5 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { allowed, MOST, Remote, RemoteError, serve };
+export { allowed, answered, MOST, Remote, RemoteError, serve };
 export type { Entity };

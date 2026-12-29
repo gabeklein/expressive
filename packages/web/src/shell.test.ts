@@ -39,8 +39,8 @@ describe("fill", () => {
 
   it("will put head elements before the shell's title and the rules last in the head", () => {
     expect(filled(SHELL, page)).toBe(
-      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i"><title>Shell</title>` +
-      `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
+      `<html><head><title data-prerender>Hi</title><meta data-prerender name="x" content="y"><link data-prerender rel="icon" href="/i">` +
+      `<style data-prerender>.a{color: red;}</style>\n</head><body><div id="root" data-prerender="/a&quot;&amp;b" data-prerender-head="&lt;title>Shell&lt;/title>"><h1>Hi</h1></div></body></html>`
     );
   });
 
@@ -48,8 +48,8 @@ describe("fill", () => {
     const out = filled(SHELL, { html: "$'", css: `.a::after{content: "$&"} </style>`, head: "<title>$`</title>", path: "/" });
 
     expect(out).toBe(
-      `<html><head><title data-prerender>$\`</title><title>Shell</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
-      `<body><div id="root" data-prerender="/">$'</div></body></html>`
+      `<html><head><title data-prerender>$\`</title><style data-prerender>.a::after{content: "$&"} <\\/style></style>\n</head>` +
+      `<body><div id="root" data-prerender="/" data-prerender-head="&lt;title>Shell&lt;/title>">$'</div></body></html>`
     );
   });
 
@@ -68,5 +68,16 @@ describe("fill", () => {
       `<body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`
     );
     expect(filled(shell, { ...page, css: "", head: "" })).toBe(`<html><head></head><body><div class="app" id='root' data-prerender="/a&quot;&amp;b"><h1>Hi</h1></div></body></html>`);
+  });
+
+  it("will take out the shell's tags for what the page says, and list them on the root", () => {
+    const kept = `<!-- <meta name="description"> --><meta-data name="description"></meta-data><script>'<title>'</script><meta charset=utf-8><link rel="icon" href="/i"><META name=author content='a > b'><meta property="al:ios:app_name" content="App">`;
+    const shell = `<html><head>${kept}<meta content="shell" name=Description><link href="/" rel='canonical'><meta property="og:image:width" content="1"></head><body><div id="root"></div></body></html>`;
+    const head = `<meta name="description" content="page"><link rel="canonical" href="/p"><meta property="og:image" content="p"><meta property="al:ios:url" content="p">`;
+
+    expect(filled(shell, { html: "", css: "", head, path: "/" })).toBe(
+      `<html><head>${kept}${head.replace(/<(meta|link)/g, "<$1 data-prerender")}</head><body><div id="root" data-prerender="/" ` +
+      `data-prerender-head="&lt;meta content=&quot;shell&quot; name=Description>&lt;link href=&quot;/&quot; rel='canonical'>&lt;meta property=&quot;og:image:width&quot; content=&quot;1&quot;>"></div></body></html>`
+    );
   });
 });

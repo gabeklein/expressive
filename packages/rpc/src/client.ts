@@ -1,4 +1,4 @@
-import { parse, stringify } from "./codec";
+import { decode, parse, stringify } from "./codec";
 import { registry, type Problem } from "./registry";
 import { ERRORS, HttpError } from "./errors";
 import { kebab } from "./kebab";
@@ -52,9 +52,58 @@ export type Remote<T> = 0 extends 1 & T ? any : (T extends Call ? (...args: Para
   with(options: CallOptions): Remote<T>;
 };
 
+/** Wait for `waiting`, rejecting with `signal`'s reason if it aborts first. */
+function until(waiting: Promise<unknown>, signal: AbortSignal): Promise<unknown> {
+  let abort: () => void;
+
+  return new Promise((resolve, reject) => {
+    abort = () => reject(signal.reason);
+
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort);
+
+    waiting.then(resolve, reject);
+  }).finally(() => signal.removeEventListener("abort", abort));
+}
+
 export function client<T = any>(initial: ClientOptions = {}) {
   const options = { ...initial };
   const { add, define, rebuild } = registry({ ...ERRORS, ...initial.errors });
+
+  const standIns = new Map<string, { fromServer?(value: unknown): unknown }>();
+
+  async function made(text: string, signal?: AbortSignal): Promise<unknown> {
+    const sent = JSON.parse(text);
+    const waited = new Set<object>();
+    const refused = new Set<object>();
+
+    const read = (value: unknown, addresses: string[]) => {
+      const Type = addresses.map(address => standIns.get(address)).find(Type => Type?.fromServer);
+
+      if (!Type || refused.has(Type)) return value;
+
+      try {
+        return Type.fromServer!(value);
+      } catch (thrown) {
+        if (!(thrown instanceof Promise)) throw thrown;
+
+        const settled = thrown.catch(() => void refused.add(Type));
+
+        if (waited.has(Type)) return value;
+
+        waited.add(Type);
+        throw settled;
+      }
+    };
+
+    for (;;)
+      try {
+        return decode(sent, read);
+      } catch (thrown) {
+        if (!(thrown instanceof Promise)) throw thrown;
+        await (signal ? until(thrown, signal) : thrown);
+      }
+  }
 
   function configure(next: ClientOptions): void {
     Object.assign(options, next);
@@ -79,15 +128,15 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
     await options.reply?.(res);
 
-    return settle(res);
+    return settle(res, init.signal ?? undefined);
   }
 
-  async function settle(res: Response): Promise<unknown> {
+  async function settle(res: Response, signal?: AbortSignal): Promise<unknown> {
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 
     if (res.status === 204) return undefined;
     if (type === "application/problem+json") throw rebuild(parse(await res.text()) as Problem);
-    if (res.ok && type === "application/json") return parse(await res.text());
+    if (res.ok && type === "application/json") return made(await res.text(), signal);
 
     throw Object.assign(new HttpError(await res.text()), { status: res.status });
   }
@@ -102,6 +151,7 @@ export function client<T = any>(initial: ClientOptions = {}) {
    *
    * `through` sends its calls - `call`, unless given.
    * `Base.client({ address, name }, send)` returns it - `Base` is the export of its package's rpc-runtime, or the client's class of a parent. Throws if `Base` has no static `client`.
+   * Its static `fromServer(value)`, if any, makes each instance a call returns, of what its `toJSON` gave. A promise it throws is awaited and the value tried once more - one that rejects, or is thrown again, leaves the value as it was sent.
    */
   function clientFor(Base: unknown, path: string, name: string, through: (path: string, name: string, body: unknown[]) => Promise<unknown> = call): unknown {
     const base = Base as { name?: string; client?: (link: Link, send: Send) => unknown } | undefined;
@@ -110,7 +160,12 @@ export function client<T = any>(initial: ClientOptions = {}) {
 
     const id = kebab(name);
 
-    return base.client({ address: `${path.replace(/\/$/, "")}/${id}`, name }, body => through(path, id, [body]));
+    const address = `${path.replace(/\/$/, "")}/${id}`;
+    const Type = base.client({ address, name }, body => through(path, id, [body]));
+
+    standIns.set(address, Type as object);
+
+    return Type;
   }
 
   function node(path: string[], scope: CallOptions): any {

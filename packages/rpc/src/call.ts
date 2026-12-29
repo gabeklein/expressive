@@ -70,7 +70,10 @@ export interface Fault {
   fields?: Record<string, unknown>;
 }
 
-export type Outcome = { value: unknown } | { error: Fault; status?: number };
+export interface Failed {
+  error: Fault;
+  status?: number;
+}
 
 interface Located<E extends Exports = Exports> {
   found?: Match<E>;
@@ -175,7 +178,7 @@ function callOf({ calls }: Exports, name: string): Call | undefined {
   return typeof fn === "function" ? (fn as Call) : undefined;
 }
 
-export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<{ error: Fault; status?: number }> {
+export async function fault(error: unknown, endpoints: Endpoint[], dev: boolean, errors: Record<string, unknown>): Promise<Failed> {
   if (!(error instanceof Error)) {
     console.error(error);
     return { error: { message: "Internal error." } };

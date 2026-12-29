@@ -13,6 +13,16 @@ test("will stand in for a class another package holds on the server", async ({ p
   await expect(page.getByRole("alert")).toBeEmpty();
 });
 
+test("will give an instance a call returns as the client's class", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in as admin" }).click();
+  await page.getByRole("button", { name: "Jot a note" }).click();
+  await expect(page.locator("#noted")).toContainText("Remember");
+  await page.getByRole("button", { name: "Newest note" }).click();
+
+  await expect(page.locator("#noted")).toHaveText("a note, dated: Remember");
+});
+
 test("will run the folder's gate before the class answers", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Sign in as alice" }).click();
