@@ -79,7 +79,7 @@ describe("schema", () => {
     await expect(send.mock.results[0].value).resolves.toEqual({
       data: {
         name: "Note",
-        related: { Author: { name: "Author", key: ["id"], fields: expect.anything() } },
+        related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: expect.stringMatching(/\/Author$/) } },
         at: expect.stringMatching(/\/Note$/),
         key: ["id"],
         fields: {
@@ -677,6 +677,30 @@ describe("relation", () => {
     await caught(() => post.writer);
     await caught(() => post.writer);
     expect(post.writer.name).toBe("Ann");
+  });
+
+  it("will not load another class of its name in place of one with its own server", async () => {
+    const [Shut, Open] = ["shut", "open"].map(table => class Label extends Ruled { static table = table; name = str(); });
+
+    class Mid extends Ruled { label = one(Open); }
+    class Root extends Ruled { label = one(Shut); mid = one(Mid); }
+
+    Memory.new([Shut, Open, Mid, Root]);
+
+    for (const type of [Shut, Open, Mid, Root])
+      type.read = () => true;
+
+    const mid = await Mid.insert({ label: await Open.insert({ name: "other" }) });
+
+    await Root.insert({ label: await Shut.insert({ name: "own" }), mid });
+    Shut["server"] = () => async () => {};
+
+    const [root] = await stand(Root).type.load();
+
+    expect(() => root.label).toThrow("Root.label is one Label, which its server doesn't share with this page");
+    await caught(() => root.mid);
+    await caught(() => root.mid.label);
+    expect(root.mid.label.name).toBe("other");
   });
 
   it("will throw what kept it from loading, until its entity is read again", async () => {

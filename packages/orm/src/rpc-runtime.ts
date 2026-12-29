@@ -284,7 +284,7 @@ function target(from: object, to: string, at?: string){
       throw asked.catch(() => {});
   }
 
-  if (!PLACED.has(at) && !REACHED.has(at) && schema!.related[to])
+  if (!PLACED.has(at) && !REACHED.has(at) && schema!.related[to]?.at == at)
     REACHED.set(at, reach(root || served(from), to));
 
   return PLACED.get(at) || REACHED.get(at);

@@ -494,7 +494,7 @@ function schema(type: Entity){
   for (const next of found)
     if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
-        related[next.name] = described(next);
+        related[next.name] = { ...described(next), at: placed(next) };
       }
       catch {}
 
@@ -526,7 +526,7 @@ function called(found: Set<Entity>, name: unknown){
   return named.length == 1 ? named[0] : undefined;
 }
 
-/** What tells `type` from any other on a page, whichever class leads there - its connection, then its name on it. */
+/** What tells `type` from any other on a page, whichever class leads there - its connection, then its name. */
 function placed(type: Entity){
   const { connection } = type;
 
@@ -534,10 +534,10 @@ function placed(type: Entity){
     return;
 
   const bound = root(type as unknown as typeof Type) as unknown as Entity;
-  const name = (type: Query.Table) => NAMED.get(type) ?? type.name;
-  const nth = [...connection.using].filter(other => name(other) === name(bound)).indexOf(bound);
+  const { name } = bound;
+  const nth = [...connection.using].filter(other => other.name === name).indexOf(bound);
 
-  return `${PLACE.get(connection as Connection)}/${name(bound)}${nth > 0 ? `.${nth}` : ""}${type === bound ? "" : `/${type.name}`}`;
+  return `${PLACE.get(connection as Connection)}/${name}${nth > 0 ? `.${nth}` : ""}${type === bound ? "" : `/${type.name}`}`;
 }
 
 function described(type: Entity){
