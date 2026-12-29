@@ -1,35 +1,47 @@
 import { Application, GridLayout } from '@nativescript/core';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { children } from '../test.setup';
-let run: typeof import('.').run;
+
+const LIVE = Symbol.for('@expressive/dev#live');
+const configure = vi.hoisted(() => vi.fn());
+
+vi.mock('@expressive/rpc', async (actual) => ({ ...(await actual<object>()), configure }));
+
+let start: typeof import('./start').start;
+let Router: typeof import('.').Router;
 
 beforeEach(async () => {
   vi.resetModules();
   vi.mocked(Application.run).mockClear();
-  delete (globalThis as any).__onLiveSyncCore;
-  run = (await import('.')).run;
+  configure.mockClear();
+  vi.stubGlobal('__API_URL__', 'https://api.test');
+  ({ start } = await import('./start'));
+  ({ Router } = await import('.'));
 });
 
-it('will start the app once with the node on a root layout', () => {
-  const start = vi.mocked(Application.run);
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (globalThis as Record<symbol, unknown>)[LIVE];
+});
 
-  run(<label text="hello" />);
-  run(<label text="again" />);
+const create = () => (vi.mocked(Application.run).mock.calls[0][0] as { create(): GridLayout }).create();
 
-  expect(start).toHaveBeenCalledTimes(1);
-  expect((globalThis as any).__onLiveSyncCore()).toBeUndefined();
+it('will start the app once on a root layout', () => {
+  start(() => <label text="hello" />);
+  start(() => <label text="again" />);
 
-  const root = (start.mock.calls[0][0] as { create(): GridLayout }).create();
+  expect(Application.run).toHaveBeenCalledTimes(1);
+
+  const root = create();
 
   expect(root).toBeInstanceOf(GridLayout);
   expect(children(root)[0]).toMatchObject({ text: 'hello' });
 });
 
 it('will unmount the previous tree when the app recreates its root', () => {
-  run(<label text="hello" />);
+  start(() => <label text="hello" />);
 
-  const { create } = vi.mocked(Application.run).mock.calls[0][0] as { create(): GridLayout };
   const first = create();
   const second = create();
 
@@ -37,13 +49,24 @@ it('will unmount the previous tree when the app recreates its root', () => {
   expect(children(second)[0]).toMatchObject({ text: 'hello' });
 });
 
-it('will leave live sync alone outside dev', () => {
-  (globalThis as any).__DEV__ = false;
+it('will send calls to the address its build was given', () => {
+  start(() => null);
+  expect(configure.mock.calls).toEqual([[{ base: 'https://api.test' }]]);
+});
 
-  try {
-    run(<label />);
-    expect((globalThis as any).__onLiveSyncCore).toBeUndefined();
-  } finally {
-    (globalThis as any).__DEV__ = true;
-  }
+it('will send calls to the dev server its modules load from', async () => {
+  const { baseOf } = await import('./start');
+
+  expect(baseOf('http://127.0.0.1:5173/src/start.ts', '')).toBe('http://127.0.0.1:5173');
+  expect(baseOf('file:///app/bundle.mjs', 'https://api.test')).toBe('https://api.test');
+});
+
+it('will tell its page to calls made from it', async () => {
+  const path = () => (globalThis as unknown as Record<symbol, () => string | undefined>)[LIVE]();
+
+  start(() => <Router path="/order/7"><label /></Router>);
+  expect(path()).toBeUndefined();
+
+  create();
+  expect(path()).toBe('/order/7');
 });

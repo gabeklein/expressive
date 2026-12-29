@@ -3,7 +3,8 @@ import { Button, GridLayout, Label, StackLayout, TextField, unsetValue } from '@
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { children, flushMicrotasks, mockPromise, mockWarn } from '../test.setup';
-import { Portal, render, style } from '.';
+import { Portal, style } from '.';
+import { render } from './client';
 
 const warn = mockWarn();
 

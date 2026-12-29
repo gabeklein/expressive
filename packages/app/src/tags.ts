@@ -82,7 +82,9 @@ type Attributes<T extends View> = Settable<T> & {
   [rule: `_${string}`]: unknown;
 };
 
-type Intrinsics = { [K in Tag]: Attributes<InstanceType<(typeof TAGS)[K]>> };
+type Elements = { [K in Tag]: Attributes<InstanceType<(typeof TAGS)[K]>> };
+
+interface Intrinsics extends Elements {}
 
 export { create, TAGS };
 export type { Intrinsics, Style, Tag };

@@ -1,28 +1,18 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import * as app from '@expressive/app';
+import * as dev from '@expressive/dev';
+import handler from '@expressive/app/fetch';
+import * as jsx from '@expressive/app/jsx-runtime';
+import { compose } from '@expressive/app/server';
+import { expressive } from '@expressive/app/vite';
 
-const require = createRequire(import.meta.url);
-const { expressive } = require('@expressive/app/webpack');
+for (const [name, value] of Object.entries({ 'app.fetch': handler.fetch, 'jsx.jsx': jsx.jsx, compose, style: app.style, Portal: app.Portal }))
+  assert.equal(typeof value, 'function', name + ' is not exported by the built dist');
 
-let loaderPath;
-const deleted = [];
-const rule = new Proxy({}, { get: (_, key) => (value) => (key == 'loader' && (loaderPath = value), rule) });
-const module = new Proxy(rule, { get: (target, key) => (key == 'rules' ? { delete: (name) => deleted.push(name) } : target[key]) });
+for (const name of ['Route', 'Router', 'NotFound', 'Redirect', 'env']) assert.equal(app[name], dev[name], `${name} is not @expressive/dev's own`);
 
-expressive({
-  chainWebpack: (apply) => apply({ resolve: { extensions: { prepend() {} } }, module }, { hmr: true })
-});
+const names = expressive().map(plugin => plugin.name);
 
-assert.deepEqual(deleted, ['hmr-core']);
+assert.deepEqual(names, ['expressive', '@expressive/app:native', '@expressive/app:hot']);
 
-const loader = require(loaderPath).default;
-let output;
-
-loader.call(
-  { hot: true, rootContext: process.cwd(), resourcePath: `${process.cwd()}/app/app.js`, callback: (_, source) => (output = source) },
-  'export class App {}'
-);
-
-assert.match(output, /__accept\("\/app\/app\.js", \{ App \}\)/);
-
-console.log('app: webpack hot loader ok');
+console.log('app: server and vite entries load without NativeScript');
