@@ -1,5 +1,5 @@
 import { Field } from '@expressive/orm';
-import { Builder, DataTable, Parameter } from '@expressive/orm/driver';
+import { Builder, Computed, DataTable, Parameter } from '@expressive/orm/driver';
 import { Generator } from '@expressive/sql';
 
 export function now(field?: Field){
@@ -16,8 +16,11 @@ export function now(field?: Field){
   }
 }
 
+const WHOLE = new Set(['%', '&', '|', '^', '<<', '>>', '~']);
+
 export class PostgresGenerator extends Generator {
   private self?: string;
+  private math?: { whole: boolean, selected: boolean, cast: string };
 
   protected now(field?: Field){
     return now(field);
@@ -35,7 +38,29 @@ export class PostgresGenerator extends Generator {
   }
 
   protected param(from: Parameter): string {
-    return '$' + (this.query.params.indexOf(from) + 1);
+    return '$' + (this.query.params.indexOf(from) + 1) + (this.math?.cast || '');
+  }
+
+  protected computed(from: Computed<unknown>): string {
+    const { math } = this;
+    const { returns } = this.query;
+    const { left, operator, right } = from;
+
+    const whole = math?.whole || WHOLE.has(operator);
+    const selected = math ? math.selected : returns === from || returns instanceof Map && [...returns.values()].includes(from);
+    const inferred = whole && [left, right].some(side => side !== undefined && !(side instanceof Parameter));
+
+    this.math = {
+      whole,
+      selected,
+      cast: inferred ? '' : whole ? '::integer' : selected ? '::float8' : '::numeric'
+    };
+
+    const output = super.computed(from);
+
+    this.math = math;
+
+    return output;
   }
 
   protected update() {
