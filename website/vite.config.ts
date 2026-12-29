@@ -62,7 +62,6 @@ export default defineConfig({
     },
     dedupe: [
       '@expressive/mvc',
-      '@expressive/steps',
       '@expressive/web'
     ]
   }
