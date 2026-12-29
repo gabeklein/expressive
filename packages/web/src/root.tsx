@@ -1,6 +1,6 @@
 /** @jsxImportSource @expressive/dom */
 
-import { NotFound } from "@expressive/rpc";
+import { NotFound } from "@expressive/dev";
 import { Route } from "@expressive/url";
 
 const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;

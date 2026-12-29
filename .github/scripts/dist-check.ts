@@ -28,6 +28,9 @@ import { dirname, join, relative, resolve } from 'node:path';
  *
  * 5. In the packages below, only node entries (`vite.js`, `bin.js`) use `import.meta`. CodeSandbox and other
  *    bundlers that evaluate packages as scripts reject it as a syntax error.
+ *
+ * 6. `@expressive/web` bundles no other package's modules. A package it imports without declaring is copied in,
+ *    and a copied class fails `instanceof` against the one the app throws.
  */
 const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'url', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
 const UNBUNDLED = new Set(['orm', 'sql', 'postgres']);
@@ -167,6 +170,10 @@ for (const file of reached) {
 }
 
 console.log(`@expressive/dev: node runtime reaches ${reached.length} modules, all self-contained`);
+
+for (const file of walk(resolve('packages/web/dist')))
+  for (const [, source] of readFileSync(file, 'utf8').matchAll(/^\/\/#region (\.\.\/\S+)/gm))
+    problems.push(`@expressive/web: ${relative(resolve('packages/web'), file)} carries a copy of ${source} - import it from a declared dependency.`);
 
 if (problems.length)
   throw new Error(`Built dist is not consumable:\n\n${problems.map((p) => `  ${p}`).join('\n')}`);
