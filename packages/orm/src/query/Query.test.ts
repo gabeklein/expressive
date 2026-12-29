@@ -929,6 +929,21 @@ describe("relations", () => {
     ]);
   })
 
+  it("will write a relation as a table read through a left join", async () => {
+    await ready;
+
+    const query = Query(where => {
+      const e = where(E);
+      const b = where(B, true);
+
+      where(b.id!).equal(e.second.id);
+      where(e).update({ first: b.c! });
+    });
+
+    await expect(query).resolves.toBe(1);
+    await expect(E.query({})).resolves.toEqual([{ id: 1, first: 2, second: 2 }]);
+  })
+
   it("will select a missing joined table as undefined", async () => {
     await ready;
     const query = Query(where => {

@@ -47,7 +47,7 @@ declare namespace Query {
 
   type Assigns<V> =
     [NonNullable<V>] extends [Type]
-      ? NonNullable<V> | Type.Columns<Extract<NonNullable<V>, Type>> | NonNullable<V>["id"] | From<NonNullable<V>> | Value<NonNullable<V>["id"]>
+      ? NonNullable<V> | Type.Columns<Extract<NonNullable<V>, Type>> | NonNullable<V>["id"] | From<NonNullable<V>> | Join<NonNullable<V>> | Value<NonNullable<V>["id"]>
       : V | Value<NonNullable<V>> | Moment<V>;
 
   type Writable<T> = Exclude<Keys<T>, "id">;
