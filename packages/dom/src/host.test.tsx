@@ -229,12 +229,51 @@ describe('head elements', () => {
     shell.remove();
   });
 
-  it('will keep head elements in a head element it renders', () => {
-    const root = attached();
-    const unmount = render(<head><title>Inner</title></head>, root);
+  it('will give the document what html, head and body elements say, their content in place', async () => {
+    class Layout extends Component {
+      lang = 'en';
+      theme?: string = 'dark';
 
-    expect(root.querySelector('head > title')!.textContent).toBe('Inner');
+      render() {
+        return (
+          <html lang={this.lang} className="app">
+            <head><title>Site</title><script src="/x.js" /></head>
+            <body data-theme={this.theme}><main>hi</main></body>
+          </html>
+        );
+      }
+    }
+
+    document.documentElement.lang = 'de';
+
+    const [layout, root, release] = mount(Layout);
+    const { body, documentElement: html } = document;
+
+    expect(root.querySelector('html, head, body, script')).toBeNull();
+    expect(root.textContent).toBe('hi');
+    expect([document.title, html.lang, html.className, body.dataset.theme]).toEqual(['Site', 'en', 'app', 'dark']);
+    expect(document.querySelector('script')).toBeNull();
+
+    layout.lang = 'fr';
+    layout.theme = undefined;
+    await flushMicrotasks();
+    expect([html.lang, body.hasAttribute('data-theme')]).toEqual(['fr', false]);
+
+    release();
+    expect([html.lang, html.hasAttribute('class'), document.title]).toEqual(['de', false, '']);
+    html.removeAttribute('lang');
+  });
+
+  it('will not repeat a link the document already has', () => {
+    document.head.innerHTML = '<link rel="stylesheet" href="/x.css">';
+
+    const root = attached();
+    const unmount = render(<><link rel="stylesheet" href="/x.css" /><link rel="stylesheet" href="/y.css" /></>, root);
+
+    expect([...document.head.querySelectorAll('link')].map((each) => each.getAttribute('href')).sort()).toEqual(['/x.css', '/y.css']);
     unmount();
+    expect(document.head.innerHTML).toBe('<link rel="stylesheet" href="/x.css">');
+    document.head.innerHTML = '';
   });
 
   it('will keep microdata and shadow root elements in place', () => {

@@ -1,7 +1,7 @@
 import { PORTAL, flatten, fragment, hostOf, isBare, isVNode, settled, syncRoots, vnode } from '@expressive/jsx';
 import type { Claim, Declaration, Host, RenderNode as Node, Root, Styles } from '@expressive/jsx';
 
-import { ALIASES, BOOLEAN, RAW, VOID, headKey, isHoisted, isStringified } from './tags';
+import { ALIASES, BOOLEAN, RAW, VOID, headKey, isDocument, isHoisted, isStringified } from './tags';
 
 const SKIPPED = new Set(['children', 'className', 'dangerouslySetInnerHTML', 'defaultChecked', 'defaultValue', 'innerHTML', 'innerText', 'key', 'ref', 'style', 'textContent']);
 const CONTENT = ['textContent', 'innerText'];
@@ -21,9 +21,24 @@ interface Output {
    * Of those saying the same thing, only the innermost component's are here. The title comes first. `html` keeps a marker in their place.
    */
   head: string;
+  /** With `shell`, what an `<html>` wrapping the page said of the document. */
+  shell?: Shell;
+}
+
+export interface Shell {
+  html: string;
+  body: string;
+  /** What its `<head>` held besides title, meta and link elements. */
+  head: string;
 }
 
 interface Options {
+  /**
+   * Render `<html>`, `<head>` and `<body>` as `render()` does in a container, their attributes returned as `shell`.
+   *
+   * `'only'` stops at `<body>`, or at the first element outside an `<html>`.
+   */
+  shell?: boolean | 'only';
   /** Rejects with its reason once aborted, bypassing `catch` boundaries. */
   signal?: AbortSignal;
   /** Emit the range comments `hydrate()` needs. Default `true`; `false` gives static markup. */
@@ -151,7 +166,7 @@ function inSvg(parent: globalThis.Node) {
   return !!element?.svg && element.tag != 'foreignObject';
 }
 
-function stringHost(sink: Styles): Host {
+function stringHost(sink: Styles, only?: boolean): Host {
   const discard = new Markup(11);
   const host: Host = {
     target: (container) => container as unknown as Document,
@@ -180,13 +195,20 @@ function stringHost(sink: Styles): Host {
       element.claimed = fiber.claimed;
       element.props = props;
 
-      return !opaque(element.tag, props);
+      return !(only && !element.svg && ends(element)) && !opaque(element.tag, props);
     },
     unmount() {},
     hoist: (value) => isVNode(value) && value.type === PORTAL ? vnode(PORTAL, { into: discard }, value.key) : value
   };
 
   return host;
+}
+
+/** Where a render for the document alone stops. */
+function ends(element: Markup) {
+  if (element.tag == 'html' || element.tag == 'head' || isHoisted(element.tag, element.props)) return false;
+
+  return elementOf(element.parentNode)?.tag != 'head';
 }
 
 function opaque(tag: string, props: Record<string, any>) {
@@ -206,7 +228,7 @@ function opaque(tag: string, props: Record<string, any>) {
  * A portal leaves only its marker; `<title>`, `<meta>` and `<link>` go to `head`, as `render()` hoists them.
  */
 async function renderToString(node: Node, options: Options = {}): Promise<Output> {
-  const { inline, markers = true, signal } = options;
+  const { inline, markers = true, shell, signal } = options;
   const rules: string[] = [];
   const roots = new Map<object, string>();
   const sink: Styles = {
@@ -218,7 +240,7 @@ async function renderToString(node: Node, options: Options = {}): Promise<Output
     root: (key, css) => roots.set(key, css),
     serialize: text
   };
-  const host = stringHost(sink);
+  const host = stringHost(sink, shell == 'only');
   const container = fragment({ host } as Root);
 
   signal?.throwIfAborted();
@@ -229,10 +251,10 @@ async function renderToString(node: Node, options: Options = {}): Promise<Output
     if (rules.length || roots.size) syncRoots(sink);
 
     const css = [...rules, ...roots.values()].filter(Boolean).join('\n');
-    const pass: Pass = { sink, markers, head: [], owners: [0], started: 0 };
+    const pass: Pass = { sink, markers, head: [], owners: [0], started: 0, unwrap: !!shell };
     const html = serialize(asMarkup(container), pass);
 
-    return { html, css, head: innermost(pass.head) };
+    return { html, css, head: innermost(pass.head), shell: pass.shell };
   } finally {
     unmount();
   }
@@ -252,6 +274,8 @@ interface Pass {
   owners: number[];
   started: number;
   inHead?: boolean;
+  unwrap: boolean;
+  shell?: Shell;
   selected?: string;
 }
 
@@ -283,7 +307,28 @@ function innermost(head: Hoisted[]) {
   return [...title ? [title] : [], ...rest].map((each) => each.markup).join('');
 }
 
+/** Write a document element's content alone, keeping what it said of the document. */
+function unwrapped(node: Markup, pass: Pass) {
+  const shell = pass.shell ||= { html: '', body: '', head: '' };
+  const mark = (kind: string) => pass.markers ? `<!--${kind}-->` : '';
+
+  if (node.tag == 'head') {
+    for (const child of node.childNodes) {
+      const markup = serialize(child, pass);
+
+      if (child.nodeType == 1 && !isHoisted(child.tag, child.props)) shell.head += markup;
+    }
+
+    return mark('portal');
+  }
+
+  shell[node.tag as 'html' | 'body'] = attributesOf(node, pass);
+
+  return mark('fragment') + mark('portal') + node.childNodes.map((child) => serialize(child, pass)).join('') + mark('/fragment');
+}
+
 function hoisted(node: Markup, pass: Pass) {
+  if (pass.unwrap && !node.svg && isDocument(node.tag)) return unwrapped(node, pass);
   if (!isHoisted(node.tag, node.props) || node.svg || pass.inHead) return element(node, pass);
 
   const { head, owners } = pass;
@@ -293,9 +338,8 @@ function hoisted(node: Markup, pass: Pass) {
   return pass.markers ? '<!--portal-->' : '';
 }
 
-function element(node: Markup, pass: Pass) {
+function attributesOf(node: Markup, { sink, selected }: Pass) {
   const { tag, props, svg } = node;
-  const { sink, selected } = pass;
   const claimed = node.claimed!;
   let attributes = '';
 
@@ -321,7 +365,14 @@ function element(node: Markup, pass: Pass) {
   attributes += attribute('checked', 'checked', checked);
   attributes += attribute('selected', 'selected', props.selected ?? (tag == 'option' && selected === String(props.value ?? childrenText(props.children)) || undefined));
 
-  const open = `<${tag}${attributes}>`;
+  return attributes;
+}
+
+function element(node: Markup, pass: Pass) {
+  const { tag, props, svg } = node;
+  const { selected } = pass;
+  const entry = props.value ?? props.defaultValue;
+  const open = `<${tag}${attributesOf(node, pass)}>`;
 
   if (VOID.has(tag) && !svg) return open;
 

@@ -18,7 +18,7 @@ const RANGE = /^\/?(component|function|portal-root)$/;
 const anchors = new WeakMap<globalThis.Node, globalThis.Node>();
 const heads = new WeakMap<globalThis.Node, Head>();
 
-const elementOf = (fiber: Fiber) => fiber.children[0].start as Element;
+const elementOf = (fiber: Fiber) => fiber.children[0]?.start as Element;
 const keyOf = (element: Element) => headKey(element.localName, (name) => element.getAttribute(name));
 
 /**
@@ -87,10 +87,12 @@ function arrange(head: Element, { adopting, defaults, tags }: Head) {
   for (const same of said.values())
     for (const fiber of same.length > 1 ? innermost(same) : same) shown.add(fiber);
 
+  const others = new Set([...head.querySelectorAll('link, meta')].filter((each) => !own.has(each)).map((each) => each.outerHTML));
+
   for (const fiber of present) {
     const element = elementOf(fiber);
 
-    if (!shown.has(fiber)) element.remove();
+    if (!shown.has(fiber) || !adopting.has(fiber) && !keyOf(element) && others.has(element.outerHTML)) element.remove();
     else {
       if (element.parentNode !== head) head.insertBefore(element, fiber.portalEnd!);
       if (adopting.has(fiber)) retire(element, head, own, defaults);
@@ -136,11 +138,56 @@ function retire(element: Element, head: Element, own: Set<Element>, defaults: Ma
   }
 }
 
+const stages = new WeakMap<Document, DocumentFragment>();
+
+/** Where a document's `<head>` content and stand-ins for its `<html>` and `<body>` render, off the page. */
+function offstage(document: Document) {
+  if (!stages.has(document)) stages.set(document, document.createDocumentFragment());
+
+  return stages.get(document)!;
+}
+
+const given = new WeakMap<Element, Map<string, string | null>>();
+
+/** Copy a stand-in's attributes to the document's own element, putting back what it had for those it drops. */
+function dress(fiber: Fiber) {
+  const from = elementOf(fiber);
+  const document = from.ownerDocument;
+  const to = from.localName == 'html' ? document.documentElement : document.body;
+  const had = given.get(to) || new Map<string, string | null>();
+
+  given.set(to, had);
+
+  for (const [name, value] of had)
+    if (fiber.dead || !from.hasAttribute(name)) {
+      value === null ? to.removeAttribute(name) : to.setAttribute(name, value);
+      had.delete(name);
+    }
+
+  if (!fiber.dead)
+    for (const { name, value } of [...from.attributes]) {
+      if (!had.has(name)) had.set(name, to.getAttribute(name));
+      if (to.getAttribute(name) !== value) to.setAttribute(name, value);
+    }
+}
+
+/** Count the tags under a `<head>` the server wrote as adopted - its content renders apart from the markup. */
+function adopt(fiber: Fiber) {
+  for (const child of fiber.children) {
+    if (child.kind == 'portal') heads.get(child.portalContainer!)?.adopting.add(child);
+    adopt(child);
+  }
+}
+
 /** Follow a hoisted head element as it mounts, updates, hides and leaves. */
 function portaled(fiber: Fiber, adopting: boolean) {
   anchors.set(fiber.portalStart!, fiber.start);
 
-  if (!(LEAD in fiber.props!)) return;
+  if (!(LEAD in fiber.props!)) {
+    if (fiber.portalContainer === stages.get(fiber.start.ownerDocument!) && /^(html|body)$/.test(elementOf(fiber)?.localName)) dress(fiber);
+    if (adopting && fiber.portalContainer === stages.get(fiber.start.ownerDocument!)) adopt(fiber);
+    return;
+  }
 
   const head = fiber.portalContainer as Element;
   const state: Head = heads.get(head) || { tags: new Map(), defaults: new Map(), adopting: new Set() };
@@ -163,4 +210,4 @@ function portaled(fiber: Fiber, adopting: boolean) {
   });
 }
 
-export { portaled };
+export { offstage, portaled };

@@ -499,6 +499,34 @@ describe('hydrate', () => {
     expect(select.value).toBe('b');
   });
 
+  it('will adopt markup below html and body elements, and the head they came with', async () => {
+    const Icons = () => <link rel="icon" href="/i.svg" />;
+    const Page = () => <><title>Page</title><h1>hi</h1></>;
+    const App = () => (
+      <html lang="en">
+        <head><title>Site</title><Icons /></head>
+        <body><main><Page /></main></body>
+      </html>
+    );
+    const { html, head } = await renderToString(<App />, { shell: true });
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+
+    const main = root.querySelector('main');
+    const unmount = hydrate(<App />, root);
+
+    expect(root.querySelector('main')).toBe(main);
+    expect(root.innerHTML).toBe(html);
+    expect(document.head.innerHTML.replace(/<!--.*?-->/g, '')).toBe(head);
+    expect(document.documentElement.lang).toBe('en');
+
+    unmount();
+    expect(document.head.innerHTML).toBe('');
+    expect(document.documentElement.hasAttribute('lang')).toBe(false);
+  });
+
   it('will replace the server copy of a head element', async () => {
     const node = () => <div><title>Page</title><meta name="description" content="about" /></div>;
     const { head, html } = await renderToString(node());
