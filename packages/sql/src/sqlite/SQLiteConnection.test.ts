@@ -2493,6 +2493,113 @@ describe("column conditions", () => {
   })
 })
 
+describe("relation conditions", () => {
+  class Team extends Type {
+    name = str();
+  }
+
+  class User extends Type {
+    name = str();
+    team = one(Team);
+    boss = one(User, null);
+  }
+
+  class Post extends Type {
+    title = str();
+    author = one(User);
+    editor = one(User, null);
+  }
+
+  class Copy extends Type {
+    title = str();
+  }
+
+  async function seed(){
+    await TestConnection.new([Team, User, Post, Copy]);
+
+    for (const name of ["Core", "Ops"])
+      await Team.insert({ name });
+
+    for (const [name, team, boss] of [["Ann", 1], ["Bob", 2, 1], ["Cat", 1]] as [string, number, number?][])
+      await User.insert({ name, team, boss });
+
+    for (const [title, author, editor] of [["Bob", 1, 2], ["b", 2], ["c", 1, 1]] as [string, number, number?][])
+      await Post.insert({ title, author, editor });
+  }
+
+  it("will join a table by a relation read after it", async () => {
+    await seed();
+
+    const pairs = (by: (post: Query.From<Post>) => Query.From<User>["id"] | undefined, optional?: true) => Query(where => {
+      const post = where(Post);
+      const user = where(User, optional as true);
+
+      where(user.id!).equal(by(post)!);
+      where(post.id).asc();
+
+      return { post: post.id, user: user.name!, author: post.author.team.name, editor: post.editor.team!.name };
+    });
+
+    const one = { post: 1, user: "Bob", author: "Core", editor: "Ops" };
+    const two = { post: 2, user: undefined, author: "Ops", editor: undefined };
+    const three = { post: 3, user: "Ann", author: "Core", editor: "Core" };
+
+    expect(await pairs(post => post.editor.id)).toEqual([one, three]);
+    expect(await pairs(post => post.editor.id, true)).toEqual([one, two, three]);
+    expect(await pairs(post => post.editor.boss!.id)).toEqual([{ ...one, user: "Ann" }]);
+  })
+
+  it("will filter by a relation's column", async () => {
+    await seed();
+
+    const posts = (by: (where: Query.Where, post: Query.From<Post>) => void) => Query(where => {
+      const post = where(Post);
+
+      by(where, post);
+
+      return post.id;
+    });
+
+    expect(await posts((where, post) => where(post.title).equal(post.editor.name!))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.name).equal(post.title))).toEqual([1]);
+    expect(await posts((where, post) => where(post.editor.id).equal(post.author.id))).toEqual([3]);
+    expect(await Query(where => {
+      const data = where([{ name: "Bob" }]);
+      const post = where(Post);
+
+      where(post.editor.name).equal(data.name);
+
+      return post.id;
+    })).toEqual([1]);
+  })
+
+  it("will write only rows a relation matched", async () => {
+    await seed();
+
+    const write = (then: (where: Query.Where, tables: { post: Query.From<Post>, user: Query.From<User> }) => void) => Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.editor.id!);
+      then(where, { post, user });
+    });
+
+    expect(await write((where, { user }) => where(Copy, { title: user.name }))).toBe(2);
+
+    expect(() => write((where, { post }) => where(post).update({ title: "z" }))).toThrow("Can't update through user, a left-joined table.");
+
+    expect(await Query(where => {
+      const post = where(Post);
+      const user = where(User);
+
+      where(user.id).equal(post.author.id);
+      where(user.name).equal("Bob");
+      where(post).update({ title: user.name });
+    })).toBe(1);
+    expect((await Post.query({ id: asc() })).map(post => post.title)).toEqual(["Bob", "Bob", "c"]);
+  })
+})
+
 describe("quoting", () => {
   const values = ["it's", 'say "hi"', "back\\slash \\'", "x\\' OR 1=1 --"];
 

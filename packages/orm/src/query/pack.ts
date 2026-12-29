@@ -1,5 +1,5 @@
 import { Field } from '../Field';
-import { type Builder, MISSING, NESTED } from './Builder';
+import { type Builder, MISSING, NESTED, relate } from './Builder';
 import { Computed } from './Computed';
 import type { Expr, Operand, Ref, Selection, Tree } from './unpack';
 import { Cond, type Expression, now, Parameter, Value } from './Value';
@@ -45,12 +45,12 @@ class Relation extends Field {
     if (!entity.fields!.has("id"))
       throw new Error(`${this.key} can't be followed in a Query on a client - ${this.to} has a composite key.`);
 
-    const table = query.use(entity as never, this.nullable) as Record<string, Field>;
+    const table = relate(query, this, entity as never);
 
-    VIA.set([...query.tables.values()].at(-1)!, [from, this.key]);
-    JOINED.add(query.where(table.id, "=", this) as Cond);
+    VIA.set(table, [from, this.key]);
+    JOINED.add(table.joins[0]);
 
-    return table;
+    return table.proxy;
   }
 }
 

@@ -62,7 +62,7 @@ export class SQLiteGenerator extends Generator {
         throw new Error(`Can't update through ${name}, a left-joined table.`);
 
     if (using.length)
-      output.push('FROM', using.map(table => table.name).join(', '));
+      output.push('FROM', using.map(table => this.table(table)).join(', '));
 
     return output;
   }
