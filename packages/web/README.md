@@ -1030,7 +1030,9 @@ the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build ge
 `expressive dev build` renders each page in Node with `renderToString` from
 `@expressive/dom/server` after the build, and writes it to `dist/client/<path>/index.html`: the
 markup goes in `#root`, its hoisted `<title>`, `<meta>` and `<link>` go ahead of the shell's own
-`<title>`, and the style rules it used go in a `<style>`. The client hydrates a page prerendered
+`<title>`, and the style rules it used go in a `<style>`. `index.html`'s own `<title>`, `<meta>`
+and canonical link are the defaults: a tag the page renders for the same thing replaces it, in the
+file and in the browser, until the page leaves. The client hydrates a page prerendered
 for its own path, adopting the markup in place, and renders anything else fresh. Before hydrating
 it loads the route modules that page's render used.
 

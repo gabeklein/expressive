@@ -89,11 +89,13 @@ function patchPortal(fiber: Fiber, value: VNode, context: Context, appearance?: 
   }
 
   reconcilePortal(fiber, value.props.children, context, fiber.boundary, appearance);
+  fiber.root!.host.portaled?.(fiber, false);
 }
 
 function unmountPortal(fiber: Fiber) {
   (fiber.portalStart as ChildNode).remove();
   (fiber.portalEnd as ChildNode).remove();
+  fiber.root!.host.portaled?.(fiber, false);
 }
 
 export { LEAD, mountPortal, patchPortal, place, unmountPortal };

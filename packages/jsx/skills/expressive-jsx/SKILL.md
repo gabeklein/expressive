@@ -68,7 +68,7 @@ Nodes must be DOM-shaped: the core walks `parentNode`/`nextSibling`, writes a te
 | `target?`, `styles?` | Turn on styling - see [Styles](#styles) |
 | `hydration?` | Adopt existing markup - see [Hydration](#hydration) |
 | `locate?(into, parent)` | Resolve a string `Portal` target; without it targets must be nodes |
-| `portaled?(fiber, adopted)` | Called once a portal and its children mount |
+| `portaled?(fiber, adopted)` | Called once a portal and its children mount, then on each update, hide, reveal and unmount |
 | `hoist?(value, parent)` | Redirect a child before it mounts, as dom sends `<title>` to the head |
 
 ### One element pass

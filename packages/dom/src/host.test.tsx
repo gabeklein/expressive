@@ -124,7 +124,7 @@ describe('head elements', () => {
     shell.remove();
   });
 
-  it('will let the latest title win, and append meta and link', () => {
+  it('will let the inner title win, and append meta and link', () => {
     const unmount = render(
       <div>
         <title>Outer</title>
@@ -143,7 +143,7 @@ describe('head elements', () => {
     expect(document.head.querySelector('meta[name=description], link[rel=canonical], title')).toBeNull();
   });
 
-  it('will let the newest title win as titles mount and unmount in any order', async () => {
+  it('will let the last title win as titles mount and unmount in any order', async () => {
     class Titles extends Component {
       shown = ['A', 'B'];
 
