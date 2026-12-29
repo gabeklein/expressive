@@ -278,7 +278,7 @@ async function query(root: Entity, input: unknown, args: unknown, gates: readonl
     const type = types[i];
     const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
-    if (i ? !joined || ahead : table.joins.length)
+    if (ahead || i && !joined)
       throw new RemoteError("invalid", i
         ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);

@@ -160,7 +160,7 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
     const against = Array.isArray(right) ? right.map(input => encode(cond, input, scope)) : encode(cond, right, scope);
 
     if (against == null)
-      return op === '=' ? field == null : op === '<>' && field != null;
+      return right == null && (op === '=' ? field == null : op === '<>' && field != null);
 
     return match(op, field, against);
   }

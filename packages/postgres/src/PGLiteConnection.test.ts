@@ -2114,6 +2114,138 @@ describe("renamed key column", () => {
 it.todo("will prevent reserved words as table names", () => {});
 it.todo("will handle type synonyms", () => {});
 
+describe("column conditions", () => {
+  class Item extends Type {
+    code = num();
+    a = num(null);
+    b = num(null);
+  }
+
+  class Part extends Type {
+    item = num();
+    x = num();
+    y = num();
+  }
+
+  class Copy extends Type {
+    item = num();
+  }
+
+  async function seed(){
+    await TestConnection.new([Item, Part, Copy]);
+
+    for (const [code, a, b] of [[1, 1, 1], [2, 1, 2], [3]])
+      await Item.insert({ code, a, b });
+
+    for (const [item, x, y] of [[1, 1, 1], [1, 1, 2], [2, 1, 2]])
+      await Part.insert({ item, x, y });
+  }
+
+  it("will filter the first table", async () => {
+    await seed();
+
+    const first = (then?: (where: Query.Where, item: Query.From<Item>) => void) => Query(where => {
+      const item = where(Item);
+
+      where(item.a).equal(item.b);
+      then?.(where, item);
+    });
+
+    expect(await first()).toBe(1);
+    expect(await first((where, item) => where(Copy, { item: item.code }))).toBe(1);
+    expect(await Copy.query({})).toEqual([{ id: 1, item: 1 }]);
+    expect(await first((where, item) => where(item).update({ a: 9, b: 9 }))).toBe(1);
+    expect(await Item.count({ a: 9 })).toBe(1);
+    expect(await first((where, item) => where(item).delete())).toBe(1);
+    expect((await Item.query({ id: asc() })).map(item => item.id)).toEqual([2, 3]);
+  })
+
+  it("will filter the first table against a joined one", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, optional as true);
+
+      where(part.item!).equal(item.code);
+      where(item.b).equal(part.y!);
+      where(item.id).asc();
+
+      return { item: item.code, part: part.id! };
+    });
+
+    expect(await pairs()).toEqual([{ item: 1, part: 1 }, { item: 2, part: 3 }]);
+    expect(await pairs(true)).toEqual([{ item: 1, part: 1 }, { item: 2, part: 3 }, { item: 3, part: undefined }]);
+  })
+
+  it("will filter a joined table", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, optional as true);
+
+      where(part.item!).equal(item.code);
+      where(part.x!).equal(part.y!);
+      where(item.id).asc();
+
+      return { item: item.code, part: part.id! };
+    });
+
+    expect(await pairs()).toEqual([{ item: 1, part: 1 }]);
+    expect(await pairs(true)).toEqual([{ item: 1, part: 1 }, { item: 2, part: undefined }, { item: 3, part: undefined }]);
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+
+      where(part.item).equal(item.code);
+      where(part.x).equal(part.y);
+      where(Copy, { item: item.code });
+    })).toBe(1);
+  })
+
+  it("will update through a join", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const part = where(Part);
+
+      where(where(item.a).equal(1), where(item.b).equal(1));
+      where(item.b).equal(2);
+      where(part.item).equal(item.code);
+      where(item.b).equal(part.y);
+      where(item).update({ a: 7 });
+    })).toBe(1);
+
+    expect((await Item.query({ id: asc() })).map(item => item.a)).toEqual([1, 7, undefined]);
+  })
+
+  it("will keep an OR group within the other conditions", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(where(item.a).equal(1), where(item.b).equal(2));
+      where(item.b).equal(1);
+      where(item).delete();
+    })).toBe(1);
+
+    expect(await Item.count({})).toBe(2);
+  })
+
+  it("will throw for an unjoined update", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      where(Part);
+      where(where(Item)).update({ a: 7 });
+    })).toThrow("Table part has no joins.");
+  })
+})
+
 describe("quoting", () => {
   const values = ["it's", 'say "hi"', "back\\slash \\'", "x\\' OR 1=1 --"];
 
