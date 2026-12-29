@@ -253,7 +253,7 @@ describe("an instance of a class served", () => {
     }
 
     const loaded = vi.fn(async () => {
-      serverFor({ "/notes/note": { Note } }, { "/notes/note": [] });
+      serverFor({ "/notes/note": { Note } });
 
       return { calls: {}, classes: {} };
     });

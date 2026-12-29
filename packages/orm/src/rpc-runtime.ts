@@ -1,4 +1,4 @@
-import { Model } from '@expressive/mvc';
+import { def, Model } from '@expressive/mvc';
 
 import { Where } from './where';
 
@@ -15,14 +15,15 @@ type Send = (body: unknown) => Promise<any>;
 interface Schema {
   name: string;
   key: string[];
-  fields: Record<string, { type?: string; to?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  fields: Record<string, { type?: string; to?: string; at?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
   related: Record<string, Schema>;
+  at?: string;
 }
 
 interface Served {
   send: Send;
   type: Function;
-  depth: number;
+  root?: Served;
   schema?: Schema;
   asked?: Promise<Schema>;
   equipped?: Promise<unknown>;
@@ -31,15 +32,32 @@ interface Served {
 
 const SERVED = new WeakMap<object, Served>();
 const NAMED = new Map<string, Map<string, Function>>();
+const PLACED = new Map<string, Function>();
+const REACHED = new Map<string, Function>();
 const LOADED = new WeakMap<object, Map<string, Type>>();
+const ASKED = new WeakMap<object, Map<string, Promise<void>>>();
+const OPEN = new WeakMap<object, { ids: Set<unknown>, sent: Promise<void> }>();
+const ARRIVED = new WeakMap<object, Type[]>();
+const BESIDE = new WeakMap<object, Type[]>();
+const FAILED = new WeakMap<object, Map<string, unknown>>();
+const MOST = 1000;
 
-function served(type: object): Served {
+let RAW: object | undefined;
+
+function find(type: object): Served | undefined {
   for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
     const found = SERVED.get(next);
 
     if (found)
       return found;
   }
+}
+
+function served(type: object): Served {
+  const found = find(type);
+
+  if (found)
+    return found;
 
   throw new Error(`${(type as Class).name} has no class on a server behind it - only a class imported from a server module extends this Type.`);
 }
@@ -48,7 +66,12 @@ function schema(type: object): Promise<Schema> {
   const from = served(type);
 
   return from.asked ||= ask(type, { op: "schema" }).then(
-    (schema: Schema) => from.schema = schema,
+    (schema: Schema) => {
+      if (schema.at && !from.root)
+        PLACED.set(schema.at, from.type);
+
+      return from.schema = schema;
+    },
     (error: unknown) => {
       from.asked = undefined;
       throw error;
@@ -75,14 +98,8 @@ function equipped(type: object){
 
   const waiting = from.equipped ||= Promise.all([import('./query/pack'), schema(type)]).then(
     ([{ equip }, schema]) => from.query = equip(from.type, schema, {
-      depth: from.depth,
       ask: body => ask(type, body),
-      stale: () => from.asked = from.equipped = from.query = undefined,
-      named(name){
-        const [found, other] = NAMED.get(name)?.values() || [];
-
-        return other ? undefined : found;
-      }
+      stale: () => from.asked = from.equipped = from.query = undefined
     }),
     (error: unknown) => {
       from.equipped = undefined;
@@ -193,12 +210,174 @@ async function keyed(type: Class, id: unknown, method: string){
 function identify(entity: Type & Values){
   const names = key(entity.constructor);
 
-  return names.length > 1 ? Object.fromEntries(names.map(name => [name, entity[name]])) : entity[names[0]];
+  return names.length > 1 ? Object.fromEntries(names.map(name => [name, raw(entity, name)])) : raw(entity, names[0]);
+}
+
+/** A property as its row has it - a relation's id, not loaded. */
+function raw(entity: Values, name: string){
+  const before = RAW;
+
+  RAW = entity.is;
+
+  try {
+    return entity[name];
+  }
+  finally {
+    RAW = before;
+  }
+}
+
+function relation(to: string, at: string | undefined, id: unknown){
+  return def((name, self: Type) => ({
+    value: plain(id),
+    get(_: unknown, read: () => unknown){
+      const id = read();
+
+      return RAW == self || id == null ? id : related(self, name, to, at, id);
+    },
+    set: plain
+  }));
+}
+
+function related(self: Type, name: string, to: string, at: string | undefined, id: unknown){
+  const type = target(self.constructor, to, at);
+
+  if (!type)
+    throw new Error(`${self.constructor.name}.${name} is one ${to}, which its server doesn't share with this page - no rule of ${to} serves this caller, or it has a static server of its own. Read the id from columns.${name}.`);
+
+  const found = present(type, id);
+
+  if (found)
+    return found;
+
+  const failed = failure(self, name, id);
+
+  if (failed)
+    throw failed;
+
+  const waiting = bring(self, name, type as Class, id);
+
+  for (const other of BESIDE.get(self) || []) {
+    const id = raw(other, name);
+
+    if ((OPEN.get(type)?.ids.size || MOST) == MOST)
+      break;
+
+    if (id != null && !other.get(null) && !present(type, id) && !failure(other, name, id))
+      bring(other, name, type as Class, id);
+  }
+
+  throw waiting;
+}
+
+/** The class of a relation to `to` - the page's own stand-in, else one asking through the class that leads to it. */
+function target(from: object, to: string, at?: string){
+  const { root, type, schema } = served(from);
+
+  if (!at || at == schema!.at)
+    return at && type;
+
+  for (const type of NAMED.get(to)?.values() || []) {
+    const { asked, schema } = served(type);
+
+    if (asked && !schema)
+      throw asked.catch(() => {});
+  }
+
+  if (!PLACED.has(at) && !REACHED.has(at) && schema!.related[to]?.at == at)
+    REACHED.set(at, reach(root || served(from), to));
+
+  return PLACED.get(at) || REACHED.get(at);
+}
+
+function reach(root: Served, to: string){
+  const type = { [to]: class extends Type {} }[to];
+
+  SERVED.set(type, { root, type, send: body => root.send({ ...body as object, of: to }) });
+
+  return type;
+}
+
+function present(type: object, id: unknown){
+  const held = loaded(type).get(JSON.stringify([id]));
+
+  return held && !held.get(null) ? held : undefined;
+}
+
+function failure(self: Type, name: string, id: unknown){
+  return FAILED.get(self)?.get(name + JSON.stringify([id]));
+}
+
+/** Load the entity `self`'s relation `name` leads to, keeping why it failed for its next read. */
+function bring(self: Type, name: string, type: Class, id: unknown){
+  const at = JSON.stringify([id]);
+
+  return request(type, id, at).catch(cause => {
+    const failed = FAILED.get(self) || FAILED.set(self, new Map()).get(self)!;
+
+    failed.set(name + at, new Error(`Failed to load ${self.constructor.name}.${name}: ${cause.message}`, { cause }));
+  });
+}
+
+/** Note `entity` came with every other of its class settled in this turn - a relation read on one loads for all. */
+function together(type: object, entity: Type){
+  let group = ARRIVED.get(type);
+
+  if (!group) {
+    ARRIVED.set(type, group = []);
+    queueMicrotask(() => ARRIVED.delete(type));
+  }
+
+  group.push(entity);
+  BESIDE.set(entity, group);
+}
+
+/** Load the entity of `id` - in one request with every other asked for before it is sent. */
+function request(type: Class, id: unknown, at: string){
+  const asked = ASKED.get(type) || ASKED.set(type, new Map()).get(type)!;
+  const waiting = asked.get(at);
+
+  if (waiting)
+    return waiting;
+
+  let batch = OPEN.get(type);
+
+  if (!batch || batch.ids.size == MOST) {
+    const ids = new Set<unknown>();
+
+    OPEN.set(type, batch = { ids, sent: fetched(type, ids) });
+  }
+
+  batch.ids.add(id);
+
+  const loading = batch.sent.then(() => {
+    if (!loaded(type).has(at))
+      throw new Error(`no ${type.name} with id ${id}, or not one its read rule allows.`);
+  }).finally(() => asked.delete(at));
+
+  asked.set(at, loading);
+
+  return loading;
+}
+
+async function fetched(type: Class, ids: Set<unknown>){
+  try {
+    await schema(type);
+  }
+  finally {
+    if (OPEN.get(type)?.ids == ids)
+      OPEN.delete(type);
+  }
+
+  const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
+
+  for (const row of rows)
+    settle(type, read(row));
 }
 
 function apply<T extends Values>(entity: T, row: Values){
   for (const name in row)
-    if (JSON.stringify(entity[name]) !== JSON.stringify(row[name]))
+    if (JSON.stringify(raw(entity, name)) !== JSON.stringify(row[name]))
       (entity as Values)[name] = row[name];
 
   return entity;
@@ -209,12 +388,17 @@ function settle(type: Class, row: Values){
   const at = slot(type, row);
   const held = entities.get(at);
 
-  if (held && !held.get(null))
+  if (held && !held.get(null)) {
+    FAILED.delete(held);
+    together(type, held);
+
     return apply(held, row);
+  }
 
   const entity: Type = (Model.new as Function).call(type, row);
 
   entities.set(at, entity);
+  together(type, entity);
 
   return entity;
 }
@@ -248,12 +432,37 @@ class Type extends Model {
   constructor(row?: Values){
     super(row);
     Object.assign(this, row);
+
+    const { fields = {} } = find(this.constructor)?.schema || {};
+
+    for (const name in fields)
+      if (fields[name].type == "one")
+        (this as Values)[name] = relation(fields[name].to!, fields[name].at, (this as Values)[name]);
+  }
+
+  /** This entity's row as the page has it - frozen, by property, a relation as its id. */
+  get columns(): Values {
+    const known = served(this.constructor).schema;
+
+    if (!known)
+      throw schema(this.constructor);
+
+    return Object.freeze(Object.fromEntries(Object.keys(known.fields).map(name => [name, raw(this, name)])));
+  }
+
+  set columns(_: unknown){
+    throw new Error(`${this}.columns is read-only.`);
+  }
+
+  /** What a server function gets for this entity - its `columns`. */
+  toJSON(): object {
+    return this.columns;
   }
 
   protected static client(this: typeof Type, { address, name }: Link, send: Send): typeof Type {
     const type = { [name]: class extends (this as new (row?: Values) => Type) {} }[name];
 
-    SERVED.set(type, { send, type, depth: address.split("/").length });
+    SERVED.set(type, { send, type });
     NAMED.set(name, (NAMED.get(name) || new Map()).set(address, type));
     schema(type).catch(cause => refused(name, cause));
 
@@ -385,7 +594,7 @@ class Type extends Model {
 
     await schema(type);
     await ask(type, { op: "remove", id: identify(self) });
-    drop(type, slot(type, self));
+    drop(type, slot(type, self.columns));
   }
 }
 

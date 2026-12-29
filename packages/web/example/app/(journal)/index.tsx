@@ -1,7 +1,7 @@
 import { Route } from "@expressive/web";
 import { Query, asc, type Type } from "@expressive/orm";
 
-import { Entry, byline, latest } from "../../api/journal";
+import { Entry, byline, latest, shelve } from "../../api/journal";
 
 class Shown extends Entry {
   get label() {
@@ -13,6 +13,7 @@ export default class Journal extends Route {
   tag = Math.random().toString(36).slice(2);
   first?: Shown = undefined;
   shown = "";
+  signed = false;
 
   async add() {
     const { tag } = this;
@@ -82,27 +83,34 @@ export default class Journal extends Route {
     const { tag } = this;
     const { Author } = await import("../../api/admin/authors");
 
-    try {
-      const rows = await Query(where => {
-        const entry = where(Entry);
+    const rows = await Query(where => {
+      const entry = where(Entry);
 
-        where(entry.tag).equal(tag);
-        where(entry.id).asc();
+      where(entry.tag).equal(tag);
+      where(entry.id).asc();
 
-        return { text: entry.text, by: entry.author.name };
-      });
+      return { text: entry.text, by: entry.author.name };
+    });
 
-      const authors = await Author.query();
+    const filed = await Author.query().then(({ length }) => `${length} on file`, error => error.message);
 
-      this.shown = `${rows.map(row => `${row.text} by ${row.by}`).join("; ")} (${authors.length} on file)`;
-    }
-    catch (error) {
-      this.shown = `Refused: ${(error as Error).message}`;
-    }
+    this.shown = `${rows.map(row => `${row.text} by ${row.by}`).join("; ")} (${filed})`;
+  }
+
+  async shelve() {
+    const { id } = this.first!;
+
+    await shelve(id);
+    await Shown.one({ id });
+  }
+
+  async sign() {
+    await import("../../api/admin/authors");
+    this.signed = true;
   }
 
   render() {
-    const { first, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
+    const { first, signed, sign, shelve, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -115,7 +123,11 @@ export default class Journal extends Route {
         <button onClick={sealed}>Sealed</button>
         <button onClick={count}>Count</button>
         <button onClick={bylines}>Bylines</button>
+        <button onClick={shelve}>Shelve</button>
+        <button onClick={sign}>Sign</button>
         <p>{first ? first.label : "No entry"}</p>
+        {first && first.shelf && <aside>{first.shelf.name}</aside>}
+        {first && signed && <footer>by {first.author!.name}</footer>}
         <output>{shown}</output>
       </>
     );

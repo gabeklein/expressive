@@ -15,9 +15,7 @@ type Ask = (body: {}) => Promise<any>;
 
 interface Sender {
   ask: Ask;
-  depth: number;
   stale(): void;
-  named(name: string): Table | undefined;
 }
 
 type Table = Function & { fields?: Map<string, Field>; table?: string; connection?: unknown };
@@ -37,7 +35,7 @@ class Relation extends Field {
   use(query: Builder){
     const from = this.table!;
 
-    const entity = this.entity || this.sender.named(this.to);
+    const { entity } = this;
 
     if (!entity) {
       this.sender.stale();
@@ -63,8 +61,8 @@ const connection = {
       throw new Error("A Query on a client only reads - writes and raw SQL run on the server.");
 
     const tree = pack(builder);
-    const [first, ...rest] = Array.from(builder.tables.values(), table => held(SENDERS, table.type)!);
-    const { ask } = rest.reduce((deepest, next) => next.depth > deepest.depth ? next : deepest, first);
+    const [{ type }] = builder.tables.values();
+    const { ask } = held(SENDERS, type)!;
     const send = (args?: unknown[]) => ask({ op: "query", tree, args });
 
     builder.parse = async row => row;

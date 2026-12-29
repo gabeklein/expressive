@@ -359,14 +359,23 @@ await note.set({ text: "Hi" });
 await note.delete();
 ```
 
-**Security is yours to supply.** A gate decides who may call a class, its `read` and `write` rules which rows that caller gets, each column's own `read`, `write` or `internal` which properties - none of them applies to a row your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open - with no gate anyone can call it, with a `read` returning `true` anyone who can call it reads every row. The page's own code is never a check - a caller can send any request. Write rules as if the gate were not there; a class a relation leads to needs its own.
+**Security is yours to supply.** A class's `read` and `write` rules decide which rows a caller gets, each column's own `read`, `write` or `internal` which properties. Neither applies to a row your own functions [return](#entities). A class with neither rule serves nothing; past that the defaults are open.
+
+**A folder's gate does not protect a class's rows.** It runs before a request to that class, and only that one. A caller who can reach any served class can read every other class of its connection by a hand-written [`Query`](#a-query-on-a-page), and read and write every class its relations lead to, on another connection too - whatever folder those are in, imported by a page or not - each as far as its own rules allow. So:
+
+- `read` returning `true` means every row, to everyone. Say who in the rule: `return caller().staff || { owner: caller().user }`.
+- Don't let a rule trust what only a gate has checked - a URL param, say: a request through another class carries that class's URL. Check what the rule reads, or read it from a session.
+- Give a class no page should reach neither rule - it still works in your server code.
+- The page's own code is never a check - a caller can send any request.
 
 The client gets a stand-in made by the package's `rpc-runtime`: the class body, fields, getters and methods stay on the server, and the folder's gates run before each request. The function `Note.server()` returns answers each request as `Remote.handle` does - validation, [rules](#rules), hooks - sharing every stored property but those a column's own [`read`, `write` or `internal`](#entities) keeps back - and nothing of a class with neither `read` nor `write`.
 
 - The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, when its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one. The next use asks again.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
 - An entity your server function returns arrives as the entity a `load` would give, its `set` and `delete` working - when a server module exports its own class, the page uses it, and the class would give this caller its schema; otherwise it is a plain row - so is one of a subset or other subclass no module exports. It carries what [`toJSON()`](#entities) sends, whatever its `read` rule says: you returned it. A client subclass isn't made - you get a `Note`, not the page's `Shown`.
-- A relation reads as its id. `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
+- A `one()` relation loads on its first read, lazy or not: `user.team` suspends, then is the `Team` - a component or effect waits. The first read loads that relation for every entity that came with this one, in one request of 1000 ids at most - a list takes one, not one a row. Its `read` rule applies; one refused, or a row not found, throws from the read until the `User` is loaded again. In an event handler, load the team first - `await Team.one({ id: user.columns.team })`; a spread copy, `{ ...user }`, reads every property, so copy `user.columns`.
+- The page need not import `Team`: its entities then come through `User`'s server, by `Team`'s own rules - `set` and `delete` too. No gate of `Team`'s folder runs. A page that does import it, and is let past its gate, asks `Team`'s server instead. One no rule of `Team` serves this caller, or with a `static server` of its own the page doesn't import, throws from the read, naming it. `user.columns` is the row with the id alone, as JSON and server functions get it, and so are `query` rows. A `many()` relation isn't sent - `load` the other class by this one.
+- `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
 - A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
 - A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
 - A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
@@ -394,14 +403,13 @@ const rows = await Query(where => {
 });
 ```
 
-The page builds the query and sends its outline as one request, to the class with the longest path among those it names; the server checks every part against its own classes and builds its own.
+The page builds the query and sends its outline as one request, to the first class it names; the server checks every part against its own classes and builds its own.
 
 - Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
 - Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
 - Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves such columns out.
-- A relation or join reaches only a class the app's client code imports from a server module - a host serves nothing else.
-- The request passes one class's gates, once, and no gate runs for another. A query names only classes behind gates that request passed - a class behind another gate is unknown to it, so `admin/` and `billing/` classes, each behind its own gate, join in a server function instead. Depth is a class's path: `api/admin/staff.ts`'s `Staff` is at `/api/admin/staff/staff`, one in `api/admin/index.ts` at `/api/admin/staff` - no deeper than a class of `api/notes.ts`. Give a class under a gate a longer path than the classes it joins, or name it first: among equals the request goes to the first one named.
-- A relation to a class behind a gate its own class is not behind is followed only when the page also uses that class, under its own name - in a `Query` of its own, say; an import nothing uses compiles away.
+- A relation or join reaches any class of the connection by its own rules, imported by a page or not. One with a `static server` of its own is refused - call it by itself.
+- The request passes the gates of the first class named, once, and no gate runs for another. Where a rule reads what a gate made - `Session.get()` - name a class behind that gate first.
 - A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
 - A select sends 1000 rows at most; a count is not capped and takes no limit or offset. A query names 8 tables at most, lists 1000 values in all.
 - The join is the only bound on a query's cost - give the database a statement timeout.

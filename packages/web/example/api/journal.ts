@@ -1,8 +1,10 @@
 import { Memory, Type, date, now, one, str } from "@expressive/orm";
 
 import { Author } from "./admin/authors";
+import { Shelf } from "./shelves";
 
 export class Entry extends Type {
+  shelf = one(Shelf, null);
   author = one(Author, null);
   tag = str();
   text = str();
@@ -25,7 +27,11 @@ export class Draft extends Type {
   text = str();
 }
 
-Memory.new({ Author, Entry, Draft });
+Memory.new({ Author, Entry, Draft, Shelf });
+
+export async function shelve(id: Entry["id"]) {
+  await Entry.update(id, { shelf: await Shelf.new({ name: "Novels" }) });
+}
 
 export async function latest(tag: string) {
   return { entry: await Entry.one({ tag }) };
