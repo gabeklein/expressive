@@ -4,6 +4,7 @@ import type { Claim, Declaration, Host, RenderNode as Node, Root, Styles } from 
 import { ALIASES, BOOLEAN, RAW, VOID, headKey, isDocument, isHoisted, isStringified } from './tags';
 
 const SKIPPED = new Set(['children', 'className', 'dangerouslySetInnerHTML', 'defaultChecked', 'defaultValue', 'innerHTML', 'innerText', 'key', 'ref', 'style', 'textContent']);
+const WRITTEN = / ([^\s=]+)="[^"]*"/g;
 const CONTENT = ['textContent', 'innerText'];
 const CLOSING: Record<string, RegExp> = { script: /<\/(script)/gi, style: /<\/(style)/gi };
 const ATTRIBUTE = /^[^\s"'<>/=\u0000-\u001f\u007f]+$/;
@@ -322,7 +323,11 @@ function unwrapped(node: Markup, pass: Pass) {
     return mark('portal');
   }
 
-  shell[node.tag as 'html' | 'body'] = attributesOf(node, pass);
+  const tag = node.tag as 'html' | 'body';
+  const attributes = attributesOf(node, pass);
+  const names = new Set([...attributes.matchAll(WRITTEN)].map(([, name]) => name));
+
+  shell[tag] = shell[tag].replace(WRITTEN, (own, name) => names.has(name) ? '' : own) + attributes;
 
   return mark('fragment') + mark('portal') + node.childNodes.map((child) => serialize(child, pass)).join('') + mark('/fragment');
 }

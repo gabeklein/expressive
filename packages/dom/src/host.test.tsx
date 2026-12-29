@@ -264,6 +264,58 @@ describe('head elements', () => {
     html.removeAttribute('lang');
   });
 
+  it('will add its class to those a script gave the document, and let the innermost say the rest', async () => {
+    const { documentElement: html } = document;
+
+    html.className = 'site dark';
+
+    class Inner extends Component {
+      tone?: string = 'red';
+      render() { return <html lang="fr" data-tone={this.tone}><i>in</i></html>; }
+    }
+
+    class Outer extends Component {
+      name = 'site';
+      shown = true;
+      render() { return <html lang="en" className={this.name} data-a="1">{this.shown && <Inner is={(is) => void (inner = is)} />}</html>; }
+    }
+
+    let inner!: Inner;
+    const [outer, , release] = mount(Outer);
+    const said = () => [html.lang, html.className, html.dataset.a, html.dataset.tone];
+
+    expect(said()).toEqual(['fr', 'site dark', '1', 'red']);
+
+    outer.name = 'page';
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', 'red']);
+
+    inner.tone = undefined;
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', undefined]);
+
+    outer.shown = false;
+    await flushMicrotasks();
+    expect(html.lang).toBe('en');
+
+    release();
+    expect([html.className, html.hasAttribute('lang'), html.hasAttribute('data-a')]).toEqual(['dark site', false, false]);
+    html.removeAttribute('class');
+  });
+
+  it('will leave html, head and body elements of a whole document as they are', () => {
+    const other = document.implementation.createHTMLDocument();
+
+    other.documentElement.remove();
+
+    const unmount = render(<html lang="en"><head><title>Whole</title></head><body>hi</body></html>, other as any);
+
+    expect(other.documentElement.lang).toBe('en');
+    expect(other.querySelector('html > head > title')!.textContent).toBe('Whole');
+    expect(other.body.textContent).toBe('hi');
+    unmount();
+  });
+
   it('will not repeat a link the document already has', () => {
     document.head.innerHTML = '<link rel="stylesheet" href="/x.css">';
 

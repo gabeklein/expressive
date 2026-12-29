@@ -527,6 +527,34 @@ describe('hydrate', () => {
     expect(document.documentElement.hasAttribute('lang')).toBe(false);
   });
 
+  it('will take a stylesheet from the server and drop it with the page, though the head changes before it loads', async () => {
+    class Page extends Component {
+      title = 'a';
+      render() { return <><link rel="stylesheet" href="data:text/css," /><title>{this.title}</title></>; }
+    }
+
+    let page!: Page;
+    const App = () => <Page is={(is) => void (page = is)} />;
+    const { html, head } = await renderToString(<App />);
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+
+    const unmount = hydrate(<App />, root);
+    const sheets = () => document.head.querySelectorAll('link');
+
+    page.title = 'b';
+    await flushMicrotasks();
+    expect(sheets()).toHaveLength(2);
+
+    sheets().forEach((each) => each.dispatchEvent(new Event('load')));
+    expect(sheets()).toHaveLength(1);
+
+    unmount();
+    expect(sheets()).toHaveLength(0);
+  });
+
   it('will replace the server copy of a head element', async () => {
     const node = () => <div><title>Page</title><meta name="description" content="about" /></div>;
     const { head, html } = await renderToString(node());

@@ -512,6 +512,12 @@ describe('renderToString', () => {
     expect(Page).not.toHaveBeenCalled();
   });
 
+  it('will merge what nested html elements say, the innermost over the rest', async () => {
+    const { shell } = await renderToString(<html lang="en" data-a="1"><html lang="fr"><i /></html></html>, { shell: true });
+
+    expect(shell!.html).toBe(' data-a="1" lang="fr"');
+  });
+
   it('will keep head elements only from the render a catch boundary kept', async () => {
     let failed = false;
 

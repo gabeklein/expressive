@@ -70,6 +70,9 @@ function innermost(tags: Fiber[]) {
   return ranked.filter((tag) => tag == last || tag.from === last.from && elementOf(tag.fiber).localName != 'title').map((tag) => tag.fiber);
 }
 
+/** Server copies of stylesheets, in the head until the client's load. */
+const leaving = new WeakSet<Element>();
+
 /** Keep the innermost component's tags for each key in the document, and the rest out of it. */
 function arrange(head: Element, { adopting, defaults, tags }: Head) {
   const present = [...tags.keys()].filter((fiber) => fiber.portalStart!.parentNode === head);
@@ -87,7 +90,7 @@ function arrange(head: Element, { adopting, defaults, tags }: Head) {
   for (const same of said.values())
     for (const fiber of same.length > 1 ? innermost(same) : same) shown.add(fiber);
 
-  const others = new Set([...head.querySelectorAll('link, meta')].filter((each) => !own.has(each)).map((each) => each.outerHTML));
+  const others = new Set([...head.querySelectorAll('link, meta')].filter((each) => !own.has(each) && !leaving.has(each)).map((each) => each.outerHTML));
 
   for (const fiber of present) {
     const element = elementOf(fiber);
@@ -127,6 +130,8 @@ function retire(element: Element, head: Element, own: Set<Element>, defaults: Ma
 
   const remove = () => twin.remove();
 
+  leaving.add(twin);
+
   if (/\bstylesheet\b/i.test(String(element.getAttribute('rel')))) {
     element.addEventListener('load', remove, { once: true });
     element.addEventListener('error', remove, { once: true });
@@ -147,28 +152,49 @@ function offstage(document: Document) {
   return stages.get(document)!;
 }
 
-const given = new WeakMap<Element, Map<string, string | null>>();
+/** What stand-ins say of one of the document's own elements. */
+interface Dressed {
+  by: Set<Fiber>;
+  /** What the element had for each attribute they say, `null` for none. */
+  had: Map<string, string | null>;
+  classes: string[];
+}
 
-/** Copy a stand-in's attributes to the document's own element, putting back what it had for those it drops. */
+const dressed = new WeakMap<Element, Dressed>();
+const words = (value?: string | null) => value?.split(/\s+/).filter(Boolean) || [];
+
+/** Give the document's own element what its stand-ins say, the innermost over the rest, putting back what it had for the rest. A class adds to those it has. */
 function dress(fiber: Fiber) {
-  const from = elementOf(fiber);
-  const document = from.ownerDocument;
-  const to = from.localName == 'html' ? document.documentElement : document.body;
-  const had = given.get(to) || new Map<string, string | null>();
+  const { localName, ownerDocument: document } = elementOf(fiber);
+  const to = localName == 'html' ? document.documentElement : document.body;
+  const state: Dressed = dressed.get(to) || { by: new Set(), had: new Map(), classes: [] };
+  const { by, had } = state;
+  const said = new Map<string, string>();
 
-  given.set(to, had);
+  dressed.set(to, state);
+  fiber.dead ? by.delete(fiber) : by.add(fiber);
 
-  for (const [name, value] of had)
-    if (fiber.dead || !from.hasAttribute(name)) {
-      value === null ? to.removeAttribute(name) : to.setAttribute(name, value);
-      had.delete(name);
+  for (const each of [...by].sort((a, b) => order(a.start, b.start)))
+    for (const { name, value } of elementOf(each).attributes) said.set(name, value);
+
+  for (const name of said.keys()) if (!had.has(name)) had.set(name, to.getAttribute(name));
+
+  for (const [name, value] of [...had]) {
+    const next = said.has(name) ? said.get(name)! : value;
+
+    if (name == 'class') {
+      const classes = words(next);
+
+      to.classList.remove(...state.classes.filter((each) => !classes.includes(each)));
+      to.classList.add(...classes);
+      state.classes = classes;
+      if (next === null && !to.classList.length) to.removeAttribute(name);
     }
+    else if (next === null) to.removeAttribute(name);
+    else if (to.getAttribute(name) !== next) to.setAttribute(name, next);
 
-  if (!fiber.dead)
-    for (const { name, value } of [...from.attributes]) {
-      if (!had.has(name)) had.set(name, to.getAttribute(name));
-      if (to.getAttribute(name) !== value) to.setAttribute(name, value);
-    }
+    if (!said.has(name)) had.delete(name);
+  }
 }
 
 /** Count the tags under a `<head>` the server wrote as adopted - its content renders apart from the markup. */
@@ -184,8 +210,9 @@ function portaled(fiber: Fiber, adopting: boolean) {
   anchors.set(fiber.portalStart!, fiber.start);
 
   if (!(LEAD in fiber.props!)) {
-    if (fiber.portalContainer === stages.get(fiber.start.ownerDocument!) && /^(html|body)$/.test(elementOf(fiber)?.localName)) dress(fiber);
-    if (adopting && fiber.portalContainer === stages.get(fiber.start.ownerDocument!)) adopt(fiber);
+    if (fiber.portalContainer !== stages.get(fiber.start.ownerDocument!)) return;
+    if (/^(html|body)$/.test(elementOf(fiber)?.localName)) dress(fiber);
+    if (adopting) adopt(fiber);
     return;
   }
 
