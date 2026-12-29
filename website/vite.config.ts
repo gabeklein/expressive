@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mdx from '@expressive/mdx/vite';
@@ -23,11 +23,7 @@ const versions = Object.fromEntries(
 );
 
 function countTests(): number {
-  return readdirSync(PACKAGES, { recursive: true, encoding: 'utf8' })
-    .filter(
-      (path) =>
-        /\.test\.tsx?$/.test(path) && !/(^|\/)(node_modules|dist)\//.test(path)
-    )
+  return globSync('*/{src,examples}/**/*.test.{ts,tsx}', { cwd: PACKAGES })
     .map((path) => readFileSync(join(PACKAGES, path), 'utf8'))
     .reduce(
       (sum, code) => sum + (code.match(/^\s*(it|test)\(/gm) ?? []).length,
