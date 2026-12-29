@@ -30,13 +30,13 @@ export default class Dev extends Model {
 
   port = opt({ short: "p", type: "number", valid: n => Number.isInteger(n) && n >= 0 && n <= 65535, help: "port to listen on - over index.ts's port and Vite's" });
 
-  inspect = flag({ default: true, help: "skip the /__inspect relay agents use to read and drive the page" });
+  inspect = flag({ default: true, help: "skip the /__inspect relay agents use to read and drive the app" });
 
   env = flag({ default: true, help: "skip copying .env files into process.env - env still reads them" });
 
   build = cmd({
     lazy: () => import("./build"),
-    help: "Build for production - dist/client (static app) and dist/server/index.js (node service).",
+    help: "Build for production - dist/server/index.js, and dist/client for the files it serves.",
   });
 
   async run() {

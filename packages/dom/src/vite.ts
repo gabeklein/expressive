@@ -1,12 +1,14 @@
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 type Node = { type: string; [key: string]: any };
 
 const SOURCE = /\.[cm]?[jt]sx?$/;
 const INSTALLED = /[\\/]node_modules[\\/]/;
+const PACKAGE = /^@[^/]+\/[^/]+/;
 const RUNTIMES = ['@expressive/mvc', '@expressive/mvc/hot', '@expressive/jsx/jsx-runtime', '@expressive/jsx/jsx-dev-runtime', '@expressive/dom/jsx-runtime', '@expressive/dom/jsx-dev-runtime'];
 
 const COMPONENT = /^[A-Z]/;
@@ -267,10 +269,14 @@ export default function expressive(): Plugin {
     apply: 'serve',
     enforce: 'post',
     config(config) {
-      const from = createRequire(resolve(config.root || '', 'package.json'));
+      const project = resolve(config.root || '');
+      const from = createRequire(join(project, 'package.json'));
       const include = RUNTIMES.filter((id) => {
+        const [name] = PACKAGE.exec(id)!;
+        const reached = from.resolve.paths(id)!.some((path) => !relative(dirname(path), project).startsWith('..') && existsSync(join(path, name)));
+
         try {
-          return INSTALLED.test(from.resolve(id));
+          return reached && INSTALLED.test(from.resolve(id));
         } catch {
           return false;
         }
