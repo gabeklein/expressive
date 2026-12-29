@@ -950,6 +950,26 @@ describe("new", () => {
     expect(didCatch).toHaveBeenCalledWith(expect.objectContaining({ message: "Missing required field: name" }), "setup", undefined);
   })
 
+  it("will report failure not awaited beside one awaited", async () => {
+    const failure = new Error("Insert failed");
+    const didCatch = vi.fn();
+    const release = Model.on({ catch: didCatch });
+    const insert = spy(User.connection, "insert").mockRejectedValue(failure);
+
+    try {
+      await expect(User.new({ name: "John" })).rejects.toBe(failure);
+      User.new({ name: "Jane" });
+      await settled();
+    }
+    finally {
+      release();
+      insert.mockRestore();
+    }
+
+    expect(didCatch).toHaveBeenCalledOnce();
+    expect(didCatch).toHaveBeenCalledWith(failure, "setup", undefined);
+  })
+
   it("will reject on driver error", async () => {
     const failure = new Error("Insert failed");
     const didCatch = vi.fn();

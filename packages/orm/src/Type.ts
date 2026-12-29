@@ -781,7 +781,7 @@ abstract class Type extends Model {
    *
    * Returns the loaded entity, or a placeholder whose columns suspend until its row lands. Concurrent calls share one instance.
    * Await it for the loaded entity. A missing row rejects with `No <Class> found with id <id>`.
-   * A failed load rejects too; not awaited, it reports to `catch` as `setup`.
+   * A failed load rejects too. Unless awaited before it fails, it is also reported to `catch` as `setup`.
    * A composite key takes its tuple or its `id` string.
    *
    * @example
