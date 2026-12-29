@@ -151,6 +151,19 @@ describe("vite host", () => {
     expect(config.build?.rollupOptions?.preserveEntrySignatures).toBe("strict");
   });
 
+  it("will take the platform and mvc from the app, for source of a package without them", async () => {
+    const files = ["web", "mvc"].flatMap(name => [
+      [`site/node_modules/@expressive/${name}/package.json`, JSON.stringify({ name: `@expressive/${name}`, type: "module", exports: { ".": "./index.js", "./*": "./index.js" } })],
+      [`site/node_modules/@expressive/${name}/index.js`, ""],
+    ]);
+    const root = realpathSync(project({ "site/app/index.tsx": 'export { default } from "../../ui/button";', "ui/button.tsx": PAGE, ...Object.fromEntries(files) }));
+    const { environments } = await serve(join(root, "site"), expressive(), {});
+    const from = async (id: string) => (await environments.client.pluginContainer.resolveId(id, join(root, "ui/button.tsx")))?.id.split("?")[0];
+
+    expect(await from("@expressive/web/jsx-runtime")).toBe(join(root, "site/node_modules/@expressive/web/index.js"));
+    expect(await from("@expressive/mvc/hot")).toBe(join(root, "site/node_modules/@expressive/mvc/index.js"));
+  });
+
   it("will share linked Expressive packages between the host and the module runner", async () => {
     const root = project({
       "app/index.tsx": PAGE,
@@ -1117,7 +1130,7 @@ describe("vite host", () => {
 
   it("will take a page from a package built on mvc as a Component, with mvc loaded once for generation", async () => {
     const root = realpathSync(project({
-      "app/index.tsx": PAGE,
+      "app/index.tsx": "export default () => null;",
       "app/(login).tsx": "import { Form } from 'forms'; export default class Login extends Form {}",
       "node_modules/@expressive/mvc/package.json": `{ "name": "@expressive/mvc", "type": "module", "main": "index.js" }`,
       "node_modules/@expressive/mvc/index.js": "globalThis.mvcLoads = (globalThis.mvcLoads ?? 0) + 1; export class Component {}",
