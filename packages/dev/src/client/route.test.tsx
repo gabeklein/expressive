@@ -96,7 +96,7 @@ it("will hand an error to catch() without a window where the host says its app i
   class Frame extends Route {
     catch(error: Error) {
       caught(error.message);
-      this.fallback = <p>caught</p>;
+      throw error;
     }
 
     render() {
@@ -107,8 +107,8 @@ it("will hand an error to catch() without a window where the host says its app i
   Object.assign(globalThis, { [live]: () => "/page" });
 
   try {
-    void serve("/page", () => { throw new NotFound("gone"); }, Frame).catch(() => {});
-    await vi.waitFor(() => expect(caught).toHaveBeenCalledWith("gone"));
+    await expect(serve("/page", () => { throw new NotFound("gone"); }, Frame)).rejects.toThrow("gone");
+    expect(caught).toHaveBeenCalledWith("gone");
   } finally {
     delete (globalThis as Record<symbol, unknown>)[live];
   }

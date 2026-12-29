@@ -47,5 +47,10 @@ it("will keep history without a window where the host says its app is live", asy
   router.back();
   await settle();
   expect(router.path).toBe("/");
+  router.query.set("q", "1");
+  await settle();
+  router.back();
+  await settle();
+  expect(router.url).toBe("/");
   router.set(null);
 });

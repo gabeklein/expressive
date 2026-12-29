@@ -46,7 +46,7 @@ const FRAMES = new WeakMap<Route, { type: Function; name: string; read: () => bo
 const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
 const UPDATES = new Set<(files?: string[]) => void>();
 
-/** Whether pages render for output, read once - no window, and no host saying its app is live without one. */
+/** Whether pages render for output, not to stay on screen - no window, and no host saying its app is live without one. */
 export function rendering() {
   return typeof window == "undefined" && !(LIVE in globalThis);
 }

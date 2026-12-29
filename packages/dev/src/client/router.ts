@@ -1,5 +1,5 @@
 import { Model, type Component } from "@expressive/mvc";
-import { BrowserRouter, Route } from "@expressive/url";
+import { BrowserRouter, Route, Router as Memory } from "@expressive/url";
 import { NotFound, Redirect } from "@expressive/rpc";
 
 import { calledAt } from "./call";
@@ -81,7 +81,8 @@ export class Router extends BrowserRouter {
       },
     });
     const router = this.is;
-    const release = super.new();
+    const browser = typeof window != "undefined" || rendering();
+    const release = browser ? super.new() : (Reflect.get(Memory.prototype, "new", this) as () => void).call(this);
     return () => { stop(); release?.(); };
   }
 
