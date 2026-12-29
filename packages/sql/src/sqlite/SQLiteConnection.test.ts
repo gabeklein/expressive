@@ -2520,45 +2520,45 @@ describe("view", () => {
   }
 
   class PublicUser extends View {
-    private user = joined(User);
-    name = this.user.name;
-    bio = this.user.bio;
+    #user = joined(User);
+    name = this.#user.name;
+    bio = this.#user.bio;
   }
 
   class PostCard extends View {
-    private post = joined(Post, (post, where) => {
+    #post = joined(Post, (post, where) => {
       where(post.draft).equal(false);
       where(where(post.title).equal("One"), where(post.title).equal("Two"), where(post.title).equal("Three"));
     });
 
-    title = this.post.title;
-    made = this.post.made;
-    by = this.post.author.name;
-    team = this.post.author.team.name;
-    editor = this.post.editor.name;
-    editors = this.post.editor.team.name;
+    title = this.#post.title;
+    made = this.#post.made;
+    by = this.#post.author.name;
+    team = this.#post.author.team.name;
+    editor = this.#post.editor.name;
+    editors = this.#post.editor.team.name;
   }
 
   class PostTag extends View {
-    private card = joined(PostCard);
-    private tag = joined(Tag, (tag, where) => {
-      where(tag.post).equal(this.card.id as number);
+    #card = joined(PostCard);
+    #tag = joined(Tag, (tag, where) => {
+      where(tag.post).equal(this.#card.id as number);
       where(tag.post).equal(tag.first);
     });
 
-    id = this.tag.id;
-    title = this.card.title;
-    label = this.tag.label;
+    id = this.#tag.id;
+    title = this.#card.title;
+    label = this.#tag.label;
   }
 
   class Maybe extends View {
-    private post = joined(Post);
-    private tag = joined(Tag, (tag, where) => {
-      where(tag.id).equal(this.post.id);
+    #post = joined(Post);
+    #tag = joined(Tag, (tag, where) => {
+      where(tag.id).equal(this.#post.id);
       where(tag.label).equal("a");
     }, true);
 
-    label = this.tag.label;
+    label = this.#tag.label;
   }
 
   const made = new Date(1e12);
@@ -2618,15 +2618,15 @@ describe("view", () => {
 
   it("will filter by a relation's column", async () => {
     class Titled extends View {
-      private post = joined(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
-      title = this.post.title;
+      #post = joined(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
+      title = this.#post.title;
     }
 
     class Authored extends View {
-      private user = joined(User);
-      private post = joined(Post, (post, where) => { where(post.author.id).equal(this.user.id); });
-      id = this.post.id;
-      name = this.user.name;
+      #user = joined(User);
+      #post = joined(Post, (post, where) => { where(post.author.id).equal(this.#user.id); });
+      id = this.#post.id;
+      name = this.#user.name;
     }
 
     await seed();

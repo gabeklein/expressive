@@ -47,8 +47,7 @@ interface Recording {
 
 const DEFINED = new WeakMap<Function, Definition>();
 const REFS = new WeakMap<Field, Ref>();
-/** What a field may be given of a class's columns - true for the join itself, false for a relation. */
-const JOINED = new WeakMap<object, boolean>();
+const JOINED = new WeakSet<object>();
 
 /** Copied where a join is spread, which gives none of its columns. */
 const SPREAD = Symbol("spread");
@@ -189,7 +188,7 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
     }
   });
 
-  JOINED.set(columns, !path.length);
+  JOINED.add(columns);
 
   return columns;
 }
@@ -296,7 +295,7 @@ function attach(definition: Definition, { type, on, optional }: Source, { builde
 /**
  * A class's columns, for a View's fields to assign.
  *
- * Only a View's field initializer calls it. Mark the field `private`, so it isn't taken for part of the row.
+ * Only a View's field initializer calls it. Hold it in a `#` field, so it isn't part of the row - any other throws.
  * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one naming a join before it.
  * The class's own `read` rule does not apply - the View's does.
  */
@@ -384,8 +383,8 @@ const filter = (value: unknown): value is object => typeof value == "object" && 
  * }
  *
  * class PublicUser extends View {
- *   private user = join(User);
- *   name = this.user.name;
+ *   #user = join(User);
+ *   name = this.#user.name;
  * }
  */
 abstract class View extends Type {
@@ -592,10 +591,10 @@ abstract class View extends Type {
   }
 }
 
-/** Whether a field holds more than one column - a relation, or an object or array of what a join gives. */
+/** Whether a field holds more than one column - a join, a relation, or an object or array of what one gives. */
 function nests(value: unknown, seen = new Set<unknown>()): boolean {
   if (JOINED.has(value as object))
-    return !!seen.size || !JOINED.get(value as object);
+    return true;
 
   const held = Object(value);
 
@@ -611,22 +610,9 @@ View.on({
   setup(self){
     current = undefined;
 
-    const held = new Set<unknown>();
-
-    if (SPREAD in self)
-      throw new Error(`${self.constructor.name} can't spread a join - a View takes a class's columns one by one.`);
-
-    for (const key of Object.keys(self)) {
-      const { value } = Object.getOwnPropertyDescriptor(self, key)!;
-
-      if (held.has(value) || nests(value))
-        throw new Error(`${self.constructor.name}.${key} isn't one column - a View takes a class's columns one by one.`);
-
-      if (JOINED.has(value)) {
-        held.add(value);
-        delete (self as any)[key];
-      }
-    }
+    for (const key of Object.keys(self))
+      if (nests(Object.getOwnPropertyDescriptor(self, key)!.value))
+        throw new Error(`${self.constructor.name}.${key} holds more than one column - keep a join in a # field, and take its columns one by one.`);
   }
 });
 

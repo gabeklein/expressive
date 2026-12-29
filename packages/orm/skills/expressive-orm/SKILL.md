@@ -330,20 +330,20 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 import { join, View } from '@expressive/sql';
 
 export class PostCard extends View {
-  private post = join(Post, (post, where) => { where(post.draft).equal(false) });
-  private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id) });
+  #post = join(Post, (post, where) => { where(post.draft).equal(false) });
+  #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#post.id) });
 
-  id = this.tag.id;            // a post repeats per tag
-  title = this.post.title;
-  by = this.post.author.name;  // through a relation
-  label = this.tag.label;
+  id = this.#tag.id;            // a post repeats per tag
+  title = this.#post.title;
+  by = this.#post.author.name;  // through a relation
+  label = this.#tag.label;
 
   protected static read(){ return !!caller().user }
 }
 ```
 
 - Reads as any class: `query`, `get`, `load`, `one`, `count`, `where`, a table in `Query`. Not in the connection; no `str()` columns; not a target of `one` / `many`.
-- Fields pick one column, never compute - use a getter. Rows are flat: a relation, an object of columns, or a second field given the same join throws. Mark joins `private`, or types take them for columns.
+- Fields pick one column, never compute - use a getter. Rows are flat: a relation or an object of columns throws. Hold joins in `#` fields, not `private` - a join in any other field throws. Methods can't read them.
 - `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. A declared `id` is not checked.
 - Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.post.id)`.
 - `join(Class, on, true)` left joins, columns `undefined` where unmatched; no grouped conditions or relations of `Class` in it.

@@ -40,10 +40,10 @@ function setup(){
   }
 
   class PublicUser extends Ruled {
-    private user = join(User);
+    #user = join(User);
 
-    name = this.user.name;
-    bio = this.user.bio;
+    name = this.#user.name;
+    bio = this.#user.bio;
 
     get loud(){
       return this.name.toUpperCase();
@@ -51,25 +51,25 @@ function setup(){
   }
 
   class PostCard extends Ruled {
-    private post = join(Post, (post, where) => {
+    #post = join(Post, (post, where) => {
       where(post.draft).equal(false);
     });
 
-    title = this.post.title;
-    by = this.post.author.name;
-    team = this.post.author.team.name;
-    editor = this.post.editor.name;
+    title = this.#post.title;
+    by = this.#post.author.name;
+    team = this.#post.author.team.name;
+    editor = this.#post.editor.name;
   }
 
   class PostTag extends Ruled {
-    private post = join(Post);
-    private tag = join(Tag, (tag, where) => {
-      where(tag.post).equal(this.post.id);
+    #post = join(Post);
+    #tag = join(Tag, (tag, where) => {
+      where(tag.post).equal(this.#post.id);
     });
 
-    id = this.tag.id;
-    title = this.post.title;
-    label = this.tag.label;
+    id = this.#tag.id;
+    title = this.#post.title;
+    label = this.#tag.label;
   }
 
   const db = Memory.new({ Team, User, Post, Tag });
@@ -154,11 +154,11 @@ describe("reads", () => {
     await seed();
 
     class Pair extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id); });
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#post.id); });
       id = key(() => [this.postId, this.tagId]);
-      postId = this.post.id;
-      tagId = this.tag.id;
+      postId = this.#post.id;
+      tagId = this.#tag.id;
     }
 
     await expect(Pair.query({ id: asc() })).resolves.toEqual([
@@ -173,13 +173,13 @@ describe("reads", () => {
     await seed();
 
     class Maybe extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => {
-        where(tag.id).equal(this.post.id);
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => {
+        where(tag.id).equal(this.#post.id);
         where(tag.label).equal("a");
       }, true);
 
-      label = this.tag.label;
+      label = this.#tag.label;
     }
 
     const label = (row: Type.Columns<Maybe>): string | undefined => row.label;
@@ -212,8 +212,8 @@ describe("reads", () => {
     }
 
     class Shown extends View {
-      private user = join(Bob);
-      name = this.user.name;
+      #user = join(Bob);
+      name = this.#user.name;
     }
 
     const names = (type: typeof PublicUser | typeof Shown) => Query(where => {
@@ -236,19 +236,19 @@ describe("reads", () => {
     await seed();
 
     class Same extends View {
-      private post = join(Post, (post, where) => {
+      #post = join(Post, (post, where) => {
         where(where(post.title).equal("Hidden"), where(post.id).equal(1), where(post.id).equal(2));
         where(post.id).equal(post.author.id);
       });
 
-      private tag = join(Tag, (tag, where) => {
+      #tag = join(Tag, (tag, where) => {
         where(tag.id).equal(tag.post);
-        where(tag.post).in([this.post.id, 9]);
-        where(tag.id).equal(this.post.id);
+        where(tag.post).in([this.#post.id, 9]);
+        where(tag.id).equal(this.#post.id);
       });
 
-      title = this.post.title;
-      label = this.tag.label;
+      title = this.#post.title;
+      label = this.#tag.label;
     }
 
     await expect(Same.query()).resolves.toEqual([{ id: 1, title: "One", label: "a" }]);
@@ -276,8 +276,8 @@ describe("reads", () => {
     await seed();
 
     class Edited extends View {
-      private post = join(Post);
-      team = this.post.editor.team.name;
+      #post = join(Post);
+      team = this.#post.editor.team.name;
     }
 
     const teams = (await Edited.query({ id: asc() })).map((row): string | undefined => row.team);
@@ -290,15 +290,15 @@ describe("reads", () => {
     await seed();
 
     class By extends View {
-      private post = join(Post);
-      private user = join(PublicUser, (user, where) => { where(user.id).equal(this.post.editor.id!); });
-      name = this.user.name;
+      #post = join(Post);
+      #user = join(PublicUser, (user, where) => { where(user.id).equal(this.#post.editor.id!); });
+      name = this.#user.name;
     }
 
     class Maybe extends View {
-      private post = join(Post);
-      private user = join(PublicUser, (user, where) => { where(user.id).equal(this.post.editor.id!); }, true);
-      name = this.user.name;
+      #post = join(Post);
+      #user = join(PublicUser, (user, where) => { where(user.id).equal(this.#post.editor.id!); }, true);
+      name = this.#user.name;
     }
 
     await expect(By.query()).resolves.toEqual([{ id: 1, name: "Bob" }]);
@@ -319,50 +319,50 @@ describe("reads", () => {
     await Note.insert({ text: "m", post: 2 });
 
     class Titled extends View {
-      private post = join(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
-      title = this.post.title;
+      #post = join(Post, (post, where) => { where(post.editor.name!).equal(post.title); });
+      title = this.#post.title;
     }
 
     class Noted extends View {
-      private post = join(Post);
-      private note = join(Note, (note, where) => {
-        where(note.post.id).equal(this.post.id);
+      #post = join(Post);
+      #note = join(Note, (note, where) => {
+        where(note.post.id).equal(this.#post.id);
         where(note.post.author.name).equal("Ann");
       });
-      id = this.note.id;
-      title = this.post.title;
-      text = this.note.text;
+      id = this.#note.id;
+      title = this.#post.title;
+      text = this.#note.text;
     }
 
     class Repeated extends View {
-      private post = join(Post);
-      private note = join(Note, (note, where) => { where(note.post.id).equal(this.post.id); });
-      text = this.note.text;
+      #post = join(Post);
+      #note = join(Note, (note, where) => { where(note.post.id).equal(this.#post.id); });
+      text = this.#note.text;
     }
 
     class Alone extends View {
-      private tag = join(Tag);
-      private post = join(Post, (post, where) => { where(post.title).equal(post.author.name); });
-      id = this.post.id;
-      label = this.tag.label;
+      #tag = join(Tag);
+      #post = join(Post, (post, where) => { where(post.title).equal(post.author.name); });
+      id = this.#post.id;
+      label = this.#tag.label;
     }
 
     class Left extends View {
-      private post = join(Post);
-      private note = join(Note, (note, where) => {
-        where(note.id).equal(this.post.id);
+      #post = join(Post);
+      #note = join(Note, (note, where) => {
+        where(note.id).equal(this.#post.id);
         where(note.post.title).equal("One");
       }, true);
-      text = this.note.text;
+      text = this.#note.text;
     }
 
     class Right extends View {
-      private user = join(User);
-      private note = join(Note, (note, where) => {
-        where(note.id).equal(this.user.id);
+      #user = join(User);
+      #note = join(Note, (note, where) => {
+        where(note.id).equal(this.#user.id);
         where(note.text).equal(note.post.title);
       }, true);
-      text = this.note.text;
+      text = this.#note.text;
     }
 
     await expect(Titled.query()).resolves.toEqual([]);
@@ -378,14 +378,15 @@ describe("reads", () => {
     await seed();
 
     class Inner extends View {
-      private post = join(Post);
-      title = this.post.title;
+      #post = join(Post);
+      title = this.#post.title;
     }
 
     class Outer extends View {
-      private post = join(Post);
-      protected inner = join(Inner, (inner, where) => { where(inner.id).equal(this.post.id); });
-      title = this.post.title;
+      #post = join(Post);
+      // @ts-expect-error - joined only for its condition
+      #inner = join(Inner, (inner, where) => { where(inner.id).equal(this.#post.id); });
+      title = this.#post.title;
     }
 
     await expect(Outer.count()).resolves.toBe(3);
@@ -414,37 +415,37 @@ describe("reads", () => {
     }
 
     class Seated extends View {
-      private guest = join(Guest);
-      private seat = join(Seat, (seat, where) => {
-        where(seat.row).equal(this.guest.row);
-        where(seat.place).equal(this.guest.place);
+      #guest = join(Guest);
+      #seat = join(Seat, (seat, where) => {
+        where(seat.row).equal(this.#guest.row);
+        where(seat.place).equal(this.#guest.place);
       });
 
-      name = this.seat.name;
+      name = this.#seat.name;
     }
 
     class Partly extends View {
-      private guest = join(Guest);
-      private seat = join(Seat, (seat, where) => { where(seat.row).equal(this.guest.row); });
-      name = this.seat.name;
+      #guest = join(Guest);
+      #seat = join(Seat, (seat, where) => { where(seat.row).equal(this.#guest.row); });
+      name = this.#seat.name;
     }
 
     class Bare extends View {
-      private seat = join(Seat);
-      name = this.seat.name;
+      #seat = join(Seat);
+      name = this.#seat.name;
     }
 
     class Named extends View {
-      private seat = join(Seat);
+      #seat = join(Seat);
       id = key(() => [this.row, this.place]);
-      row = this.seat.row;
-      place = this.seat.place;
-      name = this.seat.name;
+      row = this.#seat.row;
+      place = this.#seat.place;
+      name = this.#seat.name;
     }
 
     class Whole extends View {
-      private seat = join(Seat);
-      id = this.seat.id;
+      #seat = join(Seat);
+      id = this.#seat.id;
     }
 
     await Memory.new({ Seat, Guest });
@@ -458,10 +459,10 @@ describe("reads", () => {
     await expect(Named.query({ id: isNull() as Any })).rejects.toThrow("composite key");
 
     class Turned extends View {
-      private seat = join(Seat);
+      #seat = join(Seat);
       id = key(() => [this.place, this.row]);
-      row = this.seat.row;
-      place = this.seat.place;
+      row = this.#seat.row;
+      place = this.#seat.place;
     }
 
     expect(() => Turned.fields).toThrow("isn't the key of Seat");
@@ -497,8 +498,8 @@ describe("reads", () => {
     const made = vi.fn();
 
     class Watched extends View {
-      private user = join(User);
-      name = this.user.name;
+      #user = join(User);
+      name = this.#user.name;
       new(){ made(); }
     }
 
@@ -519,8 +520,8 @@ describe("reads", () => {
     }
 
     class Card extends View {
-      private post = join(Hidden);
-      title = this.post.title;
+      #post = join(Hidden);
+      title = this.#post.title;
     }
 
     await expect(Card.query()).resolves.toEqual([{ id: 3, title: "Hidden" }]);
@@ -531,9 +532,9 @@ describe("reads", () => {
     await seed();
 
     class Dated extends View {
-      private post = join(Post);
-      draft = this.post.draft;
-      edited = this.post.author.edited;
+      #post = join(Post);
+      draft = this.#post.draft;
+      edited = this.#post.author.edited;
     }
 
     const { edited } = await User.get(1);
@@ -547,10 +548,10 @@ describe("reads", () => {
     await seed();
 
     class Labelled extends View {
-      private tag = join(Tag);
-      private card = join(PostCard, (card, where) => { where(card.id).equal(this.tag.post); });
-      label = this.tag.label;
-      by = this.card.by;
+      #tag = join(Tag);
+      #card = join(PostCard, (card, where) => { where(card.id).equal(this.#tag.post); });
+      label = this.#tag.label;
+      by = this.#card.by;
     }
 
     await expect(Labelled.query({ id: asc() })).resolves.toEqual([{ id: 1, label: "a", by: "Ann" }, { id: 2, label: "b", by: "Ann" }]);
@@ -609,13 +610,13 @@ describe("writes", () => {
     await db;
 
     class TagLabel extends View {
-      private tag = join(Tag);
-      label = this.tag.label;
+      #tag = join(Tag);
+      label = this.#tag.label;
     }
 
     class TeamName extends View {
-      private team = join(Team);
-      title = this.team.name;
+      #team = join(Team);
+      title = this.#team.name;
     }
 
     await expect(TeamName.insert({ title: "x" })).resolves.toEqual({ id: 1, title: "x" });
@@ -632,9 +633,9 @@ describe("writes", () => {
     await seed();
 
     class ByName extends View {
-      private user = join(User);
-      id = this.user.name;
-      bio = this.user.bio;
+      #user = join(User);
+      id = this.#user.name;
+      bio = this.#user.bio;
     }
 
     expect((await ByName.get("Ann")).bio).toBe("hi");
@@ -662,9 +663,9 @@ describe("mistakes", () => {
     const { Post, Tag } = setup();
 
     class Bad extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id); });
-      label = this.tag.label;
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#post.id); });
+      label = this.#tag.label;
     }
 
     await expect(Bad.query()).rejects.toThrow("Bad can repeat a row for each Tag");
@@ -680,27 +681,27 @@ describe("mistakes", () => {
     }
 
     class Own extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => {
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => {
         where(tag.id).equal(tag.post);
-        where(tag.post).over(this.post.id);
+        where(tag.post).over(this.#post.id);
       });
-      label = this.tag.label;
+      label = this.#tag.label;
     }
 
     class Empty extends View {
-      private post = join(Post);
-      private slug = join(Slug, (slug, where) => {
+      #post = join(Post);
+      #slug = join(Slug, (slug, where) => {
         where(slug.code).equal(null);
-        where(slug.post).equal(this.post.id);
+        where(slug.post).equal(this.#post.id);
       });
-      code = this.slug.code;
+      code = this.#slug.code;
     }
 
     class Tagged extends View {
-      private post = join(Post);
-      private tag = join(PostTag, (tag, where) => { where(tag.title).equal(this.post.title); });
-      label = this.tag.label;
+      #post = join(Post);
+      #tag = join(PostTag, (tag, where) => { where(tag.title).equal(this.#post.title); });
+      label = this.#tag.label;
     }
 
     await Slug.insert({ post: 1 });
@@ -716,33 +717,28 @@ describe("mistakes", () => {
     class None extends View {}
 
     class First extends View {
-      private post = join(Post, () => {}, true);
-      title = this.post.title;
+      #post = join(Post, () => {}, true);
+      title = this.#post.title;
     }
 
     class Grouped extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => {
-        where(tag.id).equal(this.post.id);
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => {
+        where(tag.id).equal(this.#post.id);
         where(where(tag.label).equal("a"), where(tag.label).equal("b"));
       }, true);
-      label = this.tag.label;
+      label = this.#tag.label;
     }
 
     class Note extends Type {
       author = one(PublicUser);
     }
 
-    class Late extends View {
-      user = join(User);
-      name = this.user.name;
-    }
-
     let kept: Any;
 
     class Leaks extends View {
-      private user = kept = join(User);
-      name = this.user.name;
+      #user = kept = join(User);
+      name = this.#user.name;
     }
 
     await expect(None.query()).rejects.toThrow("None joins no class");
@@ -751,7 +747,6 @@ describe("mistakes", () => {
     expect(() => Note.fields.get("author")!.reference).toThrow("cannot relate to PublicUser, a View");
     expect(() => { PublicUser.connection = db as Any; }).toThrow("uses the connection of the class it joins");
     expect(() => { PublicUser.table = "x"; }).toThrow("it has no table");
-    expect([...Late.fields.keys()]).toEqual(["id", "name"]);
 
     void Leaks.fields;
     expect(() => kept.name).toThrow("only read by its own fields");
@@ -774,8 +769,8 @@ describe("mistakes", () => {
     }
 
     class Shown extends View {
-      private item = join(Item);
-      name = this.item.name;
+      #item = join(Item);
+      name = this.#item.name;
     }
 
     Object.defineProperty(Memory.new({ Item }), "prepare", { value: undefined });
@@ -786,10 +781,10 @@ describe("mistakes", () => {
     const { Post, Tag } = setup();
 
     class Bad extends View {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => { where(tag.label).equal("a"); });
-      id = this.tag.id;
-      title = this.post.title;
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => { where(tag.label).equal("a"); });
+      id = this.#tag.id;
+      title = this.#post.title;
     }
 
     await expect(Bad.query()).rejects.toThrow("without a condition");
@@ -799,15 +794,15 @@ describe("mistakes", () => {
     const { User } = setup();
 
     class Own extends View {
-      private user = join(User);
-      name = this.user.name;
+      #user = join(User);
+      name = this.#user.name;
       extra = str();
     }
 
     class Typo extends View {
-      private user = join(User);
+      #user = join(User);
       // @ts-expect-error
-      name = this.user.nmae;
+      name = this.#user.nmae;
     }
 
     class Plain extends Type {
@@ -815,8 +810,8 @@ describe("mistakes", () => {
     }
 
     class Sum extends View {
-      private user = join(User);
-      next = this.user.id + 1;
+      #user = join(User);
+      next = this.#user.id + 1;
     }
 
     for (let i = 0; i < 2; i++) {
@@ -833,56 +828,58 @@ describe("mistakes", () => {
     const { seed, Post, PublicUser, User } = setup();
     await seed();
 
+    class Shown extends View {
+      author = join(PublicUser);
+      name = this.author.name;
+    }
+
+    class Private extends View {
+      private author = join(PublicUser);
+      name = this.author.name;
+    }
+
     class Relation extends View {
-      private post = join(Post);
-      author = this.post.author;
+      #post = join(Post);
+      author = this.#post.author;
     }
 
     class Again extends View {
-      private user = join(PublicUser);
-      name = this.user.name;
-      author = this.user;
+      #user = join(PublicUser);
+      name = this.#user.name;
+      author = this.#user;
     }
 
     class Shape extends View {
-      private user = join(User);
-      author = { name: this.user.name };
+      #user = join(User);
+      author = { name: this.#user.name };
     }
 
     class Listed extends View {
-      private user = join(User);
-      author = [{ of: [this.user.name] }];
+      #user = join(User);
+      author = [{ of: [this.#user.name] }];
     }
 
     class Held extends View {
-      private user = join(User);
-      author = { user: this.user };
+      #user = join(User);
+      author = { user: this.#user };
     }
 
     class Spread extends View {
-      private user = join(User);
-      author = { ...this.user };
+      #user = join(User);
+      author = { ...this.#user };
     }
 
-    for (const type of [Relation, Again, Shape, Listed, Held, Spread])
+    for (const type of [Shown, Private, Relation, Again, Shape, Listed, Held, Spread])
       for (let i = 0; i < 2; i++)
-        expect(() => type.fields).toThrow(`${type.name}.author isn't one column`);
-
-    class Assigned extends View {
-      private user = join(User);
-      name = this.user.name;
-      protected all: unknown = Object.assign(this, this.user);
-    }
-
-    expect(() => Assigned.fields).toThrow("can't spread a join");
+        expect(() => type.fields).toThrow(`${type.name}.author holds more than one column - keep a join in a # field`);
 
     const loop: Any = { text: "own", at: new Date(0), tags: [1] };
 
     loop.self = loop;
 
     class Extra extends View {
-      private user = join(PublicUser);
-      name = this.user.name;
+      #user = join(PublicUser);
+      name = this.#user.name;
       note = loop;
     }
 
@@ -895,13 +892,13 @@ describe("mistakes", () => {
     const { Post, Tag } = setup();
 
     class Limited extends View {
-      private post = join(Post, (_, where) => { where(1); });
-      title = this.post.title;
+      #post = join(Post, (_, where) => { where(1); });
+      title = this.#post.title;
     }
 
     class Wider extends View {
-      private post = join(Post, (post, where) => { where(where(Tag).post).equal(post.id); });
-      title = this.post.title;
+      #post = join(Post, (post, where) => { where(where(Tag).post).equal(post.id); });
+      title = this.#post.title;
     }
 
     await expect(Limited.query()).rejects.toThrow("conditions only");
@@ -994,14 +991,14 @@ describe("served", () => {
     }
 
     class OnlyBob extends Ruled {
-      private user = join(Bob);
-      name = this.user.name;
-      bio = this.user.bio;
+      #user = join(Bob);
+      name = this.#user.name;
+      bio = this.#user.bio;
     }
 
     class Again extends Ruled {
-      private bob = join(OnlyBob);
-      bio = this.bob.bio;
+      #bob = join(OnlyBob);
+      bio = this.#bob.bio;
     }
 
     for (const type of [OnlyBob, Again]) {
@@ -1042,9 +1039,9 @@ describe("served", () => {
     await seed();
 
     class Bad extends Ruled {
-      private post = join(Post);
-      private tag = join(Tag, (tag, where) => { where(tag.post).equal(this.post.id); });
-      label = this.tag.label;
+      #post = join(Post);
+      #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#post.id); });
+      label = this.#tag.label;
     }
 
     Bad.read = () => true;
@@ -1061,15 +1058,15 @@ describe("served", () => {
     }
 
     class Keyed extends View {
-      private account = join(Account);
-      id = this.account.secret;
+      #account = join(Account);
+      id = this.#account.secret;
     }
 
     class Parts extends View {
-      private account = join(Account);
+      #account = join(Account);
       id = key(() => [this.name, this.secret]);
-      name = this.account.name;
-      secret = this.account.secret;
+      name = this.#account.name;
+      secret = this.#account.secret;
     }
 
     expect(() => Keyed.fields).toThrow("secret is kept from clients");
@@ -1084,9 +1081,9 @@ describe("served", () => {
     }
 
     class Shown extends Ruled {
-      private account = join(Account);
-      name = this.account.name;
-      secret = this.account.secret;
+      #account = join(Account);
+      name = this.#account.name;
+      secret = this.#account.secret;
     }
 
     await Memory.new({ Account });

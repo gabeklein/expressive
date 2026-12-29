@@ -756,12 +756,12 @@ A class extending `View` holds columns of other classes - some of one table's, o
 import { join, View } from '@expressive/sql';
 
 export class PostCard extends View {
-  private post = join(Post, (post, where) => {
+  #post = join(Post, (post, where) => {
     where(post.draft).equal(false);
   });
 
-  title = this.post.title;
-  by = this.post.author.name; // through a relation
+  title = this.#post.title;
+  by = this.#post.author.name; // through a relation
 
   protected static read() {
     return !!Session.get().user;
@@ -772,20 +772,20 @@ await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
 await PostCard.get(1);
 ```
 
-It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation, an object of columns, or a join another field holds throws. Mark each join `private`, so it isn't taken for part of the row. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
 
 A join after the first needs a condition comparing its columns to one from a join above it:
 
 ```ts
 class PostTag extends View {
-  private post = join(Post);
-  private tag = join(Tag, (tag, where) => {
-    where(tag.post).equal(this.post.id);
+  #post = join(Post);
+  #tag = join(Tag, (tag, where) => {
+    where(tag.post).equal(this.#post.id);
   });
 
-  id = this.tag.id; // a post has many tags, so its id would repeat
-  title = this.post.title;
-  label = this.tag.label;
+  id = this.#tag.id; // a post has many tags, so its id would repeat
+  title = this.#post.title;
+  label = this.#tag.label;
 }
 ```
 
