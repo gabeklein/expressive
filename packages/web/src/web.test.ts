@@ -162,6 +162,7 @@ it("will open pages in the document the root layout writes, with its scripts", {
   edit("app/index.tsx", LAYOUT("Two", "", `throw new Error("no window");`));
   await vi.waitFor(async () => expect(await open()).toContain("<title>App</title>"));
   await open();
+  expect((await at(".expressive/script/app/theme.ts")).headers.get("content-type")).toBe("text/html");
   expect(warn.mock.calls).toEqual([["The <html> of app/index.tsx did not render in Node, so the document is without it until scripts load: no window"]]);
 });
 

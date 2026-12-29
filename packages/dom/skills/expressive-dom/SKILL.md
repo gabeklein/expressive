@@ -350,7 +350,7 @@ render() {
 
 `<html>`, `<head>` and `<body>` rendered below a container stand for the document's own:
 
-- Attributes of `<html>` and `<body>` go to the real elements and stay live - `<html lang={this.locale}>`. `className` adds to the classes already there; anything else replaces, the innermost element's over the rest. Unmounting restores what was there. Only attributes: a `ref` or listener gets a detached stand-in.
+- Attributes of `<html>` and `<body>` go to the real elements and stay live - `<html lang={this.locale}>`. `className` adds to the classes already there; anything else replaces. Of several `<html>` or `<body>`, the innermost says each attribute it has, `className` whole. Unmounting restores what was there - a value the same as theirs counts as written by the server for them, and goes. Only attributes: a `ref` or listener gets a detached stand-in.
 - Children of `<html>` and `<body>` render in place. Children of `<head>` hoist as above; anything else in it, as `<script>` and `<style>`, neither shows nor runs - it is for the server's `shell`.
 
 ## Server rendering

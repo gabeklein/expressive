@@ -503,7 +503,7 @@ describe('hydrate', () => {
     const Icons = () => <link rel="icon" href="/i.svg" />;
     const Page = () => <><title>Page</title><h1>hi</h1></>;
     const App = () => (
-      <html lang="en">
+      <html lang="en" className="app">
         <head><title>Site</title><Icons /></head>
         <body><main><Page /></main></body>
       </html>
@@ -513,6 +513,7 @@ describe('hydrate', () => {
 
     root.innerHTML = html;
     document.head.innerHTML = head;
+    document.documentElement.className = 'app';
 
     const main = root.querySelector('main');
     const unmount = hydrate(<App />, root);
@@ -525,6 +526,7 @@ describe('hydrate', () => {
     unmount();
     expect(document.head.innerHTML).toBe('');
     expect(document.documentElement.hasAttribute('lang')).toBe(false);
+    expect(document.documentElement.hasAttribute('class')).toBe(false);
   });
 
   it('will take a stylesheet from the server and drop it with the page, though the head changes before it loads', async () => {
@@ -553,6 +555,53 @@ describe('hydrate', () => {
 
     unmount();
     expect(sheets()).toHaveLength(0);
+  });
+
+  it('will drop what the server wrote on the document once nothing says it', async () => {
+    class Layout extends Component {
+      tone?: string = 'red';
+      name?: string = 'site';
+      render() { return <html data-tone={this.tone} data-theme="light" className={this.name}><i /></html>; }
+    }
+
+    let layout!: Layout;
+    const App = () => <Layout is={(is) => void (layout = is)} />;
+    const { html } = await renderToString(<App />, { shell: true });
+    const root = attached();
+    const { documentElement: to } = document;
+
+    root.innerHTML = html;
+    to.dataset.tone = 'red';
+    to.dataset.theme = 'dark';
+    to.className = 'site early';
+
+    const unmount = hydrate(<App />, root);
+
+    expect([to.className, to.dataset.theme]).toEqual(['site early', 'light']);
+
+    layout.tone = layout.name = undefined;
+    await flushMicrotasks();
+    expect([to.hasAttribute('data-tone'), to.className]).toEqual([false, 'early']);
+
+    unmount();
+    expect([to.className, to.dataset.theme]).toEqual(['early', 'dark']);
+    to.removeAttribute('class');
+    to.removeAttribute('data-theme');
+  });
+
+  it('will drop a stylesheet from the server where the page leaves before it loads', async () => {
+    const App = () => <link rel="stylesheet" href="data:text/css," />;
+    const { html, head } = await renderToString(<App />);
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+
+    const unmount = hydrate(<App />, root);
+
+    expect(document.head.querySelectorAll('link')).toHaveLength(2);
+    unmount();
+    expect(document.head.querySelectorAll('link')).toHaveLength(0);
   });
 
   it('will replace the server copy of a head element', async () => {

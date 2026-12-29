@@ -27,8 +27,8 @@ const STYLE = new RegExp(`<style ${PRERENDERED}>[\\s\\S]*?</style>\\n`);
 const DETAIL = /^(og:(?:image|video|audio)):.+/;
 const ATTRIBUTE = /([^\s=>"'/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
 
-const NAMED = /\s+([^\s=>"'/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g;
-const OPENING = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<(html|body)\b((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
+const NAMED = /([^\s=>"'/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g;
+const OPENING = /<!--[\s\S]*?-->|<(script|style|noscript|template)\b[\s\S]*?<\/\1\s*>|<(?:(html|body)(?=[\s/>])|[a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
 
 /** What `@expressive/dom/server` renders a page to. */
 export interface Rendered {
@@ -80,9 +80,10 @@ function dressed(html: string, around: Rendered["shell"]) {
 
     if (!attributes) return whole;
 
-    const said = new Set([...attributes.matchAll(NAMED)].map(([, name]) => name));
+    const said = new Set([...attributes.matchAll(NAMED)].map(([, name]) => name.toLowerCase()));
+    const kept = [...own!.matchAll(NAMED)].filter(([, name]) => !said.has(name.toLowerCase())).map(([attribute]) => ` ${attribute}`);
 
-    return `<${tag}${own!.replace(NAMED, (match, name) => (said.has(name.toLowerCase()) ? "" : match))}${attributes}>`;
+    return `<${tag}${kept.join("")}${attributes}>`;
   });
 }
 

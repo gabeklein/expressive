@@ -286,6 +286,10 @@ describe('head elements', () => {
 
     expect(said()).toEqual(['fr', 'site dark', '1', 'red']);
 
+    outer.name = 'page dark';
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', 'red']);
+
     outer.name = 'page';
     await flushMicrotasks();
     expect(said()).toEqual(['fr', 'dark page', '1', 'red']);
@@ -299,7 +303,7 @@ describe('head elements', () => {
     expect(html.lang).toBe('en');
 
     release();
-    expect([html.className, html.hasAttribute('lang'), html.hasAttribute('data-a')]).toEqual(['dark site', false, false]);
+    expect([html.className, html.hasAttribute('lang'), html.hasAttribute('data-a')]).toEqual(['dark', false, false]);
     html.removeAttribute('class');
   });
 
