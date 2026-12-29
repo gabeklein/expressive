@@ -315,7 +315,7 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - `where(a, b)` groups conditions with `or`; a group inside a group alternates to `and`.
 - Comparisons - `equal`, `not`, `over`, `under` (`true` for or-equal), `in`. `where(table).match({ ... })` adds an `equal` per key; a relation takes a table - `match({ author: user })` - on a server, not a client.
 - A `one()` relation joins on access - inner when required, left when nullable or read through a left join; a condition on its columns filters rows. `where(Other)` adds a table and needs a condition tying it to the first, directly or through others - `where(other.email).equal(user.email)` - else on SQL the query throws `Table other has no joins.` `where(Other, true)` left joins.
-- `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from.
+- `where(Class, a, b)` inserts several rows. `where(rows)` uses an array of objects as a table, to join against or insert from. Both take plain values - a column, math or `now` in one throws.
 - A template's argument is a placeholder for one value, read once - to compare with, list in `in([a, b])`, write, select or use in math (numbers only). Don't branch on it. As a limit, a whole list or row, or part of a JSON value it throws.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
