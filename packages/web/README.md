@@ -1057,6 +1057,10 @@ Every page opens in it, prerendered or not: dev and the build render the `Layout
 page can return it from that page's function instead. Charset, viewport, `#root` and the entry script
 are added for you.
 
+What the `Layout` makes from the path, such as a canonical link or JSON-LD, is on each prerendered
+page and left out of `200.html`. An inline `<script>` or `<style>` in the `<head>`, and a `<base>`,
+stay as the page was served.
+
 `<script src="./theme.ts">` names a file beside the route. It is bundled on its own as a classic
 script, which runs before the first paint, or as a module with `type="module"`. It can import other
 scripts and JSON, but no server code. Other assets belong in `public/`.

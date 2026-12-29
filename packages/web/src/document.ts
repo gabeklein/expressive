@@ -6,7 +6,7 @@ import { fill, type Rendered } from "./shell";
 
 /** In what a layout made from the path of the page, here none. */
 const NOWHERE = /expressivenowhere/i;
-const TAG = /<(?:(?:base|link|meta)\b(?:"[^"]*"|[^">])*|title\b[^>]*>[^<]*<\/title)>/g;
+const ELEMENT = /<(script|style|title|noscript|template)(?=[\s>])(?:"[^"]*"|[^">])*>[^]*?<\/\1\s*>|<(?:base|link|meta)(?=[\s>])(?:"[^"]*"|[^">])*>/g;
 const ATTRIBUTE = / ([^\s=]+)="([^"]*)"/g;
 const WRITES = /<html[\s>]/;
 
@@ -15,6 +15,8 @@ export interface Outlined {
   shell: string;
   /** Whether the root route wrote an `<html>`. */
   written: boolean;
+  /** Of what a page's `<head>` holds besides title, meta and link elements, what `shell` is without. */
+  own(head: string): string;
   /** Why it could not be rendered. */
   error?: Error;
 }
@@ -30,6 +32,8 @@ export function entryOf(root: string): string {
   return [join(root, "app.tsx"), join(root, "src/app.tsx")].find(existsSync)!;
 }
 
+const whole = (head: string) => head;
+
 /** Put what surrounds every page into `shell`, warning where the root route writes an `<html>` that isn't there. */
 export async function outlined(shell: string, root: string, document: () => Promise<unknown>, place: Place, warn: (message: string) => void): Promise<Outlined> {
   const entry = entryOf(root);
@@ -42,13 +46,22 @@ export async function outlined(shell: string, root: string, document: () => Prom
   } catch (error) {
     if (writes()) warn(`The <html> of ${name} did not render in Node, so the document is without it until scripts load: ${(error as Error).message}`);
 
-    return { shell, written: false, error: error as Error };
+    return { shell, written: false, own: whole, error: error as Error };
   }
 
-  if (found?.shell) return { shell: around(shell, { ...found, shell: await placed(found.shell, entry, place) }), written: true };
+  if (found?.shell) {
+    const made = (found.shell.head.match(ELEMENT) || []).map(element => NOWHERE.test(element));
+
+    return {
+      shell: around(shell, { ...found, shell: await placed({ ...found.shell, head: unmade(found.shell.head) }, entry, place) }),
+      written: true,
+      own: head => (head.match(ELEMENT) || []).filter((_, i) => made[i]).join(""),
+    };
+  }
+
   if (writes()) warn(`The <html> of ${name} surrounds only some pages, so the document is without it until scripts load. ${LAYOUT}`);
 
-  return { shell, written: false };
+  return { shell, written: false, own: whole };
 }
 
 export const LAYOUT = "Return it from the `Layout` of a Route in app/index.tsx.";
@@ -62,12 +75,12 @@ export async function placed(shell: NonNullable<Rendered["shell"]>, entry: strin
 function around(shell: string, document: Rendered) {
   const { html, body, head } = document.shell!;
 
-  return fill(shell, { path: "/", files: [] }, { ...document, html: "", head: tags(document.head), shell: { html: attributes(html), body: attributes(body), head: tags(head) } })
+  return fill(shell, { path: "/", files: [] }, { ...document, html: "", head: unmade(document.head), shell: { html: attributes(html), body: attributes(body), head } })
     .replace(/ data-prerender(-\w+)?="[^"]*"/g, "")
     .replace(/(<(?:title|meta|link)) data-prerender/g, "$1");
 }
 
-const tags = (head: string) => head.replace(TAG, tag => (NOWHERE.test(tag) ? "" : tag));
+const unmade = (head: string) => head.replace(ELEMENT, element => (NOWHERE.test(element) ? "" : element));
 
 const attributes = (all: string) => all.replace(ATTRIBUTE, (own, name, value: string) => {
   if (!NOWHERE.test(value)) return own;

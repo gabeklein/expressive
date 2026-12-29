@@ -510,6 +510,7 @@ export default class Site extends Route {
 
 - An app of one page may return it from that page's function (`app/index.tsx` or `app.tsx`). With more routes, a function index is one page among them - use `Layout`. A build fails for an `<html>` that surrounds only some pages.
 - Every page opens in it, prerendered or not. Dev and the build render the `Layout` in Node down to `<body>`, for no page in particular: no page runs, and `this.path` or params say nothing. If it throws, calls the server or takes over 5s, a warning says why and pages open in the default document until scripts load.
+- What it makes from the path - a canonical link, JSON-LD - is on each prerendered page and left out of `200.html`. An inline `<script>` or `<style>` and a `<base>` in the head stay as served.
 - Charset, viewport, `#root` and the entry script are added.
 - In the browser, attributes of `<html>` and `<body>` and the head's `<title>`, `<meta>` and `<link>` stay live, and a page's own replace them (`expressive-dom/SKILL.md#head-elements`).
 - `<script src="./file.ts">`, relative to the route file, is bundled on its own: classic, so it runs before the first paint, or after parsing with `type="module"`. It runs once per page load, never on a render. It imports scripts and JSON only; `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file. A `src` starting with `/` or a URL is left as written.
