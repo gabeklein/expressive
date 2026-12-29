@@ -49,11 +49,7 @@ test("gives an entity a server function returns as the client's class, writable 
   await expect(page.locator("output")).toHaveText("An entry: Persuasion (same)");
 });
 
-test("loads a relation whose class only another page names", async ({ page, open }) => {
-  await open("/shelves");
-  await page.getByRole("button", { name: "Count shelves" }).click();
-  await expect(page.locator("output")).toHaveText(/true|false/);
-
+test("loads a relation whose class no page names", async ({ page, open }) => {
   await open("/journal");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator("#root p")).toHaveText("Entry: Dune");
@@ -75,7 +71,7 @@ test.describe("a class no rule covers", () => {
 test.describe("a class behind a gate", () => {
   test.use({ thrown: ["Author was refused by its server as it was imported: Admins only."] });
 
-  test("is joined by a page's Query only through its own gates, and reported where its module loads outside them", async ({ page, open, context, baseURL }) => {
+  test("is reached through a class that leads to it by its own rule, and called itself only past the gate", async ({ page, open, context, baseURL }) => {
     const output = page.locator("output");
     const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
 
@@ -88,14 +84,14 @@ test.describe("a class behind a gate", () => {
     await expect(output).toHaveText("Counted Dune, Emma");
 
     await click("Bylines");
-    await expect(output).toHaveText("Refused: Admins only.");
+    await expect(output).toHaveText("Emma by Ann; Dune by Ann (Admins only.)");
+
+    await click("Sign");
+    await expect(page.locator("footer")).toHaveText("by Ann");
 
     await context.addCookies([{ name: "admin", value: "root", url: baseURL! }]);
     await click("Bylines");
     await expect(output).toHaveText("Emma by Ann; Dune by Ann (1 on file)");
-
-    await click("Sign");
-    await expect(page.locator("footer")).toHaveText("by Ann");
   });
 });
 

@@ -83,23 +83,18 @@ export default class Journal extends Route {
     const { tag } = this;
     const { Author } = await import("../../api/admin/authors");
 
-    try {
-      const rows = await Query(where => {
-        const entry = where(Entry);
+    const rows = await Query(where => {
+      const entry = where(Entry);
 
-        where(entry.tag).equal(tag);
-        where(entry.id).asc();
+      where(entry.tag).equal(tag);
+      where(entry.id).asc();
 
-        return { text: entry.text, by: entry.author.name };
-      });
+      return { text: entry.text, by: entry.author.name };
+    });
 
-      const authors = await Author.query();
+    const filed = await Author.query().then(({ length }) => `${length} on file`, error => error.message);
 
-      this.shown = `${rows.map(row => `${row.text} by ${row.by}`).join("; ")} (${authors.length} on file)`;
-    }
-    catch (error) {
-      this.shown = `Refused: ${(error as Error).message}`;
-    }
+    this.shown = `${rows.map(row => `${row.text} by ${row.by}`).join("; ")} (${filed})`;
   }
 
   async shelve() {
