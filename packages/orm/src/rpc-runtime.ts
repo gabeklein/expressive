@@ -260,6 +260,21 @@ class Type extends Model {
     return type as typeof Type;
   }
 
+  /** The entity for a row a call returned - what was sent if it lacks a key. Throws a promise of the schema until it arrives. */
+  protected static fromServer(this: Class, sent: any){
+    const { schema: known } = served(this);
+
+    if (!known)
+      throw schema(this);
+
+    if (!known.key.every(name => sent?.[name] != null))
+      return sent;
+
+    const row = Object.entries(sent).filter(([name]) => Object.hasOwn(known.fields, name) || name != "is" && !(name in this.prototype));
+
+    return settle(this, read(Object.fromEntries(row)));
+  }
+
   /**
    * The properties a `Query` builds on, from the class's schema.
    *

@@ -20,7 +20,10 @@ test("inserts, lists, edits and deletes rows of a server module's entity class",
   await expect(output).toHaveText(/^Entry: Dune #\d+ dated$/);
   await expect(first).toHaveText("Entry: Dune");
 
+  const added = await output.textContent();
+
   await click("Add");
+  await expect(output).not.toHaveText(added!);
   await click("List");
   await expect(output).toHaveText("Entry: Dune; Entry: Dune (same first)");
 
@@ -36,6 +39,14 @@ test("inserts, lists, edits and deletes rows of a server module's entity class",
 
   await click("List");
   await expect(output).toHaveText("Entry: Dune");
+});
+
+test("gives an entity a server function returns as the client's class, writable through it", async ({ page, open }) => {
+  await open("/journal");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator("output")).toHaveText(/^Entry: Dune/);
+  await page.getByRole("button", { name: "Latest" }).click();
+  await expect(page.locator("output")).toHaveText("An entry: Persuasion (same)");
 });
 
 test.describe("a class no rule covers", () => {

@@ -16,6 +16,10 @@ export class Table {
     return rows.get(this) ?? rows.set(this, []).get(this);
   }
 
+  toJSON() {
+    return { ...this };
+  }
+
   static server() {
     return ({ add }) => (add ? this.add(add) : this.all());
   }

@@ -570,7 +570,7 @@ abstract class Type extends Model {
   }
 
   /**
-   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read.
+   * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read, an empty one as `null`.
    *
    * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
    */
@@ -582,7 +582,7 @@ abstract class Type extends Model {
       const field = fields.get(key)!;
 
       return field.read || key == "id" || parts.includes(field);
-    }));
+    }).map(([key, value]) => [key, value ?? null]));
   }
 
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */

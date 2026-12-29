@@ -45,6 +45,7 @@ interface Runtime {
   handler: (tree: import("../route").Tree, options: import("../http/call").HandlerOptions & { dev: boolean; signatures: Record<string, import("../call").Signature> }) => (request: Request) => Promise<Response | undefined>;
   route: typeof import("../route").route;
   scoped: typeof import("../http/call").scoped;
+  serverFor: typeof import("../remote").serverFor;
   verify: typeof import("../call").verify;
 }
 
@@ -246,7 +247,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
         return `import app from ${from};\nimport { scoped } from "@expressive/rpc/http";\nimport { bind } from "@expressive/rpc/protocol";\n\nexport * from ${from};\nconst scope = scoped(app);\nconst run = scope?.fetch;\nexport default run ? Object.assign(scope, { fetch(request, env, ...rest) { if (env) bind(request, env, rest[0]); return run.call(scope, request, env, ...rest); } }) : scope;\n`;
       }
       if (id === ENTRY) return `import { handle } from "@expressive/rpc/calls";\nimport { bind } from "@expressive/rpc/protocol";\n\nexport default { async fetch(request, env, ctx) { if (env) bind(request, env, ctx); return (await handle(request)) ?? env?.ASSETS?.fetch(request) ?? new Response("Not found.", { status: 404 }); } };\n`;
-      if (id === RUNTIME) return `export { handler, route, scoped } from "@expressive/rpc/http";\nexport { bind, install, verify } from "@expressive/rpc/protocol";\n`;
+      if (id === RUNTIME) return `export { handler, route, scoped } from "@expressive/rpc/http";\nexport { bind, install, serverFor, verify } from "@expressive/rpc/protocol";\n`;
       if (this.environment.config.consumer !== "client") return;
 
       const file = id.split("?")[0];
@@ -313,14 +314,14 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       let installed: unknown;
 
       const runtime = async (): Promise<Runtime> => {
-        const { bind, handler, install, route, scoped, verify } = await runner.import(RUNTIME);
+        const { bind, handler, install, route, scoped, serverFor, verify } = await runner.import(RUNTIME);
 
         if (installed !== install) {
           installed = install;
           install();
         }
 
-        return { bind, handler, route, scoped, verify };
+        return { bind, handler, route, scoped, serverFor, verify };
       };
 
       const loader = async (pattern: string[]) => {
@@ -333,7 +334,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
       };
 
       const handle = async (request: Request) => {
-        const { handler, route, verify } = await runtime();
+        const { handler, route, serverFor, verify } = await runtime();
         const gates = new Map<string, () => Promise<unknown>>();
         const seen = new Set<string>();
 
@@ -350,7 +351,7 @@ export function rpc({ dir = "api", test, entry, env, base: path = "" }: Options 
             if (gate) gates.set(key, gate);
           }
 
-        const { tree, errors, signatures } = await manifest.build(gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports), base);
+        const { tree, errors, signatures } = await manifest.build(serverFor, gates, file => runner.import(file), route, (file, exports) => verify(relative(root, file), exports), base);
 
         return handler(tree, { dev: true, base, errors, signatures })(request);
       };

@@ -1,7 +1,7 @@
 import { Route } from "@expressive/web";
 import { Query, asc, type Type } from "@expressive/orm";
 
-import { Entry, byline } from "../../api/journal";
+import { Entry, byline, latest } from "../../api/journal";
 
 class Shown extends Entry {
   get label() {
@@ -32,6 +32,14 @@ export default class Journal extends Route {
 
   async edit() {
     await this.first!.set({ text: "Emma" });
+  }
+
+  async latest() {
+    const { entry } = await latest(this.tag);
+
+    await entry.set({ text: "Persuasion" });
+
+    this.shown = `${entry instanceof Entry ? "An entry" : "A row"}: ${entry.text}${entry === await Entry.one({ id: entry.id }) ? " (same)" : ""}`;
   }
 
   async remove() {
@@ -94,7 +102,7 @@ export default class Journal extends Route {
   }
 
   render() {
-    const { first, shown, add, list, edit, remove, sealed, count, bylines } = this;
+    const { first, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -102,6 +110,7 @@ export default class Journal extends Route {
         <button onClick={add}>Add</button>
         <button onClick={list}>List</button>
         <button onClick={edit}>Edit</button>
+        <button onClick={latest}>Latest</button>
         <button onClick={remove}>Remove</button>
         <button onClick={sealed}>Sealed</button>
         <button onClick={count}>Count</button>

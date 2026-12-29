@@ -8,7 +8,11 @@ export class Table {
       static async all() {
         const rows = await send({});
 
-        return rows.map(row => Object.assign(new this(), row));
+        return rows.map(row => this.fromServer(row));
+      }
+
+      static fromServer(row) {
+        return Object.assign(new this(), row);
       }
     };
   }

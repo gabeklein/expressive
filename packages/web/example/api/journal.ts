@@ -27,8 +27,14 @@ export class Draft extends Type {
 
 Memory.new({ Author, Entry, Draft });
 
-export async function byline() {
-  const author = await Author.one({ name: "Ann" }, false) ?? await Author.insert({ name: "Ann" });
+export async function latest(tag: string) {
+  return { entry: await Entry.one({ tag }) };
+}
 
-  return author.id;
+let ann: Promise<Pick<Author, "id">> | undefined;
+
+export async function byline() {
+  const { id } = await (ann ||= Author.insert({ name: "Ann" }));
+
+  return id;
 }

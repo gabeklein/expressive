@@ -310,6 +310,53 @@ describe("load", () => {
   });
 });
 
+describe("fromServer", () => {
+  const row = (values: object) => ({ id: 1, title: "a", body: null, ...values });
+
+  it("will wait for the schema, then give the entity a load would", async () => {
+    const { type } = notes();
+    const made = await type.insert({ title: "a", body: "b" });
+    const { type: fresh } = notes();
+
+    expect(() => fresh.fromServer(row({}))).toThrow(Promise);
+
+    const entity = type.fromServer(row({ id: made.id, title: "c" }));
+
+    expect(entity).toBe(made);
+    expect(entity).toMatchObject({ title: "c", body: undefined });
+    expect(type.fromServer(row({ id: 99 }))).toBeInstanceOf(type);
+  });
+
+  it("will give back what has no key", async () => {
+    const { type } = notes();
+
+    await type.query();
+
+    for (const sent of [{ title: "a" }, null, "a", [1]])
+      expect(type.fromServer(sent)).toBe(sent);
+  });
+
+  it("will take what an overridden toJSON adds, but nothing that is a member of an entity", async () => {
+    const { type } = notes();
+    const made = await type.insert({ title: "a" });
+    const odd = { set: "x", delete: "x", constructor: "x", is: "x", toString: "x" };
+
+    for (const id of [made.id, 99]) {
+      const entity = type.fromServer(row({ id, initials: "A", ...odd }));
+
+      expect(entity.initials).toBe("A");
+      expect(entity.is).toBe(entity);
+      expect(entity.set).toBeInstanceOf(Function);
+      expect(entity.delete).toBeInstanceOf(Function);
+      expect(entity.constructor).toBe(type);
+      expect(String(entity)).not.toBe("x");
+    }
+
+    await made.set({ title: "b" });
+    expect(made.title).toBe("b");
+  });
+});
+
 describe("one", () => {
   it("will resolve the entity matching", async () => {
     const { type } = notes();
