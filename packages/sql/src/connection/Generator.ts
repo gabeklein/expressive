@@ -18,8 +18,14 @@ function isValue(input: unknown){
   );
 }
 
-function tablesOf({ left, right }: Cond){
-  return right instanceof Field || right instanceof DataField ? [left.table!, right.table!] : [left.table!];
+function tablesOf(value: unknown): Builder.ITable[] {
+  if (value instanceof Field || value instanceof DataField)
+    return [value.table!];
+
+  if (value instanceof Computed)
+    return [...tablesOf(value.left), ...tablesOf(value.right)];
+
+  return Array.isArray(value) ? value.flatMap(tablesOf) : [];
 }
 
 /**
@@ -208,7 +214,7 @@ export class Generator {
       const conds: string[] = [];
 
       for(const cond of joins){
-        const uses = tablesOf(cond);
+        const uses = tablesOf([cond.left, cond.right]);
 
         if(uses.includes(table) && uses.every(other => placed.has(other))){
           this.joined.add(cond);
@@ -371,7 +377,7 @@ export class Generator {
     const [main] = [...updates.keys(), ...deletes, ...tables.values()];
     const joins = Array.from(tables.values(), table => table.joins).flat();
 
-    const links = [...joins, ...filters.children].flatMap(item => "children" in item ? [] : [tablesOf(item)]);
+    const links = [...joins, ...filters.children].flatMap(item => "children" in item ? [] : [tablesOf([item.left, item.right])]);
     const linked = new Set([main]);
 
     for (const table of linked)

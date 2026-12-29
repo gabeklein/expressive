@@ -336,13 +336,17 @@ describe("client query", () => {
       where(other.org).equal(post.views);
       where(post.editor.name).asc();
     })).toEqual([{ post: 3, other: "Ann", editor: undefined, author: "Ann" }]);
-    expect(await Query((where: Any) => {
+
+    const compared = (column: (post: Any) => Any, relation: (post: Any) => Any) => Query((where: Any) => {
       const post = where(posts);
 
-      where(post.title).equal(post.editor.name);
+      where(column(post)).equal(relation(post));
 
       return post.id;
-    })).toEqual([]);
+    });
+
+    expect(await compared(post => post.title, post => post.editor.name)).toEqual([]);
+    expect(await compared(post => post.id, post => post.author.org)).toEqual([1, 2]);
   })
 
   it("will name tables in the order their joins need", async () => {

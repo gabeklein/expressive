@@ -2500,11 +2500,13 @@ describe("relation conditions", () => {
 
   class User extends Type {
     name = str();
+    rank = num();
     team = one(Team);
     boss = one(User, null);
   }
 
   class Post extends Type {
+    rank = num();
     title = str();
     author = one(User);
     editor = one(User, null);
@@ -2521,10 +2523,10 @@ describe("relation conditions", () => {
       await Team.insert({ name });
 
     for (const [name, team, boss] of [["Ann", 1], ["Bob", 2, 1], ["Cat", 1]] as [string, number, number?][])
-      await User.insert({ name, team, boss });
+      await User.insert({ name, team, boss, rank: await User.count({}) + 1 });
 
     for (const [title, author, editor] of [["Bob", 1, 2], ["b", 2], ["c", 1, 1]] as [string, number, number?][])
-      await Post.insert({ title, author, editor });
+      await Post.insert({ title, author, editor, rank: await Post.count({}) + 1 });
   }
 
   it("will join a table by a relation read after it", async () => {
@@ -2563,6 +2565,23 @@ describe("relation conditions", () => {
     expect(await posts((where, post) => where(post.title).equal(post.editor.name!))).toEqual([1]);
     expect(await posts((where, post) => where(post.editor.name).equal(post.title))).toEqual([1]);
     expect(await posts((where, post) => where(post.editor.id).equal(post.author.id))).toEqual([3]);
+    expect(await posts((where, post) => {
+      const user = where(User);
+
+      where(post.editor.name).equal(user.name);
+      where(user.name).equal("Ann");
+    })).toEqual([3]);
+    expect(await Query((where, { add }) => {
+      const post = where(Post);
+      const user = where(User);
+      const team = where(Team);
+
+      where(user.rank).equal(add(post.rank, 1));
+      where(team.name).equal(user.team.name);
+      where(post.id).asc();
+
+      return { post: post.id, team: team.name };
+    })).toEqual([{ post: 1, team: "Ops" }, { post: 2, team: "Core" }]);
     expect(await Query(where => {
       const data = where([{ name: "Bob" }]);
       const post = where(Post);

@@ -533,11 +533,7 @@ class Builder {
   }
 }
 
-/**
- * Join the table a relation refers to - left when the relation is nullable or its own table is left joined.
- *
- * It goes right after the table it is read from, ahead of any later one, whose conditions may name it.
- */
+/** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
 function relate(query: Builder, relation: Field, entity: Query.Table){
   const from = relation.table!;
   const proxy = query.use(entity, relation.nullable || !!from.optional) as Record<string, Field>;
@@ -551,7 +547,7 @@ function relate(query: Builder, relation: Field, entity: Query.Table){
 
   entries.splice(at, 0, added);
   query.tables.clear();
-  entries.forEach(([proxy, table]) => query.tables.set(proxy, table));
+  entries.forEach(([key, value]) => query.tables.set(key, value));
 
   RELATED.add(table);
   table.joins.push(new Cond(proxy.id, "=", relation, true));
