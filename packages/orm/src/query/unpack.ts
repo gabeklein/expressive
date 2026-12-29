@@ -191,10 +191,13 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       proxies.push(proxies[table.from[0]][table.from[1]] as Record<string, unknown>);
     }
     else {
-      const named = [...new Set([...root.connection.using, ...SHARED.values()])].filter(type => (
-        type.name === table.type && type.connection === root.connection
-      )) as Entity[];
+      const named = ([...new Set([...root.connection.using, ...SHARED.values()])] as Entity[]).filter(type => (
+        type.name === table.type && type.connection === root.connection && (type["read"] || type["write"])
+      ));
       const found = named.includes(root) ? root : named.length == 1 ? named[0] : undefined;
+
+      if (named.length > 1 && !found)
+        throw new RemoteError("invalid", `More than one class served here is named ${table.type}.`);
 
       if (!found)
         throw new RemoteError("unknown", `Type ${String(table.type)} is not served by this connection.`);

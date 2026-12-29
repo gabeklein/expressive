@@ -25,10 +25,11 @@ interface Source {
 interface Definition {
   joins: Source[];
   name: string;
+  /** Stands in for a table's name, which entities are kept by. */
+  ref?: string;
 }
 
 interface Ref {
-  within: Definition;
   join: number;
   path: string[];
   field: Field;
@@ -38,6 +39,8 @@ interface Ref {
 interface Recording {
   builder: Builder;
   columns: any[];
+  /** Class whose join can repeat a row. */
+  repeats?: string;
 }
 
 const DEFINED = new WeakMap<Function, Definition>();
@@ -73,7 +76,7 @@ function begin(subject: Type){
     if (field.parts)
       throw new Error(`${type.name} needs an id of its own - ${first.type.name} has a composite key.`);
 
-    return derive("id", type, { within: definition, join: 0, path: ["id"], field, nullable: false });
+    return derive("id", type, { join: 0, path: ["id"], field, nullable: false });
   });
 }
 
@@ -156,7 +159,7 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
       if (found.absent)
         return refuse(`${type.name}.${key} is a composite key - assign its parts, and key by them.`);
 
-      const ref: Ref = { within, join, path: at, field: found, nullable };
+      const ref: Ref = { join, path: at, field: found, nullable };
       const token = field((key, type) => derive(key, type, ref));
 
       tokens.set(token, ref);
@@ -270,7 +273,7 @@ function join(type: Type.Class, on?: On<any>): any {
     const single = attach(definition, source, recording);
 
     if (!single)
-      (recording as { repeats?: string }).repeats ||= type.name;
+      recording.repeats ||= type.name;
   }
 
   return pick(type, index, [], false);
@@ -378,7 +381,7 @@ abstract class View extends Type {
     if (VIEW.of(this))
       return (Object.getPrototypeOf(this) as typeof View).table;
 
-    return (definition as { ref?: string }).ref ||= `${this.name}~${++count}`;
+    return definition.ref ||= `${this.name}~${++count}`;
   }
 
   static set table(_: string){
@@ -387,7 +390,7 @@ abstract class View extends Type {
 
   static [INLINE](builder: Builder): {} {
     const { fields } = defined(this);
-    const record: Recording & { repeats?: string } = { builder, columns: [] };
+    const record: Recording = { builder, columns: [] };
     const before = new Set(builder.tables.keys());
 
     apart(() => {
@@ -426,16 +429,15 @@ abstract class View extends Type {
     const { fields } = builder._views.get(self)!;
     const selected: Record<string, Field> = {};
 
-    for (const [key, op, value] of constraints) {
+    for (const [key, op, value = null] of constraints) {
       const field = fields.get(key)!;
+      const not = op == "!=" || op == "IS NOT NULL";
 
       if (op == "asc" || op == "desc")
         builder.order.has(field) || builder.order.set(field, op);
-      else if (op != "IS NULL" && op != "IS NOT NULL")
-        builder.where(field, op == "!=" ? "<>" : op, value);
-      else if (field.nullable)
-        builder.where(field, op == "IS NULL" ? "=" : "<>", null);
-      else if (op == "IS NULL")
+      else if (value !== null || field.nullable)
+        builder.where(field, not ? "<>" : op == "IS NULL" ? "=" : op, value);
+      else if (!not)
         builder.where(field, "IN", []);
     }
 
@@ -468,7 +470,6 @@ abstract class View extends Type {
   async delete(): Promise<never> {
     throw readonly(this.constructor);
   }
-
 }
 
 /** Whether a field holds more than one column - a join, a relation, or an object or array of what one gives. */

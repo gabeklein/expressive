@@ -3666,6 +3666,28 @@ describe("view", () => {
     })).resolves.toEqual([ONE]);
   })
 
+  it("will select a composite key", async () => {
+    class Pair extends View {
+      #post = joined(Post);
+      id = key(() => [this.post, this.author]);
+      post = this.#post.id;
+      author = this.#post.author.id;
+      name = this.#post.author.name;
+      title = this.#post.title;
+    }
+
+    await seed();
+
+    const pair = { id: "[1,1]", post: 1, author: 1, name: "Ann", title: "One" };
+
+    await expect(Query(where => where(Pair))).resolves.toContainEqual(pair);
+    await expect(Query(where => {
+      const pair = where(Pair);
+      where(pair.post).equal(1);
+      return { pair };
+    })).resolves.toEqual([{ pair }]);
+  })
+
   it("will keep to reads", async () => {
     await seed();
 

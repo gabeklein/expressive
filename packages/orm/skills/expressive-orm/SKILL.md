@@ -347,9 +347,9 @@ export class PostCard extends View {
 - `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. A declared `id` is not checked.
 - Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.#post.id)`.
 - Joins are inner; a column through a nullable relation is `undefined` where empty. A `Query` can't left join a View.
-- Read-only: every write throws, and so does declaring `write`. Write to a joined class. An entity's `set` and `delete` still typecheck.
+- Read-only: every write throws, and so does declaring `write`. Write to a joined class. An entity's, a list's and a `Query`'s writes still typecheck.
 - Entities don't follow writes to joined classes - `load` again.
-- Served from a server module by its own `read` only: none, nothing served; joined classes' `read` rules do not narrow it. Use one to share some columns of a private class (`by` above, with `User` closed). `read` of `true` is every row to everyone. Not served by `Remote.handle`.
+- Served from a server module by its own `read` only: none, nothing served; joined classes' `read` rules do not narrow it. Use one to share some columns of a private class (`by` above, with `User` closed). `read` of `true` is every row to everyone. Not served by `Remote.handle`. A page's `Query` refuses a name two served classes share.
 
 ## Transactions
 

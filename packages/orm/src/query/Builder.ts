@@ -124,7 +124,8 @@ class Builder {
     if (typeof returns === 'function')
       returns = returns();
 
-    const entity = this.tables.get(returns as {});
+    const whole = (value: unknown) => this.tables.get(value as {}) || this._views.get(value as {}) as Builder.ITable | undefined;
+    const entity = whole(returns);
 
     if (entity?.type) {
       const columns = new Map<string, Field>();
@@ -139,7 +140,6 @@ class Builder {
     else if (returns) {
       const columns = new Map<string, unknown>();
       const nested = new Map<string, Builder.ITable>();
-      const { tables } = this;
 
       function scan(obj: any, path?: string) {
         getOwnPropertyNames(obj).forEach(key => {
@@ -149,7 +149,7 @@ class Builder {
           if (typeof selects == 'function')
             selects = selects();
 
-          const table = tables.get(selects);
+          const table = whole(selects);
 
           if (table?.type) {
             nested.set(use, table);
@@ -484,7 +484,7 @@ class Builder {
         const { parts } = table.fields.get("id")!;
         const probe = parts ? parts[0].key : "id";
 
-        target[property] = raw[use + "." + probe] == null ? undefined : await entry(this, table, raw, use + ".");
+        target[property] = table.optional && raw[use + "." + probe] == null ? undefined : await entry(this, table, raw, use + ".");
       }
 
       objects.forEach(freeze);
@@ -593,14 +593,15 @@ function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = "
 
 function entry(builder: Builder, table: Builder.ITable, raw: Record<string, any>, prefix = ""){
   const { connection } = builder;
+  const { fields } = table.type as Type.Class;
   const columns: Record<string, unknown> = {};
 
   table.fields.forEach((field, key) => {
     const value = raw[prefix + key];
-    columns[field.column] = connection && !field.absent ? connection._decode(field, value) : value;
+    columns[fields.get(key)!.column] = connection && !field.absent ? connection._decode(field, value) : value;
   });
 
-  return row(table.fields, columns);
+  return row(fields, columns);
 }
 
 function decode(builder: Builder, select: unknown, value: unknown, raw: Record<string, any>){

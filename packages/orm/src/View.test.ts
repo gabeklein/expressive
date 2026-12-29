@@ -382,6 +382,10 @@ describe("reads", () => {
     expect(() => Whole.fields).toThrow("is a composite key");
     await expect(Named.query({ id: isNull() as Any })).rejects.toThrow("composite key");
 
+    const named = { id: "[1,2]", row: 1, place: 2, name: "A" };
+
+    await expect(Query(where => where(Named))).resolves.toEqual([named]);
+    await expect(Query(where => ({ seat: where(Named) }))).resolves.toEqual([{ seat: named }]);
     await expect(Named.query({ id: "[1,2]" as Any })).resolves.toEqual([{ id: "[1,2]", row: 1, place: 2, name: "A" }]);
     expect((await Named.get([1, 2])).name).toBe("A");
   });
@@ -895,6 +899,46 @@ describe("served", () => {
     const answer = (Bad as Any)["server"]({ address: "/bad" });
 
     await expect(answer({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Bad" }], where: [], order: [] } })).rejects.toThrow("can repeat a row");
+  });
+
+  it("will tell a View from another class of its name", async () => {
+    const { seed, User, PostCard } = setup();
+    await seed();
+    PostCard.read = () => true;
+
+    const Public = { User: class extends Ruled {
+      #user = join(User);
+      name = this.#user.name;
+    } }.User;
+
+    Public.read = () => true;
+    stand(Public);
+
+    const answer = (PostCard as Any)["server"]({ address: "/n" });
+    const ask = () => answer({ v: 1, op: "query", args: [], tree: {
+      tables: [{ type: "PostCard" }, { type: "User" }],
+      where: [{ l: [1, "id"], o: "=", r: { f: [0, "id"] } }],
+      order: [],
+      returns: { t: 1 }
+    } });
+
+    await expect(ask()).resolves.toEqual({ data: [{ id: 1, name: "Ann" }, { id: 2, name: "Bob" }] });
+
+    (User as Any).read = () => true;
+    await expect(ask()).resolves.toMatchObject({ error: { code: "invalid", message: "More than one class served here is named User." } });
+  });
+
+  it("will answer a comparison to null as a class does", async () => {
+    const { seed, PublicUser } = setup();
+    await seed();
+    PublicUser.read = () => true;
+
+    const answer = (PublicUser as Any)["server"]({ address: "/null" });
+    const count = async (...where: unknown[]) => (await answer({ v: 1, op: "select", where: [where] })).data.length;
+
+    expect(await count("name", "=", null)).toBe(0);
+    expect(await count("bio", "=", null)).toBe(1);
+    expect(await count("bio", "!=", null)).toBe(1);
   });
 
   it("will not key by a column kept from clients", () => {

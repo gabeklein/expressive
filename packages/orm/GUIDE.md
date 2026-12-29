@@ -772,7 +772,7 @@ await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
 await PostCard.get(1);
 ```
 
-It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A subclass can't read its base's joins, so keep a view's joins in one class. A view has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A subclass can't read its base's joins, so keep a `View`'s joins in one class. A `View` has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
 
 A join after the first needs a condition comparing its columns to one from a join above it:
 
@@ -789,15 +789,15 @@ class PostTag extends View {
 }
 ```
 
-- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the view's columns - reading it throws otherwise. An `id` you declare is taken as unique, unchecked.
+- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. An `id` you declare is taken as unique, unchecked.
 - Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
 - A joined class's `subset` applies.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
-- A view is read-only: `insert`, `update`, `delete`, `new` and an entity's `set` and `delete` throw, as does declaring a `write` rule. Write to a class it joins.
+- A `View` is read-only: every write throws, as does declaring a `write` rule. Write to a class it joins. The types refuse `insert`, `update`, `delete` and `new` on the class; an entity's, a list's and a `Query`'s writes still typecheck.
 - A loaded entity keeps what it read when a joined class is written. `load` it again for a later row.
-- A `Query` can't left join a view.
+- A `Query` can't left join a `View`.
 
-[Served to a page](#from-a-server-module), a view sends its own columns by its own [rules](#rules). It inherits none: with no `read` it serves nothing, and the `read` of a class it joins does not narrow it. So a view can show an author's name where `User` itself is private - and its rule must be right about every row and column it has. `internal` and `{ read: false }` on a joined column still hold, so such a column can't be its `id`. `Remote.handle` does not serve views.
+[Served to a page](#from-a-server-module), a `View` sends its own columns by its own [rules](#rules). It inherits none: with no `read` it serves nothing, and the `read` of a class it joins does not narrow it. So a `View` can show an author's name where `User` itself is private - and its rule must be right about every row and column it has. `internal` and `{ read: false }` on a joined column still hold, so such a column can't be its `id`. `Remote.handle` does not serve one. Name it apart from other served classes: a page's `Query` can't tell two of one name.
 
 ## Transactions
 
