@@ -47,7 +47,8 @@ interface Recording {
 
 const DEFINED = new WeakMap<Function, Definition>();
 const REFS = new WeakMap<Field, Ref>();
-const JOINED = new WeakSet<object>();
+/** What a field may be given of a class's columns - true for the join itself, false for a relation. */
+const JOINED = new WeakMap<object, boolean>();
 
 let current: Definition | undefined;
 let recording: Recording | undefined;
@@ -132,8 +133,7 @@ function refuse(message: string){
 
 function pick(type: Type.Class, join: number, path: string[], nullable: boolean): any {
   const within = current;
-
-  return new Proxy({}, {
+  const columns = new Proxy({}, {
     get(_, key){
       if (typeof key != "string")
         return;
@@ -165,6 +165,10 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
       return token;
     }
   });
+
+  JOINED.set(columns, !path.length);
+
+  return columns;
 }
 
 function at(columns: any[], { join, path }: Ref): Field {
@@ -274,11 +278,7 @@ function join(type: Type.Class, on?: On<any>, optional = false): any {
       (recording as { repeats?: string }).repeats ||= type.name;
   }
 
-  const out = pick(type, index, [], optional);
-
-  JOINED.add(out);
-
-  return out;
+  return pick(type, index, [], optional);
 }
 
 const CHECKED = new WeakSet<Map<string, Field>>();
@@ -421,7 +421,7 @@ abstract class View extends Type {
   static [INLINE](builder: Builder, optional: boolean): {} {
     const { fields, definition } = defined(this);
     const record: Recording & { repeats?: string } = { builder, columns: [] };
-    const started = builder.tables.size;
+    const before = new Set(builder.tables.keys());
 
     if (optional && !writable(definition))
       throw new Error(`${this.name} joins conditions or relations of its own and can't be left joined.`);
@@ -454,7 +454,7 @@ abstract class View extends Type {
       Object.defineProperty(proxy, key, { enumerable: true, value: column });
     }
 
-    builder._views.set(proxy, { type: this, fields: columns, tables: [...builder.tables.values()].slice(started) });
+    builder._views.set(proxy, { type: this, fields: columns, tables: [...builder.tables].flatMap(([key, table]) => before.has(key) ? [] : table) });
 
     return Object.freeze(proxy);
   }
@@ -553,9 +553,15 @@ View.on({
   setup(self){
     current = undefined;
 
-    for (const key of Object.keys(self))
-      if (JOINED.has(Object.getOwnPropertyDescriptor(self, key)!.value))
+    for (const key of Object.keys(self)) {
+      const joined = JOINED.get(Object.getOwnPropertyDescriptor(self, key)!.value);
+
+      if (joined === false)
+        throw new Error(`${self.constructor.name}.${key} is a relation - a View takes its columns one by one.`);
+
+      if (joined)
         delete (self as any)[key];
+    }
   }
 });
 

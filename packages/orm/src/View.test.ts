@@ -285,6 +285,26 @@ describe("reads", () => {
     expect(teams).toEqual(["Core", undefined, undefined]);
   });
 
+  it("will join by an earlier join's relation", async () => {
+    const { seed, Post, PublicUser } = setup();
+    await seed();
+
+    class By extends View {
+      private post = join(Post);
+      private user = join(PublicUser, (user, where) => { where(user.id).equal(this.post.editor.id!); });
+      name = this.user.name;
+    }
+
+    class Maybe extends View {
+      private post = join(Post);
+      private user = join(PublicUser, (user, where) => { where(user.id).equal(this.post.editor.id!); }, true);
+      name = this.user.name;
+    }
+
+    await expect(By.query()).resolves.toEqual([{ id: 1, name: "Bob" }]);
+    await expect(Maybe.query({ id: asc() })).resolves.toEqual([{ id: 1, name: "Bob" }, { id: 2 }, { id: 3 }]);
+  });
+
   it("will match no row for an empty column which can't be", async () => {
     const { seed, PostCard, PublicUser } = setup();
     await seed();
@@ -361,7 +381,7 @@ describe("reads", () => {
     expect(() => Turned.fields).toThrow("isn't the key of Seat");
 
     await Named.update([1, 2], { name: "C" });
-    await expect(Named.update({ id: "[1,2]" as Any, nope: 1 } as Any, { name: "B" })).resolves.toBe(1);
+    await expect(Named.update({ id: "[1,2]" } as Any, { name: "B", nope: 1 } as Any)).resolves.toBe(1);
     await expect(Named.query({ id: "[1,2]" as Any })).resolves.toEqual([{ id: "[1,2]", row: 1, place: 2, name: "B" }]);
     await expect(Named.delete([1, 2])).resolves.toBeUndefined();
     await expect(Seat.count()).resolves.toBe(0);
@@ -690,7 +710,7 @@ describe("mistakes", () => {
   });
 
   it("will throw for a column of its own, or an unknown one", () => {
-    const { User } = setup();
+    const { Post, User } = setup();
 
     class Own extends View {
       private user = join(User);
@@ -708,6 +728,11 @@ describe("mistakes", () => {
       user = join(User);
     }
 
+    class Whole extends View {
+      private post = join(Post);
+      author = this.post.author;
+    }
+
     class Sum extends View {
       private user = join(User);
       next = this.user.id + 1;
@@ -720,6 +745,8 @@ describe("mistakes", () => {
 
     expect(() => Plain.fields).toThrow("join() is for a field of a View");
     expect(() => Sum.fields).toThrow(/symbol/i);
+    expect(() => Whole.fields).toThrow("Whole.author is a relation");
+    expect(() => Whole.fields).toThrow("Whole.author is a relation");
     expect(() => Memory.new([Own])).toThrow("leave it out");
   });
 

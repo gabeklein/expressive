@@ -15,6 +15,7 @@ class OneToOneField<T extends Type = Type> extends Field {
 
   use(query: Builder){
     const table = query.use(this.entity, this.nullable || !!this.table!.optional) as Record<string, Field>;
+    query._follow(this.table!);
     query.where(table.id, "=", this);
     return table;
   }

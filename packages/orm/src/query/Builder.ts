@@ -34,6 +34,7 @@ declare namespace Builder {
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
+const RELATED = new WeakSet<Builder.ITable>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -417,6 +418,21 @@ class Builder {
       right.digest = value => this.encode(left, value);
 
     return this.filters.add(left, op, right);
+  }
+
+  /** Move the table just added, a relation's, up to the one it is read from - ahead of any later table, whose conditions may name it. */
+  _follow(from: Builder.ITable){
+    const entries = [...this.tables];
+    const added = entries.pop()!;
+    let i = entries.findIndex(([, table]) => table === from) + 1;
+
+    while (i < entries.length && RELATED.has(entries[i][1]))
+      i++;
+
+    RELATED.add(added[1]);
+    entries.splice(i, 0, added);
+    this.tables.clear();
+    entries.forEach(([proxy, table]) => this.tables.set(proxy, table));
   }
 
   /** Whether a condition between two tables would land on a View's own left join, emptying its columns instead of filtering rows. */

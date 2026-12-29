@@ -2595,6 +2595,27 @@ describe("view", () => {
     expect((await Maybe.query({ id: asc() })).map(row => row.label)).toEqual(["a", undefined, undefined]);
   })
 
+  it("will join by a relation read after it", async () => {
+    await seed();
+
+    const editors = (optional?: true) => Query(where => {
+      const post = where(Post);
+      const user = where(User, optional as true);
+
+      where(user.id!).equal(post.editor.id!);
+      where(post.id).asc();
+
+      return { post: post.id, name: user.name, team: post.author.team.name };
+    });
+
+    await expect(editors()).resolves.toEqual([{ post: 1, name: "Bob", team: "Core" }]);
+    await expect(editors(true)).resolves.toEqual([
+      { post: 1, name: "Bob", team: "Core" },
+      { post: 2, name: undefined, team: "Core" },
+      { post: 3, name: undefined, team: "Core" }
+    ]);
+  })
+
   it("will join in a Query", async () => {
     await seed();
 

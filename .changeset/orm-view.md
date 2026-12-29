@@ -11,4 +11,7 @@
 - Served to a page, its own `read` and `write` decide alone, so a page can have an author's name while `User` stays private.
 - One class joined whole takes writes, through to its table. Any other View is read-only.
 
-Fixed: a required relation read through a left-joined table, such as `post.editor.team` with no editor, dropped the row from a `Query`. Its columns are now `undefined`.
+Fixed, in any `Query`:
+
+- A join on a nullable relation read after the joined table was added - `where(user.id).equal(post.editor.id)` - matched every row of that table.
+- A required relation read through a left-joined table, such as `post.editor.team` with no editor, dropped the row. Its columns are now `undefined`.
