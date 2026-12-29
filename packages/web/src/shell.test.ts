@@ -71,9 +71,9 @@ describe("fill", () => {
   });
 
   it("will take out the shell's tags for what the page says, and list them on the root", () => {
-    const kept = `<!-- <meta name="description"> --><meta-data name="description"></meta-data><script>'<title>'</script><meta charset=utf-8><link rel="icon" href="/i"><META name=author content='a > b'>`;
+    const kept = `<!-- <meta name="description"> --><meta-data name="description"></meta-data><script>'<title>'</script><meta charset=utf-8><link rel="icon" href="/i"><META name=author content='a > b'><meta property="al:ios:app_name" content="App">`;
     const shell = `<html><head>${kept}<meta content="shell" name=Description><link href="/" rel='canonical'><meta property="og:image:width" content="1"></head><body><div id="root"></div></body></html>`;
-    const head = `<meta name="description" content="page"><link rel="canonical" href="/p"><meta property="og:image" content="p">`;
+    const head = `<meta name="description" content="page"><link rel="canonical" href="/p"><meta property="og:image" content="p"><meta property="al:ios:url" content="p">`;
 
     expect(filled(shell, { html: "", css: "", head, path: "/" })).toBe(
       `<html><head>${kept}${head.replace(/<(meta|link)/g, "<$1 data-prerender")}</head><body><div id="root" data-prerender="/" ` +
