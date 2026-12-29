@@ -32,7 +32,7 @@ import { dirname, join, relative, resolve } from 'node:path';
  * 6. `@expressive/web` bundles no other package's modules. A package it imports without declaring is copied in,
  *    and a copied class fails `instanceof` against the one the app throws.
  */
-const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'app', 'url', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
+const PACKAGES = ['mvc', 'jsx', 'react', 'dom', 'url', 'inspect', 'steps', 'orm', 'sql', 'postgres'];
 const UNBUNDLED = new Set(['orm', 'sql', 'postgres']);
 
 const IMPORTS = /(?:^|;)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]/gm;

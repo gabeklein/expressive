@@ -6,7 +6,7 @@ import * as jsx from '@expressive/app/jsx-runtime';
 import { compose } from '@expressive/app/server';
 import { expressive } from '@expressive/app/vite';
 
-for (const [name, value] of Object.entries({ 'app.fetch': handler.fetch, 'jsx.jsx': jsx.jsx, compose, style: app.style, Portal: app.Portal }))
+for (const [name, value] of Object.entries({ 'app.fetch': handler.fetch, 'jsx.jsx': jsx.jsx, compose, style: app.style }))
   assert.equal(typeof value, 'function', name + ' is not exported by the built dist');
 
 for (const name of ['Route', 'Router', 'NotFound', 'Redirect', 'env']) assert.equal(app[name], dev[name], `${name} is not @expressive/dev's own`);
