@@ -32,6 +32,7 @@ function tablesOf(value: unknown): Builder.ITable[] {
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
+ * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
   private joined = new Set<Cond>();
@@ -353,6 +354,7 @@ export class Generator {
     if (!OPERATORS.has(op))
       throw new Error(`Unsupported operator: ${op}`);
 
+    const column = this.reference(left);
     const raw = (value: unknown) => (
       value === now ? this.now(left) :
       isValue(value) ? this.reference(value) :
@@ -378,7 +380,7 @@ export class Generator {
     else
       right = raw(right);
 
-    return `${this.reference(left)} ${op} ${right}`;
+    return `${column} ${op} ${right}`;
   }
 
   /**

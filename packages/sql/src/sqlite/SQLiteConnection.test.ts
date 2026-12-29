@@ -2342,6 +2342,21 @@ describe("arguments", () => {
     expect(await Query(where => where(Copy).code)).toEqual([2]);
   })
 
+  it("will bind an argument an insert returns", async () => {
+    await seed();
+
+    const template = Query(where => (tag: number, code: number) => {
+      const item = where(Item);
+      const copy = where(Copy, { code: item.code });
+
+      where(item.code).equal(code);
+
+      return { tag, code: copy.code };
+    });
+
+    expect(await template(7, 2)).toEqual([{ tag: 7, code: 2 }]);
+  })
+
   it("will bind conditions grouped after another", async () => {
     await seed();
 
