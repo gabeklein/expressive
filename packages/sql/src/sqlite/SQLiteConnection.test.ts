@@ -2408,6 +2408,7 @@ describe("argument values", () => {
     day = date(null, { datatype: "date" });
     on = bool(null);
     meta = json<{}>(null);
+    total = num(null, { datatype: "bigint" });
     by = one(User, null);
   }
 
@@ -2579,6 +2580,97 @@ describe("argument values", () => {
 
     expect(await each(6, "Ann")).toBe(1);
     expect(await Vote.one({ kind: "Ann" })).toMatchObject({ item: 7, score: 6 });
+  })
+
+  it("will throw for a circular JSON value", async () => {
+    await seedVotes();
+
+    const meta: any = {};
+
+    meta.self = meta;
+
+    expect(() => Query(where => {
+      where(where(Vote)).update({ meta });
+    })).toThrow("Converting circular structure to JSON");
+  })
+
+  it("will keep a whole number exact past 2^53", async () => {
+    await seedVotes();
+
+    await Vote.connection!.prepare!("UPDATE vote SET total = 9007199254740000003" as any).run();
+
+    const totals = async () => (await Vote.connection!.prepare!("SELECT DISTINCT CAST(total AS TEXT) total FROM vote" as any).all()).map(row => row.total);
+
+    const bump = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote).update({ total: add(vote.total!, by) });
+    });
+
+    const equal = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote.total!).equal(add(vote.total!, by));
+    });
+
+    expect(await bump(1)).toBe(3);
+    expect(await totals()).toEqual(["9007199254740000004"]);
+    expect(await equal(1)).toBe(0);
+    expect(await equal(0)).toBe(3);
+  })
+
+  it("will divide what an argument was added to", async () => {
+    await seedVotes();
+
+    const half = Query((where, { add, div }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return { a: div(add(vote.score, by), 2), b: div(vote.score, into) };
+    });
+
+    expect(await half(3, 4)).toEqual([{ a: 2.5, b: .5 }]);
+  })
+
+  it("will take a fraction inside a remainder", async () => {
+    await seedVotes();
+
+    const turn = Query((where, { mod, mul }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return mod(mul(vote.score, by), into);
+    });
+
+    expect(await turn(3.5, 4)).toEqual([3]);
+  })
+
+  it("will throw for math, a column or now in in-memory rows", async () => {
+    await seedVotes();
+
+    const plain = "In-memory rows take plain values, not a column, math or now.";
+    const row = { kind: "x", item: 1, score: 1 };
+
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(Vote, { ...row, score: add(1, by) }, row);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(where(Vote).score).equal(where([{ score: add(1, by) }]).score as any);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => {
+      where(Vote, { ...row, score: add(1, 2) }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      where(Vote, { ...row, at: now }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      const vote = where(Vote);
+
+      where(vote.score).equal(where([{ score: vote.item }]).score as any);
+    })).toThrow(plain);
+    expect(await scores()).toEqual([1, 2, 3]);
   })
 
   it("will match and list arguments", async () => {

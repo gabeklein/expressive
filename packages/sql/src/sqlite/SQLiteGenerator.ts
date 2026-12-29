@@ -28,7 +28,7 @@ function keys(table: Builder.ITable){
 }
 
 export class SQLiteGenerator extends Generator {
-  private math?: boolean;
+  private math?: 'NUMERIC' | 'REAL';
   private nested?: boolean;
   private self?: string;
 
@@ -42,14 +42,25 @@ export class SQLiteGenerator extends Generator {
 
   protected param(from: Parameter){
     const param = super.param(from);
+    const { math } = this;
 
-    return this.math ? `CAST(${param} AS REAL)` : param;
+    if (!math)
+      return param;
+
+    const read = from.toParam.bind(from);
+
+    from.toParam = args => {
+      const value = read(args);
+      return typeof value == "number" ? String(value) : value;
+    };
+
+    return `CAST(${param} AS ${math})`;
   }
 
   protected computed(from: Computed<unknown>): string {
     const { math } = this;
 
-    this.math = true;
+    this.math = math == 'REAL' || from.operator == '/' ? 'REAL' : 'NUMERIC';
 
     const output = super.computed(from);
 
