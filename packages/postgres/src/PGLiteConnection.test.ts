@@ -2245,6 +2245,21 @@ describe("column conditions", () => {
     expect(await equal(null as any)).toBe(0);
   })
 
+  it("will write to the rows a left join matched", async () => {
+    await seed();
+
+    const write = (then: (where: Query.Where, part: Query.Join<Part>) => void) => Query(where => {
+      const item = where(Item);
+      const part = where(Part, true);
+
+      where(part.item!).equal(item.code);
+      then(where, part);
+    });
+
+    expect(await write((where, part) => where(part).update({ y: 9 }))).toBe(3);
+    expect(await Part.count({ y: 9 })).toBe(3);
+  })
+
   it("will update through a join", async () => {
     await seed();
 
