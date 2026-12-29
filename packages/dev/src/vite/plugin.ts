@@ -20,6 +20,7 @@ import type { Platform } from "../platform";
 import { Exposure } from "./remote";
 import { CALL, clientEntries, generateRoutes, pagePatterns, routeTypes, serverModules, staticPaths, type RouteTypes, type ServerModule } from "./routes";
 import { canonical, reaches, scanServer } from "./private";
+import { documentEntry, outline, partsOf } from "./document";
 import { altered, devModules, routeModules, ROUTES_ENV, stubbed, stubOf, type Kept } from "./modules";
 import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
@@ -49,6 +50,7 @@ export function runtime(from = import.meta.url): string {
   return found;
 }
 const PRERENDER = "prerender.tsx";
+const DOCUMENT = "document.tsx";
 const SETTINGS = "settings.ts";
 const INDEX = "settings-index.ts";
 
@@ -149,6 +151,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   let nodeId: string;
   let localId: string;
   let prerenderId: string;
+  let documentId: string;
   let callId: string;
   let settingsId: string;
   let indexId: string;
@@ -180,6 +183,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   const patterns = () => {
     if (!hasPages(project)) return false;
     if (project.appDir) return (scanned ??= pagePatterns(project.appDir, modules()).catch(error => ((scanned = undefined), Promise.reject(error))));
+  };
+  const alone = async () => {
+    const known = await patterns();
+
+    return !known || (known.length === 1 && known[0] === "/");
   };
   const pages = async (): Promise<Pages> => ({ patterns: await patterns(), assetsDir });
   const pageStatus = async (pathname: string) => {
@@ -681,6 +689,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       nodeId = join(generatedDir, NODE);
       localId = join(generatedDir, LOCAL);
       prerenderId = join(generatedDir, PRERENDER);
+      documentId = join(generatedDir, DOCUMENT);
       callId = join(generatedDir, CALL);
       settingsId = join(generatedDir, SETTINGS);
       indexId = join(generatedDir, INDEX);
@@ -745,9 +754,9 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     },
 
     async resolveId(id, importer, options) {
-      if (this.environment?.name === ROUTES_ENV) return stubs.resolveId(this, id, importer);
-
       const generated = generatedPath(id, importer);
+
+      if (this.environment?.name === ROUTES_ENV) return generated === documentId || generated === routesId ? generated : stubs.resolveId(this, id, importer);
 
       if (builtNames.includes(id)) return built(this, id, importer);
 
@@ -814,7 +823,11 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     },
 
     async load(id, options) {
-      if (this.environment?.name === ROUTES_ENV) return stubs.load(this, id);
+      if (this.environment?.name === ROUTES_ENV) {
+        if (id === documentId) return documentEntry(owner, project.appPath ? importRel(generatedDir, project.appPath) : `./${ROUTES}`, await alone());
+
+        return id === routesId ? generate() : stubs.load(this, id);
+      }
 
       const file = id.split("?")[0];
       const route = !options?.ssr && apiRoute(file);
@@ -878,10 +891,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         case localId:
           return localModule(owner, runtime(), await pages());
         case prerenderId: {
-          if (!project.appDir) return prerenderEntry(owner, importRel(generatedDir, project.appPath!), ["/"]);
+          if (!project.appDir) return prerenderEntry(owner, importRel(generatedDir, project.appPath!), ["/"]) + partsOf("App", true, "scope");
 
           const { paths, sources } = await staticPaths(project.appDir, modules());
-          return prerenderEntry(owner, `./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true);
+          return prerenderEntry(owner, `./${ROUTES}`, paths, sources.map(file => importRel(generatedDir, file)), true) + partsOf("routes.default", await alone(), "scope");
         }
         case settingsId: {
           const [index, dev] = entries();
@@ -974,7 +987,31 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         return fresh;
       };
 
-      const edited = watchRoutes(server, project, routesId, regenerated, () => (scanned = undefined));
+      let documented: Promise<unknown> | undefined;
+
+      const document = () =>
+        (documented ??= routed.import(documentId).then(module => outline(module.document)).catch(error => {
+          routed.clearCache();
+          generator.moduleGraph.invalidateAll();
+          throw error;
+        }));
+
+      const forget = () => {
+        documented = undefined;
+
+        for (const id of [routesId, documentId]) {
+          const mod = generator.moduleGraph.getModuleById(id);
+          const node = routed.evaluatedModules.getModuleById(id);
+
+          if (mod) generator.moduleGraph.invalidateModule(mod);
+          if (node) routed.evaluatedModules.invalidateModule(node);
+        }
+      };
+
+      const edited = watchRoutes(server, project, routesId, regenerated, () => {
+        scanned = undefined;
+        forget();
+      });
 
       updated = ({ type, file, modules }) => {
         const invalid = new Set<EnvironmentModuleNode>();
@@ -992,6 +1029,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         [...modules, ...(stub ? [stub] : [])].forEach(mod => generator.moduleGraph.invalidateModule(mod, invalid));
         invalid.forEach(mod => drop(routed.evaluatedModules.getModuleById(mod.id!)));
 
+        if (invalid.size) forget();
         if (invalid.size || type === "update") edited(file, invalid.size > 0);
       };
 
@@ -1211,7 +1249,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       const ctx = { waitUntil: (promise: Promise<unknown>) => void promise.catch(error => server.config.logger.error(`waitUntil: ${error}`)) };
       const paged = hasPages(project) && !!platform?.page;
       const opened = async (url: string, pathname: string) => {
-        const { body, headers } = await platform!.page!(url);
+        const { body, headers } = await platform!.page!(url, document);
         const reply = new Response(body, { status: await pageStatus(pathname), headers });
 
         reply.headers.append("vary", "accept");

@@ -496,6 +496,40 @@ describe("vite host", () => {
     expect(await handled("/nope")).toEqual([404, "application/x-page", "cookie, accept", `<{"open":"/nope"}>`]);
   });
 
+  it("will render what surrounds every page for a platform's page, again once an edit reaches it", async () => {
+    const layout = (title: string) => `import { Route } from "@expressive/dev"; import { title } from "../title"; export default class Site extends Route { Layout(props) { ${title}; return <html><head><title>{title}</title></head><body>{props.children}</body></html>; } }`;
+    const root = project({ "app/index.tsx": layout(""), "title.ts": `export const title = "One";` });
+    const seen = vi.fn(async (_: string, document: () => Promise<any>) => new Response(await document().then(({ head }) => head, error => error.message)));
+
+    class Other extends Web {
+      page = seen;
+    }
+
+    const server = await serve(root, expressive(Other));
+
+    await server.listen(0);
+
+    const open = async () => (await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).text();
+
+    expect([await open(), await open()]).toEqual(["<title>One</title>", "<title>One</title>"]);
+
+    const [first, second] = await Promise.all(seen.mock.calls.map(([, document]) => document()));
+
+    expect(first).toBe(second);
+
+    const edit = (file: string, source: string) => {
+      writeFileSync(join(root, file), source);
+      server.watcher.emit("change", join(server.config.root, file));
+    };
+
+    edit("title.ts", `export const title = "Two";`);
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Two</title>"));
+    edit("app/index.tsx", layout(`throw new Error("broke")`));
+    await vi.waitFor(async () => expect(await open()).toBe("broke"));
+    edit("app/index.tsx", layout(""));
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Two</title>"));
+  });
+
   it("will create a platform with its plugins from a Vite config, giving way to the command's", async () => {
     const closed = vi.fn();
     const applied = vi.fn(() => true);

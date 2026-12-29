@@ -5,6 +5,7 @@ import { build, type InlineConfig } from "vite";
 
 import { plugins, type BuildOptions } from "./build";
 import { nodeMode, viteConfigFile } from "./config";
+import { outline } from "./document";
 import type { Kept } from "./modules";
 import type { Page, Platform } from "../platform";
 import { PRERENDER_ENTRY } from "./project";
@@ -12,6 +13,7 @@ import { PRERENDER_ENTRY } from "./project";
 export interface Renderer {
   paths(): Promise<string[]>;
   render(path: string): Promise<Page | "decided" | "unmatched" | null>;
+  document(): Promise<unknown>;
   close(): void;
 }
 
@@ -55,9 +57,9 @@ export async function launch(root: string, options: BuildOptions = {}, kept?: Ke
 
     delete (globalThis as { [COPIES]?: string[] })[COPIES];
 
-    const { default: render, paths } = await import(url.href);
+    const { default: render, paths, document } = await import(url.href);
 
-    return { paths, render, close };
+    return { paths, render, document: () => outline(document), close };
   } catch (error) {
     close();
     throw error;
