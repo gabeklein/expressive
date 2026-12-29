@@ -2114,6 +2114,120 @@ describe("renamed key column", () => {
 it.todo("will prevent reserved words as table names", () => {});
 it.todo("will handle type synonyms", () => {});
 
+describe("arguments", () => {
+  class Item extends Type {
+    code = num();
+    rank = num();
+  }
+
+  class Copy extends Type {
+    code = num();
+  }
+
+  async function seed(){
+    await TestConnection.new([Item, Copy]);
+
+    for (const code of [1, 2, 3])
+      await Item.insert({ code, rank: code * 10 });
+  }
+
+  const ranks = () => Query(where => {
+    const { code, rank } = where(Item);
+
+    where(code).asc();
+
+    return rank;
+  });
+
+  it("will bind a condition beside a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).under(code);
+
+      where(item.code).equal(data.code);
+
+      return item.code;
+    });
+
+    expect(await template(3)).toEqual([1, 2]);
+    expect(await template(2)).toEqual([1]);
+  })
+
+  it("will bind an update through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      where(item.code).equal(data.code);
+      where(item).update({ rank: 0 });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await ranks()).toEqual([10, 0, 30]);
+  })
+
+  it("will bind an insert through a data table", async () => {
+    await seed();
+
+    const template = Query(where => (code: number) => {
+      const data = where([{ code: 1 }, { code: 2 }]);
+      const item = where(Item);
+
+      where(item.code).over(code);
+
+      where(item.code).equal(data.code);
+      where(Copy, { code: item.code });
+    });
+
+    expect(await template(1)).toBe(1);
+    expect(await Query(where => where(Copy).code)).toEqual([2]);
+  })
+
+  it("will bind conditions grouped after another", async () => {
+    await seed();
+
+    const matching = (then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (code: number, rank: number, other: number) => {
+        const item = where(Item);
+        const first = where(item.code).equal(code);
+
+        where(item.rank).under(rank);
+        where(first, where(item.code).equal(other));
+        then(where, item);
+      });
+
+    const update = matching((where, item) => where(item).update({ rank: 0 }));
+    const remove = matching((where, item) => where(item).delete());
+
+    expect(await update(1, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 20, 30]);
+    expect(await remove(2, 30, 3)).toBe(1);
+    expect(await ranks()).toEqual([0, 30]);
+  })
+
+  it("will bind a selected argument after a condition", async () => {
+    await seed();
+
+    const template = Query(where => (code: number, tag: number) => {
+      const item = where(Item);
+
+      where(item.code).equal(code);
+
+      return { tag, rank: item.rank };
+    });
+
+    expect(await template(2, 7)).toEqual([{ tag: "7", rank: 20 }]);
+  })
+})
+
 describe("column conditions", () => {
   class Item extends Type {
     code = num();

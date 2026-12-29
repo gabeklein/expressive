@@ -3,7 +3,7 @@ import { Context, within } from '../context';
 import { Model, children, defer, owned, parent } from '../model';
 import { store, update } from '../store';
 import type { Got, Keyed } from '../model';
-import { def } from './def';
+import { def, fixed } from './def';
 
 declare namespace get {
   /**
@@ -148,7 +148,7 @@ function get<T extends Model>(
       get: true,
       enumerable: false
     };
-  });
+  }, { overridden: fixed });
 }
 
 function above<T extends Model>(
@@ -252,7 +252,7 @@ function above<T extends Model>(
       get: argument !== false,
       enumerable: false
     };
-  });
+  }, { overridden: fixed });
 }
 
 function nearer(subject: Model, owner: Model, Type: Model.Extends) {
@@ -339,7 +339,7 @@ function below<T extends Model>(
       value: [],
       enumerable: false
     };
-  });
+  }, { overridden: fixed });
 }
 
 export { get };
