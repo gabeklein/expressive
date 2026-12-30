@@ -9,7 +9,7 @@ export default class Room extends Route {
   entered = set(() => (this.id == "new" ? "new" : enter(this.id)), true);
   topic = "";
 
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     return (
       <>
         {children}

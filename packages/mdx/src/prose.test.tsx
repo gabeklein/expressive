@@ -43,7 +43,7 @@ it('will let a subclass replace the article, the layout and an element', async (
     h1 = (props: { children?: Component.Node }) => (
       <h1 id="own">{props.children}</h1>
     );
-    Layout({ children }: { children?: Component.Node }) {
+    Frame({ children }: { children?: Component.Node }) {
       const { Article } = this;
       return (
         <section>

@@ -511,7 +511,7 @@ describe("vite host", () => {
   });
 
   it("will render what surrounds every page for a platform's page, again once an edit reaches it", { timeout: 30_000 }, async () => {
-    const layout = (title: string) => `import { Route } from "@expressive/dev"; import { title } from "../title"; export default class Site extends Route { Layout(props) { ${title}; return <html><head><title>{title}</title></head><body>{props.children}</body></html>; } }`;
+    const layout = (title: string) => `import { Route } from "@expressive/dev"; import { title } from "../title"; export default class Site extends Route { Frame(props) { ${title}; return <html><head><title>{title}</title></head><body>{props.children}</body></html>; } }`;
     const root = project({ "app/index.tsx": layout(""), "title.ts": `export const title = "One";` });
     const seen = vi.fn(async (_: string, document: () => Promise<any>) => new Response(await document().then(({ head }) => head, error => error.message)));
 

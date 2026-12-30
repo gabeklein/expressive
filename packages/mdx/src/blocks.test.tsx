@@ -26,7 +26,7 @@ function show(node: Component.Node) {
 
 function within(Section: typeof Mdx, Page: () => Component.Node) {
   class Site extends Section {
-    Layout() {
+    Frame() {
       return <Page />;
     }
   }
