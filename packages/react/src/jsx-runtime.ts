@@ -13,6 +13,14 @@ declare module '@expressive/mvc/host' {
   }
 }
 
+// `refs`, which only `@types/react` before 19 requires. Aliased out here, since inside
+// the block below the .d.ts bundler's `Component` would name mvc's.
+type LegacyRefs = Pick<ReactComponent, Extract<'refs', keyof ReactComponent>>;
+
+declare module '@expressive/mvc' {
+  interface Component extends LegacyRefs {}
+}
+
 const jsx: typeof _jsx = portals((type, props, key) => _jsx(root(type), stamp(props), key));
 const jsxs: typeof _jsxs = portals((type, props, key) => _jsxs(root(type), stamp(props), key));
 

@@ -75,7 +75,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit --incremental && tsc -p tsconfig.compat.json --noEmit --incremental",
+    "typecheck": "tsc --noEmit --incremental && tsc -p tsconfig.compat.json --noEmit --incremental && tsc -p tsconfig.react18.json --noEmit --incremental",
     "coverage": "vitest run --coverage",
     "test": "bun run typecheck && bun run coverage"
   },

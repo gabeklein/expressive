@@ -214,7 +214,7 @@ export class Instance {
     return live.has(this.id);
   }
 
-  /** Reached by a host commit (`mount`), a claimed owner, or the root context. Always true without a host. */
+  /** Placed by a host, held by a claimed owner, or held in the root context. Always true without a host. */
   get claimed() {
     return !orphaned(this.state, reach());
   }

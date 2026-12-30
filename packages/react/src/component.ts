@@ -1,6 +1,6 @@
 import { Component, Context as Scope, unbind } from '@expressive/mvc';
 import { createProvider, type Context } from './context';
-import { Runtime, useWatch } from './runtime';
+import { Runtime, useFactory, useWatch } from './runtime';
 import { rendered, subcomponent } from './styling';
 
 declare module '@expressive/mvc' {
@@ -127,17 +127,20 @@ function render(from: Component, context: Context) {
   // Read before bootstrap shadows an instance `render` with this host.
   const own = Object.prototype.hasOwnProperty.call(owner, 'render') && owner.render;
   const given = scoped(owner);
-  const teardown = () => {
-    attempt?.remove();
-    context.pop();
-  };
+  let latest: object;
 
   const Render = () => rendered(from, own || Object.getPrototypeOf(owner).render, from.props);
   const Component = () => {
-    from = useWatch(from, () => {
+    const id = useFactory(() => (latest = {}));
+
+    from = useWatch(owner, () => {
       PLACING.get(owner)!.place();
       attempt?.commit();
-    }, teardown);
+    }, () => {
+      if (latest !== id) return;
+      attempt?.remove();
+      context.pop();
+    });
 
     if (scoped(owner) !== given) throw new Error(CHANGED);
 

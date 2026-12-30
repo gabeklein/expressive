@@ -100,11 +100,11 @@ export function useSettle(tick: number) {
 
 /**
  * Run `init` once for the life of a hook and clean up when it unmounts, safe
- * under React StrictMode - a remount shares the render counter, so neither the
- * setup nor its cleanup repeats. A cleanup following a render not yet committed
- * - Fast Refresh re-running effects - defers a microtask, and is dropped if the
- * effect runs again. `reset` invalidates the rendered value so in-flight render
- * attempts revalidate.
+ * under React StrictMode, which repeats the state initializer and replays effects
+ * on mount and on each Suspense reveal. There, and after a render not yet
+ * committed - Fast Refresh re-running effects - cleanup defers a microtask, and
+ * is dropped if the effect runs again. `reset` invalidates the rendered value so
+ * in-flight render attempts revalidate.
  *
  * @returns The hook's own record, plus the render counter and its setter.
  */
@@ -145,15 +145,14 @@ export function useSetup<T extends Setup>(
     }
 
     return () => {
-      if (!current.fresh) {
-        if (--current.rendered <= 0) release(current);
-        return;
-      }
+      if (!current.fresh && current.rendered < 2) return release(current);
 
       current.lapsed = true;
 
       queueMicrotask(() => {
-        if (current.lapsed) release(current);
+        if (!current.lapsed) return;
+        current.lapsed = false;
+        release(current);
       });
     }
   }, []);
