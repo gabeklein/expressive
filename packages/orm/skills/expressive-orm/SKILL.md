@@ -214,7 +214,7 @@ await User.insert(row, { conflict: "ignore" });                      // undefine
 ```ts
 const ann = await User.new({ name: "Ann", email: "ann@example.com" });
 
-await ann.set({ age: 28 });   // resolves the keys that changed
+await ann.set({ age: 28 });   // resolves the written columns that changed
 await ann.delete();
 ```
 
@@ -343,7 +343,7 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
 - A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL as a value (not on `Memory`). For a whole raw statement use `db.raw` - `expressive-sql/SKILL.md#raw-sql`.
-- A `Query` insert generates no uuid key, and on `Memory` fills no defaults - use `insert` or `new` for those.
+- A `Query` insert generates no uuid key - use `insert` or `new` for that.
 - `String(query)` is the SQL, or the query's intent without one.
 
 ## Transactions

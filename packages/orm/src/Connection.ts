@@ -473,14 +473,7 @@ abstract class Connection extends Model {
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
    * @example
-   * const client = await open();
-   *
-   * try {
-   *   return await db.session(() => handle(request), client);
-   * }
-   * finally {
-   *   await client.end();
-   * }
+   * const response = await db.session(() => handle(request), client);
    */
   async session<T>(fn: () => T | Promise<T>, client?: unknown): Promise<T> {
     if (client != null && typeof client != "object" && typeof client != "function")
