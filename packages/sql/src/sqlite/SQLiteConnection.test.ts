@@ -1873,6 +1873,7 @@ describe("plan", () => {
     const conn = SQLiteConnection.new([Order, Group]);
     const db = conn.raw;
 
+    await db.run`CREATE TABLE \`order\` (id INTEGER PRIMARY KEY, \`select\` TEXT NOT NULL)`;
     await db.run`CREATE TABLE \`group\` (id INTEGER NOT NULL PRIMARY KEY, order_id INTEGER, \`where\` TEXT NOT NULL)`;
     await db.run`INSERT INTO \`group\` (\`where\`) VALUES ('2')`;
     await conn.sync(true, true);
