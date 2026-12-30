@@ -742,6 +742,8 @@ describe("app", () => {
     await shows(() => view.textContent, "new");
     go("/order/a%20b%2Fc");
     await shows(() => view.textContent, "order a b/c");
+    go("/order/%2541");
+    await shows(() => view.textContent, "order %41");
     go("/order/%ZZ");
     await shows(() => view.textContent, "order %ZZ");
     go("/f/a%2Fb/c%20d/%ZZ");
