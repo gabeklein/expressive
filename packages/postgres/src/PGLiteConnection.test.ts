@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, Remote, str, Type, uuid, notEqual, equal } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -26,6 +26,50 @@ class TestConnection extends PGLiteConnection {
     await shared.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
   }
 }
+
+describe("remote", () => {
+  it("will write only while a row matches its rule", async () => {
+    class Ruled extends Type {
+      static read?(): Type.Rule<any>;
+      static write?(): Type.Rule<any>;
+    }
+
+    class Note extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    const host = await TestConnection.new({ Note });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
+    const give = (owner: number) => Note.update({ id: equal(1) }, { owner });
+    const upsert = { op: "insert", data: { id: 1, owner: 1, text: "c" }, conflict: { on: ["id"], update: ["text"] } };
+
+    Note.read = () => true;
+    Note.write = () => ({ owner: 1 });
+
+    await Note.insert({ owner: 1, text: "a" });
+    await ask({ op: "update", id: 1, data: { text: "b" } });
+    await expect(Note.query()).resolves.toMatchObject([{ text: "b" }]);
+    await ask(upsert);
+    await expect(Note.query()).resolves.toMatchObject([{ text: "c" }]);
+
+    const leave = async () => void await give(2);
+    const stop = Note.on({ insert: leave, update: leave, delete: leave });
+
+    await expect(ask({ op: "update", id: 1, data: { text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ op: "remove", id: 1 })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ ...upsert, data: { id: 1, owner: 1, text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(Note.query()).resolves.toEqual([{ id: 1, owner: 2, text: "c" }]);
+
+    stop();
+    await give(1);
+    await ask({ op: "remove", id: 1 });
+    await expect(Note.query()).resolves.toEqual([]);
+  })
+})
 
 describe("raw", () => {
   it("will bind values as numbered parameters", async () => {

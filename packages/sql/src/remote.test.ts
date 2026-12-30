@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Connection, Remote, Type } from '@expressive/orm';
+import { Connection, equal, num, Remote, str, Type } from '@expressive/orm';
 
 import { SQLiteConnection } from './sqlite/SQLiteConnection';
 import { schema } from './tests/schema';
@@ -285,6 +285,44 @@ describe("remote", () => {
     expect(found.due).toEqual(day);
     expect((await client.Claim.get(1)).due).toEqual(day);
 
+    await host.close();
+  })
+
+  it("will write only while a row matches its rule", async () => {
+    class Note extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    const host = await SQLiteConnection.new({ Note });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
+    const give = (owner: number) => Note.update({ id: equal(1) }, { owner });
+    const upsert = { op: "insert", data: { id: 1, owner: 1, text: "c" }, conflict: { on: ["id"], update: ["text"] } };
+
+    Note.read = () => true;
+    Note.write = () => ({ owner: 1 });
+
+    await Note.insert({ owner: 1, text: "a" });
+    await ask({ op: "update", id: 1, data: { text: "b" } });
+    await expect(Note.query()).resolves.toMatchObject([{ text: "b" }]);
+    await ask(upsert);
+    await expect(Note.query()).resolves.toMatchObject([{ text: "c" }]);
+
+    const leave = async () => void await give(2);
+    const stop = Note.on({ insert: leave, update: leave, delete: leave });
+
+    await expect(ask({ op: "update", id: 1, data: { text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ op: "remove", id: 1 })).rejects.toMatchObject({ code: "denied" });
+    await give(1);
+    await expect(ask({ ...upsert, data: { id: 1, owner: 1, text: "x" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(Note.query()).resolves.toEqual([{ id: 1, owner: 2, text: "c" }]);
+
+    stop();
+    await give(1);
+    await ask({ op: "remove", id: 1 });
+    await expect(Note.query()).resolves.toEqual([]);
     await host.close();
   })
 

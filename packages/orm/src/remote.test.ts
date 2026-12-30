@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { bool, date, internal, key, num, str, unique } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
+import { now } from './query/Value';
 import { Remote } from './remote';
 import { Type } from './Type';
 import { asc, equal, greaterThan, isIn, notEqual, notNull } from './where';
@@ -812,6 +813,9 @@ describe("rules", () => {
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }, { id: 2, owner: 1, text: "y" }]);
     await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
+
+    await serve({ v: 1, op: "remove", type: "Note", id: 2 });
+    await expect(all()).resolves.toHaveLength(1);
   })
 
   it("will keep a client's entity when its rule holds back the write", async () => {
@@ -970,6 +974,73 @@ describe("rules", () => {
 
     await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toThrow("Note can't take a row outside its rule.");
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }]);
+  })
+
+  it("will write nothing to a row that leaves its rule after the check", async () => {
+    const { db, serve, all, Note } = notes();
+    const after = vi.fn();
+
+    const leave = async () => {
+      await Note.update({ id: equal(1) }, { owner: 2 });
+      return after;
+    };
+
+    Note.write = () => mine;
+    Note.read = () => true;
+    Note.on({ insert: leave, update: leave, delete: leave });
+
+    for (const request of [
+      { op: "update", id: 1, data: { text: "x" } },
+      { op: "remove", id: 1 }
+    ]) {
+      await db.insert("note", { id: 1, owner: 1, text: "a" }, false, { on: ["id"], update: ["owner"] });
+      await Note.update({ id: equal(1) }, { owner: 1 });
+      after.mockClear();
+
+      await expect(serve({ v: 1, type: "Note", ...request })).rejects.toMatchObject({ code: "denied" });
+      expect(after).not.toHaveBeenCalled();
+      await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "a" }]);
+    }
+
+    await Note.update({ id: equal(1) }, { owner: 1 });
+
+    await expect(serve({ v: 1, op: "insert", type: "Note", data: { id: 1, owner: 1, text: "x" }, conflict: { on: ["id"], update: ["text"] } })).rejects.toMatchObject({ code: "denied" });
+    expect(after).not.toHaveBeenCalled();
+    await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "a" }]);
+  })
+
+  it("will pass on what a hook throws under a rule", async () => {
+    const { db, serve, all, Note } = notes();
+    const locked = new Error("Locked.");
+
+    await db.insert("note", { owner: 1, text: "a" });
+    Note.write = () => mine;
+    Note.on({ update(){ throw locked } });
+
+    await expect(serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "b" } })).rejects.toMatchObject({ code: "failed", cause: locked });
+    await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "a" }]);
+  })
+
+  it("will default what an upsert names and doesn't give, under a rule", async () => {
+    class Page extends Ruled {
+      owner = num();
+      text = str({ fallback: "blank" });
+      note = str(null);
+      made = date({ fallback: now });
+    }
+
+    const past = new Date(0);
+    const db = Memory.new({ Page });
+
+    await db.insert("page", { owner: 1, text: "old", note: "old", made: past });
+    Page.write = () => ({ owner: 1 });
+
+    await Remote.handle(db)({ v: 1, op: "insert", type: "Page", data: { id: 1, owner: 1, made: past }, conflict: { on: ["id"], update: ["text", "note", "made"] } });
+
+    const [row] = await db.select("page", []);
+
+    expect(row).toMatchObject({ id: 1, owner: 1, text: "blank", note: null });
+    expect(row.made > past).toBe(true);
   })
 
   it("will hold the row an upsert reaches to the rule", async () => {
