@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, many, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, many, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, notEqual, equal, unique } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 
 import { spy } from '../../test.setup';
@@ -1859,9 +1859,214 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it("will add unique to an existing column", async () => {
+    class User extends Type {
+      email = str(unique);
+    }
+
+    class Account extends User {
+      static table = "user";
+    }
+
+    const { conn } = await open([User, Account],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL);" +
+      "CREATE INDEX plain ON user (email);" +
+      "CREATE UNIQUE INDEX pair ON user (email, id);" +
+      "CREATE UNIQUE INDEX part ON user (email, id) WHERE id > 1;" +
+      "CREATE UNIQUE INDEX expression ON user (lower(email));" +
+      "INSERT INTO user VALUES (1, 'a'), (2, 'b'), (3, 'c');"
+    );
+
+    expect(await conn.plan()).toEqual({
+      problems: [],
+      steps: [{
+        table: "user",
+        column: "email",
+        action: "add unique to email on user",
+        reason: "Column email in table user is not UNIQUE, but User.email is unique",
+        sql: ["CREATE UNIQUE INDEX `user.email.unique` ON `user` (`email`);"]
+      }]
+    });
+    await expect(conn.sync(false)).rejects.toThrow("Column email in table user is not UNIQUE, but User.email is unique");
+    await conn.sync();
+
+    expect((await conn.plan()).steps).toEqual([]);
+    await expect(User.insert({ email: "a" })).rejects.toThrow(/UNIQUE/);
+    await conn.close();
+  })
+
+  it("will report unique held by a partial index alone", async () => {
+    class User extends Type {
+      email = str(unique);
+      age = num();
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL, age TEXT NOT NULL);" +
+      "CREATE UNIQUE INDEX live ON user (email) WHERE id > 1;" +
+      "CREATE UNIQUE INDEX pair ON user (email, id);" +
+      "CREATE UNIQUE INDEX expression ON user (lower(email));"
+    );
+    const partial = "Column email in table user is unique only where index live applies. Remove unique from User.email to keep that rule, or create a full unique index on the column.";
+    const drift = "Column age in table user has type TEXT, expected INTEGER";
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [drift, partial] });
+    expect(await conn.plan(true)).toEqual({ steps: [], problems: [partial] });
+    await expect(conn.sync(true, true)).rejects.toThrow(partial);
+
+    await db.exec("CREATE UNIQUE INDEX whole ON user (email)");
+    expect((await conn.plan()).problems).toEqual([drift]);
+    await conn.sync(true, true);
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will report an index in the way of unique", async () => {
+    class User extends Type {
+      mail = str();
+      email = str(unique);
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, mail TEXT NOT NULL, email TEXT NOT NULL);" +
+      "CREATE UNIQUE INDEX `user.email.unique` ON user (mail);"
+    );
+
+    expect(await conn.plan()).toEqual({
+      steps: [],
+      problems: ["Column email in table user cannot be made unique: an index named user.email.unique exists and does not make it so. Drop or rename it."]
+    });
+
+    await db.exec("DROP INDEX `user.email.unique`");
+    await conn.sync();
+    await conn.close();
+  })
+
+  it("will name an index apart for each table and column", async () => {
+    class A extends Type {
+      b_c = str(unique, { index: "a_b_c_unique" });
+    }
+
+    class Pair extends Type {
+      static table = "a_b";
+      c = str(unique);
+      d = str({ index: "a_b_c_unique" });
+    }
+
+    const { conn } = await open([A, Pair],
+      "CREATE TABLE a (id INTEGER NOT NULL PRIMARY KEY, b_c TEXT NOT NULL);" +
+      "CREATE TABLE a_b (id INTEGER NOT NULL PRIMARY KEY, c TEXT NOT NULL, d TEXT NOT NULL);"
+    );
+
+    await conn.sync();
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will refuse unique over repeated values", async () => {
+    class User extends Type {
+      email = str(null, unique);
+    }
+
+    class Account extends User {
+      static table = "user";
+    }
+
+    const { conn, db } = await open([User, Account],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT);" +
+      "INSERT INTO user VALUES (1, 'a'), (2, 'a'), (3, 'a'), (4, NULL), (5, NULL);"
+    );
+    const plan = async () => (await conn.plan()).problems;
+
+    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 2 extra rows repeat a value."]);
+    await db.exec("DELETE FROM user WHERE id = 3");
+    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 1 extra row repeats a value."]);
+    await conn.close();
+  })
+
+  it("will accept any unique index or primary key as unique", async () => {
+    class Item extends Type {
+      id = num();
+      code = num(unique);
+      slug = str(unique);
+      name = str(unique);
+    }
+
+    const { conn } = await open([Item],
+      "CREATE TABLE item (id INTEGER NOT NULL, code INTEGER NOT NULL PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL);" +
+      "CREATE UNIQUE INDEX any_name ON item (name);"
+    );
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will rebuild with unique in place of the index sync added", async () => {
+    class User extends Type {
+      email = str(unique);
+    }
+
+    class Next extends Type {
+      static table = "user";
+      email = str(null, unique);
+    }
+
+    const { conn, db } = await open([User], "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL);");
+
+    await conn.sync();
+    await User.insert({ email: "a" });
+
+    await SQLiteConnection.new([Next], { source: db }).sync(true, true);
+
+    expect(await db.all("PRAGMA index_list(user)")).toEqual([expect.objectContaining({ origin: "u" })]);
+    await conn.close();
+  })
+
+  it("will keep an index one class adds to a table another rebuilds", async () => {
+    class User extends Type {
+      email = str(unique);
+      name = str(index);
+    }
+
+    class Aged extends Type {
+      static table = "user";
+      age = num();
+    }
+
+    const { conn, db } = await open([User, Aged],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, age TEXT NOT NULL);"
+    );
+
+    await conn.sync(true, true);
+
+    expect((await db.all("PRAGMA index_list(user)")).map(({ name }) => name).sort()).toEqual(["user.email.unique", "user_name"]);
+    await conn.close();
+  })
+
+  it("will refuse a rebuild over values that repeat once converted", async () => {
+    class User extends Type {
+      rank = num(unique);
+      code = str(unique);
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, rank TEXT NOT NULL UNIQUE, code TEXT NOT NULL COLLATE NOCASE);" +
+      "INSERT INTO user VALUES (1, '1', 'a'), (2, ' 1', 'A');"
+    );
+
+    expect((await conn.plan(true)).problems).toEqual(["Column rank in table user cannot be made unique: 1 extra row repeats a value."]);
+
+    await db.exec("UPDATE user SET rank = id");
+    await conn.sync(true, true);
+
+    expect(await db.all("SELECT rank, code FROM user")).toEqual([{ rank: 1, code: "a" }, { rank: 2, code: "A" }]);
+    await conn.close();
+  });
+
   it("will create, extend and rebuild tables with reserved names", async () => {
     class Order extends Type {
-      select = str();
+      select = str(unique);
     }
 
     class Group extends Type {

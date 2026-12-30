@@ -42,7 +42,7 @@ await gabe.set({ name: "Gabriel" });
 await db.close();
 ```
 
-`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns and checks existing ones. SQLite cannot add a `unique` column or a required one defaulting to `sql.now`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sqlite-hosts).
+`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns, indexes and `unique`, and checks existing columns. SQLite cannot add a new `unique` column or a required one defaulting to `sql.now`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sqlite-hosts).
 
 ## Also here
 

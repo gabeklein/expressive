@@ -39,7 +39,7 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 - `null` - nullable, value `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills.
 - `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
-- `unique` - a constraint made with its table or column. `sync` neither adds it to an existing column nor reports it missing.
+- `unique` - `sync` adds it to an existing column, refusing while rows repeat a value or where only a partial index makes it unique.
 - `{ write: false }`, `{ read: false }`, `internal` - what clients of a served class may do with it, see [Columns a client sees](#columns-a-client-sees).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.
