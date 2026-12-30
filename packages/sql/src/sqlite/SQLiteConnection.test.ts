@@ -5483,4 +5483,64 @@ describe("view subset", () => {
     names = ["Ann", "Bob"];
     await expect(run()).resolves.toEqual(["Ann", "Bob"]);
   })
+
+  it("will not take a join by math on its own column as matching one row", async () => {
+    const { User, Post } = await ready();
+    const { add, sub } = Query.fn;
+
+    const loose = (right: (post: any, user: any) => unknown) => class Loose extends View {
+      #user = joined(User);
+      #post = joined(Post, (post, where) => {
+        where(post.owner).over(this.#user.org, true);
+        where(post.owner).equal(this.#user.id as number);
+        where(post.id).equal(right(post, this.#user) as any);
+      });
+      title = this.#post.title;
+    };
+
+    const tight = loose((_, user) => sub(add(user.id, 1), 1));
+    const message = "Loose can repeat a row for each Post";
+
+    await expect(loose(post => add(post.id, 0)).query()).rejects.toThrow(message);
+    await expect(loose((post, user) => add(add(user.id, 0), post.owner)).query()).rejects.toThrow(message);
+    await expect(tight.query({ id: asc() })).resolves.toEqual([
+      { id: 1, title: "One" },
+      { id: 2, title: "Two" },
+      { id: 3, title: "Three" }
+    ]);
+  })
+
+  it("will follow a join's callback given only at times", async () => {
+    const { User } = await ready();
+    let org: number | undefined;
+    let more = 0;
+
+    class Within extends View {
+      #user = joined(User, org === undefined ? undefined : (user, where) => {
+        where(user.org).equal(org as number);
+        where(user.id).over(Query.fn.add(user.org, more - 9));
+      });
+      name = this.#user.name;
+    }
+
+    const names = () => Query(where => {
+      const user = where(Within);
+      where(user.id).asc();
+      return user.name;
+    });
+
+    const open = names();
+    await expect(open).resolves.toEqual(["Ann", "Bob", "Cam"]);
+
+    org = 1;
+    const kept = names();
+    await expect(kept).resolves.toEqual(["Ann", "Bob"]);
+    await expect((async () => open)()).rejects.toThrow("build it again");
+
+    org = 2;
+    await expect(kept).resolves.toEqual(["Cam"]);
+
+    more = 1;
+    await expect((async () => kept)()).rejects.toThrow("build it again");
+  })
 })

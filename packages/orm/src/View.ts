@@ -2,8 +2,9 @@ import { ALIAS, INLINE, SELECT } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
 import { Builder, readonly, rerun, RESOLVE, scope, viewed, VIEWS, whole } from './query/Builder';
+import { Computed } from './query/Computed';
 import { clause, type Query } from './query/Query';
-import { Cond, Parameter, Value } from './query/Value';
+import { Cond, Parameter, QueryTemplate, Value } from './query/Value';
 import { type Stored, Type } from './Type';
 
 type Leaf<V, N> =
@@ -210,9 +211,15 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
     const refs = tokens;
     const where = clause(builder) as (...args: unknown[]) => unknown;
 
-    RESOLVE.set(builder, value => {
+    const read = (value: unknown): unknown => {
       if (JOINED.has(value as object))
         throw new Error(`${definition.name} compares to a whole join - name its id.`);
+
+      if (value instanceof Computed)
+        return Object.assign(Object.create(Computed.prototype), value, {
+          left: inner(value.left),
+          right: inner(value.right)
+        });
 
       const ref = refs.get(value);
 
@@ -226,7 +233,13 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
       reached.add(column);
 
       return column;
-    });
+    };
+
+    const inner = (value: unknown) => (
+      value instanceof Computed || refs.has(value) || JOINED.has(value as object) ? read(value) : value
+    );
+
+    RESOLVE.set(builder, read);
 
     try {
       const result: unknown = on(self, ((...args: unknown[]) => {
@@ -258,13 +271,15 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
     throw new Error(`${definition.name} joins ${type.name} without a condition to a table before it.`);
 
   const own = new Set(fields.values());
+  const known = (value: unknown): boolean => (
+    value instanceof Computed ? known(value.left) && known(value.right) :
+    value instanceof Field ? reached.has(value) : !(value instanceof QueryTemplate)
+  );
   const matched = [...links, ...added].flatMap(item => {
     if ("children" in item || item.op != "=" || !own.has(item.left))
       return [];
 
-    const { left, right } = item;
-
-    return right === null || right instanceof Field && !reached.has(right) ? [] : left;
+    return item.right === null || !known(item.right) ? [] : item.left;
   });
 
   const { parts } = type.fields.get("id")!;
@@ -332,7 +347,9 @@ function follow(type: Function, record: Recording){
  *
  * Only a View's field initializer calls it. Hold it in a `#` field, so it isn't part of the row - any other throws.
  * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one naming a join before it.
- * It runs again for each run of a query, for the values it compares to. One adding other conditions than when the query was built throws.
+ * It runs several times for each query, and again before each run for the values it compares to, so keep it free of side effects.
+ * A run throws when more than values changed - a condition, a list's length, a constant in math, or a value becoming or leaving `null`.
+ * What it throws reaches a page only as "Request failed." - refuse a caller in `read`.
  * The class's own `read` rule does not apply - the View's does.
  */
 function join<T extends Type>(type: Type.Class<T>, on?: On<T>): Joined<T>;
@@ -466,7 +483,7 @@ abstract class View extends Type {
   }
 
   static [INLINE](builder: Builder): {} {
-    const { fields, definition } = defined(this);
+    const { fields } = defined(this);
     const before = new Set(builder.tables.keys());
     const record = replay(this, builder);
 
@@ -490,7 +507,7 @@ abstract class View extends Type {
       Object.defineProperty(proxy, key, { enumerable: true, value: column });
     }
 
-    if (!ONCE.has(builder) && definition.joins.some(({ on }) => on))
+    if (!ONCE.has(builder))
       follow(this, record);
 
     VIEWS.set(builder, new Map(VIEWS.get(builder)).set(proxy, {

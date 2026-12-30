@@ -817,7 +817,9 @@ class PostTag extends View {
 
 - An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. With two such joins, use a `key()` of an id from each. It can't be a column that may be empty, such as one through a nullable relation. An `id` you declare is taken as unique, unchecked.
 - Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
-- A join's conditions are read again for each run, so a session's value in one stays the caller's own. Adding other conditions than when the query was built throws - build it again.
+- A join's callback runs several times for each query, and again before each run, so a session's value in it stays the caller's own. Keep it free of side effects.
+- Only values may change between runs of one `Query`. Another condition, a list of another length, another constant in math, or a value becoming or leaving `null` throws - build the query again.
+- An error thrown in a callback reaches a page only as `Request failed.` Refuse a caller in `read`.
 - A joined class's `subset` applies, a relation's included. A `View` can declare a `subset` of its own, by its columns.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
 - A `View` is read-only: every write throws, as does declaring a `write` rule. Write to a class it joins. The types refuse `insert`, `update`, `delete` and `new` on the class; an entity's, a list's and a `Query`'s writes still typecheck.
