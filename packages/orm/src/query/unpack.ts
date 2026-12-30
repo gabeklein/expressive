@@ -1,9 +1,10 @@
+import { daily, daylong } from '../day';
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
 import { Builder } from './Builder';
 import { Computed } from './Computed';
-import { Cond, type Expression, now, Parameter } from './Value';
+import { Cond, type Expression, Group, now, Parameter } from './Value';
 
 type Ref = [table: number, key: string];
 
@@ -62,7 +63,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   const types: Entity[] = [];
   const proxies: Record<string, unknown>[] = [];
   const values: unknown[] = [];
-  const scopes = new Map<Entity, Type.Constraint[]>();
+  const scopes = new Map<Entity, Type.Constraint[][]>();
   const tables = () => proxies.map(proxy => builder.tables.get(proxy)!);
 
   const inside = (type: Entity) => {
@@ -203,6 +204,14 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       return fail();
   }
 
+  for (const { fields } of tables())
+    for (const field of fields.values())
+      if (daylong(field)) {
+        const { get } = field;
+
+        field.get = (value, from) => daily(get.call(field, value, from)) as never;
+      }
+
   for (const input of list(tree.where, NODES))
     expression(input, 0);
 
@@ -271,8 +280,9 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   for (const [i, table] of tables().entries()) {
     const earlier = tables().slice(0, i);
     const reaches = (right: unknown) => right instanceof Field && earlier.includes(right.table!);
-    const joined = table.joins.some(({ op, right }) => op == "=" && reaches(right));
-    const ahead = table.joins.some(({ right }) => right instanceof Field && right.table !== table && !reaches(right));
+    const joins = table.joins as Cond[];
+    const joined = joins.some(({ op, right }) => op == "=" && reaches(right));
+    const ahead = joins.some(({ right }) => right instanceof Field && right.table !== table && !reaches(right));
 
     const type = types[i];
 
@@ -281,16 +291,20 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
         ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);
 
-    for (const [name, op, value] of scopes.get(type)!) {
+    const conds = ([name, op, value]: Type.Constraint) => {
       const left = table.fields.get(name)!;
       const nothing = op == "IS NULL" || op == "IS NOT NULL";
-      const cond = new Cond(left, nothing ? op == "IS NULL" ? "=" : "<>" : op, nothing ? null : stored(left, value));
 
+      return new Cond(left, nothing ? op == "IS NULL" ? "=" : "<>" : op, nothing ? null : stored(left, value));
+    };
+
+    const lists = scopes.get(type)!.map(list => list.map(conds));
+
+    for (const cond of lists.length > 1 ? [group(lists.map(group))] : lists[0])
       if (table.optional)
         table.joins.push(cond);
       else
         builder.filters.add(cond);
-    }
   }
 
   const limit = tree.limit === undefined ? undefined : index(tree.limit, Infinity) ? tree.limit : fail();
@@ -332,6 +346,14 @@ class Checked extends Parameter {
       throw new RemoteError("invalid", (error as Error).message);
     }
   }
+}
+
+function group(items: Expression[]){
+  const made = new Group();
+
+  items.forEach(item => made.add(item));
+
+  return made;
 }
 
 function stored(field: Field, value: unknown): unknown {

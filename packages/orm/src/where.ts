@@ -92,6 +92,9 @@ function distinct(type: Type.Class, constraints: Type.Constraint[]) {
   const ordered = new Set<string>();
 
   return constraints.filter(([key, op]) => {
+    if (op == "OR")
+      return true;
+
     named(type, key);
     return op != "asc" && op != "desc" || !ordered.has(key) && ordered.add(key);
   });

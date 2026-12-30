@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Connection, equal, num, Remote, str, Type } from '@expressive/orm';
+import { asc, Connection, equal, isIn, notNull, num, one, Remote, str, Type } from '@expressive/orm';
 
 import { SQLiteConnection } from './sqlite/SQLiteConnection';
 import { schema } from './tests/schema';
@@ -323,6 +323,58 @@ describe("remote", () => {
     await give(1);
     await ask({ op: "remove", id: 1 });
     await expect(Note.query()).resolves.toEqual([]);
+    await host.close();
+  })
+
+  it("will allow what any filter of a rule's list does", async () => {
+    class Author extends Ruled {
+      name = str();
+      org = num(null);
+    }
+
+    class Post extends Ruled {
+      author = one(Author);
+      editor = one(Author, null);
+      title = str();
+    }
+
+    const host = await SQLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Post", ...request });
+    const ann = await Author.insert({ name: "Ann", org: 1 });
+    const ben = await Author.insert({ name: "Ben" });
+
+    await Post.insert({ author: ann.id, editor: ben.id, title: "One" });
+    await Post.insert({ author: ben.id, editor: ann.id, title: "Two" });
+    await Post.insert({ author: ben.id, title: "Three" });
+
+    Post.read = Post.write = () => [{ author: ann.id }, { author: ben.id, editor: notNull() }];
+    Author.read = () => [{ org: 1, name: "Zed" }, { org: null, name: isIn(["Ben", "Cy"]) }];
+
+    await expect(ask({ op: "select", where: [["id", "asc"]] })).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
+    await expect(ask({ op: "select", where: [["title", "=", "Three"]] })).resolves.toEqual([]);
+
+    const served = await (Post as any).server({ address: "/api/post" })({
+      v: 1,
+      op: "query",
+      args: [],
+      tree: {
+        tables: [{ type: "Post" }, { from: [0, "editor"] }],
+        where: [],
+        order: [[[0, "id"], "asc"]],
+        returns: { m: [["title", { f: [0, "title"] }], ["editor", { f: [1, "name"] }]], n: [] }
+      }
+    });
+
+    expect(served).toEqual({ data: [{ title: "One", editor: "Ben" }, { title: "Two" }] });
+
+    await ask({ op: "update", id: 2, data: { title: "2" } });
+    await expect(ask({ op: "update", id: 3, data: { title: "3" } })).rejects.toMatchObject({ code: "denied" });
+    await expect(ask({ op: "remove", id: 3 })).rejects.toMatchObject({ code: "denied" });
+    await expect(ask({ op: "update", id: 1, data: { author: ben.id, editor: null } })).rejects.toMatchObject({ code: "denied" });
+    await ask({ op: "update", id: 1, data: { author: ben.id } });
+    await ask({ op: "remove", id: 1 });
+    await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "2" }, { title: "Three" }]);
     await host.close();
   })
 

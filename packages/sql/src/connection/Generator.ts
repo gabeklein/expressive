@@ -3,8 +3,8 @@ import { Builder, Computed, DataField, DataTable, Parameter, QueryTemplate } fro
 
 import { escape } from '../utils';
 
-type Expression = Builder["filters"];
-type Cond = Builder.ITable["joins"][number];
+type Group = Builder["filters"];
+type Expression = Builder.ITable["joins"][number];
 
 const OPERATORS = new Set(['=', '<>', '!=', '<', '<=', '>', '>=', 'LIKE', 'IN', 'NOT IN']);
 
@@ -32,6 +32,10 @@ function tablesOf(value: unknown): Builder.ITable[] {
   return Array.isArray(value) ? value.flatMap(tablesOf) : [];
 }
 
+function named(item: Expression): Builder.ITable[] {
+  return "children" in item ? Array.from(item.children).flatMap(named) : tablesOf([item.left, item.right]);
+}
+
 /**
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
@@ -40,7 +44,7 @@ function tablesOf(value: unknown): Builder.ITable[] {
  * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
-  private joined = new Set<Cond>();
+  private joined = new Set<Expression>();
   private bound: Parameter[] = [];
 
   constructor(public query: Builder){}
@@ -235,11 +239,11 @@ export class Generator {
       const conds: string[] = [];
 
       for(const cond of joins){
-        const uses = tablesOf([cond.left, cond.right]);
+        const uses = named(cond);
 
         if(uses.includes(table) && uses.every(other => placed.has(other))){
           this.joined.add(cond);
-          conds.push(this.filter(cond.left, cond.op, cond.right));
+          conds.push(this.condition(cond));
         }
       }
 
@@ -396,6 +400,24 @@ export class Generator {
     return loose ? `(${condition})` : condition;
   }
 
+  private condition(item: Expression){
+    return "children" in item ? `(${this.combine(item, true)})` : this.filter(item.left, item.op, item.right);
+  }
+
+  private combine(group: Group, or?: boolean, alone?: boolean): string {
+    return Array
+      .from(group.children, (cond, i) => {
+        if ("children" in cond) {
+          const inner = this.combine(cond, !or);
+          const bare = cond.size === 1 || (or === undefined ? alone : or && i === 0);
+          return bare ? inner : `(${inner})`;
+        }
+
+        return this.condition(cond);
+      })
+      .join(or ? ' OR ' : ' AND ');
+  }
+
   /**
    * `WHERE` clause - top level joined with AND, alternating with OR by depth.
    *
@@ -418,26 +440,12 @@ export class Generator {
 
     const output = joins
       .filter(cond => !this.joined.has(cond))
-      .map(cond => this.filter(cond.left, cond.op, cond.right));
+      .map(cond => this.condition(cond));
 
     const alone = !output.length && filters.size === 1;
 
-    const combine = (group: Expression, or?: boolean): string => {
-      return Array
-        .from(group.children, (cond, i) => {
-          if ("children" in cond) {
-            const inner = combine(cond, !or);
-            const bare = cond.size === 1 || (or === undefined ? alone : or && i === 0);
-            return bare ? inner : `(${inner})`;
-          }
-
-          return this.filter(cond.left, cond.op, cond.right);
-        })
-        .join(or ? ' OR ' : ' AND ');
-    };
-
     if (filters.size)
-      output.push(combine(filters));
+      output.push(this.combine(filters, undefined, alone));
 
     if (output.length)
       return ['WHERE', output.join(' AND ')];

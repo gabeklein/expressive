@@ -91,7 +91,7 @@ For a class served through a server module or `Remote.handle`. Rules and server 
 - `{ read: false }` - taken, never sent, filtered or ordered by. A key is always read.
 - `internal` - both, and a request naming it is answered as a misspelled name is.
 - A `write` rule scopes rows, not properties - every property it doesn't name is the client's to set without one of these.
-- An entity your own server function returns sends its `toJSON()` - the columns a client can read, a relation as its id; override to change it.
+- An entity your own server function returns sends its `toJSON()` - the columns a client can read, a relation as its id, a calendar day (`date({ datatype: "date" })`) as `YYYY-MM-DD`; override to change it.
 - **A row or copy still carries every column** - `query`, `insert`, `entity.columns`, `entity.get()`, `{ ...entity }`. Return the properties to send.
 
 ## Connect
@@ -154,6 +154,7 @@ Under `@expressive/web` or `@expressive/rpc`, a client module imports an entity 
 
 - Runs: `load(where, limit, offset)`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. `where(filter, limit?)` holds a `Type.List` and `count` counts, as on a server - a list adds what its own `insert` makes, drops what this page deletes, and one over 1000 rows needs a `limit`. `load`, `one` and `insert` resolve entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - An entity a server function returns arrives as that class's entity, `set` and `delete` working - a plain row if its own class is not exported from a server module, the page never uses it or the caller is refused its schema. Its `toJSON()` decides what is sent, not the `read` rule.
+- A calendar day (`date({ datatype: "date" })`) is the same day on both sides, as local midnight on each - through reads, writes, filters, `Query` and returned entities. In a plain row a function returns (`query()`, `columns`) it is a Date, so an instant: send `toJSON()`. A function given a page's entity gets the day as `YYYY-MM-DD`.
 - Throws, naming the method: `get(id)`, `new`, `query(callback)`, `query` with `from`, writes by filter, insert options.
 - A `one()` relation suspends on its first read, lazy or not, then is the entity - for every entity that came with this one in one request, by the related class's `read` rule; a refusal or missing row throws from the read until the parent is loaded again. The page need not import the related class. One no rule serves this caller, or with its own `static server` the page doesn't import, throws from the read. `post.columns.author` is the id, without loading - use it in event handlers, and copy `post.columns`, not `{ ...post }`. `query` rows carry ids.
 - A `many()` relation is its `Type.List`, as on a server - `await claim.statuses`, `claim.statuses.insert({ text })` - by the related class's own rules, imported by the page or not. `undefined` where no `read` rule serves the caller. One declared with a condition throws from the read - give the page's own: `Post.where({ author: user.id, draft: true })`; a declared order by a readable property works. One request per entity's list - for a list on every row of a table, use a `Query`.
@@ -388,13 +389,13 @@ class Upload extends Type {
 Rules apply to requests - through a server module or `Remote.handle` - never to server code. `caller()` is the app's own per-request lookup: a framework session, or an `AsyncLocalStorage` the handler runs `serve` inside.
 
 - Called synchronously per request; `write` gets `"insert" | "update" | "delete"`. A promise fails the request; a throw reaches the caller as thrown.
-- Return `true` for every row, a filter as `query` takes, or falsy to refuse. Anything but a plain object fails the request, as does a relation matched by an object without an id.
+- Return `true` for every row, a filter as `query` takes, a list for the rows any of it allows - `[{ owner: user }, team && { team }]` - or falsy to refuse. Anything else fails the request, as does a relation matched by an object without an id.
 - A filter with no condition, or holding `undefined`, refuses - `{ owner: caller().user }` serves nothing without a user.
 - An undeclared one refuses that side.
 - Read - the filter joins the request's conditions.
 - Insert - refused unless the row it would write matches. The filter fills nothing, so a property it names comes from the client or a default - from the default alone where `expose` hides it.
 - Update or delete by id - reaches only rows inside the filter, else `denied`, whether the row is outside or missing; the page's entity keeps its values. Under `true` a missing id resolves, writing nothing.
-- An update may write a property the filter names only with a matching value.
+- An update may write a property the filter names only with a matching value. Under a list the row must match one of the filters before and one after.
 - Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too, and the row returns only where `read` covers it.
 - Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. Annotate `Type.Rule<Upload>` to type-check the filter - on a base always, else its inferred return type refuses a subclass's.
 - A class the browser also loads (`Remote`) declares them bodiless - `static read?(): Type.Rule<Upload>`, `static write?(op: "insert" | "update" | "delete"): Type.Rule<Upload>`, as on `Type` they are `protected`; its parent must have none with a body - and gets them assigned in server code: `Upload.read = () => true`.
@@ -424,7 +425,7 @@ A connection with `subscribe` keeps loaded entities current with changes made el
 
 ## Drivers
 
-`Connection` (an abstract Model) - the floor is `select`, `insert`, `update` and `remove`, keyed by table name and primary column; each is documented on `Connection`. It takes and returns plain values - Dates, booleans, JSON values, and a `date({ datatype: "date" })` calendar day as the text `YYYY-MM-DD` - so a client connection can forward the four calls to a server's as they are, whatever either side's time zone. A composite `id` arrives as its tuple, in `key` order.
+`Connection` (an abstract Model) - the floor is `select`, `insert`, `update` and `remove`, keyed by table name and primary column; each is documented on `Connection`. `select` gets `[column, op, value]` tuples to match all of, or `["", "OR", lists]` for all of any one list - throw for an op it doesn't know. It takes and returns plain values - Dates, booleans, JSON values, and a `date({ datatype: "date" })` calendar day as the text `YYYY-MM-DD` - so a client connection can forward the four calls to a server's as they are, whatever either side's time zone. A composite `id` arrives as its tuple, in `key` order.
 
 A driver storing values its own way sets a protected `codecs` getter - a map from base helper (`str`, `num`, `bool`, `date`, `json`) to a `Connection.Codec`. A relation resolves by its referenced key. Without `codecs`, values pass through as they are, as on `Memory`. Optional: `prepare(builder)` runs `Query` (without it `Query` and `Type.query` throw); `subscribe(listener)` reports `{ table, op, id, row? }` and returns a stop function; `sync(fix?)` checks or creates the schema; protected `transact(fn)` enables `transaction(fn)`. `Connection` holds the lock and journal: call `idle()` before each statement; a pooled driver overrides `lock()` and `idle()`.
 

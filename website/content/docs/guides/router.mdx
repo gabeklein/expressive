@@ -93,14 +93,16 @@ function Mission() {
 }
 ```
 
-- `match` contains this route's captured path params.
+- `match` contains this route's captured path params, each decoded. A trailing
+  `*` is kept as written in the URL.
 - `matched` is the boolean render dependency for a Route itself.
 - `path` is the route's absolute pattern path.
 - `query` is the router-wide reactive query Map.
 - `go(string)` resolves relative to this route; an absolute string starts at
   `/`.
 - `go(params)` changes params declared by this route while preserving the
-  others.
+  others. It encodes each value, and throws for an empty one, `.` or `..`. A
+  path string is used as given, so encode the values you put in one.
 - `resolve(string)` returns the resolved path without navigating.
 
 Navigating from `/missions/a` to `/missions/b` preserves the page instance.

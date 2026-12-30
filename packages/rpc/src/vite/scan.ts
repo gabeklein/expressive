@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
 import type { Signature } from "../call";
 import { ERRORS } from "../errors";
 import { packageOf, type Package } from "./entry";
+import { definition } from "./surface";
 
 export interface Sources {
   resolve(spec: string, importer: string): Promise<string | undefined>;
@@ -61,6 +62,13 @@ interface Import {
 interface Found {
   cls: ESTree.Class;
   module: Module;
+  /** Reached in a linked package, where a base that can't be traced is taken for an Error. */
+  linked?: boolean;
+}
+
+interface Edge {
+  imported: Import;
+  found?: Package;
 }
 
 type Based = ({ kind: "error"; parent?: Parent } | { kind: "model" }) & { remote?: { from: string; base: string; parent?: Parent } };
@@ -68,6 +76,7 @@ type End = Based | { kind: "plain" } | { kind: "problem"; problem: string; decla
 
 const ROOT = "@expressive/rpc";
 const LIBRARY = /^@expressive\//;
+const RELATIVE = /^[./]/;
 const INDEX = /^index\.[cm]?[jt]sx?$/;
 
 export const DECLARED = "An index declares its gate itself - `export default () => guard()`, or a class extending an imported one.";
@@ -240,7 +249,10 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
   const chain: Found[] = [];
   const names: string[] = [];
   let parent: Parent | undefined;
+  let linked = false;
   let at = start;
+
+  const stuck = (end: End): End => (linked && end.kind === "problem" ? { kind: "error", parent } : end);
 
   for (;;) {
     const { cls, module } = at;
@@ -253,42 +265,101 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     names.push(name);
 
     if (!base) return { kind: "plain" };
-    if (base.type !== "Identifier") return { kind: "problem", problem: `${owner} extends an expression - name its base class.` };
+    if (base.type !== "Identifier") return stuck({ kind: "problem", problem: `${owner} extends an expression - name its base class.` });
 
     const local = module.locals.get(base.name);
     const imported = module.imports.get(base.name);
     let next: Found;
 
     if (isClass(local)) next = { cls: local, module };
-    else if (!imported || imported.type) return globalEnd(owner, base.name, parent);
-    else if (imported.from === ROOT || LIBRARY.test(imported.from)) {
-      const rpc = await rpcError(imported, module.file, sources, modules);
-      if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
-
-      return imported.from === ROOT ? { kind: "model" } : remoteOf({ kind: "model" }, imported, parent, await find(imported.from, module.file, sources));
-    }
-    else if (!/^[./]/.test(imported.from)) return remoteOf({ kind: "error", parent }, imported, parent, await find(imported.from, module.file, sources));
+    else if (!imported || imported.type) return stuck(globalEnd(owner, base.name, parent));
     else {
-      const file = await sources.resolve(imported.from, module.file);
+      const from = await trace(imported, module.file, sources, modules);
 
-      if (!file) return { kind: "problem", problem: `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` };
+      if (from && "cls" in from) next = from;
+      else {
+        const rpc = from?.imported !== imported || LIBRARY.test(imported.from) ? await rpcError(imported, module.file, sources, modules) : undefined;
 
-      const other = readModule(file, sources, modules);
-      const exported = other.exports.get(imported.name);
-
-      if (!isClass(exported)) {
-        const rpc = await rpcError(imported, module.file, sources, modules);
         if (rpc) return { kind: "error", parent: parent ?? { id: `http:${rpc}` } };
-        return { kind: "problem", problem: `${owner} extends ${base.name}, which "${imported.from}" does not export as a class.` };
-      }
+        if (from) return LIBRARY.test(from.imported.from) ? edgeOf({ kind: "model" }, from, parent) : edgeOf({ kind: "error", parent }, from, parent);
 
-      next = { cls: exported, module: other };
+        const missing = RELATIVE.test(imported.from) && !(await sources.resolve(imported.from, module.file));
+
+        return stuck({ kind: "problem", problem: missing ? `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` : `${owner} extends ${base.name}, which "${imported.from}" does not export as a class.` });
+      }
     }
 
+    linked ||= !!next.linked;
     parent ??= parentOf(next, owned);
     name = base.name;
     at = next;
   }
+}
+
+async function trace(imported: Import, importer: string, sources: Sources, modules: Map<string, Module>, seen = new Set<string>()): Promise<Found | Edge | undefined> {
+  const { from, name } = imported;
+  const direct = RELATIVE.test(from);
+  const found = direct || from === ROOT ? undefined : await find(from, importer, sources);
+  const file = found?.target || found?.unread || LIBRARY.test(from) ? undefined : await sources.resolve(from, importer);
+  const inside = direct || (file && isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && existsSync(file));
+
+  if (!inside) return { imported, found };
+  if (!file || seen.has(`${file}#${name}`)) return;
+  seen.add(`${file}#${name}`);
+
+  sources.watch?.(file);
+
+  const module = readModule(file, sources, modules);
+  const value = module.exports.get(name);
+  const linked = !!found && relative(dirname(found.file), importer).startsWith("..");
+  const edge = linked ? { imported, found } : undefined;
+
+  if (isClass(value)) return { cls: value, module, linked };
+
+  const named = forwarded(module, name);
+
+  if (named) {
+    const next = await trace(named, file, sources, modules, seen);
+    return next && linked ? { ...next, linked } : next ?? edge;
+  }
+  if (module.exports.has(name)) return edge;
+
+  for (const star of stars(module, name)) {
+    const next = await trace(star, file, sources, modules, seen);
+
+    if (next && ("cls" in next || await exported(next.imported, file, sources))) return linked ? { ...next, linked } : next;
+  }
+
+  return edge;
+}
+
+function forwarded(module: Module, name: string): Import | undefined {
+  const value = (local: string) => {
+    const imported = module.imports.get(local);
+    return imported?.type ? undefined : imported;
+  };
+
+  for (const node of module.body) {
+    if (node.type === "ExportDefaultDeclaration" && name === "default" && node.declaration.type === "Identifier") return value(node.declaration.name);
+    if (node.type !== "ExportNamedDeclaration" || node.exportKind === "type") continue;
+
+    for (const spec of node.specifiers)
+      if (spec.exportKind !== "type" && nameOf(spec.exported) === name) {
+        const local = nameOf(spec.local);
+        return node.source ? { from: node.source.value, name: local, type: false } : value(local);
+      }
+  }
+}
+
+function stars({ body }: Module, name: string): Import[] {
+  if (name === "default") return [];
+
+  return body.flatMap(node => (node.type === "ExportAllDeclaration" && node.exportKind !== "type" && !node.exported ? [{ from: node.source.value, name, type: false }] : []));
+}
+
+async function exported({ from, name }: Import, importer: string, sources: Sources): Promise<boolean> {
+  const file = await sources.resolve(from, importer);
+  return !!file && isAbsolute(file) && !!(await definition(file, name, sources));
 }
 
 async function find(spec: string, importer: string, sources: Sources): Promise<Package | undefined> {
@@ -302,7 +373,7 @@ async function find(spec: string, importer: string, sources: Sources): Promise<P
   return found;
 }
 
-function remoteOf(end: Based, { name: base }: Import, parent?: Parent, found?: Package): End {
+function edgeOf(end: Based, { imported: { name: base }, found }: Edge, parent?: Parent): End {
   const refuse = (problem: string): End => ({ kind: "problem", problem, declared: true });
 
   if (found?.unread) return refuse(`${found.name}'s rpc-runtime names no file a client build loads - give it a browser, module, import or default target.`);
@@ -377,22 +448,13 @@ async function rpcError(imported: Import, importer: string, sources: Sources, mo
 
   const module = readModule(file, sources, modules);
 
-  for (const node of module.body) {
-    if (node.type === "ExportAllDeclaration" && imported.name !== "default") {
-      const found = await rpcError({ from: node.source.value, name: imported.name, type: false }, file, sources, modules, seen);
-      if (found) return found;
-    }
-    if (node.type === "ExportDefaultDeclaration" && imported.name === "default" && node.declaration.type === "Identifier") {
-      const next = module.imports.get(node.declaration.name);
-      if (next && !next.type) return rpcError(next, file, sources, modules, seen);
-    }
-    if (node.type !== "ExportNamedDeclaration" || node.exportKind === "type") continue;
-    for (const spec of node.specifiers) {
-      if (spec.exportKind === "type" || nameOf(spec.exported) !== imported.name) continue;
-      const name = nameOf(spec.local);
-      const next = node.source ? { from: node.source.value, name, type: false } : module.imports.get(name);
-      if (next && !next.type) return rpcError(next, file, sources, modules, seen);
-    }
+  const next = forwarded(module, imported.name);
+
+  if (next) return rpcError(next, file, sources, modules, seen);
+
+  for (const star of stars(module, imported.name)) {
+    const found = await rpcError(star, file, sources, modules, seen);
+    if (found) return found;
   }
 }
 
