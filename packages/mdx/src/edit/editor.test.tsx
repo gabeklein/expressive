@@ -1405,6 +1405,7 @@ it('will keep to the file whose timeline is held, until let go', async () => {
   track().getBoundingClientRect = () => new DOMRect(100, 0, 200, 32);
 
   fire(track(), 'pointerdown', { clientX: 100, button: 2 });
+  expect(app.editor.goal).toBe(undefined);
   fire(track(), 'pointerdown', { clientX: 100, pointerId: 1 });
   await app.is('Two.\n', 'b.mdx');
   key('Escape');
