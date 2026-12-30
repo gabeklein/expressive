@@ -405,3 +405,13 @@ it('will say what made each version', async () => {
   await page.wrote('Four.\n');
   expect(page.status.versions.at(-1)!.label).toBe('Changed on disk');
 });
+
+it('will not send a page to itself once its file can be read again', async () => {
+  const page = await open('One.\n');
+
+  await page.wrote('<One\n');
+  await page.wrote('One.\n');
+
+  expect(page.source).toBe('One.\n');
+  expect(tell).not.toBeCalledWith('moved', expect.anything());
+});
