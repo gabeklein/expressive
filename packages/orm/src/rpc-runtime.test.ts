@@ -497,6 +497,30 @@ describe("entity", () => {
     expect(note.rank).toBe(0);
   });
 
+  it("will keep an entity whose row a rule holds back from a write", async () => {
+    class Post extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    Memory.new({ Post });
+    Post.read = () => true;
+    Post.write = () => ({ owner: 1 });
+    await Post.insert({ owner: 2, text: "theirs" });
+
+    const { type } = stand(Post);
+    const post = await type.one();
+    const refused = { name: "RemoteError", code: "denied" };
+
+    await expect(post.set({ text: "x" })).rejects.toMatchObject(refused);
+    await expect(type.update(1, { text: "x" })).rejects.toMatchObject(refused);
+    await expect(post.delete()).rejects.toMatchObject(refused);
+    await expect(type.delete(1)).rejects.toMatchObject(refused);
+
+    expect(post.get(null)).toBe(false);
+    expect(post.text).toBe("theirs");
+  });
+
   it("will keep the other forms of set", async () => {
     const { type, send } = notes();
     const note = await type.insert({ title: "a" });
