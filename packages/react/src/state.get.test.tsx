@@ -1291,6 +1291,39 @@ reactOnly.describe('abandoned render', () => {
 
     expect(await subscribed(false)).toBe(await subscribed(true));
   });
+
+  it.fails('will follow fields read after a suspense while a transition is pending', async () => {
+    class Test extends Model {
+      foo = 0;
+      bar = 0;
+    }
+
+    const test = Test.new();
+    const never = new Promise<void>(() => {});
+    let setWait!: (wait: boolean) => void;
+
+    const Reader = ({ wait }: { wait: boolean }) => {
+      const test = Test.get();
+      const { foo } = test;
+      if (wait) throw never;
+      return <>{foo}/{test.bar}</>;
+    };
+
+    const App = () => {
+      const [wait, set] = React.useState(false);
+      setWait = set;
+      return <Suspense><Reader wait={wait} /></Suspense>;
+    };
+
+    const view = render(<Component for={test}><App /></Component>);
+
+    await act(async () => React.startTransition(() => setWait(true)));
+    await act(async () => void pending(() => void test.foo++));
+    await act(async () => void pending(() => void test.foo++));
+    await act(async () => void test.bar++);
+
+    expect(view.container.textContent).toBe('2/1');
+  });
 });
 
 describe('Model.get - parity', () => {
