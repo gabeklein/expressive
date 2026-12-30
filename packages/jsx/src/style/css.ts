@@ -61,7 +61,7 @@ class Css extends Style {
   /**
    * A number up to 4 is a ratio of the font size; above 4 it is px.
    *
-   * `1.5` stays `1.5` and `20` is `20px`. Write another unit, or px up to 4, as a string.
+   * `1.5` stays `1.5` and `20` is `20px`. Write another unit, px up to 4, or a ratio above 4 as a string.
    */
   lineHeight(value: number | string | false | null) {
     return { lineHeight: typeof value == 'number' && value > 4 ? `${value}px` : value };

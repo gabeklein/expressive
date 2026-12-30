@@ -92,7 +92,7 @@ style(Button, {
 });
 ```
 
-Under a `Css` pack a px length is a number, never `'8px'` - see [The web pack](#the-web-pack).
+Under a `Css` pack a px length is a number, not `'8px'` - see [The web pack](#the-web-pack).
 
 - A rule applies when `_name` is truthy on an element, or when the element's host tag is `name`. `0` and `''` do not activate - a rule is on or off, while a macro still treats `0` as a value. Each applied rule is one class named after its source, such as `Button_active`. Nested inside a rule body, `_name` opens a descendant scope.
 - A rule named for a tag (`_label`, `_small`, `_time`) also styles every such element the component renders - pick another name for a flag-only rule.
@@ -200,7 +200,7 @@ style(Card, ($) => ({ border: [1, 'solid', $.ink], padding: $.gap }));
 style(Callout, { $ink: 'crimson' });
 ```
 
-- A default is emitted once at `:where(:root)`. Values are CSS text, the one place a px length is written `'8px'`, not `8`.
+- A default is emitted once at `:where(:root)`. Values are CSS text - `'8px'`, not `8`.
 - As a key, a variable declares itself where it is written. In `use()` rules, at the top or under conditions only, it is a default at `:where(:root)`; in a component map or rule, it overrides for that element and its subtree, every consumer below included.
 - A map given to `style()` or `use()` may be a function of the pack's tokens, called once at that call - not per render, and without props. Each token is `'var(--ink)'`, keyed without `$` - a plain string, for templates, arrays and macro arguments. A condition has none.
 - Tokens exist only inside those maps. A value picked at render time is a plain string - `` style={{ color: `var(--status-${kind})` }} ``.
@@ -234,7 +234,7 @@ style(Card, {
 });
 ```
 
-A number gets `px` unless its property takes a bare one - a table generated from Chrome, shared by client and server - so `zIndex: 3` and `fontWeight: 700` stay unitless while `paddingTop: 5` and `marginBlockEnd: 2` do not. `lineHeight` takes both: up to 4 is a ratio (`1.5`), above 4 is px (`20` is `20px`). Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size. A custom property (`'--cols': 3`) keeps its number bare. Every entry of a sequence is sized, so `margin: [1, 2]` is `1px 2px`. Write other units as strings (`'0.85rem'`). `transitionDuration`, `transitionDelay`, `animationDuration` and `animationDelay` are macros taking numbers as milliseconds, `0` included - an array joins with commas. `transition` takes an object keyed by property - `{ opacity: 200, transform: { duration: 300, easing: 'ease-out', delay: 50 } }` is `opacity 200ms, transform 300ms ease-out 50ms`; a string passes through, and a layer replaces the object whole. `rotate` and `offsetRotate` take degrees. A property where px is wrong gets a macro with its own unit, never a bare number. Maps accept a number only for a property where one is valid CSS - `color: 5` is a type error. Strings only where a number's role is ambiguous: `animation` (a time or a count), `font` (a weight or a size), `counterReset` (the count would get px). `flex` and `columns` take one number, not a sequence - write `flex: '1 1 200px'`. `size` sets width and height; for an axis use the logical properties - `marginInline`, `paddingBlock`.
+A number gets `px` unless its property takes a bare one - a table generated from Chrome, shared by client and server - so `zIndex: 3` and `fontWeight: 700` stay unitless while `paddingTop: 5` and `marginBlockEnd: 2` do not. `lineHeight` takes both: up to 4 is a ratio (`1.5`), above 4 is px (`20` is `20px`). Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size. A ratio above 4 is a string (`'6'`). A custom property (`'--cols': 3`) keeps its number bare. Every entry of a sequence is sized, so `margin: [1, 2]` is `1px 2px`. Write other units as strings (`'0.85rem'`). `transitionDuration`, `transitionDelay`, `animationDuration` and `animationDelay` are macros taking numbers as milliseconds, `0` included - an array joins with commas. `transition` takes an object keyed by property - `{ opacity: 200, transform: { duration: 300, easing: 'ease-out', delay: 50 } }` is `opacity 200ms, transform 300ms ease-out 50ms`; a string passes through, and a layer replaces the object whole. `rotate` and `offsetRotate` take degrees. A property where px is wrong gets a macro with its own unit, never a bare number. Maps accept a number only for a property where one is valid CSS - `color: 5` is a type error. Strings only where a number's role is ambiguous: `animation` (a time or a count), `font` (a weight or a size), `counterReset` (the count would get px). `flex` and `columns` take one number, not a sequence - write `flex: '1 1 200px'`. `size` sets width and height; for an axis use the logical properties - `marginInline`, `paddingBlock`.
 
 Plain `style` from `@expressive/dom` has no pack and never guesses: a rule needs `padding: '8px'`, and a bare number reaches CSS unchanged - so a map for a pack with no `default` accepts numbers only where a bare one is valid, plus `0`.
 
@@ -277,7 +277,7 @@ Opinionated, applied by default:
 - One style module defines the app's pack - a `Css` subclass holding its macros - with its named conditions (`$mobile`) and variables (`$ink`), and exports its `style`, `$` and shared maps typed `style.Map<App>`. Components import them from it.
 - A declaration group repeated in two or three places becomes a macro named for its job (`row`, `line`, `ellipsis`), not its CSS. What varies is its argument; an optional one makes it a flag (`row: true`). Fold repeats as you find them.
 - Shared style: a macro groups declarations; app-wide rules - element defaults (`_button`), app roles (`_muted`) - go in `use()`; a shared map for one kind of thing is layered as an extra `style()` argument. Share a component before sharing a map.
-- Values under `Css`: numbers for px, alone or in a sequence (`8`, `[0, 'auto', 16]`) - rewrite `'8px'` and `'0 8px'` as you find them. Strings for other units, `calc()`, functions, and comma lists such as two shadows. A structured value that needs typing or units gets a macro taking an object.
+- Values under `Css`: numbers for px, alone or in a sequence (`8`, `[0, 'auto', 16]`). Strings for other units, `calc()`, functions, and comma lists such as two shadows. A structured value that needs typing or units gets a macro taking an object.
 - App elements are styled with `_rule` attributes; `className` is for classes defined outside `style()`. A hover or media hook class in app CSS belongs in a map as a condition.
 
 ## MVC render scopes

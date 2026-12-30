@@ -41,7 +41,13 @@ describe('Css', () => {
   it('will read a line height up to 4 as a ratio and above as px', () => {
     const Lines = () => [createElement('i', {}), createElement('b', {}), createElement('u', {})];
 
-    Css.use()(Lines, { _i: { lineHeight: 1.5 }, _b: { lineHeight: 4 }, _u: { lineHeight: 20 } });
+    class Pack extends Css {
+      text(lineHeight: number) {
+        return { lineHeight };
+      }
+    }
+
+    Pack.use()(Lines, { _i: { lineHeight: 1.5 }, _b: { lineHeight: 4 }, _u: { text: 20 } });
 
     const root = place(createElement(Lines, {}));
     const height = (tag: string) => getComputedStyle(root.querySelector(tag)!).lineHeight;
