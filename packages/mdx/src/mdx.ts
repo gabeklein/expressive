@@ -48,11 +48,11 @@ export namespace Mdx {
 }
 
 /**
- * A `Route` for a section of MDX pages: its `Layout` frames them, and they render through its components.
+ * A `Route` for a section of MDX pages: its `Frame` wraps them, and they render through its components.
  *
  * A field overrides a markdown element (`h1 = Heading`). A PascalCase method, or field, is a component named in MDX:
  * `Card() {}` is `<Card />`. What a section leaves out comes from the nearest `Mdx` above it that has it, bound to
- * that one, so a nested section extends `Mdx` and states only what differs. `Layout` and Route's other hooks are not
+ * that one, so a nested section extends `Mdx` and states only what differs. `Frame` and Route's other hooks are not
  * components, and each stays its own section's.
  *
  * Fields are props, so a URL param the section takes can't be named for an element - `[code]` fails.
@@ -99,7 +99,7 @@ export class Mdx extends Route {
   /**
    * The page at the current path, in a nested section too.
    *
-   * `label` is its frontmatter's `title`, `meta` the rest. Known before the page loads, so `Layout` can place a title above it. Empty where no page matches.
+   * `label` is its frontmatter's `title`, `meta` the rest. Known before the page loads, so `Frame` can place a title above it. Empty where no page matches.
    * An index page with no `label` or `meta` has its section's.
    */
   get page(): Mdx.Page {
@@ -115,7 +115,7 @@ export class Mdx extends Route {
 
 const PLAIN: Mdx.Components = Object.fromEntries(TAGS.map((tag) => [tag, tag]));
 
-const HOOKS = new Set(['Layout', 'Index', 'Default', 'Fallback', 'Catch']);
+const HOOKS = new Set(['Frame', 'Index', 'Default', 'Fallback', 'Catch']);
 
 const OWNER = new WeakMap<Mdx, Compiled>();
 

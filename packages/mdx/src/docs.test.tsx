@@ -93,9 +93,9 @@ it('will title the page and frame it with its pages and contents', async () => {
   unmount();
 });
 
-it("will keep its pieces for a Layout of one's own", async () => {
+it("will keep its pieces for a Frame of one's own", async () => {
   class Bare extends Site {
-    Layout({ children }: { children?: any }) {
+    Frame({ children }: { children?: any }) {
       const { Article, Nav, Pager } = this;
 
       return (
