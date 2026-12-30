@@ -45,12 +45,13 @@ export default {
 
 ## Run and build
 
-- Dev: `npx ns run ios`. NativeScript's Vite server compiles the app and serves `api/` to it.
+- Dev: `npx expressive dev` starts the app on an iOS simulator with the project's own NativeScript CLI, whose Vite server also serves `api/`. `--device android` picks an emulator, `--port` the port. `index.ts`'s `port` is the built server's. `--no-inspect` and `--no-env` are refused.
+- Stop it with Ctrl-C. NativeScript and its server end; the simulator stays open.
 - Server: `npx expressive dev build` writes `dist/server`. It records the calls the app imports; any other server function answers 404.
 - App: `API_URL=https://api.example.com npx ns build ios --release`. `API_URL` is where calls go, fixed at build. Without it every call fails.
 - Build both from the same source. An installed app keeps calling the functions it was built with, so keep those served after a deploy.
 
-`expressive dev` does not start NativeScript yet.
+An app that doesn't start exits 1. Once it runs, errors show and the next save retries.
 
 The dev server answers this machine only and refuses other origins. For a device, set `NS_HMR_PREFER_LAN_HOST=1` or `NS_HMR_HOST=<address>` - anyone on the network can then call `api/`.
 

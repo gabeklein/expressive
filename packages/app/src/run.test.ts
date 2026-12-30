@@ -1,0 +1,165 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { run } from './run';
+
+const { platform } = process;
+const PHONE = { 'com.apple.CoreSimulator.SimRuntime.iOS-26-0': [{}] };
+
+let root: string;
+let write: ReturnType<typeof vi.fn>;
+
+const shown = () => write.mock.calls.map(([text]) => text).join('');
+const on = (name: string) => Object.defineProperty(process, 'platform', { value: name });
+
+function put(file: string, source: string) {
+  const path = join(root, file);
+
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, source);
+  chmodSync(path, 0o755);
+}
+
+const simulators = (devices: object) => put('bin/xcrun', `#!/bin/sh\necho '${JSON.stringify({ devices })}'\n`);
+
+function project(source: string, dir = '') {
+  put(join(dir, 'node_modules/nativescript/package.json'), `{ "bin": { "ns": "./bin/ns.js" } }`);
+  put(join(dir, 'node_modules/nativescript/bin/ns.js'), source);
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'app-run-'));
+  write = vi.fn(() => true);
+  on('darwin');
+  simulators(PHONE);
+  vi.spyOn(process, 'cwd').mockReturnValue(root);
+  vi.spyOn(process.stdout, 'write').mockImplementation(write as never);
+  vi.stubEnv('PATH', join(root, 'bin') + delimiter + process.env.PATH);
+  vi.stubEnv('NS_HMR_HOST', undefined);
+  vi.stubEnv('NS_HMR_PREFER_LAN_HOST', undefined);
+  vi.stubEnv('NS_HMR_PORT', undefined);
+  vi.stubEnv('NO_COLOR', undefined);
+  vi.stubEnv('FORCE_COLOR', undefined);
+});
+
+afterEach(() => {
+  on(platform);
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true });
+});
+
+const ECHO = `console.log(process.argv.slice(2).join(" "), process.env.NS_HMR_PORT, process.env.FORCE_COLOR)`;
+
+it("will run the project's own CLI on a simulator, at a given port, until it ends", async () => {
+  project(ECHO);
+  Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+
+  await run('ios', 5180);
+  expect(shown()).toBe('run ios --emulator 5180 1\n');
+
+  vi.stubEnv('NO_COLOR', '1');
+  await run('ios');
+  expect(shown()).toMatch(/\nrun ios --emulator undefined undefined\n$/);
+
+  delete (process.stdout as { isTTY?: boolean }).isTTY;
+});
+
+it('will find the CLI in a folder above, as in a workspace', async () => {
+  project(ECHO);
+  vi.mocked(process.cwd).mockReturnValue(join(root, 'apps/phone'));
+  await run('ios');
+  expect(shown()).toMatch(/^run ios/);
+});
+
+it('will leave which device to NativeScript where the network is opted into', async () => {
+  project(ECHO);
+  simulators({});
+  vi.stubEnv('NS_HMR_PREFER_LAN_HOST', '1');
+  await run('ios');
+  expect(shown()).toMatch(/^run ios undefined/);
+});
+
+it('will run android where its SDK is set', async () => {
+  project(ECHO);
+  on('linux');
+  vi.stubEnv('ANDROID_HOME', '/sdk');
+  await run('android');
+  expect(shown()).toMatch(/^run android --emulator/);
+});
+
+it('will say what to install where something is missing', async () => {
+  await expect(run('ios')).rejects.toThrow('run `npm install -D nativescript`');
+
+  project(ECHO);
+  simulators({ 'com.apple.CoreSimulator.SimRuntime.iOS-26-0': [], 'com.apple.CoreSimulator.SimRuntime.tvOS-26-0': [{}] });
+  await expect(run('ios')).rejects.toThrow('No iOS simulator is installed');
+
+  put('bin/xcrun', '#!/bin/sh\nexit 1\n');
+  await expect(run('ios')).rejects.toThrow('iOS needs Xcode');
+
+  on('linux');
+  await expect(run('ios')).rejects.toThrow('iOS apps need a Mac');
+
+  vi.stubEnv('ANDROID_HOME', undefined);
+  await expect(run('android')).rejects.toThrow('Android needs its SDK');
+  expect(write).not.toHaveBeenCalled();
+});
+
+const OPEN = 'setInterval(() => {}, 1000);';
+
+it.each(['Unable to apply changes on device: 1. Error is: xcodebuild failed', 'Error in action chain: Vite exited'])(
+  'will end NativeScript, and fail, where it stays open without the app: %s',
+  async (line) => {
+    project(`console.log(${JSON.stringify(line)}); ${OPEN}`);
+    await expect(run('ios')).rejects.toThrow("The app did not start - NativeScript's error is above.");
+    expect(shown()).toContain(line);
+  }
+);
+
+it('will keep running through an error once the app has started', async () => {
+  project(`console.log("Successfully synced application a on device 1."); setTimeout(() => console.log("Error in action chain: later"), 100); setTimeout(() => {}, 200);`);
+  await run('ios');
+  expect(shown()).toContain('later');
+});
+
+it('will fail as NativeScript does', async () => {
+  project('process.exit(3)');
+  await expect(run('ios')).rejects.toThrow('NativeScript ended with code 3.');
+
+  project('process.kill(process.pid, "SIGKILL")');
+  await expect(run('ios')).rejects.toThrow('NativeScript ended with SIGKILL.');
+});
+
+it('will pass a signal on, ending by SIGINT and returning for SIGTERM', async () => {
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+  const listeners = process.listenerCount('SIGINT');
+
+  project(`console.log("up"); ${OPEN}`);
+
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    write.mockClear();
+
+    const before = process.listeners(signal);
+    const running = run('ios');
+
+    await vi.waitFor(() => expect(shown()).toBe('up\n'));
+    expect(kill).not.toHaveBeenCalled();
+    process.listeners(signal).find((listener) => !before.includes(listener))!(signal);
+    await running;
+  }
+
+  expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, 'SIGINT');
+  expect(process.listenerCount('SIGINT')).toBe(listeners);
+});
+
+it('will end by SIGINT where NativeScript took Ctrl-C itself', async () => {
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+
+  project('process.kill(process.pid, "SIGINT")');
+  await run('ios');
+  expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, 'SIGINT');
+});

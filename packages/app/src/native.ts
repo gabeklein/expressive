@@ -5,6 +5,13 @@ const EMPTY = '\0expressive:nativescript';
 const BUNDLE = '@expressive/app:bundle';
 const ENTRY = 'virtual:entry-with-polyfills';
 
+/** Whether the dev server is to answer a device on the network, by NativeScript's own variables. */
+export function lan() {
+  const { NS_HMR_HOST, NS_HMR_PREFER_LAN_HOST } = process.env;
+
+  return /^(1|true)$/i.test(NS_HMR_PREFER_LAN_HOST ?? '') || !!NS_HMR_HOST;
+}
+
 /**
  * Fits the host to NativeScript, whose own Vite config builds the client from its entry.
  *
@@ -25,13 +32,11 @@ export function native(): Plugin {
 
       if (bundled) for (const options of [rolldownOptions, rollupOptions]) if (options) options.input = ENTRY;
 
-      const { NS_HMR_HOST, NS_HMR_PREFER_LAN_HOST } = process.env;
-      const lan = /^(1|true)$/i.test(NS_HMR_PREFER_LAN_HOST ?? '') || !!NS_HMR_HOST;
       const scan = !bundled && command == 'build' && !isSsrBuild;
 
       return {
         define: { __API_URL__: JSON.stringify(process.env.API_URL ?? '') },
-        ...(bundled && command == 'serve' && { server: { host: lan || '127.0.0.1', cors: false } }),
+        ...(bundled && command == 'serve' && { server: { host: lan() || '127.0.0.1', cors: false } }),
         ...(scan && { build: { rolldownOptions: { external: [/^@nativescript\//] } } })
       };
     },
