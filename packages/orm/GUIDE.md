@@ -723,6 +723,8 @@ const byName = Query(where => (name: string) => {
 const [found] = await byName("Gabe");
 ```
 
+Each argument is a placeholder for one value, used once: compare with it, list it in `in([a, b])`, write it with `update` or an insert, select it, or use it in math, where it must be a number. It throws as a limit, a whole list or row, or part of a JSON value. An `undefined` argument can't be written - pass `null` for a nullable column.
+
 `Type.query` starts from the class:
 
 ```ts

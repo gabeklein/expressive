@@ -183,7 +183,7 @@ interface Query<T = any> extends Promise<T> {
  *
  * It selects what the inner function returns.
  *
- * Inside it the arguments are placeholders - compare with them, don't branch on them.
+ * Inside it each argument is a placeholder for one value - compare with it, write it or use it in math, don't branch on it.
  *
  * @example
  * class User extends Type { name = str() }
