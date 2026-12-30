@@ -66,6 +66,11 @@ it.each<[Kind, string, string | undefined, string]>([
     '<Note>\n  One.\n\n  _\n\n</Note>\n'
   ],
   ['p', '<Note>One.</Note>\n', 'One', '<Note>One.</Note>\n\n_\n'],
+  ['p', '<Note>_</Note>\n', '_', '<Note>_</Note>\n\n_\n'],
+  ['p', '## _\n', '_', '_\n'],
+  ['ul', '- One\n\n* Two\n', 'One', '- One\n\n+ _\n\n* Two\n'],
+  ['p', '<Tabs>\nOne.\n</Tabs>\n', 'One', '<Tabs>\nOne.\n</Tabs>\n\n_\n'],
+  ['code', 'One.\r\n', 'One', 'One.\r\n\r\n```\r\n\r\n```\r\n\r\n_\r\n'],
   [
     'p',
     '<Cards>\n<Card title="A" href="/">One.</Card>\n</Cards>\n',
@@ -117,6 +122,38 @@ it('will select what stands in for text, and say where the rest went', async () 
       [2, 2]
     ]
   });
+});
+
+it('will follow blocks a footnote is shown after', async () => {
+  const source = 'One.[^1]\n\n[^1]: Note.\n\nTwo.\n\nThree.\n';
+
+  expect(await add('p', source, 'Two')).toMatchObject({
+    caret: { block: 2 },
+    blocks: [
+      [0, 0],
+      [1, 1],
+      [2, 3],
+      [3, 4]
+    ]
+  });
+});
+
+it.each([
+  ['the rest', 'Two', 'Too'],
+  ['the block', 'Worth', 'Wroth']
+])('will not add a block if %s reads differently', async (_, from, to) => {
+  const source = 'One.\n\nTwo.\n';
+  const misread = (x: string) =>
+    read(x.startsWith('One') ? x.replace(from, to) : x);
+
+  await expect(
+    insert(
+      { type: 'insert', kind: 'note', after: 0 },
+      await read(source),
+      source,
+      misread
+    )
+  ).rejects.toThrow("can't go here");
 });
 
 it('will not add a block where it would change another', async () => {
