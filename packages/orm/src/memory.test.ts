@@ -281,6 +281,26 @@ describe("prepare", () => {
     `);
   })
 
+  it("will fill defaults a query insert leaves out", async () => {
+    class Post extends Type {
+      static connection = Memory.new();
+      title = str();
+      note = str(null, { fallback: "none" });
+      draft = bool({ fallback: false });
+      created = date.created();
+    }
+
+    await Query(where => {
+      where(Post, { title: "a", note: null });
+      where(Post, { title: "b", draft: true });
+    });
+
+    expect(await Post.query({ id: asc() })).toEqual([
+      { id: 1, title: "a", note: undefined, draft: false, created: expect.any(Date) },
+      { id: 2, title: "b", note: "none", draft: true, created: expect.any(Date) }
+    ]);
+  })
+
   it("will refuse templates", async () => {
     await User.insert({ name: "Gabe" });
 
