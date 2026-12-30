@@ -383,7 +383,8 @@ export class Versions {
     this.page = page;
     this.shown = this.source;
     this.ids.add(page.id);
-    host.tell('moved', { from: old.id, to: page.id, runs, blocks });
+    if (page.id != old.id)
+      host.tell('moved', { from: old.id, to: page.id, runs, blocks });
     host.tell('status', this.status);
   }
 }
