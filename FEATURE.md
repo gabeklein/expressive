@@ -16,6 +16,7 @@ Out: React Native, server rendering, publishing.
 ## Shape
 
 - NativeScript's Vite server compiles the client and serves `api/`, through `@expressive/app/config`. One server sees both, so the rules for what `api/` serves are `/dev`'s own, unchanged.
+- `expressive dev` starts the app through `App.dev`, over the optional `Platform.dev`: the project's own NativeScript CLI, on a simulator unless the network is opted into.
 - `expressive dev build` compiles the client only to record its calls, then builds the server. NativeScript's CLI builds the app.
 - The dev server answers this machine alone and no other origin. `NS_HMR_HOST` or `NS_HMR_PREFER_LAN_HOST` opts a device on the network in.
 - `Link` and `NavLinks` stay out: they render HTML.
@@ -29,7 +30,7 @@ Each touches one package and can land alone. Nothing changes on the web.
 
 ## Open
 
-- How `expressive dev` starts NativeScript.
+- How a workspace holding `/web` and `/app` picks its platform, in place of reading package.json.
 - Where a build's API address is set. Now the `API_URL` variable.
 - Redirects to another origin. Not supported yet.
 - A workspace with both platforms: `/app` registers only where the project's package.json lists it; `/web` always does.
