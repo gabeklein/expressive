@@ -147,6 +147,7 @@ describe('replacing', () => {
       }));
 
     expect(await at(-3, 99)).toBe('X**def** ghi\n');
+    await expect(at(NaN, 1)).rejects.toThrow('back to front');
     await expect(at(3, 1)).rejects.toThrow('back to front');
   });
 
@@ -294,6 +295,9 @@ describe('formatting', () => {
       format('A b.\n', 'a', 'b', 'b', 'javascript:alert(1)')
     ).rejects.toThrow("That address can't be linked.");
     await expect(format('A b.\n', 'a', 'b')).rejects.toThrow("can't be linked");
+    await expect(
+      format('See https://a.b.c/d now.\n', 'strong', 'a.b')
+    ).rejects.toThrow('the whole address');
     await expect(
       format('See https://a.dev now.\n', 'a', 'https://a.dev')
     ).rejects.toThrow('always a link');

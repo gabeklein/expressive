@@ -5,6 +5,7 @@ import {
   blockOf,
   flatsOf,
   flatten,
+  isBare,
   keyOf,
   normalize,
   Refused,
@@ -49,7 +50,7 @@ function continued(before: Unit[], units: Unit[]) {
   const same = new Map(
     units[0]?.marks.map((mark) => [
       mark,
-      open.find((x) => keyOf(x) == keyOf(mark)) ?? mark
+      open.find((x) => !isBare(x) && keyOf(x) == keyOf(mark)) ?? mark
     ])
   );
 

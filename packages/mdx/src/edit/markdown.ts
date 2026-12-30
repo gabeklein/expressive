@@ -68,7 +68,7 @@ export const keyOf = (mark: Mark) =>
   mark.tag == 'a' ? `a ${hrefOf(mark)}` : mark.tag;
 
 /** Whether a link is only an address in the text, which is one by itself. */
-const isBare = (mark: Mark) => mark.tag == 'a' && !mark.open;
+export const isBare = (mark: Mark) => mark.tag == 'a' && !mark.open;
 
 /** What a block shows, whichever way it is spelled. */
 export function flatten(units: Unit[]) {
@@ -128,7 +128,7 @@ export function normalize(units: Unit[]) {
   for (let i = 1; i < out.length; i++)
     for (const mark of out[i]!.marks) {
       const beside = out[i - 1]!.marks.find(
-        (x) => x != mark && keyOf(x) == keyOf(mark)
+        (x) => x != mark && !isBare(x) && keyOf(x) == keyOf(mark)
       );
 
       if (!beside || (mark.id > 0 && beside.id > 0)) continue;
@@ -247,7 +247,7 @@ export function between(
       Math.max(0, Math.min(offset, runs[run]!.text.length))
   ) as [number, number];
 
-  if (start > end) throw new Refused('That selection is back to front.');
+  if (!(start <= end)) throw new Refused('That selection is back to front.');
 
   if (
     type != 'format' &&
@@ -291,6 +291,15 @@ function* change(op: Inline, units: Unit[], runs: Run[]): Generator<Unit[]> {
 
     if (remove && inside.some((x) => x.marks.some(isBare)))
       throw new Refused('An address is always a link.');
+
+    const isCut = (unit: Unit, i: number) =>
+      (i < from || i >= to) &&
+      unit.marks.some(
+        (x) => isBare(x) && inside.some((y) => y.marks.includes(x))
+      );
+
+    if (units.some(isCut))
+      throw new Refused('Select the whole address to format it.');
 
     if (!remove && tag == 'code' && inside.some((x) => !x.text && !x.glue))
       throw new Refused("A component can't go in code.");

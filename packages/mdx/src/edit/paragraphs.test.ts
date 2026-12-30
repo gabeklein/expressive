@@ -162,7 +162,8 @@ describe('join', () => {
     'One.\n\n[ref]: https://a.dev\n\nTwo.\n',
     '_\n\n[ref]: https://a.dev\n\nTwo.\n',
     'One.\n\n> [!NOTE]\n>\n> Two.\n',
-    'One.\n\n> Two.\n'
+    'One.\n\n> Two.\n',
+    'One https://a.b\n\n[y](https://a.b) two\n'
   ])('will not lose what is between two paragraphs in %j', async (source) => {
     await expect(join(source, 1)).rejects.toThrow("These can't be joined");
   });
