@@ -285,12 +285,6 @@ export abstract class PostgresConnection extends Connection {
       required.delete(Type);
     }
 
-    for (const { column, key, parent } of await this.unindexed(true))
-      if (tables[parent!.table]?.[column])
-        messages.push({
-          message: `Column "${column}" in table ${parent!.table} is not UNIQUE, but ${parent!.name}.${key} is unique; create a unique index on it.`
-        });
-
     return { tables: required, columns: added, messages, info: tables };
   }
 
@@ -367,11 +361,11 @@ export abstract class PostgresConnection extends Connection {
     return { steps, problems };
   }
 
-  protected async unindexed(unique = false){
-    const covered = await getIndexedColumns.call(this, unique);
+  protected async unindexed(){
+    const covered = await getIndexedColumns.call(this);
 
     return Array.from(this.using).flatMap(type => (
-      indexed(type, unique).filter(field => !covered.has(`${type.table}.${field.column}`))
+      indexed(type).filter(field => !covered.has(`${type.table}.${field.column}`))
     ));
   }
 
@@ -524,8 +518,8 @@ function foreignKey(table: string, field: Field){
   return [constraint + ";"];
 }
 
-function indexed({ fields }: Query.Table, unique: boolean){
-  return Array.from(fields.values()).filter(field => !field.primary && (unique ? field.unique : field.index && !field.unique));
+function indexed({ fields }: Query.Table){
+  return Array.from(fields.values()).filter(field => field.index && !field.primary && !field.unique);
 }
 
 function indexName(field: Field){
@@ -613,14 +607,14 @@ interface ColumnInfo {
   referenced_column: string;
 }
 
-async function getIndexedColumns(this: PostgresConnection, unique: boolean){
+async function getIndexedColumns(this: PostgresConnection){
   const rows = await this.fetch<{ table: string, column: string }>(`
     SELECT t.relname AS "table", a.attname AS "column"
     FROM pg_index i
     JOIN pg_class t ON t.oid = i.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
-    WHERE i.indnkeyatts = 1 AND n.nspname = 'public' ${unique ? "AND i.indisunique AND i.indpred IS NULL" : ""}
+    WHERE i.indnatts = 1 AND n.nspname = 'public'
   `, []);
 
   return new Set(rows.map(({ table, column }) => `${table}.${column}`));
