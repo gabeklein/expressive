@@ -2,7 +2,7 @@
 
 Conventions, not library semantics - they keep reactive dependency snapshots auditable, and `expressive-react/refactor.md` applies them by default. A project may override them: keep the architectural rules, swap only the formatting.
 
-For `style()` maps under `@expressive/dom`, see its conventions (`expressive-dom`).
+For `style()` maps, under `@expressive/dom` and `@expressive/react` alike, see `expressive-dom`.
 
 ## Snapshot formatting
 

@@ -141,8 +141,6 @@ state.set(null, (key, source) => {
 });
 ```
 
-### Dynamic keys
-
 ## Type Signatures
 
 Per-overload contract and `Model.OnEvent` / `Model.Assign` / `Model.Updated`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/model.d.ts`.

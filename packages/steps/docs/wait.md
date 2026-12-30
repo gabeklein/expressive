@@ -25,7 +25,7 @@ Status is `waiting` while any wait is open. `then.waiting` lists open waits, old
 agent.then.waiting;   // [{ id: 'wait#1', step: 'tool', args: [call, 0], answers: ['allow', 'deny'] }]
 ```
 
-Journal: the opening step's `run` holds `{ id: 'wait#1', key: 'wait', args: [], answers: ['allow', 'deny'] }`; the answer's entry carries `wake: 'wait#1'`.
+Journal: the opening step's `next` holds `{ id: 'wait#1', key: 'wait', args: [], answers: ['allow', 'deny'] }`; the answer's entry carries `wake: 'wait#1'`.
 
 ## Answering steps
 

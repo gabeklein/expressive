@@ -55,4 +55,4 @@ const { orderId } = await order;       // runs run(), typed by its return
 
 A failed `courier.book` unwinds newest first: `refund`, then `release`, then every taken-back step's fields restored.
 
-Reference: [docs/](docs/README.md), and the package's agent skill ([skills/expressive-steps](skills/expressive-steps/SKILL.md)).
+Reference: [docs/](https://github.com/gabeklein/expressive/blob/main/packages/steps/docs/README.md), and the package's agent skill ([skills/expressive-steps](https://github.com/gabeklein/expressive/blob/main/packages/steps/skills/expressive-steps/SKILL.md)). Runnable: [checkout](https://expressive.dev/examples/steps/checkout).

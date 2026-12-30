@@ -229,6 +229,6 @@ Each step that commits is one entry, handed to [`after`](hooks.md) - the runner 
 
 Optional: `wake` - the wait a step answered ([wait.md](wait.md)); `error` - a caught failure ([catch.md](catch.md)), or a failing step that kept its writes; `retried` - a replay by `then.retry()`; `unwound` - the unwind ([on.md](on.md#the-unwind)); `irreversible`, `halted` - collection changes no restore can undo ([on.md](on.md#irreversible)); `committed` - [`then.commit()`](on.md#commit); `implicit` - an `end` the runtime added ([end](#end-is-terminal)).
 
-A try a catch took, and the failure that ends the run, reach `after` with `error`. The runtime makes entries no hook is handed, for its own unwind: a suspended try's resets, and an implicit `end`. An entry holds no values - an unwind restores fields from priors the runtime keeps until the run ends ([on.md](on.md#the-unwind)).
+A try a catch took, and the failure that ends the run, reach `after` with `error`. The runtime makes entries no hook is handed, for its own unwind: a suspended try's resets, and an implicit `end`. An entry holds no values - an unwind restores fields from priors the runtime keeps until the run ends or a later step [commits](on.md#commit).
 
 Writes from outside the run, through `this.is`, in helpers, or in hooks are in no entry.

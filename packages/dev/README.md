@@ -44,6 +44,8 @@ Routes, gates, settings, `server.ts` and hosts work as in
 [`@expressive/web`'s guide](https://github.com/gabeklein/expressive/tree/main/packages/web#server), with
 imports from this package.
 
+Agents: the condensed guide is `skills/expressive-dev/SKILL.md` in this package.
+
 ## Another platform
 
 `@expressive/dev/command` exports `Platform` and `Dev`, for a package that shows an app's pages its own way,

@@ -1,61 +1,72 @@
-# Expressive MVC
-> A class-based state backbone for UI apps - reactive MVC in plain classes that React or @expressive/dom renders. Define state and logic as plain classes; components update when the values they read change.
+# Expressive
+> Apps from plain classes. A class's fields are state, its getters are computed, its methods are the operations - and whatever reads a field updates when it changes. The same `Model` class runs headless, under React, Preact or React Native, under its own renderer, and as a database row. Use it for one feature of a React app, or for a whole app from database to screen. Pre-1.0.
 
-## Installing
-`npm install @expressive/mvc @expressive/react` is the install for a React app: `@expressive/mvc` is the framework-agnostic core and a peer dependency of the adapter, so both belong in package.json. `Model`, `Component`, and every instruction (set, get, ref, map, has, def) are named exports of `@expressive/mvc`; the adapter exports nothing for app code. Import `@expressive/react` once from the entry module so the host registers. Add `@expressive/url` for routing. To render without React, install `@expressive/mvc` and `@expressive/dom` instead and set `jsxImportSource` to `@expressive/dom`. `@expressive/inspect` is a dev-only inspector - registry, ownership tree, path queries, frame journal - for tests, browser drivers, and agents. Published packages: @expressive/mvc, @expressive/react, @expressive/dom, @expressive/url, @expressive/inspect. For preact/compat, import `@expressive/react/compat` instead of `@expressive/react`.
+## Which install
+- State for a React app, or React Native: `npm install @expressive/mvc @expressive/react`. Import `@expressive/react` once from the entry module; import `Model`, `Component` and instructions from `@expressive/mvc`. Preact: `@expressive/react/compat`. Add `@expressive/url` for routing.
+- A whole web app - file routes, server calls, prerendering, dev server and build: `npm install @expressive/web @expressive/mvc`. It renders with `@expressive/dom`, not React.
+- Rendering without React and without a framework: `npm install @expressive/dom @expressive/mvc`
+- Database entities: add `@expressive/sql` (SQLite) or `@expressive/postgres` (Postgres, PGlite). Under `web`, or `rpc` in a Vite 8 client, a page imports an entity class and reads and writes rows, as far as the class's rules allow.
+- Everything else is one package per need - see Packages.
 
 ## For coding agents
 Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressive-<pkg>/SKILL.md` - local files matching the installed version, preferable to crawling. Read them by that path; `.gitignore`-aware search skips `node_modules`. Start with `expressive-mvc`. Skills name each other in plain text - `expressive-mvc/component.md#props` is `/llm/expressive-mvc/component.md` here, or that file in the installed skill. To keep agents pointed at them, add that path to the project's AGENTS.md, or `npx skills add gabeklein/expressive` for a skill holding the same instruction.
 
-## Full Documentation
-- [Overview & API](/llm/expressive-mvc/SKILL.md): Ownership decisions, core API, React conventions, and the reference map
+## Should we use it
+- [One class from table to screen](/llm/stack.md): The packages as one stack - a complete full-stack app in two files, what each layer covers and where it stops, ways to adopt part of it, when to choose something else
+- [Adopting in an existing React app](/llm/adopt.md): What to keep, bridge or replace - TanStack Query, React Router, MUI, react-hook-form, Zustand - and a tested first step
+- [Why Expressive MVC](/llm/why.md): The case for the core - code that is cheap for people and agents to read, apps that read as business logic, oversized components addressed structurally
+- [Comparisons](/llm/comparisons.md): Zustand, Jotai, MobX, Redux Toolkit and Context; Next.js, tRPC, Prisma, Drizzle, TanStack and Temporal. When to prefer each, maturity stated plainly
+- [DOM renderer](/llm/dom.md): `@expressive/dom` against React - each difference with its net value, what is tested, when to prefer React
+- [React Native](/llm/native.md): What works, what each release checks, the routing and styling limits
+- [Design Decisions](/llm/expressive-mvc/design.md): Why the library is shaped this way. Read before characterizing a design choice as accidental
+- [Audit Guide](/llm/expressive-mvc/examples/audit.md): Judging fit for an existing codebase - signals, migration targets, red flags
 
-## Design Intent & Positioning
-- [Why Expressive MVC](/llm/why.md): The working case - code that is cheap for people and agents to read, apps that read as business logic through user-built primitives, oversized components addressed structurally, a standard library replacing the usual dependency pile
-- [Design Decisions](/llm/expressive-mvc/design.md): Why the library is shaped this way - classes hold the model layer not views, the MVC mapping, the two-verb get/set surface, render as an ordinary override, typed lifecycle hooks, the stability discipline behind 1.0, measured coverage. Read before characterizing a design choice as accidental.
-- [DOM renderer](/llm/dom.md): The adoption case for `@expressive/dom` over React - each difference with its net value, what is tested and audited, when to prefer the React adapter
-- [React Native](/llm/native.md): The adoption case for React Native and Expo - why there is nothing to port, what CI actually runs and when, the routing boundary and the work that closes it
-- [Comparisons](/llm/comparisons.md): Positioning matrix vs Zustand, Jotai, MobX, Redux Toolkit, and plain Context - when to prefer each alternative, what choosing Expressive buys, maturity stated plainly
+## Packages
+- [@expressive/mvc](/llm/expressive-mvc/SKILL.md): The core - ownership decisions, API, conventions, reference map. Start here
+- [@expressive/react](/llm/expressive-react/SKILL.md): React 16.14-19, React Native, Preact - providers, `style()` maps, hot reload that keeps state
+- [@expressive/dom](/llm/expressive-dom/SKILL.md): Rendering without React - native events, scoped styles, `renderToString` and `hydrate`, head tags, transitions
+- [@expressive/web](/llm/expressive-web/SKILL.md): Web apps in one install - pages from files, `api/` routes, server calls, gates, prerendering, Node and Workers builds
+- [@expressive/mdx](/llm/expressive-mdx/SKILL.md): `.mdx` pages for `web` - docs site layout, search, code blocks, theming
+- [@expressive/url](/llm/expressive-url/SKILL.md): The URL as state - nested routes, async guards, reactive query, Link and NavLinks
+- [@expressive/rpc](/llm/expressive-rpc/SKILL.md): Typed server calls for any Vite client - import the function, call it
+- [@expressive/sql](/llm/expressive-sql/SKILL.md): Entities on SQLite, schema sync, and the base for other SQL databases
+- [@expressive/postgres](/llm/expressive-postgres/SKILL.md): Entities on Postgres or PGlite, live as rows change
+- [@expressive/orm](/llm/expressive-orm/SKILL.md): What both share - fields, relations, `Query`, transactions, read and write rules, the in-memory driver
+- [@expressive/steps](/llm/expressive-steps/SKILL.md): Multi-step processes - undo on failure, waits, retries, concurrency gates. In-process
+- [@expressive/email](/llm/expressive-email/SKILL.md): Emails from the same JSX and styles, sent as tables with inlined CSS
+- [@expressive/cli](/llm/expressive-cli/SKILL.md): Commands from classes - argv onto fields
+- [@expressive/env](/llm/expressive-env/SKILL.md): Typed `.env` for server and client
+- [@expressive/inspect](/llm/expressive-inspect/SKILL.md): Read and drive live instances from an agent, test or devtool - `curl` against a dev server's open page
+- [@expressive/dev](/llm/expressive-dev/SKILL.md): An `api/` server with no pages; the base under `web`
+- [@expressive/jsx](/llm/expressive-jsx/SKILL.md): For writing a renderer, or a component library that runs under any
+- [@expressive/ui](https://www.npmjs.com/package/@expressive/ui): Components for `dom` and React 19 - forms, tables, dialogs, selects, dates. Released separately, no skill yet
 
-## Model (core)
+## Core reference
 - [Model Class](/llm/expressive-mvc/state/state.md): Instantiation, properties, methods, events, context
+- [Component](/llm/expressive-mvc/component.md): Props, children, subcomponents, suspense, error boundaries, transitions
 - [Instance .get()](/llm/expressive-mvc/state/get.md): Read values, run effects, context lookup
 - [Instance .set()](/llm/expressive-mvc/state/set.md): Write values, listen to updates, events, destroy
 - [Computed Values](/llm/expressive-mvc/state/computed.md): Reactive class getters - tracking, caching, inheritance, suspense
-- [Lifecycle](/llm/expressive-mvc/state/lifecycle.md): Construction, activation, operation, destruction phases
+- [Lifecycle](/llm/expressive-mvc/state/lifecycle.md): Construction, activation, operation, destruction
 - [Context System](/llm/expressive-mvc/state/context.md): Context, global root, home context, ownership rules
-- [Types](/llm/expressive-mvc/state/types.md): TypeScript type aliases and utility types
-
-## Instructions (field initializers)
-- [set()](/llm/expressive-mvc/field/set.md): Async, lazy, computed values, setter callbacks
+- [Extending](/llm/expressive-mvc/extending.md): Base classes meant to be subclassed, `def(this)`
+- [Types](/llm/expressive-mvc/state/types.md): TypeScript aliases and utility types
+- [set()](/llm/expressive-mvc/field/set.md): Defaults, async and lazy values, setter callbacks, validation
 - [get()](/llm/expressive-mvc/field/get.md): Context lookup - upstream, downstream, callbacks
 - [ref()](/llm/expressive-mvc/field/ref.md): Mutable refs, ref proxy, callbacks
-- [map()](/llm/expressive-mvc/field/map.md): Reactive keyed collections - Map semantics, keyed spawners, transformed iteration
-- [has()](/llm/expressive-mvc/field/has.md): Owned collections - ordered reactive lists, spawned pools, lifecycle ownership, direct rendering
-- [def()](/llm/expressive-mvc/field/def.md): Low-level custom property behavior
+- [map()](/llm/expressive-mvc/field/map.md): Reactive keyed collections
+- [has()](/llm/expressive-mvc/field/has.md): Owned collections - ordered lists and spawned pools
+- [def()](/llm/expressive-mvc/field/def.md): Custom property behavior
 
-## React
-- [React Adapter](/llm/expressive-react/react.md): Model.get(), Component for, mount()
-- [Component](/llm/expressive-mvc/component.md): Component class, props, children, subcomponents, error boundaries
+## Writing React views
+- [React Adapter](/llm/expressive-react/react.md): Model.get(), providers, SSR, styles, hot reload, React Native
 - [Refactoring Guide](/llm/expressive-react/refactor.md): Hook-migration algorithm - ownership triage, dependency snapshots, review checklist
-- [Style Profile](/llm/expressive-mvc/style.md): Snapshot formatting, affirmative conditions, render fallthrough
 - [Patterns](/llm/expressive-react/patterns.md): Recipes - forms, async, nested state, debounce, effects
+- [Style Profile](/llm/expressive-mvc/style.md): Snapshot formatting, affirmative conditions, render fallthrough
+- [Basic Examples](/llm/expressive-mvc/examples/basic.md): Complete examples from simple to intermediate
+- [Router in production](/llm/expressive-url/production.md): Choosing a router, page data, testing, host limits
 
-## DOM renderer
-- [@expressive/dom](/llm/expressive-dom/SKILL.md): Rendering without React - render(), native events, style composition and component appearance rules, boundaries, transitions, portals
-- [@expressive/jsx](/llm/expressive-jsx/SKILL.md): The base host - the Host contract, plain, styles, hydration, typing a host, portable components
-
-## Router
-- [Router](/llm/expressive-url/SKILL.md): @expressive/url - nested Route declarations, navigation state, reactive query, Link/NavLinks/Redirect
-
-## Inspector
-- [Inspector](/llm/expressive-inspect/SKILL.md): `@expressive/inspect` - registry, ownership tree, path queries, frame journal; install, dev relay, use from tests and drivers
-
-## Examples
-- [Basic Examples](/llm/expressive-mvc/examples/basic.md): Complete working examples from simple to intermediate
-- [Audit Guide](/llm/expressive-mvc/examples/audit.md): Fit signals, migration-target analysis, migration strategy, and red flags
-
-## Runnable Examples (complete source served as HTML)
-Each example page serves the full source of a working program - every file, no JavaScript required to read it. Fetch one to see how a feature is actually implemented rather than inferring from prose.
+## Runnable examples
+Each page serves the full source of a working program as HTML - every file, no JavaScript needed. Fetch one to see how a feature is implemented rather than inferring from prose.
+- [All runnable examples](/llm/examples/index.md): every page by category with its absolute URL - generated at build, always current
 - [Examples index](https://expressive.dev/examples)
-- [All runnable examples](/llm/examples/index.md): every example page by category with its absolute URL - generated at build, always current

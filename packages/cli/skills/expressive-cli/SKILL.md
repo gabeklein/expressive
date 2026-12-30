@@ -5,7 +5,11 @@ description: Commands from Model classes (@expressive/cli) - argv onto fields, s
 
 # @expressive/cli
 
-A command is a Model class. Input fields fill from argv before `new()`; `run()` is the command. `command(Root)` returns a `Run` - argv in, exit code out.
+```bash
+npm install @expressive/cli @expressive/mvc
+```
+
+A command is a Model class. Input fields fill from argv before `new()`; `run()` is the command. `command(Root)` returns a `Run` - `await run(argv, out)` resolves the exit code, `out` being `console` or a test's `{ log, error }`.
 
 ```ts
 import { arg, cmd, command, flag, main, opt } from "@expressive/cli";
@@ -26,7 +30,9 @@ class Sql extends Model {
 main(import.meta, Sql);            // runs only when this file is the process entry
 ```
 
-Inputs: `arg` (next operand), `args` (remaining operands), `flag` (boolean, `--no-x` negates), `opt` (one value), `list` (repeated, `split` divides). Each takes `help`; value inputs take `type` (`string`, `number`, `file`, `dir`, `path`), `parse`, `valid`, `default`, `required`. `file`/`dir`/`path` resolve against the working directory; `exists` checks them.
+Inputs: `arg` (next operand), `args` (remaining operands), `flag` (boolean, `--no-x` negates), `opt` (one value), `list` (repeated, `split` divides). Each takes `help`; `flag`, `opt` and `list` take `short`. Value inputs take `type` (`string`, `number`, `file`, `dir`, `path`), `parse`, `valid`, `ext` and `default`; single ones `required`, plural ones `min` and `max`. `file`/`dir`/`path` resolve against the working directory; `exists` checks them.
+
+A `Steps` class (`@expressive/steps`) is a command too, by its `run()`.
 
 ## Subcommands
 

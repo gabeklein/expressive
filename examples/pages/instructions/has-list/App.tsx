@@ -25,7 +25,7 @@ export default class Editor extends Component {
   }
 
   render() {
-    const { history, draft } = this;
+    const { history, draft, undo } = this;
 
     return (
       <div className="container log">
@@ -36,7 +36,7 @@ export default class Editor extends Component {
         </p>
 
         <ol className="entries">
-          {[...history].map((entry, i) => (
+          {history.map((entry, i) => (
             <li key={i}>
               <span className="idx">{i}</span>
               <span className="entry">{entry}</span>
@@ -59,7 +59,7 @@ export default class Editor extends Component {
 
         <footer>
           <small>{history.size} entries · latest: {history.get(-1) ?? '—'}</small>
-          <button className="ghost" onClick={() => this.undo()} disabled={!history.size}>
+          <button className="ghost" onClick={undo} disabled={!history.size}>
             Undo
           </button>
         </footer>
