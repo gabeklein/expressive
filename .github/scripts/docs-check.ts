@@ -166,6 +166,12 @@ for (const { path, text } of docs) {
       problems.push(`${at(path, text, match.index)}  links /llm/${target}, but no such document exists`);
   }
 
+  // --- a positioning page is served from /llm/, where a skill's file is not beside it ---
+  if (path.startsWith('website/content/llm/'))
+    for (const match of text.matchAll(/\]\((?!\/|[a-z]+:)([^)\s#]+\.md)(?:#[^)\s]+)?\)/g))
+      if (!(await Bun.file(join(dirname(path), match[1])).exists()))
+        problems.push(`${at(path, text, match.index)}  links ${match[1]}, which is not served there - link it as /llm/<skill>/...`);
+
   // --- a skill links only its own files; other skills are named in plain text, and those names must resolve ---
   if (toSkills(path) !== path) {
     const from = toSkills(path).split('/')[0];
