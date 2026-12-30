@@ -67,8 +67,12 @@ style(Find, ($) => ({
     background: 'none',
     borderColor: 'transparent',
     borderRadius: 99,
-    $sm: { background: fade($.fill, 50), borderColor: $.line },
-    $lg: { width: 240, padding: [6, 6, 6, 10] }
+    $lg: {
+      width: 240,
+      padding: [6, 6, 6, 10],
+      background: fade($.fill, 50),
+      borderColor: $.line
+    }
   },
   _span: { display: 'none', $lg: { display: 'block' } },
   _kbd: { display: 'none', fontSize: '0.75rem', $lg: { display: 'block' } }

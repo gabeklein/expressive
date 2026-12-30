@@ -5,6 +5,7 @@ html:root[data-quiet] {
 }
 
 [data-quiet] .container > h1 + p,
-[data-quiet] .container > small {
+[data-quiet] .container > small,
+[data-quiet] .record:empty {
   display: none;
 }

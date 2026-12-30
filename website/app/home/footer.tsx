@@ -50,7 +50,7 @@ style(Footer, ($) => ({
     display: 'flex',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: [8, 24]
+    gap: [8, 16]
   },
   _link: { ':hover': { color: $.ink } }
 }));

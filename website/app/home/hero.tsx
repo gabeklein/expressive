@@ -106,7 +106,7 @@ style(Hero, ($) => ({
     display: 'block',
     marginTop: 16,
     fontSize: 'clamp(1.9rem, 9.5vw, 3rem)',
-    lineHeight: 0.98,
+    lineHeight: 1.05,
     $lg: { lineHeight: 1.05 }
   },
   _demo: { minWidth: 0, $lg: { gridArea: '1 / 2 / span 2' } },

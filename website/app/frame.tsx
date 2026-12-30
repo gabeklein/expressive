@@ -49,6 +49,7 @@ export class Frame extends Component {
 
   /** One sits at `/` while it runs, so reloading it lands on the site itself. */
   load() {
+    this.ready = false;
     this.ready = this.document.body.classList.contains('example');
 
     if (!this.ready)

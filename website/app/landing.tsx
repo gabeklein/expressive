@@ -199,12 +199,12 @@ export function Ways({
 }
 
 style(Ways, ($) => ({
-  _h2: { marginBottom: 40 },
+  _h2: { marginBottom: 24, $md: { marginBottom: 40 } },
   _list: {
     display: 'grid',
     gap: 16,
-    $md: {
-      gridTemplateColumns: '1fr 1fr',
+    $md: { gridTemplateColumns: '1fr 1fr' },
+    $lg: {
       ':has(> :nth-child(3):last-child)': { gridTemplateColumns: 'repeat(3, 1fr)' }
     }
   },

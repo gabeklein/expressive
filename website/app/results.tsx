@@ -2,7 +2,23 @@ import { Component, Model } from '@expressive/mvc';
 
 import { style } from './home/style';
 
-/** What a snippet comes to, live below it. */
+/** Holds what runs below a snippet. */
+export function Panel({ children }: { children?: Component.Node }) {
+  return <div>{children}</div>;
+}
+
+style(Panel, ($) => ({
+  _div: {
+    minHeight: 56,
+    marginTop: 16,
+    padding: [10, 16, 10, 10],
+    background: $.raised,
+    edge: true,
+    borderRadius: $.radius
+  }
+}));
+
+/** Acts out the snippet above it, whose class is written again here. */
 function Result({
   of,
   children
@@ -45,7 +61,7 @@ function Press({
   onClick: () => void;
 }) {
   return (
-    <button _button _on={on} type="button" aria-pressed={on} onClick={onClick}>
+    <button _on={on} type="button" aria-pressed={on} onClick={onClick}>
       {children}
     </button>
   );
@@ -60,6 +76,7 @@ style(Press, ($) => ({
     background: $.paper,
     edge: true,
     borderRadius: 99,
+    $coarse: { minHeight: 44 },
     transition: { background: 150 },
     ':hover': { background: $.fill }
   },
@@ -99,8 +116,8 @@ export class CounterResult extends Component {
     const { count, is } = this;
 
     return (
-      <Result of={`count: ${count}`}>
-        <Press onClick={() => is.count++}>Clicked {count} times</Press>
+      <Result of={`Clicked ${count} times`}>
+        <Press onClick={() => is.count++}>is.count++</Press>
       </Result>
     );
   }
@@ -122,7 +139,7 @@ export class UserResult extends Component {
     return (
       <Result of={`label(): "${this.label()}"`}>
         <Press on={admin} onClick={() => (is.admin = !admin)}>
-          admin: {String(admin)}
+          user.set({`{ admin: ${!admin} }`})
         </Press>
       </Result>
     );

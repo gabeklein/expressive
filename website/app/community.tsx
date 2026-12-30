@@ -90,7 +90,9 @@ style(Community, ($) => ({
     $xl: { width: 'auto', padding: [0, 10] }
   },
   _small: {
+    minWidth: 28,
     padding: [2, 6],
+    textAlign: 'center',
     fontSize: '0.75rem',
     lineHeight: '16px',
     color: $.soft,

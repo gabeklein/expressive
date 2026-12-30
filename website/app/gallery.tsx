@@ -59,13 +59,15 @@ style(Gallery, ($) => ({
       height: 520,
       overflow: 'hidden',
       edge: true,
-      borderRadius: 8
+      borderRadius: $.radius
     },
     _open: {
       display: 'block',
       margin: [8, 0, 32],
       textAlign: 'end',
       fontSize: '0.875rem',
+      fontWeight: 500,
+      textDecoration: 'none',
       color: $.soft,
       ':hover': { color: $.ink }
     },

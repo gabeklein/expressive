@@ -3,7 +3,7 @@ import main from '../home/snippets/jsx/main.tsx?snippet';
 import source from '../home/snippets/jsx/plan.tsx?snippet';
 import receipt from '../home/snippets/jsx/receipt.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
-import { CounterResult } from '../results';
+import { CounterResult, Panel } from '../results';
 import { Vertical } from '../vertical';
 import { Plan } from './plan';
 
@@ -42,8 +42,9 @@ export default class Jsx extends Vertical {
           to="/jsx/styling"
           more="About styling">
           <Snippet of={source} />
-          <br />
-          <Plan />
+          <Panel>
+            <Plan />
+          </Panel>
         </Feature>
         <Feature
           flip

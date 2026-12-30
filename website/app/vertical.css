@@ -74,6 +74,6 @@
 #docs article button[aria-label^='Cop'] {
   background: var(--mdx-raised);
   box-shadow:
-    -10px 0 8px 2px var(--mdx-raised),
-    8px 0 0 2px var(--mdx-raised);
+    -4px 0 4px var(--mdx-raised),
+    10px 0 0 var(--mdx-raised);
 }
