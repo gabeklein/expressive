@@ -2024,10 +2024,18 @@ export default class Counter extends Route {
     await browser.eval(`history.pushState(null, '', '/counter/log'); dispatchEvent(new PopStateEvent('popstate'))`);
     await until(async () => (await browser.text('aside #log')) == 'log');
 
+    const framed = page('attempts', 'edited');
+    await save(file, framed.replace(/  Frame[^]*?\n  }\n\n/, ''));
+    await until(async () => (await browser.text('#log')) == 'log' && !(await browser.eval(`!!document.querySelector('aside')`)));
+    await save(file, framed);
+    await until(async () => (await browser.text('aside #log')) == 'log');
+    await browser.eval(`history.pushState(null, '', '/counter'); dispatchEvent(new PopStateEvent('popstate'))`);
+    await count('attempts 1');
+
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('a hook edit reloaded the page');
 
     ok = true;
-    console.log("PASS [dev] a Route's Index, Frame and Default edited - the route keeps its state and its placements, without a reload");
+    console.log("PASS [dev] a Route's Index, Frame and Default edited, and its Frame removed and put back - the route keeps its state and its placements, without a reload");
   } catch (error) {
     console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
   } finally {
