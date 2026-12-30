@@ -64,6 +64,46 @@ it("will list build in help", async () => {
   expect(out.log.mock.calls[0][0]).toMatch(/^Usage: expressive dev \[options\] \[command\]\n[^]*build +Build for production/);
 });
 
+it("will leave dev to a platform with its own server, and refuse flags it can't take", async () => {
+  vi.resetModules();
+
+  const { command } = await import("@expressive/cli");
+  const { Dev, Platform } = await import(".");
+  const started = vi.fn(async (_options: { port?: number }) => {});
+
+  Dev.for(class Native extends Platform {
+    name = "@acme/native";
+    dev = started;
+  });
+
+  const dev = command(Dev);
+
+  expect(await dev(["-p", "5180"], out)).toBe(0);
+  expect(started).toHaveBeenLastCalledWith({ port: 5180 });
+  expect(await dev([], out)).toBe(0);
+  expect(started).toHaveBeenLastCalledWith({ port: undefined });
+
+  started.mockRejectedValueOnce(new Error("no simulator"));
+  expect(await dev([], out)).toBe(1);
+  expect(out.error).toHaveBeenLastCalledWith("no simulator");
+
+  started.mockClear();
+
+  for (const [argv, refused] of [[["--no-inspect"], "--no-inspect"], [["--no-env"], "--no-env"], [["--no-env", "--no-inspect"], "--no-inspect or --no-env"]] as const) {
+    expect(await dev([...argv], out)).toBe(1);
+    expect(out.error).toHaveBeenLastCalledWith(`@acme/native runs its own dev server, which doesn't take ${refused}.`);
+  }
+
+  Dev.for(class Web extends Platform {
+    name = "@acme/web";
+  });
+
+  expect(await dev(["--no-env"], out)).toBe(1);
+  expect(out.error).toHaveBeenLastCalledWith(expect.stringMatching(/^Native and Web each show an app's pages/));
+  expect(started).not.toHaveBeenCalled();
+  expect(runDev).not.toHaveBeenCalled();
+});
+
 it("will run on the platform registered, with its options, and run nothing with a second", async () => {
   class Web extends Platform {
     static help = "Web options";

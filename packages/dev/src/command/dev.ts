@@ -42,8 +42,18 @@ export default class Dev extends Model {
   async run() {
     onePlatform();
 
+    const { platform, port, inspect, env } = this;
+
+    if (platform?.dev) {
+      const refused = [!inspect && "--no-inspect", !env && "--no-env"].filter(Boolean);
+
+      if (refused.length) throw new Error(`${platform.name} runs its own dev server, which doesn't take ${refused.join(" or ")}.`);
+
+      return platform.dev({ port });
+    }
+
     const { runDev } = await import("../vite/dev");
 
-    await runDev(process.cwd(), { inspect: this.inspect, port: this.port, env: this.env }, this.platform);
+    await runDev(process.cwd(), { inspect, port, env }, platform);
   }
 }
