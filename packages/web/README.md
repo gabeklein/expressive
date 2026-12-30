@@ -1062,13 +1062,107 @@ What the `Frame` makes from the path, such as a canonical link or JSON-LD, is on
 page and left out of `200.html`. An inline `<script>` or `<style>` in the `<head>`, and a `<base>`,
 stay as the page was served.
 
-`<script src="./theme.ts">` names a file beside the route. It is bundled on its own as a classic
-script, which runs before the first paint, or as a module with `type="module"`. It can import other
-scripts and JSON, but no server code. Other assets belong in `public/`.
+A relative `src` on a script names a file to build - see [Scripts](#scripts). Other files the head
+names belong in `public/`.
 
 If the `Frame` throws in Node, calls the server or takes over 5 seconds, a warning says why and
 pages open in the default document until scripts load. A build fails for a missing script, or for an
 `<html>` that surrounds only some pages.
+
+### Scripts
+
+Some code has to run before the page shows: picking a stored theme, starting analytics. Write it as
+a file beside the root route, and name that file in the document's `<head>`:
+
+```tsx
+<script src="./theme.ts" />
+```
+
+```ts
+// app/theme.ts
+import { THEME_KEY } from "./keys";
+
+const theme = localStorage.getItem(THEME_KEY);
+
+if (theme) document.documentElement.dataset.theme = theme;
+```
+
+The build bundles the file with its imports, apart from the app, and writes it to `assets/` under a
+hashed name. In dev, an edit to it or to anything it imports reloads the page.
+
+- As written, it is a classic script: it runs before the first paint and holds the page back until
+  it has, so keep it small. With `type="module"` it runs once the page is parsed.
+- It runs once per page load, never on a render.
+- It can import other scripts and JSON. Styles, `import.meta.url`, `api/` files and `_` modules fail
+  the build.
+- An attribute it sets on `<html>` stays, unless the `Frame` writes the same one. Classes from both
+  are kept.
+- A `src` starting with `/` or a URL is left as written, for files in `public/` and other sites. A
+  relative one that names no file fails the build.
+
+Only scripts in the document's `<head>` are built this way. Code a page needs is an `import`.
+
+### Images
+
+Name an image by its path from the file you are in, and the build prepares it for the page:
+
+```tsx
+// app/(about).tsx, beside app/harbor.jpg
+export default () => <img src="./harbor.jpg" alt="The harbor at dawn" />;
+```
+
+Markdown's `![The harbor at dawn](./harbor.jpg)` works the same in `.mdx` pages. Install `sharp` for
+the smaller copies and previews:
+
+```bash
+npm install --save-dev sharp
+```
+
+The page then gets:
+
+- WebP copies 480, 800, 1200, 1800 and 2700 pixels wide, up to the image's own width. The browser
+  downloads the one that fits the space and the screen.
+- A blurred preview of a few hundred bytes inside the HTML, which shows until the image loads and
+  needs no JavaScript.
+- `width` and `height`, so the page doesn't move as images arrive.
+- Lazy loading: an image off screen waits until it is scrolled near.
+
+It is the same for prerendered pages and those rendered in the browser. Dev shows the original file
+at its real size.
+
+**The first image on a page** should load at once. Write `loading="eager"` on it.
+
+**Anything you write wins.** `width={400}` sets the size and derives the height. `sizes="50vw"` helps
+the browser pick a copy when CSS sets the width of an eager image; a lazy one is measured in browsers
+that support it. Your own `srcSet` replaces the generated one, and `style` adds to the preview's
+background.
+
+**To leave an image alone**, put it in `public/` and write `src="/harbor.jpg"`. URLs and expressions
+such as `src={photo.url}` are never touched. To choose between local files while running, import them,
+which gives plain URLs:
+
+```tsx
+import day from "./day.jpg";
+import night from "./night.jpg";
+
+export default ({ dark }: { dark?: boolean }) => <img src={dark ? night : day} alt="" />;
+```
+
+Good to know:
+
+- SVGs, GIFs and animated images keep their file, and get a size alone. So does every image where
+  `sharp` isn't installed.
+- See-through images and very small ones get no preview.
+- CSS that sets only a width keeps the image's shape. CSS that sets only a height needs `width: auto`.
+- With `object-fit: contain`, the preview shows in the space around the image. Turn it off with
+  `style={{ background: "none" }}`.
+- Location and camera data are dropped from the WebP copies, but stay in an original that is
+  published as is.
+- A `<source>` in a `<picture>` is left as written, and so is an image in a package or in server code.
+- A relative path that names no file fails the build, as does one to an image in `api/` or under a
+  `_` name.
+- Copies are kept in `node_modules/.vite/expressive-images`, so only new or changed images are made
+  again.
 
 ### Prerendering
 
