@@ -66,6 +66,8 @@ describe('typing', () => {
     ['A **bold** word.\n', 'bold', 'bolder', 'A **bolder** word.\n'],
     ['Say it.\n', 'Say it.', 'Say <b> {x}.', 'Say \\<b\\> \\{x\\}.\n'],
     ['Say it.\n', 'Say it.', '# Say it.', '\\# Say it.\n'],
+    ['One.\n', 'One.', '1.', '1\\.\n'],
+    ['Say it.\n', 'Say it.', '- it.', '\\- it.\n'],
     ['Use `code`.\n', 'code', 'a * b', 'Use `a * b`.\n'],
     ['Say it.\n', 'Say it.', 'Say it. ', 'Say it.\n'],
     ['| a | b |\n| - | - |\n', 'a', 'x | y', '| x \\| y | b |\n| - | - |\n'],
