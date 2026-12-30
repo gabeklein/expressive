@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Connection } from './Connection';
 import { Field } from './Field';
-import { bool, date, json, num, str } from './fields';
+import { bool, date, json, key, num, str } from './fields';
 import { Builder } from './query/Builder';
 import { one } from './one';
-import { isLike } from './where';
+import { asc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notIn, notNull } from './where';
 import { Memory } from './memory';
 import { Type } from './Type';
 
@@ -1801,5 +1801,232 @@ describe("on insert and update", () => {
     await Own.insert({ name: "a" });
 
     expect(inserted).toHaveBeenCalledWith({ id: undefined, name: "a" });
+  })
+})
+
+describe("hooks of a class with a subset", () => {
+  const day = new Date(5000);
+
+  async function ready(subset: () => Record<string, unknown>){
+    class User extends Type {
+      name = str();
+    }
+
+    class Item extends Type {
+      title = str({ fallback: "book" });
+      rank = num({ fallback: 0 });
+      note = str(null);
+      active = bool({ fallback: false });
+      day = date({ fallback: day });
+      owner = one(User, null);
+    }
+
+    class Special extends Item {
+      static get subset(){
+        return subset();
+      }
+    }
+
+    Memory.new([User, Item]);
+
+    await User.insert({ name: "Ann" });
+    await User.insert({ name: "Bob" });
+
+    const ran: string[] = [];
+
+    Special.on({
+      insert: () => { ran.push("insert") },
+      update: () => { ran.push("update") },
+      delete: () => { ran.push("delete") }
+    });
+
+    return { User, Item, Special, ran };
+  }
+
+  it.each<[string, () => Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]>([
+    ["value", () => ({ title: "a" }), { title: "a" }, { title: "b" }],
+    ["boolean", () => ({ active: true }), { active: true }, { active: false }],
+    ["date", () => ({ day }), { day }, { day: new Date(1) }],
+    ["equal", () => ({ rank: equal(2) }), { rank: 2 }, { rank: 3 }],
+    ["notEqual", () => ({ title: notEqual("b") }), { title: "a" }, { title: "b" }],
+    ["greaterThan", () => ({ rank: greaterThan(1) }), { rank: 2 }, { rank: 1 }],
+    ["lessThan a date", () => ({ day: lessThan(day) }), { day: new Date(1) }, { day }],
+    ["isLike", () => ({ title: isLike("a%") }), { title: "ab" }, { title: "ba" }],
+    ["isIn", () => ({ title: isIn(["a", "b"]) }), { title: "b" }, { title: "c" }],
+    ["notIn", () => ({ rank: notIn([1, 2]) }), { rank: 3 }, { rank: 2 }],
+    ["null", () => ({ note: null }), {}, { note: "a" }],
+    ["isNull", () => ({ note: isNull() }), {}, { note: "a" }],
+    ["notNull", () => ({ note: notNull() }), { note: "a" }, {}],
+    ["notEqual to null", () => ({ note: notEqual(null) }), { note: "a" }, {}],
+    ["several conditions", () => ({ rank: [greaterThan(1), lessThan(5), asc()] }), { rank: 3 }, { rank: 5 }],
+    ["several properties", () => ({ title: "a", rank: greaterThan(1) }), { title: "a", rank: 2 }, { title: "a", rank: 1 }],
+    ["relation by id", () => ({ owner: 1 }), { owner: 1 }, { owner: 2 }],
+    ["relation by entity", () => ({ owner: { id: 1 } }), { owner: 1 }, {}],
+    ["relation by isIn", () => ({ owner: isIn([{ id: 1 }, 3]) }), { owner: 1 }, { owner: 2 }],
+    ["relation by notEqual", () => ({ owner: notEqual({ id: 1 }) }), { owner: 2 }, { owner: 1 }]
+  ])("will run for a row inside a %s and no other", async (_, subset, inside, outside) => {
+    const { Item, ran } = await ready(subset);
+
+    for (const row of [inside, outside]) {
+      const { id } = await Item.insert(row as any);
+      await Item.update(id, { title: row.title as string || "book" });
+      await Item.delete(id);
+    }
+
+    expect(ran).toEqual(["insert", "update", "delete"]);
+  })
+
+  it("will read a getter for each write", async () => {
+    let owner = 1;
+    const { Item, ran } = await ready(() => ({ owner }));
+
+    await Item.insert({ owner: 1 } as any);
+    await Item.insert({ owner: 2 } as any);
+    owner = 2;
+    await Item.delete(1);
+    await Item.delete(2);
+
+    expect(ran).toEqual(["insert", "delete"]);
+  })
+
+  it("will throw for a write when the subset has no value", async () => {
+    let owner: number | undefined = 1;
+    const { Item, ran } = await ready(() => ({ owner }));
+
+    await Item.insert({ owner: 1 } as any);
+    owner = undefined;
+
+    const message = "Special.subset.owner needs a column and a value.";
+
+    await expect(Item.insert({ owner: 2 } as any)).rejects.toThrow(message);
+    await expect(Item.update(1, { rank: 1 })).rejects.toThrow(message);
+    await expect(Item.delete(1)).rejects.toThrow(message);
+    await expect(Item.count()).resolves.toBe(1);
+    expect(ran).toEqual(["insert"]);
+  })
+
+  it("will throw for a subset by composite key", async () => {
+    class Part extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+    }
+
+    class Own extends Part {
+      static subset = { id: "[1,2]" };
+    }
+
+    Memory.new({ Part });
+    Own.on({ insert: vi.fn() });
+
+    await expect(Part.insert({ a: 1, b: 2 })).rejects.toThrow("Own.subset.id is a composite key");
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ["a column the store fills", { id: greaterThan(5) }, {}],
+    ["text by order", { title: greaterThan("b") }, { title: "a" }],
+    ["text of another case", { title: "Book" }, { title: "book " }],
+    ["a pattern of another case", { title: isLike("B%") }, { title: "book" }],
+    ["a date as text", { day: isLike("2020%") }, {}],
+    ["an object", { data: equal({ a: 1 }) }, { data: { a: 2 } }],
+    ["an empty value by an operator", { note: greaterThan(null) }, { note: "a" }],
+    ["no value by an empty list", { note: notIn([]) }, {}]
+  ])("will run for an insert only the store can place, by %s", async (_, subset, row) => {
+    class Item extends Type {
+      title = str({ fallback: "book" });
+      note = str(null);
+      data = json<{ a: number }>(null);
+      day = date({ fallback: day });
+    }
+
+    class Special extends Item {
+      static subset = subset;
+    }
+
+    const inserted = vi.fn();
+
+    Memory.new({ Item });
+    Special.on({ insert: inserted });
+    await Item.insert(row as any);
+
+    expect(inserted).toHaveBeenCalledTimes(1);
+  })
+
+  it("will compare text of a date in order", async () => {
+    class Item extends Type {
+      day = date({ datatype: "date" });
+    }
+
+    class Late extends Item {
+      static subset = { day: greaterThan("2020-01-01") };
+    }
+
+    const inserted = vi.fn();
+
+    Memory.new({ Item });
+    Late.on({ insert: inserted });
+
+    await Item.insert({ day: new Date("2019-05-05") });
+    await Item.insert({ day: new Date("2021-05-05") });
+
+    expect(inserted).toHaveBeenCalledTimes(1);
+  })
+
+  it("will run once for each registration, whichever sibling holds the row", async () => {
+    class Item extends Type {
+      static table = "item";
+      rank = num();
+    }
+
+    class Low extends Item {
+      static subset = { rank: lessThan(5) };
+    }
+
+    class Small extends Item {
+      static subset = { rank: lessThan(3) };
+    }
+
+    class High extends Item {
+      static subset = { rank: greaterThan(5) };
+    }
+
+    const ran: string[] = [];
+
+    const db = Memory.new([Low, Small, High]);
+
+    Item.on({ delete: () => { ran.push("item") } });
+    Low.on({ delete: () => { ran.push("low") } });
+    Small.on({ delete: () => { ran.push("small") } });
+    High.on({ delete: () => { ran.push("high") } });
+
+    for (const rank of [1, 4, 5, 6])
+      await db.insert("item", { rank });
+
+    await db.remove("item", 1);
+    await db.remove("item", 2);
+    await db.remove("item", 3);
+    await db.remove("item", 4);
+
+    expect(ran).toEqual(["item", "low", "small", "item", "low", "item", "high"]);
+  })
+
+  it("will place the row before any handler runs", async () => {
+    class Item extends Type {
+      title = str();
+    }
+
+    class Special extends Item {
+      static subset = { title: isLike("a") };
+    }
+
+    const removed = vi.fn();
+    const db = Memory.new({ Item });
+
+    await Item.insert({ title: "a" });
+    Item.on({ delete: () => db.update("item", 1, { title: "b" }) });
+    Special.on({ delete: removed });
+    await Item.delete(1);
+
+    expect(removed).toHaveBeenCalledWith({ id: 1, title: "a" });
   })
 })

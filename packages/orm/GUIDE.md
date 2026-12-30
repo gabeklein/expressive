@@ -913,7 +913,8 @@ Upload.on({
 
 `Class.on(handler)` registers hooks for a class and every class extending it, beside the lifecycle stages a `Model` takes there, and returns a function that removes them. Register in server code: a module the browser also loads would ship the handler and run its hooks there too.
 
-Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them:
+Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them. The subset may hold operators, lists and `null`; one that can't scope, as with an `undefined` value, throws, and the write doesn't happen - one through a parent class too. An insert has no row to select, so its values are checked instead, and where only the database can tell, the hook runs: a column it fills, JSON, text compared by order, text equal but for case or spacing.
+
 
 | Hook | Runs before | Receives |
 |---|---|---|

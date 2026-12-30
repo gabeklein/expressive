@@ -2,8 +2,10 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, plain, row } from './Field';
+import { Field, match, omits, present, row } from './Field';
+import { match as compare, NULL } from './query/evaluate';
 import type { Type } from './Type';
+import { buildConstraints, subsetOf } from './where';
 
 declare namespace Connection {
   /** Entity classes to bind - an array, or an object of them keyed by name. A key names the table of a class that sets no `table`. */
@@ -196,6 +198,68 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
+type Limit = [field: Field, op: string, value: any];
+
+async function limits(type: Type.Class){
+  const found: Limit[] = [];
+
+  for (const [key, op, value] of buildConstraints(subsetOf(type))) {
+    const field = type.fields.get(key)!;
+    const put = (value: unknown) => field.set(present(value), true);
+
+    if (field.parts)
+      throw new Error(`${type.name}.subset.${key} is a composite key - hooks need its parts instead.`);
+
+    if (op != "asc" && op != "desc")
+      found.push([field, op, value == null || op == "LIKE" ? value
+        : Array.isArray(value) ? await Promise.all(value.map(put))
+        : await put(value)
+      ]);
+  }
+
+  return found;
+}
+
+function fold(value: unknown){
+  return String(value).replace(/[\s{}-]/g, "").toLowerCase();
+}
+
+/** Whether a row to insert may fall inside a limit once stored - true where only the database can tell. */
+async function admits(row: Record<string, any>, [field, op, value]: Limit){
+  let given = row[field.column];
+
+  if (given === undefined && omits(field))
+    return true;
+
+  if (op in NULL)
+    return NULL[op](given);
+
+  if (value == null)
+    return op != (given == null ? "!=" : "=");
+
+  const values = [value].flat();
+
+  if (given == null)
+    return op == "NOT IN" && !values.length;
+
+  if (!field.reference)
+    given = await field.set(given, true);
+
+  if ([given, ...values].some(value => typeof value == "object" && (op == "LIKE" || !(value instanceof Date))))
+    return true;
+
+  if (typeof given != "string" || op == "!=" || op == "NOT IN")
+    return compare(op, given, value);
+
+  if (op == "LIKE")
+    return compare(op, given.toLowerCase(), value.toLowerCase());
+
+  if (op == "=" || op == "IN")
+    return values.some(value => fold(value) === fold(given));
+
+  return typeof await field.get(given) == "string" || compare(op, given, value);
+}
+
 function hook(connection: Connection){
   const { insert, update, remove } = connection;
 
@@ -207,41 +271,47 @@ function hook(connection: Connection){
 
   async function run<R>(found: [Registered, Query.Table[]][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const after: (() => unknown)[] = [];
-    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1][0].fields.get("id")!, id), 1))[0];
+    const rows = new Map<Query.Table | undefined, Record<string, any> | undefined>();
+    const calls: [handler: Function, args: unknown[]][] = [];
 
-    if (raw)
-      for (const [{ handler }, used] of found) {
-        let fields: Map<string, Field> | undefined;
-        const args: Record<string, any>[] = [];
+    async function load(type: Query.Table){
+      const within = await limits(type as Type.Class);
 
-        for (const type of used) {
-          const { subset = {} } = type as Type.Class;
-          const current = await row(type.fields, raw);
+      if (id === undefined)
+        return (await Promise.all(within.map(limit => admits(data!, limit)))).every(Boolean) ? data : undefined;
 
-          const apart = (key: string) => {
-            const field = type.fields.get(key);
-            return !field || plain(field, current[key]) !== plain(field, subset[key]);
-          };
+      const only = within.map(([field, op, value]): Type.Constraint => [field.column, op, value]);
 
-          if (Object.keys(subset).some(apart))
-            continue;
+      return (await connection.select(table, [...match(type.fields.get("id")!, id), ...only], 1))[0];
+    }
 
-          fields = type.fields;
-          args.push(current);
-          break;
-        }
+    for (const [{ handler }, used] of found)
+      for (const type of used) {
+        const slot = (type as Type.Class).subset && type;
 
-        if (!fields)
+        if (!rows.has(slot))
+          rows.set(slot, await load(type));
+
+        const raw = rows.get(slot);
+
+        if (!raw)
           continue;
 
+        const args = [await row(type.fields, raw)];
+
         if (id !== undefined && data)
-          args.push(await row(fields, { ...raw, ...data }));
+          args.push(await row(type.fields, { ...raw, ...data }));
 
-        const done = await (handler[key] as Function)(...args);
-
-        if (typeof done == "function")
-          after.push(done);
+        calls.push([handler[key]!, args]);
+        break;
       }
+
+    for (const [handler, args] of calls) {
+      const done = await handler(...args);
+
+      if (typeof done == "function")
+        after.push(done);
+    }
 
     const journal = connection._journal();
     const result = await act();

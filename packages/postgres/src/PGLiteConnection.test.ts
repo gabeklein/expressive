@@ -3412,6 +3412,79 @@ describe("null", () => {
   })
 })
 
+describe("hooks of a class with a subset", () => {
+  const day = new Date(5000);
+
+  async function ready(subset: () => Record<string, unknown>){
+    class User extends Type {
+      name = str();
+    }
+
+    class Item extends Type {
+      title = str({ fallback: "book" });
+      rank = num({ fallback: 0 });
+      note = str(null);
+      active = bool({ fallback: false });
+      day = date({ fallback: day });
+      owner = one(User, null);
+    }
+
+    class Special extends Item {
+      static get subset(){
+        return subset();
+      }
+    }
+
+    await PGLiteConnection.new([User, Item]);
+
+    await User.insert({ name: "Ann" });
+    await User.insert({ name: "Bob" });
+
+    const ran: string[] = [];
+
+    Special.on({
+      insert: () => { ran.push("insert") },
+      update: () => { ran.push("update") },
+      delete: () => { ran.push("delete") }
+    });
+
+    return { User, Item, Special, ran };
+  }
+
+  it.each<[string, () => Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]>([
+    ["value", () => ({ title: "a" }), { title: "a" }, { title: "b" }],
+    ["boolean", () => ({ active: true }), { active: true }, { active: false }],
+    ["date", () => ({ day }), { day }, { day: new Date(1) }],
+    ["equal", () => ({ rank: equal(2) }), { rank: 2 }, { rank: 3 }],
+    ["notEqual", () => ({ title: notEqual("b") }), { title: "a" }, { title: "b" }],
+    ["greaterThan", () => ({ rank: greaterThan(1) }), { rank: 2 }, { rank: 1 }],
+    ["lessThan a date", () => ({ day: lessThan(day) }), { day: new Date(1) }, { day }],
+    ["isLike", () => ({ title: isLike("a%") }), { title: "ab" }, { title: "ba" }],
+    ["isIn", () => ({ title: isIn(["a", "b"]) }), { title: "b" }, { title: "c" }],
+    ["notIn", () => ({ rank: notIn([1, 2]) }), { rank: 3 }, { rank: 2 }],
+    ["null", () => ({ note: null }), {}, { note: "a" }],
+    ["isNull", () => ({ note: isNull() }), {}, { note: "a" }],
+    ["notNull", () => ({ note: notNull() }), { note: "a" }, {}],
+    ["notEqual to null", () => ({ note: notEqual(null) }), { note: "a" }, {}],
+    ["several conditions", () => ({ rank: [greaterThan(1), lessThan(5), asc()] }), { rank: 3 }, { rank: 5 }],
+    ["several properties", () => ({ title: "a", rank: greaterThan(1) }), { title: "a", rank: 2 }, { title: "a", rank: 1 }],
+    ["relation by id", () => ({ owner: 1 }), { owner: 1 }, { owner: 2 }],
+    ["relation by entity", () => ({ owner: { id: 1 } }), { owner: 1 }, {}],
+    ["relation by isIn", () => ({ owner: isIn([{ id: 1 }, 3]) }), { owner: 1 }, { owner: 2 }],
+    ["relation by notEqual", () => ({ owner: notEqual({ id: 1 }) }), { owner: 2 }, { owner: 1 }]
+  ])("will run for a row inside a %s and no other", async (_, subset, inside, outside) => {
+    const { Item, ran } = await ready(subset);
+
+    for (const row of [inside, outside]) {
+      const { id } = await Item.insert(row as any);
+      await Item.update(id, { title: row.title as string || "book" });
+      await Item.delete(id);
+    }
+
+    expect(ran).toEqual(["insert", "update", "delete"]);
+  })
+})
+
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
