@@ -101,11 +101,15 @@ function pick(style: Style, names: RegExp, not?: RegExp): Style {
 export function nameOf({ classes, tag }: Pick<Element, 'classes' | 'tag'>) {
   const [, owner, rule] =
     classes
-      .map((name) => /^([A-Z][A-Za-z\d$]*)_(\w+)/.exec(name))
+      .map((name) => /^([A-Z][A-Za-z\d$]*)(?:_(\w+)|-)/.exec(name))
       .find(Boolean) || [];
 
-  return owner ? `<${tag} _${rule}> in ${owner}` : `<${tag}>`;
+  return `<${tag}${rule ? ` _${rule}` : ''}>${owner ? ` in ${owner}` : ''}`;
 }
+
+/** Text such as a printed URL, which would hold the email wider than a phone. */
+const unbroken = (node: Node) =>
+  typeof node == 'string' && !node.startsWith('<') && /\S{30}/.test(node);
 
 function table(
   attributes: Record<string, string | undefined>,
@@ -619,6 +623,10 @@ function build(
   const classes = marks(element, scope);
 
   check({ ...element, style }, where, scope.warnings);
+
+  if (!style.has('word-break') && element.children.some(unbroken))
+    style.set('word-break', 'break-word');
+
   element.classes = classes;
 
   const text = tag in TEXT;

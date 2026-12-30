@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { warned } from '../test.setup';
-import { Css, Email, render } from '.';
+import { Button, Css, Email, render } from '.';
 
 class Pack extends Css {
   readonly $small = '@media (max-width: 480px)';
@@ -141,6 +141,8 @@ describe('render', () => {
     ['href="a/b"', <a href="a/b">x</a>],
     ['href="//a.b"', <a href="//a.b">x</a>],
     ['href=""', <a href="">x</a>],
+    ['href="localhost:3000/a"', <a href="localhost:3000/a">x</a>],
+    ['href="www.a.b:80"', <a href="www.a.b:80">x</a>],
     ['href="javascript:x()"', <a href="javascript:x()">x</a>],
     ['src="./a.png"', <img alt="" src="./a.png" />],
     [
@@ -159,6 +161,8 @@ describe('render', () => {
     'https://a.b',
     'mailto:a@b.c',
     'tel:1',
+    'sms:12345?body=hi',
+    'http://localhost:3000/a',
     'cid:logo',
     '#top',
     '{{unsubscribe}}',
@@ -168,6 +172,22 @@ describe('render', () => {
     const { html } = await render(<a href={href}>x</a>);
 
     expect(html).toContain(`href="${href}"`);
+  });
+
+  it('will throw for a link without an href, naming its component', async () => {
+    await expect(
+      render(<Button href={undefined as unknown as string}>Go</Button>)
+    ).rejects.toThrow('<a> in Button has no href, so it links nowhere.');
+
+    expect((await render(<a id="top">x</a>)).html).toContain('id="top"');
+  });
+
+  it('will say why an async component does not render', async () => {
+    const Late: any = async () => <p>Hi</p>;
+
+    await expect(render(<Late />)).rejects.toThrow(
+      'Late() resolved no component.'
+    );
   });
 
   it('will warn once of what clients show badly', async () => {

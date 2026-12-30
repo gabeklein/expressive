@@ -677,6 +677,15 @@ describe('no equivalent', () => {
     await refuse({ display: 'contents' }).toThrow('display: contents on');
   });
 
+  it('will refuse a list of sizes in an inline style', async () => {
+    const show = (style: any) => render(<p style={style}>Hi</p>);
+
+    await expect(show({ padding: [12, 24] })).rejects.toThrow(
+      'padding: 12,24 on <p> is not valid CSS.'
+    );
+    await show({ borderTop: '1px solid rgb(0, 0, 0)' });
+  });
+
   it('will refuse layout tables cannot do', async () => {
     const flex = { display: 'flex' };
 
@@ -725,6 +734,23 @@ describe('no equivalent', () => {
     );
 
     expect(html).toContain('<b>Hi</b>');
+  });
+});
+
+describe('long text', () => {
+  const url = 'https://example.com/a/long/address';
+
+  it('will let a printed URL break, so it fits a phone', async () => {
+    expect(await body(() => <p>See {url}</p>)).toBe(
+      `<p style="word-break: break-word;">See ${url}</p>`
+    );
+    expect(await body(() => <p>See a site</p>)).toBe('<p>See a site</p>');
+  });
+
+  it('will keep a word-break of its own', async () => {
+    expect(
+      await body(() => <p style={{ wordBreak: 'keep-all' }}>{url}</p>)
+    ).toContain('style="word-break: keep-all;"');
   });
 });
 
