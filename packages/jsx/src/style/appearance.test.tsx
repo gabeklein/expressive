@@ -1559,6 +1559,171 @@ describe('conditions', () => {
     ]);
   });
 
+  describe('rules returned by a macro at the base', () => {
+    class Sides extends Style {
+      $print = '@media print';
+      call(color: unknown) { return { _title: { color: (color as () => string)() } }; }
+      wrap() { return { padding: '1px', sneak: 'green', $print: { sneak: 'black' } }; }
+      sneak(color: unknown = 'red') { return { _title: { color } }; }
+      peek() { return { ':hover': { _title: { color: 'red' } } }; }
+      misplace() { return { ':hover': { _Title: {} } }; }
+    }
+
+    const sides = Sides.use();
+
+    class Panel extends Component {
+      render() {
+        return <div><b _title>title</b></div>;
+      }
+    }
+
+    function titleOf(node: Component.Node) {
+      return getComputedStyle(place(node).querySelector('b')!).color;
+    }
+
+    it('will apply to descendants', () => {
+      class Curtains extends Panel {}
+
+      sides(Curtains, { sneak: true });
+
+      const title = place(<Curtains />).querySelector('b')!;
+      expect(title.className).toBe('Curtains_title');
+      expect(getComputedStyle(title).color).toBe('red');
+    });
+
+    it('will apply in written order', () => {
+      class Before extends Panel {}
+      class After extends Panel {}
+
+      sides(Before, { _title: { color: 'blue' }, sneak: true });
+      sides(After, { sneak: true, _title: { color: 'blue' } });
+
+      expect(titleOf(<Before />)).toBe('red');
+      expect(titleOf(<After />)).toBe('blue');
+    });
+
+    it('will yield to later layers and subclasses', () => {
+      class Layered extends Panel {}
+      class Derived extends Layered {}
+      class Last extends Derived {}
+      class Cleared extends Layered {}
+
+      sides(Layered, { _title: { color: 'black' }, sneak: true });
+      sides(Derived, { color: 'blue' }, { _title: { color: 'blue' } });
+      sides(Last, { sneak: 'green' });
+      sides(Cleared, { sneak: false });
+
+      expect(titleOf(<Layered />)).toBe('red');
+      expect(titleOf(<Derived />)).toBe('blue');
+      expect(titleOf(<Last />)).toBe('green');
+      expect(titleOf(<Cleared />)).toBe('black');
+    });
+
+    it('will apply for a macro given a function', () => {
+      class Called extends Panel {}
+      class Replaced extends Called {}
+
+      sides(Called, { call: () => 'red' });
+      sides(Replaced, { call: () => 'blue' });
+
+      expect(titleOf(<Called />)).toBe('red');
+      expect(titleOf(<Replaced />)).toBe('blue');
+    });
+
+    it('will apply through another macro, beside its declarations', () => {
+      class Wrapped extends Panel {}
+
+      sides(Wrapped, { wrap: true });
+
+      place(<Wrapped />);
+      expect(rules('Wrapped')).toEqual([
+        '.Wrapped { padding: 1px; }',
+        '.Wrapped_title { color: green; }',
+        '@media print { .Wrapped_title-media_print { color: black; } }'
+      ]);
+    });
+
+    it('will apply over pack rules and in a subcomponent map', () => {
+      class Lidded extends Component {
+        Lid() { return <i><b _title /></i>; }
+        render() { return <div><this.Lid /></div>; }
+      }
+
+      Sides.use({ _title: { color: 'blue', margin: '1px' } })(Lidded, { _Lid: { sneak: true } });
+
+      const title = getComputedStyle(place(<Lidded />).querySelector('b')!);
+      expect(title.color).toBe('red');
+      expect(title.margin).toBe('1px');
+    });
+
+    it('will share inherited rules and one group per layer', () => {
+      class Lamp extends Panel {}
+      class Lantern extends Lamp {}
+
+      sides(Lamp, { ':hover': { _note: { color: 'blue' } } });
+      sides(Lantern, { peek: true, ':focus': { _note: { color: 'red' } } });
+
+      place(<Lamp />);
+      expect(place(<Lantern />).querySelector('div')!.className).toBe('Lamp-group Lantern-group');
+    });
+
+    it('will use the pack of a subclass which redefines the macro', () => {
+      class Loud extends Sides {
+        sneak() { return { _title: { color: 'orange' } }; }
+      }
+
+      class Quiet extends Panel {}
+      class Shout extends Quiet {}
+
+      sides(Quiet, { sneak: true });
+      Loud.use()(Shout, { padding: '1px' });
+
+      expect(titleOf(<Quiet />)).toBe('red');
+      expect(titleOf(<Shout />)).toBe('orange');
+    });
+
+    it('will apply under a condition', () => {
+      class Awning extends Panel {}
+      class Shade extends Panel {}
+      class Bare extends Shade {}
+      class Swapped extends Shade {}
+      class Dropped extends Shade {}
+
+      sides(Awning, { peek: true });
+      sides(Shade, { ':hover': { sneak: true } });
+      sides(Bare, { ':hover': { sneak: false } });
+      sides(Swapped, { ':hover': { sneak: false }, '@media print': { sneak: 'blue' } });
+      sides(Dropped, { ':hover': undefined, '@media print': { sneak: 'blue' } });
+
+      expect(place(<Awning />).querySelector('div')!.className).toBe('Awning-group');
+      expect(rules('Awning')).toEqual([
+        ':where(.Awning-group:hover) .Awning_title-Awning_hover { color: red; }'
+      ]);
+
+      expect(place(<Shade />).querySelector('div')!.className).toBe('Shade-group');
+      expect(rules('Shade')).toEqual([
+        ':where(.Shade-group:hover) .Shade_title-Shade_hover { color: red; }'
+      ]);
+
+      expect(place(<Bare />).querySelector('b')!.className).toBe('');
+
+      place(<Swapped />);
+      expect(rules('Swapped')).toEqual([
+        '@media print { .Swapped_title-media_print { color: blue; } }'
+      ]);
+
+      expect(place(<Dropped />).querySelector('b')!.className).toBe('Dropped_title-media_print');
+    });
+
+    it('will throw for a subcomponent', () => {
+      class Card extends Panel {}
+
+      sides(Card, { misplace: true });
+
+      expect(() => place(<Card />)).toThrow('Subcomponent "_Title" must be at the top of a style() map');
+    });
+  });
+
   it('will chain ancestor states and media', () => {
     function Menu() {
       return <ul _list><li _item><span _icon /></li></ul>;
