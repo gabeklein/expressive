@@ -69,7 +69,20 @@ describe('typing', () => {
     ['Use `code`.\n', 'code', 'a * b', 'Use `a * b`.\n'],
     ['Say it.\n', 'Say it.', 'Say it. ', 'Say it.\n'],
     ['| a | b |\n| - | - |\n', 'a', 'x | y', '| x \\| y | b |\n| - | - |\n'],
-    ['Gone.\n', 'Gone.', '', `${BLANK}\n`]
+    ['Gone.\n', 'Gone.', '', `${BLANK}\n`],
+    ['> [!NOTE]\n> Gone.\n', 'Gone.', '', `> [!NOTE]\n> ${BLANK}\n`],
+    [
+      'Hello.\n',
+      'Hello.',
+      'See https://a.dev/b_c, www.a.dev or me@a.dev now.',
+      'See https://a.dev/b_c, www.a.dev or me@a.dev now.\n'
+    ],
+    [
+      'See https://a.dev/b now.\n',
+      'https://a.dev/b',
+      'https://a.dev/c',
+      'See https://a.dev/c now.\n'
+    ]
   ])('will write into %j', async (source, old, text, expected) => {
     expect(await type(source, old, text)).toBe(expected);
   });
@@ -80,7 +93,9 @@ describe('typing', () => {
     await expect(type('Use `code`.\n', 'code', 'a ` b')).rejects.toThrow(
       refused
     );
-    await expect(type('A **b** c.\n', 'b', '')).rejects.toThrow(refused);
+    await expect(type('Say it.\n', 'Say it.', 'import it.')).rejects.toThrow(
+      refused
+    );
   });
 });
 
@@ -101,6 +116,38 @@ describe('replacing', () => {
     ['[a](/x)[b](/x) c.\n', 'c', 'c', 'd', '[a](/x)[b](/x) d.\n']
   ])('will leave the rest of %j', async (source, from, to, text, expected) => {
     expect(await replace(source, from, to, text)).toBe(expected);
+  });
+
+  it.each([
+    ['Hello **big** world.\n', 'Hello', 'Hello', '**big** world.\n'],
+    ['Hello **big** world\n', 'world', 'world', 'Hello **big**\n'],
+    ['Hello **big** world\n', 'big', 'world', 'Hello\n'],
+    [
+      '> [!NOTE]\n> Hello **big**\n',
+      'Hello',
+      'Hello',
+      '> [!NOTE]\n> **big**\n'
+    ],
+    ['One\\\ntwo\n', 'two', 'two', 'One\n']
+  ])(
+    'will leave no space at the ends of %j',
+    async (source, from, to, expected) => {
+      expect(await replace(source, from, to, '')).toBe(expected);
+    }
+  );
+
+  it('will not reach past the runs it names, nor go backwards', async () => {
+    const source = 'abc **def** ghi\n';
+    const at = (from: number, to: number) =>
+      edit(source, () => ({
+        type: 'replace',
+        from: { run: 0, offset: from },
+        to: { run: 0, offset: to },
+        text: 'X'
+      }));
+
+    expect(await at(-3, 99)).toBe('X**def** ghi\n');
+    await expect(at(3, 1)).rejects.toThrow('back to front');
   });
 
   it('will type at the end of a run', async () => {
@@ -166,6 +213,30 @@ describe('formatting', () => {
       undefined,
       'Some **bigger**.\n'
     ],
+    [
+      'foo [link text](/u) bar\n',
+      'strong',
+      'foo',
+      'link',
+      undefined,
+      '**foo** [**link** text](/u) bar\n'
+    ],
+    [
+      'foo [link text](/u) bar\n',
+      'strong',
+      'text',
+      'bar',
+      undefined,
+      'foo [link **text**](/u) **bar**\n'
+    ],
+    [
+      '**foo [link text](/u)**\n',
+      'strong',
+      'text',
+      'text',
+      undefined,
+      '**foo** [**link** text](/u)\n'
+    ],
     ['Say **b***c* d.\n', 'strong', 'c', 'c', undefined, 'Say **b*c*** d.\n'],
     [
       'Some **big** words.\n',
@@ -223,6 +294,9 @@ describe('formatting', () => {
       format('A b.\n', 'a', 'b', 'b', 'javascript:alert(1)')
     ).rejects.toThrow("That address can't be linked.");
     await expect(format('A b.\n', 'a', 'b')).rejects.toThrow("can't be linked");
+    await expect(
+      format('See https://a.dev now.\n', 'a', 'https://a.dev')
+    ).rejects.toThrow('always a link');
     await expect(format('Half!done.\n', 'strong', 'Half!')).rejects.toThrow(
       "Markdown can't format exactly this selection."
     );
@@ -234,6 +308,7 @@ it.each([
   ['https://a.dev/x y', 'https://a.dev/x%20y'],
   ['mailto:a@b.dev', 'mailto:a@b.dev'],
   ['/a_(b)', '/a_%28b%29'],
+  ['/a\u00a0b\u2028<c>\\', '/a%C2%A0b%E2%80%A8%3Cc%3E%5C'],
   ['JavaScript:alert(1)', undefined],
   ['data:text/html,x', undefined],
   ['java\nscript:x', undefined],

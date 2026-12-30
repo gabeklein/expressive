@@ -35,7 +35,7 @@ const DELIMITERS: Record<string, string[]> = {
 
 export class Refused extends Error {}
 
-const blockOf = (page: Ranges, run: number) =>
+export const blockOf = (page: Ranges, run: number) =>
   page.blocks.findIndex((block) => block.pieces.some((x) => x.run == run));
 
 export function unitsOf(
@@ -67,6 +67,9 @@ const hrefOf = ({ href }: Mark) => {
 export const keyOf = (mark: Mark) =>
   mark.tag == 'a' ? `a ${hrefOf(mark)}` : mark.tag;
 
+/** Whether a link is only an address in the text, which is one by itself. */
+const isBare = (mark: Mark) => mark.tag == 'a' && !mark.open;
+
 /** What a block shows, whichever way it is spelled. */
 export function flatten(units: Unit[]) {
   const flat: [string, string][] = [];
@@ -74,7 +77,13 @@ export function flatten(units: Unit[]) {
   for (const { text, source, marks, glue } of units) {
     if (glue) continue;
 
-    const keys = [text ? '' : 'kept', ...marks.map(keyOf).sort()].join();
+    const keys = [
+      text ? '' : 'kept',
+      ...marks
+        .filter((x) => !isBare(x))
+        .map(keyOf)
+        .sort()
+    ].join();
     const last = flat.at(-1);
 
     if (text && last?.[1] == keys) last[0] += text;
@@ -88,7 +97,27 @@ export function flatten(units: Unit[]) {
 export const flatsOf = (page: Ranges, source: string) =>
   page.blocks.map((block) => flatten(unitsOf(block, page.runs, source)));
 
-/** Moves space out of the ends of marks, which can't have it there, and joins a new mark to one beside it. */
+export const blank = () =>
+  BLANK.split('').map((text): Unit => ({ text, source: text, marks: [] }));
+
+const isSpace = ({ text, source, glue }: Unit) =>
+  text ? !text.trim() : (glue ? /^[\s>]*$/ : /^\\?\s+$/).test(source);
+
+/** Units without space or line breaks at either end, or an empty paragraph if nothing is left. */
+export function trimmed(units: Unit[]) {
+  const start = units[0]?.glue && !isSpace(units[0]) ? 1 : 0;
+  let [from, to] = [start, units.length];
+
+  while (from < to && isSpace(units[from]!)) from++;
+  while (to > from && isSpace(units[to - 1]!)) to--;
+
+  return [
+    ...units.slice(0, start),
+    ...(from == to ? blank() : normalize(units.slice(from, to)))
+  ];
+}
+
+/** Moves space out of the ends of marks, which can't have it there, joins a new mark to one beside it, and keeps links whole. */
 export function normalize(units: Unit[]) {
   const without = (unit: Unit, mark: Mark) => ({
     ...unit,
@@ -110,6 +139,27 @@ export function normalize(units: Unit[]) {
           marks: out[n]!.marks.map((x) => (x == mark ? beside : x))
         };
     }
+
+  for (const link of new Set(out.flatMap((x) => x.marks))) {
+    if (link.tag != 'a') continue;
+
+    const inside = out.filter((x) => x.marks.includes(link));
+
+    for (const mark of new Set(inside.flatMap((x) => x.marks))) {
+      const has = (x: Unit) => x.marks.includes(mark);
+
+      if (inside.every(has) || out.every((x) => !has(x) || inside.includes(x)))
+        continue;
+
+      const own = { ...mark };
+
+      for (const unit of inside)
+        out[out.indexOf(unit)] = {
+          ...unit,
+          marks: unit.marks.map((x) => (x == mark ? own : x))
+        };
+    }
+  }
 
   for (const mark of new Set(out.flatMap((x) => x.marks))) {
     if (!DELIMITERS[mark.tag]) continue;
@@ -143,9 +193,10 @@ export function write(units: Unit[]) {
   let out = '';
 
   const reach = (mark: Mark, from: number) => {
+    if (mark.tag == 'code') return -1;
     let n = from;
     while (units[n]?.marks.includes(mark)) n++;
-    return mark.tag == 'code' ? -1 : n;
+    return n;
   };
 
   units.forEach(({ source, marks }, i) => {
@@ -179,19 +230,40 @@ export function address(href: string) {
   const scheme = /^([a-z][a-z\d+.-]*):/i.exec(href)?.[1]?.toLowerCase();
   if (scheme && !['http', 'https', 'mailto', 'tel'].includes(scheme)) return;
 
-  return href.replace(
-    /[\s()<>\\]/g,
-    (x) => '%' + x.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
-  );
+  return href
+    .replace(/[\s<>\\]/g, (x) => encodeURI(x))
+    .replace(/[()]/g, (x) => (x == '(' ? '%28' : '%29'));
 }
 
-function* change(op: Inline, units: Unit[]): Generator<Unit[]> {
-  const indexOf = ({ run, offset }: Point) =>
-    units.findIndex((x) => x.run == run) + offset;
+/** Where two points are among a block's units, held to the runs they name. */
+export function between(
+  units: Unit[],
+  runs: Run[],
+  { from, to, type }: Extract<Op, { from: Point }>
+) {
+  const [start, end] = [from, to].map(
+    ({ run, offset }) =>
+      units.findIndex((x) => x.run == run) +
+      Math.max(0, Math.min(offset, runs[run]!.text.length))
+  ) as [number, number];
 
+  if (start > end) throw new Refused('That selection is back to front.');
+
+  if (
+    type != 'format' &&
+    units.slice(start, end).some((x) => !x.text && !x.glue)
+  )
+    throw new Refused(
+      "A component can't be deleted here - delete it in the file."
+    );
+
+  return [start, end] as [number, number];
+}
+
+function* change(op: Inline, units: Unit[], runs: Run[]): Generator<Unit[]> {
   if (op.type == 'format') {
     const { tag } = op;
-    let [from, to] = [indexOf(op.from), indexOf(op.to)];
+    let [from, to] = between(units, runs, op);
 
     const has = (unit: Unit) => unit.marks.some((x) => x.tag == tag);
 
@@ -216,6 +288,9 @@ function* change(op: Inline, units: Unit[]): Generator<Unit[]> {
     if (!texts.length) throw new Refused('Select some text first.');
 
     const remove = texts.every(has) && !(tag == 'a' && op.href);
+
+    if (remove && inside.some((x) => x.marks.some(isBare)))
+      throw new Refused('An address is always a link.');
 
     if (!remove && tag == 'code' && inside.some((x) => !x.text && !x.glue))
       throw new Refused("A component can't go in code.");
@@ -274,11 +349,8 @@ function* change(op: Inline, units: Unit[]): Generator<Unit[]> {
   }
 
   if (op.type == 'text') {
-    const at = indexOf({ run: op.run, offset: 0 });
-    const before = units
-      .filter((x) => x.run == op.run)
-      .map((x) => x.text)
-      .join('');
+    const at = units.findIndex((x) => x.run == op.run);
+    const before = runs[op.run]!.text;
 
     for (const text of new Set([
       op.text,
@@ -314,21 +386,17 @@ function* change(op: Inline, units: Unit[]): Generator<Unit[]> {
     return;
   }
 
-  const from = indexOf(op.from);
-  const to = indexOf(op.to);
-
-  if (units.slice(from, to).some((x) => !x.text && !x.glue))
-    throw new Refused(
-      "A component can't be deleted here - delete it in the file."
-    );
-
-  yield insert(
+  const [from, to] = between(units, runs, op);
+  const next = insert(
     units,
     from,
     to,
     op.text,
     units[from]?.run == op.from.run ? units[from]! : units[from - 1]!
   );
+
+  yield normalize(next);
+  yield trimmed(next);
 }
 
 function insert(
@@ -368,15 +436,14 @@ export async function apply(
 
   const flats = flatsOf(page, source);
   const units = unitsOf(block, page.runs, source);
-  const count = page.runs.length;
 
-  for (const next of change(op, units)) {
+  for (const next of change(op, units, page.runs)) {
     const isEmpty = !next.some((x) => x.text.trim() || (!x.text && !x.glue));
     const wanted = isEmpty
-      ? BLANK.split('').map((text): Unit => ({ text, source: text, marks: [] }))
-      : op.type == 'text'
-        ? next
-        : normalize(next);
+      ? trimmed(next)
+      : op.type == 'format'
+        ? normalize(next)
+        : next;
 
     const expected = flats.with(index, flatten(wanted)).join('\n');
     const tried = new Set<string>();
@@ -402,8 +469,7 @@ export async function apply(
 
       if (
         found?.shape == page.shape &&
-        flatsOf(found, spelled).join('\n') == expected &&
-        (op.type != 'text' || found.runs.length == count)
+        flatsOf(found, spelled).join('\n') == expected
       )
         return { source: spelled, page: found, block: index };
     }

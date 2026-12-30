@@ -88,6 +88,7 @@ describe('ranges', () => {
     expect(runs.map((x) => x.text)).toEqual(['Hi ', '.', 'Inside.']);
     expect(blocks).toHaveLength(2);
     expect(outline.map(({ name, head }) => [name, head])).toEqual([
+      ['mdxjsEsm', 'export const a = 1;'],
       ['p', undefined],
       ['Note', '<Note type="x">']
     ]);

@@ -73,7 +73,12 @@ describe('split', () => {
     ['- one two\n- three\n', 'two', 'two', '- one\n- two\n- three\n'],
     ['- one\n- three\n', 'three$', 'three$', '- one\n- three\n- _\n'],
     ['1. one two\n', 'two', 'two', '1. one\n2. two\n'],
-    ['- [x] one two\n', 'two', 'two', '- [x] one\n- [ ] two\n']
+    ['- [x] one two\n', 'two', 'two', '- [x] one\n- [ ] two\n'],
+    ['> [!NOTE]\n> One two.\n', 'two', 'two', '> [!NOTE]\n> One\n>\n> two.\n'],
+    ['> [!NOTE]\n> One.\n', 'One', 'One', '> [!NOTE]\n> _\n>\n> One.\n'],
+    ['> [!NOTE]\n> _\n', '_', '_', '> [!NOTE]\n> _\n>\n> _\n'],
+    ['One  \ntwo.\n', 'two', 'two', 'One\n\ntwo.\n'],
+    ['One two.\n\n```\nx\n```\n', 'two', 'two', 'One\n\ntwo.\n\n```\nx\n```\n']
   ])('will split %j at %j', async (source, from, to, expected) => {
     expect((await split(source, from, to))[0]).toBe(expected);
   });
@@ -144,9 +149,22 @@ describe('join', () => {
     ['_\n\nTwo.\n', 1, 'Two.\n', 0],
     ['A **b**\n\n*c* **d**\n', 1, 'A **b***c* **d**\n', 3],
     ['- one\n- two\n', 1, '- onetwo\n', 3],
+    ['> [!NOTE]\n> _\n>\n> Two.\n', 1, '> [!NOTE]\n> Two.\n', 0],
+    ['One\n\n- [ ] two\n', 1, 'Onetwo\n', 3],
     ['## One\n\ntwo\n', 1, '## Onetwo\n', 3]
   ])('will join %j', async (source, block, expected, offset) => {
     expect(await join(source, block)).toEqual([expected, block - 1, offset]);
+  });
+
+  it.each([
+    "One.\n\nimport X from 'x'\n\nTwo.\n",
+    '## One\n\nexport const x = 1\n\nTwo\n',
+    'One.\n\n[ref]: https://a.dev\n\nTwo.\n',
+    '_\n\n[ref]: https://a.dev\n\nTwo.\n',
+    'One.\n\n> [!NOTE]\n>\n> Two.\n',
+    'One.\n\n> Two.\n'
+  ])('will not lose what is between two paragraphs in %j', async (source) => {
+    await expect(join(source, 1)).rejects.toThrow("These can't be joined");
   });
 
   it("will refuse what isn't side by side", async () => {

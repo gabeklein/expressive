@@ -156,6 +156,15 @@ function describe({ frontmatter }: Record<string, unknown>) {
   };
 }
 
+type Compiler = Plugin & {
+  config(...args: unknown[]): void;
+  transform(
+    this: unknown,
+    code: string,
+    id: string
+  ): Promise<{ code: string } | undefined>;
+};
+
 /**
  * Compiles `.mdx` for an `@expressive/web` app - its JSX runtime, `Mdx` as the provider.
  *
@@ -194,29 +203,28 @@ export default function mdx({
     remarkPlugins: remark,
     rehypePlugins: rehype
   };
-  const base = rollup(settings) as Plugin & {
-    config: (...args: unknown[]) => void;
-    transform(
-      this: unknown,
-      code: string,
-      id: string
-    ): Promise<{ code: string } | undefined>;
-  };
+  const base = rollup(settings) as Compiler;
+  const marked = rollup({
+    ...settings,
+    rehypePlugins: [[rehypeRanges, { nameOf: pathOf, mark: true }], ...rehype]
+  }) as Compiler;
 
   let hot = false;
   let root = '';
   let marks = false;
 
-  const pathOf = (id: string) => relative(root, id).replaceAll('\\', '/');
+  function pathOf(id: string) {
+    return relative(root, id).replaceAll('\\', '/');
+  }
 
-  /** The prose of an `.mdx` source, as its page marks it for an editor. */
   async function ranges(source: string, id: string): Promise<Ranges | undefined> {
     if (!id.endsWith('.mdx')) return;
 
     let found: Ranges | undefined;
+    const file = { path: id, value: source };
     const collect = [
       rehypeRanges,
-      { file: pathOf(id), source, mark: false, done: (x: Ranges) => (found = x) }
+      { nameOf: pathOf, done: (x: Ranges) => (found = x) }
     ];
     const processor = createProcessor({
       ...(options as object),
@@ -224,7 +232,7 @@ export default function mdx({
       rehypePlugins: [collect as any]
     });
 
-    await processor.run(processor.parse(source) as any);
+    await processor.run(processor.parse(file) as any, file);
 
     return found;
   }
@@ -233,6 +241,7 @@ export default function mdx({
     ...base,
     config(user, env) {
       base.config(user, env);
+      marked.config(user, env);
 
       const { cssTarget = user.build?.target ?? CSS_TARGET } = user.build ?? {};
 
@@ -267,20 +276,8 @@ export default function mdx({
       if (id.includes('?')) return;
 
       const inClient = this.environment?.config.consumer == 'client';
-      const source =
-        marks && inClient
-          ? (rollup({
-              ...settings,
-              rehypePlugins: [
-                [rehypeRanges, { file: pathOf(id), source: code, mark: true }],
-                ...rehype
-              ]
-            }) as typeof base)
-          : base;
-
-      if (source != base) source.config({}, { command: 'serve', mode: 'development' });
-
-      const out = await source.transform.call(this, code, id);
+      const { transform } = marks && inClient ? marked : base;
+      const out = await transform.call(this, code, id);
       if (!out) return;
 
       const page = publish(out.code, pathOf(id));

@@ -1,17 +1,21 @@
 import { BLANK } from './blank';
 import {
+  between,
+  blank,
+  blockOf,
   flatsOf,
   flatten,
   keyOf,
   normalize,
   Refused,
+  trimmed,
   unitsOf,
   write,
   type Applied,
   type Op,
   type Unit
 } from './markdown';
-import type { Mark, Outline, Ranges } from './ranges';
+import type { Outline, Ranges } from './ranges';
 
 type Change = Extract<Op, { type: 'split' | 'join' }>;
 type Counts = Record<'p' | 'li' | 'list', number>;
@@ -24,9 +28,7 @@ export interface Restructured extends Applied {
 
 interface Attempt {
   sources: string[];
-  /** What the blocks changed show now. */
   shows: Map<number, string[]>;
-  /** In a heading, the last of those is it rather than the first. */
   isBefore?: boolean;
   allows(change: Counts): boolean;
   caret: { block: number; offset: number };
@@ -34,32 +36,14 @@ interface Attempt {
 }
 
 const ITEM = /^([ \t>]*)(?:([-*+])|(\d+)([.)]))([ \t]+)(\[[ xX]\][ \t]+)?$/;
+const GAP =
+  /^[ \t]*#*[\s>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?:\[[ xX]\][ \t]+)?(?:#{1,6}[ \t]+)?$/;
 const HEADING = /^[ \t>]*#{1,6}[ \t]+$/;
 const LISTS = new Set(['ul', 'ol']);
 const LOOSE = new Set(['p', 'li', ...LISTS]);
+const APART = "These can't be joined - change them in the file.";
 const EMPTY = flatten(blank());
 
-function blank(): Unit[] {
-  return BLANK.split('').map((text) => ({
-    text,
-    source: text,
-    marks: [] as Mark[]
-  }));
-}
-
-const isSpace = (unit?: Unit) =>
-  !!unit && (unit.glue || (!!unit.text && !unit.text.trim()));
-
-function trimmed(units: Unit[]) {
-  let [from, to] = [0, units.length];
-
-  while (isSpace(units[from])) from++;
-  while (to > from && isSpace(units[to - 1])) to--;
-
-  return from == to ? blank() : normalize(units.slice(from, to));
-}
-
-/** Units that go on with the formatting of those before them, rather than starting the same again. */
 function continued(before: Unit[], units: Unit[]) {
   const open = before.at(-1)!.marks;
   const same = new Map(
@@ -75,7 +59,6 @@ function continued(before: Unit[], units: Unit[]) {
   }));
 }
 
-/** The page as nested names, showing what is in it but not which paragraphs and lists hold it. */
 function skeleton(
   { outline }: Ranges,
   source: string,
@@ -98,6 +81,7 @@ function skeleton(
         [
           node.name,
           node.head,
+          node.properties,
           node.children.length ? inside : source.slice(node.start, node.end)
         ]
       ];
@@ -121,7 +105,6 @@ function count({ outline }: Ranges) {
   return counts;
 }
 
-/** A paragraph's source, then the same with what would start something else escaped. */
 function spellings(units: Unit[]) {
   const source = write(units);
   const number = /^\d+(?=[.)])/.exec(source)?.[0];
@@ -137,25 +120,14 @@ function split(
   page: Ranges,
   source: string
 ): Attempt {
-  const index = page.blocks.findIndex((block) =>
-    block.pieces.some((x) => x.run == op.from.run)
-  );
+  const index = blockOf(page, op.from.run);
   const block = page.blocks[index];
 
-  if (!block || !block.pieces.some((x) => x.run == op.to.run))
+  if (!block || blockOf(page, op.to.run) != index)
     throw new Refused('This only works within one paragraph.');
 
   const units = unitsOf(block, page.runs, source);
-  const [from, to] = [op.from, op.to].map(
-    ({ run, offset }) =>
-      units.findIndex((x) => x.run == run) +
-      Math.min(offset, page.runs[run]!.text.length)
-  ) as [number, number];
-
-  if (units.slice(from, to).some((x) => !x.text && !x.glue))
-    throw new Refused(
-      "A component can't be deleted here - delete it in the file."
-    );
+  const [from, to] = between(units, page.runs, op);
 
   const line = source.lastIndexOf('\n', block.start - 1) + 1;
   const prefix = source.slice(line, block.start);
@@ -166,7 +138,7 @@ function split(
   const outer = /^[ \t>]*/.exec(prefix)![0];
   const gap = eol + outer.trimEnd() + eol;
   const [head, tail] = isEmpty
-    ? [blank(), blank()]
+    ? [units, blank()]
     : [trimmed(units.slice(0, from)), trimmed(units.slice(to))];
   const shown = [flatten(head), flatten(tail)];
   const after = {
@@ -250,19 +222,23 @@ function join(
   if (!before || !after)
     throw new Refused('There is no paragraph there to join.');
 
+  if (!GAP.test(source.slice(before.end, after.start)))
+    throw new Refused(APART);
+
   const [first, second] = [before, after].map((block) =>
     unitsOf(block, page.runs, source)
   ) as [Unit[], Unit[]];
   const isEmpty = (units: Unit[]) => flatten(units) == EMPTY;
   const lineOf = (at: number) => source.lastIndexOf('\n', at - 1) + 1;
+  const marker = first.filter((x) => x.glue);
   const joined = isEmpty(second)
     ? first
     : isEmpty(first)
-      ? second
+      ? [...marker, ...second]
       : normalize([...first, ...continued(first, second)]);
   const text = isEmpty(second)
     ? source.slice(0, before.end) + source.slice(after.end)
-    : isEmpty(first)
+    : isEmpty(first) && !marker.length
       ? source.slice(0, lineOf(before.start)) +
         source.slice(lineOf(after.start))
       : source.slice(0, before.start) + write(joined) + source.slice(after.end);
@@ -328,8 +304,6 @@ export async function restructure(
   }
 
   throw new Refused(
-    op.type == 'split'
-      ? "A new paragraph can't start here."
-      : "These can't be joined - change them in the file."
+    op.type == 'split' ? "A new paragraph can't start here." : APART
   );
 }

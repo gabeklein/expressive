@@ -39,6 +39,8 @@ export interface Outline {
   end: number;
   /** A component's opening tag. */
   head?: string;
+  /** An element's properties, but for its id. */
+  properties?: string;
   block?: number;
   children: Outline[];
 }
@@ -138,18 +140,17 @@ const isInline = (node: any) =>
 
 /** Finds the runs of prose in a page, wrapping each in an element that names it if `mark`. */
 export function rehypeRanges({
-  file,
-  source,
+  nameOf,
   mark,
   done
 }: {
-  file: string;
-  source: string;
-  mark: boolean;
+  nameOf(path: string): string;
+  mark?: boolean;
   done?(found: Ranges): void;
 }) {
-  return (tree: Root) => {
-    const id = idOf(file, source);
+  return (tree: Root, file: { path: string }) => {
+    const source = String(file);
+    const id = idOf(nameOf(file.path), source);
     const runs: Run[] = [];
     const blocks: Block[] = [];
     const shape: unknown[] = [];
@@ -244,7 +245,6 @@ export function rehypeRanges({
       return out;
     }
 
-    /** Where a mark's content is in the source, if all of it is there. */
     function insideOf(node: any): [number, number] | undefined {
       const { children } = node;
 
@@ -264,11 +264,6 @@ export function rehypeRanges({
 
       for (let i = 0; i < children.length; i++) {
         const node = children[i];
-
-        if (node.type == 'mdxjsEsm') {
-          out.push(node);
-          continue;
-        }
 
         if (isInline(node)) {
           let end = i + 1;
@@ -296,6 +291,13 @@ export function rehypeRanges({
           continue;
         }
 
+        const span = spanOf(node);
+
+        if (node.type == 'mdxjsEsm' && !span) {
+          out.push(node);
+          continue;
+        }
+
         const {
           type,
           tagName,
@@ -313,7 +315,6 @@ export function rehypeRanges({
           attributes?.map((x: any) => [x.name, x.value?.value ?? x.value])
         ]);
 
-        const span = spanOf(node);
         const inside: Outline[] = [];
 
         if (tagName == 'pre') {
@@ -332,6 +333,7 @@ export function rehypeRanges({
             head: type.startsWith('mdx')
               ? source.slice(span[0], inside[0]?.start ?? span[1]).trim()
               : undefined,
+            properties: JSON.stringify(properties),
             children: inside
           });
       }
