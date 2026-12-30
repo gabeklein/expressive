@@ -89,6 +89,12 @@ class RemoteError extends Error {
       this.cause = cause;
   }
 }
+
+/** What a client is told of `error` - a refusal as it is, else only that the request failed. */
+function failed(error: unknown){
+  return error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+}
+
 const OPS = new Set(["=", "<>", "!=", "<", "<=", ">", ">=", "LIKE", "IN", "NOT IN", "IS NULL", "IS NOT NULL", "asc", "desc"]);
 const BARE = new Set(["IS NULL", "IS NOT NULL", "asc", "desc"]);
 
@@ -482,7 +488,7 @@ async function answer(
     }
   }
   catch (error) {
-    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+    throw failed(error);
   }
 }
 
@@ -491,17 +497,23 @@ const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boole
 
 function schema(type: Entity){
   const own = described(type);
-  const found = reached(type);
   const related: Record<string, unknown> = {};
 
-  for (const next of found)
-    if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
-      try {
-        related[next.name] = { ...described(next), at: placed(next) };
-      }
-      catch {}
+  try {
+    const found = reached(type);
 
-  return { ...own, at: placed(type), related };
+    for (const next of found)
+      if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
+        try {
+          related[next.name] = { ...described(next), at: placed(next) };
+        }
+        catch {}
+
+    return { ...own, at: placed(type), related };
+  }
+  catch (error) {
+    throw failed(error);
+  }
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
@@ -511,12 +523,17 @@ const answered = (type: Entity) => (type as unknown as typeof Type)["server"] ==
 function reached(type: Entity){
   const found = new Set([type]);
 
-  for (const { fields } of found) {
-    const parts = fields.get("id")!.parts || [];
+  try {
+    for (const { fields } of found) {
+      const parts = fields.get("id")!.parts || [];
 
-    for (const field of fields.values())
-      if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
-        found.add(field.entity as Entity);
+      for (const field of fields.values())
+        if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
+          found.add(field.entity as Entity);
+    }
+  }
+  catch (error) {
+    throw failed(error);
   }
 
   return found;
@@ -877,5 +894,5 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { allowed, answered, MOST, Remote, RemoteError, serve };
+export { allowed, answered, failed, MOST, Remote, RemoteError, serve };
 export type { Entity };

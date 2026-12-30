@@ -1,8 +1,8 @@
 import { INLINE, SHARED } from '../Connection';
 import { Field } from '../Field';
-import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
+import { allowed, answered, failed, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
-import { Builder, scope } from './Builder';
+import { Builder, scope, viewed, whole as tableOf } from './Builder';
 import { Computed } from './Computed';
 import { Cond, type Expression, now, Parameter } from './Value';
 
@@ -44,7 +44,27 @@ const NAME = /^[A-Za-z_$][\w$]*$/;
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value == "object" && !Array.isArray(value);
 const index = (value: unknown, below: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) < below;
 
+/** Run a client's query. Only a rule's own throw reaches the caller as thrown. */
 async function query(root: Entity, input: unknown, args: unknown): Promise<unknown> {
+  const thrown = new Set<unknown>();
+
+  try {
+    return await run(root, input, args, type => {
+      try {
+        return allowed(type, "select");
+      }
+      catch (error) {
+        thrown.add(error);
+        throw error;
+      }
+    });
+  }
+  catch (error) {
+    throw thrown.has(error) ? error : failed(error);
+  }
+}
+
+async function run(root: Entity, input: unknown, args: unknown, rule: (type: Entity) => Type.Constraint[]): Promise<unknown> {
   let nodes = 0;
   let listed = 0;
 
@@ -172,7 +192,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     if (type !== root && (!answered(type) || type.connection !== root.connection))
       throw new RemoteError("unknown", `Type ${type.name} is not served by this connection.`);
 
-    scopes.set(type, allowed(type, "select"));
+    scopes.set(type, rule(type));
   };
 
   list(tree.tables, TABLES).length || fail();
@@ -210,7 +230,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
 
       const proxy = builder.use(found, !!i && table.optional === true) as Record<string, unknown>;
 
-      scope(builder, builder._whole(proxy)!);
+      scope(builder, tableOf(builder, proxy)!);
       proxies.push(proxy);
     }
 
@@ -218,7 +238,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
       return fail();
 
     const proxy = proxies[i];
-    const view = builder._views.get(proxy);
+    const view = viewed(builder, proxy);
     const tables = view ? view.tables : [builder.tables.get(proxy)!];
 
     slots.push({
@@ -333,20 +353,15 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
   builder.limit = returns === undefined ? undefined : Math.min(limit || Infinity, MOST + 1);
   builder.commit(returns);
 
-  try {
-    const result = await builder.prepare()(...values);
+  const result = await builder.prepare()(...values);
 
-    if (returns === undefined)
-      return result;
+  if (returns === undefined)
+    return result;
 
-    if (result.length > MOST)
-      throw new RemoteError("invalid", `${root.name} sends ${MOST} rows at most - ask for fewer.`);
+  if (result.length > MOST)
+    throw new RemoteError("invalid", `${root.name} sends ${MOST} rows at most - ask for fewer.`);
 
-    return (result as unknown[]).map(row => strip(row, masks));
-  }
-  catch (error) {
-    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
-  }
+  return (result as unknown[]).map(row => strip(row, masks));
 }
 
 class Checked extends Parameter {

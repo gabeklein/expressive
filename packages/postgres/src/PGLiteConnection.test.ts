@@ -4535,4 +4535,85 @@ describe("view subset", () => {
       where(where(MinePost).id).in(ids);
     })).toThrow("A Query argument stands for one value");
   })
+
+  it("will not take a join by its own relation as matching one row", async () => {
+    const { User, Post } = await ready();
+
+    class Loose extends View {
+      #user = join(User);
+      #post = join(Post, (post, where) => {
+        where(post.owner).over(this.#user.org);
+        where(post.id).equal(post.author.id);
+      });
+      title = this.#post.title;
+    }
+
+    await expect(Loose.query()).rejects.toThrow("Loose can repeat a row for each Post");
+  })
+
+  it("will read what a join compares to again on every run", async () => {
+    const { User, Post } = await ready();
+    let org: number | undefined = 1;
+    let names: string[] | undefined = ["Ann", "Bob"];
+
+    class Within extends View {
+      #user = join(User, (user, where) => {
+        where(user.org).equal(org as number);
+
+        if (names)
+          where(user.name).in(names);
+      });
+      name = this.#user.name;
+    }
+
+    class Titled extends View {
+      #user = join(Within);
+      #post = join(Post, (post, where) => { where(post.owner).equal(this.#user.id as number); });
+      id = this.#post.id;
+      title = this.#post.title;
+    }
+
+    const query = Query(where => (id: number) => {
+      const user = where(Within);
+      where(user.id).over(id);
+      where(user.id).asc();
+      return user.name;
+    });
+    const titles = Query(where => {
+      const post = where(Titled);
+      where(post.id).asc();
+      return post.title;
+    });
+
+    await expect(query(0)).resolves.toEqual(["Ann", "Bob"]);
+    await expect(query(1)).resolves.toEqual(["Bob"]);
+    await expect(titles).resolves.toEqual(["One", "Two"]);
+
+    names = ["Cam", "Bob"];
+    const first = query(0).then(rows => rows);
+    org = 2;
+    const second = query(0).then(rows => rows);
+    const third = titles.then(rows => rows);
+    org = 3;
+    await expect(Promise.all([first, second, third])).resolves.toEqual([["Bob"], ["Cam"], ["Three"]]);
+    await expect(query(0)).resolves.toEqual([]);
+    await expect(Within.query()).resolves.toEqual([]);
+
+    const changed = "Within joins by other conditions than when this query was built - build it again.";
+    const run = async () => query(0);
+
+    org = undefined;
+    await expect(run()).rejects.toThrow(changed);
+
+    org = 1;
+    names = ["Ann"];
+    await expect(run()).rejects.toThrow(changed);
+
+    names = undefined;
+    await expect(run()).rejects.toThrow(changed);
+    await expect((async () => titles)()).rejects.toThrow(changed);
+
+    names = ["Ann", "Bob"];
+    await expect(run()).resolves.toEqual(["Ann", "Bob"]);
+  })
 })

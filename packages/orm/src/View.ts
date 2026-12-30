@@ -1,9 +1,9 @@
 import { ALIAS, INLINE, SELECT } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder, readonly, scope } from './query/Builder';
+import { Builder, readonly, rerun, RESOLVE, scope, viewed, VIEWS, whole } from './query/Builder';
 import { clause, type Query } from './query/Query';
-import { Cond, Parameter } from './query/Value';
+import { Cond, Parameter, Value } from './query/Value';
 import { type Stored, Type } from './Type';
 
 type Leaf<V, N> =
@@ -41,6 +41,8 @@ interface Recording {
   columns: any[];
   /** What a join threw, for after the constructor - thrown in it, Model reports the instance as never activated. */
   failed?: { error: unknown };
+  /** What the joins' conditions compare to, in order - replaced before each run. */
+  values: unknown[];
   /** Class whose join can repeat a row. */
   repeats?: string;
 }
@@ -48,6 +50,8 @@ interface Recording {
 const DEFINED = new WeakMap<Function, Definition>();
 const REFS = new WeakMap<Field, Ref>();
 const JOINED = new WeakSet<object>();
+/** Builders run once, as they are built - a View there needn't read its conditions again. */
+const ONCE = new WeakSet<Builder>();
 
 /** Copied where a join is spread, which gives none of its columns. */
 const SPREAD = Symbol("spread");
@@ -184,14 +188,15 @@ function at(columns: any[], { join, path }: Ref): Field {
   return path.reduce((from, key) => from[key], columns[join]);
 }
 
-function attach(definition: Definition, { type, on }: Source, { builder, columns }: Recording){
+function attach(definition: Definition, { type, on }: Source, record: Recording){
+  const { builder, columns } = record;
   const index = columns.length;
   const before = new Set(builder.filters.children);
   const { limit, order, updates, deletes } = builder;
   const sizes = () => [order, updates, deletes].map(x => x.size).join();
   const had = sizes();
   const self: any = apart(() => builder.use(type));
-  const table = builder._whole(self)!;
+  const table = whole(builder, self)!;
   const { fields } = table;
   const joins = () => [...builder.tables.values()].flatMap(table => table.joins);
   const held = new Set(joins());
@@ -203,38 +208,39 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
 
   if (on) {
     const refs = tokens;
-    const { _resolve } = builder;
     const where = clause(builder) as (...args: unknown[]) => unknown;
 
-    builder._resolve = value => {
+    RESOLVE.set(builder, value => {
       if (JOINED.has(value as object))
         throw new Error(`${definition.name} compares to a whole join - name its id.`);
 
       const ref = refs.get(value);
 
       if (!ref)
-        return value;
+        return value == null || value instanceof Field || value instanceof Value || whole(builder, value)
+          ? value
+          : given(record, value);
 
       const column = at(columns, ref);
 
       reached.add(column);
 
       return column;
-    };
+    });
 
     try {
-      const given: unknown = on(self, ((...args: unknown[]) => {
+      const result: unknown = on(self, ((...args: unknown[]) => {
         if (typeof args[0] == "function" || Symbol.iterator in Object(args[0]))
           throw only();
 
         return where(...args);
       }) as Query.Where);
 
-      if (given === null)
+      if (result === null)
         throw only();
     }
     finally {
-      builder._resolve = _resolve;
+      RESOLVE.delete(builder);
     }
 
     if (builder.limit !== limit || sizes() != had)
@@ -252,9 +258,14 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
     throw new Error(`${definition.name} joins ${type.name} without a condition to a table before it.`);
 
   const own = new Set(fields.values());
-  const matched = [...links, ...added].flatMap(item => (
-    "children" in item || item.op != "=" || item.right === null || own.has(item.right as Field) || !own.has(item.left) ? [] : item.left
-  ));
+  const matched = [...links, ...added].flatMap(item => {
+    if ("children" in item || item.op != "=" || !own.has(item.left))
+      return [];
+
+    const { left, right } = item;
+
+    return right === null || right instanceof Field && !reached.has(right) ? [] : left;
+  });
 
   const { parts } = type.fields.get("id")!;
 
@@ -263,11 +274,65 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
     || !!parts && parts.every(part => matched.some(field => field.key == part.key));
 }
 
+/** A value a join compares to, bound - as `record` has it at each run. */
+function given(record: Recording, value: unknown){
+  const { builder } = record;
+  const index = record.values.push(value) - 1;
+  const param: Parameter = Object.assign(new Parameter(), {
+    toParam: () => param.digest(record.values[index]),
+    toString: () => `?${index}`
+  });
+
+  builder.params.push(param);
+
+  return param;
+}
+
+/** Add a View's joins to `builder`, by constructing it. */
+function replay(type: Function, builder: Builder){
+  const record: Recording = { builder, columns: [], values: [] };
+
+  apart(() => {
+    recording = record;
+    new (type as new () => View)().set(null);
+  });
+
+  if (record.failed)
+    throw record.failed.error;
+
+  return record;
+}
+
+/** Have each run read what the joins compare to again. It throws when more than values changed. */
+function follow(type: Function, record: Recording){
+  const read = () => {
+    const builder = new Builder();
+
+    ONCE.add(builder);
+
+    const { values } = replay(type, builder);
+
+    return { values, form: String(builder) };
+  };
+
+  const { form } = read();
+
+  rerun(record.builder, () => {
+    const next = read();
+
+    if (next.form != form)
+      throw new Error(`${type.name} joins by other conditions than when this query was built - build it again.`);
+
+    record.values = next.values;
+  });
+}
+
 /**
  * A class's columns, for a View's fields to assign.
  *
  * Only a View's field initializer calls it. Hold it in a `#` field, so it isn't part of the row - any other throws.
  * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one naming a join before it.
+ * It runs again for each run of a query, for the values it compares to. One adding other conditions than when the query was built throws.
  * The class's own `read` rule does not apply - the View's does.
  */
 function join<T extends Type>(type: Type.Class<T>, on?: On<T>): Joined<T>;
@@ -401,17 +466,9 @@ abstract class View extends Type {
   }
 
   static [INLINE](builder: Builder): {} {
-    const { fields } = defined(this);
-    const record: Recording = { builder, columns: [] };
+    const { fields, definition } = defined(this);
     const before = new Set(builder.tables.keys());
-
-    apart(() => {
-      recording = record;
-      new (this as unknown as new () => View)().set(null);
-    });
-
-    if (record.failed)
-      throw record.failed.error;
+    const record = replay(this, builder);
 
     const own = fields.get("id")!;
     const ref = REFS.get(own);
@@ -433,15 +490,25 @@ abstract class View extends Type {
       Object.defineProperty(proxy, key, { enumerable: true, value: column });
     }
 
-    builder._views.set(proxy, { type: this, fields: columns, tables: [...builder.tables].flatMap(([key, table]) => before.has(key) ? [] : table), toString: () => this.name });
+    if (!ONCE.has(builder) && definition.joins.some(({ on }) => on))
+      follow(this, record);
+
+    VIEWS.set(builder, new Map(VIEWS.get(builder)).set(proxy, {
+      type: this,
+      fields: columns,
+      tables: [...builder.tables].flatMap(([key, table]) => before.has(key) ? [] : table),
+      toString: () => this.name
+    }));
 
     return Object.freeze(proxy);
   }
 
   static async [SELECT](constraints: Type.Constraint[], limit?: number, offset?: number){
     const builder = new Builder();
-    const self = builder.use(this);
-    const { fields } = builder._views.get(self)!;
+
+    ONCE.add(builder);
+
+    const { fields } = viewed(builder, builder.use(this))!;
     const selected: Record<string, Field> = {};
 
     const bind = (field: Field, value: unknown, op: string) => {

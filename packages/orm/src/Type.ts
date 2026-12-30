@@ -4,7 +4,7 @@ import { event, listener, observer, touch } from '@expressive/mvc/observable';
 import { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SELECT, SHARED } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
-import { thenable } from './query/Builder';
+import { thenable, whole } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
@@ -1712,7 +1712,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
     const self = this.use(type) as Query.From;
-    const { fields } = this._whole(self)!;
+    const { fields } = whole(this, self)!;
 
     for (const [key, op, value] of constraints) {
       const field = fields.get(key)!;

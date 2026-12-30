@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder, scope, thenable } from './Builder';
+import { Builder, scope, thenable, whole } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -290,7 +290,7 @@ function clause(builder: Builder): Query.Where {
     if (typeof arg1 == "function") {
       const proxy = builder.use(arg1, ...rest);
 
-      scope(builder, builder._whole(proxy)!);
+      scope(builder, whole(builder, proxy)!);
 
       return proxy;
     }
@@ -298,7 +298,7 @@ function clause(builder: Builder): Query.Where {
     if (arg1 instanceof Field)
       return builder.field(arg1);
 
-    if (builder.tables.has(arg1) || builder._views.has(arg1))
+    if (whole(builder, arg1))
       return builder.table(arg1);
 
     if (arg1 instanceof Cond || arg1 instanceof Group)

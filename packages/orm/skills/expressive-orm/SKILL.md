@@ -348,6 +348,7 @@ export class PostCard extends View {
 - `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. Two such joins need a `key()` of an id from each. An `id` that may be empty throws too. A declared `id` is otherwise not checked.
 - Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.#post.id)`.
 - Joins are inner; a column through a nullable relation is `undefined` where empty. A `Query` can't left join a View.
+- `on` runs again for each run of a `Query`, a template's included, so a per-caller value in it is current; one adding other conditions than at build throws. Keep it free of side effects.
 - A joined class's `subset` applies, a relation's too, and a View can declare its own by its columns.
 - Read-only: every write throws, and so does declaring `write`. Write to a joined class. An entity's, a list's and a `Query`'s writes still typecheck.
 - Entities don't follow writes to joined classes - `load` again.

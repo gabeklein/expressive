@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asc, bool, date, greaterThan, internal, isIn, isLike, isNull, join, key, Memory, notEqual, notIn, notNull, num, one, Query, str, Type, unique, View } from '.';
 import { Type as Thin } from './rpc-runtime';
@@ -917,7 +917,51 @@ describe("served", () => {
 
     const answer = (Bad as Any)["server"]({ address: "/bad" });
 
-    await expect(answer({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Bad" }], where: [], order: [] } })).rejects.toThrow("can repeat a row");
+    await expect(answer({ v: 1, op: "query", args: [], tree: { tables: [{ type: "Bad" }], where: [], order: [] } })).rejects.toMatchObject({
+      code: "failed",
+      message: "Request failed.",
+      cause: { message: expect.stringContaining("can repeat a row") }
+    });
+  });
+
+  it("will not explain to a page how a View is broken", async () => {
+    const { seed, Post } = setup();
+    await seed();
+
+    class Empty extends Ruled {}
+
+    class Nested extends Ruled {
+      post = join(Post);
+    }
+
+    for (const type of [Empty, Nested]) {
+      type.read = () => true;
+
+      const answer = (type as Any)["server"]({ address: `/broken/${type.name}` });
+      const tree = { tables: [{ type: type.name }], where: [], order: [] };
+
+      for (const body of [{ op: "schema" }, { op: "select", where: [] }, { op: "query", args: [], tree }, { op: "schema", of: "User" }]) {
+        const error = await answer({ v: 1, ...body }).then((given: Any) => given.error, (error: Any) => error);
+
+        expect([error.code, error.message]).toEqual(type == Empty && "of" in body
+          ? ["unknown", 'Empty has no relation to "User" it can answer for.']
+          : ["failed", "Request failed."]);
+      }
+    }
+  });
+
+  it("will let a rule's own throw reach the caller", async () => {
+    const { seed, PublicUser } = setup();
+    await seed();
+
+    const thrown = new Error("Sign in first");
+    PublicUser.read = () => { throw thrown; };
+
+    const answer = (PublicUser as Any)["server"]({ address: "/thrown" });
+    const tree = { tables: [{ type: "PublicUser" }], where: [], order: [] };
+
+    for (const body of [{ op: "schema" }, { op: "select", where: [] }, { op: "query", args: [], tree }])
+      await expect(answer({ v: 1, ...body })).rejects.toBe(thrown);
   });
 
   it("will tell a View from another class of its name", async () => {
@@ -1134,6 +1178,21 @@ describe("served", () => {
 });
 
 describe("view subset", () => {
+  const logged = vi.fn();
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(logged);
+    vi.spyOn(console, "warn").mockImplementation(logged);
+  });
+
+  afterEach(() => {
+    const { calls } = logged.mock;
+
+    logged.mockReset();
+    vi.restoreAllMocks();
+    expect(calls).toEqual([]);
+  });
+
   async function ready(){
     class User extends Type {
       name = str();
@@ -1401,16 +1460,93 @@ describe("view subset", () => {
     await expect(mine.select()).resolves.toMatchObject({ data: [{ id: 3 }] });
     await expect(named.query()).resolves.toEqual({ data: [] });
 
-    const { select, query } = ask(Joined);
-    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cause = expect.objectContaining({ message: expect.stringContaining("subset.nope needs a column and a value.") });
 
-    await expect(select()).rejects.toThrow("Request failed.");
-    await expect(query()).rejects.toThrow("Broken.subset.nope needs a column and a value.");
-    await expect(ask(Own).select()).rejects.toThrow("Request failed.");
-    await expect(ask(Own).query()).rejects.toThrow("Request failed.");
+    for (const type of [Joined, Own])
+      for (const run of Object.values(ask(type)))
+        await expect(run()).rejects.toMatchObject({ code: "failed", message: "Request failed.", cause });
+
     await new Promise(done => setTimeout(done));
+  });
 
-    expect(quiet).not.toHaveBeenCalled();
-    quiet.mockRestore();
+  it("will not take a join by its own relation as matching one row", async () => {
+    const { User, Post } = await ready();
+
+    class Loose extends View {
+      #user = join(User);
+      #post = join(Post, (post, where) => {
+        where(post.owner).over(this.#user.org);
+        where(post.id).equal(post.author.id);
+      });
+      title = this.#post.title;
+    }
+
+    await expect(Loose.query()).rejects.toThrow("Loose can repeat a row for each Post");
+  });
+
+  it("will read what a join compares to again on every run", async () => {
+    const { User, Post } = await ready();
+    let org: number | undefined = 1;
+    let names: string[] | undefined = ["Ann", "Bob"];
+
+    class Within extends View {
+      #user = join(User, (user, where) => {
+        where(user.org).equal(org as number);
+
+        if (names)
+          where(user.name).in(names);
+      });
+      name = this.#user.name;
+    }
+
+    class Titled extends View {
+      #user = join(Within);
+      #post = join(Post, (post, where) => { where(post.owner).equal(this.#user.id as number); });
+      id = this.#post.id;
+      title = this.#post.title;
+    }
+
+    const query = Query(where => (id: number) => {
+      const user = where(Within);
+      where(user.id).over(id);
+      where(user.id).asc();
+      return user.name;
+    });
+    const titles = Query(where => {
+      const post = where(Titled);
+      where(post.id).asc();
+      return post.title;
+    });
+
+    await expect(query(0)).resolves.toEqual(["Ann", "Bob"]);
+    await expect(query(1)).resolves.toEqual(["Bob"]);
+    await expect(titles).resolves.toEqual(["One", "Two"]);
+
+    names = ["Cam", "Bob"];
+    const first = query(0).then(rows => rows);
+    org = 2;
+    const second = query(0).then(rows => rows);
+    const third = titles.then(rows => rows);
+    org = 3;
+    await expect(Promise.all([first, second, third])).resolves.toEqual([["Bob"], ["Cam"], ["Three"]]);
+    await expect(query(0)).resolves.toEqual([]);
+    await expect(Within.query()).resolves.toEqual([]);
+
+    const changed = "Within joins by other conditions than when this query was built - build it again.";
+    const run = async () => query(0);
+
+    org = undefined;
+    await expect(run()).rejects.toThrow(changed);
+
+    org = 1;
+    names = ["Ann"];
+    await expect(run()).rejects.toThrow(changed);
+
+    names = undefined;
+    await expect(run()).rejects.toThrow(changed);
+    await expect((async () => titles)()).rejects.toThrow(changed);
+
+    names = ["Ann", "Bob"];
+    await expect(run()).resolves.toEqual(["Ann", "Bob"]);
   });
 });

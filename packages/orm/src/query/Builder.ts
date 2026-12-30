@@ -33,12 +33,24 @@ declare namespace Builder {
   }
 }
 
+/** A View in a query, by its columns - a table to select or scope, never to write. */
+interface Viewed {
+  type: Query.Table;
+  fields: Map<string, Field>;
+  tables: Builder.ITable[];
+  toString(): string;
+}
+
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, getPrototypeOf, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
 const RELATED = new WeakSet<Builder.ITable>();
 const READERS = new WeakSet<object>();
-const SUBSETS = new WeakMap<object, () => void>();
+const VIEWS = new WeakMap<Builder, Map<unknown, Viewed>>();
+/** What a View's join does to each value its conditions compare to, while it adds them. */
+const RESOLVE = new WeakMap<Builder, (value: unknown) => unknown>();
+/** What reads a builder's values again, before each run. */
+const RUNS = new WeakMap<Builder, (() => void)[]>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -61,9 +73,6 @@ class Builder {
   /** Tables by the column proxy handed to the query function. */
   tables = new Map<{}, Builder.ITable>();
   templates = new Set<QueryTemplate>();
-
-  _views = new Map<{}, { type: Query.Table, fields: Map<string, Field>, tables: Builder.ITable[], toString(): string }>();
-  _resolve?: (value: unknown) => unknown;
 
   deletes = new Set<Builder.ITable>();
   updates = new Map<Builder.ITable, Builder.Insert>();
@@ -127,7 +136,7 @@ class Builder {
 
     returns = resolve(returns);
 
-    const entity = this._whole(returns);
+    const entity = whole(this, returns);
 
     if (entity?.type) {
       const columns = new Map<string, Field>();
@@ -147,7 +156,7 @@ class Builder {
         getOwnPropertyNames(obj).forEach(key => {
           const use = path ? `${path}.${key}` : key;
           const selects = resolve(obj[key]) as any;
-          const table = this._whole(selects);
+          const table = whole(this, selects);
 
           if (table?.type) {
             nested.set(use, table);
@@ -165,11 +174,6 @@ class Builder {
 
       this.returns = columns;
     }
-  }
-
-  /** The table or View `value` stands for, if one. */
-  _whole(value: unknown){
-    return this.tables.get(value as {}) || this._views.get(value as {}) as Builder.ITable | undefined;
   }
 
   /** Create `args` parameter placeholders for a template. */
@@ -193,7 +197,7 @@ class Builder {
   }
 
   table(proxy: {}){
-    const view = this._views.get(proxy);
+    const view = viewed(this, proxy);
     const target = this.tables.get(proxy) || view as unknown as Builder.ITable;
 
     const write = () => {
@@ -407,10 +411,12 @@ class Builder {
   where(left: Field, op: string, right: unknown){
     right = Array.isArray(right) ? right.map(item => resolve(item)) : resolve(right);
 
-    if (this._resolve)
-      right = Array.isArray(right) ? right.map(this._resolve) : this._resolve(right);
+    const read = RESOLVE.get(this);
 
-    const table = this._whole(right);
+    if (read)
+      right = Array.isArray(right) && op == "IN" ? right.map(read) : read(right);
+
+    const table = whole(this, right);
 
     if (table) {
       right = table.fields.get("id") || (right as Record<string, Field>).id;
@@ -452,10 +458,9 @@ class Builder {
     return new DataTable(this, data).proxy;
   }
 
-  /** Resolve the bound values for a run from the template's arguments, and from the subset of each class as it is now. */
+  /** Resolve the bound values for a run from the template's arguments, and from each class's subset and View's conditions as they are now. */
   accept(args: unknown[]){
-    for (const table of [...this.tables.values(), ...this._views.values()])
-      SUBSETS.get(table)?.();
+    RUNS.get(this)?.forEach(read => read());
 
     return this.params.map(p => p.toParam(args));
   }
@@ -582,6 +587,19 @@ class Builder {
   }
 }
 
+function viewed(builder: Builder, proxy: unknown){
+  return VIEWS.get(builder)?.get(proxy);
+}
+
+/** The table or View `value` stands for, if one. */
+function whole(builder: Builder, value: unknown){
+  return builder.tables.get(value as {}) || viewed(builder, value) as Builder.ITable | undefined;
+}
+
+function rerun(builder: Builder, read: () => void){
+  RUNS.set(builder, [...RUNS.get(builder) || [], read]);
+}
+
 function readonly({ name }: { name: string }){
   return new Error(`${name} is a View and read-only - write to a class it joins.`);
 }
@@ -689,7 +707,7 @@ function follow(query: Builder, table: Builder.ITable, read: () => Type.Constrai
   const expected = form(built);
   let current = built;
 
-  SUBSETS.set(table, () => {
+  rerun(query, () => {
     current = read();
 
     const found = form(current);
@@ -817,6 +835,11 @@ export {
   NESTED,
   readonly,
   relate,
+  rerun,
+  RESOLVE,
   scope,
-  thenable
+  thenable,
+  viewed,
+  VIEWS,
+  whole
 };
