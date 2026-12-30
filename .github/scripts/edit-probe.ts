@@ -402,12 +402,12 @@ try {
   });
 
   await test('keeps unsaved edits when the server restarts', () => saved(async () => {
-    await click('A callout');
+    await click('from a quote');
     await end('from a quote');
     await type(' Again');
     await Bun.sleep(600);
     await browser.eval('window.old = true');
-    writeFileSync(join(HERE, '.env'), 'A=1');
+    writeFileSync(join(HERE, 'vite.config.ts'), readFileSync(join(HERE, 'vite.config.ts'), 'utf8') + '\n');
     await until(() => browser.eval('!window.old'), 10000);
     await until(() => browser.eval(`!!${RUN('from a quote.! Again')}`), 10000);
     await click('from a quote.! Again');
@@ -616,9 +616,8 @@ try {
       { origin: 'https://edit.example', host: 'other.example' },
       { origin: 'https://edit.example' }
     ] as Record<string, string>[]) {
-      const reply = await ask(headers, { do: 'apply', page: id.split(':')[0], ops: [{ type: 'text', run: 0, text: 'hacked' }] });
+      const reply = await ask(headers, { do: 'apply', page: id.split(':')[0], op: { type: 'text', run: 0, text: 'hacked' } });
       if (!reply.includes('Only a browser on this computer')) throw new Error(reply);
-      console.log(`      ${headers.origin}: ${reply.slice(0, 160)}`);
     }
 
     const accepted = await ask({ origin: 'https://edit.example', host: 'edit.example', 'x-forwarded-for': '1.2.3.4' }, { do: 'save' });
