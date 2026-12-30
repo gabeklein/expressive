@@ -261,7 +261,7 @@ export class SQLiteConnection extends Connection {
   /**
    * List what `sync` would do, without doing it.
    *
-   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, a missing referenced table, `static schema`.
+   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, an existing column missing its `unique`, a missing referenced table, `static schema`.
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
@@ -432,21 +432,28 @@ export class SQLiteConnection extends Connection {
       issues.push(...await this.references(field, planning));
     }
 
+    for (const field of await this.unindexed(type, true))
+      if (!absent.includes(field))
+        issues.push(`Column ${field.column} in table ${table} is not UNIQUE, but ${field.parent!.name}.${field.key} is unique; create a unique index on it.`);
+
     return { columns, absent, drift, issues };
   }
 
-  protected async unindexed(type: Query.Table){
+  protected async unindexed(type: Query.Table, only = false){
     const db = await this.#statements();
     const covered = new Set<string>();
 
-    for (const { name } of await db.all(`PRAGMA index_list(${type.table})`)) {
+    for (const { name, unique, partial } of await db.all(`PRAGMA index_list(${type.table})`)) {
+      if (only && (!unique || partial))
+        continue;
+
       const columns = await db.all(`PRAGMA index_info(\`${name}\`)`);
 
       if (columns.length == 1)
         covered.add(columns[0].name);
     }
 
-    return indexed(type).filter(field => !covered.has(field.column));
+    return indexed(type, only).filter(field => !covered.has(field.column));
   }
 
   protected async misfit(type: Query.Table, fields: Field[], columns: TableInfo[]){
@@ -568,8 +575,8 @@ export class SQLiteConnection extends Connection {
   }
 }
 
-function indexed(type: Query.Table){
-  return Array.from(type.fields.values()).filter(field => field.index && !field.primary && !field.unique);
+function indexed(type: Query.Table, unique = false){
+  return Array.from(type.fields.values()).filter(field => !field.primary && (unique ? field.unique : field.index && !field.unique));
 }
 
 async function intact(db: Engine.Statements){

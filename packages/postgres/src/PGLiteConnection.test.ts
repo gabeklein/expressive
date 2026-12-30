@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal, unique } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -730,6 +730,34 @@ describe("plan", () => {
 
     await pg.exec('CREATE TABLE "post" ("id" INTEGER NOT NULL PRIMARY KEY, "slug" TEXT NOT NULL);');
     await expect(PGLiteConnection.new([Post], pg).sync(false)).rejects.toThrow("Index post_slug does not exist on post");
+  })
+
+  it("will report a unique column without its constraint", async () => {
+    class User extends Type {
+      email = str(unique);
+      phone = str(unique);
+      login = str(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" INTEGER NOT NULL PRIMARY KEY, "email" TEXT NOT NULL, "phone" TEXT NOT NULL, "login" TEXT NOT NULL UNIQUE);
+      CREATE INDEX plain ON "user" ("email");
+      CREATE UNIQUE INDEX partial_phone ON "user" ("phone") WHERE "id" > 1;
+    `);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const problems = [
+      'Column "email" in table user is not UNIQUE, but User.email is unique; create a unique index on it.',
+      'Column "phone" in table user is not UNIQUE, but User.phone is unique; create a unique index on it.'
+    ];
+
+    expect(await conn.plan(true)).toEqual({ steps: [], problems });
+    await expect(conn.sync(false)).rejects.toThrow(problems.join("\n"));
+
+    await pg.exec('CREATE UNIQUE INDEX one ON "user" ("email"); CREATE UNIQUE INDEX two ON "user" ("phone") INCLUDE ("login");');
+    await conn.sync();
   })
 
   it("will report a class with a schema", async () => {

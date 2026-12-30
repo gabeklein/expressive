@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, many, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, many, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, notEqual, equal, unique } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 
 import { spy } from '../../test.setup';
@@ -1856,6 +1856,31 @@ describe("plan", () => {
     const { conn } = await open([Foo]);
 
     expect(await conn.plan()).toEqual({ steps: [], problems: ["static schema is not supported by SQLiteConnection."] });
+    await conn.close();
+  })
+
+  it("will report a unique column without its constraint", async () => {
+    class User extends Type {
+      email = str(unique);
+      phone = str(unique);
+      login = str(unique);
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL, phone TEXT NOT NULL, login TEXT NOT NULL UNIQUE);" +
+      "CREATE INDEX plain ON user (email);" +
+      "CREATE UNIQUE INDEX partial_phone ON user (phone) WHERE id > 1;"
+    );
+    const problems = [
+      "Column email in table user is not UNIQUE, but User.email is unique; create a unique index on it.",
+      "Column phone in table user is not UNIQUE, but User.phone is unique; create a unique index on it."
+    ];
+
+    expect(await conn.plan(true)).toEqual({ steps: [], problems });
+    await expect(conn.sync()).rejects.toThrow(problems.join("\n"));
+
+    await db.exec("CREATE UNIQUE INDEX one ON user (email); CREATE UNIQUE INDEX two ON user (phone);");
+    await conn.sync();
     await conn.close();
   })
 
