@@ -1,6 +1,7 @@
 ---
 "@expressive/url": minor
-"@expressive/dev": patch
+"@expressive/dev": minor
+"@expressive/web": minor
 ---
 
 Route params are plain values both ways. `route.match` gives each `:name` decoded, and `route.go({ name })` encodes it - `go({ id: "a/b" })` left the route, and `"a?b"` lost all after the `?`.
