@@ -278,6 +278,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   const ownsApi = (file: string) => !!apiRoute(file);
 
   const scans = new Map<string, { read: Map<string, number | undefined>; scan: Promise<RouteScan> }>();
+  const bases = new Set<string>();
   const editedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
   const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
@@ -285,7 +286,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     if (!known || [...known.read].some(([file, at]) => editedAt(file) !== at)) {
       const read = new Map([[file, editedAt(file)]]);
-      const watch = (file: string) => void read.set(file, editedAt(file));
+      const watch = (file: string) => {
+        read.set(file, editedAt(file));
+        bases.add(normalizePath(file));
+      };
 
       scans.set(file, (known = { read, scan: scan(readFileSync(file, "utf8"), { ...sources, watch }) }));
     }
@@ -1060,7 +1064,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       let table: Promise<ApiRoute[]> | undefined;
 
-      const sources = serverSources(server);
+      const sources: Sources = { ...serverSources(server), watch: file => bases.add(normalizePath(file)) };
 
       const scan = async (route: ApiFile, into: Exposure) => {
         try {
@@ -1201,6 +1205,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
         serverTable = serverListing = undefined;
       };
 
+      const rebased = (file: string) => {
+        if (bases.has(normalizePath(file))) table = serverTable = undefined;
+      };
+
       const reported = async (file: string) => {
         if (!privacy || !normalizePath(file).startsWith(normalizePath(project.appDir!) + "/")) return;
 
@@ -1245,6 +1253,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       };
 
       for (const event of ["add", "unlink", "addDir", "unlinkDir", "change"]) server.watcher.on(event, shifted);
+      for (const event of ["add", "unlink", "change"]) server.watcher.on(event, rebased);
       server.watcher.on("add", reported);
       server.watcher.on("change", reported);
       server.watcher.on("add", moved);

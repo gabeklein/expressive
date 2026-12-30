@@ -3282,10 +3282,12 @@ describe("vite host", () => {
       await save("api/shop/books.ts", shelves);
       await save("app/index.tsx", "import { Shelf } from '../api/shop/books'; export default () => <h1>{Shelf.name}</h1>;");
       await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("`Shelf` is not a call");
+      expect((await call("shelf"))[0]).toBe(404);
 
       await save("shared/rows.ts", "import { Table } from 'store'; export class Rows extends Table {}");
       await server.transformRequest("/app/index.tsx");
       expect(await stub()).toContain('export const Shelf = /* @__PURE__ */ clientFor(r0, at, "Shelf");');
+      expect(await call("shelf")).toEqual([200, []]);
 
       await save("api/shop/books.ts", "export async function count() { return 1; }");
       expect((await call("tome"))[0]).toBe(404);

@@ -188,8 +188,8 @@ rpc carries `body` and the answer and reads neither - an operation goes in `body
 - A target is a file, or conditions read in order among `browser`, `module`, `import` and `default` - `development`/`production` are not, so keep the same exports under both; one naming nothing a client can load fails the build. Subpath patterns (`./*`), npm aliases, a `resolve.alias` on the package name, Vite's `dedupe` and PnP are not read.
 - A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them, or after a linked one gains an `rpc-runtime`.
 - `send` carries values, not the package's own error classes - an error the server's function throws arrives as a plain failure unless the app exports its class.
-- A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
-- A base may come through your own modules - by path or alias, re-exported or through `export *`. One from a linked workspace package without an `rpc-runtime` is followed the same way; an installed package's is never followed.
+- A base `rpc-runtime` does not export, or from an installed package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
+- A base may come through your own modules - by path or alias, re-exported or through `export *`. One from a linked workspace package without an `rpc-runtime` is followed too - what can't be traced there is taken for an Error. An installed package's, or any resolved inside `node_modules` (`resolve.preserveSymlinks`), is not followed.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.

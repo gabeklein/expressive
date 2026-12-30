@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { parseSync, type ESTree } from "vite";
 
 import type { Signature } from "../call";
@@ -62,6 +62,8 @@ interface Import {
 interface Found {
   cls: ESTree.Class;
   module: Module;
+  /** Reached in a linked package, where a base that can't be traced is taken for an Error. */
+  linked?: boolean;
 }
 
 interface Edge {
@@ -247,7 +249,10 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
   const chain: Found[] = [];
   const names: string[] = [];
   let parent: Parent | undefined;
+  let linked = false;
   let at = start;
+
+  const stuck = (end: End): End => (linked && end.kind === "problem" ? { kind: "error", parent } : end);
 
   for (;;) {
     const { cls, module } = at;
@@ -260,14 +265,14 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
     names.push(name);
 
     if (!base) return { kind: "plain" };
-    if (base.type !== "Identifier") return { kind: "problem", problem: `${owner} extends an expression - name its base class.` };
+    if (base.type !== "Identifier") return stuck({ kind: "problem", problem: `${owner} extends an expression - name its base class.` });
 
     const local = module.locals.get(base.name);
     const imported = module.imports.get(base.name);
     let next: Found;
 
     if (isClass(local)) next = { cls: local, module };
-    else if (!imported || imported.type) return globalEnd(owner, base.name, parent);
+    else if (!imported || imported.type) return stuck(globalEnd(owner, base.name, parent));
     else {
       const from = await trace(imported, module.file, sources, modules);
 
@@ -280,23 +285,23 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
 
         const missing = RELATIVE.test(imported.from) && !(await sources.resolve(imported.from, module.file));
 
-        return { kind: "problem", problem: missing ? `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` : `${owner} extends ${base.name}, which "${imported.from}" does not export as a class.` };
+        return stuck({ kind: "problem", problem: missing ? `${owner} extends ${base.name} from "${imported.from}", which does not resolve.` : `${owner} extends ${base.name}, which "${imported.from}" does not export as a class.` });
       }
     }
 
+    linked ||= !!next.linked;
     parent ??= parentOf(next, owned);
     name = base.name;
     at = next;
   }
 }
 
-/** The class an import names, through aliases and re-exports, or the package import it comes to: one installed, or deciding by its rpc-runtime. */
 async function trace(imported: Import, importer: string, sources: Sources, modules: Map<string, Module>, seen = new Set<string>()): Promise<Found | Edge | undefined> {
   const { from, name } = imported;
-  const relative = RELATIVE.test(from);
-  const found = relative || from === ROOT ? undefined : await find(from, importer, sources);
+  const direct = RELATIVE.test(from);
+  const found = direct || from === ROOT ? undefined : await find(from, importer, sources);
   const file = found?.target || found?.unread || LIBRARY.test(from) ? undefined : await sources.resolve(from, importer);
-  const inside = relative || (file && isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && existsSync(file));
+  const inside = direct || (file && isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && existsSync(file));
 
   if (!inside) return { imported, found };
   if (!file || seen.has(`${file}#${name}`)) return;
@@ -306,19 +311,23 @@ async function trace(imported: Import, importer: string, sources: Sources, modul
 
   const module = readModule(file, sources, modules);
   const value = module.exports.get(name);
-  const edge = found && { imported, found };
+  const linked = !!found && relative(dirname(found.file), importer).startsWith("..");
+  const edge = linked ? { imported, found } : undefined;
 
-  if (isClass(value)) return { cls: value, module };
+  if (isClass(value)) return { cls: value, module, linked };
 
   const named = forwarded(module, name);
 
-  if (named) return (await trace(named, file, sources, modules, seen)) ?? edge;
+  if (named) {
+    const next = await trace(named, file, sources, modules, seen);
+    return next && linked ? { ...next, linked } : next ?? edge;
+  }
   if (module.exports.has(name)) return edge;
 
   for (const star of stars(module, name)) {
     const next = await trace(star, file, sources, modules, seen);
 
-    if (next && ("cls" in next || await exported(next.imported, file, sources))) return next;
+    if (next && ("cls" in next || await exported(next.imported, file, sources))) return linked ? { ...next, linked } : next;
   }
 
   return edge;

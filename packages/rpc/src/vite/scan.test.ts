@@ -585,7 +585,9 @@ describe("remote classes", () => {
       "package.json": pkg("app"),
       "shared/entities.ts": `import { Type } from "vendor"; export class User extends Type {}`,
       "linked/package.json": pkg("linked"),
-      "linked/src/index.js": `import { Type } from "vendor"; import { Gone } from "./gone"; export class User extends Type {} export class Fault extends Error {} const Made = make(); export { Made, Gone };`,
+      "linked/src/index.js": `import { Type } from "vendor"; import { Gone } from "./gone"; export class User extends Type {} export class Fault extends Error {} const Made = make(); export { Made, Gone }; export class Mixed extends mk() {} export class Local extends Made {} export class Deep extends Gone {} export class Plain {} export { Far } from "./far"; export * from "./far";`,
+      "linked/src/far.ts": `export class Far extends mk() {} export class Star extends mk() {}`,
+      "shared/value.ts": `export const Type = v.Type;`,
       "linked/src/gone.ts": `export {};`,
     });
     const from = (path: string, name: string) => scan(`import { ${name} as Base } from "${path}"; export class Post extends Base {}`);
@@ -594,7 +596,10 @@ describe("remote classes", () => {
     expect(await from("app/shared/entities", "User")).toMatchObject(User);
     expect(await from("linked", "User")).toMatchObject(User);
 
-    for (const name of ["Fault", "Made", "Gone", "Unknown"]) expect(await from("linked", name)).toMatchObject({ errors: [{ name: "Post" }], remotes: [], problems: [] });
+    for (const name of ["Fault", "Made", "Gone", "Unknown", "Mixed", "Local", "Deep", "Far", "Star"]) expect(await from("linked", name)).toMatchObject({ errors: [{ name: "Post" }], remotes: [], problems: [] });
+
+    expect((await from("linked", "Plain")).problems).toEqual(["Post is a class but not an Error - only error classes reach the client."]);
+    expect((await from("app/shared/value", "Type")).problems).toEqual([`Post extends Base, which "app/shared/value" does not export as a class.`]);
 
     const watch = vi.fn();
     const entities = join(root, "shared/entities.ts");
