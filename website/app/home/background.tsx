@@ -4,14 +4,27 @@ import { Scheme } from '../scheme';
 import { style } from './style';
 
 const COLOR = '#7864f7';
-const RADIUS = 3;
-const SPEED = 0.1;
+/** Of a dot 3px in radius under a 4px blur, which is drawn in place of a filter. */
+const SPREAD = 4.27;
+const PEAK = 0.245;
+/** The same of a line, as strokes laid over each other: width and strength. */
+const STROKES = [
+  [14, 0.012],
+  [9, 0.017],
+  [4, 0.016]
+];
+/** Pixels of the page to one of the canvas, which has no detail to lose. */
+const COARSE = 2;
+/** Pixels per second. */
+const SPEED = 6;
 /** Seconds one lasts, at most. */
 const LIFE = 20;
+/** Milliseconds between frames, at least: too slow a drift to need more. */
+const PACE = 30;
 /** Two this far apart are joined by a line. */
 const [NEAR, FAR] = [140, 150];
-/** Frames until it winds down, so an idle tab stops drawing: about 5 minutes. */
-const TIRED = 5 * 60 * 60;
+/** Seconds until it winds down, so an idle tab stops drawing. */
+const TIRED = 5 * 60;
 
 /** Particles drifting behind the page. */
 export class Background extends Component {
@@ -32,16 +45,19 @@ style(Background, {
   inset: 0,
   zIndex: -1,
   width: '100vw',
-  height: '100vh',
-  filter: 'blur(4px)'
+  height: '100vh'
 });
 
 class Field {
   width = 0;
   height = 0;
   frame = 0;
+  /** Seconds since it was last woken. */
   drawn = 0;
   damper = 1;
+  /** When it last drew. */
+  last = 0;
+  dot = dot();
   particles: Particle[] = [];
   context: CanvasRenderingContext2D;
   /** Takes back everything it listens to. */
@@ -90,8 +106,10 @@ class Field {
   private fit() {
     const { canvas, particles } = this;
 
-    canvas.width = this.width = innerWidth;
-    canvas.height = this.height = innerHeight;
+    this.width = innerWidth;
+    this.height = innerHeight;
+    canvas.width = Math.ceil(this.width / COARSE);
+    canvas.height = Math.ceil(this.height / COARSE);
 
     const count = Math.round((100 * this.width * this.height) / (1440 * 900));
 
@@ -107,55 +125,89 @@ class Field {
 
     if (document.hidden || !document.hasFocus() || this.damper < 0.02) return;
 
-    this.frame = requestAnimationFrame(() => {
-      if (++this.drawn > TIRED) this.damper *= 0.995;
+    this.frame = requestAnimationFrame((now) => {
+      const since = now - this.last;
 
-      this.particles = this.particles.map((particle) =>
-        particle.life > 0 ? particle.move() : new Particle(this)
-      );
-      this.draw();
+      if (since >= PACE) {
+        const seconds = Math.min(since, 100) / 1000;
+
+        this.last = now;
+        this.drawn += seconds;
+        if (this.drawn > TIRED) this.damper *= 0.74 ** seconds;
+
+        this.particles = this.particles.map((particle) =>
+          particle.life > 0 ? particle.move(seconds) : new Particle(this)
+        );
+        this.draw();
+      }
+
       this.run();
     });
   }
 
   private draw() {
-    const { context, height, particles, strength, width } = this;
+    const { canvas, context, dot, particles, strength } = this;
     const [dots, lines] = strength;
+    const size = dot.width;
 
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = context.strokeStyle = COLOR;
-    context.lineWidth = 0.5;
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.scale(1 / COARSE, 1 / COARSE);
+    context.strokeStyle = COLOR;
     context.globalAlpha = dots;
 
-    for (const { x, y } of particles) {
-      context.beginPath();
-      context.arc(x, y, RADIUS, 0, Math.PI * 2);
-      context.fill();
-    }
+    for (const { x, y } of particles)
+      context.drawImage(dot, x - size / 2, y - size / 2);
 
     particles.forEach((from, i) => {
-      for (const to of particles.slice(i + 1)) {
+      for (let j = i + 1; j < particles.length; j++) {
+        const to = particles[j];
         const length = Math.hypot(to.x - from.x, to.y - from.y);
         const close = Math.min(FAR - length, length - NEAR) / 10;
 
         if (close <= 0) continue;
 
-        const fresh = Math.min(from.life, to.life) / 500;
+        const fresh = (Math.min(from.life, to.life) * 60) / 500;
+        const shown = Math.min(1, close, fresh) * lines;
 
-        context.globalAlpha = Math.min(1, close, fresh) * lines;
         context.beginPath();
         context.moveTo(from.x, from.y);
         context.lineTo(to.x, to.y);
-        context.stroke();
+
+        for (const [width, strength] of STROKES) {
+          context.lineWidth = width;
+          context.globalAlpha = shown * strength;
+          context.stroke();
+        }
       }
     });
   }
 }
 
+/** One particle, already blurred. */
+function dot() {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d')!;
+  const reach = Math.ceil(SPREAD * 3);
+  const glow = context.createRadialGradient(reach, reach, 0, reach, reach, reach);
+
+  for (let at = 0; at <= 1; at += 0.125) {
+    const strength = at < 1 ? PEAK * Math.exp(-((at * 3) ** 2) / 2) : 0;
+
+    glow.addColorStop(at, `rgb(120 100 247 / ${strength})`);
+  }
+
+  canvas.width = canvas.height = reach * 2;
+  context.fillStyle = glow;
+  context.fillRect(0, 0, reach * 2, reach * 2);
+
+  return canvas;
+}
+
 class Particle {
   x: number;
   y: number;
-  life = Math.random() * LIFE * 60;
+  life = Math.random() * LIFE;
   direction = Math.random() * Math.PI * 2;
 
   constructor(private field: Field) {
@@ -163,12 +215,13 @@ class Particle {
     this.y = Math.random() * field.height;
   }
 
-  move() {
+  move(seconds: number) {
     const { damper, height, width } = this.field;
+    const by = seconds * damper;
 
-    this.x += Math.cos(this.direction) * SPEED * damper;
-    this.y += Math.sin(this.direction) * SPEED * damper;
-    this.life -= damper;
+    this.x += Math.cos(this.direction) * SPEED * by;
+    this.y += Math.sin(this.direction) * SPEED * by;
+    this.life -= by;
 
     if (this.x < 0 || this.x > width) this.direction = Math.PI - this.direction;
     if (this.y < 0 || this.y > height) this.direction = -this.direction;
