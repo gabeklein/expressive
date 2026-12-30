@@ -4,6 +4,7 @@
   "license": "MIT",
   "workspaces": [
     "packages/*",
+    "packages/react/react-18",
     "packages/rpc/example",
     "packages/rpc/example/vendor",
     "packages/rpc/example/ledger",

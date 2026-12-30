@@ -30,6 +30,6 @@ export function suite(dom?: boolean) {
 
 export default defineConfig({
   test: {
-    projects: ['packages/*', 'packages/react/vitest.compat.config.ts']
+    projects: ['packages/*', 'packages/react/vitest.compat.config.ts', 'packages/react/vitest.react18.config.ts']
   }
 });

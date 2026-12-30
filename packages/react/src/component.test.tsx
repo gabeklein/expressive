@@ -2,7 +2,7 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, vi, expect, it, describe } from 'vitest';
 import React, { Suspense } from 'react';
 
-import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, reactOnly, suspender } from '../test.setup';
+import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, react19, reactOnly, reported, suspender } from '../test.setup';
 import * as hot from '@expressive/mvc/hot';
 import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
@@ -1528,6 +1528,25 @@ describe('strict mode', () => {
 
     expect(order).toEqual(['construct', 'construct', 'init']);
   });
+
+  reactOnly.it('will outlive the discarded half of a double render', async () => {
+    let instance!: Control;
+
+    class Control extends Component {
+      foo = 'bar';
+
+      render() {
+        return this.foo;
+      }
+    }
+
+    render(<Control is={(x) => void (instance = x)} />, { reactStrictMode: true });
+    await act(collect);
+    await act(async () => void (instance.foo = 'baz'));
+
+    expect(screen).toHaveText('baz');
+    expect(instance.get(null)).toBe(false);
+  });
 });
 
 describe('for', () => {
@@ -1981,7 +2000,7 @@ reactOnly.describe('abandoned render', () => {
     expect(live.size).toBe(0);
   });
 
-  it('will keep an instance hidden by Activity', async () => {
+  react19.it('will keep an instance hidden by Activity', async () => {
     const element = render(
       <React.Activity mode="hidden">
         <Test />
@@ -2079,7 +2098,7 @@ describe('router Redirect', () => {
   });
 
   afterEach(() => {
-    const logged = error.mock.calls.map((call) => call[1]);
+    const logged = reported(error.mock.calls).map((call) => call[1]);
     error.mockRestore();
     expect(logged.every((e) => e instanceof Redirect)).toBe(true);
   });
@@ -2370,7 +2389,7 @@ describe('router Redirect', () => {
     await act(flushMicrotasks);
 
     expect(caught).toEqual([failure]);
-    expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    expect(reported(error.mock.calls).every((call) => call[1] === failure)).toBe(true);
     error.mockClear();
   });
 

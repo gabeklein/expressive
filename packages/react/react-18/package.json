@@ -1,0 +1,10 @@
+{
+  "name": "@expressive/react-18",
+  "private": true,
+  "version": "0.0.0",
+  "description": "React 18, installed apart from the workspace's 19 for vitest.react18.config.ts",
+  "devDependencies": {
+    "react": "^18",
+    "react-dom": "^18"
+  }
+}

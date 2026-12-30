@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Model } from '@expressive/mvc';
 import '.';
 import { Component, pending } from '@expressive/mvc';
-import { mockPromise, reactOnly } from '../test.setup';
+import { mockPromise, react19, reactOnly } from '../test.setup';
 import { Runtime, useHook } from './runtime';
 
 // Stub Runtime with a hand-driven lifecycle so a subscription update can fire
@@ -220,7 +220,7 @@ reactOnly.describe('pending', () => {
     expect(settled()).toBe(true);
   });
 
-  it('will release a claim when its subscriber is hidden mid-flight', async () => {
+  react19.it('will release a claim when its subscriber is hidden mid-flight', async () => {
     const { gate, Content, mount, transition, settled } = scenario();
     let hide!: () => void;
 
@@ -246,7 +246,7 @@ reactOnly.describe('pending', () => {
     gate.resolve();
   });
 
-  it('will not claim for a subscriber which is already hidden', async () => {
+  react19.it('will not claim for a subscriber which is already hidden', async () => {
     const { Content, mount, transition, settled } = scenario();
 
     await mount(

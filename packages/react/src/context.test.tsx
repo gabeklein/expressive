@@ -14,7 +14,7 @@ import { act, render, screen } from '@testing-library/react';
 import { Model } from '@expressive/mvc';
 import '.';
 import { Component, Context, get, set } from '@expressive/mvc';
-import { flushMicrotasks, preactDiffers, reactOnly } from '../test.setup';
+import { flushMicrotasks, preactDiffers, react19 } from '../test.setup';
 
 let error: MockInstance<Console['error']>;
 
@@ -383,7 +383,7 @@ describe('context', () => {
     expect(Context.get()).toBe(Context.root);
   });
 
-  reactOnly.it('will return root context without logging before any render', () => {
+  react19.it('will return root context without logging before any render', () => {
     const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
     const dispatcher = internals.H;
 
