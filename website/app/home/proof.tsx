@@ -13,8 +13,8 @@ export function Proof() {
       <div _head>
         <h2>This site runs on Expressive.</h2>
         <p _lead>
-          It was a React app on React Router, Fumadocs and Tailwind. We moved it,
-          kept its pages and design, and measured before and after.
+          It was a React app on React Router, Fumadocs and Tailwind. The pages
+          and design stayed the same, measured before and after the move.
         </p>
       </div>
       <dl>

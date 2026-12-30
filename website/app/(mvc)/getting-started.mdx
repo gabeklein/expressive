@@ -306,7 +306,7 @@ Inside a Component's `render()` you already have it - `this.draft = ...` writes 
 
 `is` has a second trick: **silent reads**. Reading through `is` inside a tracking context does not subscribe - handy when you want a value without volunteering to re-render every time it changes. More on that in [Reactivity](/mvc/guides/reactivity).
 
-Because state is a portable object, we can modify it from anywhere - and more crucially, *whenever*. That makes the async stuff pretty low maintenance: you write the business logic, the class handles dispatch. It also means:
+Because state is a portable object, it can be modified from anywhere - and more crucially, *whenever*. That makes the async stuff pretty low maintenance: you write the business logic, the class handles dispatch. It also means:
 
 - **Testability** - `SearchPage.new()` outside of React, call methods, assert results. No renderer required.
 - **Reusability** - one `Model` class can power multiple views (sidebar, modal, full page).
