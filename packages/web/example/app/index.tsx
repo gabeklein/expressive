@@ -2,7 +2,7 @@ import { Component } from "@expressive/mvc";
 import { Link, Route } from "@expressive/web";
 
 export default class App extends Route {
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     return (
       <main>
         <nav>

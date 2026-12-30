@@ -1,7 +1,7 @@
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
-import { Builder, scope } from './Builder';
+import { Builder } from './Builder';
 import { Computed } from './Computed';
 import { Cond, type Expression, now, Parameter } from './Value';
 
@@ -196,11 +196,7 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
 
       admit(found);
       types.push(found);
-
-      const proxy = builder.use(found, !!i && table.optional === true) as Record<string, unknown>;
-
-      scope(builder, builder.tables.get(proxy)!);
-      proxies.push(proxy);
+      proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
     }
 
     if (builder.tables.size != i + 1)

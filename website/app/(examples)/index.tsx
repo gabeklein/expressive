@@ -51,7 +51,7 @@ export default class Examples extends Route {
     this.docked = this.drawn = true;
   }
 
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     const { docked, drawn, is } = this;
 
     return (
@@ -92,7 +92,7 @@ export default class Examples extends Route {
 }
 
 style(Examples, ($) => ({
-  _Layout: {
+  _Frame: {
     _main: {
       display: 'flex',
       gap: 24,

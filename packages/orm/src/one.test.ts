@@ -5,7 +5,9 @@ import type { Connection } from './Connection';
 import { Memory } from './memory';
 import { lazy, one } from './one';
 import { Type } from './Type';
-import { str } from './fields';
+import { date, key, str } from './fields';
+import { many } from './many';
+import { asc, desc, equal, isIn, notEqual, notIn } from './where';
 
 function caught(read: () => unknown){
   try {
@@ -303,6 +305,326 @@ describe("query", () => {
 
     expect(post.id).toBe(3);
     expect(post.title).toBe("Another Post");
+  })
+})
+
+describe("filter scope", () => {
+  async function ready(){
+    class User extends Type {
+      name = str();
+      role = str();
+      posts = many(Post);
+    }
+
+    class Post extends Type {
+      title = str();
+      author = one(User, { onDelete: "cascade" });
+      editor = one(User, null, { onDelete: "set null" });
+    }
+
+    Memory.new([User, Post]);
+
+    for (const [name, role] of [["Ann", "admin"], ["Bob", "guest"], ["Cam", "admin"]])
+      await User.insert({ name, role });
+
+    for (const [title, author, editor] of [["a", 1, 1], ["b", 2, null], ["c", 2, 3]] as const)
+      await Post.insert({ title, author, editor: editor! });
+
+    return { User, Post };
+  }
+
+  type Row = { name?: string, title?: string };
+
+  const names = (rows: Row[]) => rows.map(row => row.name || row.title);
+
+  async function reads(type: Type.Class<any>, where: any, found: string[]){
+    const batches: Row[] = [];
+
+    for await (const batch of type.query(where, 1))
+      batches.push(...batch as Row[]);
+
+    expect(names(batches)).toEqual(found);
+    expect(names(await type.query(where) as Row[])).toEqual(found);
+    expect(names(await type.where(where))).toEqual(found);
+    expect(names(await type.load(where))).toEqual(found);
+    expect(names(await type.where(true).query(where) as Row[])).toEqual(found);
+    expect(names([await type.one(where, false) || []].flat() as Row[])).toEqual(found.slice(0, 1));
+    expect(await type.count(where)).toBe(found.length);
+    expect(await type.where(where).count()).toBe(found.length);
+  }
+
+  it("will order by newest when the order given is of a column fixed to one value", async () => {
+    const { User } = await ready();
+
+    await reads(User, { role: ["admin", asc()] }, ["Cam", "Ann"]);
+    await reads(User, { role: ["admin", desc()], name: asc() }, ["Ann", "Cam"]);
+
+    const list = await User.where({ role: ["admin", asc()] } as any);
+    const dee = await list.insert({ name: "Dee", role: "admin" });
+
+    expect(list[0]).toBe(dee);
+  })
+
+  it("will place an insert by the order a new read has, past a fixed column", async () => {
+    const { User } = await ready();
+
+    await User.insert({ name: "Eve", role: "guest" });
+
+    const where = { role: ["guest", asc()], name: asc() } as any;
+    const list = await User.where(where);
+
+    await list.insert({ name: "Dan", role: "guest" });
+
+    expect(names([...list] as Row[])).toEqual(["Bob", "Dan", "Eve"]);
+    await expect(User.query(where).then(rows => names(rows as Row[]))).resolves.toEqual(["Bob", "Dan", "Eve"]);
+  })
+
+  it("will resume past a column fixed to one value", async () => {
+    const { User, Post } = await ready();
+
+    for (const title of ["d", "e", "f"])
+      await Post.insert({ title, author: 1 } as any);
+
+    const where = { editor: [null, asc()] } as any;
+    const batches: string[][] = [];
+
+    for await (const batch of Post.query(where, 2))
+      batches.push(names(batch as Row[]) as string[]);
+
+    expect(batches).toEqual([["f", "e"], ["d", "b"]]);
+
+    const [first] = await User.query({ role: ["admin", desc()], name: asc() } as any, 1);
+
+    await expect(User.query({ role: ["admin", desc()], name: asc() } as any, 1, first)).resolves.toMatchObject([{ name: "Cam" }]);
+    await expect(User.query({ id: 1 }, 1, first)).resolves.toEqual([]);
+  })
+
+  it("will order by the first of two orders on one column", async () => {
+    const { User } = await ready();
+
+    await User.insert({ name: "Bob", role: "admin" });
+    await User.insert({ name: "Dee", role: "guest" });
+
+    const all = ["Ann", "Bob", "Bob", "Cam", "Dee"];
+
+    for (const [name, found] of [[[asc(), desc()], all], [[desc(), asc()], [...all].reverse()]] as const)
+      for (const limit of [1, 2, 3]) {
+        const ids = new Set<unknown>();
+        const rows: Row[] = [];
+
+        for await (const batch of User.query({ name } as any, limit))
+          for (const row of batch) {
+            ids.add(row.id);
+            rows.push(row);
+          }
+
+        expect(ids.size).toBe(5);
+        expect(names(rows)).toEqual(found);
+      }
+
+    const list = User.where({ name: asc() });
+
+    expect(names(await list.query({ name: desc() }))).toEqual(all);
+    expect(names(await User.query({ name: asc() }).query({ name: desc() }))).toEqual(all);
+    expect(names(await User["fetch"]([["name", "asc", undefined], ["name", "desc", undefined]]))).toEqual(all);
+
+    const both = await User.where({ name: [asc(), desc()] } as any);
+
+    await both.insert({ name: "Bea", role: "guest" });
+
+    expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
+  })
+
+  it("will take the newest by a created column, whatever undefined the filter holds", async () => {
+    class Memo extends Type {
+      id = key({ datatype: "text" });
+      made = date.created();
+      text = str();
+    }
+
+    Memory.new([Memo]);
+
+    await Memo.insert({ id: "z", text: "old", made: new Date(1000) } as any);
+    await Memo.insert({ id: "a", text: "new", made: new Date(2000) } as any);
+
+    for (const where of [{ id: undefined }, { made: undefined }, { id: undefined, made: undefined }, { text: undefined, id: undefined }, {}])
+      await expect(Memo.one(where)).resolves.toMatchObject({ id: "a" });
+  })
+
+  it("will throw for an entity with more than columns given as the filter", async () => {
+    class Person extends Type {
+      name = str();
+
+      get label(){
+        return this.name;
+      }
+    }
+
+    Memory.new([Person]);
+
+    const ann = await Person.new({ name: "Ann" } as any) as any;
+    const message = "Person.label isn't a column, so a filter can't name it. To match an entity, give its id.";
+
+    await expect(Person.query(ann)).rejects.toThrow(message);
+    await expect(Person.where(ann)).rejects.toThrow(message);
+    await expect(Person.where(ann).count()).rejects.toThrow(message);
+    await expect(Person.count(ann)).rejects.toThrow(message);
+    await expect(Person.delete(ann)).rejects.toThrow(message);
+  })
+
+  it("will throw for a property named as an object's own", async () => {
+    const { User } = await ready();
+
+    for (const name of ["toString", "constructor", "__proto__"]) {
+      const where = JSON.parse(`{ "${name}": 1 }`);
+      const message = `User.${name} isn't a column`;
+
+      await expect(User.query(where)).rejects.toThrow(message);
+      await expect(User.where(where).count()).rejects.toThrow(message);
+      await expect(User.delete(where)).rejects.toThrow(message);
+    }
+  })
+
+  const nobody = { name: "Nobody" };
+
+  it.each<[string, any, string[]]>([
+    ["equal", equal(nobody), []],
+    ["a plain object", nobody, []],
+    ["isIn", isIn([nobody]), []],
+    ["isIn beside one that exists", isIn([nobody, 1]), ["a"]],
+    ["notEqual", notEqual(nobody), []],
+    ["notIn", notIn([nobody]), []],
+    ["notIn beside one that exists", notIn([nobody, 1]), []]
+  ])("will not match by a related row that doesn't exist, given %s", async (_, value, found) => {
+    const { Post } = await ready();
+
+    for (const where of [{ author: value }, { editor: value }]) {
+      await reads(Post, where, found);
+      await expect(Post.update(where, { title: "a" })).resolves.toBe(found.length);
+    }
+
+    await expect(Post.query({ id: asc() }).then(names)).resolves.toEqual(["a", "b", "c"]);
+    await expect(Post.delete({ editor: value })).resolves.toBe(found.length);
+    await expect(Post.count()).resolves.toBe(3 - found.length);
+  })
+
+  it("will still match by a related row that does", async () => {
+    const { Post } = await ready();
+
+    await reads(Post, { author: { name: "Bob" } }, ["c", "b"]);
+    await reads(Post, { author: notEqual({ name: "Bob" }) }, ["a"]);
+    await reads(Post, { author: notIn([{ name: "Ann" }]) }, ["c", "b"]);
+    await reads(Post, { editor: null }, ["b"]);
+  })
+
+  it.each<[string, any]>([
+    ["alone", { nope: 1 }],
+    ["beside a column", { title: "a", nope: 1 }],
+    ["undefined", { nope: undefined }],
+    ["ordered", { nope: asc() }],
+    ["an object", { nope: { id: 1 } }],
+    ["a list, which has no column", { posts: 1 }]
+  ])("will throw for a property which isn't a column, %s", async (_, where) => {
+    const { Post, User } = await ready();
+    const key = "posts" in where ? "posts" : "nope";
+    const message = `Post.${key} isn't a column, so a filter can't name it.`;
+    const list = Post.where(where);
+
+    await expect(Post.query(where)).rejects.toThrow(message);
+    await expect(Post.query(where, 1, await Post.query({}, 1).then(rows => rows[0]))).rejects.toThrow(message);
+    await expect(list).rejects.toThrow(message);
+    await expect(list.count()).rejects.toThrow(message);
+    await expect(list.insert({ title: "d", author: 1 } as any)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.load(where)).rejects.toThrow(message);
+    await expect(Post.count(where)).rejects.toThrow(message);
+    await expect(Post.update({ id: 1, ...where }, { title: "z" })).rejects.toThrow(message);
+    await expect(Post.delete({ id: 1, ...where })).rejects.toThrow(message);
+    await expect(Post.query({ author: { name: "Ann", nmae: "Ann" } } as any)).rejects.toThrow("User.nmae isn't a column");
+    await expect(User.count()).resolves.toBe(3);
+    await expect(Post.count({ title: "z" })).resolves.toBe(0);
+    await expect(Post.count()).resolves.toBe(3);
+  })
+})
+
+describe("filter by a relation's fields", () => {
+  async function ready(){
+    class User extends Type {
+      name = str();
+      nick = str(null);
+    }
+
+    class Post extends Type {
+      title = str();
+      author = one(User);
+    }
+
+    Memory.new([User, Post]);
+
+    await User.insert({ name: "Ann" });
+    await User.insert({ name: "Bob" });
+
+    for (const [title, author] of [["a", 1], ["b", 2], ["c", 2]] as const)
+      await Post.insert({ title, author });
+
+    return { Post };
+  }
+
+  it.each<[string, any]>([
+    ["undefined", { name: undefined }],
+    ["an undefined id", { id: undefined }],
+    ["a skipped operator", { name: equal(undefined) }],
+    ["an empty object", {}],
+    ["only an order", { name: asc() }],
+    ["only an inherited property", Object.create({ name: "Ann" })],
+    ["an operator", notEqual({ name: undefined })],
+    ["a list", isIn([1, { name: undefined }])]
+  ])("will throw when it matches by nothing, given %s", async (_, author) => {
+    const { Post } = await ready();
+    const where = { title: isIn(["a", "b", "c"]), author };
+    const message = "Relation User for author needs an id, an entity or a value to match by.";
+
+    await expect(Post.query(where)).rejects.toThrow(message);
+    await expect(Post.where(where)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.count(where)).rejects.toThrow(message);
+    await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
+    await expect(Post.delete(where)).rejects.toThrow(message);
+    await expect(Post.count({ title: "z" })).resolves.toBe(0);
+    await expect(Post.count()).resolves.toBe(3);
+  })
+
+  it("will match by the values given beside an undefined one", async () => {
+    const { Post } = await ready();
+    const where = { author: { name: "Ann", nick: undefined } };
+
+    await expect(Post.query(where)).resolves.toMatchObject([{ title: "a" }]);
+    await expect(Post.query({ author: { nick: undefined, name: "Bob" } })).resolves.toHaveLength(2);
+    await expect(Post.count(where)).resolves.toBe(1);
+    await expect(Post.delete(where)).resolves.toBe(1);
+  })
+
+  it("will fill a list's insert only by what it matches", async () => {
+    const { Post } = await ready();
+    const list = Post.where(Object.create({ title: "a" }));
+
+    await expect(list.query()).resolves.toHaveLength(3);
+    await expect(list.query({ author: 2 })).resolves.toHaveLength(2);
+    await expect(list.insert({ title: "d", author: 1 })).resolves.toMatchObject({ title: "d" });
+  })
+
+  it("will not write by a filter of only undefined values", async () => {
+    const { Post } = await ready();
+
+    for (const where of [{ title: undefined }, { title: equal(undefined), id: undefined }, { author: undefined }, {}, Object.create({ title: "a" })]) {
+      const message = "Post needs a condition to write by query.";
+
+      await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
+      await expect(Post.delete(where)).rejects.toThrow(message);
+    }
+
+    await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "a" }, { title: "b" }, { title: "c" }]);
+    await expect(Post.delete({ title: "b" })).resolves.toBe(1);
   })
 })
 

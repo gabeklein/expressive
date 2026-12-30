@@ -93,7 +93,7 @@ it("will not warn of a frame without its children on the server", async () => {
   const warn = vi.spyOn(console, "warn");
 
   class Frame extends Route {
-    Layout() {
+    Frame() {
       return <nav>frame</nav>;
     }
   }
@@ -186,7 +186,7 @@ it("will serve the pages a Route keeps as it is built, and a 404 for one it with
       this.pages = ["a"];
     }
 
-    Layout(props: { children?: Component.Node }) {
+    Frame(props: { children?: Component.Node }) {
       return <main>{props.children}</main>;
     }
   }
@@ -210,10 +210,10 @@ it("will serve the pages a Route keeps as it is built, and a 404 for one it with
 });
 
 it("will keep what a placing layout's document leaves to its body inside it", async () => {
-  const serve = (Layout: Route["Layout"]) => {
+  const serve = (Frame: Route["Frame"]) => {
     const Site = class extends Route {};
 
-    Site.prototype.Layout = Layout;
+    Site.prototype.Frame = Frame;
 
     return renderToString(
       <Router path="/nowhere">

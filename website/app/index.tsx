@@ -69,7 +69,7 @@ export default class Site extends Route {
   stats = new Stats();
   scroll = new Scroll();
 
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     const { path } = this.router;
 
     return (

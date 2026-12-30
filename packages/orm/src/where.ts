@@ -52,7 +52,7 @@ const notIn = (values: any[]) => new Where('NOT IN', values);
 function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
-  for (const key in where) {
+  for (const key of Object.keys(where)) {
     let field = where[key] as Where | Where[];
 
     if (!Array.isArray(field))
@@ -73,29 +73,33 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
-/** A class's subset, checked to scope by each property it names - and with `insert`, to give a value for each. */
-function subsetOf({ fields, name, subset = {} }: Type.Class, insert?: boolean): Record<string, unknown> {
-  for (const key in subset) {
-    const given: unknown[] = [subset[key]].flat();
+function named({ fields, name }: Type.Class, key: string) {
+  if (!fields.has(key))
+    throw new Error(`${name}.${key} isn't a column, so a filter can't name it. To match an entity, give its id.`);
+}
 
-    if (!fields.has(key) || !given.length || given.some(value => value === undefined || value instanceof Where && value.skip))
-      throw new Error(`${name}.subset.${key} needs a column and a value.`);
+/** Constraints checked to name columns, less an order repeated on one - the first given holds. */
+function distinct(type: Type.Class, constraints: Type.Constraint[]) {
+  const ordered = new Set<string>();
 
-    if (insert && given.some(value => value instanceof Where))
-      throw new Error(`${name}.subset.${key} is a condition - an insert needs a value.`);
+  return constraints.filter(([key, op]) => {
+    named(type, key);
+    return op != "asc" && op != "desc" || !ordered.has(key) && ordered.add(key);
+  });
+}
 
-    const loose = (value: any) => !!value && typeof value == "object" && value.id == null;
+/** Constraints of a filter, every property it has checked to be a column - one that is `undefined` too. */
+function within(type: Type.Class, where: Type.Filter<any> = {}) {
+  for (const key of Object.keys(where))
+    named(type, key);
 
-    if ("entity" in fields.get(key)! && given.flatMap(value => value instanceof Where ? value.value : value).some(loose))
-      throw new Error(`${name}.subset.${key} is a relation - it needs an id or an entity, not other fields to match.`);
-  }
-
-  return subset;
+  return distinct(type, buildConstraints(where));
 }
 
 export {
   buildConstraints,
-  subsetOf,
+  distinct,
+  within,
   Where,
   equal,
   greaterThan,

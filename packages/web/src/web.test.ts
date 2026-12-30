@@ -123,7 +123,7 @@ it("will prerender a build's pages into its document, unless html is off", { tim
 const DOCUMENT = (title: string, script = "") => `<html lang="fr"><head><title>${title}</title>${script}</head><body className="app">{children}</body></html>`;
 const LAYOUT = (title: string, script?: string, first = "") => `
   import { Route } from "@expressive/web";
-  export default class Site extends Route { Layout({ children }: { children?: any }) { ${first} return ${DOCUMENT(title, script)}; } Index() { return <h1>hi</h1>; } }
+  export default class Site extends Route { Frame({ children }: { children?: any }) { ${first} return ${DOCUMENT(title, script)}; } Index() { return <h1>hi</h1>; } }
 `;
 
 it("will open pages in the document the root layout writes, with its scripts", { timeout: 20_000 }, async () => {
@@ -167,7 +167,7 @@ it("will open pages in the document the root layout writes, with its scripts", {
 });
 
 it("will open an app in the default document, silent, where its root route is missing, or fails and writes none", async () => {
-  const broken = `import { Route } from "@expressive/web"; export default class Site extends Route { Layout() { throw new Error("no window"); } }`;
+  const broken = `import { Route } from "@expressive/web"; export default class Site extends Route { Frame() { throw new Error("no window"); } }`;
 
   for (const files of <Record<string, string>[]>[{ "app/(home)/index.tsx": PAGE }, { "app/index.tsx": broken }]) {
     const server = await serve({ root: project(files), plugins: [expressive()], resolve: SOURCES });
@@ -213,7 +213,7 @@ it("will write the document of a layout that places a route, without what it mad
       import { Route } from "@expressive/web";
       const Frame = ({ children }: any) => <main>{children}</main>;
       export default class Site extends Route {
-        Layout({ children }: { children?: any }) {
+        Frame({ children }: { children?: any }) {
           const { path } = this.router;
 
           return (
@@ -260,7 +260,7 @@ it("will fail a build where a page writes a document of its own", { timeout: 60_
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const own = `export default () => { const children = "x"; return ${DOCUMENT("Own")}; };`;
 
-  await expect(runBuild(project({ "vite.config.mjs": CONFIG, "app/index.tsx": PAGE, "app/(about).tsx": own }))).rejects.toThrow("/about renders an <html>, which has to surround every page. Return it from the `Layout` of a Route in app/index.tsx.");
+  await expect(runBuild(project({ "vite.config.mjs": CONFIG, "app/index.tsx": PAGE, "app/(about).tsx": own }))).rejects.toThrow("/about renders an <html>, which has to surround every page. Return it from the `Frame` of a Route in app/index.tsx.");
   expect(warn).not.toHaveBeenCalled();
   await expect(runBuild(project({ "vite.config.mjs": CONFIG, "app/index.tsx": own, "app/(about).tsx": PAGE }))).rejects.toThrow("/ renders an <html>");
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("The <html> of app/index.tsx surrounds only some pages"));

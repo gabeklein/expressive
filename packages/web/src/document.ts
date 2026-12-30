@@ -58,7 +58,7 @@ export async function outlined(shell: string, root: string, document: () => Prom
   return { shell, written: false };
 }
 
-export const LAYOUT = "Return it from the `Layout` of a Route in app/index.tsx.";
+export const LAYOUT = "Return it from the `Frame` of a Route in app/index.tsx.";
 
 /** A document's scripts, each where `place` puts it. */
 export async function placed(shell: NonNullable<Rendered["shell"]>, entry: string, place: Place) {
