@@ -52,7 +52,7 @@ const notIn = (values: any[]) => new Where('NOT IN', values);
 function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
-  for (const key in where) {
+  for (const key of Object.keys(where)) {
     let field = where[key] as Where | Where[];
 
     if (!Array.isArray(field))
@@ -75,8 +75,10 @@ function buildConstraints(where: Type.Filter<any>) {
 
 /** A class's subset, checked to scope by each property it names - and with `insert`, to give a value for each. */
 function subsetOf({ fields, name, subset = {} }: Type.Class, insert?: boolean): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+
   for (const key in subset) {
-    const given: unknown[] = [subset[key]].flat();
+    const given: unknown[] = [values[key] = subset[key]].flat();
 
     if (!fields.has(key) || !given.length || given.some(value => value === undefined || value instanceof Where && value.skip))
       throw new Error(`${name}.subset.${key} needs a column and a value.`);
@@ -90,7 +92,7 @@ function subsetOf({ fields, name, subset = {} }: Type.Class, insert?: boolean): 
       throw new Error(`${name}.subset.${key} is a relation - it needs an id or an entity, not other fields to match.`);
   }
 
-  return subset;
+  return values;
 }
 
 export {
