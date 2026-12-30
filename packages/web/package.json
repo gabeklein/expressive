@@ -89,7 +89,7 @@
   "peerDependencies": {
     "@expressive/mdx": "*",
     "@expressive/mvc": "^0.101.0",
-    "sharp": ">=0.33.0"
+    "sharp": ">=0.35.5"
   },
   "peerDependenciesMeta": {
     "@expressive/mdx": {
@@ -104,7 +104,7 @@
     "@expressive/orm": "workspace:*",
     "@playwright/test": "^1.63.0",
     "@types/node": "^25.2.0",
-    "sharp": "^0.34.0",
+    "sharp": "^0.35.5",
     "tally": "workspace:*",
     "tsdown": "^0.20.1"
   },
