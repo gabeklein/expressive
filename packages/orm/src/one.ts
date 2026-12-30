@@ -2,6 +2,7 @@ import { NameOf, Exact, field, Has, OptionsOf, PEEK, peek, presets } from "./fie
 import { configure, Field, Nullable, underscore } from './Field';
 import { type Builder, relate } from './query/Builder';
 import Type, { adopt } from "./Type";
+import { buildConstraints } from './where';
 
 const ONE = new WeakMap<Type.Class, Map<Type.Class, Field | null>>();
 
@@ -70,6 +71,9 @@ class OneToOneField<T extends Type = Type> extends Field {
       if (query)
         throw new Error(`Relation ${this} takes an entity, id or table in a query.`);
 
+      if (compare && !matches(value))
+        throw new Error(`Relation ${Class.name} for ${this.key} needs an id, an entity or a value to match by.`);
+
       const got = compare
         ? Class.query(value as Type.Filter<T>, 1).then(([found]) => found)
         : Class.insert(value);
@@ -79,6 +83,10 @@ class OneToOneField<T extends Type = Type> extends Field {
 
     return value;
   }
+}
+
+function matches(where: Type.Filter<any>){
+  return buildConstraints(where).some(([, op]) => op != "asc" && op != "desc");
 }
 
 export function getRelated<T extends Type.Class>(Class: T, type: Type.Class) {
@@ -123,7 +131,7 @@ declare namespace one {
  * On an instance it reads the related entity, loaded with its parent - with `lazy`, on first read, suspending. In a row it reads the id.
  * In a `Query` it is the related table, joined - inner when required, left when nullable or read through a left join.
  * A write takes an entity, an id, or an object - with an `id` it is used by it, without one it is inserted as a new related row.
- * A filter takes the same; an object without `id` matches by its fields.
+ * A filter takes the same; an object without `id` matches by its fields, and throws when it gives none a value.
  * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key.
  *
  * @example

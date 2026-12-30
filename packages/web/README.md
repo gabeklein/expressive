@@ -39,7 +39,7 @@ api/                      optional server code under /api (api/, below)
 index.ts                  optional server settings: export default config({ port, handle, target })
 server.ts                 optional server entry over the built app from @expressive/web/fetch or /node (Server entry, below)
 index.dev.ts              optional, dev only: index.ts's settings plus env(), the bindings a host would pass
-index.html                optional custom shell (#root and the entry script are injected if missing)
+index.html                optional, instead of an `<html>` in the root `Frame` (#root and the entry script are injected if missing)
 vite.config.ts            optional, merged under the host's config
 ```
 
@@ -119,7 +119,7 @@ A route module's `default` export is its route - the only export that counts.
   `[name]` module's Route declares it, else a string - `({ id }: { id: string })`. Its state is its own.
 - A class extending `Route` from `@expressive/web`: the route and its level's state - fields,
   `new()` and methods as on any Component; `X.get()` finds it below. Only a Route frames: its
-  `Layout` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
+  `Frame` wraps the routes below, and its `Index` is its own path. A Route with only fields is a
   state or guard level with no frame of its own.
 - Anything else - a plain `Model` class, a class extending the `Route` of a second installed copy
   of `@expressive/url`, a non-function - fails generation. A leaf without a default fails; an
@@ -132,10 +132,10 @@ included, and re-render when those change:
 
 | Hook | Shows |
 | --- | --- |
-| `Layout({ children })` | The level's frame. `children` is what the Route resolved to: its `Index`, the matched file route below, or its `Default`. In development, a `Layout` that ignores `children` - never reads them, nor places the matched file route below - warns once per class - reading counts, so a `Layout` that shows them only sometimes should take `{ children }` in its signature. None warns at its own path or under an overridden `render()`. |
+| `Frame({ children })` | Wraps what the level shows. `children` is what the Route resolved to: its `Index`, the matched file route below, or its `Default`. In development, a `Frame` that ignores `children` - never reads them, nor places the matched file route below - warns once per class - reading counts, so a `Frame` that shows them only sometimes should take `{ children }` in its signature. None warns at its own path or under an overridden `render()`. |
 | `Index()` | The Route's own path - a leaf Route's whole page. Under a rest param, the paths below that no file route matches too. |
-| `Default({ path })` | Inside `Layout`, where nothing below the Route matches - an unmatched path, or a `NotFound` thrown below. `path` is the unmatched rest. Not overridden, the `NotFound` goes up to the next Route's, ending at the root's plain 404. |
-| `Fallback()` | Inside `Layout` while what it frames suspends; in place of the Route while its own data does. |
+| `Default({ path })` | Inside `Frame`, where nothing below the Route matches - an unmatched path, or a `NotFound` thrown below. `path` is the unmatched rest. Not overridden, the `NotFound` goes up to the next Route's, ending at the root's plain 404. |
+| `Fallback()` | Inside `Frame` while what it wraps suspends; in place of the Route while its own data does. |
 | `Catch({ error })` | Any other error from the Route or below, in place of the Route, until the path changes or `this.reset()`. |
 
 ```tsx
@@ -148,7 +148,7 @@ export default class Blog extends Route {
   label = "Blog";
   posts = set(() => posts(), true);
 
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     return <main><h1>{this.label}</h1>{children}</main>;
   }
 
@@ -193,16 +193,16 @@ renders it. A `Default` may throw `Redirect` - its `path` maps old addresses to 
 - `Route` is `@expressive/url`'s own class. Its hooks, `pages` and `reset()` work only on the Route a
   file exports; one rendered in code ignores them, and development warns once per class.
 - Write hooks as methods. An arrow field sees `this` but doesn't subscribe to what it reads.
-- Style a hook by its key in the Route's map: `style(Blog, { _Layout: { … }, _Index: { … } })`.
+- Style a hook by its key in the Route's map: `style(Blog, { _Frame: { … }, _Index: { … } })`.
 
 `render()`, overridden, routes by hand - the hooks go unused unless it places them
 (`<this.Index />`). `this.children` is the matched file route below. Code routes
 (`<Route to="x" as={X} />`, or `to` with content) belong only there; development warns of them in
-`Layout`, `Index` or `Default`, and of a placement in `Index` or `Default`, which places nothing.
+`Frame`, `Index` or `Default`, and of a placement in `Index` or `Default`, which places nothing.
 The server never sees them: a cold load of one gets a 404 status
 and the app routes it.
 
-Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Layout` or `render()`
+Placement: `<Route to="notes" label="Notes" />` - no `as`, no content - in `Frame` or `render()`
 mounts the file route `notes` there instead of in `children`. A name with no file route fails in the
 browser, naming the file routes there.
 
@@ -975,6 +975,7 @@ const db = connect(env.DATABASE_URL);
 Pages were part of `@expressive/dev` before 0.10. Install `@expressive/web` in its place and rename the
 import in every file, `jsxImportSource` and `declare module` included: each entry kept its name. In a Vite config of
 your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it, and with both the page fails to load.
+A Route's `Layout` is now `Frame`, and `_Layout` in its styles `_Frame`.
 
 ### From 0.7
 
@@ -983,11 +984,11 @@ your own, drop `hot()` from `@expressive/dom/vite` - `expressive()` includes it,
 | `app/about.tsx` - a plain name routes | `app/(about).tsx`; plain files are code |
 | `app/blog/index.tsx` | `app/(blog)/index.tsx` |
 | `_Button.tsx` to keep a file private | `Button.tsx` - `_` names in `app/` are server modules |
-| `Page`, `Layout`, `Loading`, `Catch` exports | `default` - a function, a `Component`, or a `Route` class with `Index`, `Layout`, `Fallback`, `Catch` and `Default` |
+| `Page`, `Layout`, `Loading`, `Catch` exports | `default` - a function, a `Component`, or a `Route` class with `Index`, `Frame`, `Fallback`, `Catch` and `Default` |
 | `export const Params = { id: "" }` in `app/` | an `[id]/` folder or `[id].tsx` file, and `id = ""` on the Route |
 | `import { Params } from "."` | `{ id }` as a prop, or `import Room from "."`, then `Room.get().id` |
 | `export const label`, `export const paths` | `label` field, `static paths()` |
-| a folder `index` function framing the routes below | a `Route` class with `Layout({ children })` - a function `index` is the folder's own page alone |
+| a folder `index` function framing the routes below | a `Route` class with `Frame({ children })` - a function `index` is the folder's own page alone |
 | a class `default` (Model or Component) as route state | a `Route` class |
 | a folder `Catch` handling `NotFound` | `Default({ path })` on the folder's Route |
 | a root `Router` export | gone - the root renders the package's `Router` |
@@ -1024,6 +1025,50 @@ command's own host replaces one from the Vite config.
 `config` comes from the root. Server-only API - `compose`, `Current` - is `@expressive/web/server`;
 the built app is `@expressive/web/fetch` or `@expressive/web/node`. The build generates them over
 `compose`, passing its `api` and `pages` - entry plumbing, not arguments to pass by hand.
+
+### The document
+
+The root route's `Frame` can return the whole document, in place of an `index.html`:
+
+```tsx
+// app/index.tsx
+import { Component } from "@expressive/mvc";
+import { Route } from "@expressive/web";
+
+export default class Site extends Route {
+  locale = "en";
+
+  Frame({ children }: { children?: Component.Node }) {
+    return (
+      <html lang={this.locale}>
+        <head>
+          <title>Site</title>
+          <link rel="icon" href="/icon.svg" />
+          <script src="./theme.ts" />
+        </head>
+        <body className="app">{children}</body>
+      </html>
+    );
+  }
+}
+```
+
+Every page opens in it, prerendered or not: dev and the build render the `Frame` in Node down to
+`<body>`, running no page. Its attributes and head tags then stay live in the browser. An app of one
+page can return it from that page's function instead. Charset, viewport, `#root` and the entry script
+are added for you.
+
+What the `Frame` makes from the path, such as a canonical link or JSON-LD, is on each prerendered
+page and left out of `200.html`. An inline `<script>` or `<style>` in the `<head>`, and a `<base>`,
+stay as the page was served.
+
+`<script src="./theme.ts">` names a file beside the route. It is bundled on its own as a classic
+script, which runs before the first paint, or as a module with `type="module"`. It can import other
+scripts and JSON, but no server code. Other assets belong in `public/`.
+
+If the `Frame` throws in Node, calls the server or takes over 5 seconds, a warning says why and
+pages open in the default document until scripts load. A build fails for a missing script, or for an
+`<html>` that surrounds only some pages.
 
 ### Prerendering
 
@@ -1066,7 +1111,7 @@ server code. In the build, `api/` call stubs stop at the server: a call aborts t
 and leaves that page to the browser, counted in the build's summary.
 
 - A call from `new()` or a required field counts; one from an event handler or effect never runs.
-- A Route whose data or `Layout` calls the server leaves every page below it to the browser.
+- A Route whose data or `Frame` calls the server leaves every page below it to the browser.
 - A `static paths()` that calls the server lists nothing.
 
 A page that throws `Redirect` or `NotFound` stays client-rendered and is counted once in the build

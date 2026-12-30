@@ -121,7 +121,7 @@ import { Email } from '@expressive/email';
 import type { Component } from '@expressive/mvc';
 
 export default class Emails extends Route {
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     const { path } = this.router;
 
     return (

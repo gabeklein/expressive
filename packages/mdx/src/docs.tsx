@@ -88,7 +88,7 @@ style(Edit, ($) => ({
  * `Prose` with what makes it documentation: a sidebar of the section's pages, the page's contents,
  * links to the pages before and after, search and a switch between light and dark.
  *
- * Extend it and replace any piece - `Brand`, `Links`, `Nav`, `Foot`, `Contents`, `Pager`, `Article`, `Layout` and `Default` are methods.
+ * Extend it and replace any piece - `Brand`, `Links`, `Nav`, `Foot`, `Contents`, `Pager`, `Article`, `Frame` and `Default` are methods.
  */
 export class Docs extends Prose {
   /** The site's name, in its corner and after each page's title in the browser's tab. */
@@ -160,7 +160,7 @@ export class Docs extends Prose {
     return <Pager />;
   }
 
-  Layout({ children }: { children?: Component.Node }) {
+  Frame({ children }: { children?: Component.Node }) {
     const {
       Article,
       Brand,
@@ -254,7 +254,7 @@ style(Docs, ($) => ({
     _entries: { viewTransitionName: 'mdx-entries' }
   },
   _Links: { _tools: { row: 8 } },
-  _Layout: {
+  _Frame: {
     _shell: {
       '--mdx-side': '268px',
       $offset: '84px',

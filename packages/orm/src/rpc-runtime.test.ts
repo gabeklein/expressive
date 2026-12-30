@@ -223,6 +223,27 @@ describe("query", () => {
   });
 });
 
+describe("filter", () => {
+  it("will throw for a property the server doesn't share", async () => {
+    const { type, send } = notes();
+
+    await type.query();
+    send.mockClear();
+
+    for (const name of ["nope", "secret", "toString", "constructor", "__proto__"])
+      for (const value of [1, undefined, asc()]) {
+        const where = Object.defineProperty({}, name, { enumerable: true, value });
+        const refused = { code: "unknown", message: `Note.${name} isn't available to clients - it is internal, or not a stored property.` };
+
+        await expect(type.query(where)).rejects.toMatchObject(refused);
+        await expect(type.load(where)).rejects.toMatchObject(refused);
+        await expect(type.one(where)).rejects.toMatchObject(refused);
+      }
+
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe("load", () => {
   it("will keep one entity per row", async () => {
     const { type } = notes();

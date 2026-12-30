@@ -8,6 +8,7 @@ import { build, type InlineConfig } from "vite";
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
 import type { Platform } from "../platform";
+import type { Renderer } from "./render";
 import { command } from "./plugin";
 import { hasPages, resolveProject } from "./project";
 
@@ -76,10 +77,20 @@ export async function runBuild(root = process.cwd(), options: BuildOptions = {},
 
   if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return;
 
-  await platform.built({
-    dir: resolve(root, "dist", "client"),
-    async *pages() {
-      yield* (await import("./prerender")).prerender(root, options, kept, platform);
-    },
-  });
+  let launched: Promise<Renderer> | undefined;
+  const renderer = () => (launched ??= import("./render").then(({ launch }) => launch(root, options, kept, platform)));
+
+  try {
+    await platform.built({
+      dir: resolve(root, "dist", "client"),
+      async document() {
+        return (await renderer()).document();
+      },
+      async *pages() {
+        yield* (await import("./prerender")).prerender(await renderer());
+      },
+    });
+  } finally {
+    await launched?.then(({ close }) => close(), () => {});
+  }
 }

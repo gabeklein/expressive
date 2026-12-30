@@ -44,7 +44,7 @@ app/(docs)/
 
 ## Sections
 
-`Mdx` is a `Route` (`expressive-web/SKILL.md`). Its `Layout` frames the pages, and its members are the components they render through:
+`Mdx` is a `Route` (`expressive-web/SKILL.md`). Its `Frame` wraps the pages, and its members are the components they render through:
 
 ```tsx
 // app/(notes)/index.tsx
@@ -59,7 +59,7 @@ export default class Notes extends Mdx {
     return <address>{name}</address>;
   }
 
-  Layout({ children }: { children?: any }) {
+  Frame({ children }: { children?: any }) {
     const { page } = this;
 
     return <article><h1>{page.label}</h1>{children}</article>;
@@ -74,7 +74,7 @@ function Heading(props: any) {
 - A lowercase field replaces a markdown element. A PascalCase field or method is a component pages write as `<Chart />` with no import. A page can still import its own.
 - A nested section extends `Mdx` and states what differs - the rest comes from the nearest `Mdx` above that has it. A nested `Prose` or `Docs` repeats the frame.
 - `page` is the page shown, `{ label, meta }`, known before it loads. `toc` is its headings, filled as it renders - read it in a component placed after the content or in a separate one, or hydration rebuilds the page.
-- `Layout` and Route's other hooks are not components a page can name.
+- `Frame` and Route's other hooks are not components a page can name.
 - Fields are props: a URL param can't share an element's name (`[code]`).
 
 ## Prose
@@ -121,7 +121,7 @@ Content under each heading like the first is a step.
 - `Tabs` takes one block per label. Wrap several in a `<div>`.
 - `Card` and markdown links stay in the app for a path inside the section, and leave it otherwise.
 - Replace one as any other member: `Callout = Note`.
-- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Layout`, with `NavLinks` (`expressive-url/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
+- `Prose` sets no `<title>`, and lists no pages. A blog does both in its `Frame`, with `NavLinks` (`expressive-url/SKILL.md#navlinks`) - which lists nothing inside a page or `Index`:
 
 ```tsx
 // app/(blog)/index.tsx - index.mdx beside it is /blog
@@ -132,7 +132,7 @@ import { style } from "../style";
 export default class Blog extends Prose {
   pages = ["second-post", "first-post"];
 
-  Layout({ children }: { children?: any }) {
+  Frame({ children }: { children?: any }) {
     const { Article, page } = this;
 
     return (
@@ -145,7 +145,7 @@ export default class Blog extends Prose {
   }
 }
 
-style(Blog, { _Layout: { maxWidth: 720, margin: [0, "auto"], padding: 24 } });
+style(Blog, { _Frame: { maxWidth: 720, margin: [0, "auto"], padding: 24 } });
 
 class Posts extends NavLinks {
   Item({ path, label, meta }: Parameters<NavLinks["Item"]>[0]) {
@@ -188,7 +188,7 @@ export default class Guide extends Docs {
 | `Article({ children })` | The page |
 | `Default()` | The page for an unknown path below the section |
 
-Override the piece, not `Layout` - replacing `Layout` drops the edit link and the button hiding the sidebar.
+Override the piece, not `Frame` - replacing `Frame` drops the edit link and the button hiding the sidebar.
 
 - `Search` opens on ⌘K or Ctrl K and covers the pages of the section it is in. Text a component renders isn't searched. The index holds every routed page's text, even one taken out of `pages` at runtime - don't keep anything private there. In dev, reload to search an edited page.
 - `ThemeToggle` sets the root's `color-scheme` and stores `theme` in `localStorage`. Until used, the page keeps its own `color-scheme`, or follows the system. It renders an inline script - allow it in a content security policy.

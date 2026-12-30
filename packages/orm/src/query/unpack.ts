@@ -275,14 +275,13 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     const ahead = table.joins.some(({ right }) => right instanceof Field && right.table !== table && !reaches(right));
 
     const type = types[i];
-    const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
     if (ahead || i && !joined)
       throw new RemoteError("invalid", i
         ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);
 
-    for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {
+    for (const [name, op, value] of scopes.get(type)!) {
       const left = table.fields.get(name)!;
       const nothing = op == "IS NULL" || op == "IS NOT NULL";
       const cond = new Cond(left, nothing ? op == "IS NULL" ? "=" : "<>" : op, nothing ? null : stored(left, value));

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, notIn, notNull, num, one, orNull, Query, str, Type, uuid } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -1338,14 +1338,21 @@ describe("insert", () => {
     });
   
     expect(String(insert)).toMatchInlineSnapshot(`
-      "INSERT INTO
+      "WITH
+        "input" AS (
+          SELECT
+            *
+          FROM
+            JSON_TO_RECORDSET($1) AS x ("name" TEXT, "email" TEXT, "age" INTEGER)
+        )
+      INSERT INTO
         "users" ("name", "email", "age")
       SELECT
         "input"."name",
         "input"."email",
         "input"."age"
       FROM
-        JSON_TO_RECORDSET($1) AS "input" ("name" TEXT, "email" TEXT, "age" INTEGER)"
+        "input""
     `);
   
     expect<unknown>(insert.params).toEqual([
@@ -1482,12 +1489,19 @@ describe("query", () => {
     });
 
     expect(String(query)).toMatchInlineSnapshot(`
-      "INSERT INTO
+      "WITH
+        "input" AS (
+          SELECT
+            *
+          FROM
+            JSON_TO_RECORDSET($1) AS x ("name" TEXT)
+        )
+      INSERT INTO
         "user" ("name")
       SELECT
         "input"."name"
       FROM
-        JSON_TO_RECORDSET($1) AS "input" ("name" TEXT)"
+        "input""
     `);
 
     expect(await query).toBe(3);
@@ -2228,6 +2242,338 @@ describe("arguments", () => {
   })
 })
 
+describe("argument values", () => {
+  class User extends Type {
+    name = str();
+  }
+
+  class Vote extends Type {
+    item = num();
+    kind = str();
+    score = num();
+    price = num(null, { datatype: "decimal", precision: 6, scale: 2 });
+    at = date(null);
+    day = date(null, { datatype: "date" });
+    on = bool(null);
+    meta = json<{}>(null);
+    total = num(null, { datatype: "bigint" });
+    by = one(User, null);
+  }
+
+  const scores = async () => (await Vote.query({ id: asc() })).map(vote => vote.score);
+
+  async function seedVotes(){
+    await TestConnection.new([User, Vote]);
+
+    await User.insert({ name: "Ann" });
+
+    for (const [i, kind] of ["a", "b", "c"].entries())
+      await Vote.insert({ item: i + 1, kind, score: i + 1, price: 1.25 });
+  }
+
+  it("will use an argument in math", async () => {
+    await seedVotes();
+
+    const bump = Query((where, { add }) => (kind: string, by: number) => {
+      const vote = where(Vote);
+
+      where(vote).update({ score: add(vote.score, by) });
+      where(vote.kind).equal(kind);
+    });
+
+    expect(await bump("b", 5)).toBe(1);
+    expect(await scores()).toEqual([1, 7, 3]);
+
+    const above = Query((where, { add, mul }) => (by: number, times: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).over(add(vote.item, by));
+      where(vote.score).over(mul(vote.item, times));
+      where(vote.score).asc();
+
+      return vote.kind;
+    });
+
+    expect(await above(2, 1.5)).toEqual(["b"]);
+    expect(await above(-1, .5)).toEqual(["a", "c", "b"]);
+  })
+
+  it("will use only arguments in math", async () => {
+    await seedVotes();
+
+    const equal = Query((where, { add, neg }) => (a: number, b: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).equal(add(neg(a), b));
+
+      return vote.kind;
+    });
+
+    expect(await equal(1, 3)).toEqual(["b"]);
+  })
+
+  it("will select math over an argument", async () => {
+    await seedVotes();
+
+    const select = Query((where, { add, div, mod, bit }) => (a: number, b: number, c: number, d: number, e: number, f: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+
+      return {
+        sum: add(vote.score, a),
+        part: div(vote.score, b),
+        price: add(vote.price!, c),
+        turn: mod(add(vote.score, d), e),
+        flip: bit.not(f)
+      };
+    });
+
+    expect(await select(.5, 2, 1, 4, 5, 1)).toEqual([{ sum: 3.5, part: 1.5, price: 2.25, turn: 2, flip: -2 }]);
+
+    const one = Query((where, { mul }) => (n: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+
+      return mul(vote.score, n);
+    });
+
+    expect(await one(1.5)).toEqual([4.5]);
+  })
+
+  it("will run with math left unused", async () => {
+    await seedVotes();
+
+    const query = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      add(vote.score, by);
+      where(vote.kind).equal("a");
+
+      return vote.score;
+    });
+
+    expect(await query(1)).toEqual([1]);
+  })
+
+  it("will treat null in math as missing", async () => {
+    await seedVotes();
+
+    const set = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("c");
+      where(vote).update({ price: add(vote.price!, by) });
+    });
+
+    expect(await set(null as any)).toBe(1);
+    expect((await Vote.one({ kind: "c" })).price).toBeUndefined();
+    expect(() => set("1" as any)).toThrow("Got '1' but an argument in math must be a number.");
+    expect(() => set(undefined as any)).toThrow("Got 'undefined' but an argument in math must be a number.");
+  })
+
+  it("will update with arguments", async () => {
+    await seedVotes();
+
+    const at = new Date(1.7e12);
+    const update = Query(where => (score: number, at: Date | null, day: Date, on: boolean, meta: {}, by: number, kind: string) => {
+      const vote = where(Vote);
+
+      where(vote).update({ score, at, day, on, meta, by });
+      where(vote.kind).equal(kind);
+    });
+
+    expect(await update(8, at, new Date(2024, 1, 3), true, { tags: [1] }, 1, "b")).toBe(1);
+    expect(await scores()).toEqual([1, 8, 3]);
+
+    const [row] = await Vote.query({ kind: "b" }, 1);
+
+    expect(row).toMatchObject({ score: 8, at, day: new Date(2024, 1, 3), on: true, meta: { tags: [1] }, by: 1 });
+
+    expect(await update(8, null, new Date(), false, {}, 1, "b")).toBe(1);
+    expect((await Vote.one({ kind: "b" })).at).toBeUndefined();
+  })
+
+  it("will check an argument assigned to a column", async () => {
+    await seedVotes();
+
+    const update = Query(where => (score: any, at: any) => {
+      where(where(Vote)).update({ score, at });
+    });
+
+    expect(() => update("x", null)).toThrow("Provided value for vote.score is not acceptable.\nGot 'x' but value must be a number.");
+    expect(() => update(null, null)).toThrow("Column vote.score is not nullable.");
+    expect(() => update(1, undefined)).toThrow("Can't assign an undefined argument to `vote.at`.");
+    expect(await scores()).toEqual([1, 2, 3]);
+  })
+
+  it("will insert arguments", async () => {
+    await seedVotes();
+
+    const at = new Date(1.7e12);
+    const insert = Query(where => (score: number, kind: string, at: Date) => {
+      where(Vote, { kind, at, item: 9, score });
+    });
+
+    expect(await insert(4, "d", at)).toBe(1);
+    expect(await Vote.one({ kind: "d" })).toMatchObject({ item: 9, score: 4, at });
+
+    const each = Query(where => (score: number, name: string) => {
+      const user = where(User);
+
+      where(Vote, { kind: user.name, item: 7, score });
+      where(user.name).equal(name);
+    });
+
+    expect(await each(6, "Ann")).toBe(1);
+    expect(await Vote.one({ kind: "Ann" })).toMatchObject({ item: 7, score: 6 });
+  })
+
+  it("will throw for a circular JSON value", async () => {
+    await seedVotes();
+
+    const meta: any = {};
+
+    meta.self = meta;
+
+    expect(() => Query(where => {
+      where(where(Vote)).update({ meta });
+    })).toThrow("Converting circular structure to JSON");
+  })
+
+  it("will keep a whole number exact past 2^53", async () => {
+    await seedVotes();
+
+    await shared.exec("UPDATE vote SET total = 9007199254740000003");
+
+    const totals = async () => (await shared.query<any>("SELECT DISTINCT total::text FROM vote")).rows.map(row => row.total);
+
+    const bump = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote).update({ total: add(vote.total!, by) });
+    });
+
+    const equal = Query((where, { add }) => (by: number) => {
+      const vote = where(Vote);
+
+      where(vote.total!).equal(add(vote.total!, by));
+    });
+
+    expect(await bump(1)).toBe(3);
+    expect(await totals()).toEqual(["9007199254740000004"]);
+    expect(await equal(1)).toBe(0);
+    expect(await equal(0)).toBe(3);
+  })
+
+  it("will divide what an argument was added to", async () => {
+    await seedVotes();
+
+    const half = Query((where, { add, div }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return { a: div(add(vote.score, by), 2), b: div(vote.score, into) };
+    });
+
+    expect(await half(3, 4)).toEqual([{ a: 2.5, b: .5 }]);
+  })
+
+  it("will take a fraction inside a remainder", async () => {
+    await seedVotes();
+
+    const turn = Query((where, { mod, mul }) => (by: number, into: number) => {
+      const vote = where(Vote);
+
+      where(vote.kind).equal("b");
+
+      return mod(mul(vote.score, by), into);
+    });
+
+    expect(await turn(3.5, 4)).toEqual([3]);
+  })
+
+  it("will throw for math, a column or now in in-memory rows", async () => {
+    await seedVotes();
+
+    const plain = "In-memory rows take plain values, not a column, math or now.";
+    const row = { kind: "x", item: 1, score: 1 };
+
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(Vote, { ...row, score: add(1, by) }, row);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => (by: number) => {
+      where(where(Vote).score).equal(where([{ score: add(1, by) }]).score as any);
+    })).toThrow("A Query argument stands for one value");
+    expect(() => Query((where, { add }) => {
+      where(Vote, { ...row, score: add(1, 2) }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      where(Vote, { ...row, at: now }, row);
+    })).toThrow(plain);
+    expect(() => Query(where => {
+      const vote = where(Vote);
+
+      where(vote.score).equal(where([{ score: vote.item }]).score as any);
+    })).toThrow(plain);
+    expect(await scores()).toEqual([1, 2, 3]);
+  })
+
+  it("will match and list arguments", async () => {
+    await seedVotes();
+
+    const match = Query(where => (score: number, kind: string) => {
+      const vote = where(Vote);
+
+      where(vote).match({ kind, score });
+
+      return vote.item;
+    });
+
+    expect(await match(2, "b")).toEqual([2]);
+    expect(await match(1, "b")).toEqual([]);
+
+    const list = Query((where, { add }) => (a: number, b: number, c: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).in([a, 1, add(b, c)]);
+      where(vote.score).asc();
+
+      return vote.kind;
+    });
+
+    expect(await list(9, 1, 2)).toEqual(["a", "c"]);
+    expect(() => list("x" as any, 1, 2)).toThrow("Got 'x' but value must be a number.");
+  })
+
+  it("will cast an argument in math", async () => {
+    await seedVotes();
+
+    const query = Query((where, { add, mod, bit }) => (a: number, b: number, c: number, d: number, e: number, f: number) => {
+      const vote = where(Vote);
+
+      where(vote.score).over(add(vote.item, a));
+      where(vote.score).equal(mod(vote.item, b));
+
+      return { sum: add(vote.score, c), turn: mod(add(vote.item, 1), d), odd: bit.and(add(vote.item, e), f) };
+    });
+
+    const sql = String(query).replace(/\s+/g, " ");
+
+    expect(sql).toContain(`"vote"."item" + $1::NUMERIC`);
+    expect(sql).toContain(`"vote"."item" % $2::NUMERIC`);
+    expect(sql).toContain(`("vote"."score" + $3::NUMERIC)::float8 AS "sum"`);
+    expect(sql).toContain(`"vote"."item" + $5 & $6 AS "odd"`);
+    expect(await query(-1, 9, 1, 2, 0, 1)).toEqual([
+      { sum: 2, turn: 0, odd: 1 },
+      { sum: 3, turn: 1, odd: 0 },
+      { sum: 4, turn: 0, odd: 1 }
+    ]);
+  })
+})
+
 describe("column conditions", () => {
   class Item extends Type {
     code = num();
@@ -2334,18 +2680,6 @@ describe("column conditions", () => {
 
     expect(await count(false)).toBe(3);
     expect(await count(true)).toBe(3);
-  })
-
-  it("will throw for an update through a left join", async () => {
-    await seed();
-
-    expect(() => Query(where => {
-      const item = where(Item);
-      const part = where(Part, true);
-
-      where(part.item!).equal(item.code);
-      where(item).update({ a: 7 });
-    })).toThrow("Can't update through part, a left-joined table.");
   })
 
   it("will match nothing by an empty argument", async () => {
@@ -2527,7 +2861,7 @@ describe("relation conditions", () => {
 
     expect(await write((where, { user }) => where(Copy, { title: user.name }))).toBe(2);
 
-    expect(() => write((where, { post }) => where(post).update({ title: "z" }))).toThrow("Can't update through user, a left-joined table.");
+    expect(await write((where, { post }) => where(post).update({ title: "z" }))).toBe(2);
 
     expect(await Query(where => {
       const post = where(Post);
@@ -2537,7 +2871,354 @@ describe("relation conditions", () => {
       where(user.name).equal("Bob");
       where(post).update({ title: user.name });
     })).toBe(1);
-    expect((await Post.query({ id: asc() })).map(post => post.title)).toEqual(["Bob", "Bob", "c"]);
+    expect((await Post.query({ id: asc() })).map(post => post.title)).toEqual(["z", "Bob", "z"]);
+  })
+})
+
+describe("joined writes", () => {
+  class User extends Type {
+    id = key();
+    name = str();
+    nick = str(null);
+    boss = one(User, null);
+  }
+
+  class Item extends Type {
+    id = key();
+    title = str();
+    by = one(User, null);
+  }
+
+  class Vote extends Type {
+    item = num();
+    kind = str();
+    score = num();
+    note = str(null);
+    id = key(() => [this.item, this.kind]);
+  }
+
+  async function seed(){
+    await TestConnection.new([User, Item, Vote]);
+
+    for (const [name, boss] of [["Ann"], ["Bob", 1]] as [string, number?][])
+      await User.insert({ name, boss, nick: boss ? null : "A" });
+
+    for (const [title, by] of [["a", 1], ["b", 2], ["c"], ["d", 1]] as [string, number?][])
+      await Item.insert({ title, by });
+
+    for (const [item, kind, score] of [[1, "up", 1], [1, "down", 2], [2, "up", 3], [3, "up", 4]] as [number, string, number][])
+      await Vote.insert({ item, kind, score, note: item == 2 ? null : "n" });
+  }
+
+  const items = async () => (await Item.query({ id: asc() })).map(item => item.title).join("");
+  const votes = async () => (await Vote.query({ score: asc() })).map(vote => vote.score);
+
+  it("will delete by a relation's column", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(item.by.name).equal("Ann");
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("bc");
+    expect(await User.count({})).toBe(2);
+  })
+
+  it("will delete through a join once per row", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote);
+
+      where(vote.item).equal(item.id);
+      where(where(item.title).equal("a"), where(vote.score).equal(4));
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("bd");
+  })
+
+  it("will delete rows a left join did not match", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote, true);
+
+      where(vote.item!).equal(item.id);
+      where(vote.note!).equal(null);
+      where(item).delete();
+    })).toBe(2);
+    expect(await items()).toBe("ac");
+  })
+
+  it("will delete a left-joined table's rows", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const vote = where(Vote, true);
+
+      where(vote.item!).equal(item.id);
+      where(item.by.name).equal("Ann");
+      where(vote).delete();
+    })).toBe(2);
+    expect(await votes()).toEqual([3, 4]);
+  })
+
+  it("will delete by a composite key", async () => {
+    await seed();
+
+    const remove = (kind: string, optional?: true) => Query(where => {
+      const vote = where(Vote);
+      const item = where(Item, optional as true);
+
+      where(item.id!).equal(vote.item);
+      where(item.title!).equal("a");
+      where(vote.kind).equal(kind);
+      where(vote).delete();
+    });
+
+    expect(await remove("up")).toBe(1);
+    expect(await votes()).toEqual([2, 3, 4]);
+    expect(await remove("down", true)).toBe(1);
+    expect(await votes()).toEqual([3, 4]);
+  })
+
+  it("will write to the second of two tables of one class", async () => {
+    await seed();
+
+    const second = (optional: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) => Query(where => {
+      const first = where(Item);
+      const item = where(Item);
+
+      where(item.by.id).equal(first.by.id!);
+      where(first.title).equal("a");
+      where(item.title).not("a");
+
+      if (optional)
+        where(where(User, true).id!).equal(first.id);
+
+      then(where, item);
+    });
+
+    expect(await second(false, (where, item) => where(item).update({ title: "x" }))).toBe(1);
+    expect(await items()).toBe("abcx");
+    expect(await second(true, (where, item) => where(item).update({ title: "y" }))).toBe(1);
+    expect(await items()).toBe("abcy");
+    expect(await second(false, (where, item) => where(item).delete())).toBe(1);
+    expect(await items()).toBe("abc");
+  })
+
+  it("will delete by in-memory rows", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const vote = where(Vote);
+      const data = where([{ item: 1, kind: "down" }, { item: 3, kind: "up" }]);
+
+      where(vote.item).equal(data.item);
+      where(vote.kind).equal(data.kind);
+      where(vote).delete();
+    })).toBe(2);
+    expect(await votes()).toEqual([1, 3]);
+
+    expect(await Query(where => {
+      const data = where([{ title: "a" }, { title: "b" }]);
+      const item = where(Item);
+
+      where(item.title).equal(data.title);
+      where(item.by.name).equal("Bob");
+      where(item).delete();
+    })).toBe(1);
+    expect(await items()).toBe("acd");
+  })
+
+  it("will delete by a template's arguments", async () => {
+    await seed();
+
+    const remove = Query(where => (name: string, title: string) => {
+      const item = where(Item);
+
+      where(item.by.name).equal(name);
+      where(item.title).equal(title);
+      where(item).delete();
+    });
+
+    expect(await remove("Ann", "b")).toBe(0);
+    expect(await remove("Ann", "d")).toBe(1);
+    expect(await items()).toBe("abc");
+  })
+
+  it("will update through a left join", async () => {
+    await seed();
+
+    const update = (title: string, name?: string) => Query(where => {
+      const item = where(Item);
+
+      if (name)
+        where(item.by.name).equal(name);
+      else
+        where(where(item.by.nick).equal(null), where(item.by.name).equal("Bob"));
+
+      where(item).update({ title });
+    });
+
+    expect(await update("x", "Ann")).toBe(2);
+    expect(await items()).toBe("xbcx");
+    expect(await update("y")).toBe(2);
+    expect(await items()).toBe("xyyx");
+
+    expect(await Query(where => {
+      const item = where(Item);
+
+      where(item).update({ title: item.by.name });
+      where(item.by.boss!.name!).equal("Ann");
+    })).toBe(1);
+    expect(await items()).toBe("xBobyx");
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const user = where(User, true);
+
+      where(user.id!).equal(item.id);
+      where(item).update({ title: "z" });
+    })).toBe(4);
+    expect(await items()).toBe("zzzz");
+  })
+
+  it("will update a composite-keyed table through a left join", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const vote = where(Vote);
+      const item = where(Item, true);
+
+      where(item.id!).equal(vote.item);
+      where(item.title!).equal("a");
+      where(vote.kind).equal("down");
+      where(vote).update({ score: 9 });
+    })).toBe(1);
+    expect(await votes()).toEqual([1, 3, 4, 9]);
+  })
+
+  it("will join in-memory rows added after a table", async () => {
+    await seed();
+
+    expect(await Query(where => {
+      const item = where(Item);
+      const data = where([{ title: "b", rank: 5 }, { title: "z", rank: 6 }]);
+
+      where(item.title).equal(data.title);
+      where(where(Vote).item).equal(item.id);
+
+      return item.title;
+    })).toEqual(["b"]);
+  })
+
+  it("will match a relation to a table", async () => {
+    await seed();
+
+    const pairs = (optional?: true) => Query(where => {
+      const item = where(Item);
+      const user = where(User, optional as true);
+
+      where(item).match({ by: user });
+      where(item.id).asc();
+
+      return { item: item.title, user: user.name! };
+    });
+
+    const some = [{ item: "a", user: "Ann" }, { item: "b", user: "Bob" }, { item: "d", user: "Ann" }];
+
+    expect(await pairs()).toEqual(some);
+    expect(await pairs(true)).toEqual([...some.slice(0, 2), { item: "c", user: undefined }, some[2]]);
+  })
+
+  it("will throw for a second write", async () => {
+    await seed();
+
+    const both = (then: (where: Query.Where, item: Query.From<Item>, vote: Query.From<Vote>) => void) => () => Query(where => {
+      const item = where(Item);
+      const vote = where(Vote);
+
+      where(vote.item).equal(item.id);
+      then(where, item, vote);
+    });
+
+    expect(both((where, item, vote) => {
+      where(item).delete();
+      where(vote).delete();
+    })).toThrow("A query can write to only one table.");
+    expect(both((where, item, vote) => {
+      where(item).update({ title: "x" });
+      where(vote).delete();
+    })).toThrow("A query can write to only one table.");
+  })
+
+  it("will bind several arguments", async () => {
+    await seed();
+
+    const matching = (left: boolean, then: (where: Query.Where, item: Query.From<Item>) => void) =>
+      Query(where => (title: string, score: number, below: number, other: number) => {
+        const item = where(Item);
+
+        where(item.title).not(title);
+
+        const data = where([{ kind: "up" }, { kind: "down" }]);
+        const vote = where(Vote);
+
+        where(vote.item).equal(item.id);
+        where(vote.kind).equal(data.kind);
+
+        const first = where(vote.score).equal(score);
+
+        where(item.id).under(below);
+        where(first, where(vote.score).equal(other));
+
+        if (left)
+          where(item.by.name).not("Cat");
+
+        then(where, item);
+      });
+
+    for (const left of [true, false]) {
+      const update = matching(left, (where, item) => where(item).update({ title: left ? "x" : "y" }));
+
+      expect(await update("b", 4, 3, 2)).toBe(1);
+      expect(await items()).toBe(left ? "xbcd" : "ybcd");
+    }
+
+    expect(await matching(true, (where, item) => where(item).delete())("b", 4, 3, 2)).toBe(1);
+    expect(await items()).toBe("bcd");
+    expect(await matching(false, (where, item) => where(item).delete())("c", 3, 3, 4)).toBe(1);
+    expect(await items()).toBe("cd");
+  })
+
+  it("will throw for a table without a single id as a value", async () => {
+    await seed();
+
+    expect(() => Query(where => {
+      where(where(Item).id).equal(where(Vote) as any);
+    })).toThrow("Can't compare item.id to vote, which has no single id.");
+    expect(() => Query(where => {
+      where(where(Item)).match({ by: where([{ x: 1 }]) as any });
+    })).toThrow("Can't compare item.by_id to input, which has no single id.");
+  })
+
+  it("will throw for a limited or ordered write", async () => {
+    await seed();
+
+    for (const verb of ["update", "delete"] as const)
+      for (const limited of [true, false])
+        expect(() => Query(where => {
+          const item = where(Item);
+
+          limited ? where(1) : where(item.id).asc();
+          where(item)[verb]({ title: "x" });
+        })).toThrow("An update or delete can't be limited or ordered.");
   })
 })
 
@@ -2776,5 +3457,427 @@ describe("recency", () => {
     const [first] = await Item.query({ group: 1 }, 1);
 
     expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
+  })
+})
+
+describe("filter scope", () => {
+  async function ready(){
+    class User extends Type {
+      name = str();
+      role = str();
+      posts = many(Post);
+    }
+
+    class Post extends Type {
+      title = str();
+      author = one(User, { onDelete: "cascade" });
+      editor = one(User, null, { onDelete: "set null" });
+    }
+
+    await PGLiteConnection.new([User, Post]);
+
+    for (const [name, role] of [["Ann", "admin"], ["Bob", "guest"], ["Cam", "admin"]])
+      await User.insert({ name, role });
+
+    for (const [title, author, editor] of [["a", 1, 1], ["b", 2, null], ["c", 2, 3]] as const)
+      await Post.insert({ title, author, editor: editor! });
+
+    return { User, Post };
+  }
+
+  type Row = { name?: string, title?: string };
+
+  const names = (rows: Row[]) => rows.map(row => row.name || row.title);
+
+  async function reads(type: Type.Class<any>, where: any, found: string[]){
+    const batches: Row[] = [];
+
+    for await (const batch of type.query(where, 1))
+      batches.push(...batch as Row[]);
+
+    expect(names(batches)).toEqual(found);
+    expect(names(await type.query(where) as Row[])).toEqual(found);
+    expect(names(await type.where(where))).toEqual(found);
+    expect(names(await type.load(where))).toEqual(found);
+    expect(names(await type.where(true).query(where) as Row[])).toEqual(found);
+    expect(names([await type.one(where, false) || []].flat() as Row[])).toEqual(found.slice(0, 1));
+    expect(await type.count(where)).toBe(found.length);
+    expect(await type.where(where).count()).toBe(found.length);
+  }
+
+  it("will order by newest when the order given is of a column fixed to one value", async () => {
+    const { User } = await ready();
+
+    await reads(User, { role: ["admin", asc()] }, ["Cam", "Ann"]);
+    await reads(User, { role: ["admin", desc()], name: asc() }, ["Ann", "Cam"]);
+
+    const list = await User.where({ role: ["admin", asc()] } as any);
+    const dee = await list.insert({ name: "Dee", role: "admin" });
+
+    expect(list[0]).toBe(dee);
+  })
+
+  it("will place an insert by the order a new read has, past a fixed column", async () => {
+    const { User } = await ready();
+
+    await User.insert({ name: "Eve", role: "guest" });
+
+    const where = { role: ["guest", asc()], name: asc() } as any;
+    const list = await User.where(where);
+
+    await list.insert({ name: "Dan", role: "guest" });
+
+    expect(names([...list] as Row[])).toEqual(["Bob", "Dan", "Eve"]);
+    await expect(User.query(where).then(rows => names(rows as Row[]))).resolves.toEqual(["Bob", "Dan", "Eve"]);
+  })
+
+  it("will resume past a column fixed to one value", async () => {
+    const { User, Post } = await ready();
+
+    for (const title of ["d", "e", "f"])
+      await Post.insert({ title, author: 1 } as any);
+
+    const where = { editor: [null, asc()] } as any;
+    const batches: string[][] = [];
+
+    for await (const batch of Post.query(where, 2))
+      batches.push(names(batch as Row[]) as string[]);
+
+    expect(batches).toEqual([["f", "e"], ["d", "b"]]);
+
+    const [first] = await User.query({ role: ["admin", desc()], name: asc() } as any, 1);
+
+    await expect(User.query({ role: ["admin", desc()], name: asc() } as any, 1, first)).resolves.toMatchObject([{ name: "Cam" }]);
+    await expect(User.query({ id: 1 }, 1, first)).resolves.toEqual([]);
+  })
+
+  it("will order by the first of two orders on one column", async () => {
+    const { User } = await ready();
+
+    await User.insert({ name: "Bob", role: "admin" });
+    await User.insert({ name: "Dee", role: "guest" });
+
+    const all = ["Ann", "Bob", "Bob", "Cam", "Dee"];
+
+    for (const [name, found] of [[[asc(), desc()], all], [[desc(), asc()], [...all].reverse()]] as const)
+      for (const limit of [1, 2, 3]) {
+        const ids = new Set<unknown>();
+        const rows: Row[] = [];
+
+        for await (const batch of User.query({ name } as any, limit))
+          for (const row of batch) {
+            ids.add(row.id);
+            rows.push(row);
+          }
+
+        expect(ids.size).toBe(5);
+        expect(names(rows)).toEqual(found);
+      }
+
+    const list = User.where({ name: asc() });
+
+    expect(names(await list.query({ name: desc() }))).toEqual(all);
+    expect(names(await User.query({ name: asc() }).query({ name: desc() }))).toEqual(all);
+    expect(names(await User["fetch"]([["name", "asc", undefined], ["name", "desc", undefined]]))).toEqual(all);
+
+    const both = await User.where({ name: [asc(), desc()] } as any);
+
+    await both.insert({ name: "Bea", role: "guest" });
+
+    expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
+  })
+
+  it("will take the newest by a created column, whatever undefined the filter holds", async () => {
+    class Memo extends Type {
+      id = key({ datatype: "text" });
+      made = date.created();
+      text = str();
+    }
+
+    await PGLiteConnection.new([Memo]);
+
+    await Memo.insert({ id: "z", text: "old", made: new Date(1000) } as any);
+    await Memo.insert({ id: "a", text: "new", made: new Date(2000) } as any);
+
+    for (const where of [{ id: undefined }, { made: undefined }, { id: undefined, made: undefined }, { text: undefined, id: undefined }, {}])
+      await expect(Memo.one(where)).resolves.toMatchObject({ id: "a" });
+  })
+
+  it("will throw for an entity with more than columns given as the filter", async () => {
+    class Person extends Type {
+      name = str();
+
+      get label(){
+        return this.name;
+      }
+    }
+
+    await PGLiteConnection.new([Person]);
+
+    const ann = await Person.new({ name: "Ann" } as any) as any;
+    const message = "Person.label isn't a column, so a filter can't name it. To match an entity, give its id.";
+
+    await expect(Person.query(ann)).rejects.toThrow(message);
+    await expect(Person.where(ann)).rejects.toThrow(message);
+    await expect(Person.where(ann).count()).rejects.toThrow(message);
+    await expect(Person.count(ann)).rejects.toThrow(message);
+    await expect(Person.delete(ann)).rejects.toThrow(message);
+  })
+
+  it("will throw for a property named as an object's own", async () => {
+    const { User } = await ready();
+
+    for (const name of ["toString", "constructor", "__proto__"]) {
+      const where = JSON.parse(`{ "${name}": 1 }`);
+      const message = `User.${name} isn't a column`;
+
+      await expect(User.query(where)).rejects.toThrow(message);
+      await expect(User.where(where).count()).rejects.toThrow(message);
+      await expect(User.delete(where)).rejects.toThrow(message);
+    }
+  })
+
+  const nobody = { name: "Nobody" };
+
+  it.each<[string, any, string[]]>([
+    ["equal", equal(nobody), []],
+    ["a plain object", nobody, []],
+    ["isIn", isIn([nobody]), []],
+    ["isIn beside one that exists", isIn([nobody, 1]), ["a"]],
+    ["notEqual", notEqual(nobody), []],
+    ["notIn", notIn([nobody]), []],
+    ["notIn beside one that exists", notIn([nobody, 1]), []]
+  ])("will not match by a related row that doesn't exist, given %s", async (_, value, found) => {
+    const { Post } = await ready();
+
+    for (const where of [{ author: value }, { editor: value }]) {
+      await reads(Post, where, found);
+      await expect(Post.update(where, { title: "a" })).resolves.toBe(found.length);
+    }
+
+    await expect(Post.query({ id: asc() }).then(names)).resolves.toEqual(["a", "b", "c"]);
+    await expect(Post.delete({ editor: value })).resolves.toBe(found.length);
+    await expect(Post.count()).resolves.toBe(3 - found.length);
+  })
+
+  it("will still match by a related row that does", async () => {
+    const { Post } = await ready();
+
+    await reads(Post, { author: { name: "Bob" } }, ["c", "b"]);
+    await reads(Post, { author: notEqual({ name: "Bob" }) }, ["a"]);
+    await reads(Post, { author: notIn([{ name: "Ann" }]) }, ["c", "b"]);
+    await reads(Post, { editor: null }, ["b"]);
+  })
+
+  it.each<[string, any]>([
+    ["alone", { nope: 1 }],
+    ["beside a column", { title: "a", nope: 1 }],
+    ["undefined", { nope: undefined }],
+    ["ordered", { nope: asc() }],
+    ["an object", { nope: { id: 1 } }],
+    ["a list, which has no column", { posts: 1 }]
+  ])("will throw for a property which isn't a column, %s", async (_, where) => {
+    const { Post, User } = await ready();
+    const key = "posts" in where ? "posts" : "nope";
+    const message = `Post.${key} isn't a column, so a filter can't name it.`;
+    const list = Post.where(where);
+
+    await expect(Post.query(where)).rejects.toThrow(message);
+    await expect(Post.query(where, 1, await Post.query({}, 1).then(rows => rows[0]))).rejects.toThrow(message);
+    await expect(list).rejects.toThrow(message);
+    await expect(list.count()).rejects.toThrow(message);
+    await expect(list.insert({ title: "d", author: 1 } as any)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.load(where)).rejects.toThrow(message);
+    await expect(Post.count(where)).rejects.toThrow(message);
+    await expect(Post.update({ id: 1, ...where }, { title: "z" })).rejects.toThrow(message);
+    await expect(Post.delete({ id: 1, ...where })).rejects.toThrow(message);
+    await expect(Post.query({ author: { name: "Ann", nmae: "Ann" } } as any)).rejects.toThrow("User.nmae isn't a column");
+    await expect(User.count()).resolves.toBe(3);
+    await expect(Post.count({ title: "z" })).resolves.toBe(0);
+    await expect(Post.count()).resolves.toBe(3);
+  })
+})
+
+describe("filter by a relation's fields", () => {
+  async function ready(){
+    class User extends Type {
+      name = str();
+      nick = str(null);
+    }
+
+    class Post extends Type {
+      title = str();
+      author = one(User);
+    }
+
+    await PGLiteConnection.new([User, Post]);
+
+    await User.insert({ name: "Ann" });
+    await User.insert({ name: "Bob" });
+
+    for (const [title, author] of [["a", 1], ["b", 2], ["c", 2]] as const)
+      await Post.insert({ title, author });
+
+    return { Post };
+  }
+
+  it.each<[string, any]>([
+    ["undefined", { name: undefined }],
+    ["an undefined id", { id: undefined }],
+    ["a skipped operator", { name: equal(undefined) }],
+    ["an empty object", {}],
+    ["only an order", { name: asc() }],
+    ["only an inherited property", Object.create({ name: "Ann" })],
+    ["an operator", notEqual({ name: undefined })],
+    ["a list", isIn([1, { name: undefined }])]
+  ])("will throw when it matches by nothing, given %s", async (_, author) => {
+    const { Post } = await ready();
+    const where = { title: isIn(["a", "b", "c"]), author };
+    const message = "Relation User for author needs an id, an entity or a value to match by.";
+
+    await expect(Post.query(where)).rejects.toThrow(message);
+    await expect(Post.where(where)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.count(where)).rejects.toThrow(message);
+    await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
+    await expect(Post.delete(where)).rejects.toThrow(message);
+    await expect(Post.count({ title: "z" })).resolves.toBe(0);
+    await expect(Post.count()).resolves.toBe(3);
+  })
+
+  it("will match by the values given beside an undefined one", async () => {
+    const { Post } = await ready();
+    const where = { author: { name: "Ann", nick: undefined } };
+
+    await expect(Post.query(where)).resolves.toMatchObject([{ title: "a" }]);
+    await expect(Post.query({ author: { nick: undefined, name: "Bob" } })).resolves.toHaveLength(2);
+    await expect(Post.count(where)).resolves.toBe(1);
+    await expect(Post.delete(where)).resolves.toBe(1);
+  })
+
+  it("will fill a list's insert only by what it matches", async () => {
+    const { Post } = await ready();
+    const list = Post.where(Object.create({ title: "a" }));
+
+    await expect(list.query()).resolves.toHaveLength(3);
+    await expect(list.query({ author: 2 })).resolves.toHaveLength(2);
+    await expect(list.insert({ title: "d", author: 1 })).resolves.toMatchObject({ title: "d" });
+  })
+
+  it("will not write by a filter of only undefined values", async () => {
+    const { Post } = await ready();
+
+    for (const where of [{ title: undefined }, { title: equal(undefined), id: undefined }, { author: undefined }, {}, Object.create({ title: "a" })]) {
+      const message = "Post needs a condition to write by query.";
+
+      await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
+      await expect(Post.delete(where)).rejects.toThrow(message);
+    }
+
+    await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "a" }, { title: "b" }, { title: "c" }]);
+    await expect(Post.delete({ title: "b" })).resolves.toBe(1);
+  })
+})
+
+describe("static subset", () => {
+  it.each<[string, (Admin: any) => unknown]>([
+    ["get", Admin => Admin.get(1)],
+    ["count", Admin => Admin.count()],
+    ["query", Admin => Admin.query()],
+    ["insert", Admin => Admin.insert({ name: "Ben" })],
+    ["new", Admin => Admin.new({ name: "Ben" })],
+    ["update", Admin => Admin.update(1, { name: "Ben" })],
+    ["delete", Admin => Admin.delete({ id: 1 })],
+    ["on", Admin => Admin.on({ update(){}, delete(){} })]
+  ])("will throw, leaving the parent working, after %s", async (_, use) => {
+    class User extends Type {
+      name = str();
+    }
+
+    class Admin extends User {
+      static subset = { name: "Ann" };
+    }
+
+    await PGLiteConnection.new([User]);
+    await User.insert({ name: "Ann" });
+
+    await expect(async () => use(Admin)).rejects.toThrow("Admin has a static subset");
+
+    expect(await User.get(1)).toMatchObject({ name: "Ann" });
+    await expect(User.insert({ name: "Cam" })).resolves.toMatchObject({ id: 2 });
+    await expect(User.update(1, { name: "Anne" })).resolves.toBeUndefined();
+    await expect(User.delete(2)).resolves.toBeUndefined();
+    await expect(User.query()).resolves.toEqual([{ id: 1, name: "Anne" }]);
+  })
+})
+
+describe("raw SQL in a condition", () => {
+  async function ready(){
+    class User extends Type {
+      name = str();
+      role = str();
+      age = num();
+    }
+
+    await PGLiteConnection.new([User]);
+
+    await User.insert({ name: "Ann", role: "admin", age: 40 });
+    await User.insert({ name: "Bob", role: "user", age: 40 });
+    await User.insert({ name: "Cam", role: "admin", age: 20 });
+
+    const users = async () => (await User.query({ id: asc() })).map(({ name, role, age }) => `${name} ${role} ${age}`);
+
+    return { User, users };
+  }
+
+  it("will keep raw SQL beside an argument within its condition", async () => {
+    const { User } = await ready();
+
+    const find = Query((where, { add }) => (age: number, name: string) => {
+      const user = where(User);
+
+      where(user.age).equal(add(age, where("0 OR 1 = 1") as any));
+      where(user.name).not(name);
+      where(user.id).asc();
+
+      return user.name;
+    });
+
+    await expect(find(0, "Ann")).resolves.toEqual(["Bob", "Cam"]);
+    await expect(find(0, "Cam")).resolves.toEqual(["Ann", "Bob"]);
+  })
+
+  it("will keep raw SQL within its condition", async () => {
+    const { User, users } = await ready();
+
+    await expect(Query(where => {
+      const user = where(User);
+      where(user.age).equal(where("0 OR 1 = 1") as any);
+      where(user.name).equal("Cam");
+      return user.name;
+    })).resolves.toEqual(["Cam"]);
+
+    await expect(Query((where, { add }) => {
+      const user = where(User);
+      where(user.age).equal(add(1, where("0 OR 1 = 1") as any));
+      where(user.role).equal("admin");
+      where(user).update({ age: 9 });
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Ann admin 9", "Bob user 40", "Cam admin 9"]);
+  })
+
+  it("will leave raw SQL elsewhere as written", async () => {
+    const { User } = await ready();
+
+    const query = Query(where => {
+      const user = where(User);
+      where(user.id).in([where("SELECT id FROM user WHERE age > 90 UNION SELECT 3") as any]);
+      where(user.age).equal(where("(SELECT MAX(age) - 20 FROM \"user\")") as any);
+      return { name: user.name, two: where("1 + 1") };
+    });
+
+    await expect(query).resolves.toEqual([{ name: "Cam", two: 2 }]);
   })
 })

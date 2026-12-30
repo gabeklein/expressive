@@ -45,7 +45,7 @@ function hostOf(parent: globalThis.Node) {
   let host = parent;
 
   for (let owner = stashes.get(host); owner; owner = stashes.get(host))
-    host = owner.end.parentNode!;
+    host = owner.portalContainer || owner.end.parentNode!;
 
   return host;
 }
@@ -92,18 +92,34 @@ function hide(owner: Fiber, boundary: Boundary) {
 
   for (const child of owner.children) move(child, stash, null);
 
-  owner.portals = portals(owner, []).map((portal) => {
-    const content = fragment(portal.root!);
-    moveRange(portal.portalStart!, portal.portalEnd!, content);
+  for (const portal of portals(owner, []).filter((each) => !each.hidden)) {
+    moveRange(portal.portalStart!, portal.portalEnd!, conceal(portal));
     portal.root!.host.portaled?.(portal, false);
-    return [portal, content];
-  });
+  }
 
   stashes.set(stash, owner);
 
   owner.stash = stash;
   owner.placeholder = within(owner.root!, () => range('fragment', owner.end.parentNode!, owner.end, owner.childContext!));
   draw(owner, boundary);
+}
+
+/** Give a portal somewhere off the page to render into. */
+function conceal(portal: Fiber) {
+  const content = portal.hidden = fragment(portal.root!);
+
+  stashes.set(content, portal);
+
+  return content;
+}
+
+/** Whether a node is in content a boundary has hidden. */
+function concealed(node: globalThis.Node) {
+  let top = node;
+
+  while (top.parentNode) top = top.parentNode;
+
+  return stashes.has(top);
 }
 
 function draw(owner: Fiber, boundary: Boundary) {
@@ -117,20 +133,24 @@ function reveal(owner: Fiber) {
   owner.end.parentNode!.insertBefore(owner.stash!, owner.end);
   attach(owner.stash!);
 
-  for (const [portal, content] of owner.portals!)
-    if (!portal.dead) {
-      place(portal, content);
-      attach(content);
-      portal.root!.host.portaled?.(portal, false);
-    }
-
-  owner.portals = undefined;
   owner.placeholder = undefined;
   owner.stash = undefined;
+
+  if (concealed(owner.end)) return;
+
+  for (const portal of portals(owner, []).filter((each) => each.hidden)) {
+    const content = portal.hidden!;
+
+    portal.hidden = undefined;
+    place(portal, content);
+    attach(content);
+    portal.root!.host.portaled?.(portal, false);
+  }
 }
 
+/** Portals in what a fiber shows - in its fallback alone, while that shows. */
 function portals(fiber: Fiber, found: Fiber[]) {
-  for (const child of fiber.children) {
+  for (const child of fiber.placeholder ? [fiber.placeholder] : fiber.children) {
     if (child.kind == 'portal') found.push(child);
     portals(child, found);
   }
@@ -294,4 +314,4 @@ function redirects(error: Error, handler: Boundary) {
 }
 
 
-export { gather, hold, hostOf, settle, suspend, unwait };
+export { conceal, concealed, gather, hold, hostOf, settle, suspend, unwait };
