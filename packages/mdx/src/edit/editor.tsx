@@ -84,6 +84,10 @@ export class Editor extends Component {
   denied = false;
   message = '';
   at?: { x: number; y: number } = recall();
+  /** The version the timeline is on its way to. */
+  goal?: { file: string; at: number } = undefined;
+  /** Its handle is held. */
+  scrubbing = false;
 
   private server!: Connection;
   private selected?: Selected;
@@ -95,6 +99,10 @@ export class Editor extends Component {
   /** Changes that will redraw the text. What is done meanwhile is for `later`. */
   private busy = 0;
   private later: (() => void)[] = [];
+  /** What the mouse has chosen so far. */
+  private choosing?: { anchor: Place; focus: Place };
+  /** Of the changes under way, how many are done but for the mouse still choosing text. */
+  private held = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private waiting = new Set<() => void>();
   private pages = '';
@@ -124,11 +132,12 @@ export class Editor extends Component {
     });
     on('selectionchange', () => this.track());
     on('pointerdown', ({ target }) => {
+      this.release();
       this.pressing = this.isInside(target);
+      this.choosing = undefined;
     });
-    on('pointerup', () => {
-      this.pressing = false;
-    });
+    for (const type of ['pointerup', 'pointercancel', 'contextmenu'])
+      on(type, () => this.release());
     on('scroll', () => this.float());
     addEventListener('resize', () => (this.float(), this.fit()), { signal });
     addEventListener('pagehide', () => void this.flush(), { signal });
@@ -173,7 +182,7 @@ export class Editor extends Component {
       observer.disconnect();
       unlisten();
       this.composing?.end();
-      this.release();
+      this.disable();
       clearTimeout(this.timer);
       document.documentElement.removeAttribute('data-mdx-editing');
     };
@@ -329,7 +338,31 @@ export class Editor extends Component {
     });
   }
 
+  /** The mouse is let go: what it chose while the text was redrawn goes after what was done before. */
+  private release() {
+    const { held } = this;
+
+    this.pressing = false;
+    this.held = 0;
+
+    if (!held) return;
+
+    const runs = this.current();
+    const places = this.chosen(runs);
+
+    if (places) {
+      const placed = this.placedIn(runs);
+      this.later.push(() =>
+        this.select(placed(places.anchor), placed(places.focus))
+      );
+    }
+
+    for (let i = 0; i < held; i++) this.resume();
+  }
+
   private resume() {
+    if (this.pressing) return void this.held++;
+
     this.busy--;
     this.restore();
     this.track();
@@ -401,6 +434,7 @@ export class Editor extends Component {
 
   private restore() {
     const { selected } = this;
+    const places = this.pressing ? this.choosing : selected;
     const runs = this.current();
 
     if (selected && !selected.block) this.close();
@@ -410,10 +444,14 @@ export class Editor extends Component {
 
     const { activeElement } = document;
 
-    if (this.linking || (activeElement && !activeElement.contains(this.host!)))
+    if (
+      this.linking ||
+      !places ||
+      (activeElement && !activeElement.contains(this.host!))
+    )
       return;
 
-    const [anchor, focus] = [selected.anchor, selected.focus].map((x) =>
+    const [anchor, focus] = [places.anchor, places.focus].map((x) =>
       spotAt(runs, x)
     ) as [Spot, Spot];
     const [from, to] = [nodeOf(anchor.el), nodeOf(focus.el)];
@@ -444,14 +482,14 @@ export class Editor extends Component {
         el.setAttribute('contenteditable', value);
     };
 
-    if (host != this.host) this.release();
+    if (host != this.host) this.disable();
     this.host = host;
     set(host, 'plaintext-only');
     for (const el of lockedIn(host, runs)) set(el, 'false');
     for (const el of runs) textOf(el);
   }
 
-  private release() {
+  private disable() {
     const { host } = this;
     const inside = host?.querySelectorAll('[contenteditable]') ?? [];
 
@@ -483,6 +521,8 @@ export class Editor extends Component {
         : placeOf(runs, { el, offset: el.textContent!.length });
     const focus = isDragged ? placeAt(now.focusNode!, now.focusOffset) : anchor;
 
+    const placed = this.placedIn(runs);
+
     this.enter();
     this.act(() => {
       this.selected = {
@@ -494,6 +534,9 @@ export class Editor extends Component {
       const runs = this.current();
 
       if (!runs.length) return this.close();
+
+      this.selected.anchor = placed(anchor);
+      this.selected.focus = placed(focus);
 
       this.editing = true;
       this.enable(runs);
@@ -529,7 +572,7 @@ export class Editor extends Component {
 
       this.dropHeld();
     });
-    this.release();
+    this.disable();
     this.selected = undefined;
     this.editing = this.linking = this.isPicked = this.pressing = false;
     this.marks = [];
@@ -545,17 +588,26 @@ export class Editor extends Component {
     return [...this.drafts.values()].find((x) => x.error)?.error;
   }
 
-  private track() {
+  /** Finds places in a block again after what was still to be done there has changed its text. */
+  private placedIn(runs: HTMLElement[]) {
+    const textIn = (x: HTMLElement[]) => x.map(textOf).join('');
+    const was = textIn(runs);
+
+    return (place: Place): Place => {
+      const now = textIn(this.current());
+      const isAfter = place.offset >= was.length - difference(was, now).tail;
+      const by = isAfter ? now.length - was.length : 0;
+
+      return { ...place, offset: place.offset + by };
+    };
+  }
+
+  /** What the browser has selected in the block. */
+  private chosen(runs: HTMLElement[]) {
     const { anchorNode, anchorOffset, focusNode, focusOffset } =
       getSelection()!;
-    const runs = this.current();
 
-    if (
-      this.busy ||
-      !runs.length ||
-      !this.isInside(anchorNode) ||
-      !this.isInside(focusNode)
-    )
+    if (!runs.length || !this.isInside(anchorNode) || !this.isInside(focusNode))
       return;
 
     const forward = !!(
@@ -563,11 +615,21 @@ export class Editor extends Component {
       Node.DOCUMENT_POSITION_FOLLOWING
     );
 
-    this.selected = {
-      block: this.selected!.block,
+    return {
       anchor: placeOf(runs, spotOf(runs, anchorNode!, anchorOffset, forward)),
       focus: placeOf(runs, spotOf(runs, focusNode!, focusOffset, !forward))
     };
+  }
+
+  private track() {
+    const runs = this.current();
+    const places = this.chosen(runs);
+
+    if (!places) return;
+    if (this.pressing) this.choosing = places;
+    if (this.busy) return;
+
+    this.selected = { block: this.selected!.block, ...places };
 
     const { from, to } = this.span()!;
     const picked = runs
@@ -638,6 +700,7 @@ export class Editor extends Component {
 
   private press(event: KeyboardEvent) {
     if (event.isComposing) return;
+    this.release();
     this.composed('');
 
     const isHandled = this.isInside(event.target)
@@ -668,7 +731,9 @@ export class Editor extends Component {
       return true;
     }
 
-    return this.files.some((x) => x.count > 1) && this.shortcut(event);
+    return (
+      this.files.some((x) => x.versions.length > 1) && this.shortcut(event)
+    );
   }
 
   private pressInside(event: KeyboardEvent) {
@@ -1132,8 +1197,12 @@ export class Editor extends Component {
     this.select({ offset: from, after: true }, { offset: to });
   }
 
-  /** The file of the text being edited, or else of the first there is. */
+  /** The file whose timeline is moving, or of the text being edited, or else of the first there is. */
   shownFile() {
+    const { goal } = this;
+
+    if (goal) return this.files.find((x) => x.file == goal.file);
+
     const page =
       this.selected?.block.split(':')[0] ?? this.pages.split(',')[0]!;
     const id = this.server.latestPage(page);
@@ -1142,10 +1211,67 @@ export class Editor extends Component {
   }
 
   undo(step: number) {
-    this.go(({ at, count, page }) => {
+    this.go(({ at, versions, page }) => {
       const to = at + step;
-      return to < 0 || to >= count ? undefined : { do: 'travel', page, to };
+      return versions[to] ? { do: 'travel', page, to } : undefined;
     });
+  }
+
+  /** Goes to a version by way of as few others as it can, however fast the timeline is dragged. */
+  slide(to: number) {
+    const { file, at, versions } = this.shownFile()!;
+    const isMoving = !!this.goal;
+
+    to = Math.max(0, Math.min(versions.length - 1, to));
+
+    if (to == (this.goal?.at ?? at)) return;
+
+    this.goal = { file, at: to };
+    if (isMoving) return;
+
+    this.act(() =>
+      this.redraw(async () => {
+        try {
+          for (let at = -1; at != this.goal!.at;) {
+            at = this.goal!.at;
+
+            const { page, versions } = this.shownFile()!;
+            const { error, page: next } = await this.server.ask({
+              do: 'travel',
+              page,
+              to: Math.min(at, versions.length - 1)
+            });
+
+            if (error) return error;
+            await this.rendered(next!);
+          }
+        } finally {
+          this.goal = undefined;
+        }
+      })
+    );
+  }
+
+  /** Drags the timeline's handle from anywhere on it. */
+  scrub(event: PointerEvent) {
+    const track = event.currentTarget as HTMLElement;
+    const move = ({ clientX }: PointerEvent) => {
+      const { left, width } = track.getBoundingClientRect();
+      const last = this.shownFile()!.versions.length - 1;
+
+      this.slide(Math.round(((clientX - left) / width) * last));
+    };
+    const drop = () => {
+      track.removeEventListener('pointermove', move);
+      this.scrubbing = false;
+    };
+
+    event.preventDefault();
+    track.setPointerCapture(event.pointerId);
+    track.addEventListener('pointermove', move);
+    track.addEventListener('lostpointercapture', drop, { once: true });
+    this.scrubbing = true;
+    move(event);
   }
 
   discard() {
@@ -1181,7 +1307,7 @@ export class Editor extends Component {
   private grab(event: PointerEvent) {
     const bar = event.currentTarget as HTMLElement;
 
-    if ((event.target as Element).closest('button')) return;
+    if ((event.target as Element).closest('button, [data-track]')) return;
 
     const { left, top, width, height } = bar.getBoundingClientRect();
     const [dx, dy] = [event.clientX - left, event.clientY - top];

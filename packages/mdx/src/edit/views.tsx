@@ -106,10 +106,82 @@ export function Enter() {
   );
 }
 
+const isToday = (time: number) =>
+  new Date(time).toDateString() == new Date().toDateString();
+
+const timeOf = (time: number) =>
+  new Date(time).toLocaleString(
+    [],
+    isToday(time)
+      ? { hour: 'numeric', minute: '2-digit' }
+      : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+  );
+
+/** Undo and redo that can be dragged. */
+function Timeline() {
+  const current = Editor.get();
+  const { goal, scrubbing, is: editor } = current;
+  const { versions, saved, ...file } = current.shownFile()!;
+  const last = versions.length - 1;
+  const at = Math.min(goal?.at ?? file.at, last);
+  const left = (index: number) => `${last ? (index / last) * 100 : 100}%`;
+  const { label, time } = versions[at]!;
+  const step = (event: KeyboardEvent) => {
+    const to = {
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      Home: 0,
+      End: last
+    }[event.key];
+
+    if (to == undefined) return;
+
+    event.preventDefault();
+    editor.slide(to);
+  };
+
+  return (
+    <div
+      data-track
+      data-dense={last > 20 ? '' : undefined}
+      onPointerDown={(event: any) => editor.scrub(event)}>
+      <div data-line />
+      <div data-past style={{ width: left(at) }} />
+      {versions.map((_, i) => (
+        <span
+          key={i}
+          data-stop={i == saved ? 'saved' : i > at ? 'undone' : ''}
+          style={{ left: left(i) }}
+        />
+      ))}
+      <button
+        type="button"
+        role="slider"
+        data-handle
+        data-held={scrubbing ? '' : undefined}
+        aria-label="Version"
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={at}
+        aria-valuetext={label}
+        style={{ left: left(at) }}
+        onKeyDown={step}>
+        <span data-tip>
+          {label}
+          <small>{at == saved ? 'Saved' : timeOf(time)}</small>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export function Tools() {
   const current = Editor.get();
   const { files, is: editor } = current;
-  const { at = 0, count = 1, conflict } = current.shownFile() ?? {};
+  const file = current.shownFile();
+  const { at = 0, versions = [], conflict } = file ?? {};
   const unsaved = files.filter((x) => x.at != x.saved).length;
 
   return (
@@ -127,10 +199,11 @@ export function Tools() {
         type="button"
         title={`Redo  ${keys('Z', true)}`}
         aria-label="Redo"
-        disabled={at == count - 1}
+        disabled={!versions[at + 1]}
         onClick={() => editor.undo(1)}>
         <Redo />
       </button>
+      {file ? <Timeline /> : null}
       <i />
       {conflict ? (
         <button

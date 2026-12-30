@@ -2,10 +2,17 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
 import { BLANK, clean } from './blank';
-import { apply, flatsOf, Refused, type Applied, type Op } from './markdown';
+import {
+  apply,
+  flatsOf,
+  Refused,
+  type Applied,
+  type Op,
+  type Tag
+} from './markdown';
 import { match, merge } from './merge';
 import { restructure, type Restructured } from './paragraphs';
-import type { Moved, Status } from './protocol';
+import type { Moved, Status, Version as Entry } from './protocol';
 import type { Ranges } from './ranges';
 
 /** The dev server, as a page's versions need it. */
@@ -20,7 +27,7 @@ export interface Host {
 
 type Pairs = [number, number][];
 
-interface Version {
+interface Version extends Entry {
   source: string;
   /** How many of the changes made elsewhere are in it. */
   seen: number;
@@ -29,6 +36,22 @@ interface Version {
 }
 
 const PAUSE = 1500;
+const TAGS: Record<Tag, string> = {
+  strong: 'Bold',
+  em: 'Italic',
+  del: 'Strikethrough',
+  code: 'Code',
+  a: 'Link'
+};
+const LABELS = {
+  text: 'Typing',
+  replace: 'Typing',
+  split: 'New paragraph',
+  join: 'Joined paragraphs'
+};
+
+const labelOf = (op: Op) =>
+  op.type == 'format' ? TAGS[op.tag] : LABELS[op.type];
 
 const runsIn = ({ blocks }: Ranges, block: number) =>
   blocks[block]!.pieces.flatMap((x) => x.run ?? []);
@@ -49,7 +72,9 @@ export class Versions {
     private disk: string,
     public page: Ranges
   ) {
-    this.all = [{ source: disk, seen: 0 }];
+    this.all = [
+      { source: disk, seen: 0, label: 'Page opened', time: Date.now() }
+    ];
     this.shown = disk;
     this.ids = new Set([page.id]);
   }
@@ -68,7 +93,7 @@ export class Versions {
     return {
       page: page.id,
       file: relative(host.root, file).replaceAll('\\', '/'),
-      count: all.length,
+      versions: all.map(({ label, time }) => ({ label, time })),
       at,
       saved: isSaved ? at : all.findLastIndex((x) => clean(x.source) == disk),
       conflict
@@ -91,15 +116,19 @@ export class Versions {
     if (next.source != before) {
       const { block, source } = next;
       const isTyping = op.type == 'text' || op.type == 'replace';
-      const typed = isTyping ? { block, time: Date.now() } : undefined;
+      const time = Date.now();
+      const typed = isTyping ? { block, time } : undefined;
       const { seen, typed: last } = this.all[this.at]!;
       const goesOn =
         typed &&
         last?.block == block &&
-        typed.time - last.time < PAUSE &&
+        time - last.time < PAUSE &&
         !this.isSaved;
 
-      this.add({ source, seen, typed }, this.at + (goesOn ? 0 : 1));
+      this.add(
+        { source, seen, typed, time, label: labelOf(op) },
+        this.at + (goesOn ? 0 : 1)
+      );
       await this.check();
       this.show(next.page, next.blocks ?? this.pairs(next.page), op);
       await host.reload(file);
@@ -180,7 +209,12 @@ export class Versions {
 
     const page = await this.read(disk);
 
-    this.add({ source: disk, seen: this.elsewhere.length });
+    this.add({
+      source: disk,
+      seen: this.elsewhere.length,
+      label: 'Discarded',
+      time: Date.now()
+    });
     this.conflict = false;
 
     if (page) this.show(page);
@@ -218,14 +252,22 @@ export class Versions {
 
     if (!next) return false;
 
-    const version = { source: next.source, seen: elsewhere.length };
+    const seen = elsewhere.length;
 
     if (next.source == before) {
-      this.all = all.with(at, { ...all[at]!, ...version });
+      this.all = all.with(at, { ...all[at]!, seen });
       return false;
     }
 
-    this.add(version, all.length);
+    this.add(
+      {
+        source: next.source,
+        seen,
+        label: 'Changed on disk',
+        time: Date.now()
+      },
+      all.length
+    );
     if (next.page) this.show(next.page);
 
     return true;

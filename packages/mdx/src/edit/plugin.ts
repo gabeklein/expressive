@@ -103,7 +103,7 @@ export default function edit(): Plugin {
 
     if (ask.do == 'hello') {
       for (const { status } of all)
-        if (status.count > 1 || ask.pages.includes(status.page))
+        if (status.versions.length > 1 || ask.pages.includes(status.page))
           host.tell('status', status);
 
       return {};
@@ -174,7 +174,7 @@ export default function edit(): Plugin {
         const page = pages.get(file);
 
         if (type == 'delete') {
-          if (page?.status.count == 1) pages.delete(file);
+          if (page?.status.versions.length == 1) pages.delete(file);
           return;
         }
 

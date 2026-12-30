@@ -30,11 +30,17 @@ export interface Moved {
   blocks: [number, number][];
 }
 
+export interface Version {
+  /** What made it. */
+  label: string;
+  time: number;
+}
+
 export interface Status {
   page: string;
   file: string;
-  /** How many versions there are, and which is shown. */
-  count: number;
+  versions: Version[];
+  /** The version shown. */
   at: number;
   /** The version on disk, or -1 if it is none of these. */
   saved: number;
