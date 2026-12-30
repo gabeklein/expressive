@@ -29,6 +29,9 @@ type Read = (source: string) => Promise<Ranges | undefined>;
 type Pair<T> = [from: T | undefined, to: T | undefined];
 
 const SIMILAR = 0.4;
+const MARKER = /^\d+[.)]/;
+/** A cell or an item with nothing in it. */
+const EMPTY = /^(\||[-*+]|\d+[.)])?\s*\|?$/;
 const LISTS = /^(ul|ol|tbody)$/;
 /** Ends a line that is all added or removed, which MDX would otherwise take out of its paragraph. */
 const ANCHOR: Unit = { text: '\u200b', source: '\u200b', marks: [] };
@@ -301,6 +304,20 @@ class Diff {
     );
   }
 
+  /** Whether all there is in an element is text, or elements of it. */
+  private isProse(node: Outline): boolean {
+    const { block, head, children } = node;
+    const isEmpty = EMPTY.test(slice(this.before, node));
+
+    if (block != undefined || isEmpty) return true;
+
+    return (
+      head == undefined &&
+      children.length > 0 &&
+      children.every((x) => this.isProse(x))
+    );
+  }
+
   /** An element by itself, as one that is all added or removed. */
   private whole(side: Side, node: Outline, kind: Kind) {
     let source = slice(side, node);
@@ -315,7 +332,12 @@ class Diff {
 
   private pairs(before: Outline[], after: Outline[]) {
     const read = (side: Side, all: Outline[]) =>
-      new Map(all.map((x) => [x, words(slice(side, x))]));
+      new Map(
+        all.map((x) => {
+          const text = slice(side, x);
+          return [x, words(x.name == 'li' ? text.replace(MARKER, '') : text)];
+        })
+      );
     const [from, to] = [read(this.before, before), read(this.after, after)];
 
     return align(before, after, (a, b) => {
@@ -421,7 +443,12 @@ class Diff {
         this.count = count + 1;
 
         if (x) {
-          if (indent == undefined || this.indent(before, x) != indent) return;
+          if (
+            indent == undefined ||
+            this.indent(before, x) != indent ||
+            !this.isProse(x)
+          )
+            return;
 
           const text = this.mark(before, x, 'del');
           const next = pairs.slice(i).find(([, z]) => z)?.[1];

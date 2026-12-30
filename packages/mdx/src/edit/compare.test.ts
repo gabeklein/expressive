@@ -158,6 +158,9 @@ it('will compare commits, by the names the file had', async () => {
 
   await comparison.move({ from: first!.id });
   await is(stops, 'First', 'Page opened', 1);
+  await comparison.move({ from: second!.id });
+  await is(stops, 'Second', 'Page opened', 0);
+  await comparison.move({ from: first!.id });
   await comparison.move({ to: second!.id });
   await is(stops, 'First', 'Second', 1);
   await comparison.move({ to: first!.id });
@@ -168,7 +171,9 @@ it('will compare commits, by the names the file had', async () => {
   await comparison.move({ from: 'version 0' });
   await is(stops, 'Page opened', 'First', 1);
   commit('Third', `One two four.\n\n${KEPT}\nMore.\n`, 5);
+  await is(stops, 'Page opened', 'First', 1);
   stops.push('Third');
+  await comparison.move({});
   await is(stops, 'Page opened', 'First', 1);
 
   await comparison.move({ to: 'version 1' });
@@ -183,17 +188,111 @@ it('will compare commits, by the names the file had', async () => {
   await is(stops, 'Page opened', 'Page opened', 0);
 });
 
+it('will follow the last save and the version shown, unless told otherwise', async () => {
+  writeFileSync(file, 'One.\n');
+
+  const { versions, comparison, is } = await open();
+  const both = ['Page opened', 'Typing'];
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+
+  await versions.change(typing('Two.'));
+  await comparison.move({ from: 'version 0', to: 'version 1' });
+  await is(both, 'Page opened', 'Typing', 2);
+  await versions.travel(0);
+  await is(both, 'Page opened', 'Page opened', 0);
+  await versions.travel(1);
+  await versions.save();
+  await is(both, 'Typing', 'Typing', 0);
+
+  await comparison.move({ from: 'version 0' });
+  await is(both, 'Page opened', 'Typing', 2);
+  await comparison.move({ from: 'version 1' });
+  await versions.travel(0);
+  await is(both, 'Typing', 'Page opened', 2);
+
+  now.mockRestore();
+});
+
+it('will put the last save where it was made', async () => {
+  writeFileSync(file, 'One.\n');
+
+  const { versions, is } = await open();
+  const start = Date.now();
+  const now = vi.spyOn(Date, 'now');
+  const at = (time: number) => now.mockReturnValue(start + time);
+
+  at(10_000);
+  await versions.change(typing('Two.'));
+  at(20_000);
+  await versions.change(typing('Three.'));
+  at(30_000);
+  await versions.save();
+  await versions.travel(1);
+  at(40_000);
+  await versions.change(typing('Four.'));
+  await is(
+    ['Page opened', 'Typing', 'Last save', 'Typing'],
+    'Last save',
+    'Typing',
+    2
+  );
+
+  at(50_000);
+  await versions.wrote('Five.\n');
+  await is(
+    ['Page opened', 'Typing', 'Typing', 'Last save'],
+    'Last save',
+    'Typing',
+    2
+  );
+  now.mockRestore();
+});
+
+it('will let go of a version once another takes its place', async () => {
+  writeFileSync(file, 'One.\n');
+
+  const { versions, comparison, is } = await open();
+  const now = vi.spyOn(Date, 'now');
+  const time = Date.now();
+
+  now.mockReturnValue(time + 1000);
+  await versions.change(typing('Two.'));
+  await comparison.move({ from: 'version 1' });
+  await is(['Page opened', 'Typing'], 'Typing', 'Typing', 0);
+  await versions.travel(0);
+  await is(['Page opened', 'Typing'], 'Typing', 'Page opened', 2);
+  now.mockReturnValue(time + 9000);
+  await versions.change(typing('Three.'));
+  await is(['Page opened', 'Typing'], 'Page opened', 'Typing', 2);
+
+  await versions.save();
+  now.mockReturnValue(time + 20000);
+  await versions.travel(0);
+  await versions.change(typing('Four.'));
+  await is(['Page opened', 'Last save', 'Typing'], 'Last save', 'Typing', 2);
+  now.mockRestore();
+});
+
 it('will tell when only what is not shown differs', async () => {
   git('init', '-q');
   commit('First', '---\ntitle: One\n---\n\nText.\n', -5);
   commit('Second', '---\ntitle: Two\n---\n\nText.\n', -1);
 
-  const { comparison, is } = await open();
+  const { versions, comparison, is } = await open();
 
   await comparison.move({ from: git('rev-list', '--max-parents=0', 'HEAD') });
 
   const stops = ['First', 'Second', 'Page opened'];
   expect((await is(stops, 'First', 'Page opened', 0)).same).toBe(false);
+
+  commit('Third', 'More.\n', 5);
+  await versions.wrote('More.\n');
+  await is(
+    [...stops, 'Changed on disk', 'Third'],
+    'First',
+    'Changed on disk',
+    2
+  );
 });
 
 it('will leave the page as it was if two cannot be shown', async () => {
@@ -241,5 +340,6 @@ it('will name a commit that has no page', async () => {
   expect(error).toBe("“Removed” can't be read as a page.");
 
   rmSync(join(root, '.git'), { recursive: true });
+  await comparison.move({});
   await is(['Page opened'], 'Page opened', 'Page opened', 0);
 });

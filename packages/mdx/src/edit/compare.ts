@@ -74,6 +74,11 @@ export class Comparison {
   /** Where each end is, unless it follows the last save, and the version shown. */
   private from?: string;
   private to?: string;
+  /** When the first end was made, as another version can take its place. */
+  private since?: number;
+  private commits?: Promise<Known[]>;
+  /** When the file was written, as of `commits`. */
+  private written?: number;
   private shown = '';
   private pair = '';
   private count = 0;
@@ -90,16 +95,14 @@ export class Comparison {
   }
 
   /** Moves either end. The second goes to a version by undoing to it. */
-  async move({
-    from = this.from,
-    to = this.to
-  }: {
-    from?: string;
-    to?: string;
-  }) {
+  async move(ends: { from?: string; to?: string }) {
+    const { from = this.from, to = this.to } = ends;
     const [, version] = /^version (\d+)$/.exec(to ?? '') ?? [];
 
     if (version) await this.versions.travel(Number(version));
+
+    if (ends.from) this.since = undefined;
+    if (!ends.from && !ends.to) this.commits = undefined;
 
     this.from = from;
     this.to = version ? undefined : to;
@@ -115,10 +118,13 @@ export class Comparison {
     this.isStale = false;
     this.stops = await this.find();
 
-    const has = (id?: string) => this.stops.some((x) => x.id == id);
+    const timeOf = (id?: string) => this.stops.find((x) => x.id == id)?.time;
+    const { since = timeOf(this.from) } = this;
+    const isThere = since != undefined && timeOf(this.from) == since;
 
-    if (!has(this.from) || this.from == saved) this.from = undefined;
-    if (!has(this.to)) this.to = undefined;
+    this.since = since;
+    if (!isThere || this.from == saved) this.from = undefined;
+    if (timeOf(this.to) == undefined) this.to = undefined;
 
     const { from = saved, to = now } = this;
     const error = await this.show(from, to);
@@ -197,7 +203,11 @@ export class Comparison {
         read: async () => disk.source
       });
 
-    const commits = await commitsOf(file);
+    if (this.written != disk.time) this.commits = undefined;
+
+    this.written = disk.time;
+
+    const commits = await (this.commits ??= commitsOf(file));
     const opened = versions[0]!.time;
 
     for (const commit of commits) if (commit.time > opened) put(commit);

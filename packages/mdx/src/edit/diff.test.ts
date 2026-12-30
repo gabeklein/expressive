@@ -179,3 +179,66 @@ it('will mark items that go over several lines', async () => {
     2
   ]);
 });
+
+it('will show a whole list again if what was removed cannot be marked', async () => {
+  for (const [code, item] of [
+    ['import {X} from "./x"\n\n', '<X />'],
+    ['import {X} from "./x"\n\n', '<X>\n  Text.\n  </X>'],
+    ['export const a = 1\n\n', '{a}'],
+    ['', '---'],
+    ['', '```\n  code\n  ```']
+  ]) {
+    const [shown] = await show(
+      `${code}- one\n- two\n\n  ${item}\n- three\n`,
+      '- one\n- three\n'
+    );
+
+    expect(shown).toContain('[ins: - one\n- three]');
+    expect(shown).toContain('[del: ');
+    expect(String(shown).replace(/\[del: [^]*?\n?```\]/g, '')).not.toMatch(
+      /<X|\{a\}/
+    );
+  }
+});
+
+it('will not take the number of an item for its text', async () => {
+  expect(
+    await show(
+      '1. alpha\n2. beta\n3. gamma\n4. delta\n',
+      '1. alpha\n2. gamma\n3. delta\n'
+    )
+  ).toEqual(['1. alpha\n2. {-beta-}\n2. gamma\n3. delta', 1]);
+});
+
+it('will mark all of a text with little left, and an address whole', async () => {
+  const kept = '> One long enough that both quotes are paired by it.\n>\n';
+
+  expect(
+    await show(`${kept}> a b c d e f\n`, `${kept}> a u v w x y\n`)
+  ).toEqual([`${kept}> {-a b c d e f-}{+a u v w x y+}`, 1]);
+  expect(await show(`${kept}> ## Item\n`, `${kept}> Item\n`)).toEqual([
+    `[del: ${kept}> ## Item]\n\n[ins: ${kept}> Item]`,
+    1
+  ]);
+  expect(await show('One a b c d.\n', 'One v w x y.\n')).toEqual([
+    '[del: One a b c d.]\n\n[ins: One v w x y.]',
+    2
+  ]);
+  expect(
+    await show('See https://a.dev/one now.\n', 'See https://a.dev/two now.\n')
+  ).toEqual(['See {-https://a.dev/one-}{+https://a.dev/two+} now.', 1]);
+});
+
+it('will mark a row or an item removed with nothing in it', async () => {
+  const table = (row = '') => `| a | b |\n| - | - |\n${row}| 3 | 4 |\n`;
+
+  expect(await show(table('|  | 2 |\n'), table())).toEqual([
+    table('|  | {-2-} |\n').trim(),
+    1
+  ]);
+
+  const [shown, count] = await show('- one\n-\n- three\n', '- one\n- three\n');
+
+  expect(shown).not.toContain('[del');
+  expect(count).toBe(1);
+});

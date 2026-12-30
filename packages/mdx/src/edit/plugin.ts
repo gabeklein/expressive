@@ -71,7 +71,9 @@ export default function edit(): Plugin {
   let base = '/';
   let queue: Promise<unknown> = Promise.resolve();
   let comparison: Comparison | undefined;
-  let comparing: WebSocketClient | undefined;
+  /** Browsers on the page compared, and those that disconnected. */
+  const viewers = new Set<WebSocketClient>();
+  const gone = new WeakSet<WebSocketClient>();
   let leaving: ReturnType<typeof setTimeout> | undefined;
 
   /** Whether a file's page shows two versions of it. */
@@ -112,19 +114,27 @@ export default function edit(): Plugin {
 
     if (!page) throw new Refused('The page is out of date - reload it.');
 
-    if (page != comparison?.versions) {
-      await close();
-      comparison = new Comparison(page, () => reload(page.file));
-    }
+    const isOpen = page == comparison?.versions;
+    const next = isOpen
+      ? comparison!
+      : new Comparison(page, () => reload(page.file));
 
-    await comparison!.move(ends);
+    await next.move(ends);
+    if (!isOpen) await close();
+    comparison = next;
     await update();
   }
 
   /** Keeps what is compared open for as long as a page is there. */
   function show(client: WebSocketClient) {
+    if (!gone.has(client)) viewers.add(client);
+
     clearTimeout(leaving);
-    comparing = client;
+    if (!viewers.size) leaving = setTimeout(() => void inTurn(leave), GRACE);
+  }
+
+  async function leave() {
+    if (!viewers.size) await close();
   }
 
   async function update() {
@@ -134,8 +144,8 @@ export default function edit(): Plugin {
   async function close() {
     const file = comparison?.versions.file;
 
-    clearTimeout(leaving);
-    comparison = comparing = undefined;
+    comparison = undefined;
+    viewers.clear();
 
     if (!file) return;
 
@@ -170,7 +180,7 @@ export default function edit(): Plugin {
 
       if (comparison) {
         const { page } = comparison;
-        const isNew = client != comparing && ask.pages.includes(page);
+        const isNew = !viewers.has(client) && ask.pages.includes(page);
 
         if (isNew) show(client);
         comparison.isStale = isNew;
@@ -320,9 +330,8 @@ export default function edit(): Plugin {
       );
 
       server.ws.on('vite:client:disconnect', (_: unknown, client) => {
-        if (client != comparing) return;
-
-        leaving = setTimeout(() => void inTurn(close), GRACE);
+        gone.add(client);
+        if (viewers.delete(client)) show(client);
       });
     }
   };
