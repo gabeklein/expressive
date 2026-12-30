@@ -735,6 +735,27 @@ console.log(String(admins));
 
 `String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
 
+A table of a class with a `static subset` reaches only its rows, in a select, count, update or delete:
+
+```ts
+class Admin extends User {
+  static subset = { role: "admin" };
+}
+
+await Query(where => {
+  const admin = where(Admin);
+
+  where(admin).update({ age: 40 });
+});
+```
+
+- No condition widens it - a group of alternatives applies within it.
+- A left-joined table is scoped in its join: a row it leaves without a match is kept.
+- A relation to such a class finds only rows inside it. One outside is missing, as when an entity loads it: a required relation drops the row from the query, a nullable one reads `undefined`.
+- An insert takes the subset's values over those given.
+- An update may write a column the subset names, as `Admin.update(filter, data)` may, moving the row out of it.
+- A subset naming a property that is `undefined`, or not a column, throws.
+
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 
 ```ts

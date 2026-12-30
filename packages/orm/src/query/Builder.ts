@@ -1,5 +1,6 @@
 import { Field, omits, row } from '../Field';
 import type { Type } from '../Type';
+import { buildConstraints, Where } from '../where';
 import { Query } from './Query';
 import { Cond, DataField, DataTable, Expression, Group, Parameter, QueryTemplate, render, Value } from './Value';
 
@@ -242,7 +243,8 @@ class Builder {
   /**
    * Add an entity class as a table, returning its column proxy.
    *
-   * `arg2` true left joins; an object inserts.
+   * `arg2` true left joins; an object inserts, the class's subset filled in.
+   * Rows are not kept to the subset - a `Query` function's `where(Class)` does that.
    */
   use(type: Query.Table, arg2?: boolean | {}, ...rest: {}[]): {} {
     if (!this.connection)
@@ -309,9 +311,10 @@ class Builder {
 
   insert(table: Builder.ITable, input: Record<string, unknown>){
     const inserts: Builder.Insert = new Map();
+    const { subset = {} } = table.type as Type.Class;
 
     for (const [key, field] of table.fields)
-      this.put(inserts, field, input[key]);
+      this.put(inserts, field, key in subset ? subset[key] : input[key]);
 
     this.inserts.set(table, inserts);
   }
@@ -560,8 +563,37 @@ function relate(query: Builder, relation: Field, entity: Query.Table){
 
   RELATED.add(table);
   table.joins.push(new Cond(proxy.id, "=", relation, true));
+  scope(query, table);
 
   return table;
+}
+
+/** Keep a table to its class's subset - in its join when left joined, else as filters. */
+function scope(query: Builder, table: Builder.ITable){
+  const { name, subset = {} } = table.type as Type.Class;
+
+  if (query.inserts.has(table))
+    return;
+
+  for (const key in subset) {
+    const missing = [subset[key]].flat().some(value => value === undefined || value instanceof Where && value.skip);
+
+    if (missing || !table.fields.has(key))
+      throw new Error(`${name}.subset.${key} needs a column and a value.`);
+  }
+
+  for (const [key, op, value = null] of buildConstraints(subset)) {
+    if (op == "asc" || op == "desc")
+      continue;
+
+    const not = op == "!=" || op == "IS NOT NULL";
+    const cond = new Cond(table.fields.get(key)!, not ? "<>" : op == "IS NULL" ? "=" : op, value);
+
+    if (table.optional)
+      table.joins.push(cond);
+    else
+      query.filters.add(cond);
+  }
 }
 
 function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = ""){
@@ -639,5 +671,6 @@ export {
   MISSING,
   NESTED,
   relate,
+  scope,
   thenable
 };

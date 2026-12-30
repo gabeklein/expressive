@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder, thenable } from './Builder';
+import { Builder, scope, thenable } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -286,8 +286,13 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
 
 function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
   function where(arg1: any, ...rest: any[]): any {
-    if (typeof arg1 == "function")
-      return builder.use(arg1, ...rest);
+    if (typeof arg1 == "function") {
+      const proxy = builder.use(arg1, ...rest);
+
+      scope(builder, builder.tables.get(proxy)!);
+
+      return proxy;
+    }
 
     if (arg1 instanceof Field)
       return builder.field(arg1);

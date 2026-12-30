@@ -1,7 +1,7 @@
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
-import { Builder } from './Builder';
+import { Builder, scope } from './Builder';
 import { Computed } from './Computed';
 import { Cond, type Expression, now, Parameter } from './Value';
 
@@ -196,7 +196,11 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
 
       admit(found);
       types.push(found);
-      proxies.push(builder.use(found, !!i && table.optional === true) as Record<string, unknown>);
+
+      const proxy = builder.use(found, !!i && table.optional === true) as Record<string, unknown>;
+
+      scope(builder, builder.tables.get(proxy)!);
+      proxies.push(proxy);
     }
 
     if (builder.tables.size != i + 1)
@@ -275,14 +279,13 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     const ahead = table.joins.some(({ right }) => right instanceof Field && right.table !== table && !reaches(right));
 
     const type = types[i];
-    const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
 
     if (ahead || i && !joined)
       throw new RemoteError("invalid", i
         ? `${type.name} needs its own column equal to a column of a table before it.`
         : `A condition between two columns starts with the joined table's.`);
 
-    for (const [name, op, value] of [...subset, ...scopes.get(type)!]) {
+    for (const [name, op, value] of scopes.get(type)!) {
       const left = table.fields.get(name)!;
       const nothing = op == "IS NULL" || op == "IS NOT NULL";
       const cond = new Cond(left, nothing ? op == "IS NULL" ? "=" : "<>" : op, nothing ? null : stored(left, value));

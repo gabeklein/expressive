@@ -8,7 +8,7 @@ import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { desc, equal, Where } from './where';
+import { buildConstraints, desc, equal, Where } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -636,9 +636,10 @@ abstract class Type extends Model {
   /** Schema qualifying the table, as `schema.table`. */
   static schema?: string;
   /**
-   * Values every row of this class holds - merged into inserts and into every query filter.
+   * Values every row of this class holds - merged into inserts and into every query filter, a `Query`'s included.
    *
    * Scopes a subclass to part of a shared table - a subclass without fields of its own takes its parent's `table`.
+   * In a `Query` each table added from the class, or joined through a relation to it, reaches only rows inside it, a left-joined one in its join. One without a value for a property throws there.
    * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`) and instance writes (`set`, `delete`) are not.
    * `Insert` still types the fields as required.
    *
@@ -1698,7 +1699,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
-    const self = from(type);
+    const self = this.use(type) as Query.From;
     const { fields } = this.tables.get(self)!;
 
     for (const [key, op, value] of constraints) {
@@ -1767,33 +1768,8 @@ async function deleteWhere(type: typeof Type, where: Type.Filter<any>){
   return count;
 }
 
-function buildConstraints(where: Type.Filter<any>) {
-  const constraints: Type.Constraint[] = [];
-
-  for (const key in where) {
-    let field = where[key] as Where | Where[];
-
-    if (!Array.isArray(field))
-      field = [field];
-
-    for (const val of field) {
-      if (val === undefined || val instanceof Where && val.skip)
-        continue;
-
-      constraints.push(
-        val instanceof Where ? [key, val.op || "=", val.value] :
-        val === null ? [key, "IS NULL", undefined] :
-        [key, '=', val]
-      )
-    }
-  }
-
-  return constraints;
-}
-
 export {
   adopt,
-  buildConstraints,
   ordering,
   root,
   narrow,

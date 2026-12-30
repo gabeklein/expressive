@@ -1,3 +1,5 @@
+import type { Type } from './Type';
+
 /** A filter operator and its value, from `equal`, `isIn` and the other operator helpers. */
 class Where {
   skip?: boolean;
@@ -47,7 +49,32 @@ const isIn = (values: any[]) => new Where('IN', values);
  */
 const notIn = (values: any[]) => new Where('NOT IN', values);
 
+function buildConstraints(where: Type.Filter<any>) {
+  const constraints: Type.Constraint[] = [];
+
+  for (const key in where) {
+    let field = where[key] as Where | Where[];
+
+    if (!Array.isArray(field))
+      field = [field];
+
+    for (const val of field) {
+      if (val === undefined || val instanceof Where && val.skip)
+        continue;
+
+      constraints.push(
+        val instanceof Where ? [key, val.op || "=", val.value] :
+        val === null ? [key, "IS NULL", undefined] :
+        [key, '=', val]
+      )
+    }
+  }
+
+  return constraints;
+}
+
 export {
+  buildConstraints,
   Where,
   equal,
   greaterThan,

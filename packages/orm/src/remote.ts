@@ -4,9 +4,9 @@ import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { buildConstraints, ordering, root, select, Type } from './Type';
+import { ordering, root, select, Type } from './Type';
 import { query } from './query/unpack';
-import { Where } from './where';
+import { buildConstraints, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
