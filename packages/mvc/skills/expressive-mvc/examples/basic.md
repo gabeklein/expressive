@@ -196,7 +196,7 @@ import { Component } from '@expressive/mvc';
 
 class Search extends Component {
   query = '';
-  results = [];
+  results: string[] = [];
   loading = false;
 
   async search() {

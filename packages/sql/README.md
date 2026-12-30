@@ -42,10 +42,13 @@ await gabe.set({ name: "Gabriel" });
 await db.close();
 ```
 
-`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns and checks existing ones. SQLite cannot add a `unique` column or one defaulting to `"NOW"`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sqlite-hosts).
+`SQLiteConnection.new(types, filename?)` or `SQLiteConnection.new(types, { source?, timestamps? })` binds the classes; awaiting it creates missing tables, adds missing columns, indexes and `unique`, and checks existing columns. SQLite cannot add a new `unique` column or a required one defaulting to `sql.now`; `sync` reports those. Omit `filename` for an in-memory database. `timestamps` is `"ms"` (default), `"seconds"` or `"iso"` - see [Datatypes](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#datatypes). As `source`, pass an `Engine` for any other SQLite host - see [SQLite hosts](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#sqlite-hosts).
 
 ## Also here
 
+- `db.raw` - tagged templates for a statement `Query` can't express, each value bound as a parameter. See [Query](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#query).
+- `sqlite(file, { migrations, seed })` - opens a file as an `Engine`, applying `.sql` migrations. See [Migrations](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#migrations).
+- `expressive sql check` and `sync` - compare or update a database from the command line. See [Command line](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#command-line).
 - `Connection` - the SQL connection base: orm's floor implemented over `Query`, so a dialect supplies `prepare` (with a `Generator` subclass) and `sync`.
 - `Generator` - renders a `Query` builder as SQL.
 - Driver seams - `Builder`, `DataTable`, `DataField`, `Parameter`, `Computed`, `QueryTemplate`, `Where` - import from `@expressive/orm/driver`. A dialect package lists `@expressive/orm` as a direct dependency, at the range this package depends on.

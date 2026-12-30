@@ -63,8 +63,6 @@ const Project = () => {
   const { match } = Route.get();
 
   if (match) return <p>Project: {match.id}</p>;
-
-  return null;
 };
 
 const ProjectNotFound = () => <p>No project page matches this URL.</p>;

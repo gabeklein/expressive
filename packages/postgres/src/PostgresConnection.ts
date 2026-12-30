@@ -111,7 +111,7 @@ export abstract class PostgresConnection extends Connection {
   }
 
   prepare(from: Builder | string) {
-    const sql = typeof from == "string" ? from : String(new PostgresGenerator(from));
+    const sql = typeof from == "string" ? typed(from) : String(new PostgresGenerator(from));
 
     const send = async (params?: any[]) => {
       await this.idle();
@@ -136,6 +136,17 @@ export abstract class PostgresConnection extends Connection {
         : async (params?: any[]) => (await send(params)).affectedRows || 0,
       toString: () => format(sql, { language: 'postgresql', keywordCase: "upper" })
     };
+  }
+
+  get raw(): Connection.Raw {
+    const raw = super.raw;
+    const { list, sql } = raw;
+
+    return Object.assign(raw, {
+      list: (values: unknown[]) => Array.isArray(values) && !values.length
+        ? sql`(SELECT NULL /* expressive: empty list */ WHERE FALSE)`
+        : list(values)
+    });
   }
 
   protected param(index: number){
@@ -363,15 +374,15 @@ export abstract class PostgresConnection extends Connection {
         SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count, (
           SELECT c.relkind = 'f' OR EXISTS (SELECT FROM unnest(p.partattrs::int2[]) part WHERE part <> a.attnum)
           FROM pg_class c
-          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = '${column}'
+          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = ${text(column)}
           LEFT JOIN pg_partitioned_table p ON p.partrelid = c.oid
-          WHERE c.oid = '"${table}"'::regclass
+          WHERE c.oid = ${text(`"${table}"`)}::regclass
         ) AS barred, (
           SELECT c.relname
           FROM pg_index i
           JOIN pg_class c ON c.oid = i.indexrelid
           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-          WHERE i.indrelid = '"${table}"'::regclass AND a.attname = '${column}' AND ${ALONE} AND i.indpred IS NOT NULL
+          WHERE i.indrelid = ${text(`"${table}"`)}::regclass AND a.attname = ${text(column)} AND ${ALONE} AND i.indpred IS NOT NULL
           LIMIT 1
         ) AS partial
         FROM "${table}"
@@ -509,6 +520,13 @@ function datatype(field: Field){
   return connection(field)._storage(field);
 }
 
+function typed(sql: string){
+  return sql.replace(
+    /\b(NOT\s+)?IN\s*\(SELECT NULL \/\* expressive: empty list \*\/ WHERE FALSE\)/gi,
+    (_, not) => not ? "OPERATOR(<>) ALL('{}')" : "OPERATOR(=) ANY('{}')"
+  );
+}
+
 function definition(field: Field){
   const {
     column,
@@ -588,7 +606,7 @@ function uniqueStep(field: Field): Connection.Step {
         IF NOT EXISTS (
           SELECT FROM pg_index i
           JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-          WHERE i.indrelid = '"${table}"'::regclass AND a.attname = '${column}' AND ${UNIQUE}
+          WHERE i.indrelid = ${text(`"${table}"`)}::regclass AND a.attname = ${text(column)} AND ${UNIQUE}
         ) THEN
           ALTER TABLE "${table}" ADD UNIQUE ("${column}");
         END IF;
@@ -639,6 +657,10 @@ function parse(payload: string): Connection.Change | undefined {
   }
 }
 
+function text(value: string){
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 function literal(field: Field, value: unknown){
   if (value === "NOW" || value === now)
     return current(field);
@@ -649,7 +671,7 @@ function literal(field: Field, value: unknown){
   const encoded = connection(field)._encode(field, field.set(value));
 
   return typeof encoded == "string"
-    ? `'${encoded.replace(/'/g, "''")}'`
+    ? text(encoded)
     : String(encoded);
 }
 

@@ -1872,6 +1872,7 @@ describe("plan", () => {
       "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL);" +
       "CREATE INDEX plain ON user (email);" +
       "CREATE UNIQUE INDEX pair ON user (email, id);" +
+      "CREATE UNIQUE INDEX part ON user (email, id) WHERE id > 1;" +
       "CREATE UNIQUE INDEX expression ON user (lower(email));" +
       "INSERT INTO user VALUES (1, 'a'), (2, 'b'), (3, 'c');"
     );
@@ -2019,6 +2020,27 @@ describe("plan", () => {
     await SQLiteConnection.new([Next], { source: db }).sync(true, true);
 
     expect(await db.all("PRAGMA index_list(user)")).toEqual([expect.objectContaining({ origin: "u" })]);
+    await conn.close();
+  })
+
+  it("will keep an index one class adds to a table another rebuilds", async () => {
+    class User extends Type {
+      email = str(unique);
+      name = str(index);
+    }
+
+    class Aged extends Type {
+      static table = "user";
+      age = num();
+    }
+
+    const { conn, db } = await open([User, Aged],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, age TEXT NOT NULL);"
+    );
+
+    await conn.sync(true, true);
+
+    expect((await db.all("PRAGMA index_list(user)")).map(({ name }) => name).sort()).toEqual(["user.email.unique", "user_name"]);
     await conn.close();
   })
 

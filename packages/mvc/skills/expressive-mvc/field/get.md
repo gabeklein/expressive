@@ -90,7 +90,7 @@ Per-overload contract: JSDoc on hover, or `node_modules/@expressive/mvc/dist/fie
 
 - All `get()` properties are **non-enumerable** (hidden from `Object.keys()`, spread, and `ref(this)`).
 - Upstream walks ancestors by depth - each ancestor, then siblings under it, then the next ancestor up; the nearest match wins, an ancestor beats a sibling at its own level. A provider in a context layer between this instance and the matched ancestor beats the ancestor. The context hierarchy is the fallback.
-- Siblings under one parent resolve regardless of field order - a required lookup waits for the activating ancestor to finish before throwing.
+- Siblings under one parent resolve regardless of field order - a required lookup waits for the activating ancestor to finish; finding nothing then, it throws and the ancestor is destroyed.
 - Never resolves to itself.
 - The upstream callback is not reactive - the upstream's own value changes do not re-run it.
 - Downstream callbacks run cleanup before both target and recipient are destroyed.

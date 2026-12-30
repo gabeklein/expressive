@@ -23,7 +23,7 @@ Nothing starts on its own. A class wanting a run on creation writes `new() { thi
 
 ## Runs repeat
 
-A finished run returns status to `idle`; the next `run()` starts a fresh run with its own ids. Instance fields persist across runs. `runs` counts finished runs - ended, failed or stopped. `status` `stopped`/`failed` and `error` hold until the next run starts.
+A finished run returns status to `idle`; the next `run()` starts a fresh run with its own ids. Instance fields persist across runs. `runs` counts finished runs - ended, failed, stopped or aborted. `status` `stopped`/`aborted`/`failed` and `error` hold until the next run starts.
 
 ```ts
 await agent.run('write notes');
@@ -89,7 +89,7 @@ async run(ref: LoraRef) {
 ```
 
 - Before `await this`, `run` is an ordinary step - its writes and calls are its entry, committed there; what it scheduled starts then. Awaiting anything else first fails the run (`run awaited work before its plan - it takes arguments, calls steps and awaits this.`) - work belongs in steps, so the durable tier can re-enter `run` without redoing any. The check is the [lateness guard](steps.md#the-first-step-call-ends-the-steps-work)'s: an await settling within a few microtasks slips through.
-- `await this` resolves once the plan drains or `then.end()` ends it; it rejects with the failure or the `'Stopped'` error, after the unwind.
+- `await this` resolves once the plan drains or `then.end()` ends it; it rejects with the failure, or the `'Stopped'` or `'Aborted'` error, after the unwind.
 - After it, `run` is the tail: it reads fields and returns or throws. Step calls throw, as through any settled step; writes are unmanaged.
 - The run settles with what `run` returns or throws. `then.status` and `then.error` record what the plan did, so the two can disagree: a tail catching a failure resolves the run while status stays `failed` - a handled rejection; one throwing after a clean plan fails it.
 - The tail is where cleanup on every outcome goes - `try`/`catch`/`finally` around `await this` ([hooks.md](hooks.md#cleanup)). A run without `await this`, or failing before `run` reaches it, has no tail.

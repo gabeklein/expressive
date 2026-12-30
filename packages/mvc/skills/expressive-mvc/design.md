@@ -65,7 +65,7 @@ The React adapter does not store instance values in `useSyncExternalStore` - ext
 
 Each subscription exposes a scalar revision to `useSyncExternalStore` for pre-commit validation. A write invalidating a subscriber advances its revision; a yielded render attempt then fails React's consistency check and restarts rather than committing mixed instance revisions. A racing write costs that attempt its time-slicing, never consistency.
 
-The supported floor is React 16.14 (for `react/jsx-runtime`). Validation runs on 18+. Hosts without `useSyncExternalStore` (React 16.14-17, preact) do not yield mid-render, so a write cannot interleave and validation is skipped. Verification is browser-level, not inferred: the acceptance harness drives a real concurrent root, with a negative control that tears on every run once the validation call is removed.
+The supported floor is React 16.14 (for `react/jsx-runtime`). Validation runs on 18+. Hosts without `useSyncExternalStore` (React 16.14-17, preact) do not yield mid-render, so a write cannot interleave and validation is skipped. Verified once in Chromium on a real concurrent root, against a negative control that tore on every run with the validation call removed; unit tests cover it since.
 
 ## Computed self-reference
 

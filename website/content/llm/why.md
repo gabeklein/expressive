@@ -1,6 +1,6 @@
 # Why Expressive MVC - The Working Case
 
-The argument for adopting Expressive MVC, stated concretely. Companion to [comparisons.md](comparisons.md) (head-to-head positioning) and [design.md](design.md) (rationale behind individual design choices). Claims here describe the common case; the honest boundaries are stated inline and the [audit guide](examples/audit.md) lists the cases where the recommendation is to not adopt.
+The argument for adopting Expressive MVC, stated concretely. This page covers the core and its renderers; [stack.md](/llm/stack.md) covers a whole app, from database to screen. Companion to [comparisons.md](/llm/comparisons.md) (head-to-head positioning) and [design.md](/llm/expressive-mvc/design.md) (rationale behind individual design choices). The limits are stated inline and the [audit guide](/llm/expressive-mvc/examples/audit.md) lists the cases where the recommendation is to not adopt.
 
 ## Code that is cheap to read - for people and for agents
 
@@ -20,23 +20,25 @@ The payoff compounds with codebase size: repeated logic collapses into shared ba
 
 A component that accumulates fetches, derived values, handlers, and effects is unambiguous developer friction: slow to review, prone to merge conflicts, a re-render blast radius that grows with every added concern, and - increasingly relevant - an oversized context window cost for any agent asked to modify it safely.
 
-Expressive's answer is mechanical rather than aspirational. State and behavior hoist into a class - a `Component` when intrinsic to one view, a provided `Model` when shared - and views shrink to projections subscribing to exactly the fields they read. Splitting a large Component costs nothing: it provides itself, so extracted views call `.get()`. Because any component anywhere in the tree can subscribe to a domain model at the same cost (`Cart.get()`), there is no gravitational pull to keep logic in one giant component "where the state already is." The [refactoring guide](react/refactor.md) documents the extraction as a step-by-step algorithm - ownership triage, dependency snapshots, review checklist - precisely so that agents can execute it without judgment calls.
+Expressive's answer is mechanical rather than aspirational. State and behavior hoist into a class - a `Component` when intrinsic to one view, a provided `Model` when shared - and views shrink to projections subscribing to exactly the fields they read. Splitting a large Component costs nothing: it provides itself, so extracted views call `.get()`. Because any component anywhere in the tree can subscribe to a domain model at the same cost (`Cart.get()`), there is no gravitational pull to keep logic in one giant component "where the state already is." The [refactoring guide](/llm/expressive-react/refactor.md) documents the extraction as a step-by-step algorithm - ownership triage, dependency snapshots, defaults for the ambiguous cases, review checklist - so an agent can follow it.
 
 ## MVC run in React, not a React state hook
 
-Ownership lives in classes, never in hook calls, so the class tree is host-independent: it runs headless under `App.new()` (tests, scripts, agents), renders under React, and renders under `@expressive/dom` - a small port ([dom.md](dom.md)). Hooks stay usable at the edges, where code stops being portable.
+Ownership lives in classes, never in hook calls, so the class tree is host-independent: it runs headless under `App.new()` (tests, scripts, agents), renders under React, and renders under `@expressive/dom` - a small port ([dom.md](/llm/dom.md)). Hooks stay usable at the edges, where code stops being portable.
 
-## A standard library, not a stack
+## A standard library for classes
 
 Teams reach for third-party packages to fill React's gaps, and each dependency imports opinions, API churn, and lockfile weight along with its feature. Expressive covers the everyday core of that list with primitives:
 
-- **Async data with Suspense** - `set(fetchUser)` makes a field that suspends until resolved and integrates error boundaries; the common data-fetching case ships without a query library.
+- **Async data with Suspense** - `set(fetchUser)` makes a field that suspends until resolved and integrates error boundaries; load-once data needs no query library.
 - **Shared/global state** - instances in context (`<Component for={Class}>`, `.get()` lookup, module-scope singletons) replace store libraries for app state.
 - **Reactive collections** - `map()` and `has()` give keyed collections and object pools with per-entry reactivity, the cases that otherwise motivate normalization helpers.
 - **Form and widget state** - `Component` binds props, state, and rendering into one testable unit for form inputs and stateful widgets.
 
-All of the above ship in `@expressive/mvc` with the `@expressive/react` adapter - one install, one mental model. Routing is deliberately *not* part of that claim: `@expressive/url` is a separate, more opinionated package built on the same primitives, and it should be evaluated on its own terms rather than counted as bundled scope.
+All of the above ship in `@expressive/mvc` with the `@expressive/react` adapter - one install, one mental model.
 
-The honest boundary: these are not feature-complete replacements for the libraries at their most advanced - there is no persistent normalized cache with cross-session invalidation (TanStack Query's deep end), no time-travel devtools (Redux's). The claim is that the everyday core of what teams install those packages for is covered by the library's own primitives, with one mental model instead of five and no additional dependencies to version, configure, and reconcile.
+The same primitives carry further, in packages added one at a time: routing (`@expressive/url`), component styles (`style()`, in both renderers), server calls (`@expressive/rpc`), database entities that are themselves Models (`@expressive/sql`, `@expressive/postgres`), multi-step processes (`@expressive/steps`), and all of it as one app (`@expressive/web`). Each is evaluated on its own terms in [stack.md](/llm/stack.md).
+
+These are not feature-complete replacements for specialist libraries at their most advanced. In a client talking to someone else's API there is no normalized cache with background revalidation (TanStack Query's deep end), and there are no time-travel devtools (Redux's). The claim is that the everyday core of what teams install those packages for is covered with one mental model instead of five.
 
 The [examples corpus](https://expressive.dev/examples) exists to demonstrate this scope end to end: fetching, async orchestration, error boundaries, forms, collections, and global state - each a complete, runnable program whose full source is served on its page.

@@ -1,6 +1,6 @@
 import './App.css';
 
-import { Component, get } from '@expressive/mvc';
+import type { Component } from '@expressive/mvc';
 import { Link, Route, Router } from '@expressive/url';
 
 export default () => (
@@ -40,30 +40,20 @@ const Frame = (props: { children?: Component.Node }) => (
   </>
 );
 
-class Home extends Component {
-  render() {
-    return <p>Welcome. Pick a link - navigation is in-memory here.</p>;
-  }
-}
+const Home = () => <p>Welcome. Pick a link - navigation is in-memory here.</p>;
 
-class About extends Component {
-  render() {
-    return <p>Each view is its own Component, matched by its Route.</p>;
-  }
-}
+const About = () => <p>Each view is its own component, matched by its Route.</p>;
 
 const NewUser = () => <p>Create a user.</p>;
 
 const NotFound = () => <p>No page matches this URL.</p>;
 
-class User extends Component {
-  route = get(Route);
+const User = () => {
+  const { match } = Route.get();
 
-  render() {
-    return (
-      <p>
-        Param <code>name</code> = <b>{this.route.match?.name}</b>
-      </p>
-    );
-  }
-}
+  return (
+    <p>
+      Param <code>name</code> = <b>{match?.name}</b>
+    </p>
+  );
+};

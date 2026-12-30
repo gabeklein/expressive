@@ -1,6 +1,6 @@
 ---
 name: expressive-sql
-description: Expressive ORM on SQL (@expressive/sql) - SQLiteConnection with a built-in or custom Engine, sync and plan, the expressive sql CLI, the sql.* datatype shorthand and codecs, and the SQL Connection and Generator base for dialects. Use when connecting entities to SQLite, choosing column datatypes, syncing or checking a schema, plugging in a SQLite host, or writing a SQL driver.
+description: Expressive ORM on SQL (@expressive/sql) - SQLiteConnection with a built-in or custom Engine, sync and plan, .sql migrations, raw SQL through db.raw, the expressive sql CLI, the sql.* datatype shorthand and codecs, and the SQL Connection and Generator base for dialects. Use when connecting entities to SQLite, choosing column datatypes, syncing or checking a schema, running raw SQL, plugging in a SQLite host, or writing a SQL driver.
 ---
 
 # @expressive/sql
@@ -11,7 +11,7 @@ Expressive ORM on SQL, with embedded SQLite. Re-exports `@expressive/orm` - enti
 npm install @expressive/sql @expressive/mvc
 ```
 
-SQLite is built into Bun (`bun:sqlite`) and Node 24 (`node:sqlite`). Elsewhere add `better-sqlite3` or `sqlite3`; the first found is used. Any other SQLite is an `Engine` the app writes - see [Hosts](#hosts). For Postgres and live rows install `@expressive/postgres` (skill `expressive-postgres`).
+SQLite is built into Bun (`bun:sqlite`) and Node 24 (`node:sqlite`). Elsewhere add `better-sqlite3` or `sqlite3`; the first found is used. Ordering by a nullable column needs SQLite 3.30+. Any other SQLite is an `Engine` the app writes - see [Hosts](#hosts). For Postgres and live rows install `@expressive/postgres` (skill `expressive-postgres`).
 
 ## Connect
 
@@ -113,18 +113,18 @@ const removed = await run`
 - `get<T>` - runs the statement and resolves its rows as the engine returns them - column names as written, values not converted. `T` types them without checking; it defaults to `Record<string, unknown>`.
 - `sql` - a fragment; it doesn't run. A value is one parameter, an array or object included - JSON text on SQLite, the driver's own encoding on Postgres. A nested fragment renders in place, its values bound in order; `` sql`` `` is an empty one. A fragment from another connection throws.
 - `all(...)` / `any(...)` - fragments joined with AND / OR, in parentheses. `false`, `null`, `undefined`, `0` and `''` are skipped, so `` cond && sql`...` `` reads as optional. None left renders `TRUE` for `all`, `FALSE` for `any`. Anything else - a plain string included - throws; write fixed conditions as fragments.
-- `list(values)` - an `IN` operand list, `(?, ?, ?)`. An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Use it only for `IN` - a bare array stays one value. One parameter per value counts against the host's limit.
+- `list(values)` - an `IN` operand list, `(?, ?, ?)`. An empty list matches nothing under `IN` and everything under `NOT IN`; on Postgres only those two take one against a column that isn't text. Use it only for `IN` - a bare array stays one value. One parameter per value counts against the host's limit.
 - On SQLite, a Date binds in the connection's `timestamps` storage, a boolean as 0 or 1.
-- A failure rejects with `Error running SQL: <message>` and the statement; `String(statement)` is the statement, formatted, and `String(fragment)` its text.
+- A failure rejects with `Error running SQL: <message>` and the statement on SQLite, the driver's error on Postgres; `String(statement)` is the statement, formatted, and `String(fragment)` its text.
 - `db.prepare(text)` takes rendered SQL in the dialect's own placeholders, as `run` and `get` do underneath - `.all(params)` and `.run(params)`.
-
 - Neither a statement from `run` or `get` nor a function nests in a template - interpolating one throws. For a subquery, nest a `sql` fragment.
 
 ## Sync
 
 Awaiting a connection runs `sync`:
 
-- Missing tables are created, missing columns, indexes and `unique` added, existing ones checked against the classes. `unique` over repeated values is reported with the count of extra rows. A primary key or whole-table unique index on the column alone counts as `unique`; a composite or expression one does not, so a full index joins it. A partial one alone is reported, `sync(true, true)` included - remove `unique` from the field to keep it, or create a full unique index.
+- Missing tables are created, missing columns, indexes and `unique` added, existing ones checked against the classes. `unique` lands as the index `<table>.<column>.unique`; over repeated values it is reported with the count of extra rows. A primary key or whole-table unique index on the column alone counts as `unique`; a composite or expression one does not, so a full index joins it. A partial one alone is reported, `sync(true, true)` included - remove `unique` from the field to keep it, or create a full unique index.
+- Not checked: `varchar` length, a relation's `onDelete` and `onUpdate` - change those in a migration.
 - A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `UNIQUE`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
 - Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
 - A timestamp column declared INTEGER under `"iso"`, or TEXT under `"ms"` or `"seconds"`, is reported with the `timestamps` option that keeps it. `sync(true, true)` does not convert it - converting would guess the unit.

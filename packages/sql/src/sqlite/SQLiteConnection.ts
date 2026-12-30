@@ -266,6 +266,7 @@ export class SQLiteConnection extends Connection {
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
+    const indexes: Connection.Step[] = [];
     const problems: string[] = [];
 
     for (const type of this.using) {
@@ -325,7 +326,7 @@ export class SQLiteConnection extends Connection {
         const { column } = field;
         const action = `add unique to ${column} on ${table}`;
 
-        if (steps.some(step => step.action == action))
+        if (indexes.some(step => step.action == action))
           continue;
 
         const problem = await this.#partial(field) || await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
@@ -333,7 +334,7 @@ export class SQLiteConnection extends Connection {
         if (problem)
           problems.push(problem);
         else
-          steps.push({
+          indexes.push({
             table,
             column,
             action,
@@ -343,7 +344,7 @@ export class SQLiteConnection extends Connection {
       }
 
       for (const field of await this.unindexed(type))
-        steps.push({
+        indexes.push({
           table,
           column: field.column,
           action: `create index ${indexName(field)} on ${table}`,
@@ -352,7 +353,7 @@ export class SQLiteConnection extends Connection {
         });
     }
 
-    return { steps, problems: [...new Set(problems)] };
+    return { steps: [...steps, ...indexes], problems: [...new Set(problems)] };
   }
 
   protected async apply(steps: Connection.Step[]){

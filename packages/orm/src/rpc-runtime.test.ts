@@ -489,6 +489,38 @@ describe("entity", () => {
     expect(seen).toEqual(["a", "b"]);
   });
 
+  it("will resolve the written columns that changed", async () => {
+    class Post extends Ruled {
+      title = str();
+      body = str(null);
+      rank = num({ fallback: 0 });
+      edited = date.updated();
+    }
+
+    Memory.new({ Post });
+    Post.read = Post.write = () => true;
+    await Post.insert({ title: "a", edited: new Date(5) });
+
+    const { type } = stand(Post);
+
+    class Titled extends type {
+      get label(){
+        return [this.title, this.rank];
+      }
+    }
+
+    const note = await Titled.one();
+
+    note.get((current: Any) => void current.label);
+
+    const done = note.set({ title: "b", rank: 0 });
+
+    await Titled.update(note.id, { title: "b" });
+    note.body = "local";
+
+    await expect(done).resolves.toEqual(["title", "edited"]);
+  });
+
   it("will not apply a write the server refuses", async () => {
     const { type } = notes();
     const note = await type.insert({ title: "a" });
