@@ -245,7 +245,7 @@ function extend(self: Route) {
   const { Fallback, render: frame } = self;
 
   put("render", function (this: Route) {
-    if (DEV) hook(self);
+    if (DEV && !rendering()) hook(self);
 
     return place(this, compose(this, frame), "render");
   });
