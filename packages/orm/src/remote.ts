@@ -6,7 +6,7 @@ import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { ordering, root, select, Type } from './Type';
 import { query } from './query/unpack';
-import { buildConstraints, subsetOf, Where } from './where';
+import { buildConstraints, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
@@ -144,7 +144,7 @@ class Remote extends Connection {
    * Serve requests from a `Remote` through `connection` - returns a handler taking each request, and a context for `check`.
    *
    * A request is validated, then run by the class `connection` binds under its key, as its own statics run:
-   * fields check values, subsets scope every read and write, fixed fields reject updates, and fields defaulting
+   * fields check values, fixed fields reject updates, and fields defaulting
    * to `now` take this side's clock. Hooks run. A refusal is a `Remote.Error` whose `code` says why - see
    * `Remote.Code`; a failure past validation is `Request failed.` with the original as `cause`, so storage
    * details stay here. Errors thrown by `check` or a rule function pass through as they are.
@@ -331,14 +331,6 @@ async function answer(
     for (const part of parts)
       scalar(part, (request.id as Remote.Values)[part.key]);
 
-  const subset = buildConstraints(subsetOf(type));
-
-  if (request.op == "update")
-    for (const [name] of subset)
-      if (name in request.data)
-        throw new RemoteError("invalid", `${type.name}.${name} is fixed by its subset.`);
-
-  const within = [...subset, ...scope];
   const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
 
   const merges = request.op == "insert" && request.conflict?.update || [];
@@ -392,11 +384,11 @@ async function answer(
 
   if (request.op == "insert")
     for (const field of type.fields.values())
-      if (!field.write && !field.nullable && !generated(field) && !(field.key in (type.subset || {})))
+      if (!field.write && !field.nullable && !generated(field))
         throw new RemoteError("denied", `${type.name} can't take an insert.`);
 
   const prepared = request.op == "insert"
-    ? await invalid(() => type.prepare({ ...own(request.data, true), ...subsetOf(type, true) }))
+    ? await invalid(() => type.prepare(own(request.data, true)))
     : undefined;
 
   const patch: Remote.Values = {};
@@ -431,7 +423,7 @@ async function answer(
   try {
     switch (request.op) {
       case "select": {
-        const where = [...request.where, ...within] as Type.Constraint[];
+        const where = [...request.where, ...scope] as Type.Constraint[];
         const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || type.fields.get(name)!.read) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
@@ -448,8 +440,8 @@ async function answer(
         const keyed = !!conflict && existing.every(([, , value]) => value != null);
         const found = async (inside: Type.Constraint[]) => (await select(type, [...existing, ...inside])).length;
 
-        if (keyed && within.length + takeover.length && await found([]) != await found([...within, ...takeover]))
-          throw new RemoteError(scope.length + takeover.length ? "denied" : "invalid", `${type.name} can't take a row outside its ${scope.length + takeover.length ? "rule" : "subset"}.`);
+        if (keyed && scope.length + takeover.length && await found([]) != await found([...scope, ...takeover]))
+          throw outside();
 
         const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
 
@@ -464,7 +456,7 @@ async function answer(
 
       case "update":
       case "remove": {
-        if (within.length && !(await select(type, [["id", "=", key], ...within], 1)).length)
+        if (scope.length && !(await select(type, [["id", "=", key], ...scope], 1)).length)
           return;
 
         if (request.op == "remove")
@@ -625,13 +617,6 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
 
   if (!type["read"] && !type["write"])
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
-
-  try {
-    subsetOf(type);
-  }
-  catch (error) {
-    throw new RemoteError("failed", "Request failed.", error);
-  }
 
   const refuse = () => op == "select"
     ? new RemoteError("denied", `${type.name} can't be read.`)
@@ -800,7 +785,7 @@ async function upsert(type: Entity, conflict: Remote.Conflict): Promise<Connecti
   for (const name of conflict.update || []) {
     const field = type.fields.get(name)!;
 
-    if (!field.fixed && !field.primary && !on.includes(field.column) && !(field.column in set) && !(name in (type.subset || {})))
+    if (!field.fixed && !field.primary && !on.includes(field.column) && !(field.column in set))
       update.push(field.column);
   }
 

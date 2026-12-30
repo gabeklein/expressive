@@ -73,31 +73,8 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
-/** A class's subset, checked to scope by each property it names - and with `insert`, to give a value for each. */
-function subsetOf({ fields, name, subset = {} }: Type.Class, insert?: boolean): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-
-  for (const key in subset) {
-    const given: unknown[] = [values[key] = subset[key]].flat();
-
-    if (!fields.has(key) || !given.length || given.some(value => value === undefined || value instanceof Where && value.skip))
-      throw new Error(`${name}.subset.${key} needs a column and a value.`);
-
-    if (insert && given.some(value => value instanceof Where))
-      throw new Error(`${name}.subset.${key} is a condition - an insert needs a value.`);
-
-    const loose = (value: any) => !!value && typeof value == "object" && value.id == null;
-
-    if ("entity" in fields.get(key)! && given.flatMap(value => value instanceof Where ? value.value : value).some(loose))
-      throw new Error(`${name}.subset.${key} is a relation - it needs an id or an entity, not other fields to match.`);
-  }
-
-  return values;
-}
-
 export {
   buildConstraints,
-  subsetOf,
   Where,
   equal,
   greaterThan,

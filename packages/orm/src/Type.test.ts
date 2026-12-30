@@ -564,18 +564,6 @@ describe("insert", () => {
     await expect(User.insert({})).rejects.toThrow("Missing required field: name");
   })
 
-  it("will apply subset", async () => {
-    class User extends connect() {
-      static subset = { role: "admin" };
-      name = str();
-      role = str();
-    }
-
-    const user = await User.insert({ name: "John" } as any);
-
-    expect(user.role).toBe("admin");
-  })
-
   it("will use schema in ref", async () => {
     class User extends connect() {
       static schema = "app";
@@ -895,18 +883,6 @@ describe("new", () => {
 
     expect(post.id).toBe(1);
     expect(post.status).toBe("draft");
-  })
-
-  it("will apply subset", async () => {
-    class Admin extends connect() {
-      static subset = { role: "admin" };
-      name = str();
-      role = str();
-    }
-
-    const admin = await Admin.new({ name: "John" } as any);
-
-    expect(admin.role).toBe("admin");
   })
 
   it("will reject and destroy on failure", async () => {
@@ -1675,23 +1651,6 @@ describe("keyset", () => {
     expect(select).toHaveBeenCalledTimes(8);
   })
 
-  it("will keep a subset", async () => {
-    class Animal extends connect() {
-      static table = "animal";
-      name = str();
-      kind = str();
-    }
-
-    class Cat extends Animal {
-      static subset = { kind: "cat" };
-    }
-
-    for (const [name, kind] of [["A", "cat"], ["B", "dog"], ["C", "cat"], ["D", "cat"]])
-      await Animal.insert({ name, kind });
-
-    expect(await collect(Cat.query({ name: asc() }, 2))).toEqual([["A", "C"], ["D"]]);
-  })
-
   it("will throw iterating past a row without an order value", async () => {
     class Task extends connect() {
       name = str();
@@ -2366,22 +2325,6 @@ describe("views", () => {
     user.set(null);
 
     await expect(EditUser.get(1)).resolves.toMatchObject({ name: "Ann" });
-  })
-
-  it("will not reuse a row outside its subset", async () => {
-    class User extends connect() {
-      name = str();
-      role = str();
-    }
-
-    class Admin extends User {
-      static subset = { role: "admin" };
-    }
-
-    await User.insert({ name: "Ann", role: "user" });
-    await User.get(1);
-
-    await expect(Admin.get(1)).rejects.toThrow("No Admin found with id 1");
   })
 
   it("will not reuse a row of a class with other fields", async () => {
@@ -3435,6 +3378,103 @@ describe("created and updated", () => {
   })
 })
 
+describe("static subset", () => {
+  const message = "Admin has a static subset, which no longer scopes it - filter where it is used, as where({ role: \"admin\" }).";
+
+  async function ready(){
+    class User extends Type {
+      name = str();
+      role = str();
+    }
+
+    const db = Memory.new([User]);
+
+    await User.insert({ name: "Ann", role: "user" });
+    await User.get(1);
+
+    return { User, db };
+  }
+
+  it("will throw where a class with one is used", async () => {
+    const { User, db } = await ready();
+
+    class Admin extends User {
+      static subset = { role: "admin" };
+    }
+
+    const row = { name: "Ben", role: "admin" };
+
+    expect(() => Admin.get(1)).toThrow(message);
+    expect(() => Admin.fields).toThrow(message);
+    expect(() => Query(where => { where(Admin) })).toThrow(message);
+
+    const release = Model.on({ catch(){} });
+
+    await expect(Admin.new(row)).rejects.toThrow(message);
+    release();
+
+    await expect(Admin.insert(row)).rejects.toThrow(message);
+    await expect(Admin.update(1, row)).rejects.toThrow(message);
+    await expect(Admin.update({ name: "Ann" }, row)).rejects.toThrow(message);
+    await expect(Admin.delete(1)).rejects.toThrow(message);
+    await expect(Admin.delete({ name: "Ann" })).rejects.toThrow(message);
+    await expect(Admin.count()).rejects.toThrow(message);
+    await expect(async () => Admin.query()).rejects.toThrow(message);
+    await expect(async () => Admin.where({ name: "Ann" })).rejects.toThrow(message);
+    await expect(Admin.load()).rejects.toThrow(message);
+    await expect(db.select("user", [])).resolves.toEqual([{ id: 1, name: "Ann", role: "user" }]);
+  })
+
+  it("will throw for one read from a getter, or inherited", async () => {
+    const { User } = await ready();
+
+    class Admin extends User {
+      static get subset(): {} {
+        throw new Error("No tenant.");
+      }
+    }
+
+    class Chief extends Admin {}
+
+    await expect(Admin.count()).rejects.toThrow(message);
+    await expect(Chief.count()).rejects.toThrow("Chief has a static subset");
+  })
+
+  it("will throw for one added after use", async () => {
+    const { User } = await ready();
+
+    class Admin extends User {}
+
+    await expect(Admin.count()).resolves.toBe(1);
+
+    Object.assign(Admin, { subset: { role: "admin" } });
+
+    await expect(Admin.count()).rejects.toThrow(message);
+  })
+
+  it("will throw where a relation or hook reaches one", async () => {
+    const { User } = await ready();
+
+    class Admin extends User {
+      static subset = { role: "admin" };
+    }
+
+    class Post extends Type {
+      author = one(Admin);
+    }
+
+    Memory.new([Post]);
+
+    const stop = Admin.on({ delete(){} });
+
+    await expect(Post.insert({ author: 1 })).rejects.toThrow(message);
+    await expect(Post.count({ author: { name: "Ann" } })).rejects.toThrow(message);
+    await expect(User.delete(1)).rejects.toThrow(message);
+
+    stop();
+  })
+})
+
 describe("query writes", () => {
   let Item: ReturnType<typeof table>;
 
@@ -4159,27 +4199,6 @@ describe("load", () => {
 
     expect(gabe.name).toBe("Gabriel");
     expect(gabe.age).toBe(30);
-  })
-
-  it("will scope to subset", async () => {
-    class Person extends Type {
-      static connection = Memory.new();
-      static table = "person";
-      name = str();
-      role = str();
-    }
-
-    class Admin extends Person {
-      static subset = { role: "admin" };
-    }
-
-    await Person.insert({ name: "Gabe", role: "admin" });
-    await Person.insert({ name: "Ann", role: "user" });
-
-    const admins = await Admin.load();
-
-    expect(admins.map(admin => admin.name)).toEqual(["Gabe"]);
-    expect(admins[0]).toBeInstanceOf(Admin);
   })
 
   it("will set and delete loaded entities", async () => {

@@ -8,7 +8,7 @@ import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { buildConstraints, desc, equal, subsetOf, Where } from './where';
+import { buildConstraints, desc, equal, Where } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -636,22 +636,6 @@ abstract class Type extends Model {
   /** Schema qualifying the table, as `schema.table`. */
   static schema?: string;
   /**
-   * Values every row of this class holds - merged into inserts and into every query filter, a `Query`'s included.
-   *
-   * Scopes a subclass to part of a shared table - a subclass without fields of its own takes its parent's `table`.
-   * In a `Query` each table added from the class, or joined through a relation to it, reaches only rows inside it, a left-joined one in its join.
-   * A value of `undefined` or an empty list, or a property which isn't a column, throws wherever the subset applies - so does a relation given an object without an `id`.
-   * As a getter it is read for each statement, a built `Query` included. A `Query` throws when more than its values differ from when it was built.
-   * An operator, such as `notEqual(1)`, scopes reads; an insert then throws, having no value to write.
-   * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`), instance writes (`set`, `delete`) and an `insert` whose `conflict` mode takes over an existing row are not.
-   * `Insert` still types the fields as required.
-   *
-   * @example
-   * static table = "user";
-   * static subset = { role: "admin" };
-   */
-  static subset?: Record<string, unknown>;
-  /**
    * The connection this class reads and writes through.
    *
    * Set by `Connection.new([...])`, or assigned: `static connection = Memory.new()`.
@@ -768,6 +752,9 @@ abstract class Type extends Model {
   static get fields(): Map<string, Field> {
     let fields = FIELDS.get(this);
 
+    if ("subset" in this)
+      throw new Error(`${this.name} has a static subset, which no longer scopes it - filter where it is used, as where({ role: "admin" }).`);
+
     if (!fields) {
       (Model.new as Function).call(this).set(null);
       fields = FIELDS.get(this)!;
@@ -831,13 +818,12 @@ abstract class Type extends Model {
    */
   static new<T extends Model>(this: Model.Type<T>, values: T extends Type ? Type.Insert<T> : never): Type.Async<T> {
     const type = this as unknown as typeof Type;
-    const subset = subsetOf(type, true);
 
     return awaitable(placeholder(() => (Model.new as Function).call(type, async (entity: Type) => {
       const { loaded } = type;
 
       try {
-        const row = await type.prepare({ ...values, ...subset } as Type.Update<Type>);
+        const row = await type.prepare(values as Type.Update<Type>);
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -897,7 +883,7 @@ abstract class Type extends Model {
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options: Type.Conflict<T>): Promise<Type.Columns<T> | undefined>;
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
     const { connection, fields, ref } = this;
-    const given = { ...data, ...subsetOf(this, true) } as Type.Update<T>;
+    const given = data as Type.Update<T>;
     const input = await this.prepare(given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
@@ -1058,7 +1044,7 @@ abstract class Type extends Model {
    * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
-   * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule and subset.
+   * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule.
    * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
    * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
    * An update answers the stored row where `read` covers it.
@@ -1129,7 +1115,7 @@ async function select(
   offset: number = 0
 ){
   const { connection, ref } = type;
-  const constraints = Array.isArray(from) ? [...from] : buildConstraints({ ...from, ...subsetOf(type) });
+  const constraints = Array.isArray(from) ? [...from] : buildConstraints(from || {});
   const query = [] as Type.Constraint[];
 
   if (limit)
@@ -1494,7 +1480,7 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   if (!after)
     return type["fetch"](where, limit);
 
-  const filter = buildConstraints({ ...where, ...subsetOf(type) });
+  const filter = buildConstraints(where || {});
   const base = [...filter, ...settled(type, filter)];
   const order = base.filter(([, op]) => op == "asc" || op == "desc");
 
@@ -1534,11 +1520,9 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
   if (cached)
     return cached as T;
 
-  subsetOf(type);
-
   let kin: Type | undefined;
 
-  for (const [other, sibling] of type.subset ? [] : siblings(type, key))
+  for (const [other, sibling] of siblings(type, key))
     if (root(other) === root(type) && !sibling.get(null)) {
       if (PENDING.has(sibling)) {
         kin ??= sibling;
@@ -1686,10 +1670,9 @@ function isQuery(where: unknown): where is Type.Filter<any> {
 }
 
 async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: boolean){
-  const constraints = buildConstraints({ ...where, ...subsetOf(type) })
-    .filter(([, op]) => op != "asc" && op != "desc");
+  const constraints = buildConstraints(where).filter(item => !ordered(item));
 
-  if (!empty && buildConstraints(where).every(ordered))
+  if (!empty && !constraints.length)
     throw new Error(`${type.name} needs a condition to write by query.`);
 
   return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {
@@ -1705,7 +1688,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
-    const self = this.use(type) as Query.From;
+    const self = from(type);
     const { fields } = this.tables.get(self)!;
 
     for (const [key, op, value] of constraints) {

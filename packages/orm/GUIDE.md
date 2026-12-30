@@ -307,9 +307,9 @@ export const database = (request: unknown) => serve(request);
 
 The packages declare no side effects, so a client bundle importing only `Type`, fields and `Remote` from `@expressive/sql` or `@expressive/postgres` leaves out the drivers and `sql-formatter` - it is the same size as importing them from `@expressive/orm`.
 
-Requests name each class by the key it is bound under and each field by its property - `{ op: "select", type: "Post", where: [["author", "=", 1]] }` - never a table or column, so the server alone decides where they are stored. Bind classes as an object, under the same keys on both sides. `Remote.new` throws when given an array, or two classes sharing a table - a subset can't travel.
+Requests name each class by the key it is bound under and each field by its property - `{ op: "select", type: "Post", where: [["author", "=", 1]] }` - never a table or column, so the server alone decides where they are stored. Bind classes as an object, under the same keys on both sides. `Remote.new` throws when given an array, or two classes sharing a table.
 
-The server validates each request and runs it as the class's own statics would: fields check values, a subset scopes every read and write - an upsert can't take over a row outside it - a fixed field rejects updates and a key can't change, and fields defaulting to `now`, like `created` and `updated`, take the server's clock. Its [hooks](#hooks) run. Values must be plain - a relation travels as its id, and an object reaches only a `json` field. A request may carry up to 100 conditions and 1000 values in a list.
+The server validates each request and runs it as the class's own statics would: fields check values, a fixed field rejects updates and a key can't change, and fields defaulting to `now`, like `created` and `updated`, take the server's clock. Its [hooks](#hooks) run. Values must be plain - a relation travels as its id, and an object reaches only a `json` field. A request may carry up to 100 conditions and 1000 values in a list.
 
 A refusal is a `Remote.Error` with a `code`:
 
@@ -372,7 +372,7 @@ The client gets a stand-in made by the package's `rpc-runtime`: the class body, 
 
 - The stand-in asks its server for the class's schema - key and properties, with each one's kind - once, when its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one. The next use asks again.
 - `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete` run. Rows load as entities on Model, one per key per class; a client subclass adds its own members. An update settles the entity on the row the server stored, where `read` covers it.
-- An entity your server function returns arrives as the entity a `load` would give, its `set` and `delete` working - when a server module exports its own class, the page uses it, and the class would give this caller its schema; otherwise it is a plain row - so is one of a subset or other subclass no module exports. It carries what [`toJSON()`](#entities) sends, whatever its `read` rule says: you returned it. A client subclass isn't made - you get a `Note`, not the page's `Shown`.
+- An entity your server function returns arrives as the entity a `load` would give, its `set` and `delete` working - when a server module exports its own class, the page uses it, and the class would give this caller its schema; otherwise it is a plain row - so is one of a subclass no module exports. It carries what [`toJSON()`](#entities) sends, whatever its `read` rule says: you returned it. A client subclass isn't made - you get a `Note`, not the page's `Shown`.
 - A `one()` relation loads on its first read, lazy or not: `user.team` suspends, then is the `Team` - a component or effect waits. The first read loads that relation for every entity that came with this one, in one request of 1000 ids at most - a list takes one, not one a row. Its `read` rule applies; one refused, or a row not found, throws from the read until the `User` is loaded again. In an event handler, load the team first - `await Team.one({ id: user.columns.team })`; a spread copy, `{ ...user }`, reads every property, so copy `user.columns`.
 - The page need not import `Team`: its entities then come through `User`'s server, by `Team`'s own rules - `set` and `delete` too. No gate of `Team`'s folder runs. A page that does import it, and is let past its gate, asks `Team`'s server instead. One no rule of `Team` serves this caller, or with a `static server` of its own the page doesn't import, throws from the read, naming it. `user.columns` is the row with the id alone, as JSON and server functions get it, and so are `query` rows. A `many()` relation isn't sent - `load` the other class by this one.
 - `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
@@ -407,7 +407,7 @@ The page builds the query and sends its outline as one request, to the first cla
 
 - Runs: selections, counts, relations, joins, groups, order, limit, templates with arguments, math and `now`.
 - Throws on the page: writes, raw SQL and in-memory rows as a table - those are server code.
-- Each table is scoped by its class's `read` rule and subset, a left-joined one in its join. A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves such columns out.
+- Each table is scoped by its class's `read` rule, a left-joined one in its join. A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where the query reads it; a table selected whole leaves such columns out.
 - A relation or join reaches any class of the connection by its own rules, imported by a page or not. One with a `static server` of its own is refused - call it by itself.
 - The request passes the gates of the first class named, once, and no gate runs for another. Where a rule reads what a gate made - `Session.get()` - name a class behind that gate first.
 - A joined table needs one of its own columns equal to a column of a table named before it, its own written first - `where(tag.slug).equal(post.tag)`. A relation is followed, not compared - `post.author.name`.
@@ -455,7 +455,7 @@ await User.count({ admin: true });             // matching rows; no filter count
 
 `insert` returns the stored row, with its `id` and database defaults - a plain row, as [`query`](#rows) gives. `Type.new` gives the entity instead.
 
-Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, and `asc` / `desc` for order. A plain value is `equal`, `null` is `isNull`; an array applies each. `undefined`, as a value or an operator's argument, drops its condition; an `update` or `delete` left without one throws, on a class with a `subset` too. Only a filter's own properties count, not inherited ones. `isLike` matches stored text, also on a `json()` column. `sql.now` stands for the current time in a statics write or comparison; statics read it from the app's clock, so a settled instance holds the exact value written.
+Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, and `asc` / `desc` for order. A plain value is `equal`, `null` is `isNull`; an array applies each. `undefined`, as a value or an operator's argument, drops its condition; an `update` or `delete` left without one throws. Only a filter's own properties count, not inherited ones. `isLike` matches stored text, also on a `json()` column. `sql.now` stands for the current time in a statics write or comparison; statics read it from the app's clock, so a settled instance holds the exact value written.
 
 Unless the filter orders with `asc()` / `desc()`, `where`, `one` and `query` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
 
@@ -635,6 +635,17 @@ const everyone = await Author.where(true);
 
 The filter is required - `true` matches every row, and a missing one throws rather than read a whole table. The value is a `Type.List`: a real array - `length`, indexes, `map`, `reduce`, `Array.isArray` - whose methods that return an array return a plain one. Awaited, it loads and resolves itself, and after that it is no longer a thenable; awaiting a held list again selects nothing. Read before then, `length` or an index loads it and suspends, as a lazy relation does. `one` and `count` read without loading it; `where(more, limit?)` narrows to a new list and `query(more?, limit?, from?)` gives its rows, each merging filters as a `Type.Query` does - a narrower one never reads outside the list it came from.
 
+To work with part of a table, filter it where it is used:
+
+```ts
+const admins = User.where({ role: "admin" });
+
+await admins.insert({ name: "Ann" }); // role is "admin"
+await admins.query({ age: greaterThan(30) });
+```
+
+An insert given another `role` throws. `User.get(id)`, a write by id and a `Query` reach the whole table. To hold a page's requests to those rows, return the same filter from a [`read` and `write` rule](#rules).
+
 Hold one in a Model with `set` - the field suspends until the list loads, and effects and components reading it follow its members:
 
 ```ts
@@ -736,30 +747,6 @@ console.log(String(admins));
 ```
 
 `String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL - in a condition, kept within that condition by parentheses. `Memory` runs everything but raw SQL.
-
-A table of a class with a `static subset` reaches only its rows, in a select, count, update or delete:
-
-```ts
-class Admin extends User {
-  static subset = { role: "admin" };
-}
-
-await Query(where => {
-  const admin = where(Admin);
-
-  where(admin).update({ age: 40 });
-});
-```
-
-- No condition widens it - a group of alternatives applies within it.
-- A left-joined table is scoped in its join: a row it leaves without a match is kept.
-- A relation to such a class finds only rows inside it. One outside is missing, as when an entity loads it: a required relation drops the row from the query, a nullable one reads `undefined`.
-- An insert takes the subset's values over those given.
-- An update may write a column the subset names, as `Admin.update(filter, data)` may, moving the row out of it.
-- An operator, such as `{ age: greaterThan(17) }`, scopes too, but an insert throws - it has no value to write.
-- A value of `undefined` or an empty list, or a property which isn't a column, throws - from the class's statics too, wherever they apply the subset. So does a relation given fields to match, `{ team: { name: "Core" } }`: give an id or an entity.
-- A `static get subset()` is read for each run, so a template built for one tenant reads the next one's rows. When its properties, operators, list lengths or `null`s differ from when the query was built, the run throws - build it again.
-- Writes by id are not scoped, in a `Query` or out: `update(id)`, `delete(id)`, an entity's `set` and `delete`, and on the server an `insert` whose `conflict` mode takes over a row outside the subset.
 
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 
@@ -866,7 +853,7 @@ class Upload extends Type {
 Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 
 - A class without `read` can't be read, and one without `write` can't be written - neither implies the other.
-- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client, the field's default or the class's `subset`. An update or delete reaches only rows inside it, and an update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default or the `subset` alone.
+- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client or the field's default. An update or delete reaches only rows inside it, and an update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default alone.
 - A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.
@@ -913,7 +900,7 @@ Upload.on({
 
 `Class.on(handler)` registers hooks for a class and every class extending it, beside the lifecycle stages a `Model` takes there, and returns a function that removes them. Register in server code: a module the browser also loads would ship the handler and run its hooks there too.
 
-Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them:
+Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class:
 
 | Hook | Runs before | Receives |
 |---|---|---|
