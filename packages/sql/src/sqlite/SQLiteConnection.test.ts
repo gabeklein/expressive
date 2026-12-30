@@ -1337,7 +1337,7 @@ describe("sync", () => {
       title = str();
       note = str({ nullable: true });
       email = str();
-      code = str({ nullable: true, unique: true });
+      code = str({ fallback: "a", unique: true });
       at = date({ fallback: "NOW" });
     }
 
@@ -1348,7 +1348,7 @@ describe("sync", () => {
 
     await expect(conn.sync()).rejects.toThrow(
       "Column email in table post is NOT NULL without a default and cannot be added to existing rows.\n" +
-      "Column code in table post is UNIQUE and cannot be added by SQLite.\n" +
+      "Column code in table post is UNIQUE with a default and cannot be added to existing rows.\n" +
       "Column at in table post defaults to the current time and cannot be added by SQLite."
     );
 
@@ -1918,6 +1918,37 @@ describe("plan", () => {
     expect((await conn.plan()).problems).toEqual([drift]);
     await conn.sync(true, true);
     expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will add a unique column to existing rows", async () => {
+    class Post extends Type {
+      code = str(null, unique);
+    }
+
+    const { conn, db } = await open([Post],
+      "CREATE TABLE post (id INTEGER NOT NULL PRIMARY KEY); INSERT INTO post VALUES (1), (2);" +
+      "CREATE INDEX `post.code.unique` ON post (id);"
+    );
+
+    expect(await conn.plan()).toEqual({
+      steps: [],
+      problems: ["Column code in table post cannot be made unique: an index named post.code.unique exists and does not make it so. Drop or rename it."]
+    });
+    await db.exec("DROP INDEX `post.code.unique`");
+
+    expect((await conn.plan()).steps).toEqual([{
+      table: "post",
+      column: "code",
+      action: "add column code to post",
+      reason: "Column code does not exist in table post",
+      sql: ["ALTER TABLE `post` ADD COLUMN `code` TEXT;", "CREATE UNIQUE INDEX `post.code.unique` ON `post` (`code`);"]
+    }]);
+    await conn.sync();
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await Post.insert({ code: "a" });
+    await expect(Post.insert({ code: "a" })).rejects.toThrow(/UNIQUE/);
     await conn.close();
   })
 

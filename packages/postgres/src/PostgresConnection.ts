@@ -339,6 +339,22 @@ export abstract class PostgresConnection extends Connection {
       });
     }
 
+    const unenforced = await getUnenforced.call(this, info);
+    const open = new Set(unenforced.map(field => `${field.parent!.table}.${field.column}`));
+
+    const converts = (field: Field) => drift.has(field) && base(info[field.parent!.table][field.column].type) !== base(datatype(field));
+
+    const repeated = async (field: Field) => {
+      const { table } = field.parent!;
+      const cast = converts(field);
+      const value = cast ? `"${field.column}"::${datatype(field)}` : `"${field.column}"`;
+      const query = this.fetch<{ count: number }>(`SELECT (COUNT(${value}) - COUNT(DISTINCT ${value}))::int AS count FROM "${table}"`, []);
+      const [{ count }] = await (cast ? query.catch(() => [{ count: 0 }]) : query);
+
+      if (count)
+        return `Column "${field.column}" in table ${table} cannot be made unique: ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`;
+    };
+
     for (const [field, reasons] of drift) {
       const { table } = field.parent!;
       const { column, nullable } = field;
@@ -346,7 +362,7 @@ export abstract class PostgresConnection extends Connection {
       const current = info[table][column];
       const sql: string[] = [];
 
-      if (base(current.type) !== base(type))
+      if (converts(field))
         sql.push(`ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} USING "${column}"::${type};`);
 
       if ((current.nullable === 'YES') === !nullable)
@@ -363,15 +379,21 @@ export abstract class PostgresConnection extends Connection {
           sql.push(`ALTER TABLE "${table}" ALTER COLUMN "${column}" SET NOT NULL;`);
         }
 
+      const repeats = converts(field) && (field.unique || field.primary) && !open.has(`${table}.${column}`) && await repeated(field);
+
+      if (repeats) {
+        problems.push(repeats);
+        continue;
+      }
+
       steps.push({ table, column, action: `alter column ${column} on ${table}`, reason: reasons.join("; "), sql });
     }
 
-    for (const field of await getUnenforced.call(this, info)) {
+    for (const field of unenforced) {
       const { name, table } = field.parent!;
       const { column, key } = field;
-      const prefix = `Column "${column}" in table ${table} cannot be made unique:`;
-      const [{ barred, count, partial }] = await this.fetch<{ barred: boolean, count: number, partial: string | null }>(`
-        SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count, (
+      const [{ barred, partial }] = await this.fetch<{ barred: boolean, partial: string | null }>(`
+        SELECT (
           SELECT c.relkind = 'f' OR EXISTS (SELECT FROM unnest(p.partattrs::int2[]) part WHERE part <> a.attnum)
           FROM pg_class c
           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = ${text(column)}
@@ -385,17 +407,20 @@ export abstract class PostgresConnection extends Connection {
           WHERE i.indrelid = ${text(`"${table}"`)}::regclass AND a.attname = ${text(column)} AND ${ALONE} AND i.indpred IS NOT NULL
           LIMIT 1
         ) AS partial
-        FROM "${table}"
       `, []);
 
       if (barred)
-        problems.push(`${prefix} Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
+        problems.push(`Column "${column}" in table ${table} cannot be made unique: Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
       else if (partial)
         problems.push(`Column "${column}" in table ${table} is unique only where index ${partial} applies. Remove unique from ${name}.${key} to keep that rule, or create a full unique index on the column.`);
-      else if (count)
-        problems.push(`${prefix} ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`);
-      else
-        steps.push(uniqueStep(field));
+      else {
+        const repeats = await repeated(field);
+
+        if (repeats)
+          problems.push(repeats);
+        else
+          steps.push(uniqueStep(field));
+      }
     }
 
     for (const field of await this.unindexed())

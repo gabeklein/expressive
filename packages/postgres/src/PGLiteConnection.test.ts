@@ -893,6 +893,42 @@ describe("plan", () => {
     expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 1 extra row repeats a value.']);
   })
 
+  it("will refuse values that repeat once converted", async () => {
+    class User extends Type {
+      rank = num(unique);
+      age = num(unique);
+      size = num(unique);
+      code = num(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "user" ("id" TEXT NOT NULL PRIMARY KEY, "rank" TEXT NOT NULL UNIQUE, "age" TEXT NOT NULL, "size" TEXT NOT NULL, "code" TEXT NOT NULL UNIQUE);
+      CREATE UNIQUE INDEX live ON "user" ("size") WHERE "id" > '1';
+      INSERT INTO "user" VALUES ('1', '1', '1', '1', 'a'), ('01', '01', '01', '01', 'b');
+    `);
+
+    const conn = PGLiteConnection.new([User], pg);
+    const repeats = (column: string) => `Column "${column}" in table user cannot be made unique: 1 extra row repeats a value.`;
+
+    expect((await conn.plan(true)).problems).toEqual([
+      repeats("id"),
+      repeats("rank"),
+      repeats("age"),
+      'Column "size" in table user is unique only where index live applies. Remove unique from User.size to keep that rule, or create a full unique index on the column.'
+    ]);
+
+    await pg.exec(`
+      DROP INDEX live;
+      UPDATE "user" SET "id" = '2', "rank" = '2', "age" = '2', "size" = '2', "code" = '2' WHERE "id" = '01';
+      UPDATE "user" SET "code" = '1' WHERE "id" = '1';
+    `);
+    await conn.sync(true, true);
+
+    expect(await User.query({ id: 2 })).toEqual([{ id: 2, rank: 2, age: 2, size: 2, code: 2 }]);
+  })
+
   it("will accept any unique index or primary key as unique", async () => {
     class Item extends Type {
       id = num();

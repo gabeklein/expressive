@@ -294,16 +294,19 @@ export class SQLiteConnection extends Connection {
 
       for (const field of absent) {
         const reason = moved(field, columns.map(col => col.name)) || unfit(field);
+        const blocked = field.unique && !rebuild && await this.#blocked(field);
 
         if (reason)
           problems.push(`Column ${field.column} in table ${table} ${reason}`);
+        else if (blocked)
+          problems.push(blocked);
         else if (!rebuild)
           steps.push({
             table,
             column: field.column,
             action: `add column ${field.column} to ${table}`,
             reason: `Column ${field.column} does not exist in table ${table}`,
-            sql: [`ALTER TABLE \`${table}\` ADD COLUMN ${definition(field, true)};`]
+            sql: [`ALTER TABLE \`${table}\` ADD COLUMN ${definition(field, true)};`, ...field.unique ? [uniqueIndex(field)] : []]
           });
       }
 
@@ -761,7 +764,7 @@ function definition(field: Field, adding?: boolean){
   if (!nullable) parts += ' NOT NULL';
   if (primary)   parts += ' PRIMARY KEY';
   if (increment) parts += ' AUTOINCREMENT';
-  if (unique)    parts += ' UNIQUE';
+  if (unique && !adding) parts += ' UNIQUE';
 
   if (fallback !== undefined && !(adding && clock(fallback)))
     parts += ' DEFAULT ' + literal(field, fallback);
@@ -792,11 +795,11 @@ function unfit({ primary, unique, nullable, fallback }: Field){
   if (primary)
     return "is a primary key and cannot be added to an existing table.";
 
-  if (unique)
-    return "is UNIQUE and cannot be added by SQLite.";
-
   if (!nullable && fallback === undefined)
     return "is NOT NULL without a default and cannot be added to existing rows.";
+
+  if (unique && fallback != null)
+    return "is UNIQUE with a default and cannot be added to existing rows.";
 
   if (!nullable && clock(fallback))
     return "defaults to the current time and cannot be added by SQLite.";
