@@ -2094,6 +2094,23 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it.fails("will convert columns of two classes on one table", async () => {
+    class Post extends Type {
+      rank = num();
+    }
+
+    class Rated extends Type {
+      static table = "post";
+      score = num();
+    }
+
+    const { conn } = await open([Post, Rated], "CREATE TABLE post (id INTEGER NOT NULL PRIMARY KEY, rank TEXT NOT NULL, score TEXT NOT NULL);");
+
+    await conn.sync(true, true);
+
+    expect((await conn.plan()).problems).toEqual([]);
+  })
+
   it("will keep an index one class adds to a table another rebuilds", async () => {
     class User extends Type {
       email = str(unique);
