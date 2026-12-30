@@ -438,6 +438,7 @@ it('will say again what an unedited page has when its diff is loaded', async () 
   const [{ stops }] = told('compared');
 
   await ask({ do: 'compare', file: 'page.mdx', from: stops[0].id });
+  expect(told('compared').at(-1).count).toBe(2);
 
   const again = app.connect();
 
