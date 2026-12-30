@@ -57,7 +57,8 @@ interface Fiber {
   retried?: boolean;
   handled?: Boundary;
   reached?: number;
-  portals?: [Fiber, DocumentFragment][];
+  /** What a portal renders into while a boundary around it is hidden. */
+  hidden?: DocumentFragment;
   dead?: boolean;
   waitingOn?: Boundary;
   recovering?: object;
