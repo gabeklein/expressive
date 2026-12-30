@@ -226,7 +226,7 @@ declare namespace Model {
   type Effect<T, R = EffectCallback | Promise<void> | null | void> = (
     this: T,
     current: T,
-    update: readonly Model.Event<T>[] | undefined
+    update: readonly Model.Event<T>[]
   ) => R;
 
   /**
