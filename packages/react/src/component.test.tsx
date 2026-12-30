@@ -1,4 +1,4 @@
-import { render, screen, act, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, vi, expect, it, describe } from 'vitest';
 import React, { Suspense } from 'react';
 
@@ -1984,6 +1984,7 @@ describe('props written while suspended', () => {
 
     return {
       view,
+      set,
       async reveal() {
         await act(async () => {
           gate = undefined;
@@ -2033,7 +2034,65 @@ describe('props written while suspended', () => {
     expect(didEffect).toHaveBeenLastCalledWith(2);
   });
 
-  reactOnly.it.fails('will show its own writes during a suspended transition', async () => {
+  class Search extends Component {
+    text = '';
+    label = '';
+
+    render() {
+      return (
+        <>
+          {this.label}
+          <input value={this.text} onChange={(e) => (this.text = e.target.value)} />
+        </>
+      );
+    }
+  }
+
+  async function type(input: HTMLInputElement, text: string) {
+    for (const char of text)
+      await act(async () => void fireEvent.change(input, { target: { value: input.value + char } }));
+  }
+
+  const search = (id: number) => (
+    <><Search label={'p' + id} /><Suspense>{id > 1 && <Gate />}</Suspense></>
+  );
+
+  reactOnly.it('will take typing during a suspended transition', async () => {
+    const { view, reveal } = await suspend(search, true);
+    const input = view.container.querySelector('input')!;
+
+    await type(input, 'abc');
+    expect(input.value).toBe('abc');
+
+    await reveal();
+    expect(input.value).toBe('abc');
+    expect(view.container.textContent).toBe('p2');
+  });
+
+  reactOnly.it('will take typing after a transition is abandoned', async () => {
+    const { view, set } = await suspend(search, true);
+    const input = view.container.querySelector('input')!;
+
+    await act(async () => React.startTransition(() => set(1)));
+    await type(input, 'abc');
+
+    expect(input.value).toBe('abc');
+  });
+
+  reactOnly.it('will show props assigned after a transition is abandoned', async () => {
+    let instance!: Search;
+
+    const { view, set } = await suspend((id) => (
+      <><Search is={(x) => void (instance = x)} label={'p' + id} /><Suspense>{id > 1 && <Gate />}</Suspense></>
+    ), true);
+
+    await act(async () => React.startTransition(() => set(1)));
+    await act(async () => void Object.assign(instance, { props: { label: 'direct' } }));
+
+    expect(view.container.textContent).toBe('direct');
+  });
+
+  reactOnly.it('will show its own writes during a suspended transition', async () => {
     let counter!: Counter;
 
     const { view } = await suspend((id) => (

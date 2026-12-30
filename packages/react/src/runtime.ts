@@ -253,7 +253,7 @@ export function useWatch<T extends object>(
       return (update) => {
         if (update === true) reset();
       };
-    }, undefined, Runtime.startTransition));
+    }, false, Runtime.startTransition));
 
     return () => {
       const cleanup = mount?.();

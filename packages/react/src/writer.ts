@@ -1,4 +1,3 @@
-/** A render's writes to props, and the hook updates they caused - held until it commits. */
 export interface Writer {
   open?: boolean;
   held: Set<() => void>;
@@ -12,14 +11,16 @@ let current: Writer | undefined;
 
 export const writer = () => current;
 
-/** Run a write React makes while rendering. Hooks it reaches name `by` as their cause. */
 export function writing(by: Writer, write: () => void) {
+  const outer = current;
+
   current = by;
+  by.open = false;
 
   try {
     write();
   } finally {
-    current = undefined;
+    current = outer;
   }
 }
 
