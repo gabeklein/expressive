@@ -1,3 +1,8 @@
+/docs /mvc/introduction 301
+/docs/ /mvc/introduction 301
+/docs/guides/router /web/router 301
+/docs/guides/router/ /web/router 301
+/docs/* /mvc/:splat 301
 /examples /examples/essentials/counter 302
 /examples/ /examples/essentials/counter 302
 /examples/apps/forms /examples/featured/forms 301

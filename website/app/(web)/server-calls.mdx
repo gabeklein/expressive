@@ -1,0 +1,66 @@
+---
+title: Server Calls
+description: Import a function from api/ and call it from the browser
+---
+
+```ts
+// api/notes.ts
+import { HttpError } from "@expressive/web";
+
+const notes = ["Buy milk"];
+
+export class Empty extends HttpError {
+  status = 422;
+}
+
+export async function list() {
+  return notes;
+}
+
+export async function add(text: string) {
+  if (!text.trim()) throw new Empty("Write something first.");
+
+  notes.push(text);
+  return notes;
+}
+```
+
+A page imports it like any module:
+
+```tsx
+import { add, Empty, list } from "../../api/notes";
+```
+
+In the browser each function posts to the server and resolves to what it returned. The types come from the source, and the server's code stays out of the client build.
+
+## Errors keep their class
+
+`Empty` thrown on the server is `Empty` in the browser, message and fields included:
+
+```ts
+try {
+  this.notes = await add(this.text);
+} catch (error) {
+  if (!(error instanceof Empty)) throw error;
+  this.problem = error.message;
+}
+```
+
+Any other error is logged on the server and arrives as a 500, whose message shows only in development.
+
+## Calls are public
+
+Anyone who can reach the server can post to a call the client imports, so check who is asking. A folder's `index.ts` exports a gate, which runs before every call and route in that folder:
+
+```ts
+// api/admin/index.ts
+import { Current, Forbidden } from "@expressive/web/server";
+import { allowed } from "../../server/session";
+
+export default async () => {
+  if (!(await allowed(Current.get().cookies.session)))
+    throw new Forbidden("Admins only.");
+};
+```
+
+`allowed` is yours to write. A refusal rejects the call with that error.

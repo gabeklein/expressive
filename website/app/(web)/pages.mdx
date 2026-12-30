@@ -1,0 +1,108 @@
+---
+title: Pages
+description: Files become routes, and a Route class frames the ones below it
+---
+
+A name in parentheses is a route. Anything else in `app/` is code, so components and styles can sit beside the page that uses them.
+
+```
+app/index.tsx            /
+app/(about).tsx          /about
+app/(notes)/index.tsx    /notes
+app/(notes)/[id].tsx     /notes/:id
+app/format.ts            code, never a page
+```
+
+## A page is a component
+
+```tsx
+// app/(about).tsx
+export default () => <h1>About</h1>;
+```
+
+A default export that is a function, or a `Component` class, is a page alone. It never frames the pages below its folder.
+
+## A Route frames its folder
+
+```tsx
+// app/(notes)/index.tsx
+import { Link, Route } from "@expressive/web";
+import { set, type Component } from "@expressive/mvc";
+import { add, Empty, list } from "../../api/notes";
+
+export default class Notes extends Route {
+  label = "Notes";
+  notes = set(() => list(), true);
+  text = "";
+  problem = "";
+
+  async save() {
+    try {
+      this.notes = await add(this.text);
+      this.text = this.problem = "";
+    } catch (error) {
+      if (!(error instanceof Empty)) throw error;
+      this.problem = error.message;
+    }
+  }
+
+  Layout({ children }: { children?: Component.Node }) {
+    return <main><h1>{this.label}</h1>{children}</main>;
+  }
+
+  Index() {
+    const { is, notes, problem, save, text } = this;
+
+    return (
+      <>
+        <ul>
+          {notes.map((note, id) => (
+            <li key={id}><Link to={`/notes/${id}`}>{note}</Link></li>
+          ))}
+        </ul>
+        <input value={text} onInput={event => (is.text = event.currentTarget.value)} />
+        <button onClick={save}>Add</button>
+        <p>{problem}</p>
+      </>
+    );
+  }
+
+  Fallback() {
+    return <p>Loading…</p>;
+  }
+}
+```
+
+The class holds the state of the whole section, and its methods are the parts of the page:
+
+| Method | Shows |
+| --- | --- |
+| `Layout` | The frame around this page and those below it |
+| `Index` | The Route's own path |
+| `Default` | A path below that matches nothing |
+| `Fallback` | While data or code loads |
+| `Catch` | An error from here or below |
+
+`Layout` stays mounted as you move between its pages, so `Notes` keeps its fields. A page below reads them with `Notes.get()`.
+
+## Params are fields
+
+```tsx
+// app/(notes)/[id].tsx
+import { Route } from "@expressive/web";
+import { set } from "@expressive/mvc";
+import { list } from "../../api/notes";
+
+export default class Note extends Route {
+  id = 0;
+  note = set(async () => (await list())[this.id], true);
+
+  Index() {
+    return <p>{this.note}</p>;
+  }
+}
+```
+
+`[id]` in the file name fills `id`. The initial value sets the type, so `id` is a number here. `set(…, true)` marks data the page needs, and navigation waits for it.
+
+Paths, links and guards are the same router you can use on its own - see [Router](/web/router).

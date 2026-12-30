@@ -13,7 +13,7 @@ export function Footer() {
           Expressive MVC · MIT © 2026 Gabe Klein
         </div>
         <nav>
-          <Link _link to="/docs">
+          <Link _link to="/mvc/introduction">
             Docs
           </Link>
           <Link _link to="/examples">

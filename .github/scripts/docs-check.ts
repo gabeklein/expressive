@@ -123,6 +123,10 @@ for (const { path, text } of docs) {
   routes.set(route, anchors);
 }
 
+/** A page written as a component has no headings to check, only an address. */
+for await (const path of new Glob('website/app/(*)/**/(*).tsx').scan('.'))
+  routes.set(path.replace(/^website\/app|[()]|\.tsx$/g, ''), new Set());
+
 const at = (path: string, text: string, index: number) =>
   `${path}:${text.slice(0, index).split('\n').length}`;
 
@@ -197,7 +201,7 @@ for (const { path, text } of docs) {
   }
 
   // --- internal docs links must resolve, anchors included ---
-  for (const match of text.matchAll(/\]\((\/docs\/[^)\s]*)\)/g)) {
+  for (const match of text.matchAll(/\]\((\/(?:mvc|web)\/[^)\s]*)\)/g)) {
     const [, target] = match;
     const [route, anchor] = target.split('#');
     const anchors = routes.get(route.replace(/\/$/, ''));

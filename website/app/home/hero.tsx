@@ -144,10 +144,10 @@ style(Hero, ($) => ({
 export function Start({ last }: { last?: boolean }) {
   return (
     <>
-      <Link _link _main _large={last} to="/docs/getting-started">
+      <Link _link _main _large={last} to="/mvc/getting-started">
         Get Started
       </Link>
-      <Link _link _large={last} to="/docs">
+      <Link _link _large={last} to="/mvc/introduction">
         View Docs
       </Link>
       {!last && (

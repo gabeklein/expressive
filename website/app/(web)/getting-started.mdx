@@ -1,0 +1,72 @@
+---
+title: Getting Started
+description: One install, one file, and a running app
+---
+
+## Install
+
+```bash
+npm install @expressive/web @expressive/mvc
+```
+
+`@expressive/web` holds the dev server, the build, the router and the browser renderer. Models, Components and instructions come from `@expressive/mvc`, as they do [anywhere else](/mvc/introduction).
+
+## Write a page
+
+```tsx
+// app/index.tsx
+import { Component } from "@expressive/mvc";
+
+export default class Home extends Component {
+  count = 0;
+
+  render() {
+    const { count, is } = this;
+
+    return <button onClick={() => is.count++}>Clicked {count} times</button>;
+  }
+}
+```
+
+```bash
+npx expressive dev
+```
+
+That file is `/`. There is no HTML file, entry script or Vite config to write, though a project can add its own.
+
+## Types
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@expressive/web"
+  },
+  "include": ["app", "api"]
+}
+```
+
+`include` names `api` because no import reaches it. Add `index.ts` once the app has one for server settings.
+
+## Build it
+
+```bash
+npx expressive dev build
+node dist/server/index.js
+```
+
+The build writes `dist/client`, with an HTML file for each page it can render ahead, and `dist/server` for the rest. An app without an `api/` folder needs only the first, on any static host.
+
+## Where to next
+
+- [Pages](/web/pages) - how files become routes
+- [Server calls](/web/server-calls) - call the server as you would a function
+- [MDX](/web/mdx) - documentation and articles beside the app

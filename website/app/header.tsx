@@ -5,6 +5,7 @@ import { Search, ThemeToggle } from '@expressive/mdx';
 import { Community } from './community';
 import { Icon } from './icon';
 import { Logo } from './logo';
+import { SECTIONS } from './sections';
 import { fade, style } from './style';
 
 export function Brand() {
@@ -56,7 +57,11 @@ export class Header extends Component {
       <header ref={root}>
         <Brand />
         <nav aria-label="Site">
-          <Tab to="/docs">Docs</Tab>
+          {SECTIONS.map(({ to, label }) => (
+            <Tab key={to} to={to}>
+              {label}
+            </Tab>
+          ))}
           <Tab _wide to="/examples">
             Playground
           </Tab>
@@ -76,7 +81,11 @@ export class Header extends Component {
         </button>
         {menu && (
           <div _menu onClick={() => (is.menu = false)}>
-            <Tab to="/docs">Docs</Tab>
+            {SECTIONS.map(({ to, label }) => (
+              <Tab key={to} to={to}>
+                {label}
+              </Tab>
+            ))}
             <Tab to="/examples">Playground</Tab>
             <Community _tab />
             <ThemeToggle />
