@@ -373,3 +373,13 @@ it('will not save a file that was deleted', async () => {
   rmSync(file);
   await expect(page.save()).rejects.toThrow('page.mdx was deleted');
 });
+
+it('will not send a page to itself once its file can be read again', async () => {
+  const page = await open('One.\n');
+
+  await page.wrote('<One\n');
+  await page.wrote('One.\n');
+
+  expect(page.source).toBe('One.\n');
+  expect(tell).not.toBeCalledWith('moved', expect.anything());
+});
