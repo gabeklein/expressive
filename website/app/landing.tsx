@@ -4,7 +4,6 @@ import { Component } from '@expressive/mvc';
 import { Actions } from './actions';
 import { LABELS, plainly } from './examples';
 import { Frame } from './frame';
-import { Background } from './home/background';
 import { Footer } from './home/footer';
 import { Hero, Start } from './home/hero';
 import './home/home.css';
@@ -49,12 +48,13 @@ export function Landing({
   const released = version != '0.0.0' && `v${version}`;
 
   return (
-    <div style={{ '--purple': glow }}>
+    <div style={{
+        '--purple': `color-mix(in oklab, ${glow} 50%, transparent)`
+      }}>
       <title>{heading}</title>
       <meta name="description" content={about} />
       <meta property="og:title" content={heading} />
       <meta property="og:description" content={about} />
-      <Background color={glow} />
       <main>
         <Hero
           brief

@@ -42,9 +42,38 @@
   height: 1px;
 }
 
+/* More to scroll to fades out, as its scrollbar is hidden. */
+#docs > div > aside nav {
+  padding-bottom: 32px;
+  mask-image: linear-gradient(to top, transparent, #000 40px);
+}
+
+/* The bar over a page is ruled as its headings are. */
+#docs > div > main > div:last-child details::after {
+  inset-inline: 16px;
+  height: 1px;
+}
+
+/* In line with the title of the contents, on the other side. */
+@media (min-width: 1280px) {
+  #docs > div > aside > div {
+    padding-top: 42px;
+  }
+}
+
 @media (max-width: 1279px) {
   #docs > div {
     --mdx-offset: 120px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  #docs > div {
+    --mdx-side: 248px;
+  }
+
+  #docs > div > aside > div {
+    width: 248px;
   }
 }
 
@@ -64,9 +93,36 @@
     padding: 12px;
   }
 
+  /* A cross, while the pages are open. */
+  #docs > div > header button[aria-expanded='true'] path {
+    d: path('M6 6l12 12M18 6L6 18');
+  }
+
+  html:has(#docs > div > header button[aria-expanded='true']) {
+    overflow: hidden;
+  }
+
+  #docs > div > header ~ div {
+    top: 56px;
+  }
+
   #docs > div > aside {
     height: calc(100dvh - 56px);
     background: var(--mdx-paper);
+    transform: translateX(100%);
+    transition:
+      transform 200ms ease-out,
+      visibility 200ms;
+  }
+
+  #docs > div > header:has(button[aria-expanded='true']) ~ aside {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #docs > div > aside {
+    transition: none;
   }
 }
 

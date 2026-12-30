@@ -15,7 +15,7 @@ interface Props {
   links: Component.Node;
   note?: string;
   facts: string;
-  /** No taller than it has to be on a large screen. */
+  /** Smaller, for a page below the site's own. */
   brief?: boolean;
   /** Beside the pitch. */
   children?: Component.Node;
@@ -72,7 +72,6 @@ style(Hero, ($) => ({
       padding: [0, 50]
     }
   },
-  _brief: { $lg: { minHeight: 'min(820px, calc(100vh - 56px))' } },
   _grid: {
     position: 'relative',
     display: 'grid',
@@ -110,6 +109,11 @@ style(Hero, ($) => ({
     $lg: { lineHeight: 1.05 }
   },
   _demo: { minWidth: 0, $lg: { gridArea: '1 / 2 / span 2' } },
+  _brief: {
+    $lg: { minHeight: 0 },
+    _grid: { $lg: { padding: [72, 0] } },
+    _title: { fontSize: 'clamp(1.75rem, 8.5vw, 2.5rem)' }
+  },
   _links: {
     display: 'flex',
     flexWrap: 'wrap',
