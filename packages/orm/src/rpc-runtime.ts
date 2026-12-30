@@ -204,6 +204,16 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
   return rows.map(read);
 }
 
+async function insert(type: Class, values: Values): Promise<Values | undefined> {
+  await schema(type);
+
+  const row: Values | undefined = await ask(type, { op: "insert", data: sent(values), returns: true });
+
+  written++;
+
+  return row && read(row);
+}
+
 function slot(type: Class, row: Values){
   return JSON.stringify(key(type).map(name => row[name]));
 }
@@ -296,7 +306,7 @@ function source(name: string, find: () => Class | Promise<Class>): Source {
     known = await schema(type);
   };
 
-  const call = (method: "load" | "one" | "count" | "query" | "insert") =>
+  const call = (method: "load" | "one" | "count" | "query") =>
     async (...args: any[]) => {
       await ready();
       return (type[method] as Function)(...args);
@@ -309,7 +319,13 @@ function source(name: string, find: () => Class | Promise<Class>): Source {
     one: call("one"),
     count: call("count"),
     query: call("query"),
-    insert: call("insert"),
+    async insert(values){
+      await ready();
+
+      const row = await insert(type, values as Values);
+
+      return row && settle(type, row);
+    },
     written: () => written,
     related: key => known.fields[key]?.type == "one",
     order(where){
@@ -672,13 +688,7 @@ class Type extends Model {
     if (options)
       refuse(this, "insert(values, options)");
 
-    await schema(this);
-
-    const row = await ask(this, { op: "insert", data: sent(values), returns: true });
-
-    written++;
-
-    return row && settle(this, read(row));
+    return Object.freeze(await insert(this, values));
   }
 
   static async update(this: Class, id: unknown, values: Values){

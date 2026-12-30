@@ -161,19 +161,30 @@ describe("schema", () => {
 });
 
 describe("insert", () => {
-  it("will resolve the row as an entity", async () => {
+  it("will resolve the stored row, frozen, as a server does", async () => {
+    const { type, authors } = notes();
+    const { id: author } = await authors.insert({ name: "Ann" });
+    const note = await type.insert({ title: "Hello", author, tags: ["a"], body: undefined });
+
+    expect(note).toEqual({ id: 1, title: "Hello", body: undefined, rank: 0, tags: ["a"], author: 1, written: new Date(5) });
+    expect(note).not.toBeInstanceOf(Model);
+    expect(Object.isFrozen(note)).toBe(true);
+  });
+
+  it("will resolve an entity from a list", async () => {
     const { type } = notes();
-    const note = await type.insert({ title: "Hello", tags: ["a"], body: undefined });
+    const note = await type.where(true).insert({ title: "Hello" });
 
     expect(note).toBeInstanceOf(type);
-    expect(note.get()).toEqual({ id: 1, title: "Hello", body: undefined, rank: 0, tags: ["a"], author: undefined, written: new Date(5) });
+    expect(note.title).toBe("Hello");
     expect("secret" in note).toBe(false);
+    await expect(type.one({ id: 1 })).resolves.toBe(note);
   });
 
   it("will send an entity as its id", async () => {
     const { type, authors } = notes();
-    const ann = await authors.insert({ name: "Ann" });
-    const note = await type.insert({ title: "Hello", author: ann });
+    const ann = await authors.where(true).insert({ name: "Ann" });
+    const note = await type.where(true).insert({ title: "Hello", author: ann });
 
     expect(note.author).toBe(ann);
     expect(note.columns.author).toBe(1);
@@ -185,6 +196,7 @@ describe("insert", () => {
     const type: Any = Thin["client"]({ address: "/api/Drop", name: "Drop" }, async (body: Any) => body.op == "schema" ? { data: { name: "Drop", key: ["id"], fields: {}, related: {} } } : {});
 
     await expect(type.insert({ text: "x" })).resolves.toBeUndefined();
+    await expect(type.where(true).insert({ text: "x" })).resolves.toBeUndefined();
   });
 });
 
@@ -249,7 +261,7 @@ describe("filter", () => {
 describe("load", () => {
   it("will keep one entity per row", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a" });
+    const made = await type.where(true).insert({ title: "a" });
 
     class Shown extends type {
       title = "untitled";
@@ -291,7 +303,7 @@ describe("load", () => {
 
   it("will replace a destroyed entity", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a" });
+    const made = await type.where(true).insert({ title: "a" });
 
     made.set(null);
 
@@ -340,7 +352,7 @@ describe("fromServer", () => {
 
   it("will wait for the schema, then give the entity a load would", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a", body: "b" });
+    const made = await type.where(true).insert({ title: "a", body: "b" });
     const { type: fresh } = notes();
 
     expect(() => fresh.fromServer(row({}))).toThrow(Promise);
@@ -363,7 +375,7 @@ describe("fromServer", () => {
 
   it("will take what an overridden toJSON adds, but nothing that is a member of an entity", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a" });
+    const made = await type.where(true).insert({ title: "a" });
     const odd = { set: "x", delete: "x", constructor: "x", is: "x", toString: "x" };
 
     for (const id of [made.id, 99]) {
@@ -385,7 +397,7 @@ describe("fromServer", () => {
 describe("one", () => {
   it("will resolve the entity matching", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a" });
+    const made = await type.where(true).insert({ title: "a" });
 
     await expect(type.one({ title: "a" })).resolves.toBe(made);
     await expect(type.one()).resolves.toBe(made);
@@ -403,7 +415,7 @@ describe("one", () => {
 describe("update", () => {
   it("will write by id and settle a loaded entity", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a", body: "text" });
+    const made = await type.where(true).insert({ title: "a", body: "text" });
 
     await type.update(1, { title: "b", body: null });
     await type.update(2, { title: "c" });
@@ -423,7 +435,7 @@ describe("update", () => {
     Stamp.read = () => true;
     Stamp.write = () => true;
     const { type } = stand(Stamp);
-    const made = await type.insert({ text: "a", at: new Date(5) });
+    const made = await type.where(true).insert({ text: "a", at: new Date(5) });
 
     await made.set({ text: "b" });
 
@@ -466,7 +478,7 @@ describe("update", () => {
 describe("delete", () => {
   it("will remove by id and destroy a loaded entity", async () => {
     const { type } = notes();
-    const made = await type.insert({ title: "a" });
+    const made = await type.where(true).insert({ title: "a" });
 
     await type.delete(1);
     await type.delete(1);
@@ -479,7 +491,7 @@ describe("delete", () => {
 describe("entity", () => {
   it("will update values in place", async () => {
     const { type } = notes();
-    const note = await type.insert({ title: "a" });
+    const note = await type.where(true).insert({ title: "a" });
     const seen: string[] = [];
 
     note.get((current: Any) => {
@@ -525,7 +537,7 @@ describe("entity", () => {
 
   it("will not apply a write the server refuses", async () => {
     const { type } = notes();
-    const note = await type.insert({ title: "a" });
+    const note = await type.where(true).insert({ title: "a" });
 
     await expect(note.set({ rank: "high" })).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
     expect(note.rank).toBe(0);
@@ -557,7 +569,7 @@ describe("entity", () => {
 
   it("will keep the other forms of set", async () => {
     const { type, send } = notes();
-    const note = await type.insert({ title: "a" });
+    const note = await type.where(true).insert({ title: "a" });
     const heard = vi.fn();
 
     send.mockClear();
@@ -571,7 +583,7 @@ describe("entity", () => {
 
   it("will delete its row", async () => {
     const { type } = notes();
-    const note = await type.insert({ title: "a" });
+    const note = await type.where(true).insert({ title: "a" });
 
     await note.delete();
 
