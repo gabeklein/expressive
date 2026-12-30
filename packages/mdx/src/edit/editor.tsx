@@ -172,6 +172,7 @@ export class Editor extends Component {
       events.abort();
       observer.disconnect();
       unlisten();
+      this.composing?.end();
       this.release();
       clearTimeout(this.timer);
       document.documentElement.removeAttribute('data-mdx-editing');
@@ -190,7 +191,7 @@ export class Editor extends Component {
       this.drafts.delete(id);
 
       if (now) this.drafts.set(now, draft);
-      else if (draft.sent) void this.respell(draft, data.to);
+      else if (draft.sent) this.respell(draft, data.to);
       else this.lose(draft.text);
     }
 
@@ -198,10 +199,15 @@ export class Editor extends Component {
   }
 
   /** Holds back what is done until the page has other runs. */
-  private async hold(page: string) {
+  private async hold(page: string, then?: () => void) {
     this.busy++;
-    await this.rendered(page);
-    this.resume();
+
+    try {
+      await this.rendered(page);
+      then?.();
+    } finally {
+      this.resume();
+    }
   }
 
   private lose(text: string) {
@@ -209,33 +215,35 @@ export class Editor extends Component {
   }
 
   /** Puts what was typed since back where the text was divided into other runs, as by an address in it becoming a link. */
-  private async respell({ text, sent }: Draft, page: string) {
-    const was = sent!.text.trimEnd();
-    const { head, tail } = difference(was, text);
-    const typed = text.slice(head, text.length - tail);
-    const rest = typed || text;
+  private respell({ text, sent }: Draft, page: string) {
+    const { block, start } = sent!;
+    const trim = (x: string) => (start ? x : x.trimStart());
+    const was = trim(sent!.text).trimEnd();
+    const next = trim(text);
 
-    if (text.trimEnd() == was) return;
+    if (next == was) return;
 
-    this.busy++;
-    await this.rendered(page);
+    const { head, tail } = difference(was, next);
+    const typed = next.slice(head, next.length - tail);
 
-    const runs = this.runsOf(this.server.latest(sent!.block, 'blocks'));
-    const now = runs.map(textOf).join('');
-    const { start } = sent!;
+    void this.hold(page, () => {
+      const runs = this.runsOf(this.server.latest(block, 'blocks'));
+      const now = runs.map(textOf).join('');
 
-    if (runs.length && now.startsWith(was, start)) {
-      const from = spotAt(runs, { offset: start + head, after: true });
-      const { el, offset } = from;
-      const end = offset + was.length - tail - head;
-      const old = textOf(el);
+      if (runs.length && now.startsWith(was, start)) {
+        const { el, offset } = spotAt(runs, {
+          offset: start + head,
+          after: true
+        });
+        const end = offset + was.length - tail - head;
+        const old = textOf(el);
 
-      if (end <= old.length)
-        this.write(el, old.slice(0, offset) + typed + old.slice(end));
-      else this.lose(rest);
-    } else this.lose(rest);
+        if (end <= old.length)
+          return this.write(el, old.slice(0, offset) + typed + old.slice(end));
+      }
 
-    this.resume();
+      this.lose(typed || text);
+    });
   }
 
   private runNow(id: string) {
@@ -304,7 +312,16 @@ export class Editor extends Component {
         this.waiting.delete(check);
         done();
       };
-      const timer = setTimeout(finish, 3000);
+      const expire = () => {
+        if (this.composing) void this.composing.ended.then(wait);
+        else finish();
+      };
+      const wait = () => {
+        timer = setTimeout(expire, 3000);
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      wait();
 
       this.waiting.add(check);
       check();
@@ -490,6 +507,11 @@ export class Editor extends Component {
   }
 
   private close() {
+    if (this.composing) {
+      this.host?.blur();
+      this.composed('');
+    }
+
     void this.flush();
     void this.queue(async () => {
       const isBlank = (el: HTMLElement) => textOf(el) == BLANK;

@@ -1204,3 +1204,58 @@ it('will hold hot updates while an input method writes', async () => {
   await app.is('Onex\n');
   expect(isHeld).toBe(false);
 });
+
+it('will keep a space typed as an address before it becomes a link', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type(' https://a.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  type(' ');
+  await vi.waitFor(() => expect(body()).toContain('>https://a.dev'));
+  type('and');
+  await app.is('One https://a.dev and\n\nTwo\n');
+
+  clickAt('Two');
+  type(' https://b.dev ');
+  void app.editor.flush();
+  await vi.waitFor(() => expect(body()).toContain('>https://b.dev'));
+  type('and');
+  await app.is('One https://a.dev and\n\nTwo https://b.dev and\n');
+});
+
+it('will finish what an input method writes before the text is left', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+
+  const at = host()!;
+
+  fire(at, 'compositionstart');
+  vi.spyOn(at, 'blur').mockImplementationOnce(() =>
+    fire(at, 'compositionend', { data: 'に' })
+  );
+  app.editor.stop();
+  await app.is('Oneに\n');
+  expect(host()).toBe(null);
+});
+
+it('will wait for the page as long as an input method writes', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  vi.useFakeTimers();
+
+  try {
+    app.move([[0, 0]]);
+    fire(host()!, 'compositionstart');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(app.editor['busy']).toBe(1);
+    fire(host()!, 'compositionend', { data: '' });
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(app.editor['busy']).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -84,7 +84,7 @@ async function saved(run: () => Promise<unknown>, from: string, to: string) {
   await Bun.sleep(50);
   equal(read(), before);
   await press('s');
-  await until(async () => read() != before, 4000).catch(async () => { throw new Error(`never saved: ${await message()}`); });
+  await until(async () => !['', before].includes(read()), 4000).catch(async () => { throw new Error(`never saved: ${await message()}`); });
   const line = (x: string) => x.split('\n').filter((x, i, all) => all.length != before.split('\n').length || x != before.split('\n')[i]).join('\n');
   equal(line(read()), line(before.replace(from, () => to)));
   await isClean();
@@ -640,6 +640,44 @@ try {
     await press('z');
     await type('e');
   }, 'ab日本c', 'ab日本ce'));
+  await test('fast: a space typed as an address becomes a link', () => saved(async () => {
+    await click('After the');
+    await end('After the');
+    for (const [i, wait] of [230, 250, 270, 290].entries()) {
+      await type(` https://${i}.dev`);
+      await Bun.sleep(wait);
+      await type(' and');
+      await Bun.sleep(600);
+    }
+    await shows('>https://3.dev</a> and');
+  }, 'ab日本ce', 'ab日本ce https://0.dev and https://1.dev and https://2.dev and https://3.dev and'));
+  await test('fast: composes for long after an address', () => saved(async () => {
+    await click('abcZZ');
+    await end('abcZZ');
+    await type(' https://a.dev');
+    await Bun.sleep(260);
+    await browser.send('Input.imeSetComposition', { text: '日', selectionStart: 1, selectionEnd: 1 });
+    await Bun.sleep(3500);
+    await browser.send('Input.insertText', { text: '日本' });
+    await type('!');
+  }, '**abcZZ**', '**abcZZ https://a.dev日本!**'));
+  await test('fast: a control ends what is being composed', () => saved(async () => {
+    await browser.eval(`(() => {
+      const button = document.createElement('button');
+      button.id = 'tool';
+      button.onmousedown = (event) => event.preventDefault();
+      Object.assign(button.style, { position: 'fixed', top: 0, left: 0, width: '40px', height: '20px', zIndex: 99 });
+      document.body.prepend(button);
+    })()`);
+    await click('Pasted one');
+    await end('Pasted one');
+    await browser.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
+    for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x: 20, y: 10, button: 'left', clickCount: 1 });
+    await Bun.sleep(500);
+    equal(await browser.eval(`document.querySelectorAll('[contenteditable]').length`), 0);
+    await browser.eval(`document.querySelector('#tool').remove()`);
+    await click('After the');
+  }, 'Pasted one line.', 'Pasted one line.にほ'));
 
   await test('refuses a write from another site or a proxy', async () => {
     const before = read();
