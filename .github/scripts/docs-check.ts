@@ -202,7 +202,7 @@ for (const { path, text } of docs) {
   }
 
   // --- internal docs links must resolve, anchors included ---
-  for (const match of text.matchAll(/(?:\]\(|href=")(\/(?:mvc|web|ui|data|steps)(?:[/#][^)"\s]*)?)[)"]/g)) {
+  for (const match of text.matchAll(/(?:\]\(|href=")(\/(?:mvc|jsx|orm|web)(?:[/#][^)"\s]*)?)[)"]/g)) {
     const [, target] = match;
     const [route, anchor] = target.split('#');
     const anchors = routes.get(route.replace(/\/$/, ''));

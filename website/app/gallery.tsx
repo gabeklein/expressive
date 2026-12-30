@@ -7,9 +7,9 @@ import { style } from './style';
 
 /** A page of a section's docs that runs its examples in place, one at a time. */
 export class Gallery extends Route {
-  label = 'Examples';
+  label = 'Playground';
   meta = { description: 'Pick one and it runs here, beside a link to its source' };
-  /** Groups of the playground it offers. */
+  /** Groups of examples it offers. */
   groups: string[] = [];
   shown = '';
   runs = 0;
@@ -27,7 +27,7 @@ export class Gallery extends Route {
           <Actions of={at.path} restart={() => is.runs++} />
         </div>
         <Link _open to={`/examples/${at.path}`}>
-          Open {plainly(at.label)} in Playground →
+          Open {plainly(at.label)} with its source →
         </Link>
         {listed.map(({ slug, label, children = [] }) => (
           <section key={slug} aria-label={label}>

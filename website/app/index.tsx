@@ -92,7 +92,7 @@ export default class Site extends Route {
           />
         </head>
         <body>
-          {!framing(path) && <Header />}
+          <Header />
           {children}
         </body>
       </html>

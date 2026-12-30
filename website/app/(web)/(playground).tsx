@@ -1,5 +1,5 @@
 import { Gallery } from '../gallery';
 
-export default class Examples extends Gallery {
+export default class Playground extends Gallery {
   groups = ['router'];
 }

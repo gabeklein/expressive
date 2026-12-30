@@ -3,56 +3,56 @@ import { Component, ref } from '@expressive/mvc';
 
 import { fade } from '../style';
 import { Copy } from './copy';
-import { Counter } from './counter';
 import { style } from './style';
 
-const size = __SIZES__?.['react: typical app'];
-const version = __VERSIONS__['@expressive/react'];
+interface Props {
+  kicker: string;
+  /** Shown on lines of its own. */
+  title: Component.Node;
+  about: string;
+  /** What installs it. */
+  install: string;
+  links: Component.Node;
+  note?: string;
+  facts: string;
+  /** Beside the pitch. */
+  children?: Component.Node;
+}
 
-export function Hero() {
+/** What a home page opens with. */
+export function Hero({
+  kicker,
+  title,
+  about,
+  install,
+  links,
+  note,
+  facts,
+  children
+}: Props) {
   return (
     <section id="hero">
       <Aurora />
       <div _grid>
         <div _pitch>
           <h1>
-            <span _kicker>Class-based state for React</span>
-            <span _title>
-              Structure without
-              <br />
-              all the baggage.
-            </span>
+            <span _kicker>{kicker}</span>
+            <span _title>{title}</span>
           </h1>
-          <p>
-            Expressive MVC moves data, behavior, and lifecycle into focused
-            classes. Components stay small, application logic stays readable,
-            and every feature takes less code to build, test, and change.
-          </p>
+          <p>{about}</p>
         </div>
-        <div _demo>
-          <Counter />
-        </div>
+        <div _demo>{children}</div>
         <div>
-          <div _links>
-            <Start />
-          </div>
+          <div _links>{links}</div>
           <div _commands>
-            <Copy
-              label="Add to your app"
-              command="npm install @expressive/mvc @expressive/react"
-            />
+            <Copy label="Add to your app" command={install} />
             <Copy
               label="Ask your agent"
               command="npx skills add gabeklein/expressive"
             />
           </div>
-          <p _note>
-            Drops into React you already have - not a framework, no rewrite.
-          </p>
-          <p _facts>
-            {__TESTS__.toLocaleString('en-US')} tests · 100% coverage
-            {size && ` · ${(size / 1024).toFixed(1)} kB min+gzip`} · v{version}
-          </p>
+          {note && <p _note>{note}</p>}
+          <p _facts>{facts}</p>
         </div>
       </div>
     </section>
@@ -141,17 +141,29 @@ style(Hero, ($) => ({
 }));
 
 /** Where to go first - `last` on the page, larger and without the examples. */
-export function Start({ last }: { last?: boolean }) {
+export function Start({
+  start = '/mvc/getting-started',
+  docs = '/mvc/introduction',
+  examples = '/examples',
+  last
+}: {
+  start?: string;
+  docs?: string;
+  examples?: string;
+  last?: boolean;
+}) {
   return (
     <>
-      <Link _link _main _large={last} to="/mvc/getting-started">
+      <Link _link _main _large={last} to={start}>
         Get Started
       </Link>
-      <Link _link _large={last} to="/mvc/introduction">
-        View Docs
-      </Link>
-      {!last && (
-        <Link _link to="/examples">
+      {docs && (
+        <Link _link _large={last} to={docs}>
+          View Docs
+        </Link>
+      )}
+      {examples && !last && (
+        <Link _link to={examples}>
           See Examples
         </Link>
       )}

@@ -1,0 +1,54 @@
+/* The frame `Docs` lays out, below the site's header - its own styles can't be extended for a `Layout` it defines. */
+#docs > div {
+  --mdx-offset: 130px;
+  min-height: calc(100vh - 56px);
+}
+
+#docs > div > aside {
+  top: 56px;
+  height: calc(100vh - 56px);
+  background: none;
+  border: 0;
+}
+
+/* The brand and the button to fold the sidebar. */
+#docs > div > aside > div > div:first-child {
+  display: none;
+}
+
+/* The page's contents, over it or beside it. */
+#docs > div > main > div:last-child,
+#docs > div > div:last-child {
+  top: 56px;
+}
+
+#docs > div > div:last-child {
+  height: calc(100vh - 56px);
+}
+
+#docs article h2 {
+  top: 56px;
+}
+
+@media (max-width: 1279px) {
+  #docs > div {
+    --mdx-offset: 120px;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Its button alone, at the end of the site's header. */
+  #docs > div > header {
+    position: fixed;
+    inset: 0 0 auto auto;
+    z-index: 41;
+    padding: 0 14px;
+    background: none;
+    border: 0;
+  }
+
+  #docs > div > aside {
+    height: calc(100dvh - 56px);
+    background: var(--mdx-paper);
+  }
+}

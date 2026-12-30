@@ -1,11 +1,12 @@
 import { Link, Router } from '@expressive/web';
 import { Component, get, ref } from '@expressive/mvc';
 
+import { Community } from './community';
 import { Icon } from './icon';
-import { framing, SECTIONS } from './sections';
+import { SECTIONS, within } from './sections';
 import { style } from './style';
 
-/** Names the section being read, over a menu of the others. */
+/** Names the section being read, over a menu of them all. */
 export class Switcher extends Component {
   router = get(Router);
   open = false;
@@ -37,17 +38,18 @@ export class Switcher extends Component {
 
   render() {
     const { is, open, root, router, toggle } = this;
-    const here = framing(router.path);
+    const here = within(router.path);
+    const label = here?.label ?? 'Explore';
 
     return (
-      <div ref={root}>
+      <div _root ref={root}>
         <button
           ref={toggle}
           type="button"
           aria-expanded={open}
-          aria-label={`Section: ${here?.label}`}
+          aria-label={here ? `Section: ${label}` : 'Sections'}
           onClick={() => (is.open = !open)}>
-          {here?.label}
+          {label}
           <Icon of="updown" />
         </button>
         {open && (
@@ -65,9 +67,12 @@ export class Switcher extends Component {
             ))}
             <hr />
             <Link _item to="/examples">
-              <strong>Playground</strong>
-              <small>Every example, with its source</small>
+              <strong>All examples</strong>
+              <small>Each one running beside its source</small>
             </Link>
+            <div _community>
+              <Community _place />
+            </div>
           </nav>
         )}
       </div>
@@ -76,16 +81,15 @@ export class Switcher extends Component {
 }
 
 style(Switcher, ($) => ({
-  _div: { position: 'relative' },
+  _root: { $md: { position: 'relative' } },
   _button: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
-    padding: [8, 10],
+    gap: 6,
+    padding: [6, 10],
+    fontSize: '0.875rem',
     fontWeight: 600,
     color: $.ink,
-    background: $.paper,
     edge: true,
     borderRadius: 8,
     ':hover': { background: $.fill }
@@ -94,14 +98,14 @@ style(Switcher, ($) => ({
     display: 'grid',
     gap: 2,
     position: 'absolute',
-    top: 'calc(100% + 6px)',
-    insetInline: 0,
-    zIndex: 5,
+    inset: ['calc(100% + 6px)', 12, 'auto'],
+    fontSize: '0.875rem',
     padding: 6,
     background: $.paper,
     edge: true,
     borderRadius: 10,
-    boxShadow: '0 12px 24px rgb(0 0 0 / 0.12)'
+    boxShadow: '0 12px 24px rgb(0 0 0 / 0.12)',
+    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', 0], width: 300 }
   },
   _item: {
     display: 'grid',
@@ -111,6 +115,8 @@ style(Switcher, ($) => ({
     ':hover': { background: $.fill }
   },
   _here: { background: $.fill },
+  _community: { row: true, $md: { display: 'none' } },
+  _place: { padding: [8, 10], color: $.soft },
   _strong: { fontWeight: 600, color: $.ink },
   _small: { fontSize: '0.75rem', color: $.soft },
   _hr: { width: '100%', margin: [4, 0], border: 0, edge: 'Top' }
