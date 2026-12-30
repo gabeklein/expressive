@@ -7,6 +7,8 @@ description: Documentation, articles and live components in one section
 npm install @expressive/mdx
 ```
 
+Add `"types": ["@expressive/mdx/types"]` to the `compilerOptions` of `tsconfig.json`. An app with its own `vite.config.ts` also needs `mdx()` from `@expressive/mdx/vite` in its plugins.
+
 A section of documentation is a Route like any other:
 
 ```tsx

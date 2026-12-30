@@ -1,5 +1,5 @@
 import { Link, NavLinks } from '@expressive/web';
-import type { Component } from '@expressive/mvc';
+import { ref, type Component } from '@expressive/mvc';
 import { Docs, Search, ThemeToggle } from '@expressive/mdx';
 
 import { Community } from './community';
@@ -88,6 +88,35 @@ style(Vertical, ($) => ({
 
 /** The section's pages in a line below the header, a folder of them in a menu. */
 class Bar extends NavLinks {
+  root = ref<HTMLElement>((root) => {
+    const opened = () => root.querySelector<HTMLDetailsElement>('[open]');
+
+    const outside = ({ target }: Event) => {
+      const menu = opened();
+
+      if (menu && !menu.contains(target as Node)) menu.open = false;
+    };
+
+    const escape = ({ key }: KeyboardEvent) => {
+      const menu = key == 'Escape' && opened();
+
+      if (!menu) return;
+
+      menu.open = false;
+      menu.querySelector('summary')!.focus();
+    };
+
+    addEventListener('pointerdown', outside);
+    addEventListener('focusin', outside);
+    root.addEventListener('keydown', escape);
+
+    return () => {
+      removeEventListener('pointerdown', outside);
+      removeEventListener('focusin', outside);
+      root.removeEventListener('keydown', escape);
+    };
+  });
+
   List({ children }: { children?: Component.Node }) {
     return <ul>{children}</ul>;
   }
@@ -118,7 +147,11 @@ class Bar extends NavLinks {
   }
 
   render() {
-    return <nav aria-label="Section">{super.render()}</nav>;
+    return (
+      <nav aria-label="Section" ref={this.root}>
+        {super.render()}
+      </nav>
+    );
   }
 }
 

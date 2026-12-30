@@ -56,15 +56,13 @@ export class Header extends Component {
     return (
       <header ref={root}>
         <Brand />
-        <nav aria-label="Site">
+        <nav _wide aria-label="Site">
           {SECTIONS.map(({ to, label }) => (
-            <Tab _wide key={to} to={to}>
+            <Tab key={to} to={to}>
               {label}
             </Tab>
           ))}
-          <Tab _wide to="/examples">
-            Playground
-          </Tab>
+          <Tab to="/examples">Playground</Tab>
         </nav>
         <Community bar _wide />
         <Find />
