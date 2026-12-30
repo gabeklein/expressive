@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Connection } from './Connection';
 import { Memory } from './memory';
 import { lazy, one } from './one';
-import { Query } from './query/Query';
 import { Type } from './Type';
 import { str } from './fields';
 import { asc, equal, isIn, notEqual } from './where';
@@ -320,10 +319,6 @@ describe("filter by a relation's fields", () => {
       author = one(User);
     }
 
-    class Mine extends Post {
-      static subset = { author: 2 };
-    }
-
     Memory.new([User, Post]);
 
     await User.insert({ name: "Ann" });
@@ -332,7 +327,7 @@ describe("filter by a relation's fields", () => {
     for (const [title, author] of [["a", 1], ["b", 2], ["c", 2]] as const)
       await Post.insert({ title, author });
 
-    return { Post, Mine };
+    return { Post };
   }
 
   it.each<[string, any]>([
@@ -370,19 +365,6 @@ describe("filter by a relation's fields", () => {
     await expect(Post.delete(where)).resolves.toBe(1);
   })
 
-  it("will scope by a property its subset inherits", async () => {
-    const { Post, Mine } = await ready();
-
-    Mine.subset = Object.create({ author: 2 });
-
-    await expect(Mine.query()).resolves.toMatchObject([{ title: "c" }, { title: "b" }]);
-    await expect(Mine.count()).resolves.toBe(2);
-    await expect(Mine.insert({ title: "d", author: 1 })).resolves.toMatchObject({ author: 2 });
-    await expect(Query(where => { where(Mine, { title: "e", author: 1 }) })).resolves.toBe(1);
-    await expect(Mine.delete({ title: isIn(["a", "b", "e"]) })).resolves.toBe(2);
-    await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "a" }, { title: "c" }, { title: "d", author: 2 }]);
-  })
-
   it("will fill a list's insert only by what it matches", async () => {
     const { Post } = await ready();
     const list = Post.where(Object.create({ title: "a" }));
@@ -393,18 +375,17 @@ describe("filter by a relation's fields", () => {
   })
 
   it("will not write by a filter of only undefined values", async () => {
-    const { Post, Mine } = await ready();
+    const { Post } = await ready();
 
-    for (const type of [Post, Mine])
-      for (const where of [{ title: undefined }, { title: equal(undefined), id: undefined }, { author: undefined }, {}, Object.create({ title: "a" })]) {
-        const message = `${type.name} needs a condition to write by query.`;
+    for (const where of [{ title: undefined }, { title: equal(undefined), id: undefined }, { author: undefined }, {}, Object.create({ title: "a" })]) {
+      const message = "Post needs a condition to write by query.";
 
-        await expect(type.update(where, { title: "z" })).rejects.toThrow(message);
-        await expect(type.delete(where)).rejects.toThrow(message);
-      }
+      await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
+      await expect(Post.delete(where)).rejects.toThrow(message);
+    }
 
     await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "a" }, { title: "b" }, { title: "c" }]);
-    await expect(Mine.delete({ title: "b" })).resolves.toBe(1);
+    await expect(Post.delete({ title: "b" })).resolves.toBe(1);
   })
 })
 

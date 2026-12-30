@@ -1,6 +1,5 @@
-import { Field, omits, row } from '../Field';
+import { Field, omits, row, scoped } from '../Field';
 import type { Type } from '../Type';
-import { buildConstraints, subsetOf } from '../where';
 import { Computed } from './Computed';
 import { Query } from './Query';
 import { Cond, DataField, DataTable, Expression, Group, Parameter, QueryTemplate, render, Value } from './Value';
@@ -37,7 +36,6 @@ const { assign, create, defineProperty, freeze, getOwnPropertyNames, getPrototyp
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
 const RELATED = new WeakSet<Builder.ITable>();
 const READERS = new WeakSet<object>();
-const SUBSETS = new WeakMap<Builder.ITable, () => void>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -89,8 +87,8 @@ class Builder {
 
     const runner = (...args: unknown[]) => {
       const params = this.accept(args);
-      const get = async () => Promise.all((await statement.all(this.accept(args))).map(row => this.parse(row)));
-      const query = thenable<unknown, {}>(async () => this.returns ? get() : statement.run(this.accept(args)), {
+      const get = () => statement.all(params).then(rows => Promise.all(rows.map(row => this.parse(row))));
+      const query = thenable<unknown, {}>(() => this.returns ? get() : statement.run(params), {
         params,
         toString: statement.toString
       }) as Query;
@@ -252,11 +250,11 @@ class Builder {
   /**
    * Add an entity class as a table, returning its column proxy.
    *
-   * `arg2` true left joins; an object inserts, the class's subset filled in.
-   * Rows are not kept to the subset - a `Query` function's `where(Class)` does that.
+   * `arg2` true left joins; an object inserts.
    */
   use(type: Query.Table, arg2?: boolean | {}, ...rest: {}[]): {} {
     refuse(type, arg2, ...rest);
+    scoped(type);
 
     if (!this.connection)
       this.connection = type.connection;
@@ -322,13 +320,9 @@ class Builder {
 
   insert(table: Builder.ITable, input: Record<string, unknown>){
     const inserts: Builder.Insert = new Map();
-    const type = table.type as Type.Class;
-    const subset = new Map(follow(this, table, () => (
-      Object.entries(subsetOf(type, true)).map(([key, value]) => [key, "=", value])
-    )).map(([field, , value]) => [field, value]));
 
     for (const [key, field] of table.fields)
-      this.put(inserts, field, subset.has(field) ? subset.get(field) : input[key]);
+      this.put(inserts, field, input[key]);
 
     this.inserts.set(table, inserts);
   }
@@ -423,10 +417,8 @@ class Builder {
     return new DataTable(this, data).proxy;
   }
 
-  /** Resolve the bound values for a run from the template's arguments, and from the subset of each class as it is now. */
+  /** Resolve the bound values for a run from the template's arguments. */
   accept(args: unknown[]){
-    this.tables.forEach(table => SUBSETS.get(table)?.());
-
     return this.params.map(p => p.toParam(args));
   }
 
@@ -637,73 +629,8 @@ function relate(query: Builder, relation: Field, entity: Query.Table){
 
   RELATED.add(table);
   table.joins.push(new Cond(proxy.id, "=", relation, true));
-  scope(query, table);
 
   return table;
-}
-
-/** Bind each value of a table's subset, for every run to read again. A run throws when more than values changed. */
-function follow(query: Builder, table: Builder.ITable, read: () => Type.Constraint[]){
-  const listed = (op: string) => op.endsWith("IN");
-  const fixed = (value: unknown) => value == null || value instanceof Value;
-  const form = (from: Type.Constraint[]) => from.flatMap(([key, op, value]) => {
-    const items = listed(op) ? value : [value];
-    return [key, op, items.length, ...items.map((item: unknown) => fixed(item) && item)];
-  });
-
-  const built = read();
-  const expected = form(built);
-  let current = built;
-
-  SUBSETS.set(table, () => {
-    current = read();
-
-    const found = form(current);
-
-    if (found.length != expected.length || found.some((part, i) => part !== expected[i]))
-      throw new Error(`${table.type!.name}.subset has other conditions than when this query was built - build it again.`);
-  });
-
-  return built.map(([key, op, value], i): [Field, string, unknown] => {
-    const field = table.fields.get(key)!;
-
-    const bind = (value: unknown, now: () => unknown) => {
-      if (fixed(value))
-        return value ?? null;
-
-      const param = assign(new Parameter(), {
-        toParam: () => op == "LIKE" ? now() : query.digest(now(), field),
-        toString: () => `${table.type!.name}.subset.${key}`
-      });
-
-      query.params.push(param);
-
-      return param;
-    };
-
-    return [field, op, listed(op)
-      ? value.map((item: unknown, n: number) => bind(item, () => current[i][2][n]))
-      : bind(value, () => current[i][2])];
-  });
-}
-
-/** Keep a table to its class's subset - in its join when left joined, else as filters. */
-function scope(query: Builder, table: Builder.ITable){
-  if (query.inserts.has(table))
-    return;
-
-  const type = table.type as Type.Class;
-  const read = () => buildConstraints(subsetOf(type)).filter(([, op]) => op != "asc" && op != "desc");
-
-  for (const [field, op, value] of follow(query, table, read)) {
-    const not = op == "!=" || op == "IS NOT NULL";
-    const cond = new Cond(field, not ? "<>" : op == "IS NULL" ? "=" : op, value);
-
-    if (table.optional)
-      table.joins.push(cond);
-    else
-      query.filters.add(cond);
-  }
 }
 
 function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = ""){
@@ -781,6 +708,5 @@ export {
   MISSING,
   NESTED,
   relate,
-  scope,
   thenable
 };

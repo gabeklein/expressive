@@ -209,7 +209,6 @@ describe("client", () => {
 
     class Admin extends User {
       static table = "user";
-      static subset = { role: "admin" };
     }
 
     expect(() => Remote.new({ User, Admin }, vi.fn())).toThrow("User and Admin share table user - a Remote can't tell them apart.");
@@ -430,92 +429,6 @@ describe("handle", () => {
     expect(upserted.at > past).toBe(true);
   })
 
-  it("will scope a subset", async () => {
-    class Admin extends Type {
-      static table = "user";
-      static subset = { role: "admin" };
-      name = str();
-      role = str();
-    }
-
-    const server = open(Memory.new({ Admin }));
-    const serve = Remote.handle(server);
-
-    await server.insert("user", { name: "Ann", role: "user" });
-    await serve({ v: 1, op: "insert", type: "Admin", data: { name: "Ben", role: "user" } });
-
-    await expect(serve({ v: 1, op: "select", type: "Admin", where: [] })).resolves.toEqual([{ id: 2, name: "Ben", role: "admin" }]);
-  })
-
-  it("will scope by a condition in a subset", async () => {
-    class Author extends Type {
-      name = str(null);
-    }
-
-    class Post extends Type {
-      static subset: Record<string, unknown> = { author: notEqual(2) };
-      title = str();
-      author = one(Author);
-      note = str(null);
-    }
-
-    const server = open(Memory.new({ Author, Post }));
-    const serve = Remote.handle(server);
-    const select = async () => (await serve({ v: 1, op: "select", type: "Post", where: [] }) as any[]).map(({ title }) => title);
-
-    await server.insert("author", { name: "Ann" });
-    await server.insert("author", { name: "Ben" });
-    await server.insert("post", { title: "One", author_id: 1 });
-    await server.insert("post", { title: "Two", author_id: 2, note: "x" });
-
-    await expect(select()).resolves.toEqual(["One"]);
-    await serve({ v: 1, op: "update", type: "Post", id: 2, data: { title: "Taken" } });
-    await serve({ v: 1, op: "remove", type: "Post", id: 2 });
-    await expect(serve({ v: 1, op: "insert", type: "Post", data: { title: "Three", author: 2 } })).rejects.toMatchObject({
-      code: "invalid",
-      message: "Post.subset.author is a condition - an insert needs a value."
-    });
-    await expect(server.select("post", [])).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
-    await expect(server.select("author", [])).resolves.toHaveLength(2);
-
-    Post.subset = { author: { name: "Ann" } };
-
-    await expect(select()).rejects.toMatchObject({ code: "failed" });
-    await expect(serve({ v: 1, op: "insert", type: "Post", data: { title: "Three", author: 2 } })).rejects.toMatchObject({ code: "failed" });
-    await expect(server.select("author", [])).resolves.toHaveLength(2);
-
-    Post.subset = { note: null };
-
-    await expect(select()).resolves.toEqual(["One"]);
-  })
-
-  it("will refuse a subset which can't scope", async () => {
-    class Note extends Type {
-      static subset: Record<string, unknown> = { rank: 1 };
-      text = str();
-    }
-
-    const server = open(Memory.new({ Note }));
-    const serve = Remote.handle(server);
-
-    await server.insert("note", { text: "a" });
-
-    for (const subset of [{ rank: 1 }, { text: undefined }, { text: equal(undefined) }]) {
-      Note.subset = subset;
-
-      for (const request of [
-        { op: "select", where: [] },
-        { op: "update", id: 1, data: { text: "b" } },
-        { op: "remove", id: 1 },
-        { op: "insert", data: { text: "c" } },
-        { op: "insert", data: { id: 1, text: "c" }, conflict: { on: ["id"], update: ["text"] } }
-      ])
-        await expect(serve({ v: 1, type: "Note", ...request })).rejects.toMatchObject({ code: "failed" });
-    }
-
-    await expect(server.select("note", [])).resolves.toEqual([{ id: 1, text: "a" }]);
-  })
-
   it("will refuse an object for a relation", async () => {
     const { server, serve } = pair({ expose: { Author: ["name"], Post: ["author", "title", "views"] } });
 
@@ -596,31 +509,6 @@ describe("handle", () => {
     await expect(server.Member.query()).resolves.toEqual([]);
   })
 
-  it("will scope writes by id to a subset", async () => {
-    class Person extends Type {
-      static table = "user";
-      static subset = { role: "user" };
-      name = str();
-      role = str();
-    }
-
-    const server = open(Memory.new({ Person }));
-    const serve = Remote.handle(server);
-
-    await server.insert("user", { name: "Root", role: "admin" });
-    await server.insert("user", { name: "Ann", role: "user" });
-
-    await serve({ v: 1, op: "update", type: "Person", id: 1, data: { name: "pwned" } });
-    await serve({ v: 1, op: "remove", type: "Person", id: 1 });
-    await expect(serve({ v: 1, op: "update", type: "Person", id: 2, data: { role: "admin" } })).rejects.toThrow("Person.role is fixed by its subset.");
-    await serve({ v: 1, op: "update", type: "Person", id: 2, data: { name: "Anne" } });
-
-    await expect(server.select("user", [])).resolves.toEqual([
-      { id: 1, name: "Root", role: "admin" },
-      { id: 2, name: "Anne", role: "user" }
-    ]);
-  })
-
   it("will stamp inserts and upserts on the server", async () => {
     class Note extends Ruled {
       email = str(unique);
@@ -694,35 +582,6 @@ describe("handle", () => {
     expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ id: { name: "a", post: 1 } }), undefined);
   })
 
-  it("will refuse an upsert taking over a row outside its subset", async () => {
-    class Pub extends Type {
-      static table = "doc";
-      static subset = { status: "pub" };
-      title = str();
-      status = str();
-    }
-
-    const server = open(Memory.new({ Pub }));
-    const serve = Remote.handle(server);
-
-    await server.insert("doc", { title: "secret", status: "draft" });
-    await server.insert("doc", { title: "open", status: "pub" });
-
-    const takeover = { v: 1, op: "insert", type: "Pub", data: { id: 1, title: "hacked" }, returns: true, conflict: { on: ["id"], update: ["title", "status"] } };
-    const error = await serve(takeover).catch(e => e) as Error & { cause: Error };
-
-    expect(error).toMatchObject({ code: "invalid", message: "Pub can't take a row outside its subset." });
-
-    await serve({ v: 1, op: "insert", type: "Pub", data: { id: 2, title: "edited" }, conflict: { on: ["id"], update: ["title", "status"] } });
-    await serve({ v: 1, op: "insert", type: "Pub", data: { id: 3, title: "new" }, conflict: { on: ["id"], update: ["title"] } });
-
-    await expect(server.select("doc", [])).resolves.toEqual([
-      { id: 1, title: "secret", status: "draft" },
-      { id: 2, title: "edited", status: "pub" },
-      { id: 3, title: "new", status: "pub" }
-    ]);
-  })
-
   it("will let a client fill fields it can't see", async () => {
     const build = () => {
       class User extends Type {
@@ -787,7 +646,6 @@ describe("handle", () => {
     }
 
     class Member extends Type {
-      static subset = { live: true };
       id = key(() => [this.user, this.slug]);
       user = one(User);
       slug = str();
@@ -979,24 +837,6 @@ describe("rules", () => {
     await expect(all()).resolves.toHaveLength(1);
   })
 
-  it("will refuse an insert its subset and rule disagree on", async () => {
-    class Note extends Ruled {
-      static subset = { kind: "a" };
-      kind = str();
-      owner = num();
-    }
-
-    const serve = Remote.handle(Memory.new({ Note }));
-    const insert = () => serve({ v: 1, op: "insert", type: "Note", data: { owner: 1 } });
-    Note.write = () => ({ kind: "b", owner: 1 });
-
-    await expect(insert()).rejects.toThrow("Note can't take a row outside its rule.");
-
-    Note.write = () => ({ owner: 1 });
-
-    await expect(insert()).resolves.toBeUndefined();
-  })
-
   it("will not match a relation by an object without an id", async () => {
     class User extends Type {
       email = str();
@@ -1179,7 +1019,6 @@ describe("rules", () => {
     }
 
     class Post extends Ruled {
-      static subset = { day: new Date("2020-01-01") };
       day = date();
       author = one(User);
       editor = one(User, null);
@@ -1188,7 +1027,7 @@ describe("rules", () => {
     const db = Memory.new({ User, Post });
     const serve = Remote.handle(db);
     const [ann, bob] = await Promise.all([User.new({ name: "Ann" }), User.new({ name: "Bob" })]);
-    const insert = (editor?: unknown) => serve({ v: 1, op: "insert", type: "Post", data: { author: ann.id, editor } });
+    const insert = (editor?: unknown) => serve({ v: 1, op: "insert", type: "Post", data: { day: new Date("2020-01-01"), author: ann.id, editor } });
     const hooked = vi.fn();
 
     Post.write = () => ({ day: new Date("2020-01-01"), author: ann, editor: [notEqual(bob), isIn([ann, null])] });
@@ -1462,9 +1301,8 @@ describe("serve", () => {
     }
 
     class Guest extends Type {
-      static subset = { hash: "none" };
       name = str();
-      hash = str(internal);
+      hash = str(internal, { fallback: "none" });
     }
 
     Memory.new({ Account });
@@ -1783,14 +1621,48 @@ describe("serve", () => {
     await expect(ask({ v: 1, op: "select", where: [], of: "Twin" })).resolves.toMatchObject({ error: { code: "unknown" } });
   });
 
-  it("will tell a subset from its class, and two classes bound under one name apart", async () => {
+  it("will keep to the server which class has a static subset", async () => {
+    class Person extends Ruled {
+      name = str();
+    }
+
+    class Admin extends Person {
+      static subset = { name: "Ann" };
+    }
+
+    class Post extends Ruled {
+      author = one(Admin);
+      title = str();
+    }
+
+    const db = open(Memory.new({ Person, Post }));
+    const failed = { code: "failed", message: "Request failed.", cause: expect.objectContaining({ message: expect.stringContaining("Admin has a static subset") }) };
+    const post = { v: 1, op: "insert", type: "Post", data: { title: "a", author: 1 } };
+
+    for (const request of [
+      { op: "schema" },
+      { op: "select", where: [] },
+      { op: "insert", data: { name: "Ann" } },
+      { op: "update", id: 1, data: { name: "Ann" } },
+      { op: "remove", id: 1 }
+    ])
+      await expect(Admin["server"](AT)({ v: 1, ...request })).rejects.toMatchObject(failed);
+
+    await expect(Post["server"](AT)({ v: 1, op: "schema" })).rejects.toMatchObject(failed);
+    await expect(Post["server"](AT)(post)).rejects.toMatchObject(failed);
+    await expect(Post["server"](AT)({ v: 1, op: "query", tree: { tables: [{ type: "Post" }, { from: [0, "author"] }], returns: { o: { f: [1, "name"] } } }, args: [] })).rejects.toMatchObject(failed);
+    await expect(Remote.handle(db)(post)).rejects.toMatchObject(failed);
+
+    await expect(Person["server"](AT)({ v: 1, op: "insert", data: { name: "Ben" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ben" } });
+    await expect(db.select("post", [])).resolves.toEqual([]);
+  });
+
+  it("will tell an alias from its class, and two classes bound under one name apart", async () => {
     class Post extends Ruled {
       live = bool({ fallback: true });
     }
 
-    class Live extends Post {
-      static subset = { live: true };
-    }
+    class Live extends Post {}
 
     const [A, B] = ["a", "b"].map(table => class Twin extends Ruled { static table = table; });
 
