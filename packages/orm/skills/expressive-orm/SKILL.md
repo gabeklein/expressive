@@ -34,7 +34,8 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 
 - `null` - nullable, value `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills.
-- `unique`, `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
+- `index` - `sync` creates a missing index `<table>_<column>`, or `{ index: "name" }`.
+- `unique` - `sync` adds it to an existing column, refusing while rows repeat a value.
 - For clients of a served class - rules and server code ignore these: `{ write: false }` sent, never taken (`admin = bool({ write: false, fallback: false })`; on a key, clients can't choose one) - needs `null`, `optional` or a fallback for clients to insert; `{ read: false }` taken, never sent, filtered or ordered by (a key is always read); `internal` both, and not listed. An entity your own server function returns sends its `toJSON()` - the columns a client can read, a relation as its id; override to change it. A row or copy (`query`, `insert`, `entity.columns`, `entity.get()`, `{ ...entity }`) still carries every column - return the properties to send. A `write` rule scopes rows, not properties - every property it doesn't name is the client's to set without one of these.
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.

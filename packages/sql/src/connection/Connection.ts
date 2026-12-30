@@ -132,7 +132,7 @@ abstract class Connection extends Base {
   /**
    * Bring the database in line with the bound classes, then mark the connection ready.
    *
-   * Creates missing tables, columns and indexes. `fix` false changes nothing and throws for anything missing.
+   * Creates missing tables, columns, indexes and `unique`. `fix` false changes nothing and throws for anything missing.
    * `force` also converts columns whose type or nullability drifted. Throws for any problem `plan` reports.
    */
   abstract sync(fix?: boolean, force?: boolean): Promise<this>;

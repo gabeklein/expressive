@@ -54,7 +54,8 @@ type TableInfo = {
   name: string;
   type: string;
   notnull: number;
-  dflt_value: any
+  dflt_value: any;
+  pk: number;
 };
 
 /**
@@ -230,7 +231,7 @@ export class SQLiteConnection extends Connection {
   /**
    * Bring the database in line with the bound classes, then mark the connection ready.
    *
-   * Creates missing tables and adds missing columns and indexes, in one transaction. Throws for any problem `plan` reports, changing nothing.
+   * Creates missing tables and adds missing columns, indexes and `unique`, in one transaction. Throws for any problem `plan` reports, changing nothing.
    * `fix` false only verifies - anything missing throws too. `force` rebuilds a table whose column type or nullability drifted.
    * Throws when the connection is already ready, inside a session on another source, or inside a transaction on its source - sync from a deploy step instead.
    */
@@ -261,7 +262,7 @@ export class SQLiteConnection extends Connection {
   /**
    * List what `sync` would do, without doing it.
    *
-   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, a missing referenced table, `static schema`.
+   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, `unique` over repeated values, a missing referenced table, `static schema`.
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
@@ -317,6 +318,27 @@ export class SQLiteConnection extends Connection {
             action: `rebuild table ${table}`,
             reason: drift.map(({ message }) => message).join("; "),
             sql: await this.rebuild(type, fields, columns)
+          });
+      }
+
+      for (const field of rebuild ? [] : await this.#unenforced(type, columns)) {
+        const { column } = field;
+        const action = `add unique to ${column} on ${table}`;
+
+        if (steps.some(step => step.action == action))
+          continue;
+
+        const repeated = await this.#repeated(field, `\`${column}\``);
+
+        if (repeated)
+          problems.push(repeated);
+        else
+          steps.push({
+            table,
+            column,
+            action,
+            reason: `Column ${column} in table ${table} is not UNIQUE, but ${type.name}.${field.key} is unique`,
+            sql: [uniqueIndex(field)]
           });
       }
 
@@ -449,6 +471,32 @@ export class SQLiteConnection extends Connection {
     return indexed(type).filter(field => !covered.has(field.column));
   }
 
+  async #unenforced(type: Query.Table, columns: TableInfo[]){
+    const db = await this.#statements();
+    const keys = columns.filter(col => col.pk);
+    const covered = new Set(keys.length == 1 ? [keys[0].name] : []);
+
+    for (const { name, unique, partial } of await db.all(`PRAGMA index_list(${type.table})`)) {
+      const indexed = unique && !partial ? await db.all(`PRAGMA index_info(\`${name}\`)`) : [];
+
+      if (indexed.length == 1)
+        covered.add(indexed[0].name);
+    }
+
+    return Array.from(type.fields.values()).filter(field => (
+      field.unique && !covered.has(field.column) && columns.some(col => col.name === field.column)
+    ));
+  }
+
+  async #repeated({ column, parent }: Field, value: string): Promise<string | undefined> {
+    const db = await this.#statements();
+    const { table } = parent!;
+    const { count } = await db.get(`SELECT COUNT(${value}) - COUNT(DISTINCT ${value}) AS count FROM ${table}`);
+
+    if (count)
+      return `Column ${column} in table ${table} cannot be made unique: ${count} ${count == 1 ? "row repeats" : "rows repeat"} a value.`;
+  }
+
   protected async misfit(type: Query.Table, fields: Field[], columns: TableInfo[]){
     const db = await this.#statements();
     const { table } = type;
@@ -477,6 +525,24 @@ export class SQLiteConnection extends Connection {
       }
     }
 
+    if (problems.length)
+      return problems;
+
+    for (const field of type.fields.values()) {
+      const info = field.unique && columns.find(col => col.name === field.column);
+
+      if (!info)
+        continue;
+
+      const column = `\`${field.column}\``;
+      const expected = affinity(field);
+      const value = info.type.toUpperCase() !== expected ? `CAST(${column} AS ${expected})` : column;
+      const repeated = await this.#repeated(field, `${value} COLLATE BINARY`);
+
+      if (repeated)
+        problems.push(repeated);
+    }
+
     return problems;
   }
 
@@ -498,6 +564,7 @@ export class SQLiteConnection extends Connection {
       ...extra.map(col => [col.name, `\`${col.name}\``])
     ];
 
+    const replaced = own.filter(field => field.unique).map(uniqueIndex);
     const indexes = await db.all(
       `SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = ? AND sql IS NOT NULL`, [table]);
 
@@ -511,7 +578,7 @@ export class SQLiteConnection extends Connection {
       `SELECT ${copied.map(([, value]) => value).join(", ")} FROM ${table};`,
       `DROP TABLE ${table};`,
       `ALTER TABLE ${temp} RENAME TO ${table};`,
-      ...indexes.map(({ sql }: { sql: string }) => `${sql};`)
+      ...indexes.map(({ sql }: { sql: string }) => `${sql};`).filter(sql => !replaced.includes(sql))
     ];
   }
 
@@ -588,6 +655,12 @@ function indexName(field: Field){
 
 function index(field: Field){
   return `CREATE INDEX IF NOT EXISTS \`${indexName(field)}\` ON ${field.parent!.table} (\`${field.column}\`);`;
+}
+
+function uniqueIndex({ column, parent }: Field){
+  const { table } = parent!;
+
+  return `CREATE UNIQUE INDEX \`${table}_${column}_unique\` ON ${table} (\`${column}\`);`;
 }
 
 function restored(field: Field, info: TableInfo){

@@ -355,6 +355,17 @@ export abstract class PostgresConnection extends Connection {
       steps.push({ table, column, action: `alter column ${column} on ${table}`, reason: reasons.join("; "), sql });
     }
 
+    for (const field of await getUnenforced.call(this, info)) {
+      const { table } = field.parent!;
+      const { column } = field;
+      const [{ count }] = await this.fetch<{ count: number }>(`SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count FROM "${table}"`, []);
+
+      if (count)
+        problems.push(`Column "${column}" in table ${table} cannot be made unique: ${count} ${count == 1 ? "row repeats" : "rows repeat"} a value.`);
+      else
+        steps.push(uniqueStep(field));
+    }
+
     for (const field of await this.unindexed())
       steps.push(indexStep(field));
 
@@ -406,10 +417,13 @@ export abstract class PostgresConnection extends Connection {
           throw new Error(message);
         }
 
-        const unindexed = await this.unindexed();
+        const missing = [
+          ...(await getUnenforced.call(this, await getTableInformation.call(this))).map(uniqueStep),
+          ...(await this.unindexed()).map(indexStep)
+        ];
 
-        if (unindexed.length)
-          throw new Error(unindexed.map(field => indexStep(field).reason).join('\n'));
+        if (missing.length)
+          throw new Error(missing.map(step => step.reason).join('\n'));
 
         await this.exec(this.generateTriggers(this.using));
       }
@@ -534,6 +548,19 @@ function indexStep(field: Field): Connection.Step {
   };
 }
 
+function uniqueStep(field: Field): Connection.Step {
+  const { column, key } = field;
+  const { name, table } = field.parent!;
+
+  return {
+    table,
+    column,
+    action: `add unique to ${column} on ${table}`,
+    reason: `Column "${column}" in table ${table} is not UNIQUE, but ${name}.${key} is unique`,
+    sql: [`ALTER TABLE "${table}" ADD UNIQUE ("${column}");`]
+  };
+}
+
 function generateIndex(field: Field){
   return `CREATE INDEX IF NOT EXISTS "${indexName(field)}" ON "${field.parent!.table}" ("${field.column}");`;
 }
@@ -603,14 +630,31 @@ interface ColumnInfo {
   referenced_column: string;
 }
 
-async function getIndexedColumns(this: PostgresConnection){
+async function getUnenforced(this: PostgresConnection, info: Record<string, Record<string, ColumnInfo>>){
+  const covered = await getIndexedColumns.call(this, true);
+  const missing: Field[] = [];
+
+  for (const { fields, table } of this.using)
+    for (const field of fields.values()) {
+      const name = `${table}.${field.column}`;
+
+      if (field.unique && !field.primary && info[table]?.[field.column] && !covered.has(name)) {
+        covered.add(name);
+        missing.push(field);
+      }
+    }
+
+  return missing;
+}
+
+async function getIndexedColumns(this: PostgresConnection, unique?: boolean){
   const rows = await this.fetch<{ table: string, column: string }>(`
     SELECT t.relname AS "table", a.attname AS "column"
     FROM pg_index i
     JOIN pg_class t ON t.oid = i.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
-    WHERE i.indnatts = 1 AND n.nspname = 'public'
+    WHERE ${unique ? "i.indnkeyatts = 1 AND i.indisunique AND i.indisvalid AND i.indpred IS NULL" : "i.indnatts = 1"} AND n.nspname = 'public'
   `, []);
 
   return new Set(rows.map(({ table, column }) => `${table}.${column}`));

@@ -124,7 +124,7 @@ const removed = await run`
 
 Awaiting a connection runs `sync`:
 
-- Missing tables are created, missing columns and indexes added, existing ones checked against the classes.
+- Missing tables are created, missing columns, indexes and `unique` added, existing ones checked against the classes. `unique` over rows that repeat a value is reported with their count. A primary key or whole-table unique index on the column alone counts as `unique`; a composite, partial or expression one does not, so a full index joins it.
 - A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `UNIQUE`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
 - Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
 - A timestamp column declared INTEGER under `"iso"`, or TEXT under `"ms"` or `"seconds"`, is reported with the `timestamps` option that keeps it. `sync(true, true)` does not convert it - converting would guess the unit.
