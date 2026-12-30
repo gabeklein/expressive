@@ -75,6 +75,8 @@ style(Complicated, ($) => ({
   },
   _row: {
     overflow: 'hidden',
+    contentVisibility: 'auto',
+    containIntrinsicHeight: 34,
     maskImage:
       'linear-gradient(to right, transparent, black 12%, black 88%, transparent)'
   },

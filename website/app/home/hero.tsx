@@ -1,5 +1,5 @@
 import { Link } from '@expressive/web';
-import { Component, ref } from '@expressive/mvc';
+import type { Component } from '@expressive/mvc';
 
 import { fade } from '../style';
 import { Copy } from './copy';
@@ -202,41 +202,39 @@ style(Start, ($) => ({
   _large: { padding: [12, 24], fontSize: '1rem' }
 }));
 
-/** Light behind the hero, falling away as the page scrolls. */
-class Aurora extends Component {
-  layer = ref<HTMLDivElement>((layer) => {
-    let frame = 0;
+/** How far past its edge a light reaches. */
+const REACH = 192;
 
-    const update = () => {
-      frame = 0;
-      layer.style.transform = `translateY(${scrollY * 0.4}px)`;
-      layer.style.opacity = String(
-        Math.max(0, 1 - scrollY / (innerHeight * 0.9))
-      );
-    };
+/** A disc under a 64px blur, painted once rather than filtered every frame. */
+const light = (strength: number) => {
+  const stops = [
+    [320, 1],
+    [256, 0.84],
+    [224, 0.69],
+    [192, 0.5],
+    [160, 0.31],
+    [128, 0.16],
+    [96, 0.067],
+    [64, 0.023],
+    [0, 0]
+  ].map(([from, part]) => {
+    const color = part ? fade(GLOW, strength * part) : 'transparent';
 
-    const scroll = () => {
-      frame ||= requestAnimationFrame(update);
-    };
-
-    addEventListener('scroll', scroll, { passive: true });
-    update();
-
-    return () => {
-      removeEventListener('scroll', scroll);
-      cancelAnimationFrame(frame);
-    };
+    return `${color} calc(100% - ${from}px)`;
   });
 
-  render() {
-    return (
-      <div _layer ref={this.layer} aria-hidden="true">
-        <div _glow _first />
-        <div _glow _second />
-        <div _glow _third />
-      </div>
-    );
-  }
+  return `radial-gradient(closest-side, ${stops})`;
+};
+
+/** Light behind the hero, falling away as the page scrolls. */
+function Aurora() {
+  return (
+    <div _layer aria-hidden="true">
+      <div _glow _first />
+      <div _glow _second />
+      <div _glow _third />
+    </div>
+  );
 }
 
 style(Aurora, ($) => ({
@@ -244,12 +242,18 @@ style(Aurora, ($) => ({
     position: 'absolute',
     inset: 0,
     overflow: 'hidden',
-    maskImage: 'linear-gradient(to bottom, black, black 60%, transparent)'
+    contentVisibility: 'auto',
+    maskImage: 'linear-gradient(to bottom, black, black 60%, transparent)',
+    '@supports (animation-timeline: scroll())': {
+      animation: 'recede linear both',
+      animationTimeline: 'scroll(root)',
+      animationRange: '0 90vh'
+    }
   },
   _glow: {
     position: 'absolute',
-    borderRadius: 99999,
-    filter: 'blur(64px)',
+    margin: -REACH,
+    willChange: 'transform',
     animation: 'drift 18s ease-in-out infinite alternate',
     opacity: 0.4,
     $sm: { opacity: 1 },
@@ -258,24 +262,24 @@ style(Aurora, ($) => ({
   _first: {
     top: -192,
     left: -160,
-    width: 576,
-    height: 576,
-    background: fade(GLOW, 20)
+    width: 576 + REACH * 2,
+    height: 576 + REACH * 2,
+    background: light(20)
   },
   _second: {
     top: 64,
     right: -160,
-    width: 672,
-    height: 672,
-    background: fade(GLOW, 10),
+    width: 672 + REACH * 2,
+    height: 672 + REACH * 2,
+    background: light(10),
     animationDelay: -9000
   },
   _third: {
     bottom: -224,
     left: '33%',
-    width: 512,
-    height: 512,
-    background: fade(GLOW, 15),
+    width: 512 + REACH * 2,
+    height: 512 + REACH * 2,
+    background: light(15),
     animationDelay: -17000
   }
 }));
