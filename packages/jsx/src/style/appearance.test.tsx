@@ -1751,6 +1751,38 @@ describe('conditions', () => {
     ]);
   });
 
+  it('will join nested states of one element', () => {
+    function Easel() {
+      return <div><b _title /></div>;
+    }
+
+    function Abacus() {
+      return <ul><li _row><b _title /></li></ul>;
+    }
+
+    const states = {
+      ':hover': {
+        ':focus': { _title: { color: 'red' } },
+        '@media print': { ':focus': { _title: { color: 'black' } } }
+      }
+    };
+
+    style(Easel, states);
+    style(Abacus, { ':focus-within': { _row: states } });
+
+    place(<Easel />);
+    place(<Abacus />);
+
+    expect(rules('Easel')).toEqual([
+      ':where(.Easel-group:hover:focus) .Easel_title-Easel_hover-Easel_focus { color: red; }',
+      '@media print { :where(.Easel-group:hover:focus) .Easel_title-Easel_hover-media_print-Easel_focus { color: black; } }'
+    ]);
+    expect(rules('Abacus')).toEqual([
+      ':where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-Abacus_row_focus { color: red; }',
+      '@media print { :where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-media_print-Abacus_row_focus { color: black; } }'
+    ]);
+  });
+
   it('will keep root groups across layers and subclasses', () => {
     class Panel extends Component {
       render() {

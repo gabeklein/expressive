@@ -281,9 +281,13 @@ function emit(block: Block, depth: number, styles: Styles): string {
   const split = pseudo.indexOf('::');
   const states = split < 0 ? pseudo : pseudo.slice(0, split);
   const element = split < 0 ? '' : pseudo.slice(split);
-  const scope = when.map((condition) =>
-    typeof condition == 'string' ? '' : `:where(.${emit(condition.on, 0, styles)}${condition.state}) `
-  ).join('');
+  const anchors = new Map<Block, string>();
+
+  for (const condition of when)
+    if (typeof condition != 'string')
+      anchors.set(condition.on, (anchors.get(condition.on) || '') + condition.state);
+
+  const scope = [...anchors].map(([on, state]) => `:where(.${emit(on, 0, styles)}${state}) `).join('');
   const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
   const key = [...at, selector, block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [

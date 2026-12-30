@@ -170,7 +170,7 @@ style(Select, {
 - `':is([data-mode="dark"] *)'` holds while an ancestor or `<html>` matches - the zero-specificity form of `[data-mode="dark"] .thing`.
 - A pseudo-element (`'::placeholder'`, `':hover::after'`) styles that part of the element and cannot hold a `_rule`.
 - `_rule` inside an `@` condition applies that rule under it, at the top level or as a descendant scope.
-- `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's. The element holding the state gets a `-group` class. Groups chain and combine with `@`.
+- `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's. The element holding the state gets a `-group` class. Nested states of one element must all hold (`':hover': { ':focus': { _x } }`); states of different elements chain as ancestors. Both combine with `@`.
 - Macros expand inside a condition; one producing a class there throws.
 - Rules a macro returns apply where it is written, at the top of a map too - later keys, layers and subclasses override them, and a later `false` for the macro drops them. A `_Title` among them throws.
 - CSS names are the vocabulary; each host decides what a condition means. Maps meant to move between hosts should use named conditions (`$mobile` above).
