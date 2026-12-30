@@ -103,7 +103,7 @@ async function test(name: string, run: () => Promise<void>) {
   } catch (error) {
     failed++;
     console.log(
-      `FAIL  ${name}\n      ${(error as Error).message.slice(0, 700)}\n      bar: ${await bar()}`
+      `FAIL  ${name}\n      ${(error as Error).message.slice(0, 700)}\n      bar: ${await bar()}\n      changes: ${await browser.eval(`[...document.querySelectorAll('mdx-ins, mdx-del, [data-mdx-change]')].map((x) => x.localName + ':' + x.textContent.trim()).join(' | ')`)}`
     );
     await shoot('failed');
     if (process.env.BAIL) throw new Error('stopped at the first failure');
@@ -197,6 +197,9 @@ async function type(find: string, text: string) {
   await mouse('mouseReleased', at.x, at.y, { modifiers: 4 });
   await browser.eval(
     `getSelection().collapse(${RUN(find)}.firstChild, ${RUN(find)}.textContent.length)`
+  );
+  await until(() =>
+    browser.eval(`!!${RUN(find)}.closest('[contenteditable=plaintext-only]')`)
   );
   for (const char of text)
     await browser.send('Input.dispatchKeyEvent', {
@@ -428,7 +431,13 @@ try {
         (await bar())?.startsWith('Reword the intro') &&
         (await bar())?.endsWith('Changed on disk')
     );
-    await shows(`again again`);
+    let last: string | null = '';
+    await until(async () => {
+      const before = last;
+      last = (await bar()) + (await body());
+      return last == before || void (await Bun.sleep(800));
+    });
+    await shows('again '.repeat(10).trim());
     equal(await browser.eval('window.kept'), true);
   });
 
