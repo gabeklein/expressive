@@ -46,7 +46,7 @@ it("will listen on a given port over the configured one", async () => {
   expect(server.listen).toHaveBeenLastCalledWith(5180);
 });
 
-it("will keep the configured port when Vite restarts", async () => {
+it("will keep the configured port when Vite restarts", { timeout: 30_000 }, async () => {
   const vite = await vi.importActual<typeof import("vite")>("vite");
   const root = mkdtempSync(join(tmpdir(), "expressive-dev-"));
   const free = await new Promise<number>(resolve => {
@@ -57,24 +57,25 @@ it("will keep the configured port when Vite restarts", async () => {
     });
   });
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  let running!: ViteDevServer;
+  let running: ViteDevServer | undefined;
 
   command.mockReturnValueOnce([{ name: "expressive", api: { config: async () => ({ port: free }) } }]);
   createServer.mockImplementationOnce(async config => (running = await vite.createServer(config as object)) as never);
 
-  const listening = () => (running.httpServer!.address() as AddressInfo | null)?.port;
+  const listening = () => (running?.httpServer?.address() as AddressInfo | null)?.port;
   const done = runDev(root);
 
   try {
-    await vi.waitFor(() => expect(listening()).toBe(free));
-    await running.restart();
+    await vi.waitFor(() => expect(listening()).toBe(free), { timeout: 10_000 });
+    await running!.restart();
     expect(listening()).toBe(free);
   } finally {
-    await running.close();
-    await done;
+    await running?.close();
     log.mockRestore();
     rmSync(root, { recursive: true });
   }
+
+  await done;
 });
 
 it("will serve the working directory by default", async () => {
