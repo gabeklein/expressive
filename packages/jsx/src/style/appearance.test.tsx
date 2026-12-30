@@ -1492,6 +1492,7 @@ describe('conditions', () => {
     expect(color('i')).not.toBe('red');
     expect(color('button')).not.toBe('red');
     expect(color('b')).not.toBe('red');
+    expect(getComputedStyle(root.lastElementChild!).padding).not.toBe('3px');
   });
 
   it('will style a descendant while the root holds a state under media', () => {

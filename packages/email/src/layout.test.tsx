@@ -614,7 +614,7 @@ describe('condition', () => {
   });
 
   it('will write a state of the root for the root itself', async () => {
-    const { css } = await head(
+    const { css, html } = await head(
       () => (
         <a _b href="https://a.b">
           Go
@@ -626,6 +626,11 @@ describe('condition', () => {
     expect(css).toMatch(
       /^(\.[\w-]+-group:hover) (\.[\w-]+), \1\2\{color: blue !important;\}$/m
     );
+
+    const [, group, rule] = /^\.([\w-]+):hover \.([\w-]+)/m.exec(css!)!;
+    const [, classes] = /<a [^>]*class="([^"]*)"/.exec(html)!;
+
+    expect(classes.split(' ')).toEqual(expect.arrayContaining([group, rule]));
   });
 
   it('will throw for a change of layout', async () => {

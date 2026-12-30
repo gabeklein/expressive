@@ -291,10 +291,10 @@ function emit(block: Block, depth: number, styles: Styles): string {
   const onRoot = [...anchors.keys()][0]?.group == 'root';
 
   function select(name: string) {
-    const [first, ...rest] = [...held, `.${name}${states ? `:where(${states})` : ''}${element}`];
-    const nested = [first, ...rest].join(' ');
+    const parts = [...held, `.${name}${states ? `:where(${states})` : ''}${element}`];
+    const nested = parts.join(' ');
 
-    return onRoot ? `${nested}, ${first}${rest.join(' ')}` : nested;
+    return onRoot ? `${nested}, ${parts[0]}${parts.slice(1).join(' ')}` : nested;
   }
 
   const key = [...at, select('%'), block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
