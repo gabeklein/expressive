@@ -2,8 +2,7 @@ import { Connection, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
-import { MANY } from './many';
-import { getRelated } from './one';
+import { pointer, relations } from './many';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
 import { ordering, root, select, tally, Type } from './Type';
@@ -499,7 +498,7 @@ function schema(type: Entity){
       }
       catch {}
 
-  return { ...own, at: placed(type), related, many: lists(type), recent: recent(type) };
+  return { ...own, at: placed(type), related, many: lists(type), recent: ordering(type, []).find(([key]) => key != "id" && type.fields.get(key)!.read)?.[0] };
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
@@ -520,24 +519,43 @@ function reached(type: Entity){
   return found;
 }
 
-/** `reached`, and each class of the same connection a `many()` leads to - for reads, as a `Query` has of them already. */
+/** `reached`, and what a `many()` leads to on the same connection - a `Query` reads those already, so they are served for reads only. */
 function readable(type: Entity){
   const found = reached(type);
 
-  for (const next of found) {
-    for (const other of reached(next))
-      found.add(other);
-
-    for (const { type: other } of relations(next))
-      if (other.connection === type.connection && answered(other))
+  for (const next of found)
+    for (const other of [...reached(next), ...relations(next).map(([, { type }]) => type as Entity)])
+      if (other.connection === next.connection && answered(other))
         found.add(other);
-  }
 
   return found;
 }
 
-function relations({ fields, name }: Entity | Type.Class){
-  return fields && [...(MANY.get(arguments[0]) || new Map()).values()];
+/** The `many()` relations this caller may read, by property - one with a condition by name only, which stays here. */
+function lists(type: Entity){
+  const found = readable(type);
+  const many: Record<string, object> = {};
+
+  for (const [key, relation] of relations(type)) {
+    const other = relation.type as Entity;
+
+    if (called(found, other.name) !== other)
+      continue;
+
+    try {
+      if (!allowed(other, "select", true))
+        continue;
+
+      const by = pointer(relation, type);
+      const constraints = buildConstraints(relation.where || {});
+      const open = constraints.every(ordered) && [by, ...constraints.map(([key]) => key)].every(key => key == "id" || other.fields.get(key)?.read);
+
+      many[key] = { to: other.name, at: placed(other), ...open && { by, order: constraints.map(([key, op]) => [key, op]) } };
+    }
+    catch {}
+  }
+
+  return Object.keys(many).length ? many : undefined;
 }
 
 /** The one class of `found` named `name` - none if two are. */
@@ -595,16 +613,26 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
     const { of, ...rest } = Object(body) as { of?: unknown };
 
     if (of !== undefined) {
-      const other = called(reached(type as Entity), of);
+      const owned = called(reached(type as Entity), of);
+      const other = owned || called(readable(type as Entity), of);
 
       if (!other)
         throw new RemoteError("unknown", `${type.name} has no relation to ${show(of)} it can answer for.`);
+
+      if (!owned && ["insert", "update", "remove"].includes((rest as { op?: any }).op))
+        throw new RemoteError("denied", `${type.name} leads to ${other.name} for reads only - import ${other.name} on the page to write it.`);
 
       return serve(other, rest);
     }
 
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
+
+    if (op == "count") {
+      const { limit, offset, ...counted } = request as Remote.Values;
+
+      return { data: await answer(type as Entity, valid({ ...counted, op: "select" }), undefined, undefined, true, true) };
+    }
 
     if (op == "schema" || op == "query")
       valid({ ...request as object, op: "select", where: [] });
