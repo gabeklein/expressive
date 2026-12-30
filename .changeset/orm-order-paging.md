@@ -1,7 +1,10 @@
 ---
-"@expressive/orm": patch
+"@expressive/orm": minor
+"@expressive/sql": minor
 ---
 
-Paging by a nullable column reads every row. Before, `for await (const batch of User.query({ nick: asc() }, 2))` left out the rows without a `nick`, with no error, where the database sorts them last - ascending on Postgres, descending on SQLite and `Memory` - and threw where it sorts them first. It now reads them at the end the database does, resuming after a row the same way, also when the rows read are deleted meanwhile. A list ordered by one column places an inserted row without a value where a read would.
+An order puts missing values last ascending and first descending on every driver, as Postgres does. On SQLite and `Memory` they move to the other end. SQLite needs 3.30 or later to order by a column which can be null. A driver of your own must sort the same way, in `select` and `prepare`.
+
+Paging by a nullable column reads every row. Before, `for await (const batch of User.query({ nick: asc() }, 2))` left out the rows without a `nick`, with no error, or threw, by the driver. A list ordered by one column places an inserted row without a value where a read would.
 
 An order by a composite key's own columns holds with a `limit`. Before, on SQLite and Postgres, `Pair.query({ a: asc(), b: desc() }, 2)` read `b` ascending.
