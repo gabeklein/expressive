@@ -1,5 +1,5 @@
 import '@expressive/react';
-import { Model, Component, get, has, map, ref, set } from '@expressive/mvc';
+import { Model, Component, Context, get, has, map, ref, set } from '@expressive/mvc';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -172,27 +172,18 @@ const CHECKS: [string, (report: Report) => Promise<void>][] = [
   }],
 
   ['context lookup', async report => {
-    const session = Session.new();
-    let found: Session | undefined;
-
     class Consumer extends Model {
       session = get(Session);
     }
 
-    try {
-      found = Consumer.new().session;
-    }
-    catch (thrown) {
-      report('get(Session) outside context throws', true,
-        (thrown as Error).message.slice(0, 50));
-      session.set(null);
-      return;
-    }
+    const context = new Context({ Session });
+    const { session } = Consumer.new(context);
+    const same = session === context.get(Session);
 
-    report('get(Session) resolves', found === session,
-      found === session ? 'same instance' : 'mismatch');
+    report('get(Session) resolves the instance in context', same,
+      same ? 'same instance' : `resolved ${session}`);
 
-    session.set(null);
+    context.pop();
   }],
 
   ['map() and has()', async report => {
