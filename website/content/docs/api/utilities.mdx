@@ -43,7 +43,7 @@ import { accept, replaced } from '@expressive/mvc/hot';
 
 `@expressive/mvc/host` also exists, holding the seams hosts build on - you don't import it by hand. The JSX transform's runtime is `@expressive/jsx/jsx-runtime`.
 
-An adapter such as `@expressive/react` is imported once, for its side effect, in your app's entry (`import '@expressive/react'`). It exports nothing for app code; `Model`, `Component`, the instructions and friends come from `@expressive/mvc`. The core package is a peer dependency of the adapter, so install both.
+An adapter such as `@expressive/react` is imported once, for its side effect, in your app's entry (`import '@expressive/react'`). `Model`, `Component`, the instructions and friends come from `@expressive/mvc`; the adapter exports `style()` and its types, for component styles on React 19. The core package is a peer dependency of the adapter, so install both.
 
 > There is no `Observable` export. The protocol symbol is named `Observer`, on the `/observable` subpath. (That subpath also exports `queued` and `capture` - plumbing Model itself uses; you'll probably never need them.)
 
@@ -72,14 +72,14 @@ function watch<T extends object>(
   callback: Effect<T>,
   recursive?: boolean,
   scheduler?: (work: () => void) => void
-): () => void;
+): Model.Release<any>;
 
 function watch<T extends object>(
   target: T,
   callback: Effect<Required<T>>,
   requireValues: true,
   scheduler?: (work: () => void) => void
-): () => void;
+): Model.Release<any>;
 ```
 
 The callback receives a tracking proxy and the list of changed keys - reads through the proxy decide what the effect follows.
@@ -89,7 +89,8 @@ Adapters may supply `scheduler` to bracket this subscriber's replay when it was 
 - Runs immediately if the target is active; otherwise waits for activation.
 - Re-runs are batched per microtask, once per settled update.
 - Return a cleanup function: it's called with `true` before a re-run, `false` when the effect stops, `null` when the target is destroyed.
-- Return `null` to make the effect one-shot. A returned Promise is ignored, so async effects are fine.
+- Return `null` to make the effect one-shot. A returned promise holds the effect until it settles; changes meanwhile cause one re-run after.
+- `watch` returns a function to stop the effect. Awaiting it stops the effect once settled, and resolves the latest async run's value.
 - Pass `true` as the third argument to require values - reading an `undefined` property then throws `Error: X.key is required in this context.`
 
 <br />
@@ -246,7 +247,7 @@ An effect which suspends by throwing a promise holds settlement through its retr
 
 Called with no arguments, from inside a subscriber's replay, `pending()` declares that subscriber has not absorbed its update yet. It returns a release callback, and the writer's promise waits on that rather than on the replay returning - which is how the React adapter holds settlement until it commits.
 
-A promise returned by an effect remains ignored. To include other async work, claim during replay and release in `finally`:
+The writer's promise does not wait for one an effect returns. To include that work, claim during replay and release in `finally`:
 
 ```ts
 watch(state, () => {

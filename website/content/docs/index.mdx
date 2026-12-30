@@ -60,6 +60,8 @@ Expressive takes a different approach: **put the logic back in one place**. Stat
 - **Components** - the `Component` class lets state render itself, with built-in error boundaries and subcomponents.
 - **Testability** - `Model` instances are plain objects. Test them without a renderer, without `act()`, without a DOM.
 
+The same classes carry further, in packages added one at a time: component styles with `style()` on React 19, routing (`@expressive/url`), rendering without React (`@expressive/dom`), whole apps with pages and server calls (`@expressive/web`), database rows as live instances (`@expressive/sql`, `@expressive/postgres`), and multi-step processes (`@expressive/steps`). [One class from table to screen](/llm/stack.md) shows them together.
+
 <br />
 
 ## Where to go next

@@ -179,10 +179,8 @@ Object overlay type. Maps each field to its value type, preserving method `this`
 
 ```ts
 type Assign<T> = Record<string, unknown> & {
-  [K in Property<T>]?: T[K] extends (...args: infer A) => infer R
-    ? (this: T, ...args: A) => R
-    : T[K];
-};
+  [K in Property<T>]?: T[K];
+} & ThisType<T>;
 ```
 
 > The `Record<string, unknown>` intersection means unknown keys pass the type-checker (they're ignored at runtime) - value-correctness of declared fields is the only check. See [What `Assign` checks](/docs/api/state#what-assign-checks).
@@ -235,12 +233,12 @@ type Setter<T> = (value: T, previous: T) => T | void;
 
 ### `Model.Apply<T>`
 
-Property descriptor config for `def` factories:
+Property descriptor config. `def` factories return `def.Config<T>`, which adds `init` (runs on activation; a promise holds `ready`) and `destroy`:
 
 ```ts
 type Apply<T> = {
   value?: T;
-  get?: ((source: Model) => T) | boolean;
+  get?: ((source: Model, read: () => T) => T) | boolean;
   set?: Setter<T> | boolean;
   enumerable?: boolean;
 };

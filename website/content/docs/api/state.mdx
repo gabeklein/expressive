@@ -37,14 +37,17 @@ Callbacks can return:
 - `() => void` - cleanup function, called on destroy.
 - `object` - merged as initial values.
 - `array` - flattened and re-processed.
-- `Promise` - the instance is still created; a rejection is reported to [`catch` handlers](#error-handling) with kind `setup`.
+- `Promise` - holds `ready` and effects until it resolves. `.new()` still returns the instance at once; a rejection is reported to [`catch` handlers](#error-handling) with kind `setup`, then destroys it.
 
 ### `Model.is(maybe)`
 
-Type guard. Returns true if `maybe` is an instance of this class or a subclass.
+Type guard. Returns true if `maybe` is this class or a subclass of it. It compares classes - for an instance, use `instanceof`.
 
 ```ts
-Counter.is(subCounter); // true if subCounter extends Counter
+class SubCounter extends Counter {}
+
+Counter.is(SubCounter); // true
+Counter.is(SubCounter.new()); // false
 ```
 
 ### `Model.on(handler)`
@@ -91,7 +94,7 @@ When an instance fails _out of turn_ - somewhere no caller could have caught it 
 | `dead`   | a write to a destroyed instance - stored without dispatch                                  |
 | `unused` | an instance constructed with `new` but never activated in that tick                        |
 | `getter` | a computed getter threw while refreshing - its value becomes `undefined`; `key` is the getter |
-| `setup`  | an async constructor callback, `setup` handler or `new()` rejected - the instance is still created |
+| `setup`  | an async constructor callback, `setup` handler or `new()` rejected - the instance is then destroyed |
 | `effect` | an effect, or a function returned by a `set()` listener, threw during a flush             |
 
 They behave like nested `catch` blocks: most-derived class first, last registered first, and a handler registered on several classes runs once, at the outermost. Return the error (or another value) to pass it on; return nothing to handle it; throw to let it escape immediately.
@@ -193,8 +196,9 @@ const stop = state.get((current, changed) => {
 ```
 
 - `current` - tracking proxy. Reads create subscriptions, including reads off an instance fetched with `current.get(Type)` or `current.get(Model)`.
-- `changed` - readonly array of keys changed since last run (empty on first run, `undefined` if the instance wasn't ready).
-- Return a cleanup function, `null` (cancel), or `void`.
+- `changed` - readonly array of keys changed since last run, empty on the first.
+- Return a cleanup function, `null` (cancel), a promise, or `void`. A promise holds the effect until it settles: changes meanwhile cause one re-run after.
+- Returns a [`Model.Release`](/docs/api/types#modelreleaser) - call it to stop the effect, or `await` it to stop once settled and receive the latest async run's value.
 - Cleanup receives `true` (about to re-run), `false` (cancelled), or `null` (instance destroyed).
 - Suspense throws inside an effect pause the effect until resolved.
 

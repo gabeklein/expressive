@@ -111,7 +111,7 @@ function UserSettings({ userId }: { userId: string }) {
 
 </Compare>
 
-Count what's in the hooks version: 6 hook calls managing related state, 3 dependency arrays kept in sync by hand, and one closure-over-state bug waiting to happen - the fetch races if `userId` changes mid-flight, caught only because someone remembered a `cancelled` flag. Everything is trapped in the component: can't reuse it, can't test it without rendering, and if another view needs the same data, you're copy-pasting the whole mess.
+Count what's in the hooks version: 8 hook calls managing related state, 3 dependency arrays kept in sync by hand, and one closure-over-state bug waiting to happen - the fetch races if `userId` changes mid-flight, caught only because someone remembered a `cancelled` flag. Everything is trapped in the component: can't reuse it, can't test it without rendering, and if another view needs the same data, you're copy-pasting the whole mess.
 
 Now look at what moved in the class:
 
@@ -194,7 +194,7 @@ The same class can power a sidebar, a modal, a mobile layout, and a full page. V
 
 ### Portable by construction
 
-Nothing in a Model imports React. The same class tree runs headless under `App.new()` - for tests, scripts and agents - renders under React, and renders under `@expressive/dom` with no virtual DOM at all. What does not port is hook code. That is why views here stay projections, and why Expressive is MVC you run in React rather than one more way to hold state in a hook.
+Nothing in a Model imports React. The same class tree runs headless under `App.new()` - for tests, scripts and agents - renders under React, and renders under `@expressive/dom` with no React at all. What does not port is hook code. That is why views here stay projections, and why Expressive is MVC you run in React rather than one more way to hold state in a hook.
 
 ### Type safety as a side effect
 

@@ -185,7 +185,7 @@ test('notifies on count change', () => {
 
 `set(key, callback)` returns an unsubscribe function, should the test need to detach early.
 
-> **Watch the arrow body.** The callback's return value is meaningful - return a function and the event system schedules it to run when the update settles. A concise arrow like `() => seen.push(...)` returns a number, which gets "called" on the next microtask and throws a TypeError long after your assertion passed. Use a block body, always.
+The callback's return value is meaningful: return a function and it runs once the update settles, or `null` to unsubscribe. Anything else is ignored.
 
 <br />
 
@@ -217,7 +217,7 @@ The `'A'` write never reaches the effect - both assignments land in the same mic
 
 ## Snapshot and restore
 
-`state.get()` (no arguments) returns a frozen snapshot of all enumerable fields. `state.set(obj)` merges values back:
+`state.get()` (no arguments) returns a frozen snapshot of all managed fields. `state.set(obj)` merges values back:
 
 ```ts
 test('round-trips a form', () => {
