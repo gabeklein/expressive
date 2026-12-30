@@ -1,5 +1,6 @@
 import { def, Model } from '@expressive/mvc';
 
+import { daily, midnight } from './day';
 import { given, held, type Order, type Source } from './list';
 import { buildConstraints, orders, Where } from './where';
 
@@ -143,35 +144,45 @@ function refuse(type: Function, method: string): never {
   throw new Error(`${type.name}.${method} doesn't run on a client yet.`);
 }
 
-/** A value as sent - an entity as its id, as is any row given for a relation. */
-function plain(value: unknown, relation?: boolean): unknown {
+/** A value as sent for a property of `kind` - an entity as its id, as is any row given for a relation, and a date as its calendar day. */
+function plain(value: unknown, kind?: string): unknown {
   if (value instanceof Type)
     return value.id;
 
   if (Array.isArray(value))
-    return value.map(item => plain(item, relation));
+    return value.map(item => plain(item, kind));
 
-  return relation && (value as Values | null)?.id != null ? (value as Values).id : value;
+  if (kind == "day")
+    return daily(value);
+
+  return kind == "one" && (value as Values | null)?.id != null ? (value as Values).id : value;
 }
 
-function sent(type: Class, values: Values){
+/** Whether a property is a calendar day - `YYYY-MM-DD` to and from the server, local midnight here. */
+const daylong = (type: object, key: string) => served(type).schema!.fields[key]?.type == "day";
+
+function sent(type: object, values: Values){
   const { fields } = served(type).schema!;
   const data: Values = {};
 
   for (const key in values)
     if (values[key] !== undefined)
-      data[key] = plain(values[key], fields[key]?.type == "one");
+      data[key] = plain(values[key], fields[key]?.type);
 
   return data;
 }
 
-function read(row: Values){
+function read(type: object, row: Values){
   for (const key in row)
     if (row[key] === null)
       row[key] = undefined;
+    else if (typeof row[key] == "string" && daylong(type, key))
+      row[key] = midnight(row[key]);
 
   return row;
 }
+
+const keyOf = (type: object, id: unknown) => typeof id == "object" ? sent(type, id as Values) : id;
 
 function constraints(type: Class, where: Values = {}){
   const found: [string, string, unknown?][] = [];
@@ -182,17 +193,17 @@ function constraints(type: Class, where: Values = {}){
     if (!Object.hasOwn(fields, key))
       throw failed({ code: "unknown", message: `${type.name}.${key} isn't available to clients - it is internal, or not a stored property.` });
 
-    const relation = fields[key].type == "one";
+    const kind = fields[key].type;
 
     for (const item of [where[key]].flat())
       if (item instanceof Where) {
         if (!item.skip)
-          found.push([key, item.op!, plain(item.value, relation)]);
+          found.push([key, item.op!, plain(item.value, kind)]);
       }
       else if (item === null)
         found.push([key, "IS NULL"]);
       else if (item !== undefined)
-        found.push([key, "=", plain(item, relation)]);
+        found.push([key, "=", plain(item, kind)]);
   }
 
   return found;
@@ -211,7 +222,7 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
     offset
   });
 
-  return rows.map(read);
+  return rows.map(row => read(type, row));
 }
 
 async function insert(type: Class, values: Values): Promise<Values | undefined> {
@@ -221,7 +232,7 @@ async function insert(type: Class, values: Values): Promise<Values | undefined> 
 
   written++;
 
-  return row && read(row);
+  return row && read(type, row);
 }
 
 function slot(type: Class, row: Values){
@@ -229,9 +240,7 @@ function slot(type: Class, row: Values){
 }
 
 function at(type: Class, id: unknown){
-  const names = key(type);
-
-  return JSON.stringify(names.length > 1 ? names.map(name => (id as Values)[name]) : [id]);
+  return key(type).length > 1 ? slot(type, read(type, { ...id as Values })) : JSON.stringify([id]);
 }
 
 async function keyed(type: Class, id: unknown, method: string){
@@ -483,7 +492,7 @@ async function fetched(type: Class, ids: Set<unknown>){
   const rows: Values[] = await ask(type, { op: "select", where: [[key(type)[0], "IN", [...ids]]] });
 
   for (const row of rows)
-    settle(type, read(row));
+    settle(type, read(type, row));
 }
 
 function apply<T extends Values>(entity: T, row: Values){
@@ -532,12 +541,11 @@ async function update(type: Class, id: unknown, values: Values){
   await schema(type);
 
   const data = sent(type, values);
-
-  const row = await ask(type, { op: "update", id, data });
+  const row = await ask(type, { op: "update", id: keyOf(type, id), data });
 
   written++;
 
-  return read(row || data);
+  return read(type, row || data);
 }
 
 async function write(type: Class, entity: Type, values: Values){
@@ -597,9 +605,9 @@ class Type extends Model {
     throw new Error(`${this}.columns is read-only.`);
   }
 
-  /** What a server function gets for this entity - its `columns`. */
+  /** What a server function gets for this entity - its `columns`, a calendar day as `YYYY-MM-DD`. */
   toJSON(): object {
-    return this.columns;
+    return sent(this.constructor, this.columns);
   }
 
   protected static client(this: typeof Type, { address, name }: Link, send: Send): typeof Type {
@@ -624,7 +632,7 @@ class Type extends Model {
 
     const row = Object.entries(sent).filter(([name]) => Object.hasOwn(known.fields, name) || name != "is" && !(name in this.prototype));
 
-    return settle(this, read(Object.fromEntries(row)));
+    return settle(this, read(this, Object.fromEntries(row)));
   }
 
   /**
@@ -713,7 +721,7 @@ class Type extends Model {
 
   static async delete(this: Class, id: unknown){
     await keyed(this, id, "delete(filter)");
-    await ask(this, { op: "remove", id });
+    await ask(this, { op: "remove", id: keyOf(this, id) });
     drop(this, at(this, id));
   }
 
@@ -732,7 +740,7 @@ class Type extends Model {
     const type = self.constructor as Class;
 
     await schema(type);
-    await ask(type, { op: "remove", id: identify(self) });
+    await ask(type, { op: "remove", id: keyOf(type, identify(self)) });
     drop(type, slot(type, self.columns));
   }
 }

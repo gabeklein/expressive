@@ -171,20 +171,28 @@ abstract class Connection extends Base {
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const { builder, target, bind, run } = statement(this, table);
 
-    for (const [column, op, value] of constraints) {
+    const { filters } = builder;
+
+    const where = ([column, op, value]: Type.Constraint): ReturnType<typeof filters.add> => {
+      if (op === 'OR')
+        return builder.andOr(...(value as Type.Constraint[][]).map(list => builder.andOr(...list.map(where))));
+
       const field = lookup(target, column);
       const put = (value: unknown) => bind(op.includes("LIKE") ? value : this._encode(field, check(field, value, true)));
 
+      return op === 'IS NULL' ? filters.add(field, '=', null)
+        : op === 'IS NOT NULL' ? filters.add(field, '<>', null)
+        : value === null ? filters.add(field, op, null)
+        : filters.add(field, op, Array.isArray(value) ? value.map(put) : put(value));
+    };
+
+    for (const constraint of constraints) {
+      const [column, op] = constraint;
+
       if (op === 'asc' || op === 'desc')
-        builder.order.set(field, op);
-      else if (op === 'IS NULL')
-        builder.filters.add(field, '=', null);
-      else if (op === 'IS NOT NULL')
-        builder.filters.add(field, '<>', null);
-      else if (value === null)
-        builder.filters.add(field, op, null);
+        builder.order.set(lookup(target, column), op);
       else
-        builder.filters.add(field, op, Array.isArray(value) ? value.map(put) : put(value));
+        where(constraint);
     }
 
     builder.limit = limit;

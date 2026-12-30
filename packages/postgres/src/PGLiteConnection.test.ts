@@ -69,6 +69,50 @@ describe("remote", () => {
     await ask({ op: "remove", id: 1 });
     await expect(Note.query()).resolves.toEqual([]);
   })
+
+  it("will allow what any filter of a rule's list does", async () => {
+    class Ruled extends Type {
+      static read?(): Type.Rule<any>;
+      static write?(op: string): Type.Rule<any>;
+    }
+
+    class Author extends Ruled {
+      name = str();
+      org = num(null);
+    }
+
+    class Post extends Ruled {
+      author = one(Author);
+      editor = one(Author, null);
+      title = str();
+    }
+
+    const host = await PGLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+    const ask = (request: object) => serve({ v: 1, type: "Post", ...request });
+
+    await Author.insert({ name: "Ann", org: 1 });
+    await Author.insert({ name: "Ben" });
+    await Post.insert({ author: 1, editor: 2, title: "One" });
+    await Post.insert({ author: 2, editor: 1, title: "Two" });
+    await Post.insert({ author: 2, title: "Three" });
+
+    Post.read = Post.write = () => [{ author: 1 }, { author: 2, editor: notNull() }];
+    Author.read = () => [{ org: 1, name: "Zed" }, { org: null, name: isIn(["Ben", "Cy"]) }];
+
+    const tree = {
+      tables: [{ type: "Post" }, { from: [0, "editor"] }],
+      where: [],
+      order: [[[0, "id"], "asc"]],
+      returns: { m: [["title", { f: [0, "title"] }], ["editor", { f: [1, "name"] }]], n: [] }
+    };
+
+    await expect(ask({ op: "select", where: [["id", "asc"]] })).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
+    await expect((Post as any).server({ address: "/api/post" })({ v: 1, op: "query", args: [], tree })).resolves.toEqual({ data: [{ title: "One", editor: "Ben" }, { title: "Two" }] });
+    await ask({ op: "update", id: 1, data: { author: 2 } });
+    await expect(ask({ op: "update", id: 3, data: { author: 1 } })).rejects.toMatchObject({ code: "denied" });
+    await host.close();
+  })
 })
 
 describe("raw", () => {

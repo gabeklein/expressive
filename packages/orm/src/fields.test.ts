@@ -273,6 +273,7 @@ describe("date", () => {
     expect(field.set(new Date(2026, 0, 2, 23, 30))).toBe("2026-01-02");
     expect(field.set(day.getTime())).toBe("2026-01-02");
     expect(field.set(new Date(999, 0, 2))).toBe("0999-01-02");
+    expect(field.set("Jan 2 2026")).toBe("2026-01-02");
   })
 
   it("will read a calendar day as local midnight", () => {
