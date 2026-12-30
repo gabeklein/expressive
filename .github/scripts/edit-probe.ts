@@ -336,7 +336,7 @@ try {
   const mouse = (type: string, x: number, y: number) => browser.send('Input.dispatchMouseEvent', { type: `mouse${type}`, x, y, button: 'left', buttons: type == 'Released' ? 0 : 1, clickCount: 1 });
   const middle = (selector: string) => browser.eval(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))([...document.querySelectorAll(${JSON.stringify(selector)})].at(-1).getBoundingClientRect())`);
   const stops = () => browser.eval(`[...document.querySelectorAll('[data-stop]')].map(x => { const { x: left, width } = x.getBoundingClientRect(); return left + width / 2; })`);
-  const version = () => browser.eval(`document.querySelector('[data-handle]').getAttribute('aria-valuetext')`);
+  const version = () => browser.eval(`document.querySelector('[data-handle]').getAttribute('aria-valuetext').split(',')[0]`);
 
   await test('timeline: dragging it is undo and redo', async () => {
     await click('Another, oddly');

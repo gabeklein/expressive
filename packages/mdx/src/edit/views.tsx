@@ -126,6 +126,7 @@ function Timeline() {
   const at = Math.min(goal?.at ?? file.at, last);
   const left = (index: number) => `${last ? (index / last) * 100 : 100}%`;
   const { label, time } = versions[at]!;
+  const when = at == saved ? 'Saved' : timeOf(time);
   const step = (event: KeyboardEvent) => {
     const to = {
       ArrowLeft: at - 1,
@@ -165,12 +166,12 @@ function Timeline() {
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={at}
-        aria-valuetext={label}
+        aria-valuetext={`${label}, ${when}`}
         style={{ left: left(at) }}
         onKeyDown={step}>
         <span data-tip>
           {label}
-          <small>{at == saved ? 'Saved' : timeOf(time)}</small>
+          <small>{when}</small>
         </span>
       </button>
     </div>
