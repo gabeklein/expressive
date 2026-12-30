@@ -31,6 +31,7 @@ export default class Web extends Vertical {
           </>
         }
         about="Pages from files, typed calls to the server, MDX and static prerendering, on classes you already know. This site is built with it."
+        glow="oklch(0.6 0.17 245)"
         install="npm install @expressive/web @expressive/mvc"
         playground
         demo={

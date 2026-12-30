@@ -27,6 +27,7 @@ export default class Jsx extends Vertical {
           </>
         }
         about="A small renderer for class components, styles written beside them as plain objects, and the same JSX for email."
+        glow="oklch(0.6 0.2 330)"
         install="npm install @expressive/dom @expressive/mvc"
         playground
         demo={

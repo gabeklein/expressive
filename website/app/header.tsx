@@ -23,7 +23,9 @@ export class Header extends Component {
         <div _tools>
           <Find />
           <Community bar _community />
-          <ThemeToggle />
+          <div _theme>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
     );
@@ -49,8 +51,9 @@ style(Header, ($) => ({
     whiteSpace: 'nowrap',
     color: $.ink
   },
-  _tools: { row: 4, marginInlineStart: 'auto' },
+  _tools: { row: 8, marginInlineStart: 'auto' },
   _community: { display: 'none', $md: { display: 'flex' } },
+  _theme: { padding: 1, edge: true, borderRadius: 99 },
   /** Room for the button which opens the pages. */
   _docs: { $narrow: { paddingInlineEnd: 52 } }
 }));
@@ -67,12 +70,8 @@ style(Find, ($) => ({
     background: 'none',
     borderColor: 'transparent',
     borderRadius: 99,
-    $lg: {
-      width: 240,
-      padding: [6, 6, 6, 10],
-      background: fade($.fill, 50),
-      borderColor: $.line
-    }
+    $sm: { background: fade($.fill, 50), borderColor: $.line },
+    $lg: { width: 240, padding: [6, 6, 6, 10] }
   },
   _span: { display: 'none', $lg: { display: 'block' } },
   _kbd: { display: 'none', fontSize: '0.75rem', $lg: { display: 'block' } }

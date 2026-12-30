@@ -43,10 +43,10 @@ export function Hero({
             <span _title>{title}</span>
           </h1>
           <p>{about}</p>
-          <div _links>{links}</div>
         </div>
         <div _demo>{children}</div>
         <div>
+          <div _links>{links}</div>
           <div _commands>
             <Copy label="Add to your app" command={install} />
             <Copy
@@ -85,8 +85,8 @@ style(Hero, ($) => ({
     $lg: {
       gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 0.92fr)',
       alignItems: 'center',
-      gap: [32, 48],
-      maxWidth: 1080,
+      gap: 48,
+      maxWidth: 1020,
       padding: [96, 0]
     }
   },
@@ -106,33 +106,41 @@ style(Hero, ($) => ({
     display: 'block',
     marginTop: 16,
     fontSize: 'clamp(1.9rem, 9.5vw, 3rem)',
-    lineHeight: 1.05,
+    lineHeight: 0.98,
     $lg: { lineHeight: 1.05 }
   },
   _demo: { minWidth: 0, $lg: { gridArea: '1 / 2 / span 2' } },
   _links: {
     display: 'flex',
     flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 12,
-    marginTop: 32
+    margin: [64, 0, 32],
+    $lg: { justifyContent: 'start', marginTop: 0 }
   },
   _commands: {
     display: 'grid',
     gap: 8,
-    maxWidth: 448
+    maxWidth: 448,
+    margin: [0, 'auto'],
+    $lg: { margin: 0 }
   },
   _note: {
     maxWidth: 448,
-    marginTop: 16,
+    margin: [16, 'auto', 0],
+    textAlign: 'center',
     fontSize: '0.875rem',
-    color: $.soft
+    color: $.soft,
+    $lg: { marginInline: 0 }
   },
   _facts: {
     maxWidth: 448,
-    marginTop: 12,
+    margin: [8, 'auto', 0],
+    textAlign: 'center',
     fontFamily: $.mono,
     fontSize: '0.75rem',
-    color: $.soft
+    color: fade($.soft, 80),
+    $lg: { marginInline: 0 }
   }
 }));
 

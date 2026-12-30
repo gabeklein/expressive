@@ -35,8 +35,7 @@ style(Actions, ($) => ({
     gap: 4,
     position: 'absolute',
     right: 8,
-    bottom: 8,
-    $coarse: { gap: 8 }
+    bottom: 8
   },
   _button: {
     display: 'grid',
@@ -48,8 +47,7 @@ style(Actions, ($) => ({
     edge: true,
     borderRadius: 6,
     boxShadow: '0 1px 2px rgb(0 0 0 / 0.05)',
-    ':hover': { color: $.ink },
-    $coarse: { width: 44, height: 44 }
+    ':hover': { color: $.ink }
   }
 }));
 

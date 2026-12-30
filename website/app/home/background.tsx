@@ -15,9 +15,10 @@ const TIRED = 5 * 60 * 60;
 
 /** Particles drifting behind the page. */
 export class Background extends Component {
+  color = COLOR;
   scheme = new Scheme();
   canvas = ref<HTMLCanvasElement>((canvas) => {
-    const field = new Field(canvas, this.scheme);
+    const field = new Field(canvas, this.scheme, this.color);
 
     return () => field.stop();
   });
@@ -49,7 +50,8 @@ class Field {
 
   constructor(
     private canvas: HTMLCanvasElement,
-    private scheme: Scheme
+    private scheme: Scheme,
+    private color: string
   ) {
     const { signal } = this.quit;
     const options = { signal, passive: true };
@@ -123,7 +125,7 @@ class Field {
     const [dots, lines] = strength;
 
     context.clearRect(0, 0, width, height);
-    context.fillStyle = context.strokeStyle = COLOR;
+    context.fillStyle = context.strokeStyle = this.color;
     context.lineWidth = 0.5;
     context.globalAlpha = dots;
 

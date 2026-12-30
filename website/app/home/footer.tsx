@@ -38,7 +38,7 @@ style(Footer, ($) => ({
     display: 'grid',
     justifyItems: 'center',
     gap: 24,
-    maxWidth: 1128,
+    maxWidth: 1080,
     margin: [0, 'auto'],
     padding: [40, 24],
     fontSize: '0.875rem',
@@ -50,7 +50,7 @@ style(Footer, ($) => ({
     display: 'flex',
     flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: [8, 16]
+    gap: [8, 24]
   },
   _link: { ':hover': { color: $.ink } }
 }));

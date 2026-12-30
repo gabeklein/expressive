@@ -21,6 +21,8 @@ interface Props {
   title: Component.Node;
   about: string;
   install: string;
+  /** What its opening glows in, in place of the site's violet. */
+  glow?: string;
   /** Has a playground. */
   playground?: boolean;
   /** Beside the pitch. */
@@ -36,6 +38,7 @@ export function Landing({
   title,
   about,
   install,
+  glow = '#7864f7',
   playground,
   demo,
   children
@@ -46,12 +49,12 @@ export function Landing({
   const released = version != '0.0.0' && `v${version}`;
 
   return (
-    <>
+    <div style={{ '--purple': glow }}>
       <title>{heading}</title>
       <meta name="description" content={about} />
       <meta property="og:title" content={heading} />
       <meta property="og:description" content={about} />
-      <Background />
+      <Background color={glow} />
       <main>
         <Hero
           brief
@@ -72,7 +75,7 @@ export function Landing({
         {children}
       </main>
       <Footer name={`Expressive ${name}`} docs={`${at}/getting-started`} />
-    </>
+    </div>
   );
 }
 

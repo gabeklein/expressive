@@ -74,7 +74,6 @@ style(Snippet, ($) => ({
     color: $.soft,
     background: 'inherit',
     borderRadius: 6,
-    boxShadow: `-4px 0 4px ${$.raised}, 8px 0 0 ${$.raised}`,
     ':hover': { color: $.ink }
   },
   _small: {
