@@ -2,6 +2,7 @@ import { Component, Context as Scope, unbind } from '@expressive/mvc';
 import { createProvider, type Context } from './context';
 import { Runtime, useFactory, useWatch } from './runtime';
 import { rendered, subcomponent } from './styling';
+import { settle, writing, type Writer } from './writer';
 
 declare module '@expressive/mvc' {
   interface Component {
@@ -74,18 +75,27 @@ function bootstrap(this: Component, parent: Context){
   PLACING.set(this, placing);
 
   const context = parent.push(this, () => this.set(null));
+  const { get, set } = Object.getOwnPropertyDescriptor(this, 'props')!;
+  const writer: Writer = { held: new Set() };
 
   Object.defineProperties(this, {
+    props: {
+      get,
+      set: Runtime.startTransition
+        ? (next) => writing(writer, () => set!.call(this, next))
+        : set
+    },
     context: {
       get: () => context,
       set() {}
     },
     render: {
-      value: render(this, context)
+      value: render(this, context, writer)
     }
   });
 
   this.set(null, () => {
+    settle(writer);
     Object.defineProperty(this, 'props', {
       value: this.props,
       writable: true
@@ -120,7 +130,7 @@ function createFrame(from: Component, context: Context, children: unknown) {
  * render attempts) and tears that context down - destroying the instance - on
  * unmount.
  */
-function render(from: Component, context: Context) {
+function render(from: Component, context: Context, writer: Writer) {
   const { createElement, dedupe } = Runtime;
   const attempt = dedupe?.(from, context);
   const { is: owner } = from;
@@ -144,10 +154,15 @@ function render(from: Component, context: Context) {
 
     if (scoped(owner) !== given) throw new Error(CHANGED);
 
+    Runtime.useEffect(() => settle(writer));
+
     return createFrame(from, given || context, createElement(Render));
   };
 
-  return () => createElement(Component);
+  return () => {
+    writer.open = true;
+    return createElement(Component);
+  };
 }
 
 const CHANGED = '<Component for> cannot change to, from or between contexts - key the element by the context to remount it.';
