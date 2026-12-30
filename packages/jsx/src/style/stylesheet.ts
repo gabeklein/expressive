@@ -287,8 +287,15 @@ function emit(block: Block, depth: number, styles: Styles): string {
     if (typeof condition != 'string')
       anchors.set(condition.on, (anchors.get(condition.on) || '') + condition.state);
 
-  const scope = [...anchors].map(([on, state]) => `:where(.${emit(on, 0, styles)}${state}) `).join('');
-  const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
+  const parts = [...anchors].map(([on, state]) => `:where(.${emit(on, 0, styles)}${state})`);
+
+  parts.push(`.%${states ? `:where(${states})` : ''}${element}`);
+
+  const [root, ...inside] = parts;
+  let selector = parts.join(' ');
+
+  if ([...anchors.keys()][0]?.group == 'root') selector += `, ${root}${inside.join(' ')}`;
+
   const key = [...at, selector, block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [
     depth ? `${block.name}-d${depth}` : block.name,
@@ -305,7 +312,7 @@ function emit(block: Block, depth: number, styles: Styles): string {
   if (!sheet.names.has(name)) {
     sheet.names.set(name, key);
 
-    const prelude = [...at, selector.replace('%', name)].join('{');
+    const prelude = [...at, selector.replaceAll('%', name)].join('{');
 
     if (!block.group && !styles.has?.(prelude)) {
       const { positions } = sheet;

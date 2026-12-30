@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import '../test.setup';
 import { Container, Css, Email, render } from '.';
 
-type Rules = Record<`_${string}`, any>;
+type Rules = Record<`_${string}` | `:${string}`, any>;
 
 class Pack extends Css {
   readonly $ink = '#234';
@@ -610,6 +610,21 @@ describe('condition', () => {
     expect(css).toMatch(/^\.[\w-]+:hover\{color: red !important;\}$/m);
     expect(css).toMatch(
       /^\.[\w-]+-group:hover \.[\w-]+\{color: blue !important;\}$/m
+    );
+  });
+
+  it('will write a state of the root for the root itself', async () => {
+    const { css } = await head(
+      () => (
+        <a _b href="https://a.b">
+          Go
+        </a>
+      ),
+      { ':hover': { _b: { color: 'blue' } } }
+    );
+
+    expect(css).toMatch(
+      /^(\.[\w-]+-group:hover) (\.[\w-]+), \1\2\{color: blue !important;\}$/m
     );
   });
 
