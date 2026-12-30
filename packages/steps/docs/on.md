@@ -91,6 +91,8 @@ A step's writes are restored whenever an unwind takes it back. To keep one past 
 - if it throws after `commit()`, its own writes stay; its failing try is journaled with `committed: true` and `error`;
 - the unwind stops at its entry - `halted: true` - running none of its resets and nothing before it. No warning: the stop is deliberate.
 
+A commit also releases what the runtime keeps to undo the steps it descends from - field values, collection changes. Commit periodically in a long run, or it holds every replaced value until it ends. Those steps stay applied from then on, even once a caught failure has unwound past the commit.
+
 ```ts
 protected async pay() {
   this.charge = await stripe.capture(this.intent);
