@@ -143,20 +143,24 @@ function refuse(type: Function, method: string): never {
   throw new Error(`${type.name}.${method} doesn't run on a client yet.`);
 }
 
-function plain(value: unknown): unknown {
-  return value instanceof Type ? value.id : Array.isArray(value) ? value.map(plain) : value;
+/** A value as sent - an entity as its id, as is any row given for a relation. */
+function plain(value: unknown, relation?: boolean): unknown {
+  if (value instanceof Type)
+    return value.id;
+
+  if (Array.isArray(value))
+    return value.map(item => plain(item, relation));
+
+  return relation && (value as Values | null)?.id != null ? (value as Values).id : value;
 }
 
 function sent(type: Class, values: Values){
   const { fields } = served(type).schema!;
   const data: Values = {};
 
-  for (const key in values) {
-    const value = values[key];
-
-    if (value !== undefined)
-      data[key] = fields[key]?.type == "one" ? (value as Values | null)?.id ?? value : plain(value);
-  }
+  for (const key in values)
+    if (values[key] !== undefined)
+      data[key] = plain(values[key], fields[key]?.type == "one");
 
   return data;
 }
@@ -178,15 +182,17 @@ function constraints(type: Class, where: Values = {}){
     if (!Object.hasOwn(fields, key))
       throw failed({ code: "unknown", message: `${type.name}.${key} isn't available to clients - it is internal, or not a stored property.` });
 
+    const relation = fields[key].type == "one";
+
     for (const item of [where[key]].flat())
       if (item instanceof Where) {
         if (!item.skip)
-          found.push([key, item.op!, plain(item.value)]);
+          found.push([key, item.op!, plain(item.value, relation)]);
       }
       else if (item === null)
         found.push([key, "IS NULL"]);
       else if (item !== undefined)
-        found.push([key, "=", plain(item)]);
+        found.push([key, "=", plain(item, relation)]);
   }
 
   return found;
@@ -265,7 +271,7 @@ function relation(to: string, at: string | undefined, id: unknown){
 
       return RAW == self || id == null ? id : related(self, name, to, at, id);
     },
-    set: plain
+    set: value => plain(value)
   }));
 }
 

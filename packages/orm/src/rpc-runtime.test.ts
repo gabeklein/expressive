@@ -202,6 +202,10 @@ describe("insert", () => {
     const note = await type.where({ author: ann }).insert({ title: "b" });
 
     expect(note.columns.author).toBe(1);
+
+    for (const author of [ann, equal(ann), isIn([ann, bob])])
+      await expect(type.count({ author })).resolves.toBe(2);
+
     await note.set({ author: bob });
     expect(note.columns.author).toBe(2);
     await note.set({ author: null });
