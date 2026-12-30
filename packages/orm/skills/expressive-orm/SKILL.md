@@ -389,13 +389,13 @@ class Upload extends Type {
 Rules apply to requests - through a server module or `Remote.handle` - never to server code. `caller()` is the app's own per-request lookup: a framework session, or an `AsyncLocalStorage` the handler runs `serve` inside.
 
 - Called synchronously per request; `write` gets `"insert" | "update" | "delete"`. A promise fails the request; a throw reaches the caller as thrown.
-- Return `true` for every row, a filter as `query` takes, or falsy to refuse. Anything but a plain object fails the request, as does a relation matched by an object without an id.
+- Return `true` for every row, a filter as `query` takes, a list for the rows any of it allows - `[{ owner: user }, team && { team }]` - or falsy to refuse. Anything else fails the request, as does a relation matched by an object without an id.
 - A filter with no condition, or holding `undefined`, refuses - `{ owner: caller().user }` serves nothing without a user.
 - An undeclared one refuses that side.
 - Read - the filter joins the request's conditions.
 - Insert - refused unless the row it would write matches. The filter fills nothing, so a property it names comes from the client or a default - from the default alone where `expose` hides it.
 - Update or delete by id - reaches only rows inside the filter, else `denied`, whether the row is outside or missing; the page's entity keeps its values. Under `true` a missing id resolves, writing nothing.
-- An update may write a property the filter names only with a matching value.
+- An update may write a property the filter names only with a matching value. Under a list it keeps the row inside a filter it already matches - moving it to another is `denied`.
 - Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too, and the row returns only where `read` covers it.
 - Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. Annotate `Type.Rule<Upload>` to type-check the filter - on a base always, else its inferred return type refuses a subclass's.
 - A class the browser also loads (`Remote`) declares them bodiless - `static read?(): Type.Rule<Upload>`, `static write?(op: "insert" | "update" | "delete"): Type.Rule<Upload>`, as on `Type` they are `protected`; its parent must have none with a body - and gets them assigned in server code: `Upload.read = () => true`.

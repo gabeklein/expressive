@@ -890,12 +890,23 @@ class Upload extends Type {
 |---|---|
 | `true` | every row |
 | a filter, as `query` takes | the rows matching it |
-| `false`, nothing, an empty filter | refused |
+| a list of these | the rows any of them allows |
+| `false`, nothing, an empty filter or list | refused |
 
-Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
+```ts
+class Upload extends Type {
+  protected static read(): Type.Rule<Upload> {
+    const { user, team } = caller();
+
+    return [{ owner: user }, team && { team, shared: true }];
+  }
+}
+```
+
+Anything else - a promise, a list within a list, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 
 - A class without `read` can't be read, and one without `write` can't be written - neither implies the other.
-- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client or the field's default. An update or delete reaches only rows inside it as they are written - an id with none there is `denied`, whether the row is outside, left meanwhile or doesn't exist. Under `true` there is no filter to miss, so an id with no row resolves and writes nothing, as `update` and `delete` do on the server. An update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default alone.
+- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client or the field's default. An update or delete reaches only rows inside it as they are written - an id with none there is `denied`, whether the row is outside, left meanwhile or doesn't exist. Under `true` there is no filter to miss, so an id with no row resolves and writes nothing, as `update` and `delete` do on the server. An update may write a property it names only with a value matching it. Under a list, an insert must match one filter whole, and an update keeps a row inside a filter it already matches - one moving it from one filter to another is `denied`. A property a `write` rule names and `expose` hides comes from the field's default alone.
 - A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.

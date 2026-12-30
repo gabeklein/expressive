@@ -13,7 +13,7 @@ declare namespace Builder {
     fields: Map<string, Field>;
     alias?: string;
     optional?: boolean;
-    joins: Cond[];
+    joins: Expression[];
     type?: Query.Table;
   }
 
@@ -501,7 +501,7 @@ class Builder {
       }
 
       if (table.joins.length)
-        line += " on " + table.joins.map(condition).join(" and ");
+        line += " on " + table.joins.map(item => expression(item, true)).join(" and ");
 
       lines.push(line);
     });

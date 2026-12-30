@@ -778,6 +778,63 @@ describe("rules", () => {
     await expect(serve({ v: 1, op: "select", type: "Note", where: [["owner", "=", 2]] })).resolves.toEqual([]);
   })
 
+  it("will allow what any filter in a list does", async () => {
+    const { db, serve, all, Note } = notes();
+    const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
+    const read = (where: unknown[] = []) => ask({ op: "select", where: [["id", "asc"], ...where] }).then(rows => (rows as { id: number }[]).map(({ id }) => id));
+
+    await db.insert("note", { owner: 1, text: "mine" });
+    await db.insert("note", { owner: 2, text: "open" });
+    await db.insert("note", { owner: 2, text: "theirs" });
+
+    Note.read = () => [mine, { text: "open", owner: notNull() }];
+    await expect(read()).resolves.toEqual([1, 2]);
+    await expect(read([["owner", "=", 2]])).resolves.toEqual([2]);
+
+    for (const [rule, ids] of [[[false, mine], [1]], [[mine, true], [1, 2, 3]], [[{ owner: undefined }, { text: "open" }], [2]]] as const) {
+      Note.read = () => [...rule];
+      await expect(read()).resolves.toEqual(ids);
+    }
+
+    for (const rule of [[], [false, null], [{}, { owner: undefined }]]) {
+      Note.read = () => rule;
+      await expect(read()).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
+    }
+
+    Note.read = () => [[mine]] as never;
+    await expect(read()).rejects.toMatchObject({ code: "failed" });
+
+    Note.write = () => [mine, { text: "open" }];
+    await ask({ op: "insert", data: { owner: 3, text: "open" } });
+    await expect(ask({ op: "insert", data: { owner: 3, text: "x" } })).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
+    await ask({ op: "update", id: 1, data: { text: "x" } });
+    await ask({ op: "update", id: 2, data: { owner: 4 } });
+    await expect(ask({ op: "update", id: 3, data: { owner: 1 } })).rejects.toMatchObject({ code: "denied", message: "No Note with that id is inside its rule." });
+    await expect(ask({ op: "remove", id: 3 })).rejects.toMatchObject({ code: "denied" });
+    await ask({ op: "remove", id: 2 });
+    await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "x" }, { id: 3, owner: 2, text: "theirs" }, { id: 4, owner: 3, text: "open" }]);
+  })
+
+  it("will keep a written row inside one filter of a list", async () => {
+    const { db, serve, all, Note } = notes();
+    const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
+    const upsert = (data: object, update: string[]) => ask({ op: "insert", data, conflict: { on: ["id"], update } });
+    const rows = [{ id: 1, owner: 1, text: "a" }, { id: 2, owner: 2, text: "b" }];
+
+    for (const row of rows)
+      await db.insert("note", row);
+
+    Note.write = () => [{ owner: 1, text: "a" }, { owner: 2, text: "b" }];
+
+    await expect(ask({ op: "update", id: 1, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "No Note with that id is inside its rule." });
+    await expect(ask({ op: "update", id: 1, data: { owner: 3 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
+    await expect(upsert({ id: 2, owner: 1, text: "a" }, ["owner"])).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
+    await expect(all()).resolves.toEqual(rows);
+
+    await upsert({ id: 2, owner: 2, text: "b" }, ["owner"]);
+    await expect(all()).resolves.toEqual(rows);
+  })
+
   it("will call a rule for each request with its operation", async () => {
     const { serve, Note } = notes();
     const read = vi.fn(() => true);
@@ -1186,7 +1243,7 @@ describe("rules", () => {
 
     const error = await serve({ v: 1, op: "remove", type: "Note", id: 1 }).catch(e => e) as Error & { cause: Error };
 
-    expect(error.cause.message).toBe(`A rule for Note returned ${returned} - return true, false or a filter.`);
+    expect(error.cause.message).toBe(`A rule for Note returned ${returned} - return true, false, a filter or a list of them.`);
   })
 
   it("will return an upsert's row only where it can be read", async () => {
@@ -1296,8 +1353,8 @@ describe("rules", () => {
       ));
     };
 
-    expect(await cause(Promise.resolve(true))).toEqual(["failed", "A rule for Note returned a promise - return true, false or a filter."]);
-    expect(await cause(1)).toEqual(["failed", "A rule for Note returned 1 - return true, false or a filter."]);
+    expect(await cause(Promise.resolve(true))).toEqual(["failed", "A rule for Note returned a promise - return true, false, a filter or a list of them."]);
+    expect(await cause(1)).toEqual(["failed", "A rule for Note returned 1 - return true, false, a filter or a list of them."]);
     expect(await cause({ author: 1 })).toEqual(["failed", "A rule for Note names author, which it does not have."]);
   })
 })

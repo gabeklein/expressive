@@ -6,7 +6,7 @@ import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fiel
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
-import { type Moment } from './query/Value';
+import { type Expression, type Moment } from './query/Value';
 import { given, held, narrow, type Order, type Source } from './list';
 import type { Many } from './many';
 import { buildConstraints, desc, distinct, equal, ordered, orders, Where, within } from './where';
@@ -198,6 +198,7 @@ declare namespace Type {
    * A condition or ordering at the driver - `[column, op, value?]`.
    *
    * `op` is a comparison, `IS NULL`, `IS NOT NULL`, `asc` or `desc`.
+   * Under `OR` the column is empty and the value is lists of conditions - a row matching all of any one list matches.
    */
   type Constraint = [
     field: string,
@@ -209,11 +210,16 @@ declare namespace Type {
   type Connection = import('./Connection').Connection.Ready;
 
   /**
-   * What a rule resolves to - `true` for every row, a filter for the rows matching it, falsy for none.
+   * What a rule resolves to - `true` for every row, a filter for the rows matching it, a list for the rows any of it allows, falsy for none.
    *
    * A filter with no condition, or holding an `undefined` value, is for none. A relation matched by an object without an id fails the request.
+   *
+   * @example
+   * const rule: Type.Rule<Note> = [{ owner: user }, { shared: true }];
    */
-  type Rule<T extends Type = Type> = boolean | Filter<T> | null | undefined;
+  type Rule<T extends Type = Type> = Allowed<T> | Allowed<T>[];
+
+  type Allowed<T extends Type> = boolean | Filter<T> | null | undefined;
 
   /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
@@ -1133,27 +1139,8 @@ async function select(
   else if (!Array.isArray(from))
     constraints.push(...ordering(type, constraints));
 
-  for (let [key, op, value] of constraints) {
-    const field = type.fields.get(key)!;
-
-    if (field.parts) {
-      if (op != "=" && op != "asc" && op != "desc")
-        throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
-
-      const parts = locate(type, value) as unknown[];
-
-      for (const [i, part] of field.parts.entries())
-        query.push([part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]);
-    }
-    else {
-      if (BARE.has(op))
-        value = undefined;
-      else if (!op.includes("LIKE"))
-        [op, value] = await resolved(field, op, value);
-
-      query.push([field.column, op, value]);
-    }
-  }
+  for (const constraint of constraints)
+    query.push(...await stored(type, constraint));
 
   register(type);
 
@@ -1162,6 +1149,34 @@ async function select(
   return connection.select(ref, query.filter(item => (
     !ordered(item) || !sorted.has(item[0]) && sorted.add(item[0])
   )), limit, offset);
+}
+
+/** A constraint by column, its values stored - a composite key as one per part. */
+async function stored(type: typeof Type, [key, op, value]: Type.Constraint): Promise<Type.Constraint[]> {
+  if (op == "OR")
+    return [["", op, await Promise.all((value as Type.Constraint[][]).map(async list => (
+      (await Promise.all(list.map(item => stored(type, item)))).flat()
+    )))]];
+
+  const field = type.fields.get(key)!;
+
+  if (field.parts) {
+    if (op != "=" && op != "asc" && op != "desc")
+      throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
+
+    const parts = locate(type, value) as unknown[];
+
+    return Promise.all(field.parts.map(async (part, i): Promise<Type.Constraint> => (
+      [part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]
+    )));
+  }
+
+  if (BARE.has(op))
+    value = undefined;
+  else if (!op.includes("LIKE"))
+    [op, value] = await resolved(field, op, value);
+
+  return [[field.column, op, value]];
 }
 
 /** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
@@ -1489,8 +1504,11 @@ async function conditions(type: typeof Type, where: Type.Filter<any>){
 }
 
 /** Conditions with each relation matched by fields as the ids it finds. */
-function found(type: typeof Type, constraints: Type.Constraint[]){
+function found(type: typeof Type, constraints: Type.Constraint[]): Promise<Type.Constraint[]> {
   return Promise.all(constraints.filter(item => !ordered(item)).map(async ([key, op, value]): Promise<Type.Constraint> => {
+    if (op == "OR")
+      return [key, op, await Promise.all((value as Type.Constraint[][]).map(list => found(type, list)))];
+
     const field = type.fields.get(key)!;
 
     if ("entity" in field && value != null && !op.includes("LIKE"))
@@ -1509,7 +1527,10 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
     const self = from(type);
     const { fields } = this.tables.get(self)!;
 
-    for (const [key, op, value] of constraints) {
+    const where = ([key, op, value]: Type.Constraint): Expression[] => {
+      if (op == "OR")
+        return [this.andOr(...(value as Type.Constraint[][]).map(list => this.andOr(...list.flatMap(where))))];
+
       const field = fields.get(key)!;
 
       if (field.parts) {
@@ -1518,13 +1539,15 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
 
         const parts = locate(type, value) as unknown[];
 
-        field.parts.forEach((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
+        return field.parts.map((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
       }
-      else if (op == "IS NULL" || op == "IS NOT NULL")
-        this.where(field, op == "IS NULL" ? "=" : "<>", null);
-      else
-        this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value));
-    }
+
+      return [op == "IS NULL" || op == "IS NOT NULL"
+        ? this.where(field, op == "IS NULL" ? "=" : "<>", null)
+        : this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value))];
+    };
+
+    constraints.forEach(where);
 
     if (act)
       act(from(self));

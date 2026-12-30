@@ -412,7 +412,7 @@ abstract class Connection extends Model {
     this.set(null);
   }
 
-  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
+  /** Rows of `table` matching every constraint, keyed by column - an `OR` one by all of any one of its lists. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
   abstract select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]>;
 
   /**
