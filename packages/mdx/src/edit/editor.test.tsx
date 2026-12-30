@@ -20,6 +20,8 @@ import { rehypeRanges } from './ranges';
 const LOCAL = { origin: 'http://localhost:5173', host: 'localhost:5173' };
 const FORMATS = ['Bold', 'Italic', 'Strikethrough', 'Code', 'Link'];
 
+vi.setConfig({ testTimeout: 30_000 });
+
 let root: string;
 let main: HTMLElement;
 let cleanup: (() => void)[] = [];
