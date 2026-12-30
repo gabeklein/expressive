@@ -905,6 +905,39 @@ describe("rules", () => {
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "b" }, { id: 2, owner: 1, text: "a" }]);
   })
 
+  it("will hold what an upsert names and doesn't write to a rule's list", async () => {
+    class Page extends Ruled {
+      owner = num({ fixed: true });
+      slug = str({ unique: true });
+      team = num(null);
+      edited = str({ fallback: "no", update: "yes" });
+    }
+
+    const db = Memory.new({ Page });
+    const serve = Remote.handle(db);
+    const row = { id: 2, owner: 2, slug: "a", team: 7, edited: "no" };
+
+    const upsert = (on: string, data: object) => serve({
+      v: 1, op: "insert", type: "Page", data: { id: 2, slug: "a", ...data }, conflict: { on: [on], update: ["owner", "team", "edited"] }
+    });
+
+    await db.insert("page", row);
+
+    Page.write = () => [{ owner: 1 }, { team: 7 }];
+    await expect(upsert("id", { owner: 1, team: 9 })).rejects.toMatchObject({ code: "denied" });
+    await expect(upsert("slug", { owner: 1, team: 9 })).rejects.toMatchObject({ code: "denied" });
+
+    Page.write = () => [{ edited: "new" }, { team: 7 }];
+    await expect(upsert("id", { owner: 2, team: 9, edited: "new" })).rejects.toMatchObject({ code: "denied" });
+
+    Page.write = () => [{ id: 3 }, { team: 7 }];
+    await expect(serve({
+      v: 1, op: "insert", type: "Page", data: { id: 3, owner: 2, slug: "a", team: 9 }, conflict: { on: ["slug"], update: ["id", "team"] }
+    })).rejects.toMatchObject({ code: "denied" });
+
+    await expect(db.select("page", [])).resolves.toEqual([row]);
+  })
+
   it("will call a rule for each request with its operation", async () => {
     const { serve, Note } = notes();
     const read = vi.fn(() => true);

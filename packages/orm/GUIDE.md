@@ -903,7 +903,7 @@ class Upload extends Type {
 }
 ```
 
-An array on a property means all of its conditions; a list of filters means any of them. A class served from here but stored behind another `Remote` can't be read by a list of several filters.
+An array on a property means all of its conditions; a list of filters means any of them. A class served from here but stored behind another `Remote` can't be served by a list of several filters.
 
 Anything else - a promise, a list within a list, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 

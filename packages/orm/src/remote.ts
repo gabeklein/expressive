@@ -425,6 +425,11 @@ async function answer(
 
   const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
   const names = ([name]: Type.Constraint) => written.includes(name);
+  const changes = ([name]: Type.Constraint) => {
+    const { fixed, primary, update } = type.fields.get(name)!;
+
+    return written.includes(name) && !fixed && !primary && update === undefined;
+  };
 
   /** Conditions for a row inside a rule both before and after what is written. */
   const inside = (lists: Type.Constraint[][]) => {
@@ -433,7 +438,7 @@ async function answer(
     if (!kept.length)
       throw new RemoteError("denied", `${type.name}.${lists[0].find(item => names(item) && !fits(item))![0]} is fixed by its rule.`);
 
-    const rest = kept.map(list => list.filter(item => !names(item)));
+    const rest = kept.map(list => list.filter(item => !changes(item)));
     const settled = !written.length || lists.length == 1 || rest.some(list => !list.length);
 
     return settled ? either(lists) : [...either(lists), ...either(rest)];
