@@ -20,17 +20,23 @@ export class Vertical extends Docs {
   Playground = Playground;
 
   protected Brand() {
-    return <Brand />;
+    return (
+      <>
+        <Brand name="Expressive" />
+        <div _theme>
+          <ThemeToggle />
+        </div>
+      </>
+    );
   }
 
   protected Links() {
     return (
       <>
-        <Switcher />
-        <div _tools>
+        <div>
           <Search />
-          <ThemeToggle />
         </div>
+        <Switcher />
       </>
     );
   }
@@ -76,7 +82,8 @@ style(Vertical, ($) => ({
       ':hover': { color: $.ink, background: $.fill }
     }
   },
-  _Links: { _tools: { row: 8 } }
+  _Links: { _div: { display: 'flex' } },
+  _Brand: { _theme: { marginInlineStart: 'auto' } }
 }));
 
 /** The section's pages in a line below the header, a folder of them in a menu. */

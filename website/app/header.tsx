@@ -8,11 +8,11 @@ import { Logo } from './logo';
 import { SECTIONS } from './sections';
 import { fade, style } from './style';
 
-export function Brand() {
+export function Brand({ name = 'Expressive MVC' }: { name?: string }) {
   return (
     <Link to="/">
       <Logo />
-      Expressive MVC
+      {name}
     </Link>
   );
 }
@@ -58,7 +58,7 @@ export class Header extends Component {
         <Brand />
         <nav aria-label="Site">
           {SECTIONS.map(({ to, label }) => (
-            <Tab key={to} to={to}>
+            <Tab _wide key={to} to={to}>
               {label}
             </Tab>
           ))}
@@ -108,17 +108,17 @@ style(Header, ($) => ({
     background: fade($.paper, 80),
     backdropFilter: 'blur(16px)'
   },
-  _nav: { row: true, marginInlineEnd: 'auto', $sm: { marginInlineStart: 12 } },
-  _wide: { display: 'none', $sm: { display: 'flex' } },
+  _nav: { row: true, marginInlineEnd: 'auto', $md: { marginInlineStart: 12 } },
+  _wide: { display: 'none', $md: { display: 'flex' } },
   _toggle: {
     display: 'none',
-    $sm: { display: 'block', padding: 1, edge: true, borderRadius: 99 }
+    $md: { display: 'block', padding: 1, edge: true, borderRadius: 99 }
   },
   _more: {
     display: 'grid',
     padding: 6,
     marginInlineEnd: -6,
-    $sm: { display: 'none' }
+    $md: { display: 'none' }
   },
   _menu: {
     display: 'grid',
@@ -130,7 +130,7 @@ style(Header, ($) => ({
     background: $.paper,
     edge: 'Bottom',
     boxShadow: '0 12px 24px rgb(0 0 0 / 0.1)',
-    $sm: { display: 'none' }
+    $md: { display: 'none' }
   },
   _tab: { padding: [8, 12], color: $.soft }
 }));
@@ -148,7 +148,7 @@ function Tab({ to, children }: { to: string; children?: Component.Node }) {
 }
 
 style(Tab, ($) => ({
-  padding: [8, 12],
+  padding: [8, 10],
   fontSize: '0.875rem',
   color: $.soft,
   transition: { color: 150 },
@@ -169,8 +169,8 @@ style(Find, ($) => ({
     borderColor: 'transparent',
     borderRadius: 99,
     $sm: { background: fade($.fill, 50), borderColor: $.line },
-    $lg: { width: 240, padding: [6, 6, 6, 10] }
+    $xl: { width: 240, padding: [6, 6, 6, 10] }
   },
-  _span: { display: 'none', $lg: { display: 'block' } },
-  _kbd: { display: 'none', fontSize: '0.75rem', $lg: { display: 'block' } }
+  _span: { display: 'none', $xl: { display: 'block' } },
+  _kbd: { display: 'none', fontSize: '0.75rem', $xl: { display: 'block' } }
 }));
