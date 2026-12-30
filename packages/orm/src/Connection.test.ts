@@ -1928,6 +1928,9 @@ describe("hooks of a class with a subset", () => {
     ["text of another case", { title: "Book" }, { title: "book " }],
     ["a pattern of another case", { title: isLike("B%") }, { title: "book" }],
     ["a date as text", { day: isLike("2020%") }, {}],
+    ["a number as text", { id: isLike("2.0") }, { id: 2 }],
+    ["a pattern with a backslash", { title: isLike("a\\%b") }, { title: "a%b" }],
+    ["a pattern over a surrogate pair", { title: isLike("_") }, { title: "\u{1f600}" }],
     ["an object", { data: equal({ a: 1 }) }, { data: { a: 2 } }],
     ["an empty value by an operator", { note: greaterThan(null) }, { note: "a" }],
     ["no value by an empty list", { note: notIn([]) }, {}]
@@ -1950,6 +1953,29 @@ describe("hooks of a class with a subset", () => {
     await Item.insert(row as any);
 
     expect(inserted).toHaveBeenCalledTimes(1);
+  })
+
+  it("will judge an upsert by the values given, a parent's hook by any", async () => {
+    class Item extends Type {
+      kind = str();
+    }
+
+    class Kept extends Item {
+      static subset = { kind: "kept" };
+    }
+
+    const kept = vi.fn();
+    const any = vi.fn();
+
+    Memory.new({ Item });
+    await Item.insert({ kind: "kept" });
+    Kept.on({ insert: kept, update: kept });
+    Item.on({ insert: any });
+    await Item.insert({ id: 1, kind: "free" }, { conflict: "replace" });
+
+    await expect(Item.query()).resolves.toEqual([{ id: 1, kind: "free" }]);
+    expect(kept).not.toHaveBeenCalled();
+    expect(any).toHaveBeenCalledTimes(1);
   })
 
   it("will compare text of a date in order", async () => {

@@ -224,6 +224,10 @@ function fold(value: unknown){
   return String(value).replace(/[\s{}-]/g, "").toLowerCase();
 }
 
+function lower(text: string){
+  return text.replace(/[A-Z]/g, letter => letter.toLowerCase());
+}
+
 /** Whether a row to insert may fall inside a limit once stored - true where only the database can tell. */
 async function admits(row: Record<string, any>, [field, op, value]: Limit){
   let given = row[field.column];
@@ -245,14 +249,16 @@ async function admits(row: Record<string, any>, [field, op, value]: Limit){
   if (!field.reference)
     given = await field.set(given, true);
 
-  if ([given, ...values].some(value => typeof value == "object" && (op == "LIKE" || !(value instanceof Date))))
+  if (op == "LIKE")
+    return !/^(text|varchar)$/.test((field.reference || field).datatype)
+      || /[\\\ud800-\udfff]/.test(value + given)
+      || compare(op, lower(given), lower(value));
+
+  if ([given, ...values].some(value => typeof value == "object" && !(value instanceof Date)))
     return true;
 
   if (typeof given != "string" || op == "!=" || op == "NOT IN")
     return compare(op, given, value);
-
-  if (op == "LIKE")
-    return compare(op, given.toLowerCase(), value.toLowerCase());
 
   if (op == "=" || op == "IN")
     return values.some(value => fold(value) === fold(given));

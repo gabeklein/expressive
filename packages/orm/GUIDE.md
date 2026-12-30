@@ -913,7 +913,7 @@ Upload.on({
 
 `Class.on(handler)` registers hooks for a class and every class extending it, beside the lifecycle stages a `Model` takes there, and returns a function that removes them. Register in server code: a module the browser also loads would ship the handler and run its hooks there too.
 
-Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them. The subset may hold operators, lists and `null`; one that can't scope, as with an `undefined` value, throws, and the write doesn't happen - one through a parent class too. An insert has no row to select, so its values are checked instead, and where only the database can tell, the hook runs: a column it fills, JSON, text compared by order, text equal but for case or spacing.
+Hooks run around an insert and around an update or delete by id, whoever makes them, on whichever connection binds the class. A class with a `subset` gets them for its own rows only - the row as it is before the write, so an update moving a row into the subset doesn't run them. The subset may hold operators, lists and `null`; one that can't scope, as with an `undefined` value, or that names a composite key, throws, and the write doesn't happen - one through a parent class too, but only for an operation the class has a hook for. An insert has no row to select, so its values are checked instead, and where only the database can tell, the hook runs: a column it fills, JSON, text compared by order, text equal but for case or spacing, a pattern with a backslash or over anything but plain text.
 
 
 | Hook | Runs before | Receives |
@@ -922,7 +922,7 @@ Hooks run around an insert and around an update or delete by id, whoever makes t
 | `update(row, next)` | `entity.set`, `Type.update(id)` | the row as it is, and as it will be |
 | `delete(row)` | `entity.delete()`, `Type.delete(id)` | the row |
 
-The connection's `insert`, `update` and `remove` called directly run them too, as a remote client's requests do - for a class the connection lists or has already used. An upsert runs `insert` hooks whether it inserts, updates or leaves the row, and never `update` hooks. A write by filter, a `Query` write or a database cascade skips them. With `update` or `delete` registered, the write selects its row first; a missing row skips the hook.
+The connection's `insert`, `update` and `remove` called directly run them too, as a remote client's requests do - for a class the connection lists or has already used. An upsert runs `insert` hooks whether it inserts, updates or leaves the row, and never `update` hooks. It is judged by the values given, not the row it lands on, so one rewriting a row inside a subset with values outside it runs no hook of that subset - guard those with an `insert` hook on the parent class. A write by filter, a `Query` write or a database cascade skips them. With `update` or `delete` registered, the write selects its row first; a missing row skips the hook.
 
 A hook is a gate: handlers run in order before the write, inside the `transaction` when there is one. A throw or rejection cancels it and reaches the caller.
 

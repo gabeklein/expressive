@@ -73,12 +73,18 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
+function empty(value: unknown) {
+  return value === undefined || value instanceof Where && (
+    value.skip || Array.isArray(value.value) && value.value.includes(undefined)
+  );
+}
+
 /** A class's subset, checked to scope by each property it names - and with `insert`, to give a value for each. */
 function subsetOf({ fields, name, subset = {} }: Type.Class, insert?: boolean): Record<string, unknown> {
   for (const key in subset) {
     const given: unknown[] = [subset[key]].flat();
 
-    if (!fields.has(key) || !given.length || given.some(value => value === undefined || value instanceof Where && value.skip))
+    if (!fields.has(key) || !given.length || given.some(empty))
       throw new Error(`${name}.subset.${key} needs a column and a value.`);
 
     if (insert && given.some(value => value instanceof Where))

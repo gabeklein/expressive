@@ -5,7 +5,7 @@ import { bool, date, num, str } from '../fields';
 import { Memory } from '../memory';
 import { one } from '../one';
 import { Type } from '../Type';
-import { asc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notNull } from '../where';
+import { asc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notIn, notNull } from '../where';
 import { Builder } from './Builder';
 import { Query } from './Query';
 import { DataField, now } from './Value';
@@ -2360,7 +2360,7 @@ describe("subset", () => {
     const before = await users();
     const row = { name: "Dee", role: "user", age: 1, born };
 
-    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { rank: 1 }] as Record<string, unknown>[]) {
+    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { role: isIn([undefined]) }, { role: notIn(["user", undefined]) }, { rank: 1 }] as Record<string, unknown>[]) {
       class Some extends User {
         static subset = subset;
       }

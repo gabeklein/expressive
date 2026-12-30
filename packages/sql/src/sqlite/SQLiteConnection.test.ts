@@ -4351,6 +4351,37 @@ describe("hooks of a class with a subset", () => {
   })
 })
 
+describe("hooks of a class with a subset by pattern", () => {
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ["a boolean", { active: isLike("1") }, { active: true }],
+    ["a number", { ratio: isLike("2.0") }, { ratio: 2 }],
+    ["another case", { title: isLike("A_") }, { title: "a\u0130" }],
+    ["a surrogate pair", { title: isLike("_") }, { title: "\u{1f600}" }]
+  ])("will run for an insert matched as %s", async (_, subset, row) => {
+    class Item extends Type {
+      title = str({ fallback: "book" });
+      active = bool({ fallback: false });
+      ratio = num({ datatype: "real", fallback: 0 });
+    }
+
+    class Special extends Item {
+      static subset = subset;
+    }
+
+    const inserted = vi.fn();
+
+    await TestConnection.new([Item]);
+    Special.on({ insert: inserted });
+    await Item.insert(row as any);
+
+    await expect(Special.query()).resolves.toHaveLength(1);
+    expect(inserted).toHaveBeenCalledTimes(1);
+
+    await Item.insert({ title: "zz" } as any);
+    await expect(Special.query()).resolves.toHaveLength(1);
+  })
+})
+
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
@@ -4682,7 +4713,7 @@ describe("subset", () => {
     const before = await users();
     const row = { name: "Dee", role: "user", age: 1, born };
 
-    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { rank: 1 }] as Record<string, unknown>[]) {
+    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { role: isIn([undefined]) }, { role: notIn(["user", undefined]) }, { rank: 1 }] as Record<string, unknown>[]) {
       class Some extends User {
         static subset = subset;
       }
