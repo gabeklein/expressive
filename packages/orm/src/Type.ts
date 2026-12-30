@@ -8,7 +8,7 @@ import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { nullsFirst } from './nulls';
+import { compareNulls, nullsFirst, type Order } from './nulls';
 import { buildConstraints, desc, distinct, equal, Where, within } from './where';
 
 export type Stored<V> =
@@ -101,6 +101,7 @@ declare namespace Type {
    * From `query(where?, limit?, from?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
    * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it reads `limit` more after each batch's last row until one comes back short.
    * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most, one more for a nullable one.
+   * Which end missing values sort to takes a select once per connection. Through a `Remote`, up to two more per nullable column, in each read until stored rows tell.
    * Rows missing a nullable order column come first or last, as the database sorts them - throws where a connection can't tell which and might skip some.
    * Resuming after a row that lacks any other order column, or with a composite key in the order, throws.
    * Without a `limit`, or with `Infinity`, every match is one batch.
@@ -1290,7 +1291,7 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
       let batch = await step(from);
 
       if (!batch.next.done)
-        await learn(type, where);
+        await learn(type, where, batch.rows);
 
       for (; batch.rows.length; batch = await step(batch.next))
         yield batch.rows;
@@ -1350,26 +1351,27 @@ function blank(type: Type.Class, key: string) {
 }
 
 /** Find where missing values sort for each order of a read, while its rows can still tell. */
-async function learn(type: Type.Class, where?: Type.Filter<any>) {
-  const constraints = within(type, where);
-  const filter = constraints.filter(item => !ordered(item));
-  let first: boolean | undefined;
+async function learn(type: Type.Class, where: Type.Filter<any> | undefined, seen: Record<string, any>[]) {
+  const filter = within(type, where);
 
-  for (const [key, op] of orders(constraints))
-    if (blank(type, key))
-      first = await nullsFirst(type, filter, key, op as "asc" | "desc");
-
-  return first;
+  for (const [key, op] of orders([...filter, ...settled(type, filter)]))
+    if (blank(type, key) && await nullsFirst(type, op as Order) === undefined)
+      await compareNulls(type, filter.filter(item => !ordered(item)), key, op as Order, seen);
 }
 
-function position(type: typeof Type, where: Type.Filter<any>, list: Record<string, any>[], item: Record<string, any>, first?: boolean){
+/** The one column a list is ordered by, if it is by one. */
+function placing(type: typeof Type, where: Type.Filter<any>) {
   const constraints = within(type, where);
   const order = orders([...constraints, ...ordering(type, constraints)]);
 
-  if (order.length != 1)
+  return order.length == 1 ? order[0] : undefined;
+}
+
+function position(order: Type.Constraint | undefined, list: Record<string, any>[], item: Record<string, any>, first?: boolean){
+  if (!order)
     return 0;
 
-  const [key, op] = order[0];
+  const [key, op] = order;
   const value = item[key];
 
   const index = list.findIndex(({ [key]: other }) => {
@@ -1495,12 +1497,21 @@ function held<T extends Type>(type: Type.Class<T>, where: Type.Filter<T>, limit?
       value: async (entry: T | object) => {
         const item: T = entry instanceof Type ? entry : await (type.new as Function).call(type, filled(type, where, entry));
 
-        const first = ready || pending ? await learn(type, where).catch(() => undefined) : undefined;
-
         await Promise.allSettled([pending]);
 
+        const order = placing(type, where);
+        const [key, op] = order || [];
+        let first: boolean | undefined;
+
+        if (key && list.some(other => (other[key as keyof T] == null) != (item[key as keyof T] == null))) {
+          first = await nullsFirst(type, op as Order)
+            ?? await compareNulls(type, [], key, op as Order, [...list, item]).catch(() => undefined);
+
+          await Promise.allSettled([pending]);
+        }
+
         if (ready && !list.includes(item)) {
-          const index = position(type, where, list, item, first);
+          const index = position(order, list, item, first);
 
           add(item, index);
           shifted(list, index);
@@ -1586,11 +1597,21 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
       continue;
 
     const rest = none ? "IS NOT NULL" : "IS NULL";
-    const first = await nullsFirst(type, filter.filter(item => !ordered(item)), key, op as "asc" | "desc");
+    const known = await nullsFirst(type, op as Order);
+
+    if (known === !none)
+      continue;
+
+    const found = await type["fetch"]([...group, [key, rest, undefined]], limit && limit - rows.length);
+
+    if (!found.length)
+      continue;
+
+    const first = known ?? await compareNulls(type, filter.filter(item => !ordered(item)), key, op as Order, [...rows, ...found]);
 
     if (first === none)
-      await take(rest);
-    else if (first === undefined && (await type["fetch"]([...group, [key, rest, undefined]], 1)).length)
+      rows.push(...found);
+    else if (first === undefined)
       throw new Error(`${type.name}.query() can't tell whether rows without ${key} come first or last here - read without a limit, or order by another column.`);
   }
 

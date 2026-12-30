@@ -4775,6 +4775,64 @@ describe("paging", () => {
     expect(drained).toEqual(found);
   })
 
+  describe("through a Remote", () => {
+    async function remote(nicks: (string | null)[]){
+      class Local extends Type {
+        nick = str(null);
+      }
+
+      const db = await TestConnection.new({ Local: class Local extends Type {
+        static read = () => true as const;
+        static write = () => true as const;
+        nick = str(null);
+      } });
+
+      for (const nick of nicks)
+        await db.insert("local", { nick });
+
+      const serve = Remote.handle(db);
+      const send = vi.fn(async (request: any) => JSON.parse(JSON.stringify(await serve(JSON.parse(JSON.stringify(request))) ?? null)));
+      const connection = await Remote.new({ Local }, send);
+
+      return { Local, send, connection };
+    }
+
+    it.each([
+      ["missing", null, 2, 6],
+      ["missing", null, 4, 4],
+      ["given", "x", 2, 7],
+      ["given", "x", 4, 5]
+    ])("will not repeat a lookup on every page of a loop where each value is %s", async (_, nick, limit, requests) => {
+      const { Local, send } = await remote(Array(6).fill(nick));
+      const found: unknown[] = [];
+
+      for await (const batch of Local.query({ nick: asc() }, limit))
+        found.push(...ids(batch));
+
+      expect(found).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(send).toHaveBeenCalledTimes(requests);
+    })
+
+    it.each([["ascending", asc], ["descending", desc]])("will look up a place in a list only among missing and given values, %s", async (_, order) => {
+      const { Local, send } = await remote([null, null]);
+      const where = { nick: order() };
+      const list = await Local.where(where, 100);
+      const spent: number[] = [];
+
+      for (const nick of [null, "b", null, "c"]) {
+        const item = await Local.new({ nick } as any);
+
+        send.mockClear();
+        await list.insert(item);
+        spent.push(send.mock.calls.length);
+
+        expect(ids([...list])).toEqual(ids(await Local.query(where, 100)));
+      }
+
+      expect(spent).toEqual([0, 1, 0, 0]);
+    })
+  })
+
   it("will order by a key's own columns as given, limited or not", async () => {
     class Pair extends Type {
       id = key(() => [this.a, this.b]);

@@ -759,6 +759,64 @@ describe("paging", () => {
     expect(drained).toEqual(found);
   })
 
+  describe("through a Remote", () => {
+    async function remote(nicks: (string | null)[]){
+      class Local extends Type {
+        nick = str(null);
+      }
+
+      const db = await Memory.new({ Local: class Local extends Type {
+        static read = () => true as const;
+        static write = () => true as const;
+        nick = str(null);
+      } });
+
+      for (const nick of nicks)
+        await db.insert("local", { nick });
+
+      const serve = Remote.handle(db);
+      const send = vi.fn(async (request: any) => JSON.parse(JSON.stringify(await serve(JSON.parse(JSON.stringify(request))) ?? null)));
+      const connection = await Remote.new({ Local }, send);
+
+      return { Local, send, connection };
+    }
+
+    it.each([
+      ["missing", null, 2, 6],
+      ["missing", null, 4, 4],
+      ["given", "x", 2, 7],
+      ["given", "x", 4, 5]
+    ])("will not repeat a lookup on every page of a loop where each value is %s", async (_, nick, limit, requests) => {
+      const { Local, send } = await remote(Array(6).fill(nick));
+      const found: unknown[] = [];
+
+      for await (const batch of Local.query({ nick: asc() }, limit))
+        found.push(...ids(batch));
+
+      expect(found).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(send).toHaveBeenCalledTimes(requests);
+    })
+
+    it.each([["ascending", asc], ["descending", desc]])("will look up a place in a list only among missing and given values, %s", async (_, order) => {
+      const { Local, send } = await remote([null, null]);
+      const where = { nick: order() };
+      const list = await Local.where(where, 100);
+      const spent: number[] = [];
+
+      for (const nick of [null, "b", null, "c"]) {
+        const item = await Local.new({ nick } as any);
+
+        send.mockClear();
+        await list.insert(item);
+        spent.push(send.mock.calls.length);
+
+        expect(ids([...list])).toEqual(ids(await Local.query(where, 100)));
+      }
+
+      expect(spent).toEqual([0, 1, 0, 0]);
+    })
+  })
+
   it("will order by a key's own columns as given, limited or not", async () => {
     class Pair extends Type {
       id = key(() => [this.a, this.b]);
@@ -854,7 +912,7 @@ describe("paging without in-memory rows", () => {
 
     const first = await count();
 
-    await expect(count()).resolves.toBe(first - 3);
+    await expect(count()).resolves.toBe(first - 1);
   })
 
   it("will throw rather than guess when no row can tell", async () => {
@@ -869,6 +927,56 @@ describe("paging without in-memory rows", () => {
     await User.delete(2);
     await expect(User.query({ nick: desc() }, 2, given)).rejects.toThrow(message);
     await expect(User.query({ nick: desc() }, 2, { ...missing, id: 0 })).resolves.toEqual([]);
+  })
+
+  it("will learn again for a class bound to another connection", async () => {
+    class Last extends Plain {
+      async select(name: string, where: Type.Constraint[], limit?: number, offset = 0){
+        const rows = await super.select(name, where);
+
+        if (where.some(([key, op]) => key == "nick" && op == "asc"))
+          rows.sort((a, b) => Number(a.nick == null) - Number(b.nick == null));
+
+        return rows.slice(offset, limit ? offset + limit : undefined);
+      }
+    }
+
+    class User extends Type {
+      nick = str(null);
+    }
+
+    for (const [Driver, all] of [[Last, ["x", "y", null, null]], [Memory, [null, null, "x", "y"]]] as const) {
+      const db = await Driver.new([User]);
+
+      for (const nick of [null, "x", null, "y"])
+        await User.insert({ nick });
+
+      const found: unknown[] = [];
+
+      for await (const batch of User.query({ nick: asc() }, 2))
+        found.push(...names(batch));
+
+      expect(found).toEqual(all);
+      await db.close();
+    }
+  })
+
+  it("will leave out rows sorted before the one resumed after", async () => {
+    const { User } = await ready(Plain, [null, "x", "y"]);
+
+    await expect(User.query({ nick: asc() }, 5, { id: 2, nick: "x" } as any).then(names)).resolves.toEqual(["y"]);
+  })
+
+  it("will throw if a row to compare is gone", async () => {
+    const { User, select } = await ready(Plain, [null, "x", "y"]);
+    const read = select.getMockImplementation()!;
+
+    select.mockImplementation(async (...args) => {
+      const rows = await read(...args);
+      return args[1].some(([, op]) => op == "IN") ? rows.slice(1) : rows;
+    });
+
+    await expect(User.query({ nick: asc() }, 5, { id: 2, nick: "x" } as any)).rejects.toThrow(message);
   })
 
   it("will tell apart classes sorted differently behind one connection", async () => {
@@ -916,8 +1024,8 @@ describe("paging without in-memory rows", () => {
 
     select.mockRejectedValue(new Error("Offline."));
 
-    await expect(list.insert({ nick: "z", rank: 1 })).resolves.toMatchObject({ nick: "z" });
-    expect(names([...list])).toEqual(["x", "z"]);
+    await expect(list.insert({ rank: 1 })).resolves.toMatchObject({ rank: 1 });
+    expect(names([...list])).toEqual(["x", null]);
   })
 
   it("will not guess by rows with a composite key", async () => {
