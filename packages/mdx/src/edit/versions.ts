@@ -147,7 +147,7 @@ export class Versions {
 
     if (this.isSaved) return;
     if (!existsSync(file))
-      throw new Refused(`${name} was deleted - put it back to save it.`);
+      throw new Refused(`${name} was deleted - restore it to save this.`);
 
     if (!realpathSync(file).startsWith(realpathSync(host.root) + sep))
       throw new Refused('The file is outside the project.');

@@ -296,7 +296,7 @@ it('will keep unsaved work when the server restarts', async () => {
   expect(start().load(file)).toBe('Uno.\n\nDos.\n');
 });
 
-it('will let go of a deleted page, unless it has unsaved work', async () => {
+it('will let go of a deleted page, unless it has changes to undo or redo', async () => {
   const app = start();
   const { file, id, ask } = await page(app);
   const op = { type: 'text', run: 0, text: 'Uno.' } as const;

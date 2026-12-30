@@ -149,7 +149,7 @@ export default function edit(): Plugin {
         const page = pages.get(file);
 
         if (type == 'delete') {
-          if (page?.isSaved) pages.delete(file);
+          if (page?.status.count == 1) pages.delete(file);
           return;
         }
 
