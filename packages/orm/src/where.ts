@@ -73,6 +73,15 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
+const ordered = ([, op]: Type.Constraint) => op == "asc" || op == "desc";
+
+/** The orders among constraints, less those of a column they fix to one value. */
+function orders(constraints: Type.Constraint[]) {
+  const fixed = new Set(constraints.filter(([, op]) => op == "=" || op == "IS NULL").map(([key]) => key));
+
+  return constraints.filter(constraint => ordered(constraint) && !fixed.has(constraint[0]));
+}
+
 function named({ fields, name }: Type.Class, key: string) {
   if (!fields.has(key))
     throw new Error(`${name}.${key} isn't a column, so a filter can't name it. To match an entity, give its id.`);
@@ -99,6 +108,8 @@ function within(type: Type.Class, where: Type.Filter<any> = {}) {
 export {
   buildConstraints,
   distinct,
+  ordered,
+  orders,
   within,
   Where,
   equal,
