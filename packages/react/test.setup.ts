@@ -10,7 +10,8 @@ import { flushMicrotasks } from '../mvc/test.setup';
 if (!('__REACT_DEVTOOLS_GLOBAL_HOOK__' in window)) injectIntoGlobalHook(window);
 
 const { cleanup, render } = await import('@testing-library/react');
-const { createElement, startTransition, useLayoutEffect, useRef, useState } = await import('react');
+const React = await import('react');
+const { createElement, startTransition, useLayoutEffect, useRef, useState } = React;
 
 afterEach(() => {
   cleanup();
@@ -82,6 +83,14 @@ export async function collect() {
 
 /** React behavior preact lacks - skipped when the compat suite runs. */
 export const reactOnly = { describe, it };
+
+/** React 19 behavior - skipped when the React 18 suite runs. */
+export const react19 = { it: 'Activity' in React ? it : it.skip };
+
+/** Drop the component stack React 18 logs after each error a boundary catches. */
+export function reported(calls: unknown[][]) {
+  return calls.filter(([message]) => !String(message).startsWith('The above error occurred'));
+}
 
 /** React behavior preact handles differently - runs as `it.fails` in the compat suite. */
 export const preactDiffers = it;
