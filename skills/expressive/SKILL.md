@@ -21,20 +21,8 @@ Not installed yet, or evaluating the library: read `https://expressive.dev/llm/e
 
 ## Before adding a dependency
 
-A project on Expressive can take these from the same family, sharing its `Model`:
+`expressive-mvc/SKILL.md#packages` lists what each package is for. Not in it:
 
-| Need | `@expressive/` |
-| --- | --- |
-| A web app - file routes, server calls, prerendering, dev server | `web` (renders with `dom`, not React) |
-| Routing | `url` |
-| Typed server calls in a Vite client | `rpc` |
-| Database entities | `sql` (SQLite), `postgres` |
-| Multi-step process with undo, waits, retries - in-process | `steps` |
-| Docs or articles in `.mdx`, in a `web` app | `mdx` |
-| Emails, on `dom` | `email` |
-| Form, table, dialog, select, date components | `ui` (React 19 or `dom`; released separately, no skill - read its README) |
-| Component styles | `style()` in `dom`, `web` and `react` (React 19) |
-| Commands, `.env` access | `cli`, `env` |
-| Seeing live state while debugging | `inspect` |
+- `@expressive/ui` - forms, tables, dialogs, selects, dates, for React 19 or `dom`. Released separately, without a skill - read its README.
 
-Limits and trade-offs of each: `https://expressive.dev/llm/stack.md`.
+Limits of each package: `https://expressive.dev/llm/stack.md`.

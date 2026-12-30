@@ -1,11 +1,11 @@
 # Expressive
-> Apps from plain classes. A class's fields are state, its getters are computed, its methods are the operations - and whatever reads a field updates when it changes. The same `Model` class runs headless, under React, Preact or React Native, under its own renderer, as a database row and as a server's access check. Use it for one feature of a React app, or for a whole app from database to screen. Pre-1.0.
+> Apps from plain classes. A class's fields are state, its getters are computed, its methods are the operations - and whatever reads a field updates when it changes. The same `Model` class runs headless, under React, Preact or React Native, under its own renderer, and as a database row. Use it for one feature of a React app, or for a whole app from database to screen. Pre-1.0.
 
 ## Which install
 - State for a React app, or React Native: `npm install @expressive/mvc @expressive/react`. Import `@expressive/react` once from the entry module; import `Model`, `Component` and instructions from `@expressive/mvc`. Preact: `@expressive/react/compat`. Add `@expressive/url` for routing.
 - A whole web app - file routes, server calls, prerendering, dev server and build: `npm install @expressive/web @expressive/mvc`. It renders with `@expressive/dom`, not React.
 - Rendering without React and without a framework: `npm install @expressive/dom @expressive/mvc`
-- Database entities: add `@expressive/sql` (SQLite) or `@expressive/postgres` (Postgres, PGlite). Under `web`, a page imports an entity class and reads and writes rows, as far as the class's rules allow.
+- Database entities: add `@expressive/sql` (SQLite) or `@expressive/postgres` (Postgres, PGlite). Under `web`, or `rpc` in a Vite 8 client, a page imports an entity class and reads and writes rows, as far as the class's rules allow.
 - Everything else is one package per need - see Packages.
 
 ## For coding agents

@@ -26,7 +26,7 @@ Expressive's answer is mechanical rather than aspirational. State and behavior h
 
 Ownership lives in classes, never in hook calls, so the class tree is host-independent: it runs headless under `App.new()` (tests, scripts, agents), renders under React, and renders under `@expressive/dom` - a small port ([dom.md](/llm/dom.md)). Hooks stay usable at the edges, where code stops being portable.
 
-## A standard library, not a stack
+## A standard library for classes
 
 Teams reach for third-party packages to fill React's gaps, and each dependency imports opinions, API churn, and lockfile weight along with its feature. Expressive covers the everyday core of that list with primitives:
 

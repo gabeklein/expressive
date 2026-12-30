@@ -113,6 +113,4 @@ The [audit guide](/llm/expressive-mvc/examples/audit.md) helps find candidates, 
 
 ## Going further without leaving React
 
-- **Styles.** `style()` maps scoped to a component, on React 19.
-- **Your own backend.** `@expressive/rpc` gives a Vite 8 React app typed server calls. With `@expressive/sql` or `@expressive/postgres`, a React component can import an entity class from the server and use its rows as live instances - the same page code as in [stack.md](/llm/stack.md#the-whole-app), under `rpc()` in place of `web`.
-- **Not `@expressive/web`, `mdx` or `email` pages.** Those render with `@expressive/dom`, which cannot use React components.
+`style()` on React 19, and server calls and database entities under Vite 8, work beside everything above - [entry points](/llm/stack.md#taking-part-of-it). `@expressive/web` and `mdx` don't: they render with `@expressive/dom`, which cannot use React components. `email` renders with it too, so keep it in a process that doesn't load `@expressive/react`.

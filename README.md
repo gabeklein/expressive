@@ -85,8 +85,8 @@ export class Note extends Type {
   text = str();
   done = bool({ fallback: false });
 
-  protected static read() { return true; }     // which rows a browser may read
-  protected static write() { return true; }    // and write
+  protected static read() { return true; }     // every row, to anyone
+  protected static write() { return true; }    // deletes included
 }
 
 // app/index.tsx
@@ -98,7 +98,9 @@ const Item = ({ note }: { note: Note }) => (
 );
 ```
 
-`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. The [complete app](website/content/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
+`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. A real app's rules return a filter for the caller, such as `{ owner: user.id }`, instead of `true`.
+
+The [complete app](https://expressive.dev/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
 
 ## Packages
 
@@ -143,10 +145,10 @@ All packages are pre-1.0 under one discipline: breaking changes land only in min
 
 ## Learn more
 
-- [What the packages cover together](website/content/llm/stack.md)
+- [What the packages cover together](https://expressive.dev/llm/stack.md)
 - [Why classes?](https://expressive.dev/docs/why-classes/)
 - [Design decisions](packages/mvc/skills/expressive-mvc/design.md)
-- [Adopting in an existing React app](website/content/llm/adopt.md)
+- [Adopting in an existing React app](https://expressive.dev/llm/adopt.md)
 - [Migrating from hooks](https://expressive.dev/docs/migrating-from-hooks/)
 - [Comparisons with other state libraries](https://expressive.dev/docs/comparisons/)
 - [Live examples](https://expressive.dev/examples/)
