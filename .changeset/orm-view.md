@@ -10,3 +10,5 @@
 - It has no table and stays out of the connection. Statics, entities and `Query` read it as any class.
 - Served to a page, its own `read` decides alone, so a page can have an author's name while `User` stays private.
 - It is read-only. Write to a class it joins.
+
+The docs and the error for listing one now call a subclass with no fields of its own an alias, not a view.

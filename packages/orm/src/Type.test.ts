@@ -2089,7 +2089,7 @@ describe("extended types", () => {
   });
 })
 
-describe("views", () => {
+describe("aliases", () => {
   function quiet(){
     const db = Memory.new();
     Object.defineProperty(db, "subscribe", { value: undefined });
@@ -2136,7 +2136,7 @@ describe("views", () => {
     expect(EditUser.table).toBe("person");
   })
 
-  it("will chain views", () => {
+  it("will chain aliases", () => {
     class User extends connect() {
       name = str();
     }
@@ -2147,7 +2147,7 @@ describe("views", () => {
     expect(AdminEditUser.table).toBe("user");
   })
 
-  it("will not be a view when adding a field", () => {
+  it("will not be an alias when adding a field", () => {
     class User extends connect() {
       name = str();
     }
@@ -2162,7 +2162,7 @@ describe("views", () => {
     expect(Writer.table).toBe("author");
   })
 
-  it("will not be a view when given a table", () => {
+  it("will not be an alias when given a table", () => {
     class User extends connect() {
       name = str();
     }
@@ -2186,8 +2186,8 @@ describe("views", () => {
       static table = "archive";
     }
 
-    expect(() => Memory.new({ User, EditUser })).toThrow("EditUser is a view of User - leave it out of the connection, or give it a static table.");
-    expect(() => Memory.new([User, AdminEditUser])).toThrow("AdminEditUser is a view of User");
+    expect(() => Memory.new({ User, EditUser })).toThrow("EditUser is an alias of User - leave it out of the connection, or give it a static table.");
+    expect(() => Memory.new([User, AdminEditUser])).toThrow("AdminEditUser is an alias of User");
     expect(() => Memory.new([User, Archive])).not.toThrow();
   })
 
@@ -2269,7 +2269,7 @@ describe("views", () => {
     await expect(edit.posts.query()).resolves.toMatchObject([{ title: "Hi" }]);
   })
 
-  it("will not be a view when listed", async () => {
+  it("will not be an alias when listed", async () => {
     class Base extends Type {
       created = date();
     }
@@ -2290,7 +2290,7 @@ describe("views", () => {
     expect(Log.table).toBe("base");
   })
 
-  it("will not be a view of a base without fields", () => {
+  it("will not be an alias of a base without fields", () => {
     class Base extends connect() {}
     class User extends Base {}
 

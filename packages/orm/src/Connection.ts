@@ -342,7 +342,7 @@ abstract class Connection extends Model {
         of = Object.getPrototypeOf(of);
 
         if (seen.has(of))
-          throw new Error(`${type.name} is a view of ${of.name} - leave it out of the connection, or give it a static table.`);
+          throw new Error(`${type.name} is an alias of ${of.name} - leave it out of the connection, or give it a static table.`);
       }
 
     super();

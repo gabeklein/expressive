@@ -90,7 +90,7 @@ Options, in any order:
   **A row or a copy is not covered.** What `query`, `insert`, `entity.columns`, `entity.get()` or `{ ...entity }` gives is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
-- `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
+- `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is its deprecated spelling.
 
 Every helper has `.and(...presets)`: a helper with the same signature and those options applied first, so `const email = str.and(sql.varchar(255), unique)` declares `email = email()` the way the line above does. Types follow every option, preset or given. `date.created()` and `date.updated()` are presets of `date()` and default to `sql.now`. `created` is written on insert only - upserts leave it, and an update giving it fails to compile and throws. It is also the class's [recency](#read-and-write): unfiltered reads take the newest first by it, and a second `created()` on one class throws. `updated` is set to now on every update and upsert that doesn't give it. Underneath they are `{ fixed: true }` and `{ update: sql.now }`, which any column takes; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
 
@@ -100,7 +100,7 @@ Other members of an entity - methods, child models, a form - are behaviour, not 
 
 The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive minification where class names don't, so a bundled app keeps its tables.
 
-A subclass that declares no fields of its own is a view on its parent's table - it adds behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its views, and a write or delete through either reaches both.
+A subclass that declares no fields of its own is an alias of its parent - it shares the table, adding behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its aliases, and a write or delete through either reaches both.
 
 ```ts
 class EditUser extends User {
@@ -115,7 +115,7 @@ const edit = await EditUser.get(1); // no query - same row as `user`
 await edit.set({ name: "Ann" });    // user.name is "Ann" too
 ```
 
-Leave views out of the connection - listing one beside the class it views throws. A listed class keeps its own table, so give a subclass `static table` for a table of its own with the same columns. Inherited `many()` relations work on a view as on its parent.
+Leave aliases out of the connection - listing one beside its parent throws. A listed class keeps its own table, so give a subclass `static table` for a table of its own with the same columns. Inherited `many()` relations work on an alias as on its parent.
 
 Every entity has an incrementing integer `id`. Declare it with `key` to rename the column or change its type:
 

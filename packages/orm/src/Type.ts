@@ -675,9 +675,9 @@ abstract class Type extends Model {
    * Table name - unless assigned, the key the class is bound under in snake case, else the class name.
    *
    * A key survives minification where a class name does not - bind with `Connection.new({ User })` to keep the default.
-   * A subclass that declares no fields of its own is a view - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its views.
+   * A subclass that declares no fields of its own is an alias - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its aliases.
    * The parent must declare fields - a base holding only statics is not a table.
-   * A class listed in `Connection.new` is never a view - listing one beside a class it would view throws, unless it sets `table`.
+   * A class listed in `Connection.new` is never an alias - listing one beside a class it would share a table with throws, unless it sets `table`.
    * Under ambient binding, give a fieldless subclass of a base with columns its own `table`.
    */
   static get table(): string {
@@ -850,7 +850,7 @@ abstract class Type extends Model {
   /**
    * Update one row by id.
    *
-   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column.
+   * Settles the change into every loaded entity of the row, aliases included. Columns with an `update` option are written too. Throws for a fixed column.
    * A missing row is not an error.
    */
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T>, data: Type.Update<T>): Promise<void>;
