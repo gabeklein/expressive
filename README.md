@@ -22,6 +22,8 @@
 
 Expressive puts application state, behavior, and lifecycle in plain classes. Class fields are reactive, getters are computed, methods are auto-bound, and UI components subscribe only to the values they read.
 
+Use it for one feature of a React app, or for a whole app: the same classes back pages, routes, server calls and database rows.
+
 ## Install
 
 ```bash
@@ -60,32 +62,84 @@ class Counter extends Component {
 
 No reducers, selectors, dependency arrays, or action wrappers. Update a property and every consumer that reads it updates automatically.
 
-The adapter is renderer-agnostic, so the same install covers React Native and Expo - exercised on an iOS simulator and an Android emulator in both Debug and Release builds (Expo SDK 57, React Native 0.86) and gated per release on Metro resolution and a Hermes build. See [React Native](packages/react/skills/expressive-react/react.md#react-native) for the three boundaries.
+The same install covers React Native and Expo; every release is checked on Metro and Hermes. See [React Native](packages/react/skills/expressive-react/react.md#react-native) for the limits.
 
 Continue with [Getting Started](https://expressive.dev/docs/getting-started/), explore the [guides](https://expressive.dev/docs/guides/state-classes/), or browse the [API reference](https://expressive.dev/docs/api/state/).
 
+## A whole app
+
+```bash
+npm install @expressive/web @expressive/sql @expressive/mvc
+npx expressive dev
+```
+
+`@expressive/web` adds pages from files, server calls and prerendering, rendered without React. A page can import an entity class from the server and use its rows as live instances:
+
+```tsx
+// api/notes.ts
+export class Note extends Type {
+  text = str();
+  done = bool({ fallback: false });
+
+  protected static read() { return true; }     // which rows a browser may read
+  protected static write() { return true; }    // and write
+}
+
+// app/index.tsx
+const Item = ({ note }: { note: Note }) => (
+  <label>
+    <input type="checkbox" checked={note.done} onChange={() => note.set({ done: !note.done })} />
+    {note.text}
+  </label>
+);
+```
+
+`note.set()` saves the row and updates what reads it, with no endpoint or cache in between. The [complete app](website/content/llm/stack.md#the-whole-app) is two files, and the same page says where each layer stops.
+
 ## Packages
+
+**Core and rendering**
 
 | Package | Description |
 | --- | --- |
-| [`@expressive/mvc`](https://www.npmjs.com/package/@expressive/mvc) | Framework-agnostic reactive core: `Model`, `Component`, instructions, context. A peer dependency of every adapter - install it alongside one. |
-| [`@expressive/react`](https://www.npmjs.com/package/@expressive/react) | React adapter. Registers the host - import it once from the entry. Also covers React Native and Expo. |
-| [`@expressive/dom`](https://www.npmjs.com/package/@expressive/dom) | MVC-native browser renderer with no React underneath - same core and router, native events, built-in styling. Early `0.x`; expect change. |
-| [`@expressive/jsx`](https://www.npmjs.com/package/@expressive/jsx) | Base JSX host: the reconciler, style engine and JSX runtime that `@expressive/dom` builds on. For writing a host or a library that renders under any host - apps install a host instead. |
-| [`@expressive/url`](https://www.npmjs.com/package/@expressive/url) | The URL as state: a host-agnostic router built on Expressive components, for the React adapter and the DOM renderer alike. |
-| [`@expressive/inspect`](https://www.npmjs.com/package/@expressive/inspect) | Dev-only in-process inspector: registry, ownership tree, path queries, and a frame journal for tests, browser drivers, and agents. |
-| [`@expressive/steps`](https://www.npmjs.com/package/@expressive/steps) | Multi-step processes as Models: every method a step, with undo, waits, retries and concurrency gates, and the instance awaitable for its result. In-process; early `0.x`. |
-| [`@expressive/web`](https://www.npmjs.com/package/@expressive/web) | Web apps with one install: pages from files, server calls, `api/` routes and prerendering, over Vite. Early `0.x`; expect change. |
-| [`@expressive/mdx`](https://www.npmjs.com/package/@expressive/mdx) | `.mdx` pages for an `@expressive/web` app: unstyled, or on ready-made reading and documentation layouts with search. Early `0.x`; expect change. |
-| [`@expressive/email`](https://www.npmjs.com/package/@expressive/email) | Emails as `@expressive/dom` JSX and styles, sent as tables with inlined styles and a plain-text part. Early `0.x`; expect change. |
-| [`@expressive/orm`](https://www.npmjs.com/package/@expressive/orm) | Entities as reactive Models: schema, relations, `Query` and an in-memory driver. The base `sql` and `postgres` re-export - see the [guide](packages/orm/GUIDE.md). |
-| [`@expressive/sql`](https://www.npmjs.com/package/@expressive/sql) | The ORM on embedded SQLite, with nothing else installed. |
-| [`@expressive/postgres`](https://www.npmjs.com/package/@expressive/postgres) | The ORM on Postgres or PGlite, with loaded entities live as rows change. |
+| [`@expressive/mvc`](packages/mvc) | The core: `Model`, `Component`, instructions, context. Every other package builds on it. |
+| [`@expressive/react`](packages/react) | React 16.14-19, Preact, React Native and Expo. Component styles on React 19. |
+| [`@expressive/dom`](packages/dom) | Renders without React - native events, scoped styles, server rendering and hydration. |
+| [`@expressive/url`](packages/url) | The URL as state: a router for both renderers. |
+
+**Whole apps**
+
+| Package | Description |
+| --- | --- |
+| [`@expressive/web`](packages/web) | Web apps in one install, on `dom`: pages from files, server calls, `api/` routes, prerendering, over Vite. |
+| [`@expressive/mdx`](packages/mdx) | `.mdx` pages for a `web` app, unstyled or on ready-made article and documentation layouts with search. |
+| [`@expressive/rpc`](packages/rpc) | Typed server calls for any Vite client build. Included in `web`. |
+| [`@expressive/dev`](packages/dev) | The base under `web`; on its own, an `api/` server with no pages. |
+
+**Data and processes**
+
+| Package | Description |
+| --- | --- |
+| [`@expressive/sql`](packages/sql) | Entities as reactive Models on embedded SQLite. |
+| [`@expressive/postgres`](packages/postgres) | The same on Postgres or PGlite, with loaded entities live as rows change. |
+| [`@expressive/orm`](packages/orm) | What both re-export: fields, relations, `Query` and an in-memory driver. See the [guide](packages/orm/GUIDE.md). |
+| [`@expressive/steps`](packages/steps) | Multi-step processes: every method a step, with undo, waits, retries and concurrency gates. In-process. |
+
+**Tools**
+
+| Package | Description |
+| --- | --- |
+| [`@expressive/inspect`](packages/inspect) | Live instances, ownership and updates, for tests, browser drivers and agents. |
+| [`@expressive/email`](packages/email) | Emails from `dom` JSX and styles, sent as tables with inlined CSS and a plain-text part. |
+| [`@expressive/cli`](packages/cli) | Commands from Models: argv onto fields. |
+| [`@expressive/env`](packages/env) | Typed `.env` for server and client. |
+| [`@expressive/jsx`](packages/jsx) | For writing a renderer, or a library that runs under any. |
 
 All packages are pre-1.0 under one discipline: breaking changes land only in minor versions, each documented by a changeset in the package's CHANGELOG - patch releases are always safe to take.
 
 ## Learn more
 
+- [What the packages cover together](website/content/llm/stack.md)
 - [Why classes?](https://expressive.dev/docs/why-classes/)
 - [Design decisions](packages/mvc/skills/expressive-mvc/design.md)
 - [Migrating from hooks](https://expressive.dev/docs/migrating-from-hooks/)
