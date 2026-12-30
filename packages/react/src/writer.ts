@@ -1,3 +1,5 @@
+import { cause } from '@expressive/mvc/host';
+
 export interface Writer {
   open?: boolean;
   held: Set<() => void>;
@@ -7,21 +9,11 @@ export interface Caused {
   cause?: Writer;
 }
 
-let current: Writer | undefined;
-
-export const writer = () => current;
+export const writer = cause as () => Writer | undefined;
 
 export function writing(by: Writer, write: () => void) {
-  const outer = current;
-
-  current = by;
   by.open = false;
-
-  try {
-    write();
-  } finally {
-    current = outer;
-  }
+  cause(by, write);
 }
 
 /**

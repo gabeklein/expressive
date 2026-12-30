@@ -8,7 +8,7 @@ import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
-import { Component, pending, set } from '@expressive/mvc';
+import { Component, get, pending, set } from '@expressive/mvc';
 import { Redirect, Route, Router } from '@expressive/url';
 
 it('will create and provide instance', () => {
@@ -2014,6 +2014,19 @@ describe('props written while suspended', () => {
   const ReadItem = React.memo(() => <>{Item.get().value.id}</>);
   const ReadCopy = React.memo(() => <>{Box.get().copy.id}</>);
 
+  class Pair extends Box {
+    outer = get(Box);
+
+    get both() {
+      return { ...this.outer.value, own: this.value.id };
+    }
+  }
+
+  const ReadBoth = React.memo(() => {
+    const { id, own } = Pair.get().both;
+    return <>{id}{own}</>;
+  });
+
   const cases = {
     'a later sibling': (id: number) => <><Box value={{ id }} /><Gate /></>,
     'an earlier sibling': (id: number) => <><Gate /><Box value={{ id }} /></>,
@@ -2026,6 +2039,8 @@ describe('props written while suspended', () => {
   const readers = {
     'a descendant reading a field': (id: number) => <><Box value={{ id }}><Read /></Box><Gate /></>,
     'a reader of a provided Model': (id: number) => <><Component for={Item} value={{ id }}><ReadItem /></Component><Gate /></>,
+    'a reader of only a computed copy': (id: number) => <><Fresh id={id}><ReadCopy /></Fresh><Gate /></>,
+    'a reader of a copy of two': (id: number) => <><Fresh id={id}><Pair value={{ id }}><ReadBoth /></Pair></Fresh><Gate /></>,
   };
 
   beforeEach(() => {
@@ -2178,16 +2193,6 @@ describe('props written while suspended', () => {
     await suspend(() => <>{same}<Gate /></>, false);
 
     expect(box.get(null)).toBe(false);
-  });
-
-  reactOnly.it.fails('will settle beside a reader of only a computed copy', async () => {
-    const { view, reveal } = await suspend((id) => (
-      <><Fresh id={id}><ReadCopy /></Fresh><Gate /></>
-    ), false);
-
-    await reveal();
-
-    expect(view.container.textContent).toBe('22');
   });
 });
 
