@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder, thenable, whole } from './Builder';
+import { Builder, ONCE, thenable, whole } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -307,10 +307,10 @@ function clause(builder: Builder): Query.Where {
     if (typeof arg1 == "string")
       return new QueryTemplate(arg1, builder);
 
-    if (arg1 && typeof arg1 == "object" && Symbol.iterator in arg1)
+    if (arg1 && Symbol.iterator in arg1)
       return builder.with(arg1);
 
-    throw new Error(`Argument ${String(arg1)} is not a query argument.`);
+    throw new Error(`Argument ${arg1} is not a query argument.`);
   }
 
   Object.defineProperty(where, "connection", {
@@ -335,6 +335,9 @@ function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
     result = (result as Function)(...params);
     template = true;
   }
+
+  if (!template)
+    ONCE.add(builder);
 
   builder.commit(result);
 

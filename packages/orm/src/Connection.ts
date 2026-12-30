@@ -84,8 +84,6 @@ const PLACES = new Set<string>();
 const ALIAS = {} as { of(type: Query.Table): boolean };
 /** On a View - adds its joins to a `Query` builder, returning its columns. */
 const INLINE = Symbol("inline");
-/** On a View - reads its rows, as a connection's `select` does. */
-const SELECT = Symbol("select");
 /** Each View served to clients, by address - no connection lists one. */
 const SHARED = new Map<string, Query.Table>();
 const COLLECT = Symbol.for("@expressive/orm.collect");
@@ -411,7 +409,7 @@ abstract class Connection extends Model {
     this.set(null);
   }
 
-  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them. */
+  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
   abstract select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]>;
 
   /**
@@ -624,7 +622,11 @@ abstract class Connection extends Model {
       await holder._active;
   }
 
-  /** Compile a `Query` builder into a statement. Without it a `Query` rejects when run. */
+  /**
+   * Compile a `Query` builder into a statement. Without it a `Query` rejects when run.
+   *
+   * An order sorts a `null` as `select` does.
+   */
   prepare?(builder: Builder): Builder.Statement;
 
   /**
@@ -642,4 +644,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SELECT, SHARED };
+export { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SHARED };

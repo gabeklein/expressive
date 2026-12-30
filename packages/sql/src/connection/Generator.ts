@@ -443,7 +443,7 @@ export class Generator {
       return ['WHERE', output.join(' AND ')];
   }
 
-  /** `ORDER BY` clause. */
+  /** `ORDER BY` clause - a missing value sorts last ascending, first descending. */
   protected order(){
     const { order } = this.query;
 
@@ -453,7 +453,10 @@ export class Generator {
           if (y !== "asc" && y !== "desc")
             throw new Error(`Unsupported order: ${y}`);
 
-          return `${this.reference(x)} ${y}`;
+          const blank = !(x instanceof Field) || x.nullable || x.optional || x.table?.optional;
+          const nulls = y == "asc" ? " NULLS LAST" : " NULLS FIRST";
+
+          return `${this.reference(x)} ${y}${blank ? nulls : ""}`;
         });
   }
 

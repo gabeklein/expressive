@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { Component } from '@expressive/mvc';
+import { Component, pending } from '@expressive/mvc';
 
 import { Portal } from '../node/vnode';
-import { flushMicrotasks, html, lazy, mount } from '../../test.setup';
+import { flushMicrotasks, html, lazy, mount, until } from '../../test.setup';
 
 describe('Portal', () => {
   it('will render and move portal children with logical context', async () => {
@@ -117,6 +117,80 @@ describe('Portal', () => {
     expect(aside.textContent).toBe('outer inner ');
 
     release();
+    expect(aside.childNodes).toHaveLength(0);
+  });
+
+  it.each(['bare', 'wrapped'])('will keep portals of %s content a transition holds off the page until it shows, in order', async (kind) => {
+    const aside = document.createElement('aside');
+    const [Lazy, loaded] = lazy();
+    const [Later, later] = lazy();
+    const effect = vi.fn();
+
+    class Tab extends Component {
+      protected new() {
+        this.get(() => void effect(aside.textContent));
+      }
+
+      render() {
+        return <b>1</b>;
+      }
+    }
+
+    class App extends Component {
+      page = 'old';
+
+      render() {
+        if (this.page == 'old') return [<Portal into={aside}>old</Portal>];
+
+        const page = [
+          <p><Portal into={aside}><Tab /></Portal></p>,
+          <Lazy />,
+          <Later />,
+          <Portal into={aside}>4</Portal>
+        ];
+
+        return kind == 'bare' ? page : <main>{page}</main>;
+      }
+    }
+
+    const [app, root, release] = mount(App);
+
+    pending(() => (app.page = 'new'));
+    await until(() => expect(Lazy).toHaveBeenCalled());
+    expect(aside.textContent).toBe('old');
+
+    loaded.resolve(() => <Portal into={aside}>2</Portal>);
+    await until(() => expect(Later).toHaveBeenCalled());
+    expect(aside.textContent).toBe('old');
+    expect(effect).not.toHaveBeenCalled();
+
+    later.resolve(() => <Portal into={aside}>3</Portal>);
+    await until(() => expect(aside.textContent).toBe('1234'));
+    expect(root.textContent).toBe('');
+    expect(effect).toHaveBeenCalledExactlyOnceWith('1234');
+
+    release();
+    expect(aside.childNodes).toHaveLength(0);
+  });
+
+  it('will drop portals of content a transition leaves before it shows', async () => {
+    const aside = document.createElement('aside');
+    const [Lazy] = lazy();
+
+    class App extends Component {
+      page = 1;
+
+      render() {
+        return this.page == 2 ? <main><Portal into={aside}>held</Portal><Lazy /></main> : <p>page {this.page}</p>;
+      }
+    }
+
+    const [app, root] = mount(App);
+
+    pending(() => (app.page = 2));
+    await until(() => expect(Lazy).toHaveBeenCalled());
+    pending(() => (app.page = 3));
+    await until(() => expect(root.textContent).toBe('page 3'));
     expect(aside.childNodes).toHaveLength(0);
   });
 });

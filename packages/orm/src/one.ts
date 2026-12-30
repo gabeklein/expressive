@@ -125,6 +125,12 @@ declare namespace one {
   ) => Has<[...P, ...C], Nullable> extends true ? T | undefined : T;
 }
 
+/** Throw for a relation to a View. */
+function related(to: Type.Class, { name }: Function, key: string){
+  if (INLINE in to)
+    throw new Error(`${name}.${key} cannot relate to ${to.name}, a View - it has no table.`);
+}
+
 /**
  * A relation to one entity of another class, stored as its id.
  *
@@ -142,14 +148,13 @@ declare namespace one {
 function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...config: C & Exact<C, one.Datatypes>){
   return field<Has<C, Nullable> extends true ? T | undefined : T, OneToOneField<T>>(
     (key, parent) => {
+      related(from, parent, key);
+
       const field = configure(new OneToOneField<T>(key), [{ helper: one, entity: from, column: `${underscore(key)}_id` }, ...config]);
       let rel = ONE.get(parent);
 
       Object.defineProperty(field, "reference", {
         get: () => {
-          if (INLINE in from)
-            throw new Error(`${parent.name}.${key} cannot relate to ${from.name}, a View - it has no table.`);
-
           const id = from.fields.get("id")!;
 
           if (id.parts)
@@ -242,4 +247,4 @@ one.and = presets(one, 1) as typeof one.and;
 /** Modifier for `one()` - load the related entity on first read, not with its parent. */
 const lazy = { lazy: true };
 
-export { one, lazy };
+export { one, lazy, related };

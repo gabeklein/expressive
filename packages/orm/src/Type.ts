@@ -1,10 +1,10 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SELECT, SHARED } from './Connection';
+import { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SHARED } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
-import { thenable, whole } from './query/Builder';
+import { bind, Builder, ONCE, thenable, whole } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
@@ -99,8 +99,9 @@ declare namespace Type {
    *
    * From `query(where?, limit?, from?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
    * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it reads `limit` more after each batch's last row until one comes back short.
-   * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most.
-   * Resuming after a row with no value in an order column, or whose order is a composite key, throws.
+   * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most, one more for a nullable one.
+   * A missing value sorts last ascending, first descending.
+   * Resuming after a row that lacks a required order column, or whose order is a composite key, throws.
    * Without a `limit`, or with `Infinity`, every match is one batch.
    * It is a thenable, not a `Promise` - an `async` function returning one resolves its rows.
    *
@@ -384,8 +385,11 @@ function register(type: typeof Type){
   return entities(type);
 }
 
-/** The loaded entities of a class by id - of one already in use, where `register` admits it. */
+/** The loaded entities of a class by id - of one already in use, where `register` admits it. A View keeps none, as its rows are its joins' to give. */
 function entities(type: typeof Type){
+  if (INLINE in type)
+    return new Identity();
+
   const { connection } = type;
   const types = connection._identity();
   let map = types.get(type);
@@ -762,7 +766,14 @@ abstract class Type extends Model {
     let fields = FIELDS.get(this);
 
     if (!fields) {
-      (Model.new as Function).call(this).set(null);
+      try {
+        (Model.new as Function).call(this).set(null);
+      }
+      catch (error) {
+        FIELDS.delete(this);
+        throw error;
+      }
+
       fields = FIELDS.get(this)!;
     }
 
@@ -956,7 +967,9 @@ abstract class Type extends Model {
 
   /** Count rows matching a filter - the whole table when omitted. */
   static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
-    const constraints = await conditions(this, where, true);
+    const constraints = INLINE in this
+      ? within(this, where).filter(item => !ordered(item))
+      : await conditions(this, where, true);
 
     return await matching(this, constraints);
   }
@@ -1124,7 +1137,7 @@ async function select(
   from?: Type.Constraint[] | Type.Filter<any>,
   limit?: number,
   offset: number = 0
-): Promise<any[]> {
+){
   const { connection, ref } = type;
   const constraints = Array.isArray(from) ? distinct(type, from) : within(type, from);
   const query = [] as Type.Constraint[];
@@ -1134,8 +1147,8 @@ async function select(
   else if (!Array.isArray(from))
     constraints.push(...ordering(type, constraints));
 
-  const inline = INLINE in type;
-  const checked = (field: Field, value: unknown) => inline ? present(value) : field.set(present(value), true);
+  if (INLINE in type)
+    return inlined(type, constraints, limit, offset);
 
   for (let [key, op, value] of constraints) {
     const field = type.fields.get(key)!;
@@ -1147,15 +1160,13 @@ async function select(
       const parts = locate(type, value) as unknown[];
 
       for (const [i, part] of field.parts.entries())
-        query.push([part.column, op, op == "=" ? await checked(part, parts[i]) : undefined]);
+        query.push([part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]);
     }
     else {
       if (BARE.has(op))
         value = undefined;
       else if (!op.includes("LIKE"))
-        [op, value] = inline
-          ? [op, Array.isArray(value) ? value.map(present) : present(value)]
-          : await resolved(field, op, value);
+        [op, value] = await resolved(field, op, value);
 
       query.push([field.column, op, value]);
     }
@@ -1163,7 +1174,34 @@ async function select(
 
   register(type);
 
-  return inline ? (type as any)[SELECT](query, limit, offset) : connection.select(ref, query, limit, offset);
+  const sorted = new Set<string>();
+
+  return connection.select(ref, query.filter(item => (
+    !ordered(item) || !sorted.has(item[0]) && sorted.add(item[0])
+  )), limit, offset);
+}
+
+/** Rows of a View, keyed as `connection.select` does - its joins' values are read before this returns. */
+async function inlined(type: typeof Type, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]> {
+  const builder = new Builder();
+
+  ONCE.add(builder);
+
+  const { fields } = whole(builder, constrain(builder, type, constraints))!;
+  const connection = builder.connection!;
+
+  if (!connection.prepare)
+    throw new Error(`${type.name} needs a connection with prepare().`);
+
+  builder.limit = limit;
+  builder.offset = offset;
+  builder.commit(Object.fromEntries([...fields].filter(([, field]) => !field.absent)));
+
+  const rows = await connection.prepare(builder).all(builder.accept([]));
+
+  return rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => (
+    [key, connection._decode(fields.get(key)!, value)]
+  ))));
 }
 
 /** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
@@ -1349,7 +1387,9 @@ function position(type: typeof Type, where: Type.Filter<any>, list: Record<strin
 
   const [key, op] = order[0];
   const value = item[key];
-  const index = list.findIndex(other => op == "asc" ? other[key] > value : other[key] <= value);
+  const index = list.findIndex(({ [key]: other }) => op == "asc"
+    ? value != null && (other == null || other > value)
+    : value == null || other != null && other <= value);
 
   return index < 0 ? list.length : index;
 }
@@ -1525,17 +1565,31 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   const base = [...filter, ...settled(type, filter)];
   const order = orders(base);
 
-  if (order.some(([key]) => after[key] == null || type.fields.get(key)?.parts))
+  const blank = (key: string) => {
+    const { nullable, optional } = type.fields.get(key)!;
+    return nullable || optional;
+  };
+
+  if (order.some(([key]) => after[key] == null && !blank(key) || type.fields.get(key)!.parts))
     throw new Error(`${type.name}.query() cannot resume after a row without ${order.map(([key]) => key).join(", ")}.`);
 
   const rows: Type.Columns<T>[] = [];
 
-  for (let level = order.length; level-- && (!limit || rows.length < limit);) {
+  for (let level = order.length; level--;) {
     const [key, op] = order[level];
-    const pivot: Type.Constraint[] = order.slice(0, level).map(([key]) => [key, "=", after[key]]);
+    const value = after[key];
+    const pivot = order.slice(0, level).map(([key]): Type.Constraint => [key, after[key] == null ? "IS NULL" : "=", after[key]]);
+    const next: Type.Constraint[] = [];
 
-    pivot.push([key, op == "asc" ? ">" : "<", after[key]]);
-    rows.push(...await type["fetch"]([...base, ...pivot], limit && limit - rows.length));
+    if (value != null)
+      next.push([key, op == "asc" ? ">" : "<", value]);
+
+    if (blank(key) && (value == null) == (op == "desc"))
+      next.push([key, value == null ? "IS NOT NULL" : "IS NULL"]);
+
+    for (const item of next)
+      if (!limit || rows.length < limit)
+        rows.push(...await type["fetch"]([...base, ...pivot, item], limit && limit - rows.length));
   }
 
   return rows;
@@ -1724,27 +1778,47 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   }));
 }
 
+/** Add a class to a query, with a filter's constraints. A View's values bind, as a table's do in `connection.select`. */
+function constrain(query: Builder, type: typeof Type, constraints: Type.Constraint[]){
+  const self = query.use(type) as Query.From;
+  const { fields } = whole(query, self)!;
+
+  for (const [key, op, value] of constraints) {
+    const field = fields.get(key)!;
+    const order = ordered([key, op, value]);
+
+    if (field.parts && !order && op != "=")
+      throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
+
+    const parts = field.parts && !order && locate(type, value) as unknown[];
+
+    for (const [i, { key }] of (field.parts || [field]).entries()) {
+      const column = fields.get(key)!;
+      const given = (value: unknown) => {
+        if (!(INLINE in type))
+          return present(value);
+
+        const encoded = op.includes("LIKE") ? value : query.encode(column, present(value));
+        return bind(query, () => encoded);
+      };
+
+      if (order)
+        query.order.has(column) || query.order.set(column, op as "asc" | "desc");
+      else if (value == null)
+        query.filters.add(column, op == "=" || op == "IS NULL" ? "=" : "<>", null);
+      else
+        query.where(column, op == "!=" ? "<>" : op, parts ? given(parts[i]) : Array.isArray(value) ? value.map(given) : given(value));
+    }
+  }
+
+  return self;
+}
+
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
-    const self = from(type);
-    const { fields } = whole(this, self)!;
+    ONCE.add(this);
 
-    for (const [key, op, value] of constraints) {
-      const field = fields.get(key)!;
-
-      if (field.parts) {
-        if (op != "=")
-          throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
-
-        const parts = locate(type, value) as unknown[];
-
-        field.parts.forEach((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
-      }
-      else if (op == "IS NULL" || op == "IS NOT NULL")
-        this.where(field, op == "IS NULL" ? "=" : "<>", null);
-      else
-        this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value));
-    }
+    const self = constrain(this, type, constraints);
 
     if (act)
       act(from(self));

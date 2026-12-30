@@ -7,7 +7,7 @@ import { Memory } from './memory';
 import { Query } from './query/Query';
 import { Type } from './Type';
 import { asc, desc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notNull, Where } from './where';
-import { bool, date, internal, json, key, lazy, now, num, one, optional, orNull, many, str, uuid } from '.';
+import { bool, date, internal, json, key, lazy, now, num, one, optional, orNull, many, Remote, str, uuid } from '.';
 
 function spy<K extends "select" | "insert" | "update" | "remove">(connection: Connection, key: K) {
   void connection[key];
@@ -1651,7 +1651,7 @@ describe("keyset", () => {
     expect(select).toHaveBeenCalledTimes(8);
   })
 
-  it("will throw iterating past a row without an order value", async () => {
+  it("will iterate past a row without an order value", async () => {
     class Task extends connect() {
       name = str();
       rank = num({ nullable: true });
@@ -1660,9 +1660,7 @@ describe("keyset", () => {
     for (const [name, rank] of [["A", null], ["B", null], ["C", 1], ["D", 2]] as const)
       await Task.insert({ name, rank });
 
-    await expect(collect(Task.query({ rank: asc(), id: asc() }, 1))).rejects.toThrow(
-      "Task.query() cannot resume after a row without rank, id."
-    );
+    expect(await collect(Task.query({ rank: asc(), id: asc() }, 1))).toEqual([["C"], ["D"], ["A"], ["B"]]);
   })
 
   it("will throw iterating a composite key", async () => {
@@ -1730,10 +1728,85 @@ describe("keyset", () => {
 
     it("will throw resuming after a row without an order value", async () => {
       await ready;
-      const [row] = await Post.query({ name: "A" }, 1);
+      const [{ id, rank }] = await Post.query({ name: "A" }, 1);
 
-      await expect(Post.query({ rank: asc() }, 2, row)).rejects.toThrow("Post.query() cannot resume after a row without rank, id.");
+      await expect(Post.query(undefined, 2, { id, rank } as any)).rejects.toThrow("Post.query() cannot resume after a row without made, id.");
     })
+  })
+})
+
+describe("missing values in order", () => {
+  async function ready(){
+    class User extends Type {
+      static read = (): Type.Rule<User> => true;
+      nick = str(null);
+      rank = num(null);
+    }
+
+    await Memory.new({ User });
+
+    for (const [nick, rank] of [[null, 1], ["b", null], [null, null], ["a", 2], ["b", 1]] as const)
+      await User.insert({ nick, rank });
+
+    return User;
+  }
+
+  const ids = (rows: { id: unknown }[]) => rows.map(x => x.id);
+
+  it.each<[string, any, number[]]>([
+    ["ascending", { nick: asc() }, [4, 2, 5, 1, 3]],
+    ["descending", { nick: desc() }, [3, 1, 5, 2, 4]],
+    ["by two columns", { nick: asc(), rank: desc() }, [4, 2, 5, 3, 1]],
+    ["by two the other way", { rank: desc(), nick: asc() }, [2, 3, 4, 5, 1]],
+    ["within a filter", { nick: desc(), rank: 1 }, [1, 5]]
+  ])("will read last ascending, first descending - %s", async (_, where, all) => {
+    const User = await ready();
+
+    for (const [index, row] of (await User.query(where, 100)).entries())
+      for (const limit of [1, 2, undefined])
+        expect(ids(await User.query(where, limit, JSON.parse(JSON.stringify(row))))).toEqual(all.slice(index + 1).slice(0, limit));
+
+    for (const limit of [1, 2, 3, 6]) {
+      const User = await ready();
+      const found: unknown[] = [];
+
+      for await (const batch of User.query(where, limit))
+        for (const { id } of batch) {
+          found.push(id);
+          await User.delete(id);
+        }
+
+      expect(found).toEqual(all);
+    }
+  })
+
+  it("will read the same through a Remote", async () => {
+    const User = await ready();
+
+    class Local extends Type {
+      nick = str(null);
+      rank = num(null);
+    }
+
+    const serve = Remote.handle(User.connection as Memory);
+    const found: unknown[] = [];
+
+    await Remote.new({ User: Local }, async request => JSON.parse(JSON.stringify(await serve(JSON.parse(JSON.stringify(request))))));
+
+    for await (const batch of Local.query({ nick: asc() }, 2))
+      found.push(...ids(batch));
+
+    expect(found).toEqual([4, 2, 5, 1, 3]);
+  })
+
+  it.each([["ascending", asc], ["descending", desc]])("will place an insert in a list as a read does, %s", async (_, order) => {
+    const User = await ready();
+    const list = await User.where({ nick: order() }, 100);
+
+    for (const nick of [null, "aa", "z"]) {
+      await list.insert({ nick });
+      expect(ids([...list])).toEqual(ids(await User.query({ nick: order() }, 100)));
+    }
   })
 })
 

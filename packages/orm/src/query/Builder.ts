@@ -48,6 +48,8 @@ const READERS = new WeakSet<object>();
 const VIEWS = new WeakMap<Builder, Map<unknown, Viewed>>();
 /** What a View's join does to each value its conditions compare to, while it adds them. */
 const RESOLVE = new WeakMap<Builder, (value: unknown) => unknown>();
+/** Builders whose values bind only once, as they are built - a View there needn't read its conditions again. */
+const ONCE = new WeakSet<Builder>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -99,9 +101,8 @@ class Builder {
 
     const runner = (...args: unknown[]) => {
       const params = this.accept(args);
-      const bound = () => VIEWS.has(this) ? this.accept(args) : params;
-      const get = async () => Promise.all((await statement.all(bound())).map(row => this.parse(row)));
-      const query = thenable<unknown, {}>(async () => this.returns ? get() : statement.run(bound()), {
+      const get = () => statement.all(params).then(rows => Promise.all(rows.map(row => this.parse(row))));
+      const query = thenable<unknown, {}>(() => this.returns ? get() : statement.run(params), {
         params,
         toString: statement.toString
       }) as Query;
@@ -579,6 +580,15 @@ class Builder {
   }
 }
 
+/** A value sent apart from the SQL - `read` gives it at each call. */
+function bind(builder: Builder, read: (param: Parameter) => unknown){
+  const param: Parameter = assign(new Parameter(), { toParam: () => read(param) });
+
+  builder.params.push(param);
+
+  return param;
+}
+
 function viewed(builder: Builder, proxy: unknown){
   return VIEWS.get(builder)?.get(proxy);
 }
@@ -753,9 +763,11 @@ function unsupported(builder: Builder): Builder.Statement {
 }
 
 export {
+  bind,
   Builder,
   MISSING,
   NESTED,
+  ONCE,
   readonly,
   relate,
   RESOLVE,

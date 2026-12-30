@@ -29,8 +29,8 @@ it.each([
   ["notIn", where.notIn([25]), [1]],
   ["isNull", where.isNull(), [3]],
   ["notNull", where.notNull(), [2, 1]],
-  ["asc", where.asc(), [3, 2, 1]],
-  ["desc", where.desc(), [1, 2, 3]]
+  ["asc", where.asc(), [2, 1, 3]],
+  ["desc", where.desc(), [3, 1, 2]]
 ])("will filter by %s", async (_, condition, expected) => {
   await ready;
   const users = await User.query({ age: condition });

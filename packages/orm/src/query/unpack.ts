@@ -2,7 +2,7 @@ import { INLINE, SHARED } from '../Connection';
 import { Field } from '../Field';
 import { allowed, answered, failed, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
-import { Builder, viewed } from './Builder';
+import { Builder, ONCE, viewed } from './Builder';
 import { Computed } from './Computed';
 import { Cond, type Expression, now, Parameter } from './Value';
 
@@ -80,6 +80,9 @@ async function run(root: Entity, input: unknown, args: unknown, rule: (type: Ent
 
   const tree = input as Tree;
   const builder = new Builder();
+
+  ONCE.add(builder);
+
   const types: Entity[] = [];
   const proxies: Record<string, unknown>[] = [];
   const values: unknown[] = [];

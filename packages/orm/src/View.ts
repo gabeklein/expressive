@@ -1,10 +1,10 @@
-import { ALIAS, INLINE, SELECT } from './Connection';
+import { INLINE } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder, readonly, RESOLVE, viewed, VIEWS, whole } from './query/Builder';
+import { bind, Builder, ONCE, readonly, RESOLVE, VIEWS, whole } from './query/Builder';
 import { Computed } from './query/Computed';
 import { clause, type Query } from './query/Query';
-import { Cond, Parameter, QueryTemplate, Value } from './query/Value';
+import { Cond, QueryTemplate, Value } from './query/Value';
 import { type Stored, Type } from './Type';
 
 type Leaf<V, N> =
@@ -26,8 +26,6 @@ interface Source {
 interface Definition {
   joins: Source[];
   name: string;
-  /** Stands in for a table's name, which entities are kept by. */
-  ref?: string;
 }
 
 interface Ref {
@@ -42,7 +40,7 @@ interface Recording {
   columns: any[];
   /** What a join threw, for after the constructor - thrown in it, Model reports the instance as never activated. */
   failed?: { error: unknown };
-  /** What the joins' conditions compare to, in order - replaced before each run. */
+  /** What the joins' conditions compare to, in order - replaced for each call of a template. */
   values: unknown[];
   /** Class whose join can repeat a row. */
   repeats?: string;
@@ -51,8 +49,6 @@ interface Recording {
 const DEFINED = new WeakMap<Function, Definition>();
 const REFS = new WeakMap<Field, Ref>();
 const JOINED = new WeakSet<object>();
-/** Builders run once, as they are built - a View there needn't read its conditions again. */
-const ONCE = new WeakSet<Builder>();
 
 /** Copied where a join is spread, which gives none of its columns. */
 const SPREAD = Symbol("spread");
@@ -60,7 +56,6 @@ const SPREAD = Symbol("spread");
 let current: Definition | undefined;
 let recording: Recording | undefined;
 let tokens = new Map<unknown, Ref>();
-let count = 0;
 
 function begin(subject: Type){
   const type = subject.constructor;
@@ -253,6 +248,11 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
         if (typeof args[0] == "function" || Symbol.iterator in Object(args[0]))
           throw only();
 
+        const ref = refs.get(args[0]);
+
+        if (ref)
+          throw new Error(`${definition.name} starts a condition with ${definition.joins[ref.join].type.name}.${ref.path.join(".")}, of a join above - start with a column of ${type.name}, and compare it to that.`);
+
         return where(...args);
       }) as Query.Where);
 
@@ -294,18 +294,11 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
     || !!parts && parts.every(part => matched.some(field => field.key == part.key));
 }
 
-/** A value a join compares to, bound - as `record` has it at each run. */
+/** A value a join compares to, bound - as `record` has it at each call. */
 function given(record: Recording, value: unknown){
-  const { builder } = record;
   const index = record.values.push(value) - 1;
-  const param: Parameter = Object.assign(new Parameter(), {
-    toParam: () => param.digest(record.values[index]),
-    toString: () => `?${index}`
-  });
 
-  builder.params.push(param);
-
-  return param;
+  return Object.assign(bind(record.builder, param => param.digest(record.values[index])), { toString: () => `?${index}` });
 }
 
 /** Add a View's joins to `builder`, by constructing it. */
@@ -323,7 +316,7 @@ function replay(type: Function, builder: Builder){
   return record;
 }
 
-/** Have each run read what the joins compare to again. It throws when more than values changed. */
+/** Have each call of a template read what the joins compare to again. It throws when more than values changed. */
 function follow(type: Function, record: Recording){
   const read = () => {
     const builder = new Builder();
@@ -340,12 +333,14 @@ function follow(type: Function, record: Recording){
   const { accept } = builder;
 
   builder.accept = args => {
-    const next = read();
+    if (!ONCE.has(builder)) {
+      const next = read();
 
-    if (next.form != form)
-      throw new Error(`${type.name} joins by other conditions than when this query was built - build it again.`);
+      if (next.form != form)
+        throw new Error(`${type.name} joins by other conditions than when this query was built - build it again.`);
 
-    record.values = next.values;
+      record.values = next.values;
+    }
 
     return accept.call(builder, args);
   };
@@ -356,9 +351,10 @@ function follow(type: Function, record: Recording){
  *
  * Only a View's field initializer calls it. Hold it in a `#` field, so it isn't part of the row - any other throws.
  * `on` adds conditions, as `Type.query`'s callback does; each join after the first needs one naming a join before it.
- * It runs several times for each query, and again before each run for the values it compares to, so keep it free of side effects.
- * A run throws when more than values changed - a condition, a list's length, a constant in math, or a value becoming or leaving `null`.
- * What it throws reaches a page only as "Request failed." - refuse a caller in `read`.
+ * It runs again for each call of a `Query` template, and can run twice as a query is built, so keep it free of side effects.
+ * A `Query` without arguments keeps the values it was built with.
+ * A call throws when more than values changed - a condition, a list's length, a constant in math, or a value becoming or leaving `null`.
+ * A page gets no detail of what it throws - refuse a caller in `read`.
  * The class's own `read` rule does not apply - the View's does.
  */
 function join<T extends Type>(type: Type.Class<T>, on?: On<T>): Joined<T>;
@@ -404,7 +400,7 @@ function defined(type: Function){
  * Its columns are the fields assigned from a `join`; it declares none of its own, has no table, and is left out of a connection.
  * Rules, methods and hooks of the classes it joins are not inherited. Served to clients, its own `read` decides the rows - a joined class's does not.
  * An entity's id is the first joined class's. Where a join can repeat that row, declare `id` - from the repeating join, or as a `key`.
- * It is read-only: write to a class it joins. A loaded entity keeps what it read, whatever is written since.
+ * It is read-only: write to a class it joins. `get(id)` selects each time, and its entity keeps what it read.
  *
  * @example
  * class User extends Type {
@@ -435,15 +431,7 @@ abstract class View extends Type {
   protected static prepare = refused as never;
 
   static get fields(): Map<string, Field> {
-    const fields = apart(() => {
-      try {
-        return super.fields;
-      }
-      catch (error) {
-        FIELDS.delete(this);
-        throw error;
-      }
-    });
+    const fields = apart(() => super.fields);
 
     if (this.write)
       throw new Error(`${this.name} declares write, but a View is read-only.`);
@@ -479,12 +467,7 @@ abstract class View extends Type {
   }
 
   static get table(): string {
-    const { definition } = defined(this);
-
-    if (ALIAS.of(this))
-      return (Object.getPrototypeOf(this) as typeof View).table;
-
-    return definition.ref ||= `${this.name}~${++count}`;
+    return super.table;
   }
 
   static set table(_: string){
@@ -527,61 +510,6 @@ abstract class View extends Type {
     }));
 
     return Object.freeze(proxy);
-  }
-
-  static async [SELECT](constraints: Type.Constraint[], limit?: number, offset?: number){
-    const builder = new Builder();
-
-    ONCE.add(builder);
-
-    const { fields } = viewed(builder, builder.use(this))!;
-    const selected: Record<string, Field> = {};
-
-    const bind = (field: Field, value: unknown, op: string) => {
-      const bound = op.includes("LIKE") ? value : builder.encode(field, value);
-      const param = Object.assign(new Parameter(), { toParam: () => bound });
-
-      builder.params.push(param);
-
-      return param;
-    };
-
-    for (const [key, op, value = null] of constraints) {
-      const field = fields.get(key)!;
-      const not = op == "!=" || op == "<>" || op == "IS NOT NULL";
-
-      if (op == "asc" || op == "desc")
-        builder.order.has(field) || builder.order.set(field, op);
-      else if (value !== null || field.nullable)
-        builder.where(field, not ? "<>" : op == "IS NULL" ? "=" : op, value === null ? null :
-          Array.isArray(value) ? value.map(item => bind(field, item, op)) : bind(field, value, op));
-      else if (!not)
-        builder.where(field, "IN", []);
-    }
-
-    for (const [key, field] of fields)
-      if (!field.absent)
-        selected[key] = field;
-
-    builder.limit = limit;
-    builder.offset = offset;
-    builder.commit(selected);
-
-    const connection = builder.connection!;
-
-    if (!connection.prepare)
-      throw new Error(`${this.name} needs a connection with prepare().`);
-
-    const rows = await connection.prepare(builder).all(builder.accept([]));
-
-    return rows.map(row => {
-      const out: Record<string, unknown> = {};
-
-      for (const key in selected)
-        out[key] = connection._decode(selected[key], row[key]);
-
-      return out;
-    });
   }
 
   /** Not for a View, which is read-only - it rejects. */
