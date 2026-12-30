@@ -331,13 +331,27 @@ describe("insert", () => {
     expect(seen.pop()).toEqual(["C", "E", "B", "A", "F"]);
   })
 
-  it("will place a member first under more than one order", async () => {
+  it("will place a member by every order given", async () => {
     const { page, seen } = await setup(({ Note, ann }) => Note.where({ author: ann, kind: asc(), rank: asc() }));
 
     await page.notes.insert({ text: "E", rank: 99 });
     await tick();
 
-    expect(seen.pop()).toEqual(["E", "A", "C", "B"]);
+    expect(seen.pop()).toEqual(["A", "C", "E", "B"]);
+  })
+
+  it("will place a member by a relation's id", async () => {
+    const { bob, page, seen } = await setup(({ Note }) => Note.where({ author: desc(), rank: asc() }));
+
+    await page.notes.insert({ text: "E", author: bob, rank: 1 } as any);
+    await tick();
+
+    expect(seen).toEqual([["D", "A", "B", "C"], ["E", "D", "A", "B", "C"]]);
+
+    await page.notes.insert({ text: "F", author: 1, rank: 25 } as any);
+    await tick();
+
+    expect(seen.pop()).toEqual(["E", "D", "A", "B", "F", "C"]);
   })
 
   it("will add an entity as it is", async () => {

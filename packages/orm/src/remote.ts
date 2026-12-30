@@ -2,11 +2,13 @@ import { Connection, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
+import { MANY } from './many';
+import { getRelated } from './one';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { ordering, root, select, Type } from './Type';
+import { ordering, root, select, tally, Type } from './Type';
 import { query } from './query/unpack';
-import { buildConstraints, Where } from './where';
+import { buildConstraints, ordered, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
@@ -235,7 +237,8 @@ async function answer(
   request: Remote.Request,
   shared?: readonly string[],
   check?: (request: Remote.Request) => unknown,
-  decoded?: boolean
+  decoded?: boolean,
+  counted?: boolean
 ): Promise<unknown> {
   const scope = allowed(type, request.op);
   const primary = type.fields.get("id")!;
@@ -426,6 +429,10 @@ async function answer(
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...scope] as Type.Constraint[];
+
+        if (counted)
+          return await tally(type, where);
+
         const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || type.fields.get(name)!.read) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
@@ -492,7 +499,7 @@ function schema(type: Entity){
       }
       catch {}
 
-  return { ...own, at: placed(type), related };
+  return { ...own, at: placed(type), related, many: lists(type), recent: recent(type) };
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
@@ -511,6 +518,26 @@ function reached(type: Entity){
   }
 
   return found;
+}
+
+/** `reached`, and each class of the same connection a `many()` leads to - for reads, as a `Query` has of them already. */
+function readable(type: Entity){
+  const found = reached(type);
+
+  for (const next of found) {
+    for (const other of reached(next))
+      found.add(other);
+
+    for (const { type: other } of relations(next))
+      if (other.connection === type.connection && answered(other))
+        found.add(other);
+  }
+
+  return found;
+}
+
+function relations({ fields, name }: Entity | Type.Class){
+  return fields && [...(MANY.get(arguments[0]) || new Map()).values()];
 }
 
 /** The one class of `found` named `name` - none if two are. */
