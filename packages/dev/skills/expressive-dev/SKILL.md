@@ -77,7 +77,7 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 ## Commands
 
 ```
-expressive dev                 dev server; an edit reloads the modules it reaches - state they hold starts over
+expressive dev                 dev server; a server edit reloads all of the app's server modules, state included
 expressive dev --port <n>
 expressive dev build           dist/server/index.js
 node dist/server/index.js      run it - port from index.ts, default 3000

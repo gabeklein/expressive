@@ -96,7 +96,11 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]);
+/** Classes are patched in the client alone: on the server one kept from an earlier run holds what that run made, as a table does its connection. */
+const unpatched = (plugin: Plugin): Plugin =>
+  /^@expressive\/\w+:hot$/.test(plugin.name) ? altered(plugin, { applyToEnvironment: ({ config }) => config.consumer === "client" }) : plugin;
+
+const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]).map(option => each(option, unpatched));
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
@@ -116,7 +120,7 @@ const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
 /**
  * The app host as Vite plugins, for a hand-written Vite config - the first is the host, with its `api`.
  *
- * Without `Type` it serves `api/` alone, with hot reload, and fails on a project with pages.
+ * Without `Type` it serves `api/` alone, reloaded on an edit, and fails on a project with pages.
  * With it, the platform's own plugins follow - `Type` is created here, its options at their defaults. Unstable, as `Platform` is.
  * Serves the client's entry and route tree under `/.expressive/`, and the `api/` folder beside them.
  * Add `inspect()` from `@expressive/inspect/vite` for the dev relay.
