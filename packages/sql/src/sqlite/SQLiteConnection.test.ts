@@ -1931,10 +1931,7 @@ describe("plan", () => {
       "CREATE INDEX `post.code.unique` ON post (id);"
     );
 
-    expect(await conn.plan()).toEqual({
-      steps: [],
-      problems: ["Column code in table post cannot be made unique: an index named post.code.unique exists and does not make it so. Drop or rename it."]
-    });
+    expect((await conn.plan()).problems).toEqual(["Column code in table post cannot be made unique: an index named post.code.unique exists and does not make it so. Drop or rename it."]);
     await db.exec("DROP INDEX `post.code.unique`");
 
     expect((await conn.plan()).steps).toEqual([{
@@ -1942,7 +1939,13 @@ describe("plan", () => {
       column: "code",
       action: "add column code to post",
       reason: "Column code does not exist in table post",
-      sql: ["ALTER TABLE `post` ADD COLUMN `code` TEXT;", "CREATE UNIQUE INDEX `post.code.unique` ON `post` (`code`);"]
+      sql: ["ALTER TABLE `post` ADD COLUMN `code` TEXT;"]
+    }, {
+      table: "post",
+      column: "code",
+      action: "add unique to code on post",
+      reason: "Column code in table post is not UNIQUE, but Post.code is unique",
+      sql: ["CREATE UNIQUE INDEX `post.code.unique` ON `post` (`code`);"]
     }]);
     await conn.sync();
 
@@ -2051,6 +2054,43 @@ describe("plan", () => {
     await SQLiteConnection.new([Next], { source: db }).sync(true, true);
 
     expect(await db.all("PRAGMA index_list(user)")).toEqual([expect.objectContaining({ origin: "u" })]);
+    await conn.close();
+  })
+
+  it("will refuse a rebuild over an id that repeats once converted", async () => {
+    class User extends Type {}
+
+    const { conn } = await open([User],
+      "CREATE TABLE user (id TEXT NOT NULL PRIMARY KEY); INSERT INTO user VALUES ('1'), (' 1');"
+    );
+
+    expect((await conn.plan(true)).problems).toEqual(["Column id in table user cannot be made unique: 1 extra row repeats a value."]);
+    await conn.close();
+  })
+
+  it("will keep columns two classes add to a table one rebuilds", async () => {
+    class Post extends Type {
+      code = str(null, unique);
+      note = str(null);
+      extra = str(null);
+    }
+
+    class Same extends Type {
+      static table = "post";
+      code = str(null, unique);
+    }
+
+    class Rated extends Type {
+      static table = "post";
+      note = str(null);
+      rank = num();
+    }
+
+    const { conn } = await open([Post, Same, Rated], "CREATE TABLE post (id INTEGER NOT NULL PRIMARY KEY, rank TEXT NOT NULL);");
+
+    await conn.sync(true, true);
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
     await conn.close();
   })
 

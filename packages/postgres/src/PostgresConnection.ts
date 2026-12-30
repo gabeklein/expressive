@@ -426,7 +426,7 @@ export abstract class PostgresConnection extends Connection {
     for (const field of await this.unindexed())
       steps.push(indexStep(field));
 
-    return { steps, problems };
+    return { steps, problems: [...new Set(problems)] };
   }
 
   protected async unindexed(){
