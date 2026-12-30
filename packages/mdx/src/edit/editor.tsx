@@ -30,6 +30,7 @@ const MODE = 'expressive-edit:mode';
 const CONTROLS =
   'button, summary, input, select, textarea, label, video, audio, [role=button], [role=tab]';
 const FIELDS = 'input, textarea, select, [contenteditable]';
+const MODIFIERS = /^(Shift|Control|Alt|Meta)$/;
 const PAUSE = 250;
 
 const say = (error: string | void) =>
@@ -86,8 +87,8 @@ export class Editor extends Component {
   at?: { x: number; y: number } = recall();
   /** The version the timeline is on its way to. */
   goal?: { file: string; at: number } = undefined;
-  /** Its handle is held. */
-  scrubbing = false;
+  /** The file whose timeline is held. */
+  scrubbing?: string = undefined;
 
   private server!: Connection;
   private selected?: Selected;
@@ -700,7 +701,7 @@ export class Editor extends Component {
 
   private press(event: KeyboardEvent) {
     if (event.isComposing) return;
-    this.release();
+    if (!MODIFIERS.test(event.key)) this.release();
     this.composed('');
 
     const isHandled = this.isInside(event.target)
@@ -1199,9 +1200,10 @@ export class Editor extends Component {
 
   /** The file whose timeline is moving, or of the text being edited, or else of the first there is. */
   shownFile() {
-    const { goal } = this;
+    const { goal, scrubbing } = this;
+    const file = goal?.file ?? scrubbing;
 
-    if (goal) return this.files.find((x) => x.file == goal.file);
+    if (file) return this.files.find((x) => x.file == file);
 
     const page =
       this.selected?.block.split(':')[0] ?? this.pages.split(',')[0]!;
@@ -1263,14 +1265,16 @@ export class Editor extends Component {
     };
     const drop = () => {
       track.removeEventListener('pointermove', move);
-      this.scrubbing = false;
+      this.scrubbing = undefined;
     };
+
+    if (event.button) return;
 
     event.preventDefault();
     track.setPointerCapture(event.pointerId);
     track.addEventListener('pointermove', move);
-    track.addEventListener('lostpointercapture', drop, { once: true });
-    this.scrubbing = true;
+    document.addEventListener('lostpointercapture', drop, { once: true });
+    this.scrubbing = this.shownFile()!.file;
     move(event);
   }
 
