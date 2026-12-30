@@ -193,7 +193,7 @@ const stop = state.get((current, changed) => {
 ```
 
 - `current` - tracking proxy. Reads create subscriptions, including reads off an instance fetched with `current.get(Type)` or `current.get(Model)`.
-- `changed` - readonly array of keys changed since last run (empty on first run, `undefined` if the instance wasn't ready).
+- `changed` - readonly array of keys changed since last run (empty on first run).
 - Return a cleanup function, `null` (cancel), or `void`.
 - Cleanup receives `true` (about to re-run), `false` (cancelled), or `null` (instance destroyed).
 - Suspense throws inside an effect pause the effect until resolved.

@@ -34,7 +34,7 @@ Runs `effect` immediately, then again whenever accessed properties change. Retur
 const stop = state.get((current, update) => {
   // `this` = `current`, the tracking proxy
   // `current` = tracking proxy - reads create subscriptions
-  // `update` = readonly array of changed keys (empty on first run, undefined before ready)
+  // `update` = readonly array of changed keys (empty on first run)
   console.log(current.count);
 });
 ```
