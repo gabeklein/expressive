@@ -126,6 +126,8 @@ function runOf(
 }
 
 const MARKS = new Set(['strong', 'em', 'del', 'a', 'code']);
+/** Components a comparison puts around the text it found added or removed. */
+const CHANGES = new Set(['mdx-ins', 'mdx-del']);
 const INLINE = new Set([...MARKS, 'br', 'img', 'sup']);
 const FLOWING = new Set(['mdxJsxTextElement', 'mdxTextExpression']);
 
@@ -133,6 +135,13 @@ const spanOf = (node?: any): [number, number] | undefined =>
   node?.position?.start.offset == null
     ? undefined
     : [node.position.start.offset, node.position.end.offset];
+
+const markOf = ({ type, name, tagName }: any): string | undefined =>
+  MARKS.has(tagName)
+    ? tagName
+    : type == 'mdxJsxTextElement' && CHANGES.has(name)
+      ? name
+      : undefined;
 
 const isInline = (node: any) =>
   !!spanOf(node) &&
@@ -217,7 +226,8 @@ export function rehypeRanges({
             : node;
         }
 
-        const inner = MARKS.has(node.tagName) && insideOf(node);
+        const tag = markOf(node);
+        const inner = tag && insideOf(node);
 
         if (!inner) {
           block.pieces.push({ source: raw, marks: within });
@@ -226,7 +236,7 @@ export function rehypeRanges({
 
         const wrapped: Mark = {
           id: ++marks,
-          tag: node.tagName,
+          tag,
           ...(node.tagName == 'a' && {
             href: String(node.properties.href)
           }),

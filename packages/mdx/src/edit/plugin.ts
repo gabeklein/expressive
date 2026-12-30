@@ -4,6 +4,7 @@ import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
 
+import { Comparison } from './compare';
 import { Refused } from './markdown';
 import type { Ask, Reply } from './protocol';
 import type { Ranges } from './ranges';
@@ -26,6 +27,8 @@ const FORWARDED = [
   'x-real-ip',
   'cf-connecting-ip'
 ];
+/** How long a page has to come back, as from a reload, before what it compares is closed. */
+const GRACE = 4000;
 const LOOPBACK = /^((::ffff:)?127(\.\d{1,3}){3}|::1)$/;
 const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
@@ -67,6 +70,13 @@ export default function edit(): Plugin {
   let remote: string | undefined;
   let base = '/';
   let queue: Promise<unknown> = Promise.resolve();
+  let comparison: Comparison | undefined;
+  let comparing: WebSocketClient | undefined;
+  let leaving: ReturnType<typeof setTimeout> | undefined;
+
+  /** Whether a file's page shows two versions of it. */
+  const isCompared = (file: string) =>
+    comparison?.source != undefined && comparison.versions.file == file;
 
   const isTrusted = ({ socket }: WebSocketClient) =>
     trusted.has((socket as unknown as { _socket: Duplex })._socket);
@@ -80,31 +90,87 @@ export default function edit(): Plugin {
       }
     },
     tell(event, data) {
+      if (event == 'status' && comparison) comparison.isStale = true;
+
       for (const client of server.ws.clients)
         if (isTrusted(client)) client.send(`expressive-edit:${event}`, data);
     },
     async reload(file) {
-      const { client } = server.environments;
-      const modules = client.moduleGraph.getModulesByFile(file) ?? [];
-
-      await Promise.all([...modules].map((x) => client.reloadModule(x)));
+      if (!isCompared(file)) await reload(file);
     }
   };
 
+  async function reload(file: string) {
+    const { client } = server.environments;
+    const modules = client.moduleGraph.getModulesByFile(file) ?? [];
+
+    await Promise.all([...modules].map((x) => client.reloadModule(x)));
+  }
+
+  async function compare({ file, ...ends }: Extract<Ask, { do: 'compare' }>) {
+    const page = [...pages.values()].find((x) => x.status.file == file);
+
+    if (!page) throw new Refused('The page is out of date - reload it.');
+
+    if (page != comparison?.versions) {
+      await close();
+      comparison = new Comparison(page, () => reload(page.file));
+    }
+
+    await comparison!.move(ends);
+    await update();
+  }
+
+  /** Keeps what is compared open for as long as a page is there. */
+  function show(client: WebSocketClient) {
+    clearTimeout(leaving);
+    comparing = client;
+  }
+
+  async function update() {
+    host.tell('compared', await comparison!.update());
+  }
+
+  async function close() {
+    const file = comparison?.versions.file;
+
+    clearTimeout(leaving);
+    comparison = comparing = undefined;
+
+    if (!file) return;
+
+    host.tell('compared', null);
+    await reload(file);
+  }
+
   /** One change at a time, whoever asks. */
   function inTurn<T>(run: () => Promise<T>) {
-    const done = queue.then(run);
+    const done = queue.then(async () => {
+      try {
+        return await run();
+      } finally {
+        if (comparison?.isStale) await update();
+      }
+    });
     queue = done.catch(() => {});
     return done;
   }
 
-  async function answer(ask: Ask): Promise<Answer> {
+  async function answer(ask: Ask, client: WebSocketClient): Promise<Answer> {
     const all = [...pages.values()];
 
     if (ask.do == 'hello') {
       for (const { status } of all)
         if (status.versions.length > 1 || ask.pages.includes(status.page))
           host.tell('status', status);
+
+      if (comparison) {
+        const { page } = comparison;
+        const isNew = client != comparing && ask.pages.includes(page);
+
+        if (isNew) show(client);
+        comparison.isStale = isNew;
+      }
 
       return {};
     }
@@ -123,6 +189,21 @@ export default function edit(): Plugin {
       return { error: errors.join('\n') || undefined };
     }
 
+    if (ask.do == 'compare') {
+      await compare(ask);
+      show(client);
+
+      return { page: comparison!.page };
+    }
+
+    if (ask.do == 'close') {
+      const page = comparison?.versions.page.id;
+
+      await close();
+
+      return { page };
+    }
+
     const page = all.find((x) => x.has(ask.page));
 
     if (!page) throw new Refused('The page is out of date - reload it.');
@@ -133,7 +214,7 @@ export default function edit(): Plugin {
     if (ask.do == 'travel') await page.travel(ask.to);
     if (ask.do == 'discard') await page.discard();
 
-    return { page: page.page.id, ...made };
+    return { page: isCompared(page.file) ? undefined : page.page.id, ...made };
   }
 
   return {
@@ -153,8 +234,9 @@ export default function edit(): Plugin {
       if (id == '\0' + START)
         return `import { start } from ${JSON.stringify(CLIENT)};\nstart(import.meta.hot);`;
 
-      if (this.environment.config.consumer == 'client')
-        return pages.get(id)?.source;
+      if (this.environment.config.consumer != 'client') return;
+
+      return isCompared(id) ? comparison!.source : pages.get(id)?.source;
     },
     transform: {
       order: 'pre',
@@ -182,7 +264,9 @@ export default function edit(): Plugin {
 
         const isChanged = await inTurn(async () => page.wrote(await read()));
 
-        return isChanged ? modules : modules.filter((x) => x.file != file);
+        return isChanged && !isCompared(file)
+          ? modules
+          : modules.filter((x) => x.file != file);
       }
     },
     transformIndexHtml: () => [
@@ -222,7 +306,7 @@ export default function edit(): Plugin {
         'expressive-edit:ask',
         async (ask: Ask & { rid: number }, client) => {
           const reply: Answer = isTrusted(client)
-            ? await inTurn(() => answer(ask)).catch(({ message }) => ({
+            ? await inTurn(() => answer(ask, client)).catch(({ message }) => ({
                 error: message
               }))
             : { error: 'Only a browser on this computer can edit.' };
@@ -230,6 +314,12 @@ export default function edit(): Plugin {
           client.send('expressive-edit:reply', { ...reply, rid: ask?.rid });
         }
       );
+
+      server.ws.on('vite:client:disconnect', (_: unknown, client) => {
+        if (client != comparing) return;
+
+        leaving = setTimeout(() => void inTurn(close), GRACE);
+      });
     }
   };
 }

@@ -12,7 +12,7 @@ import {
 } from './markdown';
 import { match, merge } from './merge';
 import { restructure, type Restructured } from './paragraphs';
-import type { Moved, Status, Version as Entry } from './protocol';
+import type { Compared, Moved, Status, Version as Entry } from './protocol';
 import type { Ranges } from './ranges';
 
 /** The dev server, as a page's versions need it. */
@@ -21,6 +21,7 @@ export interface Host {
   read(source: string, file: string): Promise<Ranges | undefined>;
   tell(event: 'moved', data: Moved): void;
   tell(event: 'status', data: Status): void;
+  tell(event: 'compared', data: Compared | null): void;
   /** Renders the page again from its current version. */
   reload(file: string): Promise<void>;
 }
@@ -64,6 +65,8 @@ export class Versions {
   private elsewhere: { from: string; to: string }[] = [];
   /** What `page` was read from. */
   private shown: string;
+  /** When the file was last read or written. */
+  private written = Date.now();
   private ids: Set<string>;
 
   constructor(
@@ -97,6 +100,20 @@ export class Versions {
       at,
       saved: isSaved ? at : all.findLastIndex((x) => clean(x.source) == disk),
       conflict
+    };
+  }
+
+  /** Its versions as they would be saved, and the file as it is. */
+  get history() {
+    const { all, disk, written } = this;
+
+    return {
+      versions: all.map(({ label, time, source }) => ({
+        label,
+        time,
+        source: clean(source)
+      })),
+      disk: { source: disk, time: written }
     };
   }
 
@@ -198,6 +215,7 @@ export class Versions {
 
     if (source != this.disk) writeFileSync(file, source);
     this.disk = source;
+    this.written = Date.now();
     host.tell('status', this.status);
   }
 
@@ -235,6 +253,7 @@ export class Versions {
     else elsewhere.push({ from: this.disk, to: disk });
 
     this.disk = disk;
+    this.written = Date.now();
 
     const isChanged = await this.catchUp();
 
