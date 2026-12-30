@@ -1430,6 +1430,7 @@ describe('get method', () => {
       });
 
       test.get(effect);
+      expectTypeOf<Parameters<Model.Effect<Test>>[1]>().toEqualTypeOf<readonly Model.Event<Test>[]>();
 
       expect(effect).toBeCalledWith(anyTest, []);
 
