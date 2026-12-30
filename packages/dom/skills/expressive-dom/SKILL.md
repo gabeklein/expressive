@@ -86,11 +86,13 @@ function Button({ active }: { active: boolean }) {
 }
 
 style(Button, {
-  padding: '8px',
+  padding: 8,
   _active: { fontWeight: 700 },
-  _raised: { gutter: 4, boxShadow: '0 1px 2px black' }
+  _raised: { gutter: 4, boxShadow: [0, 1, 2, 'black'] }
 });
 ```
+
+Under a `Css` pack a px length is a number, never `'8px'` - see [The web pack](#the-web-pack).
 
 - A rule applies when `_name` is truthy on an element, or when the element's host tag is `name`. `0` and `''` do not activate - a rule is on or off, while a macro still treats `0` as a value. Each applied rule is one class named after its source, such as `Button_active`. Nested inside a rule body, `_name` opens a descendant scope.
 - A rule named for a tag (`_label`, `_small`, `_time`) also styles every such element the component renders - pick another name for a flag-only rule.
@@ -114,13 +116,13 @@ style(Card, {
 
 Macros are methods of a `Style` subclass, a **pack**; `App.use()` returns the `style` resolving them, one per class. Plain `style` from `@expressive/dom` has none. Apps extend `Css` (or their own subclass of it); `Style` is the base for a new host's pack. A getter, a `_` or `$` method, or a field other than a `$name` string throws. Every method is a macro - TypeScript's `private` included, since it only hides the name from types. Keep utilities in `#private` methods or at module level; methods bind to one instance, so a macro may call `this.#helper()`. Statics are never macros. A component's maps resolve against the pack that styled it wherever it renders, so one component takes one pack - a second throws. `style(X)` with no map joins the pack; subclasses and subcomponents inherit their owner's. A macro's parameter may be an object - a bare key is never a scope, so `transform: { translateY: -2 }` reaches a `transform(value: Transform)` macro whole, typed by its interface, and a layer replaces it whole. A function inside a map is a value, not a definition - rules are static, so call a plain function in place.
 
-A key resolves at its topmost definition, the subclass first; a macro returning its own name falls to the next definition down (or calls `super`), then through any `default(value, key)` method, then to the host. `default` is not a map key. An override must stay assignable to the method it overrides - annotate the base's return as `object` when shapes differ. A macro returning its own name as `true` with no named definition below throws. The host joins arrays with spaces, rejects a function, object or `true` (`No macro handles "gutter"`), and never adds units - a macro owns them, so write `padding: '8px'`, not `padding: 8`.
+A key resolves at its topmost definition, the subclass first; a macro returning its own name falls to the next definition down (or calls `super`), then through any `default(value, key)` method, then to the host. `default` is not a map key. An override must stay assignable to the method it overrides - annotate the base's return as `object` when shapes differ. A macro returning its own name as `true` with no named definition below throws. The host joins arrays with spaces, rejects a function, object or `true` (`No macro handles "gutter"`), and never adds units - `Css` does ([The web pack](#the-web-pack)).
 
 **Pack rules.** Maps passed to `use()` hold rules for every component that `style` styles - element defaults (`_button`), app roles (`_muted`), condition blocks (`$dark: { _button: … }`):
 
 ```ts
 export const style = App.use(base, {
-  _button: { padding: '8px', color: text },
+  _button: { padding: 8, color: text },
   _muted: { color: muted }
 });
 ```
@@ -130,8 +132,8 @@ They apply only to elements written by a component styled through it, below that
 Repeated `style()` calls add layers and return the component unchanged. One call may take several maps - `style(Meta, assetMeta, wide && compact, { whiteSpace: 'normal' })` layers each in order and skips falsy entries. Layers merge rule by rule at every depth - conditions and nested `_` scopes included; spreading (`{ ...assetMeta, _name: … }`) replaces `assetMeta._name` instead. A rule, condition or subcomponent body may be an array, merged the same way, falsy entries skipped - a shared map with nothing to add needs none (`_tabs: tabs`). Prefer it to spreads for overriding a shared map - a spread replaces each nested level, so every level must re-spread its shared counterpart, and a level later added to the shared map is dropped:
 
 ```tsx
-_bar: [tabs, { [wide]: { _button: { height: '30px' } } }]
-// not: { ...tabs, [wide]: { ...tabs[wide], _button: { ...tabs[wide]._button, height: '30px' } } }
+_bar: [tabs, { [wide]: { _button: { height: 30 } } }]
+// not: { ...tabs, [wide]: { ...tabs[wide], _button: { ...tabs[wide]._button, height: 30 } } }
 ```
 
 Within a scope, base declarations come first, then rules by base class, derived class, and registration order. A rule first named inside a descendant scope (`_list: { _item: … }`) sorts after every rule of the enclosing scope, wherever it is written; a top-level rule meant to override it belongs in the same scope. A component's registrations close at *its* first render - a lazily loaded module may still call `style()` later for a component that has not rendered.
@@ -155,11 +157,11 @@ export const style = App.use();
 style(Select, {
   ':hover': { opacity: 1 },
   _control: {
-    border: '1px solid var(--border)',
+    border: [1, 'solid', 'var(--border)'],
     ':hover, :focus-within': { borderColor: 'var(--accent)' }
   },
   _grid: { gridTemplateColumns: '1fr 1fr' },
-  $mobile: { padding: '4px', _grid: { gridTemplateColumns: '1fr' } }
+  $mobile: { padding: 4, _grid: { gridTemplateColumns: '1fr' } }
 });
 ```
 
@@ -194,11 +196,11 @@ export const style = App.use(($) => ({
   _a: { color: $.brand }
 }));
 
-style(Card, ($) => ({ border: ['1px', 'solid', $.ink], padding: $.gap }));
+style(Card, ($) => ({ border: [1, 'solid', $.ink], padding: $.gap }));
 style(Callout, { $ink: 'crimson' });
 ```
 
-- A default is emitted once at `:where(:root)`. Values are CSS text - write `'8px'`, not `8`.
+- A default is emitted once at `:where(:root)`. Values are CSS text, the one place a px length is written `'8px'`, not `8`.
 - As a key, a variable declares itself where it is written. In `use()` rules, at the top or under conditions only, it is a default at `:where(:root)`; in a component map or rule, it overrides for that element and its subtree, every consumer below included.
 - A map given to `style()` or `use()` may be a function of the pack's tokens, called once at that call - not per render, and without props. Each token is `'var(--ink)'`, keyed without `$` - a plain string, for templates, arrays and macro arguments. A condition has none.
 - Tokens exist only inside those maps. A value picked at render time is a plain string - `` style={{ color: `var(--status-${kind})` }} ``.
@@ -217,24 +219,39 @@ import { Css } from '@expressive/dom';
 export const style = Css.use();
 ```
 
+Write px lengths as numbers:
+
+```ts
+style(Card, {
+  padding: [12, 16],
+  margin: [0, 'auto', 24],
+  border: [1, 'solid', '#ddd'],
+  borderRadius: 8,
+  fontSize: 14,
+  lineHeight: 20,
+  width: '100%',
+  height: 'calc(100vh - 56px)'
+});
+```
+
 A number gets `px` unless its property takes a bare one - a table generated from Chrome, shared by client and server - so `zIndex: 3` and `fontWeight: 700` stay unitless while `paddingTop: 5` and `marginBlockEnd: 2` do not. `lineHeight` takes both: up to 4 is a ratio (`1.5`), above 4 is px (`20` is `20px`). Only in maps - an inline `style={{ lineHeight: 20 }}` is 20 times the font size. A custom property (`'--cols': 3`) keeps its number bare. Every entry of a sequence is sized, so `margin: [1, 2]` is `1px 2px`. Write other units as strings (`'0.85rem'`). `transitionDuration`, `transitionDelay`, `animationDuration` and `animationDelay` are macros taking numbers as milliseconds, `0` included - an array joins with commas. `transition` takes an object keyed by property - `{ opacity: 200, transform: { duration: 300, easing: 'ease-out', delay: 50 } }` is `opacity 200ms, transform 300ms ease-out 50ms`; a string passes through, and a layer replaces the object whole. `rotate` and `offsetRotate` take degrees. A property where px is wrong gets a macro with its own unit, never a bare number. Maps accept a number only for a property where one is valid CSS - `color: 5` is a type error. Strings only where a number's role is ambiguous: `animation` (a time or a count), `font` (a weight or a size), `counterReset` (the count would get px). `flex` and `columns` take one number, not a sequence - write `flex: '1 1 200px'`. `size` sets width and height; for an axis use the logical properties - `marginInline`, `paddingBlock`.
 
-Without the pack the terminal never guesses: a rule needs `padding: '8px'`, and a bare number reaches CSS unchanged - so a map for a pack with no `default` accepts numbers only where a bare one is valid, plus `0`.
+Plain `style` from `@expressive/dom` has no pack and never guesses: a rule needs `padding: '8px'`, and a bare number reaches CSS unchanged - so a map for a pack with no `default` accepts numbers only where a bare one is valid, plus `0`.
 
 ### Typing
 
-Maps are typed by the pack: a bare key must be a CSS property or a method of the pack, `_name` opens a rule, `_Name` a subcomponent (top of a `style()` map only), a `:` or `@` key holds a condition's map, and anything else is rejected - `colr` reports *Did you mean 'color'?* rather than throwing at the terminal. A bare key never takes an object, which is what separates `margin: '0 8px'` from `_margin: { ... }`.
+Maps are typed by the pack: a bare key must be a CSS property or a method of the pack, `_name` opens a rule, `_Name` a subcomponent (top of a `style()` map only), a `:` or `@` key holds a condition's map, and anything else is rejected - `colr` reports *Did you mean 'color'?* rather than throwing at the terminal. A bare key never takes an object, which is what separates `margin: [0, 8]` from `_margin: { ... }`.
 
 A macro's first parameter types its value; an optional one also takes `true` (`row: true` calls it with none), and a macro with none is a flag taking only `true`. The pack's `style` is `style.Apply<App>`, and `style.Map<App>` types a shared map for it. Plain `style.Map` calls no macros - CSS properties, rules and `--variables` work as they are.
 
 ```ts
 class App extends Css {
-  row(gap?: string) { return { display: 'flex', alignItems: 'center', gap }; }
-  edge(side: 'Top' | 'Left') { return { [`border${side}`]: '1px solid' }; }
+  row(gap?: number) { return { display: 'flex', alignItems: 'center', gap }; }
+  edge(side: 'Top' | 'Left') { return { [`border${side}`]: [1, 'solid'] }; }
 }
 
 export const style = App.use();
-export const toolbar: style.Map<App> = { row: '4px', edge: 'Top' };
+export const toolbar: style.Map<App> = { row: 4, edge: 'Top' };
 ```
 
 Property keys follow lib.dom's `CSSStyleDeclaration`, which omits some vendor properties. Add a pack method returning one under its own name (`WebkitTapHighlightColor(value: string) { return { WebkitTapHighlightColor: value }; }`) - the key falls through to the host as a declaration.
@@ -260,7 +277,7 @@ Opinionated, applied by default:
 - One style module defines the app's pack - a `Css` subclass holding its macros - with its named conditions (`$mobile`) and variables (`$ink`), and exports its `style`, `$` and shared maps typed `style.Map<App>`. Components import them from it.
 - A declaration group repeated in two or three places becomes a macro named for its job (`row`, `line`, `ellipsis`), not its CSS. What varies is its argument; an optional one makes it a flag (`row: true`). Fold repeats as you find them.
 - Shared style: a macro groups declarations; app-wide rules - element defaults (`_button`), app roles (`_muted`) - go in `use()`; a shared map for one kind of thing is layered as an extra `style()` argument. Share a component before sharing a map.
-- Values under `Css`: bare numbers for px, strings for any other unit or mixed value (`'0.2rem 0.45rem'`, `'0 auto'`, `calc()`, `var()`). A structured value that needs typing or units gets a macro taking an object.
+- Values under `Css`: numbers for px, alone or in a sequence (`8`, `[0, 'auto', 16]`) - rewrite `'8px'` and `'0 8px'` as you find them. Strings for other units, `calc()`, functions, and comma lists such as two shadows. A structured value that needs typing or units gets a macro taking an object.
 - App elements are styled with `_rule` attributes; `className` is for classes defined outside `style()`. A hover or media hook class in app CSS belongs in a map as a condition.
 
 ## MVC render scopes

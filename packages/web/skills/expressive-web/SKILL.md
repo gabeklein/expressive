@@ -15,6 +15,8 @@ tsconfig: `"jsxImportSource": "@expressive/web"` - dom's runtime and its `Model`
 
 `@expressive/web` exports `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
 
+Style with `style()` from a `Css` pack (`expressive-dom/SKILL.md#component-appearance-rules`). Px lengths are numbers: `padding: [8, 16]`, `fontSize: 14`, `lineHeight: 20`, `border: [1, 'solid', '#ddd']`.
+
 Under pnpm the skills of the packages below are not in the app's `node_modules/@expressive`: `expressive-dom` and `expressive-url` are at `$(realpath node_modules/@expressive/web)/../<pkg>/skills/`, `expressive-rpc` and `expressive-inspect` beside `realpath` of the `dev` there.
 
 ## Layout
