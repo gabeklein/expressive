@@ -433,6 +433,69 @@ describe("handle", () => {
     await expect(serve({ v: 1, op: "select", type: "Admin", where: [] })).resolves.toEqual([{ id: 2, name: "Ben", role: "admin" }]);
   })
 
+  it("will scope by a condition in a subset", async () => {
+    class Author extends Type {
+      name = str(null);
+    }
+
+    class Post extends Type {
+      static subset: Record<string, unknown> = { author: notEqual(2) };
+      title = str();
+      author = one(Author);
+      note = str(null);
+    }
+
+    const server = open(Memory.new({ Author, Post }));
+    const serve = Remote.handle(server);
+    const select = async () => (await serve({ v: 1, op: "select", type: "Post", where: [] }) as any[]).map(({ title }) => title);
+
+    await server.insert("author", { name: "Ann" });
+    await server.insert("author", { name: "Ben" });
+    await server.insert("post", { title: "One", author_id: 1 });
+    await server.insert("post", { title: "Two", author_id: 2, note: "x" });
+
+    await expect(select()).resolves.toEqual(["One"]);
+    await serve({ v: 1, op: "update", type: "Post", id: 2, data: { title: "Taken" } });
+    await serve({ v: 1, op: "remove", type: "Post", id: 2 });
+    await expect(serve({ v: 1, op: "insert", type: "Post", data: { title: "Three", author: 2 } })).rejects.toMatchObject({
+      code: "invalid",
+      message: "Post.subset.author is a condition - an insert needs a value."
+    });
+    await expect(server.select("post", [])).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
+    await expect(server.select("author", [])).resolves.toHaveLength(2);
+
+    Post.subset = { note: null };
+
+    await expect(select()).resolves.toEqual(["One"]);
+  })
+
+  it("will refuse a subset which can't scope", async () => {
+    class Note extends Type {
+      static subset: Record<string, unknown> = { rank: 1 };
+      text = str();
+    }
+
+    const server = open(Memory.new({ Note }));
+    const serve = Remote.handle(server);
+
+    await server.insert("note", { text: "a" });
+
+    for (const subset of [{ rank: 1 }, { text: undefined }, { text: equal(undefined) }]) {
+      Note.subset = subset;
+
+      for (const request of [
+        { op: "select", where: [] },
+        { op: "update", id: 1, data: { text: "b" } },
+        { op: "remove", id: 1 },
+        { op: "insert", data: { text: "c" } },
+        { op: "insert", data: { id: 1, text: "c" }, conflict: { on: ["id"], update: ["text"] } }
+      ])
+        await expect(serve({ v: 1, type: "Note", ...request })).rejects.toMatchObject({ code: "failed" });
+    }
+
+    await expect(server.select("note", [])).resolves.toEqual([{ id: 1, text: "a" }]);
+  })
+
   it("will refuse an object for a relation", async () => {
     const { server, serve } = pair({ expose: { Author: ["name"], Post: ["author", "title", "views"] } });
 

@@ -1,6 +1,6 @@
 import { Field, omits, row } from '../Field';
 import type { Type } from '../Type';
-import { buildConstraints, Where } from '../where';
+import { buildConstraints, subsetOf } from '../where';
 import { Query } from './Query';
 import { Cond, DataField, DataTable, Expression, Group, Parameter, QueryTemplate, render, Value } from './Value';
 
@@ -311,7 +311,7 @@ class Builder {
 
   insert(table: Builder.ITable, input: Record<string, unknown>){
     const inserts: Builder.Insert = new Map();
-    const { subset = {} } = table.type as Type.Class;
+    const subset = subsetOf(table.type as Type.Class, true);
 
     for (const [key, field] of table.fields)
       this.put(inserts, field, key in subset ? subset[key] : input[key]);
@@ -570,19 +570,10 @@ function relate(query: Builder, relation: Field, entity: Query.Table){
 
 /** Keep a table to its class's subset - in its join when left joined, else as filters. */
 function scope(query: Builder, table: Builder.ITable){
-  const { name, subset = {} } = table.type as Type.Class;
-
   if (query.inserts.has(table))
     return;
 
-  for (const key in subset) {
-    const missing = [subset[key]].flat().some(value => value === undefined || value instanceof Where && value.skip);
-
-    if (missing || !table.fields.has(key))
-      throw new Error(`${name}.subset.${key} needs a column and a value.`);
-  }
-
-  for (const [key, op, value = null] of buildConstraints(subset)) {
+  for (const [key, op, value = null] of buildConstraints(subsetOf(table.type as Type.Class))) {
     if (op == "asc" || op == "desc")
       continue;
 

@@ -2085,19 +2085,58 @@ describe("subset", () => {
     expect(await users()).toEqual(["Ann admin 41", "Bob user 40", "Cam admin 20"]);
   })
 
-  it("will throw for a subset which can't scope", async () => {
-    const { User } = await ready();
-    const using = (subset: Record<string, unknown>) => () => {
+  it("will refuse a subset which can't scope", async () => {
+    const { User, users } = await ready();
+    const before = await users();
+    const row = { name: "Dee", role: "user", age: 1, born };
+
+    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { rank: 1 }] as Record<string, unknown>[]) {
       class Some extends User {
         static subset = subset;
       }
 
-      Query(where => where(Some).name);
-    };
+      const message = `Some.subset.${Object.keys(subset)[0]} needs a column and a value.`;
 
-    expect(using({ role: undefined })).toThrow("Some.subset.role needs a column and a value.");
-    expect(using({ role: equal(undefined) })).toThrow("Some.subset.role needs a column and a value.");
-    expect(using({ rank: 1 })).toThrow("Some.subset.rank needs a column and a value.");
+      expect(() => Query(where => where(Some).name)).toThrow(message);
+      expect(() => Query(where => void where(Some, row))).toThrow(message);
+      expect(() => Some.query(some => some.name)).toThrow(message);
+
+      for (const run of [
+        () => Some.query(),
+        () => Some.query({ age: 40 }, 1, { id: 1 } as any),
+        () => Some.where(true),
+        () => Some.load(),
+        () => Some.one(),
+        () => Some.count(),
+        () => Some.get(1),
+        () => Some.update({ age: 40 }, { age: 1 }),
+        () => Some.delete({ age: 40 }),
+        () => Some.new(row),
+        () => Some.insert(row),
+        () => Some.insert({ ...row, id: 1 } as any, { conflict: "update" })
+      ])
+        await expect((async () => await run())()).rejects.toThrow(message);
+    }
+
+    expect(await users()).toEqual(before);
+  })
+
+  it("will refuse an insert for a subset holding a condition", async () => {
+    const { User, users } = await ready();
+    const row = { name: "Dee", role: "user", age: 1, born };
+
+    class Some extends User {
+      static subset: Record<string, unknown> = { team: notEqual(2) };
+    }
+
+    const message = "Some.subset.team is a condition - an insert needs a value.";
+
+    expect(() => Query(where => void where(Some, row))).toThrow(message);
+    await expect((async () => await Some.new(row))()).rejects.toThrow(message);
+    await expect(Some.insert(row)).rejects.toThrow(message);
+    await expect(Some.query()).resolves.toMatchObject([{ name: "Ann" }]);
+
+    expect(await users()).toHaveLength(3);
   })
 
   it("will show in the outline", async () => {

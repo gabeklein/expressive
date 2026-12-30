@@ -754,7 +754,8 @@ await Query(where => {
 - A relation to such a class finds only rows inside it. One outside is missing, as when an entity loads it: a required relation drops the row from the query, a nullable one reads `undefined`.
 - An insert takes the subset's values over those given.
 - An update may write a column the subset names, as `Admin.update(filter, data)` may, moving the row out of it.
-- A subset naming a property that is `undefined`, or not a column, throws.
+- An operator, such as `{ age: greaterThan(17) }`, scopes too, but an insert throws - it has no value to write.
+- A value of `undefined` or an empty list, or a property which isn't a column, throws - from the class's statics too, wherever they apply the subset.
 
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 

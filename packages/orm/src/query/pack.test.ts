@@ -502,7 +502,7 @@ describe("client query", () => {
 
     Admin.subset = { role: undefined };
 
-    await expect(Query((where: Any) => where(pages).owner.name)).rejects.toThrow("Admin.subset.role needs a column and a value.");
+    await expect(Query((where: Any) => where(pages).owner.name)).rejects.toMatchObject({ code: "failed" });
   })
 
   it("will wait for a class's schema, then build", async () => {
