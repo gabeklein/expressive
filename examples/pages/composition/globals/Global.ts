@@ -7,18 +7,21 @@ export class Global extends Component {
 }
 
 export class Viewport extends Model {
-  width = window.innerWidth;
+  width = 0;
 
   get compact() {
     return this.width < 600;
   }
 
   protected new() {
-    const update = () => (this.width = window.innerWidth);
+    this.get(() => {
+      const update = () => (this.width = window.innerWidth);
 
-    window.addEventListener('resize', update);
+      update();
+      window.addEventListener('resize', update);
 
-    return () => window.removeEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    });
   }
 }
 
@@ -42,7 +45,7 @@ export class Theme extends Model {
   }
 
   protected new() {
-    return this.get(({ dark }) => {
+    this.get(({ dark }) => {
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     });
   }

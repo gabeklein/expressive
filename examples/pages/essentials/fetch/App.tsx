@@ -8,7 +8,7 @@ import { Query } from './Query';
 // We just supply `request()` - the actual endpoint-specific work -
 // and inherit waiting/error tracking, run, and reset.
 
-class HelloQuery extends Query {
+class HelloQuery extends Query<string> {
   async request() {
     const res = await fetch('https://randomuser.me/api?nat=us&results=1');
     const { first, last } = (await res.json()).results[0].name;
