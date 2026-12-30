@@ -4418,6 +4418,42 @@ describe("filter scope", () => {
     await expect(User.query({ id: 1 }, 1, first)).resolves.toEqual([]);
   })
 
+  it("will order by the first of two orders on one column", async () => {
+    const { User } = await ready();
+
+    await User.insert({ name: "Bob", role: "admin" });
+    await User.insert({ name: "Dee", role: "guest" });
+
+    const all = ["Ann", "Bob", "Bob", "Cam", "Dee"];
+
+    for (const [name, found] of [[[asc(), desc()], all], [[desc(), asc()], [...all].reverse()]] as const)
+      for (const limit of [1, 2, 3]) {
+        const ids = new Set<unknown>();
+        const rows: Row[] = [];
+
+        for await (const batch of User.query({ name } as any, limit))
+          for (const row of batch) {
+            ids.add(row.id);
+            rows.push(row);
+          }
+
+        expect(ids.size).toBe(5);
+        expect(names(rows)).toEqual(found);
+      }
+
+    const list = User.where({ name: asc() });
+
+    expect(names(await list.query({ name: desc() }))).toEqual(all);
+    expect(names(await User.query({ name: asc() }).query({ name: desc() }))).toEqual(all);
+    expect(names(await User["fetch"]([["name", "asc", undefined], ["name", "desc", undefined]]))).toEqual(all);
+
+    const both = await User.where({ name: [asc(), desc()] } as any);
+
+    await both.insert({ name: "Bea", role: "guest" });
+
+    expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
+  })
+
   it("will take the newest by a created column, whatever undefined the filter holds", async () => {
     class Memo extends Type {
       id = key({ datatype: "text" });

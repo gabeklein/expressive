@@ -8,7 +8,7 @@ import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { buildConstraints, desc, equal, named, Where, within } from './where';
+import { buildConstraints, desc, distinct, equal, Where, within } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -1123,7 +1123,7 @@ async function select(
   offset: number = 0
 ){
   const { connection, ref } = type;
-  const constraints = Array.isArray(from) ? [...from] : within(type, from);
+  const constraints = Array.isArray(from) ? distinct(type, from) : within(type, from);
   const query = [] as Type.Constraint[];
 
   if (limit)
@@ -1132,7 +1132,7 @@ async function select(
     constraints.push(...ordering(type, constraints));
 
   for (let [key, op, value] of constraints) {
-    const field = named(type, key);
+    const field = type.fields.get(key)!;
 
     if (field.parts) {
       if (op != "=" && op != "asc" && op != "desc")
