@@ -67,6 +67,7 @@ it.each<[Kind, string, string | undefined, string]>([
   ],
   ['p', '<Note>One.</Note>\n', 'One', '<Note>One.</Note>\n\n_\n'],
   ['p', '<Note>_</Note>\n', '_', '<Note>_</Note>\n\n_\n'],
+  ['p', '<h2 id="a">_</h2>\n', '_', '<h2 id="a">_</h2>\n\n_\n'],
   ['p', '## _\n', '_', '_\n'],
   ['ul', '- One\n\n* Two\n', 'One', '- One\n\n+ _\n\n* Two\n'],
   ['p', '<Tabs>\nOne.\n</Tabs>\n', 'One', '<Tabs>\nOne.\n</Tabs>\n\n_\n'],

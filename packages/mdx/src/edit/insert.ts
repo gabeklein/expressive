@@ -110,12 +110,12 @@ function* places(op: Insert, page: Ranges, source: string): Generator<Slot> {
   const isEmpty = flatsOf(page, source)[op.after] == EMPTY;
 
   for (let i = path.length - 2; i >= 0; i--) {
-    const { name, start, end } = path[i]!;
+    const { head, name, start, end } = path[i]!;
 
     if (!holds(path[i - 1])) continue;
 
     const indent = source.slice(source.lastIndexOf('\n', start - 1) + 1, start);
-    const isReplaced = isEmpty && /^(p|h[1-6])$/.test(name);
+    const isReplaced = isEmpty && !head && /^(p|h[1-6])$/.test(name);
 
     yield { from: isReplaced ? start : end, to: end, indent };
   }
