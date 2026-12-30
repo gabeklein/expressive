@@ -70,8 +70,6 @@ interface Adding {
   block?: string;
   /** What the menu is beside, unless it is the text being edited. */
   beside?: HTMLElement;
-  /** What has been typed to find one. */
-  query: string;
   /** Code was chosen, and is to be typed in the menu. */
   isCode?: boolean;
 }
@@ -113,6 +111,8 @@ export class Editor extends Component {
   scrubbing?: { file: string; end: End } = undefined;
 
   adding?: Adding = undefined;
+  /** What has been typed to find a block. */
+  query = '';
 
   private server!: Connection;
   private selected?: Selected;
@@ -589,34 +589,32 @@ export class Editor extends Component {
   add(beside?: HTMLElement) {
     if (this.adding) return this.cancel();
 
+    this.query = '';
+
     this.adding = {
       page: this.shownFile()!.page,
       block: this.selected?.block,
-      beside,
-      query: ''
+      beside
     };
   }
 
   addNear() {
     if (this.adding) return this.cancel();
 
+    this.query = '';
+
     const { near, plus } = this;
 
     this.adding = {
       page: near.split(':')[0]!,
       block: near,
-      beside: plus,
-      query: ''
+      beside: plus
     };
   }
 
-  /** The menu a slash opened, which has what is typed after it even before it has the focus. */
-  private slashed() {
-    return this.adding?.beside ? undefined : this.adding;
-  }
-
-  find(query: string) {
-    this.adding = { ...this.adding!, query };
+  /** Whether a slash opened the menu, which has what is typed after it even before it has the focus. */
+  private isSlashed() {
+    return !!this.adding && !this.adding.beside;
   }
 
   choose(kind: Kind) {
@@ -1101,8 +1099,11 @@ export class Editor extends Component {
   }
 
   private pressOutside(event: KeyboardEvent) {
+    const field = (event.target as Element).closest?.(FIELDS);
+
+    if (field && !this.menu?.contains(field)) return false;
     if (this.keep(event)) return true;
-    if ((event.target as Element).closest?.(FIELDS)) return false;
+    if (field) return false;
 
     const hasDialog = document.querySelector('dialog[open], [role=dialog]');
 
@@ -1174,10 +1175,9 @@ export class Editor extends Component {
   private slash() {
     const isBlank = this.current().map(textOf).join('') == BLANK;
 
-    const slashed = this.slashed();
-
-    if (slashed)
-      slashed.query ? this.find(slashed.query + '/') : this.cancel('/');
+    if (this.isSlashed())
+      if (this.query) this.query += '/';
+      else this.cancel('/');
     else if (isBlank) this.add();
     else this.replace('/');
   }
@@ -1185,7 +1185,7 @@ export class Editor extends Component {
   private erase(type: string) {
     if (this.busy) return void this.later.push(() => this.erase(type));
     if (!this.selected) return;
-    if (this.slashed()) return this.cancel();
+    if (this.isSlashed()) return this.cancel();
 
     this.track();
 
@@ -1297,9 +1297,7 @@ export class Editor extends Component {
     ];
 
     this.act(() => {
-      const slashed = this.slashed();
-
-      if (slashed) return this.find(slashed.query + text);
+      if (this.isSlashed()) return void (this.query += text);
       if (places) this.select(places[0]!, places[1]);
       this.replace(text);
     });
@@ -1529,10 +1527,8 @@ export class Editor extends Component {
   private split(orElse?: string) {
     this.act(() => {
       if (!this.selected) return;
-      const slashed = this.slashed();
-
-      if (slashed) {
-        const [first] = blocksFor(slashed.query);
+      if (this.isSlashed()) {
+        const [first] = blocksFor(this.query);
         return first && this.choose(first.kind);
       }
 

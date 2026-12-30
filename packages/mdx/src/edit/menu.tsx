@@ -68,7 +68,7 @@ export class Menu extends Component {
 
   private press(event: KeyboardEvent) {
     const { at, editor } = this;
-    const { query } = editor.adding!;
+    const { query } = editor;
     const found = blocksFor(query);
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     const isSlash = event.key == '/' && !query;
@@ -85,7 +85,7 @@ export class Menu extends Component {
 
   protected List() {
     const { at, editor, is: self } = this;
-    const { query } = editor.adding!;
+    const { query } = editor;
     const found = blocksFor(query);
 
     return (
@@ -102,7 +102,7 @@ export class Menu extends Component {
           value={query}
           ref={focus}
           onInput={(event: any) => {
-            editor.find(event.target.value);
+            editor.query = event.target.value;
             self.at = 0;
           }}
           onKeyDown={(event: any) => self.press(event)}

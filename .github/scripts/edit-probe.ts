@@ -55,10 +55,11 @@ async function key(key: string, code = key, windowsVirtualKeyCode = 0, modifiers
   for (const type of ['rawKeyDown', 'keyUp']) await browser.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
 }
 
-const type = async (text: string) => {
+const type = async (text: string, pause = 0) => {
   for (const key of text) {
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
     await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    await Bun.sleep(pause);
   }
 };
 const end = (text: string) => browser.eval(`getSelection().collapse(${RUN(text)}.firstChild, ${RUN(text)}.textContent.length)`);
@@ -906,6 +907,27 @@ try {
     await type('typed');
     await caretIn('typed');
   }, '\n\n### typed'));
+  await test('menu: fast, on a long page', async () => {
+    const before = read();
+    const long = Array.from({ length: 300 }, (_, i) => `Filler ${i}.`).join('\n\n');
+    writeFileSync(FILE, `${before}\n${long}\n\nThe end.\n`);
+    await click('The end.', 4);
+    await caretIn('The end.');
+    await enter();
+    await push('[data-bar] [aria-label="Add a block"]');
+    await type('bul', 70);
+    await enter();
+    await type('one', 70);
+    await enter();
+    await type('two', 70);
+    await caretIn('two');
+    await press('s');
+    await until(async () => read().endsWith('The end.\n\n- one\n- two\n'));
+    writeFileSync(FILE, before);
+    await until(() => browser.eval(`!${RUN('Filler')}`));
+    await escape();
+    await escape();
+  });
   await test('menu: undoing a table leaves nothing selected', async () => {
     await click('Then this.', 4);
     await push('[data-plus][data-open]');

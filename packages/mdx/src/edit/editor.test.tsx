@@ -2201,6 +2201,8 @@ it('will keep what is typed before a block is there to take it', async () => {
   button('Add a block').click();
   await opened();
   choose('Enter');
+  const other = main.appendChild(document.createElement('input'));
+  expect(key('a', {}, other).defaultPrevented).toBe(false);
   await wait();
   for (const x of ['a', 'Shift', 'b', 'c', 'Backspace', 'Enter', 'd'])
     key(x, {}, document.body);
