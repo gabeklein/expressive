@@ -57,12 +57,16 @@ const unmount = render(
 A component may register immutable maps with `style(Component, map)`. A `_name` entry is a rule, applied by a truthy `_name` attribute or a matching host tag and emitted as one class named after its source; nested inside a rule it opens a descendant scope. Component names never match - they do not survive minification. Bare keys are declarations, or macro calls where a macro owns the name, and those at the top of a map form a base rule applied to each of the component's host roots. Macros are methods of a `Style` subclass, whose `use()` returns the `style` resolving them; maps passed to `use()` hold rules for every component it styles, below each component's own; a function inside a map is a value, not a definition. `$name` keys apply a condition named by a `$name` field on the pack, or set a CSS variable any other `$name` field declares - with its value as the `:root` default, or a `--name` to use as is; a map may be a function receiving `var()` references to them. `_` attributes never reach the DOM, and `0` or `''` leaves a rule off. A map never reaches inside a child component; only the class chain inherits.
 
 ```tsx
+import { Css } from '@expressive/dom';
+
+const style = Css.use();
+
 function Button({ active }: { active: boolean }) {
   return <button _active={active}>Save</button>;
 }
 
 style(Button, {
-  padding: '8px',
+  padding: 8,
   _active: { fontWeight: 700 }
 });
 ```
