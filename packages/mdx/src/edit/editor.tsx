@@ -5,33 +5,35 @@ import { Connection, type Hot } from './connection';
 import type { Op, Point, Tag } from './markdown';
 import {
   all,
+  BLOCK,
+  difference,
   hostOf,
   idOf,
   lockedIn,
   nodeOf,
   placeOf,
+  pointAt,
+  show,
   spotAt,
   spotOf,
   TAG,
+  takeBack,
   textOf,
-  visible,
   type Place,
   type Spot
 } from './page';
-import type { Moved, Status } from './protocol';
+import type { Ask, Moved, Status } from './protocol';
 import { Enter, isMac, Popover, Tools, TOOLS } from './views';
 
 const PLACE = 'expressive-edit:bar';
 const MODE = 'expressive-edit:mode';
-const CONTROLS = 'button, summary, input, select, textarea, video, audio';
-const PROSE = 'p, h1, h2, h3, h4, h5, h6, li, td, th';
+const CONTROLS =
+  'button, summary, input, select, textarea, label, video, audio, [role=button], [role=tab]';
 const FIELDS = 'input, textarea, select, [contenteditable]';
 const PAUSE = 250;
 
 const say = (error: string | void) =>
-  error == 'stale'
-    ? 'The page changed meanwhile - try again.'
-    : (error ?? '');
+  error == 'stale' ? 'The page changed meanwhile - try again.' : (error ?? '');
 const within = (at: number, size: number, room: number) =>
   Math.max(8, Math.min(room - size - 8, at));
 
@@ -53,6 +55,16 @@ interface Selected {
   focus: Place;
 }
 
+/** An input method writing into the page, and the text as it was before. */
+interface Composing {
+  runs: [string, string][];
+  /** Where it began, unless the text is being redrawn. */
+  selected?: Selected;
+  /** Settled once it ends, for hot updates to wait: redrawing the text would cancel it. */
+  ended: Promise<void>;
+  end(): void;
+}
+
 /** Edits the page's prose in place: any of it while `active`, one click away. What it changes is kept by the dev server until saved. */
 export class Editor extends Component {
   hot: Hot = undefined!;
@@ -68,6 +80,8 @@ export class Editor extends Component {
   pressing = false;
   hasProse = false;
   linking = false;
+  /** The dev server won't let this browser edit. */
+  denied = false;
   message = '';
   at?: { x: number; y: number } = recall();
 
@@ -78,13 +92,13 @@ export class Editor extends Component {
   popover?: HTMLElement;
   private drafts = new Map<string, Draft>();
   private work: Promise<unknown> = Promise.resolve();
-  /** Changes that will redraw the text. What is typed meanwhile is for `later`. */
+  /** Changes that will redraw the text. What is done meanwhile is for `later`. */
   private busy = 0;
   private later: (() => void)[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private waiting = new Set<() => void>();
   private pages = '';
-  private composing = false;
+  private composing?: Composing;
 
   protected new() {
     const events = new AbortController();
@@ -95,13 +109,14 @@ export class Editor extends Component {
     on('click', (event) => this.click(event));
     on('keydown', (event) => this.press(event));
     on('beforeinput', (event) => this.input(event));
-    on('input', (event) => this.composed(event));
+    on('input', (event) => this.written(event));
     on('compositionstart', ({ target }) => {
-      this.composing = this.isInside(target);
+      if (this.isInside(target)) this.compose();
     });
-    on('compositionend', (event) => {
-      this.composing = false;
-      this.composed(event);
+    on('compositionend', ({ data }) => this.composed(data));
+    on('focusin', ({ target }) => {
+      const isOurs = target.closest?.('[data-mdx-editor]');
+      if (this.editing && !isOurs && !this.isInside(target)) this.stop();
     });
     on('paste', (event) => this.paste(event));
     on('dragstart', (event) => {
@@ -116,6 +131,7 @@ export class Editor extends Component {
     });
     on('scroll', () => this.float());
     addEventListener('resize', () => (this.float(), this.fit()), { signal });
+    addEventListener('pagehide', () => void this.flush(), { signal });
 
     this.server = new Connection(this.hot);
 
@@ -124,11 +140,15 @@ export class Editor extends Component {
       status: (status) => {
         const others = this.files.filter((x) => x.file != status.file);
         this.files = [...others, status];
-      }
+      },
+      lost: () => {
+        this.message = "The dev server is gone - what is typed now isn't kept.";
+      },
+      update: () => this.composing?.ended
     });
     const observer = new MutationObserver((records) => {
       const isOurs = ({ target }: MutationRecord) =>
-        target instanceof Element && target.closest('[data-editor]');
+        target instanceof Element && target.closest('[data-mdx-editor]');
 
       if (!records.every(isOurs)) this.settle();
     });
@@ -152,8 +172,9 @@ export class Editor extends Component {
       events.abort();
       observer.disconnect();
       unlisten();
+      this.release();
       clearTimeout(this.timer);
-      document.documentElement.removeAttribute('data-editing');
+      document.documentElement.removeAttribute('data-mdx-editing');
     };
   }
 
@@ -163,49 +184,57 @@ export class Editor extends Component {
 
     for (const [id, draft] of [...this.drafts]) {
       const now = this.runNow(id);
-      const block =
-        draft.sent && this.server.latest(draft.sent.block, 'blocks');
 
       if (now == id) continue;
 
       this.drafts.delete(id);
 
       if (now) this.drafts.set(now, draft);
-      else if (block && block == this.selected?.block)
-        this.respell(draft, data.to);
-      else if (draft.text.trim() != (draft.sent?.text ?? draft.was).trim())
-        this.lose(draft.text);
+      else if (draft.sent) void this.respell(draft, data.to);
+      else this.lose(draft.text);
     }
+
+    if (this.current().some((el) => !this.runOf(el))) void this.hold(data.to);
+  }
+
+  /** Holds back what is done until the page has other runs. */
+  private async hold(page: string) {
+    this.busy++;
+    await this.rendered(page);
+    this.resume();
   }
 
   private lose(text: string) {
     this.message = `This text changed in the file, so “${text.slice(0, 60)}” was left out.`;
   }
 
-  /** Goes on typing where the text was divided into other runs, as by an address in it becoming a link. */
+  /** Puts what was typed since back where the text was divided into other runs, as by an address in it becoming a link. */
   private async respell({ text, sent }: Draft, page: string) {
-    const { text: was, start } = sent!;
-    let head = 0;
-    let tail = 0;
+    const was = sent!.text.trimEnd();
+    const { head, tail } = difference(was, text);
+    const typed = text.slice(head, text.length - tail);
+    const rest = typed || text;
 
-    while (head < was.length && was[head] == text[head]) head++;
-    while (
-      tail < Math.min(was.length, text.length) - head &&
-      was.at(-1 - tail) == text.at(-1 - tail)
-    )
-      tail++;
-
-    if (text != was)
-      this.later.unshift(() => {
-        this.select(
-          { offset: start + head, after: true },
-          { offset: start + was.length - tail }
-        );
-        this.put(text.slice(head, text.length - tail));
-      });
+    if (text.trimEnd() == was) return;
 
     this.busy++;
     await this.rendered(page);
+
+    const runs = this.runsOf(this.server.latest(sent!.block, 'blocks'));
+    const now = runs.map(textOf).join('');
+    const { start } = sent!;
+
+    if (runs.length && now.startsWith(was, start)) {
+      const from = spotAt(runs, { offset: start + head, after: true });
+      const { el, offset } = from;
+      const end = offset + was.length - tail - head;
+      const old = textOf(el);
+
+      if (end <= old.length)
+        this.write(el, old.slice(0, offset) + typed + old.slice(end));
+      else this.lose(rest);
+    } else this.lose(rest);
+
     this.resume();
   }
 
@@ -218,10 +247,12 @@ export class Editor extends Component {
     return this.runNow(`${page}:${run}`);
   }
 
-  /** The runs being edited, by what the page calls them. */
   private current() {
-    const block = this.selected?.block;
+    return this.runsOf(this.selected?.block);
+  }
 
+  /** A block's runs, by what the page calls them. */
+  private runsOf(block = '') {
     if (!block) return [];
 
     const found = all().filter(
@@ -246,26 +277,27 @@ export class Editor extends Component {
 
     if (pages.join() != this.pages) {
       this.pages = pages.join();
-      void this.server.ask({ do: 'hello', pages });
+      void this.server.ask({ do: 'hello', pages }).then(({ error }) => {
+        this.denied = !!error;
+      });
     }
 
     if (this.drafts.size)
       for (const el of all()) {
         const draft = this.drafts.get(this.runOf(el));
 
-        if (draft && textOf(el) != draft.text)
-          nodeOf(el).data = visible(draft.text);
+        if (draft) show(el, draft.text);
       }
 
     if (this.selected) this.restore();
     for (const check of [...this.waiting]) check();
   }
 
-  /** Waits for the page to render a version of a file. */
   private rendered(page: string) {
     return new Promise<void>((done) => {
       const check = () => {
-        if (all().some((el) => idOf(el).page == page)) finish();
+        const now = this.server.latestPage(page);
+        if (all().some((el) => idOf(el).page == now)) finish();
       };
       const finish = () => {
         clearTimeout(timer);
@@ -279,29 +311,38 @@ export class Editor extends Component {
     });
   }
 
-  /** Lets typing go on once the text is redrawn. */
   private resume() {
     this.busy--;
     this.restore();
     this.track();
 
-    while (!this.busy && this.later.length) this.later.shift()!();
+    while (!this.busy && this.later.length)
+      try {
+        this.later.shift()!();
+      } catch (error) {
+        this.message = String(error);
+      }
+  }
+
+  /** Does something now, or in its turn once the text is redrawn. */
+  private act(run: () => void) {
+    if (this.busy) this.later.push(run);
+    else run();
   }
 
   enter() {
     this.active = true;
     sessionStorage.setItem(MODE, 'on');
-    document.documentElement.toggleAttribute('data-editing', true);
+    document.documentElement.toggleAttribute('data-mdx-editing', true);
     requestAnimationFrame(() => this.fit());
   }
 
-  /** Stops editing the page. What changed waits in the dev server. */
   leave() {
-    if (this.editing) this.stop();
+    this.stop();
     this.active = false;
     this.message = '';
     sessionStorage.removeItem(MODE);
-    document.documentElement.toggleAttribute('data-editing', false);
+    document.documentElement.toggleAttribute('data-mdx-editing', false);
     requestAnimationFrame(() => this.fit());
   }
 
@@ -327,7 +368,6 @@ export class Editor extends Component {
     popover.toggleAttribute('data-below', !isAbove);
   }
 
-  /** Keeps the bar on screen as its size changes. */
   private fit() {
     const { at, bar } = this;
 
@@ -345,11 +385,15 @@ export class Editor extends Component {
     const { selected } = this;
     const runs = this.current();
 
-    if (selected && !selected.block) this.stop();
+    if (selected && !selected.block) this.close();
     if (!selected || !runs.length) return;
 
     this.enable(runs);
-    if (this.linking) return;
+
+    const { activeElement } = document;
+
+    if (this.linking || (activeElement && !activeElement.contains(this.host!)))
+      return;
 
     const [anchor, focus] = [selected.anchor, selected.focus].map((x) =>
       spotAt(runs, x)
@@ -386,6 +430,7 @@ export class Editor extends Component {
     this.host = host;
     set(host, 'plaintext-only');
     for (const el of lockedIn(host, runs)) set(el, 'false');
+    for (const el of runs) textOf(el);
   }
 
   private release() {
@@ -398,16 +443,14 @@ export class Editor extends Component {
   }
 
   private start(el: HTMLElement, { clientX, clientY }: MouseEvent) {
-    const block = this.server.latest(idOf(el).block, 'blocks');
+    const { block } = idOf(el);
+    const runs = this.runsOf(this.server.latest(block, 'blocks'));
 
-    if (!block) return;
+    if (!runs.length) return;
 
-    this.selected = { block, anchor: { offset: 0 }, focus: { offset: 0 } };
-
-    const runs = this.current();
     const host = hostOf(runs);
     const now = getSelection()!;
-    const caret = document.caretRangeFromPoint(clientX, clientY);
+    const point = pointAt(clientX, clientY);
     const placeAt = (node: Node, offset: number, forward = false) =>
       placeOf(runs, spotOf(runs, node, offset, forward));
     const isDragged =
@@ -417,19 +460,36 @@ export class Editor extends Component {
 
     const anchor = isDragged
       ? placeAt(now.anchorNode!, now.anchorOffset, true)
-      : caret && host.contains(caret.startContainer)
-        ? placeAt(caret.startContainer, caret.startOffset)
+      : point && host.contains(point[0])
+        ? placeAt(...point)
         : placeOf(runs, { el, offset: el.textContent!.length });
     const focus = isDragged ? placeAt(now.focusNode!, now.focusOffset) : anchor;
 
     this.enter();
-    this.editing = true;
-    this.select(anchor, focus);
-    this.track();
+    this.act(() => {
+      this.selected = {
+        block: this.server.latest(block, 'blocks'),
+        anchor,
+        focus
+      };
+
+      const runs = this.current();
+
+      if (!runs.length) return this.close();
+
+      this.editing = true;
+      this.enable(runs);
+      this.host!.focus({ preventScroll: true });
+      this.restore();
+      this.track();
+    });
   }
 
-  /** Leaves the text, but stays in the mode. */
   stop() {
+    this.act(() => this.editing && this.close());
+  }
+
+  private close() {
     void this.flush();
     void this.queue(async () => {
       const isBlank = (el: HTMLElement) => textOf(el) == BLANK;
@@ -441,7 +501,7 @@ export class Editor extends Component {
 
       for (const el of all()) {
         const draft = this.drafts.get(this.runOf(el));
-        if (draft?.held) nodeOf(el).data = draft.was;
+        if (draft?.held) show(el, draft.was);
       }
 
       this.dropHeld();
@@ -462,7 +522,6 @@ export class Editor extends Component {
     return [...this.drafts.values()].find((x) => x.error)?.error;
   }
 
-  /** Follows the selection, for the popover and to put it back. */
   private track() {
     const { anchorNode, anchorOffset, focusNode, focusOffset } =
       getSelection()!;
@@ -526,17 +585,17 @@ export class Editor extends Component {
   private click(event: MouseEvent) {
     const target = event.target as Element;
 
-    if (target.closest('[data-editor]')) return;
+    if (this.denied || target.closest('[data-mdx-editor]')) return;
 
     const { active } = this;
     const wanted = isMac ? event.metaKey : event.ctrlKey;
     const isFollowed = wanted && target.closest('a[href]:not([href^="#"])');
 
-    if (active && (isFollowed || target.closest(CONTROLS))) return;
+    if (active && (isFollowed || target.closest(CONTROLS))) return this.stop();
 
     const el =
       target.closest<HTMLElement>(TAG) ??
-      (target.closest(PROSE) && target.querySelector<HTMLElement>(TAG));
+      (target.closest(BLOCK) && target.querySelector<HTMLElement>(TAG));
     const isInside = this.isInside(target);
 
     if (isInside || (el && (wanted || active))) {
@@ -544,13 +603,18 @@ export class Editor extends Component {
       event.stopPropagation();
     }
 
-    if (isInside) return;
-    if (this.editing) this.stop();
+    if (isInside) {
+      if (this.linking) this.unlink(true);
+      return;
+    }
+
+    this.stop();
     if (el && (wanted || active)) this.start(el, event);
   }
 
   private press(event: KeyboardEvent) {
     if (event.isComposing) return;
+    this.composed('');
 
     const isHandled = this.isInside(event.target)
       ? this.pressInside(event)
@@ -560,7 +624,6 @@ export class Editor extends Component {
     if (isHandled || this.isInside(event.target)) event.stopPropagation();
   }
 
-  /** Whether a shortcut that works wherever the focus is was used. */
   private shortcut({ metaKey, ctrlKey, shiftKey, key }: KeyboardEvent) {
     if (!(isMac ? metaKey : ctrlKey)) return false;
 
@@ -623,6 +686,7 @@ export class Editor extends Component {
       return;
 
     event.preventDefault();
+    this.composed('');
 
     if (inputType == 'insertText') this.put(data!);
     else if (inputType == 'insertReplacementText')
@@ -636,6 +700,7 @@ export class Editor extends Component {
 
   private erase(type: string) {
     if (this.busy) return void this.later.push(() => this.erase(type));
+    if (!this.selected) return;
 
     this.track();
 
@@ -646,8 +711,9 @@ export class Editor extends Component {
       const text = this.current().map(textOf).join('');
       const edge = isForward ? text.length : 0;
 
-      if (text == BLANK || this.selected!.focus.offset == edge)
+      if (text == BLANK || this.selected.focus.offset == edge)
         return this.join(isForward);
+      if (!this.isInside(selection.focusNode)) return;
 
       selection.modify(
         'extend',
@@ -672,13 +738,13 @@ export class Editor extends Component {
       .replace(/\r/g, '')
       .split(/\n\s*\n/)
       .forEach((text, i) => {
-        if (i) this.split();
+        if (i) this.split(' ');
         this.put(text.replace(/\s*\n\s*/g, ' '));
       });
   }
 
-  /** Takes what an input method wrote into the page itself. */
-  private composed({ target }: Event) {
+  /** Takes what a browser wrote into the page itself, as from its menu of accents. */
+  private written({ target }: Event) {
     if (this.composing || !this.isInside(target)) return;
 
     const { focusNode, focusOffset } = getSelection()!;
@@ -688,25 +754,75 @@ export class Editor extends Component {
       focusOffset,
       false
     );
+    const text = takeBack(el);
 
-    this.type(el, textOf(el), offset);
+    if (text != textOf(el)) this.type(el, text, offset);
   }
 
-  /** Replaces the selection, or a range, with text. */
-  private put(text: string, range?: StaticRange) {
-    if (this.busy) return void this.later.push(() => this.put(text));
+  private compose() {
+    let end!: () => void;
+    const ended = new Promise<void>((done) => (end = done));
 
     this.track();
+    this.composing = {
+      ended,
+      end,
+      runs: this.current().map((el) => [this.runOf(el), textOf(el)]),
+      selected: this.busy ? undefined : this.selected
+    };
+  }
 
-    const runs = this.current();
-    const span = range
-      ? {
-          from: spotOf(runs, range.startContainer, range.startOffset, true),
-          to: spotOf(runs, range.endContainer, range.endOffset, false)
-        }
-      : this.span();
+  /** Types what an input method settled on, or nothing if the browser gave up on it without saying. */
+  private composed(text: string) {
+    const { composing } = this;
 
-    if (!span) return;
+    if (!composing) return;
+
+    const before = new Map(
+      composing.runs.map(([id, x]) => [this.runNow(id), x])
+    );
+
+    this.composing = undefined;
+    composing.end();
+
+    for (const el of all()) {
+      const was = before.get(this.runOf(el));
+      if (was != undefined) show(el, was);
+    }
+
+    this.act(() => {
+      if (composing.selected && this.selected) {
+        const { anchor, focus } = composing.selected;
+        this.select(anchor, focus);
+      }
+      if (text) this.put(text);
+    });
+    this.settle();
+    this.schedule();
+  }
+
+  private put(text: string, range?: StaticRange) {
+    const placeAt = (node: Node, offset: number, forward: boolean) => {
+      const runs = this.current();
+      return placeOf(runs, spotOf(runs, node, offset, forward));
+    };
+    const places = range && [
+      placeAt(range.startContainer, range.startOffset, true),
+      placeAt(range.endContainer, range.endOffset, false)
+    ];
+
+    this.act(() => {
+      if (places) this.select(places[0]!, places[1]);
+      this.replace(text);
+    });
+  }
+
+  private replace(text: string) {
+    this.track();
+
+    const span = this.span();
+
+    if (!span) return text.trim() ? this.lose(text) : undefined;
 
     const { from, to } = span;
 
@@ -726,47 +842,57 @@ export class Editor extends Component {
         return this.type(from.el, next, from.offset + text.length);
     }
 
-    const point = ({ el, offset }: Spot): Point => ({
-      run: runs.indexOf(el),
-      offset
-    });
-    const [start, end] = [point(from), point(to)];
+    const { offset } = placeOf(this.current(), from);
 
-    this.change(
-      (now) => {
-        const at = ({ run, offset }: Point) => ({
-          run: idOf(now[run]!).run,
-          offset
-        });
-        return { type: 'replace', from: at(start), to: at(end), text };
-      },
-      { offset: placeOf(runs, from).offset + text.length }
-    );
+    this.change(() => ({ type: 'replace', ...this.points(), text }), {
+      caret: { offset: offset + text.length }
+    });
+  }
+
+  /** The selection, as the file has it: without spaces at the ends of what was typed. */
+  private points(): { from: Point; to: Point } {
+    const { from, to } = this.span()!;
+    const point = ({ el, offset }: Spot) => {
+      const { text, was } = this.drafts.get(this.runOf(el)) ?? {};
+
+      if (text != undefined) {
+        offset -= text.length - text.trimStart().length;
+        offset = Math.max(0, Math.min(offset, was!.length));
+      }
+
+      return { run: idOf(el).run, offset };
+    };
+
+    return { from: point(from), to: point(to) };
   }
 
   private type(el: HTMLElement, text: string, offset: number) {
-    const id = this.runOf(el);
     const hidden = /[\u200b\u2060]/g;
     const typed = text.replace(hidden, '');
 
     if (!typed) return;
 
     offset -= text.slice(0, offset).match(hidden)?.length ?? 0;
-
-    const { was = textOf(el), sent } = this.drafts.get(id) ?? {};
-    const shown = visible(typed);
-    const node = nodeOf(el);
-
-    this.drafts.set(id, { text: typed, was, sent });
-    if (node.data != shown) node.data = shown;
+    this.write(el, typed);
     this.select({ ...placeOf(this.current(), { el, offset }), after: false });
     this.track();
     this.message = '';
+  }
+
+  private write(el: HTMLElement, text: string) {
+    const id = this.runOf(el);
+    const { was = textOf(el), sent } = this.drafts.get(id) ?? {};
+
+    this.drafts.set(id, { text, was, sent });
+    show(el, text);
+    this.schedule();
+  }
+
+  private schedule() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), PAUSE);
   }
 
-  /** Sends what was typed to the server. */
   flush() {
     clearTimeout(this.timer);
 
@@ -810,6 +936,8 @@ export class Editor extends Component {
 
       if (error != 'stale') return this.settled(id, text, error);
     }
+
+    this.schedule();
   }
 
   private settled(id: string, text: string, error?: string) {
@@ -836,45 +964,62 @@ export class Editor extends Component {
       .catch((error) => (this.message = String(error))));
   }
 
-  /** Makes a change that redraws the text, holding back typing until it has. */
-  private change(op: (runs: HTMLElement[]) => Op, caret?: Place) {
+  /** Makes a change that redraws the text, holding back what is done until it has. */
+  private change(
+    op: (runs: HTMLElement[]) => Op,
+    { caret, orElse }: { caret?: Place; orElse?: () => void } = {}
+  ) {
     this.redraw(async () => {
-      const page = this.selected?.block.split(':')[0];
+      let error: string | undefined = 'stale';
 
-      if (!page) return;
-      await this.rendered(page);
+      for (let tries = 0; error == 'stale' && tries < 5; tries++) {
+        const page = this.selected?.block.split(':')[0];
 
-      const runs = this.current();
+        if (!page) return;
+        await this.rendered(page);
 
-      if (!runs.length) return;
+        const runs = this.current();
 
-      const asked = op(runs);
+        if (!runs.length) return;
 
-      if (asked.type == 'split' || asked.type == 'join') {
-        const refused = this.refusal();
+        const asked = op(runs);
 
-        if (refused) return refused;
-        this.dropHeld();
+        if (asked.type == 'split' || asked.type == 'join') {
+          error = this.refusal();
+
+          if (error) break;
+          this.dropHeld();
+        }
+
+        const now = idOf(runs[0]!).page;
+        const reply = await this.server.ask({
+          do: 'apply',
+          page: now,
+          op: asked
+        });
+
+        error = reply.error;
+        if (error) continue;
+
+        const { page: next, caret: moved } = reply;
+
+        if (this.selected && (moved || caret)) {
+          const place = moved
+            ? { offset: moved.offset, after: !moved.offset }
+            : caret!;
+
+          this.selected = {
+            block: moved ? `${next}:${moved.block}` : this.selected.block,
+            anchor: place,
+            focus: place
+          };
+        }
+
+        await this.rendered(next!);
       }
 
-      const reply = await this.server.ask({ do: 'apply', page, op: asked });
-      const { error, page: next, caret: moved } = reply;
-
-      if (error) return error;
-
-      if (this.selected && (moved || caret)) {
-        const place = moved
-          ? { offset: moved.offset, after: !moved.offset }
-          : caret!;
-
-        this.selected = {
-          block: moved ? `${next}:${moved.block}` : this.selected.block,
-          anchor: place,
-          focus: place
-        };
-      }
-
-      await this.rendered(next!);
+      if (error && orElse) orElse();
+      else return error;
     });
   }
 
@@ -891,24 +1036,20 @@ export class Editor extends Component {
     });
   }
 
-  private split() {
-    if (this.busy) return void this.later.push(() => this.split());
+  /** Starts a paragraph, or puts text here where there can't be one. */
+  private split(orElse?: string) {
+    this.act(() => {
+      if (!this.selected) return;
 
-    this.track();
-    this.change(() => {
-      const { from, to } = this.span()!;
-      const point = ({ el, offset }: Spot) => {
-        const { text = '' } = this.drafts.get(this.runOf(el)) ?? {};
-        const lead = text.length - text.trimStart().length;
-
-        return { run: idOf(el).run, offset: Math.max(0, offset - lead) };
-      };
-
-      return { type: 'split', from: point(from), to: point(to) };
+      this.track();
+      this.change(() => ({ type: 'split', ...this.points() }), {
+        orElse: orElse
+          ? () => this.later.unshift(() => this.put(orElse))
+          : undefined
+      });
     });
   }
 
-  /** Joins this paragraph to the one before, or the next one to it. */
   private join(isNext: boolean) {
     const target = (block: string) =>
       Number(block.split(':')[1]) + (isNext ? 1 : 0);
@@ -922,34 +1063,31 @@ export class Editor extends Component {
   }
 
   use(tag: Tag) {
-    if (!this.editing) return;
+    this.act(() => {
+      if (!this.editing) return;
 
-    this.track();
+      this.track();
 
-    if (tag == 'a' && !this.marks.includes('a')) {
-      this.pick();
-      this.linking = true;
-    } else this.format(tag);
+      if (tag == 'a' && !this.marks.includes('a')) {
+        this.pick();
+        this.linking = true;
+      } else this.format(tag);
+    });
   }
 
-  /** Leaves the text as it is, rather than linking it. */
-  unlink() {
+  unlink(isMoved?: boolean) {
     this.linking = false;
+    if (isMoved) this.track();
+    this.host!.focus({ preventScroll: true });
     this.restore();
   }
 
   format(tag: Tag, href?: string) {
     this.linking = false;
     this.pick();
-    this.change(() => {
-      const { from, to } = this.span()!;
-      const point = ({ el, offset }: Spot) => ({ run: idOf(el).run, offset });
-
-      return { type: 'format', from: point(from), to: point(to), tag, href };
-    });
+    this.change(() => ({ type: 'format', ...this.points(), tag, href }));
   }
 
-  /** With only a caret, selects the word it is in. */
   private pick() {
     const { anchor, focus } = this.selected!;
 
@@ -979,44 +1117,42 @@ export class Editor extends Component {
   }
 
   undo(step: number) {
-    this.redraw(async () => {
-      const file = this.shownFile();
-      const to = file ? file.at + step : -1;
-
-      if (!file || to < 0 || to >= file.count) return;
-
-      const { page } = file;
-      const reply = await this.server.ask({ do: 'travel', page, to });
-
-      if (reply.error) return reply.error;
-      await this.rendered(reply.page!);
+    this.go(({ at, count, page }) => {
+      const to = at + step;
+      return to < 0 || to >= count ? undefined : { do: 'travel', page, to };
     });
+  }
+
+  discard() {
+    this.go(({ page }) => ({ do: 'discard', page }));
+  }
+
+  private go(to: (file: Status) => Ask | undefined) {
+    this.act(() =>
+      this.redraw(async () => {
+        const file = this.shownFile();
+        const ask = file && to(file);
+
+        if (!ask) return;
+
+        const { error, page } = await this.server.ask(ask);
+
+        if (error) return error;
+        await this.rendered(page!);
+      })
+    );
   }
 
   save() {
-    void this.flush();
-    void this.queue(async () => {
-      const { error } = await this.server.ask({ do: 'save' });
-      this.message = error ?? this.refusal() ?? '';
+    this.act(() => {
+      void this.flush();
+      void this.queue(async () => {
+        const { error } = await this.server.ask({ do: 'save' });
+        this.message = error ?? this.refusal() ?? '';
+      });
     });
   }
 
-  /** Goes back to what is on disk, which can be undone. */
-  discard() {
-    this.redraw(async () => {
-      const file = this.shownFile();
-
-      if (!file) return;
-
-      const { page } = file;
-      const reply = await this.server.ask({ do: 'discard', page });
-
-      if (reply.error) return reply.error;
-      await this.rendered(reply.page!);
-    });
-  }
-
-  /** Drags the bar by any part that isn't a control. */
   private grab(event: PointerEvent) {
     const bar = event.currentTarget as HTMLElement;
 
@@ -1042,13 +1178,13 @@ export class Editor extends Component {
   }
 
   render() {
-    const { active, at, hasProse, files, message, is: self } = this;
+    const { active, at, denied, hasProse, files, message, is: self } = this;
     const isDirty = files.some((x) => x.at != x.saved);
 
-    if (!hasProse && !active && !isDirty) return null;
+    if (denied || (!hasProse && !active && !isDirty)) return null;
 
     return (
-      <div data-editor>
+      <div data-mdx-editor>
         <Popover />
         <div
           data-bar

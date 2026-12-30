@@ -30,12 +30,64 @@ export const all = () => [
 ];
 export const nodeOf = (el: HTMLElement) =>
   [...el.childNodes].find((x) => x instanceof Text)!;
-export const textOf = (el: HTMLElement) =>
-  el.textContent!.replaceAll('\u00a0', ' ');
-
 /** Spaces a browser would collapse, as ones it won't. */
-export const visible = (text: string) =>
+const visible = (text: string) =>
   text.replace(/^ | $/g, '\u00a0').replace(/ {2}/g, ' \u00a0');
+
+/** What runs hold, which isn't what they show if spaces were made visible. */
+const known = new WeakMap<HTMLElement, { shown: string; text: string }>();
+
+export function textOf(el: HTMLElement) {
+  const shown = el.textContent!;
+  const last = known.get(el);
+
+  if (last?.shown == shown) return last.text;
+
+  known.set(el, { shown, text: shown });
+
+  return shown;
+}
+
+export function show(el: HTMLElement, text: string) {
+  const node = nodeOf(el);
+  const shown = visible(text);
+
+  known.set(el, { shown, text });
+  if (node.data != shown) node.data = shown;
+}
+
+/** What differs between two texts: where it starts, and how much is the same after it. */
+export function difference(from: string, to: string) {
+  const room = Math.min(from.length, to.length);
+  let head = 0;
+  let tail = 0;
+
+  while (head < room && from[head] == to[head]) head++;
+  while (tail < room - head && from.at(-1 - tail) == to.at(-1 - tail)) tail++;
+
+  return { head, tail };
+}
+
+/** Takes back what a browser wrote into a run by itself, and returns the text with it. */
+export function takeBack(el: HTMLElement) {
+  const now = el.textContent!;
+  const { shown, text } = known.get(el) ?? { shown: now, text: now };
+  const { head, tail } = difference(shown, now);
+  const added = now.slice(head, now.length - tail).replaceAll('\u00a0', ' ');
+
+  show(el, text);
+
+  return text.slice(0, head) + added + text.slice(text.length - tail);
+}
+
+/** The place in the page's text under a point of the window. */
+export function pointAt(x: number, y: number): [Node, number] | undefined {
+  const at = document.caretPositionFromPoint?.(x, y);
+  if (at) return [at.offsetNode, at.offset];
+
+  const range = document.caretRangeFromPoint?.(x, y);
+  if (range) return [range.startContainer, range.startOffset];
+}
 
 /** The element to make editable for a block: all of its runs are in it. */
 export function hostOf(runs: HTMLElement[]) {

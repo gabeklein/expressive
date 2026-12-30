@@ -61,6 +61,8 @@ function Formats() {
   );
 }
 
+const focus = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
+
 function Address() {
   const { is: editor } = Editor.get();
 
@@ -75,9 +77,7 @@ function Address() {
         placeholder="Paste or type an address"
         autocomplete="off"
         spellcheck={false}
-        ref={(el: HTMLElement | null) => {
-          el?.focus({ preventScroll: true });
-        }}
+        ref={focus}
         onKeyDown={(event: any) => {
           if (event.key != 'Escape') return;
           event.stopPropagation();

@@ -96,7 +96,6 @@ const change = (find: string, typed: string, from: string, to: string) =>
 const format = (find: string, run: () => Promise<unknown>, from: string, to: string) =>
   saved(async () => { await click(find); await run(); }, from, to);
 
-
 try {
   await until(async () => (await fetch(`http://localhost:${port}/docs`, { headers: { accept: "text/html" } })).ok, 12000);
   await browser.open(`http://localhost:${port}/docs`, profile);
@@ -124,7 +123,7 @@ try {
   const editing = () => browser.eval(`document.querySelector('[contenteditable=plaintext-only]')?.textContent.slice(0, 12) ?? ''`);
 
   await test('edit mode: one click edits any text, and another moves on', async () => {
-    equal(await browser.eval(`document.documentElement.hasAttribute('data-editing')`), true);
+    equal(await browser.eval(`document.documentElement.hasAttribute('data-mdx-editing')`), true);
     await click('A quote that', 0);
     equal(await editing(), 'A quote that');
     await click('first cell', 0);
@@ -137,9 +136,9 @@ try {
   await test('edit mode: escape leaves the text, then the mode', async () => {
     await escape();
     equal(await editing(), '');
-    equal(await browser.eval(`document.documentElement.hasAttribute('data-editing')`), true);
+    equal(await browser.eval(`document.documentElement.hasAttribute('data-mdx-editing')`), true);
     await escape();
-    equal(await browser.eval(`document.documentElement.hasAttribute('data-editing')`), false);
+    equal(await browser.eval(`document.documentElement.hasAttribute('data-mdx-editing')`), false);
     await click('A quote that', 0);
     equal(await editing(), '');
     await browser.eval(`document.querySelector('[data-enter]').click()`);
@@ -418,10 +417,6 @@ try {
     await browser.eval(`(() => { const data = new DataTransfer(); data.setData('text/plain', ' two\\nthree'); data.setData('text/html', '<b>no</b>'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()`);
   }, 'paragraph above.', 'paragraph above. two three'));
 
-
-
-
-
   await test('bar: drags, stays on screen and is remembered', async () => {
     await click('A new paragraph');
     const box = () => browser.eval(`(({ x, y, width, height }) => ({ x, y, width, height }))(document.querySelector('[data-bar]').getBoundingClientRect())`);
@@ -589,6 +584,62 @@ try {
     await type('!');
     await shows('<p>日本!</p>');
   }, 'Pasted two.', 'Pasted two.éx\n\n日本!'));
+
+  await test('focus: a field elsewhere keeps what is typed in it', () => saved(async () => {
+    await browser.eval(`(() => {
+      const field = document.createElement('input');
+      const found = document.createElement('i');
+      field.id = 'field';
+      field.oninput = () => { found.textContent = field.value; };
+      document.querySelector('main, article').append(found);
+      document.body.prepend(field);
+      Object.assign(field.style, { position: 'fixed', top: 0, left: 0, zIndex: 99 });
+    })()`);
+    await click('After the');
+    await end('After the');
+    await type('!');
+    for (const type of ['mousePressed', 'mouseReleased']) await browser.send('Input.dispatchMouseEvent', { type, x: 20, y: 10, button: 'left', clickCount: 1 });
+    await type('hello');
+    await Bun.sleep(500);
+    equal(await browser.eval(`document.querySelector('#field').value`), 'hello');
+    equal(await editing(), '');
+    await browser.eval(`document.querySelector('#field').remove()`);
+    await click('After the');
+  }, 'After the list.', 'After the list.!'));
+  await test('fast: a new paragraph is finished before it is left', () => saved(async () => {
+    await click('After the');
+    await end('After the');
+    await enter();
+    await type('abc');
+    await click('Pasted one');
+    await shows('<p>abc</p>');
+  }, 'After the list.!\n', 'After the list.!\n\nabc\n'));
+  await test('fast: typing stays where it was typed when another text is clicked', () => saved(async () => {
+    await click('abc');
+    await select('abc');
+    await press('b');
+    await key('ArrowRight', 'ArrowRight', 39);
+    await type('ZZ');
+    await click('After the');
+    await shows('<strong>abcZZ</strong>');
+  }, '\nabc\n', '\n**abcZZ**\n'));
+  await test('fast: composes while the text is redrawn', () => saved(async () => {
+    await click('After the');
+    await end('After the');
+    await type('ab');
+    await Bun.sleep(260);
+    await browser.send('Input.imeSetComposition', { text: '日', selectionStart: 1, selectionEnd: 1 });
+    await Bun.sleep(300);
+    await browser.send('Input.insertText', { text: '日本' });
+    await type('c');
+  }, 'After the list.!', 'After the list.!ab日本c'));
+  await test('fast: undo waits its turn', () => saved(async () => {
+    await click('After the');
+    await end('After the');
+    await type('d');
+    await press('z');
+    await type('e');
+  }, 'ab日本c', 'ab日本ce'));
 
   await test('refuses a write from another site or a proxy', async () => {
     const before = read();

@@ -65,7 +65,7 @@ const run = (text: string) =>
   runs().find((x) => x.textContent!.includes(text))!;
 const button = (label: string) =>
   [
-    ...document.querySelectorAll<HTMLButtonElement>('[data-editor] button')
+    ...document.querySelectorAll<HTMLButtonElement>('[data-mdx-editor] button')
   ].find(
     (x) => x.getAttribute('aria-label') == label || x.textContent == label
   )!;
@@ -441,7 +441,7 @@ it('will save, undo and redo from the keyboard', async () => {
   await app.is('One. Two\n');
   command('z', { shiftKey: true });
   key('Enter', { ctrlKey: true });
-  expect(host()).toBe(null);
+  await vi.waitFor(() => expect(host()).toBe(null));
   expect(command('q').defaultPrevented).toBe(false);
   command('z');
   await app.is('One.\n');
@@ -644,7 +644,7 @@ it('will take a correction, and what an input method writes', async () => {
   main.append(document.createElement('i'));
   await wait();
   expect(app.source()).toBe('One two\n');
-  compose('compositionend');
+  fire(host()!, 'compositionend', { data: ' に' });
   await app.is('Two one に\n');
   compose('input', document.body);
 });
@@ -683,8 +683,8 @@ it('will go on typing in and after an address as it becomes a link', async () =>
   await wait();
   type('?');
   clickAt('One');
-  await vi.waitFor(() => expect(message()).toContain('was left out'));
-  await app.is('One https://a.dev/x y\n\nTwo https://b.dev\n');
+  await app.is('One https://a.dev/x y\n\nTwo https://b.dev?\n');
+  expect(message()).toBe('');
 });
 
 it('will say why a change was refused, and take it back on leaving', async () => {
@@ -833,7 +833,7 @@ it('will edit what was dragged over, and format nothing at a space', async () =>
   await app.is('One  -   **three** **four**\n');
 });
 
-it('will leave out what was to follow a change if the text is left', async () => {
+it('will finish what was typed before the text is left', async () => {
   const app = await both('One\n\nTwo\n');
 
   clickAt('One');
@@ -841,19 +841,19 @@ it('will leave out what was to follow a change if the text is left', async () =>
   type('x');
   key('ArrowLeft');
   key('Escape');
-  await wait(50);
-  expect(app.source()).toBe('One\n\nTwo\n');
+  await app.is('One\n\nx\n\nTwo\n');
+  await vi.waitFor(() => expect(host()).toBe(null));
 
   clickAt('Two');
   key('Enter');
-  await app.is('One\n\nTwo\n\n\u200b\u2060\n');
+  await app.is('One\n\nx\n\nTwo\n\n\u200b\u2060\n');
   fire(host()!, 'paste', { clipboardData: { getData: () => '' } });
   fire(host()!, 'input');
   expect(app.source()).toContain('\u200b');
   (host()!.firstChild!.lastChild as Text).data = 'Three';
   getSelection()!.collapse(host()!.firstChild!.lastChild!, 5);
   fire(host()!, 'input');
-  await app.is('One\n\nTwo\n\nThree\n');
+  await app.is('One\n\nx\n\nTwo\n\nThree\n');
 });
 
 it('will send what was typed on a page since left', async () => {
@@ -917,7 +917,7 @@ it('will say what was left out before it was sent', async () => {
   clickAt('One');
   type('!');
   void app.editor.flush();
-  await Promise.resolve();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
   type('?');
   clickAt('Two');
   type('!');
@@ -955,4 +955,252 @@ it('will go on typing before an address as it becomes a link', async () => {
   clickAt('One');
   await app.is('xOne https://a.dev\n\nTwo https://b.dev\n');
   expect(message()).toBe('');
+});
+
+it('will let go of the text when something else takes the focus', async () => {
+  const app = await both('One\n\nTwo\n');
+  const field = document.body.appendChild(document.createElement('input'));
+
+  clickAt('One');
+  field.focus();
+  await vi.waitFor(() => expect(host()).toBe(null));
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  input('deleteContentBackward');
+  field.focus();
+  await app.is('One\n\nx\n\nTwo\n');
+  expect(document.activeElement).toBe(field);
+  await vi.waitFor(() => expect(host()).toBe(null));
+  expect(app.editor.active).toBe(true);
+});
+
+it('will keep what is done quickly in order, and in its place', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  select('One');
+  command('b');
+  key('ArrowRight');
+  type('Z');
+  clickAt('Two');
+  type('Y');
+  command('z');
+  type('X');
+  await app.is('**OneZ**\n\nTwoX\n');
+  key('Enter');
+  input('deleteContentBackward');
+  type('Q');
+  key('Escape');
+  input('deleteContentBackward');
+  await app.is('**OneZ**\n\nTwoXQ\n');
+  expect(message()).toBe('');
+});
+
+it('will go on after something queued fails', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  key('Enter');
+  vi.spyOn(Selection.prototype, 'modify').mockImplementationOnce(() => {
+    throw new Error('Not here');
+  });
+  type('ab');
+  input('deleteContentBackward');
+  type('c');
+  await app.is('One\n\nabc\n');
+});
+
+it('will tell spaces it shows from those in the file', async () => {
+  const app = await both('One\u00a0two\n');
+
+  clickAt('One');
+  type('  x ');
+  expect(run('One').textContent).toBe('One\u00a0two \u00a0x\u00a0');
+  type('!');
+  await app.is('One\u00a0two  x !\n');
+});
+
+it('will start a paragraph though the file changed first', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  app.refuse.apply = ['stale', 'stale'];
+  key('Enter');
+  type('x');
+  await app.is('One\n\nx\n\nTwo\n');
+});
+
+it('will delete across what is becoming a link', async () => {
+  const app = await both('One **two** three\n');
+
+  clickAt('One');
+  type('https://a.dev x');
+  select('x', 'tw');
+  input('deleteContentBackward');
+  await app.is('One https://a.dev **o** three\n');
+});
+
+it('will place what an input method wrote though the page was redrawn', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('ab');
+  void app.editor.flush();
+  fire(host()!, 'compositionstart');
+  await app.is('Oneab\n\nTwo\n');
+  fire(host() ?? document, 'compositionend', { data: '日本' });
+  type('c');
+  await app.is('Oneab日本c\n\nTwo\n');
+
+  fire(document, 'compositionstart');
+  fire(document, 'compositionend', { data: 'x' });
+  key('Enter');
+  fire(host()!, 'compositionstart');
+  fire(host()!, 'compositionend', { data: '語' });
+  await app.is('Oneab日本c\n\n語\n\nTwo\n');
+  fire(host()!, 'compositionstart');
+  fire(host()!, 'compositionend', { data: '' });
+  await app.is('Oneab日本c\n\n語\n\nTwo\n');
+});
+
+it('will take an accent put in by the browser', async () => {
+  const app = await both('One  cafe\u00a0x\n');
+
+  clickAt('One');
+  const node = run('One').lastChild as Text;
+
+  type(' y');
+  node.data = node.data.replace('fe', 'fé');
+  getSelection()!.collapse(node, 9);
+  fire(host()!, 'input');
+  type('!');
+  fire(host()!, 'input');
+  await app.is('One  café!\u00a0x y\n');
+});
+
+it('will go back to the text from the address field', async () => {
+  const app = await both('One two\n');
+
+  clickAt('One', 'wo');
+  command('k');
+  await vi.waitFor(() =>
+    expect(document.activeElement!.nodeName).toBe('INPUT')
+  );
+  clickAt('One');
+  expect(app.editor.linking).toBe(false);
+  expect(document.activeElement).toBe(host());
+  type('!');
+  await app.is('One two!\n');
+});
+
+it('will paste paragraphs as one where there can be no more', async () => {
+  const app = await both('| a | b |\n| - | - |\n| One | Two |\n');
+
+  clickAt('One');
+  fire(host()!, 'paste', { clipboardData: { getData: () => ' x\n\ny' } });
+  await app.is('| a | b |\n| - | - |\n| One x y | Two |\n');
+});
+
+it('will step back where it is not allowed, or has no server', async () => {
+  const app = await both('One\n');
+
+  app.page.emit('vite:ws:disconnect');
+  await vi.waitFor(() => expect(message()).toContain('server is gone'));
+
+  app.close();
+  app.refuse.hello = ['No.'];
+  app.mount();
+  await vi.waitFor(() => expect(app.editor.denied).toBe(true));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-bar]')).toBe(null)
+  );
+  clickAt('One');
+  expect(host()).toBe(null);
+});
+
+it('will leave the page as it was when taken away', async () => {
+  const app = await both('One <Note>x</Note>\n');
+
+  clickAt('One');
+  type('!');
+  dispatchEvent(new Event('pagehide'));
+  await app.is('One !<Note>x</Note>\n');
+  app.close();
+  expect(main.querySelector('[contenteditable]')).toBe(null);
+});
+
+it('will say what was typed into a paragraph that is gone', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  key('ArrowLeft');
+  key('Enter');
+  input('deleteContentBackward');
+  fire(host()!, 'paste', { clipboardData: { getData: () => '' } });
+  clickAt('Two');
+  app.move();
+  main.append('');
+  await vi.waitFor(() => expect(message()).toContain('“x” was left out'));
+  expect(app.source()).toBe('One\n\nTwo\n');
+  expect(host()).toBe(null);
+});
+
+it('will say what was typed but not sent when its text is gone', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  type('!');
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('“One!” was left out'));
+});
+
+it('will not guess where a change goes once the text is divided', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  type(' https://a.dev x');
+  void app.editor.flush();
+  await Promise.resolve();
+  select('dev x');
+  input('deleteContentBackward');
+  await vi.waitFor(() => expect(message()).toContain('was left out'));
+  expect(app.source()).toBe('One https://a.dev x\n');
+});
+
+it('will keep a paragraph empty when nothing visible is put in it', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  key('Enter');
+  await app.is('One\n\n\u200b\u2060\n');
+
+  const node = host()!.firstChild!.lastChild as Text;
+
+  node.data = '\u200b';
+  getSelection()!.collapse(node, 1);
+  fire(host()!, 'input');
+  type('x');
+  await app.is('One\n\nx\n');
+});
+
+it('will hold hot updates while an input method writes', async () => {
+  const app = await both('One\n');
+  const [update] = app.page.listeners('vite:beforeUpdate') as any[];
+
+  clickAt('One');
+  expect(update()).toBe(undefined);
+  fire(host()!, 'compositionstart');
+
+  let isHeld = true;
+
+  void update().then(() => (isHeld = false));
+  await wait();
+  expect(isHeld).toBe(true);
+  type('x');
+  await app.is('Onex\n');
+  expect(isHeld).toBe(false);
 });

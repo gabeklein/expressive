@@ -65,6 +65,7 @@ export default function edit(): Plugin {
   let server: ViteDevServer;
   let providers: Provider[] = [];
   let remote: string | undefined;
+  let base = '/';
   let queue: Promise<unknown> = Promise.resolve();
 
   const isTrusted = ({ socket }: WebSocketClient) =>
@@ -140,7 +141,10 @@ export default function edit(): Plugin {
     apply: 'serve',
     enforce: 'pre',
     api: { expressiveEditor: true },
-    configResolved({ root, plugins }) {
+    configResolved(config) {
+      const { root, plugins } = config;
+
+      base = config.base;
       host.root = root;
       providers = plugins.flatMap(({ api }) => api?.expressiveRanges ?? []);
     },
@@ -184,7 +188,7 @@ export default function edit(): Plugin {
     transformIndexHtml: () => [
       {
         tag: 'script',
-        attrs: { type: 'module', src: `/@id/${START}` },
+        attrs: { type: 'module', src: `${base}@id/${START}` },
         injectTo: 'body'
       }
     ],

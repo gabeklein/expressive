@@ -2,8 +2,8 @@ import type { Ask, Moved, Reply, Status } from './protocol';
 
 /** The page's side of Vite's socket. */
 export interface Hot {
-  on(event: string, listener: (data: any) => void): void;
-  off(event: string, listener: (data: any) => void): void;
+  on(event: string, listener: (data: any) => unknown): void;
+  off(event: string, listener: (data: any) => unknown): void;
   send(event: string, data: unknown): void;
 }
 
@@ -13,7 +13,13 @@ export class Connection {
 
   constructor(private hot: Hot) {}
 
-  listen(on: { moved(data: Moved): void; status(data: Status): void }) {
+  listen(on: {
+    moved(data: Moved): void;
+    status(data: Status): void;
+    lost(): void;
+    /** Before a hot update, which waits for what it returns. */
+    update(): Promise<void> | undefined;
+  }) {
     const moved = (data: Moved) => {
       this.moves.delete(data.to);
       this.moves.set(data.from, data);
@@ -22,10 +28,14 @@ export class Connection {
 
     this.hot.on('expressive-edit:moved', moved);
     this.hot.on('expressive-edit:status', on.status);
+    this.hot.on('vite:ws:disconnect', on.lost);
+    this.hot.on('vite:beforeUpdate', on.update);
 
     return () => {
       this.hot.off('expressive-edit:moved', moved);
       this.hot.off('expressive-edit:status', on.status);
+      this.hot.off('vite:ws:disconnect', on.lost);
+      this.hot.off('vite:beforeUpdate', on.update);
     };
   }
 
