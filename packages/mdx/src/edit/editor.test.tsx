@@ -186,7 +186,8 @@ async function app(files: Record<string, string>) {
         from: runs()[0]!.dataset.edit!.split(':')[0],
         to: 'next',
         runs: [],
-        blocks
+        blocks,
+        lost: []
       }),
     source,
     show: (...names: string[]) => {
@@ -1324,7 +1325,8 @@ it('will go on once told that the page shows a later version', async () => {
     from: 'next',
     to: page,
     runs: [[0, 0]],
-    blocks: [[0, 0]]
+    blocks: [[0, 0]],
+    lost: []
   });
   await Promise.resolve();
   await Promise.resolve();
@@ -2189,4 +2191,124 @@ it('will put the menu above what it is opened from where there is more room', as
     choose('Escape');
     await wait();
   }
+});
+
+const opened = () => vi.waitFor(() => expect(menu()).not.toBe(null));
+
+it('will keep what is typed before a block is there to take it', async () => {
+  const app = await both('One.\n');
+
+  button('Add a block').click();
+  await opened();
+  choose('Enter');
+  await wait();
+  for (const x of ['a', 'Shift', 'b', 'c', 'Backspace', 'Enter', 'd'])
+    key(x, {}, document.body);
+  expect(key('c', { ctrlKey: true }, document.body).defaultPrevented).toBe(
+    false
+  );
+  await app.is('One.\n\nab\n\nd\n');
+
+  button('Add a block').click();
+  await opened();
+  app.refuse.apply = ['no'];
+  choose('Enter');
+  await wait();
+  key('x', {}, document.body);
+  await vi.waitFor(() => expect(message()).toBe('no'));
+  await wait(400);
+  expect(app.source()).toBe('One.\n\nab\n\nd\n');
+});
+
+it('will find a block by what is typed straight after a slash', async () => {
+  const app = await both('One.\n');
+
+  clickAt('One');
+  input('insertParagraph');
+  type('/head');
+  input('insertParagraph');
+  type('Title');
+  await app.is('One.\n\n## Title\n');
+
+  input('insertParagraph');
+  type('/a/');
+  await vi.waitFor(() => expect(field().value).toBe('a/'));
+  choose('Escape');
+
+  type('/x');
+  input('deleteContentBackward');
+  type('//');
+  await app.is('One.\n\n## Title\n\n/\n');
+});
+
+it('will not carry a selection over to other text at undo', async () => {
+  const app = await both('One.\n\nTwo.\n');
+
+  clickAt('Two');
+  plus().click();
+  await opened();
+  find('table');
+  await wait();
+  choose('Enter');
+  await app.is(`One.\n\nTwo.\n\n${TABLE}\n`);
+  command('z');
+  await app.is('One.\n\nTwo.\n');
+  expect(getSelection()!.isCollapsed).toBe(true);
+});
+
+it('will add a block after what was typed before it was chosen', async () => {
+  const app = await both('One.\n');
+
+  clickAt('One');
+  input('insertParagraph');
+  type('x');
+  plus().click();
+  await app.is('One.\n\nx\n');
+  input('insertParagraph');
+  type('y');
+  app.editor.choose('h2');
+  await app.is(`One.\n\nx\n\ny\n\n## ${BLANK}\n`);
+});
+
+it('will add a block to a page whose file changed while the menu was open', async () => {
+  const app = await both('One.\n');
+
+  button('Add a block').click();
+  await opened();
+  await app.write('One.\n\nTwo.\n');
+  expect(menu()).not.toBe(null);
+  find('head');
+  await wait();
+  expect(choose('Enter', { isComposing: true }).defaultPrevented).toBe(false);
+  choose('Enter');
+  await app.is(`One.\n\nTwo.\n\n## ${BLANK}\n`);
+});
+
+it('will close the menu when its page is left', async () => {
+  const app = await open('One.\n', { others: { 'next.mdx': 'Next.\n' } });
+
+  await app.show('page.mdx');
+  app.editor.enter();
+  await wait();
+  button('Add a block').click();
+  await opened();
+  await app.show('next.mdx');
+  await vi.waitFor(() => expect(menu()).toBe(null));
+});
+
+it('will not lose code to a click elsewhere, and give the bar its focus back', async () => {
+  await both('One.\n');
+
+  button('Add a block').click();
+  await opened();
+  find('code');
+  await wait();
+  choose('Enter');
+  await vi.waitFor(() => expect(field('textarea')).not.toBe(null));
+  field('textarea').value = 'a';
+  clickAt('One');
+  await wait();
+  expect(menu()).not.toBe(null);
+  key('Escape', {}, field('textarea'));
+  expect(document.activeElement).toBe(button('Add a block'));
 });

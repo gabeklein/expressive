@@ -56,7 +56,10 @@ async function key(key: string, code = key, windowsVirtualKeyCode = 0, modifiers
 }
 
 const type = async (text: string) => {
-  for (const char of text) await browser.send('Input.dispatchKeyEvent', { type: 'char', text: char, key: char });
+  for (const key of text) {
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+  }
 };
 const end = (text: string) => browser.eval(`getSelection().collapse(${RUN(text)}.firstChild, ${RUN(text)}.textContent.length)`);
 const enter = async () => {
@@ -794,7 +797,10 @@ try {
 
   writeFileSync(FILE, readFileSync(resolve('.github/scripts/edit-probe/app/(docs)/index.mdx')));
   await until(() => browser.eval(`!!${RUN('Hold Command and click')} && !${RUN('ab日本ce')}`));
+  await click('Hold Command', 4);
   await isClean();
+  await escape();
+  await escape();
   await test('menu: a heading from the + beside a paragraph', () => added('Text in a block component.</Callout>', async () => {
     await click('Text in a block', 4);
     await escape();
@@ -881,14 +887,46 @@ try {
     await escape();
     await escape();
   });
+  await test('menu: fast, a slash, a block and its text', () => added('Then this.', async () => {
+    await click('Then this.', 4);
+    await caretIn('Then this.');
+    await end('Then this.');
+    await enter();
+    await type('/quote');
+    await enter();
+    await type('Said at once');
+    await caretIn('Said at once');
+  }, '\n\n> Said at once'));
+  await test('menu: fast, typing after the +', () => added('Then this.', async () => {
+    await click('Then this.', 4);
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('sub');
+    await enter();
+    await type('typed');
+    await caretIn('typed');
+  }, '\n\n### typed'));
+  await test('menu: undoing a table leaves nothing selected', async () => {
+    await click('Then this.', 4);
+    await push('[data-plus][data-open]');
+    await menu();
+    await type('table');
+    await enter();
+    await caretIn('Name');
+    await press('z');
+    await until(() => browser.eval(`!${RUN('What it is')}?.closest('table')?.textContent.startsWith('Name')`));
+    await isClean();
+    equal(await browser.eval(`getSelection().isCollapsed`), true);
+    await escape();
+    await escape();
+  });
   await test('menu: a slash is still one', () => added('Then this.', async () => {
     await click('Then this.', 4);
+    await caretIn('Then this.');
     await end('Then this.');
     await enter();
     await caretIn('');
-    await type('/');
-    await menu();
-    await key('/', 'Slash', 191);
+    await type('//');
     await caretIn('/');
     await type('docs');
   }, '\n\n/docs'));

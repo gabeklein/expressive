@@ -4,7 +4,8 @@ import { BLANK } from './blank';
 import { Connection, type Hot } from './connection';
 import { changesIn, DIFF, Highlighter, selectionIn } from './highlight';
 import type { Op, Point, Tag } from './markdown';
-import { Menu, Plus } from './menu';
+import type { Kind } from './insert';
+import { blocksFor, Menu, Plus } from './menu';
 import {
   all,
   BLOCK,
@@ -67,9 +68,12 @@ interface Adding {
   page: string;
   /** Unless it goes at the end of the page. */
   block?: string;
-  beside: HTMLElement;
-  /** Opened by a slash, which it stands in for. */
-  isTyped?: boolean;
+  /** What the menu is beside, unless it is the text being edited. */
+  beside?: HTMLElement;
+  /** What has been typed to find one. */
+  query: string;
+  /** Code was chosen, and is to be typed in the menu. */
+  isCode?: boolean;
 }
 
 /** An input method writing into the page, and the text as it was before. */
@@ -117,6 +121,8 @@ export class Editor extends Component {
   popover?: HTMLElement;
   plus?: HTMLElement;
   menu?: HTMLElement;
+  /** What was typed while a block is being added and nothing has the caret, for the block alone. */
+  private typed?: (() => void)[];
   /** The block last pointed at or edited. */
   private near = '';
   private drafts = new Map<string, Draft>();
@@ -271,8 +277,14 @@ export class Editor extends Component {
   }
 
   private moved(data: Moved) {
-    if (this.selected)
-      this.selected.block = this.server.latest(this.selected.block, 'blocks');
+    if (this.selected) {
+      const { block } = this.selected;
+      const [page, index] = block.split(':');
+
+      this.selected.block = this.server.latest(block, 'blocks');
+      if (page == data.from && data.lost.includes(Number(index)))
+        this.selected.focus = this.selected.anchor;
+    }
 
     for (const [id, draft] of [...this.drafts]) {
       const now = this.runNow(id);
@@ -399,6 +411,11 @@ export class Editor extends Component {
         if (draft) show(el, draft.text);
       }
 
+    const { adding } = this;
+    const isHere = (x: string) =>
+      this.server.latestPage(x) == this.server.latestPage(adding!.page);
+
+    if (adding && !pages.some(isHere)) this.adding = undefined;
     if (this.selected) this.restore();
     this.place();
     for (const check of [...this.waiting]) check();
@@ -554,9 +571,11 @@ export class Editor extends Component {
     const { adding, menu } = this;
 
     this.point();
-    if (!adding || !menu) return;
+    const beside = adding?.beside ?? this.host;
 
-    const { left, top, bottom } = adding.beside.getBoundingClientRect();
+    if (!menu || !beside) return;
+
+    const { left, top, bottom } = beside.getBoundingClientRect();
     const { offsetWidth, offsetHeight, style } = menu;
     const room = innerHeight - bottom;
     const isAbove = room < offsetHeight + 16 && top > room;
@@ -567,14 +586,14 @@ export class Editor extends Component {
   }
 
   /** Opens the menu of blocks to add one after the text being edited, or at the end of the page. */
-  add(beside: HTMLElement, isTyped = false) {
+  add(beside?: HTMLElement) {
     if (this.adding) return this.cancel();
 
     this.adding = {
       page: this.shownFile()!.page,
       block: this.selected?.block,
       beside,
-      isTyped
+      query: ''
     };
   }
 
@@ -583,25 +602,69 @@ export class Editor extends Component {
 
     const { near, plus } = this;
 
-    this.adding = { page: near.split(':')[0]!, block: near, beside: plus! };
+    this.adding = {
+      page: near.split(':')[0]!,
+      block: near,
+      beside: plus,
+      query: ''
+    };
+  }
+
+  /** The menu a slash opened, which has what is typed after it even before it has the focus. */
+  private slashed() {
+    return this.adding?.beside ? undefined : this.adding;
+  }
+
+  find(query: string) {
+    this.adding = { ...this.adding!, query };
+  }
+
+  choose(kind: Kind) {
+    if (kind != 'code') return this.insert({ kind });
+
+    this.adding = { ...this.adding!, isCode: true };
+    requestAnimationFrame(() => this.place());
   }
 
   /** Closes the menu, and types the slash that opened it if it was meant as one. */
   cancel(text = '') {
-    const isTyped = !!text && this.adding?.isTyped;
+    const { beside } = this.adding!;
 
     this.adding = undefined;
-    if (!this.selected) return;
+    if (!this.selected) return beside?.focus();
 
     this.host?.focus({ preventScroll: true });
     this.restore();
-    if (isTyped) this.put(text);
+    if (text && !beside) this.put(text);
+  }
+
+  /** Keeps a key pressed before there is a caret for it. */
+  private keep({ key, ctrlKey, metaKey }: KeyboardEvent) {
+    if (!this.typed || ctrlKey || metaKey) return false;
+
+    const run =
+      key == 'Enter'
+        ? () => this.split()
+        : key == 'Backspace'
+          ? () => this.erase('deleteContentBackward')
+          : key.length == 1
+            ? () => this.put(key)
+            : undefined;
+
+    if (!run) return false;
+
+    this.typed.push(run);
+    this.later.push(run);
+
+    return true;
   }
 
   insert(what: Omit<Extract<Op, { type: 'insert' }>, 'type' | 'after'>) {
     const { block, page: from } = this.adding!;
+    const typed: (() => void)[] = [];
 
     this.adding = undefined;
+    this.typed = typed;
     this.act(() =>
       this.redraw(async () => {
         let error: string | undefined = 'stale';
@@ -609,7 +672,7 @@ export class Editor extends Component {
         for (let tries = 0; error == 'stale' && tries < 5; tries++) {
           const now = block && this.server.latest(block, 'blocks');
 
-          if (now == '') return 'stale';
+          if (now == '') break;
 
           const reply = await this.server.ask({
             do: 'apply',
@@ -636,6 +699,9 @@ export class Editor extends Component {
           this.restore();
           this.host?.scrollIntoView({ block: 'nearest' });
         }
+
+        this.typed = undefined;
+        if (error) this.later = this.later.filter((x) => !typed.includes(x));
 
         return error;
       })
@@ -981,6 +1047,8 @@ export class Editor extends Component {
     const target = event.target as Element;
 
     if (this.denied || target.closest('[data-mdx-editor]')) return;
+    if (this.menu?.querySelector('textarea')?.value)
+      return (event.preventDefault(), event.stopPropagation());
 
     const { active } = this;
     const wanted = isMac ? event.metaKey : event.ctrlKey;
@@ -1033,6 +1101,7 @@ export class Editor extends Component {
   }
 
   private pressOutside(event: KeyboardEvent) {
+    if (this.keep(event)) return true;
     if ((event.target as Element).closest?.(FIELDS)) return false;
 
     const hasDialog = document.querySelector('dialog[open], [role=dialog]');
@@ -1105,13 +1174,18 @@ export class Editor extends Component {
   private slash() {
     const isBlank = this.current().map(textOf).join('') == BLANK;
 
-    if (isBlank) this.add(this.plus!, true);
+    const slashed = this.slashed();
+
+    if (slashed)
+      slashed.query ? this.find(slashed.query + '/') : this.cancel('/');
+    else if (isBlank) this.add();
     else this.replace('/');
   }
 
   private erase(type: string) {
     if (this.busy) return void this.later.push(() => this.erase(type));
     if (!this.selected) return;
+    if (this.slashed()) return this.cancel();
 
     this.track();
 
@@ -1223,6 +1297,9 @@ export class Editor extends Component {
     ];
 
     this.act(() => {
+      const slashed = this.slashed();
+
+      if (slashed) return this.find(slashed.query + text);
       if (places) this.select(places[0]!, places[1]);
       this.replace(text);
     });
@@ -1452,6 +1529,12 @@ export class Editor extends Component {
   private split(orElse?: string) {
     this.act(() => {
       if (!this.selected) return;
+      const slashed = this.slashed();
+
+      if (slashed) {
+        const [first] = blocksFor(slashed.query);
+        return first && this.choose(first.kind);
+      }
 
       this.track();
       this.change(() => ({ type: 'split', ...this.points() }), {

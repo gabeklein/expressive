@@ -32,6 +32,8 @@ export interface Moved {
   to: string;
   runs: [number, number][];
   blocks: [number, number][];
+  /** Blocks that are gone, and only sent to one nearby. */
+  lost: number[];
 }
 
 export interface Version {

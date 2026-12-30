@@ -384,11 +384,14 @@ export class Versions {
       return isKept ? from.map((x, i) => [x, to[i]!]) : [];
     });
 
+    const kept = new Map(this.pairs(page));
+    const lost = blocks.flatMap(([a]) => (kept.has(a) ? [] : a));
+
     this.page = page;
     this.shown = this.source;
     this.ids.add(page.id);
     if (page.id != old.id)
-      host.tell('moved', { from: old.id, to: page.id, runs, blocks });
+      host.tell('moved', { from: old.id, to: page.id, runs, blocks, lost });
     host.tell('status', this.status);
   }
 }

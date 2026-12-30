@@ -27,6 +27,14 @@ const BLOCKS: {
   { kind: 'hr', label: 'Divider', words: 'line rule hr', Icon: icons.Divider }
 ];
 
+/** The blocks a page can have, by what is typed to find one. */
+export const blocksFor = (query: string) =>
+  BLOCKS.filter(
+    ({ label, words = '', needs }) =>
+      (!needs || isProvided(needs)) &&
+      `${label} ${words}`.toLowerCase().includes(query.trim().toLowerCase())
+  );
+
 const focus = (el: HTMLElement | null) => el?.focus({ preventScroll: true });
 
 /** Adds a block after the one it is beside. */
@@ -55,35 +63,19 @@ export function Plus() {
 /** The blocks there are to add, found by typing. */
 export class Menu extends Component {
   editor = get(Editor);
-  query = '';
   /** Of those found, the one that Enter adds. */
   at = 0;
-  isCode = false;
-
-  private get found() {
-    const query = this.query.trim().toLowerCase();
-
-    return BLOCKS.filter(
-      ({ label, words, needs }) =>
-        (!needs || isProvided(needs)) &&
-        `${label} ${words}`.toLowerCase().includes(query)
-    );
-  }
-
-  private pick(kind: Kind) {
-    if (kind != 'code') return this.editor.insert({ kind });
-
-    this.isCode = true;
-    requestAnimationFrame(() => this.editor.place());
-  }
 
   private press(event: KeyboardEvent) {
-    const { at, editor, found, query } = this;
+    const { at, editor } = this;
+    const { query } = editor.adding!;
+    const found = blocksFor(query);
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     const isSlash = event.key == '/' && !query;
 
+    if (event.isComposing) return;
     if (step) this.at = (at + step + found.length) % (found.length || 1);
-    else if (event.key == 'Enter') found[at] && this.pick(found[at].kind);
+    else if (event.key == 'Enter') found[at] && editor.choose(found[at].kind);
     else if (event.key == 'Escape' || isSlash)
       editor.cancel(isSlash ? '/' : '');
     else return;
@@ -92,7 +84,9 @@ export class Menu extends Component {
   }
 
   protected List() {
-    const { at, found, query, is: self } = this;
+    const { at, editor, is: self } = this;
+    const { query } = editor.adding!;
+    const found = blocksFor(query);
 
     return (
       <>
@@ -108,7 +102,7 @@ export class Menu extends Component {
           value={query}
           ref={focus}
           onInput={(event: any) => {
-            self.query = event.target.value;
+            editor.find(event.target.value);
             self.at = 0;
           }}
           onKeyDown={(event: any) => self.press(event)}
@@ -124,7 +118,7 @@ export class Menu extends Component {
                 if (i == self.at) el?.scrollIntoView({ block: 'nearest' });
               }}
               onPointerMove={() => (self.at = i)}
-              onClick={() => self.pick(kind)}>
+              onClick={() => editor.choose(kind)}>
               <Icon />
               {label}
             </div>
@@ -182,7 +176,7 @@ export class Menu extends Component {
   }
 
   render() {
-    const { editor, isCode, List, Snippet } = this;
+    const { editor, List, Snippet } = this;
 
     return (
       <div
@@ -194,7 +188,7 @@ export class Menu extends Component {
         onMouseDown={(event: any) =>
           event.target.closest('input, textarea') || event.preventDefault()
         }>
-        {isCode ? <Snippet /> : <List />}
+        {editor.adding?.isCode ? <Snippet /> : <List />}
       </div>
     );
   }
