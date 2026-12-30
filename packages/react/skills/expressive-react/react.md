@@ -2,8 +2,8 @@
 
 `@expressive/react` is the React host: a `Component` renders as a React component, `<Component for>` provides a Model to the tree, and function components read it with `Model.get()`.
 
-- Core Model API (properties, reactivity, lifecycle, events): `../expressive-mvc/state/`.
-- Instructions and reactive helpers (`get`, `set`, `ref`, `map`, `has`, `def`): `../expressive-mvc/field/*.md`.
+- Core Model API (properties, reactivity, lifecycle, events): `expressive-mvc/state/`.
+- Instructions and reactive helpers (`get`, `set`, `ref`, `map`, `has`, `def`): `expressive-mvc/field/`.
 - Examples and patterns: `patterns.md`.
 
 ## Exports
@@ -13,7 +13,7 @@
 ## Quick Start
 
 ```tsx
-import { Model, Component, get, set, ref } from '@expressive/mvc';
+import { Component } from '@expressive/mvc';
 import '@expressive/react'; // once, in the entry module
 
 class Counter extends Component {

@@ -108,8 +108,6 @@ const maybe = child.get(Parent, false);
 const user = session.get(User, 5); // User.get(5) from session's context
 ```
 
-### Watch context
-
 ### Owner
 
 ```ts

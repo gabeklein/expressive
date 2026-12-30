@@ -1,4 +1,4 @@
-# Expressive MVC — Patterns
+# Expressive MVC - Patterns
 
 ## Counter
 
@@ -98,7 +98,8 @@ Suspense fits load-once data the view cannot render without. Keep explicit `load
 State about a collection entry lives on the entry's class, spawned thru a `has` pool - not id-keyed records or `(id, value)` methods on the page. The factory takes the API payload (DTO in); the page keeps fetch, the pool, and selection *policy*:
 
 ```tsx
-import { Model, Component, get, has, set } from '@expressive/mvc';
+import { Component, get, has, set } from '@expressive/mvc';
+import type { MouseEvent } from 'react';
 
 class Message extends Component {
   info = set<MessageDto>();   // payload stays one subobject - not exploded per key

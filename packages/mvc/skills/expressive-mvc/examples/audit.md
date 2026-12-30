@@ -47,7 +47,7 @@ function UserSettings() {
       await api.updateUser({ name, email });
       setDirty(false);
     } catch (e) {
-      setError(e.message);
+      setError((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -63,7 +63,7 @@ class UserSettings extends Component {
   name = '';
   email = '';
   saving = false;
-  error = set<string | null>(null);
+  error: string | null = null;
 
   get dirty() {
     return this.name !== original.name || this.email !== original.email;
@@ -76,7 +76,7 @@ class UserSettings extends Component {
       await api.updateUser({ name: this.name, email: this.email });
       // dirty recomputes automatically
     } catch (e) {
-      this.error = e.message;
+      this.error = (e as Error).message;
     } finally {
       this.saving = false;
     }
@@ -108,7 +108,7 @@ const AppContext = createContext<{
 class AppState extends Model {
   user = set<User>();
   theme: 'light' | 'dark' = 'light';
-  notifications = set<Notification[]>([]);
+  notifications: Notification[] = [];
 }
 
 // This component only re-renders when theme changes
