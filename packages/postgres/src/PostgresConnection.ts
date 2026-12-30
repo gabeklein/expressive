@@ -111,7 +111,7 @@ export abstract class PostgresConnection extends Connection {
   }
 
   prepare(from: Builder | string) {
-    const sql = typeof from == "string" ? from : String(new PostgresGenerator(from));
+    const sql = typeof from == "string" ? untyped(from) : String(new PostgresGenerator(from));
 
     const send = async (params?: any[]) => {
       await this.idle();
@@ -472,6 +472,10 @@ function connection(field: Field){
 
 function datatype(field: Field){
   return connection(field)._storage(field);
+}
+
+function untyped(sql: string){
+  return sql.replace(/\b(NOT\s+)?IN\s*\(SELECT NULL WHERE FALSE\)/gi, (_, not) => not ? "<> ALL('{}')" : "= ANY('{}')");
 }
 
 function definition(field: Field){

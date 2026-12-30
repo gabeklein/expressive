@@ -45,6 +45,23 @@ describe("raw", () => {
     expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
     expect(await get`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
   })
+
+  it("will match an empty list against any type", async () => {
+    class Post extends Type {
+      rank = num(null);
+      at = date.created();
+    }
+
+    const { get, list, sql } = (await TestConnection.new([Post])).raw;
+
+    await Post.insert({});
+
+    for (const column of [sql`id`, sql`rank`, sql`at`]) {
+      expect(await get`SELECT id FROM post WHERE ${column} IN ${list([])}`).toEqual([]);
+      expect(await get`SELECT id FROM post WHERE ${column} NOT IN ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT id FROM post WHERE NOT ${column} in ${list([])}`).toHaveLength(1);
+    }
+  })
 })
 
 describe("session", () => {
