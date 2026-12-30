@@ -78,7 +78,8 @@ Options, in any order:
 
 - `null` - nullable; the value is `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills; on Postgres a missing column is tolerated and reads `undefined`.
-- `unique`, `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; on SQLite an existing single-column index on it counts.
+- `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; an existing single-column index on it counts.
+- `unique` - a constraint made with its table or column. `sync` neither adds it to an existing column nor reports it missing.
 - `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
 - `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
 - `internal` - both: never sent or listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.
@@ -92,7 +93,7 @@ Options, in any order:
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
 
-Every helper has `.and(...presets)`: a helper with the same signature and those options applied first, so `const email = str.and(sql.varchar(255), unique)` declares `email = email()` the way the line above does. Types follow every option, preset or given. `date.created()` and `date.updated()` are presets of `date()` and default to `sql.now`. `created` is written on insert only - upserts leave it, and an update giving it fails to compile and throws. It is also the class's [recency](#read-and-write): unfiltered reads take the newest first by it, and a second `created()` on one class throws. `updated` is set to now on every update and upsert that doesn't give it. Underneath they are `{ fixed: true }` and `{ update: sql.now }`, which any column takes; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
+Every helper has `.and(...presets)`: a helper with the same signature and those options applied first, so `const email = str.and(sql.varchar(255), unique)` declares `email = email()` the way the line above does. Types follow every option, preset or given. `date.created()` and `date.updated()` are presets of `date()` and default to `sql.now`. `created` is written on insert only - upserts leave it, and an update giving it fails to compile and throws. It is also the class's [recency](#read-and-write): reads that give no order take the newest first by it, and a second `created()` on one class throws. `updated` is set to now on every update and upsert that doesn't give it, except a `Query` update - assign it there. Underneath they are `{ fixed: true }` and `{ update: sql.now }`, which any column takes; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
 
 `orNull` and `uuid()` are deprecated for `null` and `str(sql.uuid)`.
 
@@ -154,7 +155,7 @@ await Membership.insert({ account: 1, role: "owner" }); // { id: '[1,"owner"]', 
 const owner = await Membership.get([1, "owner"]);
 ```
 
-The arrow lists `this.<field>` reads and nothing else; it runs lazily, so `id` stays on top. `id` is a string - the parts as JSON - typed `Key<[number, string]>`, so it compares by value; read the parts from their fields. `Key` is exported to name it. `get`, `one`, `update` and `delete` take the key or the tuple; `sync` declares `PRIMARY KEY (account_id, role)`. `id` matches or orders by its parts - other operators throw - and `one()` cannot relate to a composite-keyed class.
+The arrow lists `this.<field>` reads and nothing else; it runs lazily, so `id` stays on top. `id` is a string - the parts as JSON - typed `Key<[number, string]>`, so it compares by value; read the parts from their fields. `Key` is exported to name it. `get`, `update` and `delete` take the key or the tuple; `sync` declares `PRIMARY KEY (account_id, role)`. `id` matches or orders by its parts - other operators throw - and `one()` cannot relate to a composite-keyed class.
 
 ## Connect
 
@@ -164,7 +165,7 @@ import { SQLiteConnection } from '@expressive/sql';
 const db = await SQLiteConnection.new([User, Account, Session], "app.db");
 ```
 
-`new(types, ...)` binds each class to the connection. Awaiting it runs `sync`: missing tables are created, missing columns and indexes added, existing ones checked against the classes. A column added to a class appears on reopen, reading `undefined` or its `fallback` on old rows; one that cannot fill existing rows - primary, or `NOT NULL` without a `fallback` - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it. Column type and nullability drift is reported; `sync(true, true)` rebuilds it - Postgres alters the column, SQLite rebuilds the table - and refuses while a row would not fit, like a NULL under `NOT NULL`; SQLite also checks each value converts. A SQLite rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one. SQLite connections enforce foreign keys. `sync(false)` only verifies. `plan(force?)` returns what `sync` would do - `{ steps, problems }`, each step with its `action`, `reason` and `sql` - without doing it. A sync applies in one transaction. Omit the filename for an in-memory database. `await db.close()` releases it and destroys every entity loaded through it.
+`new(types, ...)` binds each class to the connection. Awaiting it runs `sync`: missing tables are created, missing columns and indexes added, existing ones checked against the classes. A column added to a class appears on reopen, reading `undefined` or its `fallback` on old rows; one that cannot fill existing rows - primary, or `NOT NULL` without a `fallback` - is reported and nothing changes. On SQLite, a nullable column defaulting to now is added without the default, inserts filling it, and a required one is reported, as is a `unique` one. Postgres adds these, filling existing rows with the current time. `sync` does not check `unique` on an existing column, a `varchar` length or a relation's `onDelete` and `onUpdate`. Column type and nullability drift is reported; `sync(true, true)` rebuilds it - Postgres alters the column, SQLite rebuilds the table - and refuses while a row would not fit, like a NULL under `NOT NULL`; SQLite also checks each value converts. A SQLite rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one. SQLite connections enforce foreign keys. `sync(false)` only verifies. `plan(force?)` returns what `sync` would do - `{ steps, problems }`, each step with its `action`, `reason` and `sql` - without doing it. A sync applies in one transaction. Omit the filename for an in-memory database. `await db.close()` releases it and destroys every entity loaded through it.
 
 A class no connection binds joins the `Memory` created last, on first use, while it is open - so a test needs only one `Memory.new()`. A connection with `sync` - SQLite, Postgres - takes only the classes listed in `new`. Closing the `Memory` unbinds them; with none open, statements reject with `No database connection`.
 
@@ -246,7 +247,7 @@ export default {
 
 A connection built without a source opens SQLite through the built-in loader the first time something runs outside a session - in a runtime without SQLite that rejects with `SQLiteConnection has no source, and no SQLite loads in this runtime`, so there run everything in a session and never await the connection itself. `session` checks its client before `fn` runs - something that isn't an `Engine`, such as `env` for `env.DB`, rejects at once. Sync the schema from a deploy step, not the request: `sync`, or awaiting the connection, inside a session on an engine other than the connection's own rejects rather than check one request's database against the classes.
 
-Without SQL, `Memory` keeps rows in arrays - for tests, prototypes and small apps. It binds classes like any connection:
+Without SQL, `Memory` keeps rows in arrays - for tests, prototypes and small apps. It binds classes like any connection, and enforces the primary key only - not `unique` or foreign keys, so test those on SQLite in memory:
 
 ```ts
 import { Memory, Type, str } from '@expressive/sql';
@@ -375,10 +376,10 @@ The client gets a stand-in made by the package's `rpc-runtime`: the class body, 
 - An entity your server function returns arrives as the entity a `load` would give, its `set` and `delete` working - when a server module exports its own class, the page uses it, and the class would give this caller its schema; otherwise it is a plain row - so is one of a subclass no module exports. It carries what [`toJSON()`](#entities) sends, whatever its `read` rule says: you returned it. A client subclass isn't made - you get a `Note`, not the page's `Shown`.
 - A `one()` relation loads on its first read, lazy or not: `user.team` suspends, then is the `Team` - a component or effect waits. The first read loads that relation for every entity that came with this one, in one request of 1000 ids at most - a list takes one, not one a row. Its `read` rule applies; one refused, or a row not found, throws from the read until the `User` is loaded again. In an event handler, load the team first - `await Team.one({ id: user.columns.team })`; a spread copy, `{ ...user }`, reads every property, so copy `user.columns`.
 - The page need not import `Team`: its entities then come through `User`'s server, by `Team`'s own rules - `set` and `delete` too. No gate of `Team`'s folder runs. A page that does import it, and is let past its gate, asks `Team`'s server instead. One no rule of `Team` serves this caller, or with a `static server` of its own the page doesn't import, throws from the read, naming it. `user.columns` is the row with the id alone, as JSON and server functions get it, and so are `query` rows. A `many()` relation isn't sent - `load` the other class by this one.
-- `get(id)`, `new`, `where`, `count`, writes by filter and insert options throw, naming the method.
+- `load` is the read for entities here. `get(id)`, `new`, `where`, `count`, `query` with a callback or `from`, writes by filter and insert options throw, naming the method.
 - A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
 - A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
-- A read sends 1000 rows at most. One matching more is refused as `invalid` - give a limit and page with an offset.
+- A read sends 1000 rows at most. One matching more is refused as `invalid` - page with `load(where, limit, offset)`.
 - A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
 - The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
@@ -553,7 +554,7 @@ class Post extends Type {
 }
 ```
 
-`author = one(Other)` stores `author_id` - `{ column }` names another, and two fields on one column throw - and loads the related entity with its parent; with `lazy`, on first read. A related entity is a reference: shared by every parent pointing at its row, never owned or destroyed by them. `set`, an insert or a filter takes an entity, an id or a row. A row without an `id` in a filter matches by its fields; one giving none a value, as `{ author: { name: undefined } }`, throws. When no such row exists the condition matches nothing, `notEqual` and `notIn` included; `isIn` still matches by the others it lists.
+`author = one(Other)` stores `author_id` - `{ column }` names another, and two fields on one column throw - and loads the related entity with its parent; with `lazy`, on first read. `{ onDelete: "cascade", onUpdate }` set the foreign key's actions in SQL. A related entity is a reference: shared by every parent pointing at its row, never owned or destroyed by them. `set`, an insert or a filter takes an entity, an id or a row. A row without an `id` in a filter matches by its fields; one giving none a value, as `{ author: { name: undefined } }`, throws. When no such row exists the condition matches nothing, `notEqual` and `notIn` included; `isIn` still matches by the others it lists.
 
 `many(Other, key?)` is the [list](#lists) of the entities pointing back - `Other.where({ [key]: this })`, kept for the entity's life. Reading the field selects nothing; awaiting it, or reading `length` or an index, loads it once. `where`, `query`, `one` and `count` narrow it without loading it; `insert` creates the entity as `Type.new` does, foreign key filled, and adds it. `key` is needed only when `Other` has more than one relation to this class.
 
@@ -685,7 +686,7 @@ const titles = await Query(where => {
 - Return a column for its values, an object for rows of that shape, a table for its rows - frozen, a table as from `query` at any depth (`undefined` for a missing left join).
 - `where(...conditions)` groups them with `or`; a group inside a group alternates to `and`.
 - Comparisons: `equal`, `not`, `over`, `under` (`true` for or-equal), `in`.
-- A `one()` relation joins on access: inner when required, left when nullable or read through a left join. A condition on its columns filters rows. `where(Other)` joins another table, `where(Other, true)` left joins it.
+- A `one()` relation joins on access: inner when required, left when nullable or read through a left join. A condition on its columns filters rows. `where(Other)` joins another table - on SQL it needs a condition tying it to the others, `where(other.email).equal(user.email)` - `where(Other, true)` left joins it.
 - `query.one()` resolves the first row, `query.one(true)` throws without one.
 - `where(table).match({ kind, file })` adds an `equal` per key; a relation also takes a table - `match({ author: user })` - on a server, not a client.
 - `sql.now` renders as the database's current time, matching the column it meets.
@@ -711,7 +712,7 @@ await Query(where => {
 });
 ```
 
-A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A function returned from the callback makes a template, built once:
+A write resolves the rows affected, and may filter through joined tables. An insert here generates no uuid key, and on `Memory` fills no defaults - `insert` and `new` do. On SQL a query writes to one table, and an update or delete takes no limit or order. A function returned from the callback makes a template, built once:
 
 ```ts
 const byName = Query(where => (name: string) => {
@@ -737,9 +738,9 @@ const admins = User.query((user, where) => {
 console.log(String(admins));
 ```
 
-`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL - in a condition, kept within that condition by parentheses. `Memory` runs everything but raw SQL.
+`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL as a value - in a condition, kept within that condition by parentheses. `Memory` runs everything but raw SQL.
 
-A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
+A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list - empty, `IN` matches nothing, though on Postgres only for a text column.
 
 ```ts
 const { get, sql, all, list } = db.raw;
@@ -889,7 +890,7 @@ class Upload extends Type {
 Anything else - a promise, an array, an entity - fails the request. So does a filter matching a relation by an object without an id - give an entity or an id.
 
 - A class without `read` can't be read, and one without `write` can't be written - neither implies the other.
-- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client or the field's default. An update or delete reaches only rows inside it, and an update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default alone.
+- A filter joins a read's conditions. An insert is refused unless the row it would write matches the filter - a rule checks a row and never fills it, so a property it names comes from the client or the field's default. An update or delete reaches only rows inside it - one outside is left unchanged with no error, though the page's entity still takes the values or is destroyed, so show an edit only on rows the caller may write. An update may write a property it names only with a value matching it. A property a `write` rule names and `expose` hides comes from the field's default alone.
 - A filter holding an `undefined` value refuses, where a query would drop the condition - so `{ owner: caller().user }` serves nothing to a caller with no user.
 - An upsert that updates on conflict must pass `write` for `"update"` as well as `"insert"` - it may write a property that rule names only with a value matching it - and returns the row only where `read` covers it. A plain insert returns the row it wrote either way.
 - An upsert's conflict target is the id - every part of a composite key - or one `unique` property - any other is `invalid`. Upserts on other targets belong in server code.
@@ -975,7 +976,7 @@ await client.query(`UPDATE task SET title = 'Final' WHERE id = $1`, [task.id]);
 - A delete destroys the entity.
 - An insert changes nothing loaded.
 
-`Memory` reports every write, floor or `Query`. Postgres uses LISTEN/NOTIFY: `sync` installs a trigger per table (Postgres 14+) - see [`@expressive/postgres`](../postgres). Listening holds a client from the first load until `close()`; where that can't be - a serverless runtime, a transaction-mode pooler - pass `{ live: false }`. Loaded entities then change only through `entity.set`, `Type.update` and deletes by id on that connection - a `Query` write, or another client's, leaves them as they were; read them again with `where`, `query` or in a fresh [session](#sessions). `sync` still installs the triggers - replacing their function and each table's trigger every time it runs - and every write still sends its full row through `pg_notify`, harmless with nobody listening. SQLite has no live rows: neither `node:sqlite` nor `bun:sqlite` exposes an update hook.
+`Memory` reports every write, floor or `Query`. Postgres uses LISTEN/NOTIFY: `sync` installs a trigger per table (Postgres 14+) - see [`@expressive/postgres`](../postgres). Listening holds a client from the first statement through a bound class until `close()`; where that can't be - a serverless runtime, a transaction-mode pooler - pass `{ live: false }`. Loaded entities then change only through `entity.set`, `Type.update` and deletes by id on that connection - a `Query` write, or another client's, leaves them as they were; read them again with `where`, `query` or in a fresh [session](#sessions). `sync` still installs the triggers - replacing their function and each table's trigger every time it runs - and every write still sends its full row through `pg_notify`, harmless with nobody listening. SQLite has no live rows: neither `node:sqlite` nor `bun:sqlite` exposes an update hook.
 
 ## Datatypes
 
@@ -1074,7 +1075,7 @@ await Item.query();
 
 ## Deprecated
 
-`Type.load(where?, limit?, offset?)`, and `load` on a `many()` relation, are deprecated: `await Type.where(filter, limit)` resolves the same entities, and awaiting a relation loads it. They still work and resolve a plain array.
+`Type.load(where?, limit?, offset?)`, and `load` on a `many()` relation, are deprecated: `await Type.where(filter, limit)` resolves the same entities, and awaiting a relation loads it. They still work and resolve a plain array. `load` stays the read for a class [a page imports](#from-a-server-module), where `where` throws.
 
 `@expressive/sqlite` is deprecated: `@expressive/sql` includes the SQLite connection. Install `@expressive/sql` and change the import:
 
