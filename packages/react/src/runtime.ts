@@ -2,6 +2,7 @@ import type { Component } from '@expressive/mvc';
 import { watch } from '@expressive/mvc/observable';
 import { pending } from '@expressive/mvc';
 import type { Context } from './context';
+import { refresh, writer, type Caused } from './writer';
 
 interface Settle {
   waiting?: (() => void)[];
@@ -9,7 +10,7 @@ interface Settle {
   release(): void;
 }
 
-interface Setup {
+interface Setup extends Caused {
   rendered: number;
   revision: number;
   mounted?: boolean;
@@ -118,6 +119,7 @@ export function useSetup<T extends Setup>(
     if (!current.rendered)
       current.commit = init(current, () => {
         current.revision++;
+        current.cause = writer();
       });
 
     return current.rendered++;
@@ -207,12 +209,13 @@ export function useHook<T = void>(
   teardown?: () => void
 ) {
   const [current, tick, update] = useSetup<Hook<T>>((self, reset) => {
+    const update = () => self.update!.deref()!((x) => x + 1);
     const mount = callback((next) => {
       self.output = next;
 
       if (self.mounted) {
         claim();
-        self.update?.deref()!((x) => x + 1);
+        refresh(self, update);
       }
       else if (self.update) self.queued = true;
     }, reset);
@@ -222,7 +225,7 @@ export function useHook<T = void>(
 
       if (self.queued) {
         self.queued = false;
-        self.update!.deref()!((x) => x + 1);
+        update();
       }
 
       return cleanup;
