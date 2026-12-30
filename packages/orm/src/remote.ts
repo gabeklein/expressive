@@ -1,12 +1,13 @@
-import { Connection, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, HOOKED, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
+import { pointer, relations } from './many';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { ordering, root, select, Type } from './Type';
+import { guarded, ordering, rewrite, root, select, stepped, tally, Type } from './Type';
 import { query } from './query/unpack';
-import { buildConstraints, Where } from './where';
+import { buildConstraints, ordered, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
@@ -235,7 +236,8 @@ async function answer(
   request: Remote.Request,
   shared?: readonly string[],
   check?: (request: Remote.Request) => unknown,
-  decoded?: boolean
+  decoded?: boolean,
+  counted?: boolean
 ): Promise<unknown> {
   const scope = allowed(type, request.op);
   const primary = type.fields.get("id")!;
@@ -426,6 +428,10 @@ async function answer(
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...scope] as Type.Constraint[];
+
+        if (counted)
+          return await tally(type, where);
+
         const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || type.fields.get(name)!.read) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
@@ -445,26 +451,51 @@ async function answer(
         if (keyed && scope.length + takeover.length && await found([]) != await found([...scope, ...takeover]))
           throw outside();
 
-        const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
+        const onto = keyed ? await upsert(type, conflict!) : undefined;
+        const held = !!onto?.update && scope.length + takeover.length > 0;
+
+        const merge = async () => {
+          const given = own(request.data, true);
+          const column = (name: string) => type.fields.get(name)!.column;
+          const names = conflict!.update!.filter(name => onto!.update!.includes(column(name)));
+          const data = Object.fromEntries(names.map(name => [name, given[name] ?? prepared![column(name)] ?? null]));
+
+          if (!await rewrite(type, [...existing, ...scope, ...takeover], data as any))
+            throw outside();
+
+          return (await select(type, existing, 1))[0];
+        };
+
+        const { around, insert } = HOOKED.get(type.connection)!;
+        const inserted = await (held
+          ? around("insert", type.ref, async () => await insert(type.ref, prepared!, true, { on: onto!.on }) ?? merge(), undefined, prepared)
+          : type.connection.insert(type.ref, prepared!, request.returns, onto));
 
         if (!request.returns || !inserted || !returned)
           return;
 
-        if (returned.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1)).length)
-          return;
+        const [shown] = returned.length ? await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1) : [inserted];
 
-        return await out(inserted);
+        return shown && await out(shown);
       }
 
       case "update":
       case "remove": {
-        if (scope.length && !(await select(type, [["id", "=", key], ...scope], 1)).length)
-          throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
+        const data = request.op == "update" ? own(request.data) as any : undefined;
 
-        if (request.op == "remove")
-          return void await type.delete(key as any);
+        if (scope.length) {
+          const inside = (await select(type, [["id", "=", key], ...scope], 1)).length && await guarded(type, key as Connection.Key, scope, data);
 
-        await type.update(key as any, own(request.data) as any);
+          if (!inside)
+            throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
+        }
+        else if (data)
+          await type.update(key as any, data);
+        else
+          await type.delete(key as any);
+
+        if (!data)
+          return;
 
         const [stored] = shown ? await select(type, [["id", "=", key], ...shown], 1) : [];
 
@@ -485,32 +516,66 @@ function schema(type: Entity){
   const found = reached(type);
   const related: Record<string, unknown> = {};
 
-  for (const next of found)
+  for (const next of reached(type, true))
     if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
         related[next.name] = { ...described(next), at: placed(next) };
       }
       catch {}
 
-  return { ...own, at: placed(type), related };
+  const order = ordering(type, []).filter(([key]) => key == "id" || type.fields.get(key)!.read);
+
+  return { ...own, at: placed(type), related, many: lists(type), order: stepped(type, order) };
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
 const answered = (type: Entity) => (type as unknown as typeof Type)["server"] === Type["server"];
 
-/** `type` and each class the relations a client sees lead to. */
-function reached(type: Entity){
+/** `type` and each class the relations a client sees lead to - through `many()` too, unless `ones`. */
+function reached(type: Entity, ones?: boolean){
   const found = new Set([type]);
 
-  for (const { fields } of found) {
+  for (const next of found) {
+    const { fields } = next;
     const parts = fields.get("id")!.parts || [];
 
     for (const field of fields.values())
       if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
         found.add(field.entity as Entity);
+
+    if (!ones)
+      for (const [, { type }] of relations(next))
+        if (answered(type as Entity))
+          found.add(type as Entity);
   }
 
   return found;
+}
+
+/** The `many()` relations this caller may read, by property - one with a condition by name only, which stays here. */
+function lists(type: Entity){
+  const found = reached(type);
+  const many: Record<string, object> = {};
+
+  for (const [key, relation] of relations(type)) {
+    const other = relation.type as Entity;
+
+    if (called(found, other.name) !== other)
+      continue;
+
+    try {
+      allowed(other, "select");
+
+      const by = pointer(relation, type);
+      const constraints = buildConstraints(relation.where || {});
+      const open = constraints.every(ordered) && [by, ...constraints.map(([key]) => key)].every(key => key == "id" || other.fields.get(key)?.read);
+
+      many[key] = { to: other.name, at: placed(other), ...open && { by, order: constraints.map(([key, op]) => [key, op]) } };
+    }
+    catch {}
+  }
+
+  return Object.keys(many).length ? many : undefined;
 }
 
 /** The one class of `found` named `name` - none if two are. */
@@ -578,6 +643,12 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
 
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
+
+    if (op == "count") {
+      const { limit, offset, ...counted } = request as Remote.Values;
+
+      return { data: await answer(type as Entity, valid({ ...counted, op: "select" }), undefined, undefined, true, true) };
+    }
 
     if (op == "schema" || op == "query")
       valid({ ...request as object, op: "select", where: [] });

@@ -418,7 +418,12 @@ function watch<T extends object, R>(
     }
 
     function run(release?: (update?: boolean | null) => void) {
-      if (previous !== latest) unobserve(latest!);
+      if (previous !== latest) {
+        const read = previous && latest!.watching.size;
+
+        unobserve(read ? previous! : latest!);
+        if (read) previous = latest;
+      }
 
       const proxy = observe(target, onUpdate, argument === true);
       const current = latest = (proxy as Observed)[Observing]!;

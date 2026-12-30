@@ -125,6 +125,39 @@ describe('effect', () => {
     expect(listeners.size).toBe(initial);
   });
 
+  it('will follow keys read after a callback returns', async () => {
+    class Test extends Model {
+      foo = 0;
+      bar = 0;
+    }
+
+    const test = Test.new();
+    const didRun = vi.fn();
+    let current!: Test;
+
+    watch(test, ($) => {
+      current = $;
+      didRun();
+    }, false);
+
+    void current.foo;
+    test.foo++;
+    await flushMicrotasks();
+
+    void current.bar;
+    test.bar++;
+    await flushMicrotasks();
+    expect(didRun).toBeCalledTimes(3);
+
+    test.bar++;
+    await flushMicrotasks();
+    expect(didRun).toBeCalledTimes(4);
+
+    test.foo++;
+    await flushMicrotasks();
+    expect(didRun).toBeCalledTimes(4);
+  });
+
   it('will release listeners of a suspended attempt', async () => {
     class Test extends Model {
       foo = 0;

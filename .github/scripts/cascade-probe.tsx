@@ -250,6 +250,41 @@ check('stylesheet recreated', getComputedStyle(second.querySelector('u')!).color
 second.querySelector('input')!.focus();
 check('group anchor recreated', getComputedStyle(second.querySelector('label b')!).color, 'rgb(14, 14, 14)');
 
+class Dark extends Css {
+  readonly $dark = ':is([data-mode="dark"], [data-mode="dark"] *)';
+}
+
+function Pill() {
+  return <button>pill</button>;
+}
+
+Dark.use({ $dark: { _button: { color: 'rgb(17, 17, 17)' } } })(Pill, {});
+
+function Self() {
+  return <div _row><p _row>row</p><b _cell>cell</b></div>;
+}
+
+style(Self, {
+  ':not(.off)': {
+    _row: { color: 'rgb(18, 18, 18)', '::before': { content: '"on"' }, ':not(.no)': { _cell: { color: 'rgb(19, 19, 19)' } } }
+  }
+});
+
+const mode = document.body.appendChild(document.createElement('div'));
+mode.dataset.mode = 'dark';
+render(<><Pill /><Self /></>, mode);
+
+const colors = (...tags: string[]) => tags.map((tag) => getComputedStyle(mode.querySelector(tag)!).color).join(' ');
+
+check('pack state rule on a root', colors('button'), 'rgb(17, 17, 17)');
+check('root state rule on the root, a descendant and one deeper', colors('div', 'p', 'b'), 'rgb(18, 18, 18) rgb(18, 18, 18) rgb(19, 19, 19)');
+check('root state rule on the root pseudo-element', getComputedStyle(mode.querySelector('div')!, '::before').content, '"on"');
+
+mode.dataset.mode = 'light';
+mode.querySelector('div')!.classList.add('off');
+
+check('root state off', String(/1[789]/.test(colors('button', 'div', 'p', 'b'))), 'false');
+
 const host = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
 render(<><Outer /><Swatch /></>, host);
 

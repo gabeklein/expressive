@@ -75,6 +75,14 @@ type Codecs = ReadonlyMap<Function, Connection.Codec>;
 type Registered = { type: Type.Class; handler: Type.On<any> };
 type Hook = "insert" | "update" | "delete";
 
+/** What `hook` keeps of a connection - its hooks around any write, and the driver's own insert. */
+interface Hooked {
+  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
+  insert: Connection["insert"];
+}
+
+const HOOKED = new WeakMap<object, Hooked>();
+
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
@@ -245,6 +253,8 @@ function hook(connection: Connection){
 
     return result;
   }
+
+  HOOKED.set(connection, { around, insert: (...args) => insert.apply(connection, args) });
 
   Object.defineProperties(connection, {
     insert: {
@@ -630,4 +640,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REGISTERED, VIEW };

@@ -2,7 +2,8 @@ import { Model } from '@expressive/mvc';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Type as Thin } from './rpc-runtime';
-import { date, json, key, num, str } from './fields';
+import { date, internal, json, key, num, str } from './fields';
+import { many } from './many';
 import { Memory } from './memory';
 import { one } from './one';
 import { Type } from './Type';
@@ -82,6 +83,7 @@ describe("schema", () => {
         related: { Author: { name: "Author", key: ["id"], fields: expect.anything(), at: expect.stringMatching(/\/Author$/) } },
         at: expect.stringMatching(/\/Note$/),
         key: ["id"],
+        order: [["id", "desc"]],
         fields: {
           id: { type: "num", optional: true },
           title: { type: "str" },
@@ -901,6 +903,255 @@ describe("relation", () => {
   });
 });
 
+describe("list", () => {
+  type Caller = "ann" | "bob" | undefined;
+
+  let caller: Caller;
+
+  async function claims(imported = true){
+    caller = "ann";
+
+    class Claim extends Ruled {
+      name = str();
+      statuses = many(Status);
+      ranked = many(Status, { rank: asc(), text: desc() });
+      flagged = many(Status, { hidden: "SECRET" });
+      audits = many(Audit);
+      kept = many(Kept);
+      elsewhere = many(Elsewhere);
+    }
+
+    class Status extends Ruled {
+      claim = one(Claim);
+      text = str();
+      rank = num({ fallback: 0 });
+      owner = str({ fallback: "ann" });
+      hidden = str({ fallback: "SECRET" }, internal);
+      notes = many(Note);
+    }
+
+    class Note extends Ruled {
+      status = one(Status);
+      text = str();
+    }
+
+    class Audit extends Ruled {
+      claim = one(Claim);
+    }
+
+    class Kept extends Ruled {
+      claim = one(Claim);
+      static read = () => true;
+      static server = () => async () => ({ data: "own" });
+    }
+
+    class Elsewhere extends Ruled {
+      claim = one(Claim);
+      made = date.created();
+    }
+
+    Memory.new({ Claim, Status, Note, Audit, Kept });
+    Memory.new({ Elsewhere });
+    Claim.read = Note.read = Elsewhere.read = Elsewhere.write = () => true;
+    Status.read = Status.write = () => ({ owner: caller });
+
+    const first = await Claim.new({ name: "One" });
+    const second = await Claim.new({ name: "Two" });
+
+    for (const [claim, text, rank, owner] of [[first, "A", 1, "ann"], [first, "B", 2, "ann"], [first, "C", 2, "bob"], [second, "D", 1, "ann"]] as const)
+      await Status.insert({ claim: claim.id, text, rank, owner });
+
+    await Note.insert({ status: 1, text: "deep" });
+
+    const page = stand(Claim);
+    const status = imported ? stand(Status) : undefined;
+    const [claim] = await page.type.load({ id: asc() });
+
+    await status?.type.load({}, 1);
+
+    return { claim, Elsewhere, Status, page, status };
+  }
+
+  const texts = (list: Any[]) => list.map(x => x.text);
+
+  it("will hold what a filter matches, count it without loading and narrow it", async () => {
+    const { status } = await claims();
+    const { type, send } = status!;
+
+    send.mockClear();
+
+    const list = type.where({ rank: asc() });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await list.count()).toBe(3);
+    expect(await type.count({ text: "D" })).toBe(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(texts(await list)).toEqual(["A", "D", "B"]);
+    expect(texts(await list.where({ rank: 2 }))).toEqual(["B"]);
+    expect(await list).toBe(list);
+    expect(() => type.where()).toThrow("Status.where() needs a filter - pass true for every row.");
+    await expect(type.count({ hidden: "SECRET" })).rejects.toThrow("Status.hidden isn't available to clients");
+    await expect(send({ v: 1, op: "count", where: [["hidden", "=", "SECRET"]] })).resolves.toMatchObject({ error: { code: "unknown" } });
+  });
+
+  it("will read a relation, follow what is inserted and deleted, and place each by every order", async () => {
+    const { claim } = await claims();
+
+    class Page extends Model {
+      claim = claim;
+    }
+
+    const seen: string[][] = [];
+
+    Page.new().get(($: Any) => {
+      seen.push(texts($.claim.ranked));
+    });
+
+    await vi.waitFor(() => expect(seen).toEqual([["A", "B"]]));
+
+    const added = await claim.ranked.insert({ text: "BB", rank: 2 });
+
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual(["A", "BB", "B"]));
+    expect(added.columns.claim).toBe(claim.id);
+    expect(added.claim).toBe(claim);
+
+    await added.delete();
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual(["A", "B"]));
+  });
+
+  it("will read again when opened, for rows written elsewhere", async () => {
+    const { claim, Status } = await claims();
+
+    expect(texts(await claim.statuses)).toEqual(["B", "A"]);
+    await Status.insert({ claim: claim.id, text: "E" });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+
+    const seen: string[][] = [];
+
+    class Page extends Model {
+      claim = claim;
+    }
+
+    Page.new().get(($: Any) => {
+      seen.push(texts($.claim.statuses));
+    });
+
+    await vi.waitFor(() => expect(seen).toEqual([["B", "A"], ["E", "B", "A"]]));
+    vi.restoreAllMocks();
+  });
+
+  it("will read and write a class the page does not import, by its own rules", async () => {
+    const { claim, page } = await claims(false);
+    const added = await claim.statuses.insert({ text: "E" });
+
+    expect(added.columns).toMatchObject({ claim: claim.id, text: "E", owner: "ann" });
+    expect(texts(await claim.statuses)).toEqual(["E", "B", "A"]);
+    expect(await claim.statuses.count()).toBe(3);
+    expect(texts(await claim.statuses[2].notes)).toEqual(["deep"]);
+    await expect(claim.statuses[2].notes.insert({ text: "X" })).rejects.toThrow("Note can't take an insert.");
+    await expect(page.send({ v: 1, of: "Status", op: "insert", data: { claim: 1, text: "X", owner: "bob" } })).resolves.toMatchObject({ error: { code: "denied" } });
+  });
+
+  it("will wait for the schema of a class still being imported", async () => {
+    const { claim, Status } = await claims(false);
+    const { type } = stand(Status);
+
+    expect((await claim.statuses)[0]).toBeInstanceOf(type);
+  });
+
+  it("will go through the class it is on if the related one's import is refused", async () => {
+    const { claim } = await claims(false);
+
+    Thin["client"]({ address: "/api/refused", name: "Status" }, async () => {
+      throw new Error("Forbidden");
+    });
+
+    expect(await claim.statuses.count()).toBe(2);
+  });
+
+  it("will drop a row deleted through a subclass or a class imported later", async () => {
+    const { claim, Status } = await claims(false);
+    const list = await claim.statuses;
+    const { type } = stand(Status);
+
+    class Shown extends type {}
+
+    const [shown] = await (Shown as Any).load({ text: "A" });
+    const [other] = await type.load({ text: "B" });
+
+    await shown.delete();
+    expect(texts(list)).toEqual(["B"]);
+    await other.delete();
+    expect(texts(list)).toEqual([]);
+  });
+
+  it("will not name a relation when two classes reached share its name", async () => {
+    const [One, Two] = [1, 2].map(() => {
+      class Same extends Ruled {
+        owner = one(Owner);
+      }
+
+      return Same;
+    });
+
+    class Owner extends Ruled {
+      ones = many(One);
+      twos = many(Two);
+    }
+
+    Memory.new({ Owner, One, Two });
+    Owner.read = One.read = Two.read = () => true;
+
+    const { send } = stand(Owner);
+
+    expect(((await send({ v: 1, op: "schema" })) as Any).data.many).toBeUndefined();
+    await expect(send({ v: 1, op: "select", of: "Same", where: [] })).resolves.toMatchObject({ error: { code: "unknown" } });
+  });
+
+  it("will list on another connection, newest first", async () => {
+    const { claim, Elsewhere } = await claims();
+    const { elsewhere } = claim;
+
+    await Elsewhere.insert({ claim: claim.id, made: new Date(Date.now() + 1e6) });
+    expect(await elsewhere.count()).toBe(1);
+    await elsewhere;
+    await elsewhere.insert({});
+    expect(elsewhere.map((x: Any) => x.id)).toEqual([1, 2]);
+  });
+
+  it("will reach only what the related class's rules allow, whatever is sent", async () => {
+    const { claim, page } = await claims();
+
+    expect(texts(await claim.statuses)).not.toContain("C");
+    await expect(claim.statuses.insert({ text: "X", owner: "bob" })).rejects.toThrow("outside its rule");
+    await expect(page.send({ v: 1, op: "count", of: "Status", where: [] })).resolves.toEqual({ data: 3 });
+    await expect(page.send({ v: 1, op: "count", of: "Status", where: [["owner", "=", "bob"]] })).resolves.toEqual({ data: 0 });
+
+    for (const of of ["Audit", "Kept", "Missing"])
+      for (const op of ["select", "count", "schema"])
+        await expect(page.send({ v: 1, op, of, where: [] })).resolves.toMatchObject({ error: { code: expect.stringMatching(/unknown|denied/) } });
+
+    caller = undefined;
+    await expect(page.send({ v: 1, op: "count", of: "Status", where: [] })).resolves.toMatchObject({ error: { code: "denied" } });
+  });
+
+  it("will send nothing of a filter, nor name a relation this caller can't read", async () => {
+    const { claim, page } = await claims();
+    const { data }: Any = await page.send({ v: 1, op: "schema" });
+
+    expect(data.many).toEqual({
+      statuses: { to: "Status", at: expect.any(String), by: "claim", order: [] },
+      ranked: { to: "Status", at: expect.any(String), by: "claim", order: [["rank", "asc"], ["text", "desc"]] },
+      flagged: { to: "Status", at: expect.any(String) },
+      elsewhere: { to: "Elsewhere", at: expect.any(String), by: "claim", order: [] }
+    });
+    expect(JSON.stringify(data)).not.toMatch(/hidden|SECRET|Audit|Kept/);
+    expect(() => claim.flagged).toThrow("Claim.flagged has a condition or an order its server keeps, so a page can't read it - use Status.where() with your own.");
+    expect(claim.audits).toBeUndefined();
+    expect(Object.keys(claim.columns)).toEqual(["id", "name"]);
+  });
+});
+
 describe("unsupported", () => {
   it("will throw naming the method", async () => {
     const { type } = notes();
@@ -908,8 +1159,6 @@ describe("unsupported", () => {
 
     expect(() => type.get(1)).toThrow(not("get(id)"));
     expect(() => type.new({ title: "a" })).toThrow(not("new()"));
-    expect(() => type.where({})).toThrow(not("where()"));
-    expect(() => type.count()).toThrow(not("count()"));
     await expect(type.query(() => {})).rejects.toThrow(not("query(callback)"));
     await expect(type.query({}, 1, { id: 1 })).rejects.toThrow(not("query(where, limit, from)"));
     await expect(type.insert({ title: "a" }, { conflict: "ignore" })).rejects.toThrow(not("insert(values, options)"));

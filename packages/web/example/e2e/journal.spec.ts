@@ -57,6 +57,17 @@ test("loads a relation whose class no page names", async ({ page, open }) => {
   await expect(page.locator("aside")).toHaveText("Novels");
 });
 
+test("lists a many relation and adds to it", async ({ page, open }) => {
+  await open("/journal");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator("#root p")).toHaveText("Entry: Dune");
+  await page.getByRole("button", { name: "Shelve" }).click();
+  await expect(page.locator("ol li")).toHaveText(["Dune"]);
+  await page.getByRole("button", { name: "Fill" }).click();
+  await expect(page.locator("ol li")).toHaveText(["Dune", "Ulysses"]);
+  await expect(page.locator("output")).toHaveText("2 on the shelf");
+});
+
 test.describe("a class no rule covers", () => {
   test.use({ thrown: ["Sealed was refused by its server as it was imported: Type Sealed is not served by this connection."] });
 

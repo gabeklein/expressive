@@ -104,13 +104,21 @@ export default class Journal extends Route {
     await Shown.one({ id });
   }
 
+  async fill() {
+    const { tag, first } = this;
+    const { entries } = first!.shelf!;
+
+    await entries.insert({ tag, text: "Ulysses" } as Parameters<typeof entries.insert>[0]);
+    this.shown = `${await entries.count()} on the shelf`;
+  }
+
   async sign() {
     await import("../../api/admin/authors");
     this.signed = true;
   }
 
   render() {
-    const { first, signed, sign, shelve, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
+    const { first, signed, sign, shelve, fill, shown, add, list, edit, latest, remove, sealed, count, bylines } = this;
 
     return (
       <>
@@ -124,9 +132,11 @@ export default class Journal extends Route {
         <button onClick={count}>Count</button>
         <button onClick={bylines}>Bylines</button>
         <button onClick={shelve}>Shelve</button>
+        <button onClick={fill}>Fill</button>
         <button onClick={sign}>Sign</button>
         <p>{first ? first.label : "No entry"}</p>
         {first && first.shelf && <aside>{first.shelf.name}</aside>}
+        {first && first.shelf && <ol>{first.shelf.entries.map(entry => <li key={entry.id}>{entry.text}</li>)}</ol>}
         {first && signed && <footer>by {first.author!.name}</footer>}
         <output>{shown}</output>
       </>
