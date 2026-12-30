@@ -17,13 +17,14 @@ import {
   type Op,
   type Unit
 } from './markdown';
+import type { Reply } from './protocol';
 import type { Outline, Ranges } from './ranges';
 
 type Change = Extract<Op, { type: 'split' | 'join' }>;
 type Counts = Record<'p' | 'li' | 'list', number>;
 
 export interface Restructured extends Applied {
-  caret: { block: number; offset: number };
+  caret: NonNullable<Reply['caret']>;
   /** Where each block went. */
   blocks: [number, number][];
 }

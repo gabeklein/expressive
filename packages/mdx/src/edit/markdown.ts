@@ -1,4 +1,5 @@
 import { BLANK } from './blank';
+import type { Kind } from './insert';
 import type { Block, Mark, Ranges, Run } from './ranges';
 
 /** A character of a block and its source, or something kept whole. */
@@ -21,9 +22,18 @@ export type Op =
   /** Starts a new paragraph or list item in place of what is between two points. */
   | { type: 'split'; from: Point; to: Point }
   /** Joins a block to the one before it. */
-  | { type: 'join'; block: number };
+  | { type: 'join'; block: number }
+  /** Adds a block after another or, without one, at the end of the page. */
+  | {
+      type: 'insert';
+      after?: number;
+      kind: Kind;
+      /** Of code. */
+      text?: string;
+      lang?: string;
+    };
 
-type Inline = Exclude<Op, { type: 'split' | 'join' }>;
+type Inline = Exclude<Op, { type: 'split' | 'join' | 'insert' }>;
 
 const SYNTAX = /[\\`*_{}[\]<>&~|]/g;
 const PUNCTUATION = /[!-/:-@[-`{-~]/g;

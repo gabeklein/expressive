@@ -10,6 +10,7 @@ import {
   type Op,
   type Tag
 } from './markdown';
+import { insert } from './insert';
 import { match, merge } from './merge';
 import { restructure, type Restructured } from './paragraphs';
 import type { Compared, Moved, Status, Version as Entry } from './protocol';
@@ -48,7 +49,8 @@ const LABELS = {
   text: 'Typing',
   replace: 'Typing',
   split: 'New paragraph',
-  join: 'Joined paragraphs'
+  join: 'Joined paragraphs',
+  insert: 'New block'
 };
 
 const labelOf = (op: Op) =>
@@ -128,7 +130,9 @@ export class Versions {
     const next: Applied & Partial<Restructured> =
       op.type == 'split' || op.type == 'join'
         ? await restructure(op, page, before, read)
-        : await apply(op, page, before, read);
+        : op.type == 'insert'
+          ? await insert(op, page, before, read)
+          : await apply(op, page, before, read);
 
     if (next.source != before) {
       const { block, source } = next;
