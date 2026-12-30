@@ -185,6 +185,7 @@ it('will show a whole list again if what was removed cannot be marked', async ()
     ['import {X} from "./x"\n\n', '<X />'],
     ['import {X} from "./x"\n\n', '<X>\n  Text.\n  </X>'],
     ['export const a = 1\n\n', '{a}'],
+    ['', '---'],
     ['', '```\n  code\n  ```']
   ]) {
     const [shown] = await show(
@@ -226,4 +227,18 @@ it('will mark all of a text with little left, and an address whole', async () =>
   expect(
     await show('See https://a.dev/one now.\n', 'See https://a.dev/two now.\n')
   ).toEqual(['See {-https://a.dev/one-}{+https://a.dev/two+} now.', 1]);
+});
+
+it('will mark a row or an item removed with nothing in it', async () => {
+  const table = (row = '') => `| a | b |\n| - | - |\n${row}| 3 | 4 |\n`;
+
+  expect(await show(table('|  | 2 |\n'), table())).toEqual([
+    table('|  | {-2-} |\n').trim(),
+    1
+  ]);
+
+  const [shown, count] = await show('- one\n-\n- three\n', '- one\n- three\n');
+
+  expect(shown).not.toContain('[del');
+  expect(count).toBe(1);
 });

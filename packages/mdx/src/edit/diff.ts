@@ -30,6 +30,8 @@ type Pair<T> = [from: T | undefined, to: T | undefined];
 
 const SIMILAR = 0.4;
 const MARKER = /^\d+[.)]/;
+/** A cell or an item with nothing in it. */
+const EMPTY = /^(\||[-*+]|\d+[.)])?\s*\|?$/;
 const LISTS = /^(ul|ol|tbody)$/;
 /** Ends a line that is all added or removed, which MDX would otherwise take out of its paragraph. */
 const ANCHOR: Unit = { text: '\u200b', source: '\u200b', marks: [] };
@@ -303,8 +305,11 @@ class Diff {
   }
 
   /** Whether all there is in an element is text, or elements of it. */
-  private isProse({ block, head, children }: Outline): boolean {
-    if (block != undefined) return true;
+  private isProse(node: Outline): boolean {
+    const { block, head, children } = node;
+    const isEmpty = EMPTY.test(slice(this.before, node));
+
+    if (block != undefined || isEmpty) return true;
 
     return (
       head == undefined &&
