@@ -314,10 +314,9 @@ const AsyncCode = code /*tsx*/`
       return first + " " + last;
     });
 
-    catch(error: Error) {
+    async catch(error: Error) {
       this.fallback = <p>{error.message}</p>;
-
-      return new Promise<void>(() => {}); // keep it up
+      await new Promise(() => {}); // the message stays up
     }
 
     render() {
