@@ -178,6 +178,19 @@ export default class Emails extends Route {
 - Run it as its own app: `cd emails && expressive dev`. Under the main `app/`, a build ships the templates and prerenders each as a public page.
 - Server code imports `Receipt` and passes real props.
 
+Keep loading out of the template, in the function that sends. A template of plain props previews and tests with sample data, without a server or database:
+
+```tsx
+// server
+export async function sendReceipt(id: string) {
+  const order = await loadOrder(id);
+
+  return send(order.email, await render(<Receipt total={order.total} />));
+}
+```
+
+A previewed template, and all it imports, runs in the browser: no database modules, and `process.env` only through Vite's `define`.
+
 ## Testing
 
 Render every sample. It rejects for a style email has no form for:
