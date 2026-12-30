@@ -192,7 +192,7 @@ await User.insert(row, { conflict: "ignore" });                      // undefine
 ```ts
 const ann = await User.new({ name: "Ann", email: "ann@example.com" });
 
-await ann.set({ age: 28 });   // resolves the keys that changed
+await ann.set({ age: 28 });   // resolves the written columns that changed
 await ann.delete();
 ```
 

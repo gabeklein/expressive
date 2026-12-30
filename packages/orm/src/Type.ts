@@ -599,7 +599,7 @@ abstract class Type extends Model {
   /**
    * Write a patch to the row, then settle it into this entity.
    *
-   * Resolves the keys that changed. `null` clears a nullable column. Columns with an `update` option are written too.
+   * Resolves the columns it wrote whose value changed, `update` ones included - not computed properties. `null` clears a nullable column. Columns with an `update` option are written too.
    * A patch naming no column with a value writes nothing and resolves no keys.
    * Rejects for a fixed column, a deleted entity, or one still loading. Inside a transaction a rollback restores the entity.
    *
@@ -1631,12 +1631,12 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
   const type = entity.constructor as typeof Type;
 
   if (!Object.entries(patch).some(([key, value]) => value !== undefined && type.fields.has(key)))
-    return settle(entity, {});
+    return [];
 
   const row = await type["prepare"](patch, true);
   const key = slot(entity.id);
-  const changed = new Set<string>();
-  const stop = (entity as Model).set(event => void changed.add(String(event)));
+  const events = new Set<unknown>();
+  const stop = (entity as Model).set(event => void events.add(event));
 
   try {
     await type.connection.update(type.ref, locate(type, entity.id), row);
@@ -1652,7 +1652,7 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
     await spread(type, key, row, entity);
     await updated;
 
-    return Array.from(changed).filter(event => event in values || !type.fields.has(event));
+    return Object.keys(values).filter(key => events.has(key));
   }
   finally {
     stop();

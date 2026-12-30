@@ -1200,16 +1200,16 @@ describe("subscribe", () => {
       age = num(null);
       edited = date.updated();
 
-      get ages(){
-        return [this.age];
+      get label(){
+        return [this.name, this.age];
       }
     }
 
     const user = await User.new({ name: "Gabe", edited: new Date(5) });
 
-    user.get($ => void $.ages);
+    user.get($ => void $.label);
 
-    expect((await user.set({ age: 4 })).slice().sort()).toEqual(["age", "ages", "edited"]);
+    expect(await user.set({ age: 4 })).toEqual(["age", "edited"]);
     expect(user.name).toBe("Bob");
   })
 
