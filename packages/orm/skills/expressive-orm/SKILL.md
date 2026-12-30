@@ -392,7 +392,7 @@ Rules apply to requests - through a server module or `Remote.handle` - never to 
 - An undeclared one refuses that side.
 - Read - the filter joins the request's conditions.
 - Insert - refused unless the row it would write matches. The filter fills nothing, so a property it names comes from the client or a default - from the default alone where `expose` hides it.
-- Update or delete by id - reaches only rows inside the filter. **One outside is left unchanged with no error**, and the page's entity still takes the values, or is destroyed. Where `read` admits rows `write` doesn't, show the edit only on those the caller may write.
+- Update or delete by id - reaches only rows inside the filter, else `denied`, whether the row is outside or missing; the page's entity keeps its values. Under `true` a missing id resolves, writing nothing.
 - An update may write a property the filter names only with a matching value.
 - Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too, and the row returns only where `read` covers it.
 - Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. Annotate `Type.Rule<Upload>` to type-check the filter - on a base always, else its inferred return type refuses a subclass's.
