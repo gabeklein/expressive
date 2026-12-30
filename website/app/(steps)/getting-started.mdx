@@ -1,0 +1,68 @@
+---
+title: Getting Started
+description: Write a process as a class whose methods are its steps
+---
+
+```bash
+npm install @expressive/steps @expressive/mvc
+```
+
+```ts
+// order.ts
+import { Steps } from "@expressive/steps";
+import { bank, courier, stock } from "./services";
+
+export class Order extends Steps {
+  item = "";
+  payment = "";
+  tracking = "";
+
+  async run() {
+    this.reserve();
+
+    await this;
+
+    return this.tracking;
+  }
+
+  protected async reserve() {
+    const hold = await stock.hold(this.item);
+
+    this.then.on({ reset: () => stock.release(hold) });
+    this.pay();
+  }
+
+  protected async pay() {
+    const payment = await bank.charge(20);
+
+    this.payment = payment;
+    this.then.on({ reset: () => bank.refund(payment) });
+    this.ship();
+  }
+
+  protected async ship() {
+    this.tracking = await courier.book(this.item);
+  }
+}
+```
+
+`stock`, `bank` and `courier` stand for services of your own.
+
+```ts
+const order = Order.new({ item: "Lamp" });
+
+order.then.status; // "idle"
+await order; // "trk_1"
+```
+
+## How it reads
+
+- `run` starts it. It calls the first step, waits for all of them at `await this`, and returns the result.
+- Calling a step inside another schedules it for after this one finishes. Make that call last.
+- What a step finds goes in a field, where later steps and the page can read it.
+- To run steps at the same time, pass them together: `this.then(this.ship(), this.receipt())`.
+
+A `Steps` class is a [Model](/mvc/guides/state-classes), so a component reading `order.then.status` or `order.tracking` updates as it goes.
+
+> [!NOTE]
+> A run lives in memory for now. It does not survive a restart of the process.

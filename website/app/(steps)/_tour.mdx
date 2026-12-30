@@ -1,0 +1,67 @@
+## Every method is a step
+
+```ts
+import { Steps } from "@expressive/steps";
+import { bank, courier, stock } from "./services";
+
+export class Order extends Steps {
+  item = "";
+  payment = "";
+  tracking = "";
+
+  async run() {
+    this.reserve();
+
+    await this;
+
+    return this.tracking;
+  }
+
+  protected async reserve() {
+    const hold = await stock.hold(this.item);
+
+    this.then.on({ reset: () => stock.release(hold) });
+    this.pay();
+  }
+
+  protected async pay() {
+    const payment = await bank.charge(20);
+
+    this.payment = payment;
+    this.then.on({ reset: () => bank.refund(payment) });
+    this.ship();
+  }
+
+  protected async ship() {
+    this.tracking = await courier.book(this.item);
+  }
+}
+```
+
+Each step does one thing, says how to undo it, and calls the next. If `ship` fails, the payment is refunded and then the stock is released.
+
+## Watch it run
+
+Approve the order, or decline it and see what is undone:
+
+<Playground of="steps/checkout" />
+
+## Where to go
+
+<Cards>
+  <Card title="Getting started" href="/steps/getting-started">
+    Steps, handing off, and the result
+  </Card>
+  <Card title="When a step fails" href="/steps/failure">
+    Undo, retry and recover
+  </Card>
+  <Card title="Waiting for an answer" href="/steps/waiting">
+    Pause for a person, or until time runs out
+  </Card>
+  <Card title="Examples" href="/steps/examples">
+    A checkout with approval, running
+  </Card>
+</Cards>
+
+> [!NOTE]
+> A run lives in memory for now. It does not survive a restart of the process.

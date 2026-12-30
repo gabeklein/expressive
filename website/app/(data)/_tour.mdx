@@ -1,0 +1,45 @@
+## Schema and behavior together
+
+```ts
+import { Type, bool, date, num, str, unique } from "@expressive/sql";
+
+export class User extends Type {
+  name = str();
+  email = str(unique);
+  age = num(null);
+  admin = bool({ fallback: false });
+  joined = date.created();
+
+  label() {
+    return this.admin ? `${this.name} (admin)` : this.name;
+  }
+}
+```
+
+The columns, the types and the methods come from one class. There is no schema file and no code to generate.
+
+## Rows are Models
+
+```ts
+const ann = await User.one({ email: "ann@example.com" });
+
+ann.get(({ name }) => console.log(name));
+
+await ann.set({ name: "Anne" }); // saves, then logs "Anne"
+```
+
+An effect or a component reading a row updates when the row does, as with any [Model](/mvc/guides/state-classes).
+
+## Where to go
+
+<Cards>
+  <Card title="Getting started" href="/data/getting-started">
+    Declare a table, then write and query it
+  </Card>
+  <Card title="Relations" href="/data/relations">
+    Rows that point at each other
+  </Card>
+  <Card title="Postgres" href="/data/postgres">
+    Follow changes made by any client
+  </Card>
+</Cards>

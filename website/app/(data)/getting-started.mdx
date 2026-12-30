@@ -1,0 +1,59 @@
+---
+title: Getting Started
+description: Declare a table as a class, then write and query it
+---
+
+```bash
+npm install @expressive/sql @expressive/mvc
+```
+
+SQLite is built into Bun and Node 24. On an older Node, add `better-sqlite3`.
+
+## Declare and connect
+
+```ts
+// user.ts
+import { SQLiteConnection, Type, bool, date, num, str, unique } from "@expressive/sql";
+
+export class User extends Type {
+  name = str();
+  email = str(unique);
+  age = num(null);
+  admin = bool({ fallback: false });
+  joined = date.created();
+
+  label() {
+    return this.admin ? `${this.name} (admin)` : this.name;
+  }
+}
+
+export const db = await SQLiteConnection.new([User], "app.db");
+```
+
+Connecting creates the tables that are missing and adds missing columns. If it can't bring an existing table in line, it reports that and changes nothing.
+
+Every row has an `id`, which counts up unless you declare another. A column takes a value unless it is `num(null)`, has a `fallback`, or fills itself like `date.created()`.
+
+## Write and read
+
+```ts
+import { asc, greaterThan, isLike } from "@expressive/sql";
+import { User } from "./user";
+
+const ann = await User.new({ name: "Ann", email: "ann@example.com", age: 34 });
+
+await ann.set({ admin: true });
+ann.label(); // "Ann (admin)"
+
+await User.where({ name: [isLike("A%"), asc()], age: greaterThan(17) });
+await User.one({ email: "ann@example.com" }); // throws if there is none
+await User.count({ admin: true });
+```
+
+- A row is read-only until you `set` it, which saves it.
+- `where` gives live rows, the same object for the same row each time.
+- `query` takes the same filter and gives plain objects, for a response or an export.
+
+## From a page
+
+Database code runs on the server. In an app on `@expressive/web`, put it behind a [server call](/web/server-calls), and return only the properties the page should see.

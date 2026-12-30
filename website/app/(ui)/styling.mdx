@@ -1,0 +1,104 @@
+---
+title: Styling
+description: Styles beside the component, as plain objects
+---
+
+```tsx
+import { Component } from "@expressive/mvc";
+import { style } from "@expressive/dom";
+
+export class Plan extends Component {
+  yearly = false;
+
+  render() {
+    const { is, yearly } = this;
+
+    return (
+      <section>
+        <button _pick _on={!yearly} onClick={() => (is.yearly = false)}>
+          Monthly
+        </button>
+        <button _pick _on={yearly} onClick={() => (is.yearly = true)}>
+          Yearly
+        </button>
+        <strong>{yearly ? "$90" : "$9"}</strong>
+      </section>
+    );
+  }
+}
+
+style(Plan, {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  _pick: {
+    padding: "6px 14px",
+    border: "0",
+    borderRadius: "99px",
+    background: "none",
+    ":hover": { background: "rgb(128 128 128 / 0.15)" }
+  },
+  _on: { color: "white", background: "rebeccapurple" },
+  _strong: { marginLeft: "auto", fontSize: "1.5rem" }
+});
+```
+
+<Plan />
+
+- Declarations at the top apply to the component's outer element.
+- `_pick` and `_on` are rules. Each applies where an element has that attribute and its value is truthy.
+- `_strong` matches the tag, so the element needs no attribute.
+- `":hover"` holds what applies in that state. An `@media` query works the same way.
+
+A rule reaches only elements this component writes, never those inside a child component.
+
+## A vocabulary of your own
+
+Extend `Css` to name the sizes, conditions and shorthands an app repeats. Numbers become pixels.
+
+```ts
+// style.ts
+import { Css } from "@expressive/dom";
+
+class App extends Css {
+  $mobile = "@media (max-width: 700px)";
+
+  card(radius: number) {
+    return { padding: 16, border: "1px solid silver", borderRadius: radius };
+  }
+}
+
+export const style = App.use({
+  _muted: { color: "gray" }
+});
+```
+
+```tsx
+// profile.tsx
+import { style } from "./style";
+
+export function Profile({ name, role }: { name: string; role: string }) {
+  return (
+    <article>
+      <h2>{name}</h2>
+      <p _muted>{role}</p>
+    </article>
+  );
+}
+
+style(Profile, {
+  card: 12,
+  $mobile: { card: 0 },
+  _h2: { fontSize: 20 }
+});
+```
+
+`card` is a method called with the value given it. `$mobile` is a name for its media query, and `_muted` is a rule every component styled this way can use.
+
+## Which style wins
+
+1. An inline `style` beats any rule.
+2. A rule from the caller beats the component's own.
+3. A later rule beats an earlier one in the same component.
+
+The order components happen to render in never matters.

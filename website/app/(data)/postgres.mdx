@@ -1,0 +1,46 @@
+---
+title: Postgres
+description: The same classes, with rows that follow every client's changes
+---
+
+```bash
+npm install @expressive/postgres @expressive/mvc pg
+```
+
+Import from `@expressive/postgres` in place of `@expressive/sql`. The classes stay as they are.
+
+```ts
+import { PGConnection } from "@expressive/postgres";
+import { User } from "./user";
+
+await PGConnection.new([User], "postgres://localhost/app");
+```
+
+## Live rows
+
+A loaded row follows changes made anywhere, by this app or not. PGlite runs Postgres inside the process, which makes that easy to try:
+
+```bash
+npm install @electric-sql/pglite
+```
+
+```ts
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteConnection, Type, str } from "@expressive/postgres";
+
+class Task extends Type {
+  title = str();
+}
+
+const client = new PGlite();
+await PGLiteConnection.new([Task], client);
+
+const task = await Task.new({ title: "Draft" });
+
+task.get(({ title }) => console.log(title)); // Draft
+
+await client.query("UPDATE task SET title = 'Final' WHERE id = $1", [task.id]);
+// Final
+```
+
+This uses Postgres notifications, so connect directly or through a pooler in session mode. Notifications carry the whole row, and any role allowed to listen on the database receives them.
