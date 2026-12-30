@@ -1166,6 +1166,33 @@ describe("argument values", () => {
 })
 
 describe("subscribe", () => {
+  it("will resolve what set changed when its notification lands first", async () => {
+    class Slow extends Memory {
+      async update(name: string, id: number, data: {}){
+        await super.update(name, id, { ...data, name: "Bob" });
+        await new Promise(res => setTimeout(res, 5));
+      }
+    }
+
+    class User extends Type {
+      static connection = Slow.new();
+      name = str();
+      age = num(null);
+      edited = date.updated();
+
+      get ages(){
+        return [this.age];
+      }
+    }
+
+    const user = await User.new({ name: "Gabe", edited: new Date(5) });
+
+    user.get($ => void $.ages);
+
+    expect((await user.set({ age: 4 })).slice().sort()).toEqual(["age", "ages", "edited"]);
+    expect(user.name).toBe("Bob");
+  })
+
   class User extends Type {
     static table = "user";
     static connection = Memory.new();

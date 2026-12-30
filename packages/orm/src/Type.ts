@@ -1635,20 +1635,28 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
 
   const row = await type["prepare"](patch, true);
   const key = slot(entity.id);
+  const changed = new Set<string>();
+  const stop = (entity as Model).set(event => void changed.add(String(event)));
 
-  await type.connection.update(type.ref, locate(type, entity.id), row);
-  written++;
+  try {
+    await type.connection.update(type.ref, locate(type, entity.id), row);
+    written++;
 
-  const values = await decode(type, row, true);
+    const values = await decode(type, row, true);
 
-  track(entity, values);
+    track(entity, values);
 
-  const updated = settle(entity, values);
+    const updated = settle(entity, values);
 
-  rekey(entity, key);
-  await spread(type, key, row, entity);
+    rekey(entity, key);
+    await spread(type, key, row, entity);
+    await updated;
 
-  return updated;
+    return Array.from(changed).filter(event => event in values || !type.fields.has(event));
+  }
+  finally {
+    stop();
+  }
 }
 
 async function spread(type: typeof Type, key: unknown, row: Record<string, unknown>, except?: Type) {
