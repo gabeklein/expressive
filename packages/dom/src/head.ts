@@ -1,11 +1,11 @@
-import { LEAD, activeRoot, afterPass } from '@expressive/jsx';
+import { LEAD, afterPass } from '@expressive/jsx';
 import type { Fiber } from '@expressive/jsx';
 
 import { headKey } from './tags';
 
 interface Head {
-  /** Each mounted tag's portal, by the container it was rendered into. */
-  tags: Map<Fiber, globalThis.Node>;
+  /** Each mounted tag's portal. */
+  tags: Set<Fiber>;
   /** Tags the document came with, out while one replaces them, by what holds their place. */
   defaults: Map<Element, Comment>;
   /** Server copies of stylesheets, each in the head until the client's, by it, loads or goes. */
@@ -74,8 +74,8 @@ function innermost(tags: Fiber[]) {
 
 /** Keep the innermost component's tags for each key in the document, and the rest out of it. */
 function arrange(head: Element, { adopting, defaults, leaving, tags }: Head) {
-  const present = [...tags.keys()].filter((fiber) => fiber.portalStart!.parentNode === head);
-  const own = new Set([...tags.keys()].map(elementOf));
+  const present = [...tags].filter((fiber) => fiber.portalStart!.parentNode === head);
+  const own = new Set([...tags].map(elementOf));
   const said = new Map<string, Fiber[]>();
   const shown = new Set<Fiber>();
 
@@ -83,7 +83,7 @@ function arrange(head: Element, { adopting, defaults, leaving, tags }: Head) {
     const key = keyOf(elementOf(fiber));
 
     if (!key) shown.add(fiber);
-    else if (fiber.start.getRootNode() === tags.get(fiber)!.getRootNode()) said.set(key, [...said.get(key) || [], fiber]);
+    else said.set(key, [...said.get(key) || [], fiber]);
   }
 
   for (const same of said.values())
@@ -232,14 +232,14 @@ function portaled(fiber: Fiber, adopting: boolean) {
   }
 
   const head = fiber.portalContainer as Element;
-  const state: Head = heads.get(head) || { tags: new Map(), defaults: new Map(), leaving: new Map(), adopting: new Set() };
+  const state: Head = heads.get(head) || { tags: new Set(), defaults: new Map(), leaving: new Map(), adopting: new Set() };
   const { tags } = state;
 
   heads.set(head, state);
 
   if (fiber.dead) tags.delete(fiber);
   else if (!tags.has(fiber)) {
-    tags.set(fiber, activeRoot().container);
+    tags.add(fiber);
     if (adopting) state.adopting.add(fiber);
   }
 
