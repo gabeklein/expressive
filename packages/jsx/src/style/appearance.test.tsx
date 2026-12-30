@@ -1473,7 +1473,7 @@ describe('conditions', () => {
     }
 
     style(Lozenge, { ':not(.off)': { _row: { color: 'red' } } });
-    style(Drawer, { ':not(.off)': { _row: { ':not(.no)': { _cell: { color: 'red' } } } } });
+    style(Drawer, { ':not(.off, [data-fill="5%"])': { _row: { ':not(.no)': { _cell: { color: 'red' } } } } });
     style(Relay, { ':not(.off)': { _relay: { padding: '3px' } } });
     Pack.use({ $on: { _button: { color: 'red' } } })(Knob, {});
 
