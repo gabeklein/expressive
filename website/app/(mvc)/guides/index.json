@@ -9,6 +9,7 @@
     "context",
     "async",
     "forms-and-refs",
+    "router",
     "concurrent",
     "server",
     "testing",

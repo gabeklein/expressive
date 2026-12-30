@@ -2,22 +2,6 @@ import { Component, Model } from '@expressive/mvc';
 
 import { style } from './home/style';
 
-/** Holds what runs below a snippet. */
-export function Panel({ children }: { children?: Component.Node }) {
-  return <div>{children}</div>;
-}
-
-style(Panel, ($) => ({
-  _div: {
-    minHeight: 56,
-    marginTop: 16,
-    padding: [10, 16, 10, 10],
-    background: $.raised,
-    edge: true,
-    borderRadius: $.radius
-  }
-}));
-
 /** Acts out the snippet above it, whose class is written again here. */
 function Result({
   of,
@@ -104,69 +88,6 @@ export class CartResult extends Component {
     return (
       <Result of={`count: ${count}`}>
         <Press onClick={() => add('Tea')}>cart.add('Tea')</Press>
-      </Result>
-    );
-  }
-}
-
-export class CounterResult extends Component {
-  count = 0;
-
-  render() {
-    const { count, is } = this;
-
-    return (
-      <Result of={`Clicked ${count} times`}>
-        <Press onClick={() => is.count++}>is.count++</Press>
-      </Result>
-    );
-  }
-}
-
-export class UserResult extends Component {
-  name = 'Ann';
-  admin = false;
-
-  label() {
-    const { admin, name } = this;
-
-    return admin ? `${name} (admin)` : name;
-  }
-
-  render() {
-    const { admin, is } = this;
-
-    return (
-      <Result of={`label(): "${this.label()}"`}>
-        <Press on={admin} onClick={() => (is.admin = !admin)}>
-          user.set({`{ admin: ${!admin} }`})
-        </Press>
-      </Result>
-    );
-  }
-}
-
-const POSTS: Record<string, string> = {
-  hello: 'Hello, world.',
-  classes: 'Classes are fine.'
-};
-
-export class PostResult extends Component {
-  slug = 'hello';
-
-  render() {
-    const { is, slug } = this;
-
-    return (
-      <Result of={POSTS[slug]}>
-        {Object.keys(POSTS).map((each) => (
-          <Press
-            key={each}
-            on={each == slug}
-            onClick={() => (is.slug = each)}>
-            /blog/{each}
-          </Press>
-        ))}
       </Result>
     );
   }

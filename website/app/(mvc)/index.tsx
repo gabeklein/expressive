@@ -15,7 +15,6 @@ export default class Mvc extends Vertical {
     'comparisons',
     'playground',
     'guides',
-    'steps',
     'api'
   ];
 
@@ -56,14 +55,6 @@ export default class Mvc extends Vertical {
           to="/mvc/guides/context"
           more="About context">
           <Snippet of={provide} />
-        </Feature>
-        <Feature
-          shaded
-          title="A process that takes itself back."
-          about="With @expressive/steps every method is a step. If one fails, what the others did is undone, newest first. Decline this order to see it."
-          to="/mvc/steps/getting-started"
-          more="About steps">
-          <Running of="steps/checkout" />
         </Feature>
         <Ways
           title="Pick a way in."
