@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -413,4 +414,37 @@ it('will close what a page compares once it has been gone a while', async () => 
   vi.advanceTimersByTime(5000);
   vi.useRealTimers();
   await vi.waitFor(() => expect(app.load(file)).toBe('Uno. Two three.\n'));
+});
+
+it('will say again what an unedited page has when its diff is loaded', async () => {
+  const app = start();
+  const git = (...args: string[]) => {
+    const user = ['-c', 'user.name=a', '-c', 'user.email=a@localhost'];
+
+    execFileSync('git', [...user, '-c', 'commit.gpgsign=false', ...args], {
+      cwd: root
+    });
+  };
+
+  git('init', '-q');
+  writeFileSync(join(root, 'page.mdx'), 'Uno.\n');
+  git('add', '-A');
+  git('commit', '-qm', 'First');
+
+  const { ask, told } = await page(app);
+
+  await ask({ do: 'compare', file: 'page.mdx' });
+
+  const [{ stops }] = told('compared');
+
+  await ask({ do: 'compare', file: 'page.mdx', from: stops[0].id });
+  expect(told('compared').at(-1).count).toBe(2);
+
+  const again = app.connect();
+
+  await again.ask({
+    do: 'hello',
+    pages: [told('compared').at(-1).page]
+  });
+  expect(again.told('status')).toHaveLength(1);
 });
