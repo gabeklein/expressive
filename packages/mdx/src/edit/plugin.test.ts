@@ -302,9 +302,11 @@ it('will let go of a deleted page, unless it has changes to undo or redo', async
   const op = { type: 'text', run: 0, text: 'Uno.' } as const;
   const other = await app.open('other.mdx', 'Two.\n');
 
-  await ask({ do: 'apply', page: id, op });
+  const { page: next } = await ask({ do: 'apply', page: id, op });
+
+  await ask({ do: 'travel', page: next!, to: 0 });
   await app.remove(file);
   await app.remove(other);
-  expect(app.load(file)).toBe('Uno.\n');
+  expect(app.load(file)).toBe('One.\n');
   expect(app.load(other)).toBeUndefined();
 });
