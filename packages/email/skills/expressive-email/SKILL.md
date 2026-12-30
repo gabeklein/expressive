@@ -42,7 +42,7 @@ style(Receipt, {
 const { html, text } = await render(<Receipt total="$20" url="https://example.com" />);
 ```
 
-`render` takes any component and rejects on any error. Sending is the app's.
+`render` takes any component and rejects on any error. A component cannot be async: load the data first and pass it as props, or load it in a `set(async …)` field. Sending is the app's.
 
 `<Email>` is optional in `render`: without one the document has the defaults, and an inbox shows the body's first words beside the subject.
 
@@ -54,13 +54,46 @@ Each takes its element's attributes; `style` and `_rule` override its defaults.
 - `Container` - centered, 600px wide at most; `style={{ maxWidth: 480 }}` for another width.
 - `Heading` (`level`, default 1), `Text`, `Hr`, `Link` (opens a new tab), `Button`.
 
-Plain tags work the same way.
+Plain tags work the same way. Prop types are exported: `ButtonProps`, `TextProps` and so on.
+
+Defaults to override:
+
+| | |
+| --- | --- |
+| body | `Helvetica, Arial, sans-serif`, 16px, white, no margin |
+| `Heading` | margin 24 0 16, line height 1.3 |
+| `Text` | margin 16 0, 16px, line height 24px |
+| `Hr` | margin 24 0, a 1px `#eaeaea` line |
+| `Link` | `#067df7`, no underline |
+| `Button` | inline-block, padding 12 20, white on black, radius 4 |
+
+## A brand
+
+Set the body once, around every email, and wrap a component to change its defaults:
+
+```tsx
+import { Button as Base, type ButtonProps, Css, Email, render } from '@expressive/email';
+import type { Component } from '@expressive/mvc';
+
+const style = Css.use();
+
+export const Button = (props: ButtonProps) => <Base {...props} />;
+
+style(Button, { backgroundColor: '#6e1e29', padding: [12, 24] });
+
+export const compose = (email: Component.Node) =>
+  render(<Email style={{ fontFamily: 'Georgia, serif' }}>{email}</Email>);
+```
+
+An `<Email>` in the template still sets its own `preview`, and overrides the rest.
 
 ## What becomes a table
 
 - A block or text element with padding, a background, a border or a size. Its margin and width go on the table, the rest on the cell.
 - `display: flex` - `gap`, `flex` growth, widths, `alignItems`, `alignSelf`, and `justifyContent` of start, center, end or `space-between`.
 - `display: grid` with `gridTemplateColumns` of `fr`, `px`, `%`, `auto` and `repeat(n, …)`. Items fill in order.
+
+A `<table>` of your own is kept, for data. Its cells take padding, borders and backgrounds as they are; `borderCollapse` and the table's width are yours to set.
 
 `rem`, variables and logical properties are written out as px, values and sides. A variable set under a condition is ignored, so a dark mode built on variables does nothing.
 
@@ -69,16 +102,19 @@ Plain tags work the same way.
 `render` rejects, naming the element, its component and what is wrong:
 
 - `<script>`, `<form>` and its fields, `<button>`, `<svg>`, `<video>`, `<audio>`, `<iframe>`, `<canvas>`, `<object>`. JSON-LD in a `<script type="application/ld+json">` is kept
-- a relative or empty URL in `href`, `src` or `url()`. A placeholder such as `{{unsubscribe}}` passes
+- a link with no `href`, and a relative or empty URL in `href`, `src` or `url()`. `localhost:3000/a` needs its `http://`. A placeholder such as `{{unsubscribe}}` passes
 - `position`, `float`, `transform`, `order`, multi-column text, masks and clips
 - `flexWrap: 'wrap'`, reversed directions, `space-around` and `space-evenly`, an `auto` margin in a row
 - grid placement, `auto-fit` and `minmax()`
 - `calc()`, `min()`, `max()`, `clamp()`, `light-dark()` and viewport units
+- a list of sizes in an inline `style`: `padding: [12, 24]` works in `style()`, an attribute needs `'12px 24px'`
 - a `gap` in units other than px and `rem`
 
 Transitions, animations and `zIndex` are dropped. Everything else passes through: rounded corners, shadows and opacity show where a client has them.
 
 Under `NODE_ENV` `development` or `test`, and on a page, these warn once in the console: an `<img>` with no `alt`, colors such as `oklch()` and `color-mix()`, and HTML over 102 KB, which Gmail cuts off.
+
+Text with a word of 30 characters or more, such as a printed URL, gets `wordBreak: 'break-word'` so it fits a phone. Not in a row or a cell, where it would collapse, nor under a `wordBreak`, `overflowWrap` or `whiteSpace` of your own.
 
 ## Conditions
 
@@ -142,6 +178,19 @@ export default class Emails extends Route {
 - Run it as its own app: `cd emails && expressive dev`. Under the main `app/`, a build ships the templates and prerenders each as a public page.
 - Server code imports `Receipt` and passes real props.
 
+Keep loading out of the template, in the function that sends. A template of plain props previews and tests with sample data, without a server or database:
+
+```tsx
+// server
+export async function sendReceipt(id: string) {
+  const order = await loadOrder(id);
+
+  return send(order.email, await render(<Receipt total={order.total} />));
+}
+```
+
+A previewed template, and all it imports, runs in the browser: no database modules, and `process.env` only through Vite's `define`.
+
 ## Testing
 
 Render every sample. It rejects for a style email has no form for:
@@ -161,6 +210,7 @@ it.each(Object.entries(samples))('%s', async (_, { default: Sample }) => {
 
 - A whole `<html>` of your own is kept, and needs a `<head>`. Options of an `<Email>` around it are ignored.
 - An imported image has a relative URL. Put the site's origin before it.
+- Margins of neighbors collapse as on the web, though not across a box that becomes a table.
 - Event handlers are dropped without an error.
 - `Css` adds `msoPaddingAlt`, `msoTextRaise`, `msoLineHeightRule` and `msoHide` to the web pack.
 - `text` is read from the output: links as `label (url)`, lists marked, images by `alt`. Hidden and `aria-hidden` elements are left out.

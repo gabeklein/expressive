@@ -10,6 +10,8 @@ export interface Scope {
   type: Style;
   /** Most px the content can be wide, where an ancestor sets a limit. */
   room?: number;
+  /** Long words are left alone: in a row or cell, or where the author chose how text wraps. */
+  whole?: boolean;
   /** What renders, but not well in every client. */
   warnings: string[];
 }
@@ -20,6 +22,8 @@ const NEUTRAL = /^(?:none|auto|static|relative|initial|normal|0)$/;
 const INERT = /^(?:transition|animation|will-change|z-index)/;
 const FUNCTION = /(?:^|[\s,(])(calc|min|max|clamp|light-dark|env)\(/;
 const VIEWPORT = /(?:^|[\s,(-])[\d.]+(?:[dsl]?v(?:h|w|min|max|i|b))\b/;
+const LENGTHS =
+  /^(?:margin|padding|border(?!-image)|gap|(?:row|column)-gap|(?:min-|max-)?(?:width|height)|font-size|line-height)/;
 const DISPLAY =
   /^(?:none|block|inline|inline-block|flex|inline-flex|grid|list-item|(?:inline-)?table.*)$/;
 
@@ -97,6 +101,11 @@ export function normalize(given: Style, scope: Scope, where: string): Style {
       if (NEUTRAL.test(value)) continue;
       fail(name, where);
     }
+
+    if (LENGTHS.test(name) && value.replace(/\(.*\)/, '').includes(','))
+      throw new Error(
+        `${name}: ${value} on ${where} is not valid CSS. A list of sizes works in style(), but an inline style needs a string such as '12px 24px'.`
+      );
 
     const [, unusable] = FUNCTION.exec(value) || [];
 

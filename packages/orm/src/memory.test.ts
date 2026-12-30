@@ -207,9 +207,9 @@ describe("select", () => {
     await expect(ids(["age", "IS NOT NULL"], ["age", "asc"], ["id", "desc"])).resolves.toEqual([4, 2, 1]);
   })
 
-  it("will sort null first", async () => {
-    await expect(ids(["age", "asc"], ["id", "asc"])).resolves.toEqual([3, 2, 4, 1]);
-    await expect(ids(["age", "desc"], ["id", "asc"])).resolves.toEqual([1, 2, 4, 3]);
+  it("will sort null last ascending, first descending", async () => {
+    await expect(ids(["age", "asc"], ["id", "asc"])).resolves.toEqual([2, 4, 1, 3]);
+    await expect(ids(["age", "desc"], ["id", "asc"])).resolves.toEqual([3, 1, 2, 4]);
   })
 
   it("will keep order of ties", async () => {

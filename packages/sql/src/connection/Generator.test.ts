@@ -538,6 +538,44 @@ describe("where", () => {
 
       // SQLite may not support multiple column sorting
     })  
+
+    it("will place nulls only where a term can be null", () => {
+      class Other extends Table {
+        rank = num(null);
+        size = num();
+      }
+
+      const query = Query(function(where, math){
+        const test = where(Test);
+        const inner = where(Other);
+        const outer = where(Other, true);
+
+        where(inner.id).equal(test.id);
+        where(outer.id).equal(test.id);
+        where(test.rating).asc();
+        where(inner.rank).asc();
+        where(inner.size).desc();
+        where(outer.size).desc();
+        this.order.set(math.add(inner.size, 1) as any, "asc");
+
+        return test.name;
+      });
+
+      expect(String(query)).toMatchInlineSnapshot(`
+        "SELECT
+          test.name
+        FROM
+          test
+          INNER JOIN other ON other.id = test.id
+          LEFT JOIN other T2 ON T2.id = test.id
+        ORDER BY
+          test.rating asc,
+          other.rank asc NULLS LAST,
+          other.size desc,
+          T2.size desc NULLS FIRST,
+          other.size + 1 asc NULLS LAST"
+      `);
+    })
   })
 })
 

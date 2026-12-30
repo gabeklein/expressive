@@ -677,6 +677,15 @@ describe('no equivalent', () => {
     await refuse({ display: 'contents' }).toThrow('display: contents on');
   });
 
+  it('will refuse a list of sizes in an inline style', async () => {
+    const show = (style: any) => render(<p style={style}>Hi</p>);
+
+    await expect(show({ padding: [12, 24] })).rejects.toThrow(
+      'padding: 12,24 on <p> is not valid CSS.'
+    );
+    await show({ borderTop: '1px solid rgb(0, 0, 0)' });
+  });
+
   it('will refuse layout tables cannot do', async () => {
     const flex = { display: 'flex' };
 
@@ -725,6 +734,60 @@ describe('no equivalent', () => {
     );
 
     expect(html).toContain('<b>Hi</b>');
+  });
+});
+
+describe('long text', () => {
+  const url = 'https://example.com/a/long/address';
+
+  it('will let a printed URL break, so it fits a phone', async () => {
+    expect(await body(() => <p>See {url}</p>)).toBe(
+      `<p style="word-break: break-word;">See ${url}</p>`
+    );
+    expect(await body(() => <p>See a site</p>)).toBe('<p>See a site</p>');
+  });
+
+  it('will keep a choice of its own, or of an element around', async () => {
+    expect(
+      await body(() => <p style={{ wordBreak: 'keep-all' }}>{url}</p>)
+    ).toContain('style="word-break: keep-all;"');
+    expect(
+      await body(() => (
+        <div style={{ wordBreak: 'keep-all' }}>
+          <p>{url}</p>
+        </div>
+      ))
+    ).toContain(`<p>${url}</p>`);
+  });
+
+  it('will leave a row, a cell and what is not shown', async () => {
+    const row = { display: 'flex' };
+    const grid = { display: 'grid', gridTemplateColumns: '1fr 1fr' };
+
+    for (const node of [
+      <div style={row}>
+        <p>{url}</p>
+        <p style={{ flex: 1 }}>b</p>
+      </div>,
+      <div style={row}>
+        {url}
+        <b>b</b>
+      </div>,
+      <div style={grid}>
+        <p>{url}</p>
+      </div>,
+      <table>
+        <tr>
+          <td>{url}</td>
+        </tr>
+      </table>,
+      <div style={{ display: 'none' }}>{url}</div>
+    ])
+      expect(await body(() => node)).not.toContain('break-word');
+  });
+
+  it('will count characters, not how they are escaped', async () => {
+    expect(await body(() => <p>{'a&b&c&d&e&f&g'}</p>)).not.toContain('break');
   });
 });
 

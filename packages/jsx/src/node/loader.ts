@@ -36,7 +36,7 @@ function resolve(type: Function, props: object, run: () => unknown): Node {
       const component = typeof module == 'function' ? module : module?.default;
 
       if (typeof component == 'function') next.resolved = component;
-      else next.failed = { error: new Error('Loader resolved no component.') };
+      else next.failed = { error: new Error(`${type.name}() resolved no component. It must resolve to one, or to a module whose default is one - an async function cannot render. Load data before the render, or in a set() field.`) };
     },
     (error) => {
       next.failed = { error };

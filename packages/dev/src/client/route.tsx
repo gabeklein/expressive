@@ -41,6 +41,8 @@ const IDLE = new WeakSet<Function>();
 const REBUILD = new WeakMap<Route, () => void>();
 /** Stands in for the content of a route with none below, so its router frames what it shows. */
 const EMPTY = <></>;
+/** Which hooks an instance was given, by whether its class declared each. */
+const HOOKS = new WeakMap<Route, Map<string, boolean>>();
 const FRAMES = new WeakMap<Route, { type: Function; name: string; read: () => boolean }>();
 
 const DEV = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
@@ -198,6 +200,43 @@ function compose(route: Route, frame: () => Component.Node): Component.Node {
   return jsx(typeOf(out), { ...propsOf(out), children: content });
 }
 
+/** Put a route's hooks on it as its class declares them now - a hot update can add or remove one. */
+function hook(self: Route) {
+  if (self.constructor === Route) return;
+
+  const hooks = self as unknown as Record<string, Function>;
+  const known = HOOKS.get(self) ?? new Map<string, boolean>();
+
+  HOOKS.set(self, known);
+
+  for (const key of ["Frame", "Index", "Default"] as const) {
+    const present = !!declared(self, key);
+
+    if (known.get(key) === present) continue;
+
+    if (known.has(key)) delete hooks[key];
+
+    known.set(key, present);
+
+    if (present)
+      hooks[key] = function (this: Route, props: { children?: Component.Node }) {
+        const own = declared(self, key);
+
+        if (!own) return null;
+
+        const frames = DEV && !rendering() && key == "Frame" && !declared(self, "render");
+        let read = false;
+        const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
+        const content = place(self, own.call(this, given), key);
+
+        if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Frame`, () => read));
+
+        return content;
+      };
+    else if (key == "Default") Object.defineProperty(self, key, { configurable: true, writable: true, value: () => { throw new NotFound(); } });
+  }
+}
+
 /** Extend one instance as its class can't. */
 function extend(self: Route) {
   if (!filed(self)) return void (DEV && !rendering() && idle(self));
@@ -205,7 +244,11 @@ function extend(self: Route) {
   const put = (key: string, value: unknown) => Object.defineProperty(self, key, { configurable: true, writable: true, value });
   const { Fallback, render: frame } = self;
 
-  put("render", function (this: Route) { return place(this, compose(this, frame), "render"); });
+  put("render", function (this: Route) {
+    if (DEV) hook(self);
+
+    return place(this, compose(this, frame), "render");
+  });
   put("catch", guarded);
   put("go", (to: unknown, replace?: boolean) => {
     const at = HOSTS.get(self) ?? self;
@@ -219,20 +262,7 @@ function extend(self: Route) {
     self.set(null);
   });
 
-  if (self.constructor !== Route)
-    for (const key of ["Frame", "Index", "Default"] as const)
-      if (declared(self, key))
-        (self as unknown as Record<string, Function>)[key] = function (this: Route, props: { children?: Component.Node }) {
-          const frames = DEV && !rendering() && key == "Frame" && !declared(self, "render");
-          let read = false;
-          const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
-          const content = place(self, declared(self, key)!.call(this, given), key);
-
-          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Frame`, () => read));
-
-          return content;
-        };
-      else if (key == "Default") put(key, () => { throw new NotFound(); });
+  hook(self);
 
   self.pages ??= undefined;
   if (self.fallback === null) self.fallback = false;

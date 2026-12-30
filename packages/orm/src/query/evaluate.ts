@@ -104,7 +104,7 @@ function sort<T>(items: T[], keys: [(item: T) => unknown, number][]) {
       const y = plain(key(b)) ?? null;
 
       if (x !== y)
-        return (y === null || x !== null && x > y ? 1 : -1) * dir;
+        return (x === null || y !== null && x > y ? 1 : -1) * dir;
     }
 
     return 0;

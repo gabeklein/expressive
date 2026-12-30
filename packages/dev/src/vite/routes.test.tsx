@@ -1630,6 +1630,48 @@ describe("app", () => {
     await shows(() => view.textContent, "outer rejected y");
   });
 
+  it("will add and drop a route's hooks as hot updates do, keeping its state", async () => {
+    const { view } = await app({
+      "index.tsx": FRAME,
+      "(room)/index.tsx": `import { accept } from "@expressive/mvc/hot"; ${ROUTE}
+        const frame = { Frame({ children }) { return <section>frame:{children}<Route to="notes" /></section>; } };
+        const index = { Index() { return <>index {this.name}</>; } };
+        const lost = { Default() { return <>lost {this.name}</>; } };
+        const edit = (...hooks) => {
+          class Room extends Route { name = "hall"; new() { globalThis.room = this.is; } }
+          for (const each of hooks) Object.defineProperties(Room.prototype, Object.getOwnPropertyDescriptors(each));
+          return accept("hooks", { Room }).Room;
+        };
+        globalThis.edits = { all: () => edit(frame, index, lost), none: () => edit(), index: () => edit(index) };
+        export default edit(frame, index, lost);`,
+      "(room)/(notes).tsx": `export default () => <>notes</>;`,
+    }, "/room/nope");
+    const { edits, room } = globalThis as any;
+
+    await shows(() => view.textContent, "frame:lost hall");
+    room.name = "den";
+    go("/room/notes");
+    await shows(() => view.textContent, "frame:notes");
+
+    const { Frame } = room;
+
+    edits.none();
+    expect(Frame({})).toBe(null);
+    await shows(() => view.textContent, "notes");
+    edits.index();
+    go("/room");
+    await shows(() => view.textContent, "index den");
+
+    edits.all();
+    await shows(() => view.textContent, "frame:index den");
+    go("/room/notes");
+    await shows(() => view.textContent, "frame:notes");
+    go("/room/nope");
+    await shows(() => view.textContent, "frame:lost den");
+    delete (globalThis as any).edits;
+    delete (globalThis as any).room;
+  });
+
   it("will rebuild a route class when its new() changes in a hot update, and keep it for other edits", async () => {
     const { view, root } = await app({
       "index.tsx": FRAME,

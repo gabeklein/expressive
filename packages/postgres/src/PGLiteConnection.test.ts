@@ -3460,6 +3460,51 @@ describe("recency", () => {
   })
 })
 
+describe("missing values in order", () => {
+  async function ready(){
+    class User extends Type {
+      nick = str(null);
+      rank = num(null);
+    }
+
+    await PGLiteConnection.new([User]);
+
+    for (const [nick, rank] of [[null, 1], ["b", null], [null, null], ["a", 2], ["b", 1]] as const)
+      await User.insert({ nick, rank });
+
+    return User;
+  }
+
+  const ids = (rows: { id: unknown }[]) => rows.map(x => x.id);
+
+  it.each<[string, any, number[]]>([
+    ["ascending", { nick: asc() }, [4, 2, 5, 1, 3]],
+    ["descending", { nick: desc() }, [3, 1, 5, 2, 4]],
+    ["by two columns", { nick: asc(), rank: desc() }, [4, 2, 5, 3, 1]],
+    ["by two the other way", { rank: desc(), nick: asc() }, [2, 3, 4, 5, 1]],
+    ["within a filter", { nick: desc(), rank: 1 }, [1, 5]]
+  ])("will read last ascending, first descending - %s", async (_, where, all) => {
+    const User = await ready();
+
+    for (const [index, row] of (await User.query(where, 100)).entries())
+      for (const limit of [1, 2, undefined])
+        expect(ids(await User.query(where, limit, JSON.parse(JSON.stringify(row))))).toEqual(all.slice(index + 1).slice(0, limit));
+
+    for (const limit of [1, 2, 3, 6]) {
+      const User = await ready();
+      const found: unknown[] = [];
+
+      for await (const batch of User.query(where, limit))
+        for (const { id } of batch) {
+          found.push(id);
+          await User.delete(id);
+        }
+
+      expect(found).toEqual(all);
+    }
+  })
+})
+
 describe("filter scope", () => {
   async function ready(){
     class User extends Type {

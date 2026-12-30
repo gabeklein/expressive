@@ -457,7 +457,7 @@ await User.count({ admin: true });             // matching rows; no filter count
 
 Operators: `equal`, `notEqual`, `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`, `isLike`, `isIn`, `notIn`, `isNull`, `notNull`, and `asc` / `desc` for order. A plain value is `equal`, `null` is `isNull`; an array applies each, the first of two orders. `undefined`, as a value or an operator's argument, drops its condition; an `update` or `delete` left without one throws. A property which isn't a column throws, even as `undefined` - so does an entity with a getter given as the filter; give its id. Only a filter's own properties count, not inherited ones. `isLike` matches stored text, also on a `json()` column. `sql.now` stands for the current time in a statics write or comparison; statics read it from the app's clock, so a settled instance holds the exact value written.
 
-Unless the filter orders with `asc()` / `desc()`, `where`, `one` and `query` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
+Unless the filter orders with `asc()` / `desc()`, `where`, `one` and `query` take the newest first: by the class's `date.created()` column, then by `id` among rows created the same millisecond, else by an incrementing `id` descending. A missing value sorts last ascending and first descending, on every driver. With a uuid or text `id`, newest holds to the millisecond - rows created within one come back by `id`, not insertion order. A class with neither reads unordered, and `one()` without a filter throws - `{}` or only `undefined` values count as no filter. A class declares at most one `date.created()`.
 
 A read with a `limit` - `one` included - also breaks ties by `id`. So the same call returns the same rows, and batches line up.
 
@@ -488,7 +488,7 @@ const recent = drafts.query({ title: isLike("%orm%") }, 20); // narrower, still 
 
 `query(more, limit?, from?)` merges `more` into the filter and returns a new query; `limit` and `from` default to the outer query's. On a property both set, a plain value in the outer query wins; any other outer condition applies beside the new one - so a narrower query never reads outside the one it came from. A query reads rows only - for entities, and for `one`, `count` and `insert` under a filter, hold a [list](#lists) from `where`.
 
-Each batch continues from the last row's order values rather than an offset, so rows inserted or deleted ahead of the reader don't shift it - a loop may delete what it reads. That takes one select per order column at most: one for an incrementing `id`, up to two for a `date.created()` order. `from` as a row this read returned resumes after it - one sent through JSON works, so a client can hand back the last row it got. Resuming after a row with no value in an order column the filter doesn't fix to one, or whose order is a composite key, throws. Without a `limit`, or with `Infinity`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows - return it from a plain function to keep it lazy and iterable. For live entities in batches, read ids with `query` and `where({ id: isIn(ids) })`.
+Each batch continues from the last row's order values rather than an offset, so rows inserted or deleted ahead of the reader don't shift it - a loop may delete what it reads. That takes one select per order column at most, one more for a nullable one: one for an incrementing `id`, up to two for a `date.created()` order. `from` as a row this read returned resumes after it - one sent through JSON works, so a client can hand back the last row it got. Resuming after a row that lacks a required order column, or whose order is a composite key, throws. Without a `limit`, or with `Infinity`, every match is one batch. It is a thenable, not a `Promise`, so an `async` function returning one hands back its rows - return it from a plain function to keep it lazy and iterable. For live entities in batches, read ids with `query` and `where({ id: isIn(ids) })`.
 
 ### Writes
 
@@ -1011,7 +1011,7 @@ A connection is a `Connection`, itself a Model. The floor every driver implement
 
 | Method | Does |
 |---|---|
-| `select(table, constraints, limit?, offset?)` | rows matching `[column, op, value]` tuples |
+| `select(table, constraints, limit?, offset?)` | rows matching `[column, op, value]` tuples, ordered by `asc` and `desc` ones - a `null` last ascending, first descending, in a `prepare`d `Query` too |
 | `insert(table, data, returns?, conflict?)` | inserts a row, returning it when asked; `conflict` is `{ on, update?, set? }` by column - `update` absent does nothing, otherwise those columns are overwritten from the row and `set`'s columns with its values |
 | `update(table, id, data)` | updates one row |
 | `remove(table, id)` | deletes one row |
