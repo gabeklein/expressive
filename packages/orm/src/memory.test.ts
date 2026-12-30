@@ -281,6 +281,26 @@ describe("prepare", () => {
     `);
   })
 
+  it("will fill defaults a query insert leaves out", async () => {
+    class Post extends Type {
+      static connection = Memory.new();
+      title = str();
+      note = str(null, { fallback: "none" });
+      draft = bool({ fallback: false });
+      created = date.created();
+    }
+
+    await Query(where => {
+      where(Post, { title: "a", note: null });
+      where(Post, { title: "b", draft: true });
+    });
+
+    expect(await Post.query({ id: asc() })).toEqual([
+      { id: 1, title: "a", note: undefined, draft: false, created: expect.any(Date) },
+      { id: 2, title: "b", note: "none", draft: true, created: expect.any(Date) }
+    ]);
+  })
+
   it("will refuse templates", async () => {
     await User.insert({ name: "Gabe" });
 
@@ -1166,6 +1186,33 @@ describe("argument values", () => {
 })
 
 describe("subscribe", () => {
+  it("will resolve what set changed when its notification lands first", async () => {
+    class Slow extends Memory {
+      async update(name: string, id: number, data: {}){
+        await super.update(name, id, { ...data, name: "Bob" });
+        await new Promise(res => setTimeout(res, 5));
+      }
+    }
+
+    class User extends Type {
+      static connection = Slow.new();
+      name = str();
+      age = num(null);
+      edited = date.updated();
+
+      get label(){
+        return [this.name, this.age];
+      }
+    }
+
+    const user = await User.new({ name: "Gabe", edited: new Date(5) });
+
+    user.get($ => void $.label);
+
+    expect(await user.set({ age: 4 })).toEqual(["age", "edited"]);
+    expect(user.name).toBe("Bob");
+  })
+
   class User extends Type {
     static table = "user";
     static connection = Memory.new();

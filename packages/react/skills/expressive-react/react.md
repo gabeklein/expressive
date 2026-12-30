@@ -2,8 +2,8 @@
 
 `@expressive/react` is the React host: a `Component` renders as a React component, `<Component for>` provides a Model to the tree, and function components read it with `Model.get()`.
 
-- Core Model API (properties, reactivity, lifecycle, events): `../expressive-mvc/state/`.
-- Instructions and reactive helpers (`get`, `set`, `ref`, `map`, `has`, `def`): `../expressive-mvc/field/*.md`.
+- Core Model API (properties, reactivity, lifecycle, events): `expressive-mvc/state/`.
+- Instructions and reactive helpers (`get`, `set`, `ref`, `map`, `has`, `def`): `expressive-mvc/field/`.
 - Examples and patterns: `patterns.md`.
 
 ## Exports
@@ -13,7 +13,7 @@
 ## Quick Start
 
 ```tsx
-import { Model, Component, get, set, ref } from '@expressive/mvc';
+import { Component } from '@expressive/mvc';
 import '@expressive/react'; // once, in the entry module
 
 class Counter extends Component {
@@ -313,7 +313,7 @@ Do not alias `is` merely because something will be written - writes never need t
 
 ## Component Class
 
-`Component` extends `Model` and renders as a React class component. The class contract - props, `render()`, subcomponents, `fallback`, `catch`, `pending()` - is `expressive-mvc/component.md`. Under React:
+`Component` extends `Model`. React mounts it as a class component, but `render()` runs in a function component of its own, so hooks work at its top. The class contract - props, `render()`, subcomponents, `fallback`, `catch`, `pending()` - is `expressive-mvc/component.md`. Under React:
 
 - `ref` receives the instance after mount and clears to `null` on unmount: `<ChatRoom ref={chatRef} />`. Use it for post-mount imperative access; `is` for construction time.
 - The instance also carries React's class members (`state`, `context`, `setState`, `forceUpdate`).

@@ -1,11 +1,17 @@
 ---
 name: expressive-rpc
-description: Typed server calls for Vite apps (@expressive/rpc) - modules in api/ run on the server, the client imports them as stubs. Use when adding or debugging server calls - module rules, groups and test, values, http errors, gates and Current, client configure, server entry, your own server (Bun.serve, Node), Worker/Node/Bun deploy.
+description: Typed server calls for Vite apps (@expressive/rpc) - modules in api/ run on the server, the client imports them as stubs. Use when adding or debugging server calls - module rules, groups and test, values, http errors, gates and Current, client configure, server entry, giving a package's classes a client half (rpc-runtime), your own server (Bun.serve, Node), Worker/Node/Bun deploy.
 ---
 
 # @expressive/rpc
 
-Typed server calls for any Vite client build. Modules in one folder (`api/` by default) run on the server; the client imports them as usual and gets stubs that POST per call. Types come from the source - no schema, no codegen step.
+Typed server calls for any Vite client build. Modules in one folder (`api/` by default) run on the server; the client imports them as usual and gets stubs that POST per call. Types come from the source - no schema, no codegen step. They are not checked at runtime: anyone can POST a call any JSON, so [validate and authorize](#limits) on the server.
+
+An app on `@expressive/web` or `@expressive/dev` has this built in - follow that skill, add no plugin.
+
+```bash
+npm install @expressive/rpc @expressive/mvc   # the plugin needs Vite 8
+```
 
 ```ts
 // vite.config.ts
@@ -43,7 +49,7 @@ A server module under `dir` may export:
 
 - `async` functions - the calls.
 - `Error` subclasses - rebuilt on the client when thrown, so `instanceof` holds; message and own fields cross.
-- Classes extending an export of a package's [`rpc-runtime`](#classes-from-a-package) - the client gets the class it makes.
+- Classes extending an export of a package's [`rpc-runtime`](#classes-from-a-package) - the client gets the class it makes. `@expressive/orm`, `sql` and `postgres` entities are such classes (`expressive-orm`).
 - [Groups](#groups) - objects of calls and Error classes imported from elsewhere in `dir` - and re-exports of them.
 - In an `index.ts` only, a default `Model` subclass or function - the folder's gate.
 
@@ -111,7 +117,7 @@ content-type: application/json
 
 - Body: an object keyed by parameter name, read from the source at build. One destructured parameter is the body itself; a destructured parameter beside others fails the build; a rest parameter is one key holding an array; an `undefined` argument is left out; no parameters, no body. A stub declares the source's parameters, defaults included, so its `length` matches.
 - An array by position also works - provisional, for the `client().api` proxy, which has no build to read names from; revisited when the client surface is pruned. `handler(tree)` knows positions only: it takes arrays and refuses an object with a 400.
-- Reply: the value as JSON, 204 for `undefined`. An error: `application/problem+json` with `status`, `detail` (the message), `type` (the class's name, see [Errors](#errors)) and the error's own fields.
+- Reply: the value as JSON, 204 for `undefined`. An error: `application/problem+json` with `status`, `detail` (the message), `type` (an exported class's name, or `http:NotFound` and the like for a built-in - see [Errors](#errors)) and the error's own fields.
 - A call URL is always the call's: another method replies 405, another content-type than `application/json` 415 (no body included). The JSON content-type forces a cross-origin preflight, so another origin calls only where the app answers it - CORS is the app's, in a [server entry](#server-entry) or [your own server](#your-own-server). `@expressive/dev` also refuses `Sec-Fetch-Site: cross-site`; rpc leaves it to the app.
 - Parameter names are part of the wire - renaming one changes the request.
 
@@ -293,7 +299,7 @@ await process(event);                    // after-work
 
 - `json(check?)` parses a `application/json` or `+json` body, `undefined` when empty; anything else, invalid JSON or a throwing `check` rejects with `BadRequest` (an `HttpError` from `check` keeps its status). `text()` reads it as a string. Both cap the body at 1 MB (`PayloadTooLarge`). `request` reads the same once-buffered body, uncapped.
 - `send(body?)` or `send(status, body?)` decides the reply and resolves once it has left; code after it is after-work, handed to the host's `ctx.waitUntil`. A number is a status, a `Response` the whole reply; plain objects, arrays, numbers, booleans and `null` go as JSON, a string as text, bytes, `Blob`, `FormData`, `URLSearchParams` as `Response` takes them, a `ReadableStream` or async iterable streamed, each pull in the request's scope, which stays open until the stream ends - a returned `Response`'s own stream does not hold it. Nothing is 204. A Model, a class instance, a `Map` or a `bigint` throws - send its values. `Current.send(...)` is sugar.
-- A second `send`, or `setHeader` after one, throws. In a call `send`, `json`, `text` and `next` throw - a call answers with its return value.
+- Once a gate calls `send`, nothing below it runs. A second `send`, or `setHeader` or `next` after one, throws. In a call `send`, `json`, `text` and `next` throw - a call answers with its return value.
 - `ctx` is the host's execution context, with stand-ins where it lacks a member - `waitUntil` logs a rejection. `params` is what the host matched, `{}` in a call.
 - Headers and cookies join the reply of the layer that set them - a gate's set after `await next()` reach its own reply once.
 
@@ -334,7 +340,7 @@ export async function logout() {
 - `AppCookies.get()` is this request's instance - one per request and class, built from its `cookie` header. A field the request lacks keeps its default. Reads see this call's writes.
 - `AppCookies.set({ ... })` is sugar for `AppCookies.get().set({ ... })`. When the call replies, each field that changed goes out as `Set-Cookie`, and one set to `undefined` is removed with the path and domain it was set with. It goes out on a failure too, and a gate's `new()` can use it.
 - `static options` holds per-cookie options by field: `maxAge` (seconds), `expires`, `path`, `domain`, `secure`, `httpOnly`, `sameSite`, `partitioned`. Unset ones are `HttpOnly`, `SameSite=Lax` and `Path=/`, plus `Secure` over https. Values are strings, URI-encoded on the wire.
-- Reach it through `AppCookies.get()` within a call, never `get(AppCookies)` as a field - a Model reused across calls would hold one request's cookies, so it is not in context and that lookup fails.
+- Reach it through `AppCookies.get()` within a call, never `get(AppCookies)` as a field - it is not in context, so that lookup fails.
 
 Set-Cookie reaches a browser's cookie jar on its own; a cross-origin client needs `credentials: "include"` in its `transport`.
 
@@ -483,6 +489,8 @@ Use `vite build` or `createBuilder().buildApp()` - the legacy `build()` API buil
 
 ## Limits
 
+- Argument types are compile-time only. A keyed body with an unknown name is a 400; values arrive as sent. Check them in the call, and access in a gate or the call.
+- A call answers one value - stream from a route or a gate (`send`).
 - Binary goes base64 inside the JSON body - fine for documents and images, not for large uploads; take those through a [server entry](#server-entry). No `Blob`, `File` or streams as arguments.
 - Module state lives per isolate or process - keep shared state in a store.
 - An error class extending a package's export (`extends ZodError`) is not followed; the server checks it is an `Error` at startup.

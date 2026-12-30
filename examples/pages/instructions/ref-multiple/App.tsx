@@ -85,8 +85,8 @@ class Desk extends Component {
   }
 }
 
-// `refs` is non-enumerable, like every instruction, so a state's own keys are
-// exactly its faders. Read them off `is`: the tracking proxy a render sees
+// Instruction fields such as `refs` and `fader` are non-enumerable, so a
+// state's own keys are exactly its faders. Read them off `is`: the tracking proxy a render sees
 // forwards property access, not enumeration.
 const faders = (bands: Bands) => Object.keys(bands.is) as Band[];
 

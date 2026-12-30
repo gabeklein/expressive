@@ -599,7 +599,8 @@ abstract class Type extends Model {
   /**
    * Write a patch to the row, then settle it into this entity.
    *
-   * Resolves the keys that changed. `null` clears a nullable column. Columns with an `update` option are written too.
+   * Resolves the columns it wrote that changed while the write ran, whoever changed them - not computed properties.
+   * `null` clears a nullable column. Columns with an `update` option are written too.
    * A patch naming no column with a value writes nothing and resolves no keys.
    * Rejects for a fixed column, a deleted entity, or one still loading. Inside a transaction a rollback restores the entity.
    *
@@ -1631,24 +1632,32 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
   const type = entity.constructor as typeof Type;
 
   if (!Object.entries(patch).some(([key, value]) => value !== undefined && type.fields.has(key)))
-    return settle(entity, {});
+    return [];
 
   const row = await type["prepare"](patch, true);
   const key = slot(entity.id);
+  const events = new Set<unknown>();
+  const stop = (entity as Model).set(event => void events.add(event));
 
-  await type.connection.update(type.ref, locate(type, entity.id), row);
-  written++;
+  try {
+    await type.connection.update(type.ref, locate(type, entity.id), row);
+    written++;
 
-  const values = await decode(type, row, true);
+    const values = await decode(type, row, true);
 
-  track(entity, values);
+    track(entity, values);
 
-  const updated = settle(entity, values);
+    const updated = settle(entity, values);
 
-  rekey(entity, key);
-  await spread(type, key, row, entity);
+    rekey(entity, key);
+    await spread(type, key, row, entity);
+    await updated;
 
-  return updated;
+    return Object.keys(values).filter(key => events.has(key));
+  }
+  finally {
+    stop();
+  }
 }
 
 async function spread(type: typeof Type, key: unknown, row: Record<string, unknown>, except?: Type) {
@@ -1791,7 +1800,7 @@ async function rewrite(type: typeof Type, constraints: Type.Constraint[], data?:
   return matching(type, await stated(type, constraints), verbs => values ? verbs.update(values) : verbs.delete());
 }
 
-/** Update the row of `id`, or delete it without `data`, only while it matches `scope` as it is written. */
+/** Update the row of `id`, or delete it without `data`, only while it matches `scope` as it is written - resolving whether it did. */
 async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constraint[], data?: Type.Update<any>){
   const { connection, ref } = type;
   const { around } = HOOKED.get(connection)!;
@@ -1815,10 +1824,14 @@ async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constr
       await around("delete", ref, act, id);
       drop(type, slot(id));
     }
+
+    return true;
   }
   catch (error) {
     if (error !== missed)
       throw error;
+
+    return false;
   }
 }
 

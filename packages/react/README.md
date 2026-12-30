@@ -17,9 +17,9 @@ The React adapter for [Expressive MVC](https://github.com/gabeklein/expressive).
 npm install @expressive/mvc @expressive/react
 ```
 
-`@expressive/mvc` is a peer dependency: import `Model`, `Component` and instructions from it, and import `@expressive/react` once from your entry so the host registers. Provide an instance to a subtree with `<Component for={Model}>` - `Provider` and `Consumer` were removed. The adapter exports nothing for app code.
+`@expressive/mvc` is a peer dependency: import `Model`, `Component` and instructions from it, and import `@expressive/react` once from your entry so the host registers. Its own exports are for [styling](#styles).
 
-Works on React DOM, and on React Native and Expo - beside `react` and `react/jsx-runtime` the adapter imports only `@expressive/jsx/jsx-runtime`, so there is nothing renderer-specific to port. Exercised on an iOS simulator and an Android emulator in both Debug and Release builds, and gated per release on Metro resolution and a Hermes build (Expo SDK 57, React Native 0.86). Under Jest, add `@expressive` to `transformIgnorePatterns`.
+Supports React 16.14 through 19, server rendering, and [Preact](#preact). React Native and Expo work with the same install: every release is gated on Metro resolution and a Hermes build (Expo SDK 57, React Native 0.86), and a test app runs on an iOS simulator and an Android emulator monthly. Under Jest, add `@expressive` to `transformIgnorePatterns`. Routing links and built-in styles are web-only.
 
 ```tsx
 import { Component } from '@expressive/mvc';
@@ -82,8 +82,8 @@ abstract class Toggle extends Component {
     this.active = !this.active;
   }
 
-  Active() { return null; }       // subclasses fill these in
-  Inactive() { return null; }
+  protected abstract Active(): Component.Node;      // subclasses fill these in
+  protected abstract Inactive(): Component.Node;
 
   render() {
     return (
@@ -95,8 +95,8 @@ abstract class Toggle extends Component {
 }
 
 class DarkModeSwitch extends Toggle {
-  Active() { return <span>Dark</span>; }
-  Inactive() { return <span>Light</span>; }
+  protected Active() { return <span>Dark</span>; }
+  protected Inactive() { return <span>Light</span>; }
 }
 ```
 
@@ -200,12 +200,57 @@ function Profile() {
 }
 ```
 
+## Styles
+
+`style()` attaches a style map to a component; `_name` attributes switch its rules on. A caller's rules beat the component's own, and server rendering emits the CSS. Needs React 19 and one compiler option:
+
+```jsonc
+// tsconfig.json
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "@expressive/react" } }
+```
+
+```tsx
+import { Css } from '@expressive/react';
+
+const style = Css.use();
+
+const Save = ({ busy }: { busy: boolean }) => (
+  <button _busy={busy}>Save</button>
+);
+
+style(Save, {
+  padding: [8, 16],
+  _busy: { opacity: 0.5 }
+});
+```
+
+Without that option, nothing changes about how your app renders.
+
+## Hot reload
+
+```ts
+// vite.config.ts
+import react from '@vitejs/plugin-react';
+import expressive from '@expressive/react/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig({ plugins: [react(), expressive()] });
+```
+
+Editing a class's methods, getters or `render` patches live instances, which keep their values. Changing a field, the constructor or `new()` reloads the page, as does any edit to a module whose class has `#private` members.
+
+## Preact
+
+Import `@expressive/react/compat` from your entry in place of `@expressive/react`. It needs only `preact`. Transitions and built-in styles are React-only.
+
 **At a glance**
 
 - **`Component`** - a class that renders: owns its state, lifecycle and boundaries.
 - **`Model.get()`** - read shared state from context, no prop drilling.
 - **`<Component for={Model}>`** - explicit hierarchical dependency injection.
 - **Suspense & error boundaries** - async values suspend; `catch()` handles child errors.
+- **`style()`** - component styles without a CSS library, on React 19.
+- **`@expressive/react/vite`** - hot reload that keeps instance state.
 
 Full guide and API reference → **[github.com/gabeklein/expressive](https://github.com/gabeklein/expressive)**
 

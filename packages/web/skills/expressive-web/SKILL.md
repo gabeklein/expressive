@@ -1,6 +1,6 @@
 ---
 name: expressive-web
-description: Web apps on Expressive (@expressive/web) - pages from files, api/ routes, server calls, gates and prerendering, with expressive dev and dev build over Vite. Use when working in an @expressive/web app - layout, route modules, api/ routes, calls and gates, commands.
+description: Web apps on Expressive (@expressive/web) - pages from files, server functions and database classes imported straight into pages, api/ routes, gates, prerendering, images and the HTML document, with expressive dev and dev build over Vite. Use when starting or working in an @expressive/web app - layout, route modules, params, api/ routes, calls and gates, static builds, Node, Bun or Workers deploys, commands.
 ---
 
 # @expressive/web
@@ -11,9 +11,13 @@ description: Web apps on Expressive (@expressive/web) - pages from files, api/ r
 npm install @expressive/web @expressive/mvc
 ```
 
+- A page imports an async function from `api/` and calls it - no endpoint or client to write ([api/ routes](#api-routes)). A `@expressive/sql` or `@expressive/postgres` entity imports the same way ([Remote classes](#remote-classes)).
+- Pages needing nothing at request time are HTML files after a build ([Prerendering](#prerendering)). The rest render in the browser - there is no per-request server rendering.
+- `.mdx` pages, docs sites and blogs: install `@expressive/mdx` (`expressive-mdx`).
+
 tsconfig: `"jsxImportSource": "@expressive/web"` - dom's runtime and its `Model` augmentation. `include` must list `api`, `index.ts`, `index.dev.ts` beside `app` - nothing imports them: `["app", "api", "index.ts", "index.dev.ts", "env.d.ts"]`. JSX source an app imports from another package, as in a monorepo, takes the same `jsxImportSource` in that package's tsconfig, and `web` and `mvc` as its peer and dev dependencies for types; it runs on the app's.
 
-`@expressive/web` exports `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
+`@expressive/web` exports `config`, `env`, `Route`, `Router`, `Redirect`, `NotFound` and rpc's `HttpError` family, plus `Link` and `NavLinks` and `render`, `style`, `Css`, `Style`, `Portal`, `Fragment`, `createElement` and `JSX` from `expressive-dom`. `Model`, `Component` and instructions come from `@expressive/mvc`. The dev server's inspector is `expressive-inspect`. Per-symbol contracts are JSDoc on hover.
 
 Style with `style()` from a `Css` pack (`expressive-dom/SKILL.md#component-appearance-rules`). Px lengths are numbers: `padding: [8, 16]`, `fontSize: 14`, `lineHeight: 20`, `border: [1, 'solid', '#ddd']`.
 
@@ -141,7 +145,7 @@ export default class Blog extends Route {
 - Throw `Redirect` or `NotFound` while a route decides - in render, `new()`, a required field. From an event handler or effect, `Route.get().go(path)`. A `Redirect` to another origin or a path no route serves loads it in full (`window.location.assign`). A redirect immediately followed by another, or one that can't be followed (a bad URL or protocol), shows `catch()` or `Catch`; `a → b → c` stops at `b`.
 - `label` - names the route for breadcrumbs (`Route.get().parent.label`), a string.
 - `static paths()` - below a required or rest param, the absolute paths a prerendering build renders; may be async. Bundled with the client - no Node APIs; use static imports, `import.meta.glob` or an absolute-URL `fetch`.
-- Generation imports every route module in Node to read its params' fields and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there, and stylesheets too - a CSS module's class names read as their keys.
+- Generation imports every route module in Node to read its params' fields and `label` off `new X()` - keep browser globals out of module scope and field initialisers. Dev runs it in the dev server under the whole Vite config, re-running what an edit changed as Vite's module graph tracks it - `import.meta.glob` and plugins' watched files included. A build reads `vite.config.ts` and applies the plugins a build applies (by `apply`) but the host's own, without `buildEnd`/`closeBundle`; `.env` values reach `import.meta.env.NAME`. `api/` imports are empty there but for a blank class per class exported by name, and stylesheets empty - a CSS module's class names read as their keys.
 - Hot reload keeps a Route and its state through edits to `render()`, its hooks and methods; an edit to `new()` rebuilds it, an edit to fields reloads the page. A hot update ends a shown `catch()` or `Catch`; a shown `Default` takes the edit in place.
 
 Each module but the root is its own chunk, loaded on first entry - the `fallback` above covers it.
@@ -170,8 +174,8 @@ export default class Room extends Route {
   id = "new";
   name = set(() => enter(this.id), true);
 
-  render() {
-    return <>{this.children}<Route as={() => <h1>{this.name}</h1>} /></>;
+  Index() {
+    return <h1>{this.name}</h1>;
   }
 }
 ```
@@ -326,7 +330,7 @@ export default () => legacy.fetch;
 
   - A plain module beside a same-named folder belongs to it: the folder's gates run before its calls. Its path is never a route - `(name).ts` beside it serves that. An imported call named like a route in the folder fails dev and the build.
   - Folder gates run before a call as before a verb - a refusal rejects it with the gate's error, gate Models are `X.get()`-able in it, `next` wraps it.
-  - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. Any other error a call or its gate throws is a logged 500, message in dev only. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. One from a route arrives as an `Error` with its message and fields - declare an error the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
+  - An `Error` subclass a plain module exports rejects on the client as the same class, fields kept - a gate's too. Any other error a call or its gate throws is a logged 500, message in dev only. A gate answering a call with its own `Response` - not JSON 2xx or 204 - rejects it with an `HttpError` of that status and its body text. An `Error` class only a route exports arrives as a plain `Error` with its message and fields - declare one the client must catch in the call file and import it into the gate. `type` and `detail` are the reply's: an error class declaring either fails the build.
   - Only the calls client code imports are callable, in dev too - registered as the importing module is transformed, so a call nothing imports 404s. A namespace import, `export *` or a dynamic `import()` of the module takes all of its calls. The server build holds a plain module only through what reaches it - a route's or gate's import, or the client's calls and error classes by name - so one nothing reaches (fixtures, dev tooling) never ships.
   - Static paths only: an imported call below a `[name]` folder fails dev and the build - take the id as an argument, or move the call to a `_` module, which takes params.
   - The client may import a plain module's async functions, `Error` subclasses, [remote classes](#remote-classes) and types - importing any other name fails; only types from a route.
@@ -336,7 +340,7 @@ export default () => legacy.fetch;
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
 - Process-wide state: a module-level `X.new(Context.root)`, found by `get()` from any call.
 - Fail dev and the build: a route with no verbs and no `default`, or both; a class gate; verbs in a plain module or an `index.ts`; an `export const Params`; `export *` in a route (build only - list verbs by name); a `(name)/` folder, a `[...name]/` folder, a param it can't name, a name starting with `:` or `*`; two of a kind on one path (`api/(dev).ts` + `api/(dev).tsx`); one error class name exported by a gate and a route on one path (build; dev logs on save); `app/api/`, `app/api.tsx`, `public/api/` beside `api/`, any case; a client import - through aliases too - of anything but types from a route, or of a plain module's name that isn't a call or `Error` class, a call under a param, a call named like a route in its folder, or an error class or call another module on its path exports too.
-- Dev loads routes per request on the module runner - edits to routes and their helpers, and added, removed or renamed files, land on the next one. A save logs these errors; a broken route's requests answer a 500 naming it; a helper that doesn't parse fails only the routes importing it. Never prerendered.
+- Dev loads routes per request on the module runner - edits to routes and their helpers, and added, removed or renamed files, land on the next one. An edit to server code reloads all of the app's server modules, in-memory state included. A save logs these errors; a broken route's requests answer a 500 naming it; a helper that doesn't parse fails only the routes importing it. Never prerendered.
 
 ## _ modules
 
@@ -375,23 +379,48 @@ import { rename, Taken } from "./_index";
 
 ## Remote classes
 
-A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. Contract, and what the package ships: `expressive-rpc/SKILL.md#classes-from-a-package`.
+A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports. The page imports it and gets the package's client class; each use is one call to the server's class. `@expressive/orm`, `sql` and `postgres` entities are such classes:
 
 ```ts
-// api/library.ts
-import { Table } from "some-store";
+// api/notes.ts
+import { SQLiteConnection, Type, str } from "@expressive/sql";
 
-export class Book extends Table {
-  title = "";
+export class Note extends Type {
+  text = str();
+
+  protected static read() { return true; }                          // every row, to anyone
+  protected static write(op: string) { return op == "insert"; }
 }
 
-// app/(library)/index.tsx
-import { Book } from "../../api/library";
-
-class Shelved extends Book {}          // a subclass on the client, where the package's client class allows
-
-await Shelved.add({ title: "Dune" });  // whatever the package's client class offers
+export const db = await SQLiteConnection.new({ Note }, "app.db");   // awaited, creates missing tables
 ```
+
+```tsx
+// app/(notes)/index.tsx
+import { Route } from "@expressive/web";
+import { set } from "@expressive/mvc";
+import { Note } from "../../api/notes";
+
+export default class Notes extends Route {
+  notes = set(() => Note.query({}, 20), true);
+
+  async add() {
+    await Note.insert({ text: "Hello" });
+    this.reset();
+  }
+
+  Index() {
+    return (
+      <>
+        <button onClick={this.add}>Add</button>
+        <ul>{this.notes.map(note => <li key={note.id}>{note.text}</li>)}</ul>
+      </>
+    );
+  }
+}
+```
+
+An entity's `read` and `write` rules are its access control - with neither, nothing is served. A gate covers only requests to the class behind it, and a request to one class can reach the others of its connection, so give every class rules. Read `expressive-orm/SKILL.md#from-a-server-module` first. For a package's own classes: `expressive-rpc/SKILL.md#classes-from-a-package`.
 
 - The package must export `./rpc-runtime`. Without one a class is as before: an `Error` subclass crosses, any other stays on the server.
 - Served as `POST /api/<module>/<class>`, the name in kebab case (`UserProfile` at `user-profile`) - a `_` module's at its own path - under the folder's gates, as a call is: a refusal rejects with the gate's error. Another export, module or folder at that path fails dev and the build.

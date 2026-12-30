@@ -24,6 +24,7 @@ type Depths = ReadonlyMap<string, number>;
 interface Frame {
   group?: Block;
   name: string;
+  rule?: boolean;
 }
 
 interface Variant {
@@ -478,7 +479,7 @@ function expandRule(scope: StyleScope, name: string) {
   let expansion = scope.expansions.get(name);
 
   if (!expansion) {
-    const frame: Frame = { name: `${scope.labels[name]}_${name}` };
+    const frame: Frame = { name: `${scope.labels[name]}_${name}`, rule: true };
     expansion = expand(scope, scope.rules[name], new Map(), frame);
     const index = scope.local.indexOf(name);
     expansion.blocks = toBlocks(expansion, frame, scope.low[name] ? index - LOW : index);
@@ -513,7 +514,7 @@ function hoist(frame: Frame, condition: string) {
   if (condition.includes('::'))
     throw new Error(`Rules cannot nest inside pseudo-element "${condition}".`);
 
-  frame.group ||= { declarations: {}, group: true, name: frame.name, ordinal: 0 };
+  frame.group ||= { declarations: {}, group: frame.rule ? 'rule' : 'root', name: frame.name, ordinal: 0 };
 
   const key = `\0${ancestors.size}`;
   ancestors.set(key, { on: frame.group, state: condition });

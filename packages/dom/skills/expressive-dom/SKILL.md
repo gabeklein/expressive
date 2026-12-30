@@ -1,15 +1,24 @@
 ---
 name: expressive-dom
-description: Expressive MVC's DOM renderer (@expressive/dom) - renders Model/Component classes straight to browser DOM without React. Use when building or debugging an @expressive/dom app - render/unmount, style() and Style, FC render scopes, native events, code splitting and boundaries, transitions, portals, Vite hot reload. Core Model API lives in the expressive-mvc skill.
+description: Expressive MVC's DOM renderer (@expressive/dom) - renders Model/Component classes to browser DOM or to a string, without React. Use when building or debugging an app on @expressive/dom or @expressive/web - render, renderToString and hydrate, style() and Css maps, native events, code splitting and boundaries, transitions, portals, title and meta tags, Vite hot reload. Core Model API lives in the expressive-mvc skill.
 ---
 
 # DOM renderer
 
-`@expressive/dom` renders MVC components directly to browser DOM. It has no React or Preact dependency.
+`@expressive/dom` renders MVC components to browser DOM, with no React or Preact. It includes:
 
-## Status
+- styling - `style()` maps scoped to a component ([Styles](#styles))
+- `renderToString` and `hydrate` ([Server rendering](#server-rendering)) - no streaming
+- `<title>`, `<meta>` and `<link>` from any component ([Head elements](#head-elements))
+- hot reload that keeps state ([Vite](#hot-reload-vite))
 
-A tested browser renderer, pre-1.0 - not an LTS contract. Use it for applications prepared to track minor releases. The documented behavior is intentional; package shape and extension seams may change before stabilization. Renderer internals are private—import only the package root, its JSX runtime entries and `/server`.
+An app wanting file routes, prerendering or server calls installs `@expressive/web` instead, which re-exports this package.
+
+Pre-1.0: minor releases may break. Import only the package root, its JSX runtime entries, `/server` and `/vite`. React components do not render here, and importing `@expressive/react` in the same page or process makes `render` throw.
+
+```bash
+npm install @expressive/mvc @expressive/dom
+```
 
 ```jsonc
 {
@@ -22,7 +31,7 @@ A tested browser renderer, pre-1.0 - not an LTS contract. Use it for application
 
 ```tsx
 import { Model, Component, pending } from '@expressive/mvc';
-import { Portal, hydrate, render } from '@expressive/dom';
+import { Css, Portal, hydrate, render } from '@expressive/dom';
 ```
 
 ## Render
@@ -170,7 +179,7 @@ style(Select, {
 - `':is([data-mode="dark"] *)'` holds while an ancestor or `<html>` matches - the zero-specificity form of `[data-mode="dark"] .thing`.
 - A pseudo-element (`'::placeholder'`, `':hover::after'`) styles that part of the element and cannot hold a `_rule`.
 - `_rule` inside an `@` condition applies that rule under it, at the top level or as a descendant scope.
-- `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's. The element holding the state gets a `-group` class. Nested states of one element must all hold (`':hover': { ':focus': { _x } }`); states of different elements chain as ancestors. Both combine with `@`.
+- `_rule` inside a `:` condition styles descendants while the enclosing element holds the state - `_thumb: { ':hover': { _delete: { opacity: 1 } } }` shows `_delete` while its thumb is hovered; at the top of a map, the state is the component root's and the rule also applies to the root (`':hover': { _div }` styles a root `<div>`). The element holding the state gets a `-group` class. Nested states of one element must all hold (`':hover': { ':focus': { _x } }`); states of different elements chain as ancestors. Both combine with `@`.
 - Macros expand inside a condition; one producing a class there throws.
 - Rules a macro returns apply where it is written, at the top of a map too - later keys, layers and subclasses override them, and a later `false` for the macro drops them. A `_Title` among them throws.
 - CSS names are the vocabulary; each host decides what a condition means. Maps meant to move between hosts should use named conditions (`$mobile` above).
@@ -302,7 +311,7 @@ Only a `Component` renders - as an element or placed inline (`{page}`). A plain 
 
 ## Code splitting, boundaries, transitions
 
-A function component returning a promise renders what it resolves to - a module's default export or a component itself (function or Component class): `const Settings = () => import('./Settings')`. Its first render suspends on the load; later renders and placements reuse the result without calling it again. Attributes pass to, and are typed from, the loaded component. It takes no parameters - props never change what loads. Declare it at module scope - one created per render loads every render. There is no `lazy`. A failed load rejects to the nearest `catch`; the next render after recovery loads again. A Component supplies a suspense boundary unless `fallback = false`; `fallback` and `catch` are members or attributes - `<Page fallback={<Spinner />} catch={(error, page) => …} />`. An attribute takes precedence over the member and still passes through to a field of that name. Function components never own a boundary; `fallback` on them is an ordinary prop. A placed instance (`{page}`) uses its members. `<Component fallback={…}>` adds one explicitly, with or without `for`. With no boundary above, a suspension throws from `render()` - give the root one: `fallback` on the top Component an FC `App` mounts (`<Layout fallback={null}>`), or `render(<App fallback={null} />, el)` when `App` is itself a Component. A suspension or caught error anywhere below replaces the whole boundary with one fallback; its content stays mounted off-document, keeps updating, and reveals at once when every waiting scope renders.
+A function component returning a promise renders what it resolves to - a module's default export or a component itself (function or Component class): `const Settings = () => import('./Settings')`. Its first render suspends on the load; later renders and placements reuse the result without calling it again. Attributes pass to, and are typed from, the loaded component. It takes no parameters - props never change what loads - and an `async` component that returns JSX fails: load data in a `set(async …)` field. Declare it at module scope - one created per render loads every render. There is no `lazy`. A failed load rejects to the nearest `catch`; the next render after recovery loads again. A Component supplies a suspense boundary unless `fallback = false`; `fallback` and `catch` are members or attributes - `<Page fallback={<Spinner />} catch={(error, page) => …} />`. An attribute takes precedence over the member and still passes through to a field of that name. Function components never own a boundary; `fallback` on them is an ordinary prop. A placed instance (`{page}`) uses its members. `<Component fallback={…}>` adds one explicitly, with or without `for`. With no boundary above, a suspension throws from `render()` - give the root one: `fallback` on the top Component an FC `App` mounts (`<Layout fallback={null}>`), or `render(<App fallback={null} />, el)` when `App` is itself a Component. A suspension or caught error anywhere below replaces the whole boundary with one fallback; its content stays mounted off-document, keeps updating, and reveals at once when every waiting scope renders.
 
 Suspending destroys nothing. Instances below a boundary - including one that suspends itself - keep their state and retry in place, so an instance may own its loading and error state and suspend in its own `render`. This holds on first mount and in a transition: new content a `pending()` update reveals waits off the page with the instances it created - Components, owned children - while the current screen holds, then commits with it. Each is created once, its effects run after it reaches the page, and it is destroyed only if a later render drops its position. A boundary for plain content is a bare Component:
 
@@ -326,9 +335,9 @@ class App extends Component {
 }
 ```
 
-MVC `pending(work)` runs `work` inline and defers subscriber DOM work. If the replacement suspends, the committed range remains until it can complete; an urgent suspension shows its fallback. Its promise resolves after the replacement commits or the affected scope unmounts. Scopes one transition updates commit together: if one suspends in its own render, or below a scope that currently renders nothing, none commit until it resolves - a route swap holds the outgoing page, and a guarded child does not render past its suspended guard. A suspension found deeper, inside content a scope already shows, holds that scope's range: what the transition adds there - the suspending part and new siblings beside it - waits off the page, and the content it replaces stays. Content it updates in place, in that scope or another, shows its update meanwhile. Transitions over separate scopes commit independently; a newer one on the same scope supersedes a held one.
+MVC `pending(work)` runs `work` inline and defers subscriber DOM work. If the replacement suspends, the committed range remains until it can complete, through every suspension of the new content unless that has a `fallback` to show; an urgent suspension shows its fallback. Its promise resolves after the replacement commits or the affected scope unmounts. Scopes one transition updates commit together: if one suspends in its own render, or below a scope that currently renders nothing, none commit until it resolves - a route swap holds the outgoing page, and a guarded child does not render past its suspended guard. A suspension found deeper, inside content a scope already shows, holds that scope's range: what the transition adds there - the suspending part and new siblings beside it - waits off the page, and the content it replaces stays. Content it updates in place, in that scope or another, shows its update meanwhile. Transitions over separate scopes commit independently; a newer one on the same scope supersedes a held one.
 
-`catch` retries once after it completes; a render that fails again keeps the fallback until state it read changes. A portal inside a hidden boundary is hidden with it; one first mounted while the boundary is hidden appears immediately.
+`catch` retries once after it completes; a render that fails again keeps the fallback until state it read changes. A portal or head element inside a hidden boundary, or in content a transition holds, stays off the page until that content shows.
 
 ```tsx
 await pending(() => {
@@ -417,4 +426,4 @@ A top-level function component (`function View()`, `const View = () => …`, Pas
 
 ## Boundaries
 
-The renderer targets the browser, with `renderToString` for servers: no native target or streaming. It has no general hook API, memo wrapper, synthetic events, or devtools ownership. Build-time style extraction is not included.
+No streaming, native target, hooks, memo wrapper, synthetic events or build-time style extraction.

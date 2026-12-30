@@ -38,6 +38,26 @@ describe("check", () => {
     expect(() => check({ host: () => ({}) })).toThrow("packages/web#server-entry");
   });
 
+  it("will link to where the replacement is documented", () => {
+    const link = (settings: unknown, ...rest: [string[]?, "index.dev.ts"?]) => {
+      try {
+        check(settings, ...rest);
+      } catch (error) {
+        return (error as Error).message.split("#")[1];
+      }
+    };
+
+    expect(link({ around() {} })).toBe("handle");
+    expect(link({ remote: {} })).toBe("calls");
+    expect(link({}, ["bindings"])).toBe("env-and-indexdevts");
+    expect(link({ prot: 1 })).toBe("server");
+    expect(link(null)).toBe("server");
+    expect(link({ scheduled() {} })).toBe("server-entry");
+    expect(link({ env() {} })).toBe("env-and-indexdevts");
+    expect(link({ env: {} }, [], "index.dev.ts")).toBe("env-and-indexdevts");
+    expect(link(undefined, [], "index.dev.ts")).toBe("env-and-indexdevts");
+  });
+
   it("will throw for a default export that is not settings", () => {
     expect(() => check(null)).toThrow("the default export is not config({ ... }).");
   });

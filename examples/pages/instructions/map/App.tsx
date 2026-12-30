@@ -5,8 +5,8 @@ import { Component, get, map } from '@expressive/mvc';
 const PEOPLE = ['alice', 'bob', 'carol', 'dave'];
 const STATUS = ['online', 'away', 'busy'];
 
-// The room owns the people, keyed by id, and spawns them with a second
-// argument: set(id, name) forwards to the factory. The detail reads
+// The room owns the people, keyed by id: `people.set(id)` runs the factory
+// with that key and stores the Person it returns. The detail reads
 // people.get(selected), which subscribes to that one key - so it
 // re-renders when the selected person changes, not when the others do.
 export default class Room extends Component {
@@ -39,7 +39,7 @@ export default class Room extends Component {
                 <span className={`dot lg ${active.status}`} />
                 <h2>{active.name}</h2>
                 <p className="status">{active.status}</p>
-                <button onClick={() => active.cycle()}>Cycle status</button>
+                <button onClick={active.cycle}>Cycle status</button>
               </>
             ) : (
               <p className="empty">Select someone</p>

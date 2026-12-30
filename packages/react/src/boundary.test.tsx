@@ -3,7 +3,7 @@ import { vi, expect, it, describe } from 'vitest';
 import React from 'react';
 import { observer } from '@expressive/mvc/observable';
 
-import { mockError, mockPromise } from '../test.setup';
+import { flushMicrotasks, mockError, mockPromise } from '../test.setup';
 import '.';
 import { Component } from '@expressive/mvc';
 
@@ -246,6 +246,7 @@ describe('error boundary', () => {
     expect(live).toHaveLength(1);
 
     element.unmount();
+    if (reactStrictMode) await flushMicrotasks();
 
     expect(disposed.has(live[0])).toBe(true);
   });

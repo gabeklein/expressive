@@ -2,7 +2,7 @@ import { render, screen, act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, vi, expect, it, describe } from 'vitest';
 import React, { Suspense } from 'react';
 
-import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, reactOnly, suspender } from '../test.setup';
+import { collect, mockError, mockPromise, mockWarn, flushMicrotasks, revisions, preactDiffers, react19, reactOnly, reported, suspender } from '../test.setup';
 import * as hot from '@expressive/mvc/hot';
 import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
@@ -788,7 +788,7 @@ describe('lazy child', () => {
 });
 
 describe('unmount', () => {
-  it.each([false, true])('will dispose instance (strict: %s)', (reactStrictMode) => {
+  it.each([false, true])('will dispose instance (strict: %s)', async (reactStrictMode) => {
     const didDispose = vi.fn();
 
     class Control extends Component {
@@ -802,6 +802,7 @@ describe('unmount', () => {
     expect(didDispose).not.toBeCalled();
 
     element.unmount();
+    if (reactStrictMode) await flushMicrotasks();
 
     expect(didDispose).toBeCalled();
   });
@@ -1429,6 +1430,7 @@ describe('strict mode', () => {
     expect(warn).not.toBeCalled();
 
     element.unmount();
+    await flushMicrotasks();
 
     expect(didDestroy).toBeCalledTimes(1);
   });
@@ -1527,6 +1529,70 @@ describe('strict mode', () => {
     await flushMicrotasks();
 
     expect(order).toEqual(['construct', 'construct', 'init']);
+  });
+
+  reactOnly.it('will outlive content which suspends again', async () => {
+    let gate: Promise<void> | undefined;
+    let instance!: Control;
+
+    class Control extends Component {
+      foo = 'bar';
+
+      render() {
+        return this.foo;
+      }
+    }
+
+    const Gate = () => {
+      if (gate) throw gate;
+      return null;
+    };
+
+    const App = () => (
+      <Suspense fallback="loading">
+        <Control is={(x) => void (instance = x)} />
+        <Gate />
+      </Suspense>
+    );
+
+    const element = render(<App />, { reactStrictMode: true });
+
+    for (let i = 0; i < 2; i++) {
+      const pending = mockPromise<void>();
+
+      gate = pending;
+      element.rerender(<App />);
+      expect(screen).toHaveText('loading');
+
+      await act(async () => {
+        gate = undefined;
+        pending.resolve();
+      });
+    }
+
+    await act(async () => void (instance.foo = 'baz'));
+
+    expect(element.container.textContent).toBe('baz');
+    expect(instance.get(null)).toBe(false);
+  });
+
+  reactOnly.it('will outlive the discarded half of a double render', async () => {
+    let instance!: Control;
+
+    class Control extends Component {
+      foo = 'bar';
+
+      render() {
+        return this.foo;
+      }
+    }
+
+    render(<Control is={(x) => void (instance = x)} />, { reactStrictMode: true });
+    await act(collect);
+    await act(async () => void (instance.foo = 'baz'));
+
+    expect(screen).toHaveText('baz');
+    expect(instance.get(null)).toBe(false);
   });
 });
 
@@ -1650,7 +1716,7 @@ describe('for', () => {
     expect(session.get(null)).toBe(false);
   });
 
-  it('will keep one provided class under StrictMode', () => {
+  it('will keep one provided class under StrictMode', async () => {
     const made: Session[] = [];
 
     class Tracked extends Session {
@@ -1675,6 +1741,7 @@ describe('for', () => {
     expect(screen).toHaveText('0');
 
     view.unmount();
+    await flushMicrotasks();
 
     expect(made[0].get(null)).toBe(true);
   });
@@ -1981,7 +2048,7 @@ reactOnly.describe('abandoned render', () => {
     expect(live.size).toBe(0);
   });
 
-  it('will keep an instance hidden by Activity', async () => {
+  react19.it('will keep an instance hidden by Activity', async () => {
     const element = render(
       <React.Activity mode="hidden">
         <Test />
@@ -2079,7 +2146,7 @@ describe('router Redirect', () => {
   });
 
   afterEach(() => {
-    const logged = error.mock.calls.map((call) => call[1]);
+    const logged = reported(error.mock.calls).map((call) => call[1]);
     error.mockRestore();
     expect(logged.every((e) => e instanceof Redirect)).toBe(true);
   });
@@ -2370,7 +2437,7 @@ describe('router Redirect', () => {
     await act(flushMicrotasks);
 
     expect(caught).toEqual([failure]);
-    expect(error.mock.calls.every((call) => call[1] === failure)).toBe(true);
+    expect(reported(error.mock.calls).every((call) => call[1] === failure)).toBe(true);
     error.mockClear();
   });
 

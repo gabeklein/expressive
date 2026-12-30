@@ -39,7 +39,7 @@ declare namespace Remote {
    * - `malformed` - a request not of the documented shape.
    * - `unknown` - a class not served, or a property not shared.
    * - `invalid` - a value its field refuses, or a write the class forbids.
-   * - `denied` - a read or write its rules refuse this caller.
+   * - `denied` - a read or write its rules refuse this caller, or an id with no row inside its `write` filter.
    * - `failed` - a failure past validation - a constraint, a hook, the database. The original is its `cause`.
    */
   type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "failed";
@@ -475,13 +475,14 @@ async function answer(
 
       case "update":
       case "remove": {
-        if (scope.length && !(await select(type, [["id", "=", key], ...scope], 1)).length)
-          return;
-
         const data = request.op == "update" ? own(request.data) as any : undefined;
 
-        if (scope.length)
-          await guarded(type, key as Connection.Key, scope, data);
+        if (scope.length) {
+          const inside = (await select(type, [["id", "=", key], ...scope], 1)).length && await guarded(type, key as Connection.Key, scope, data);
+
+          if (!inside)
+            throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
+        }
         else if (data)
           await type.update(key as any, data);
         else
@@ -576,6 +577,7 @@ function described(type: Entity){
         optional: field.optional || field.increment || field.fallback !== undefined || undefined,
         unique: field.unique || undefined,
         fixed: field.fixed || undefined,
+        update: field.update !== undefined || undefined,
         read: field.read || field === primary || parts?.includes(field) ? undefined : false,
         write: field.write ? undefined : false
       };

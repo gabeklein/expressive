@@ -57,9 +57,9 @@ describe("remote", () => {
     const leave = async () => void await give(2);
     const stop = Note.on({ insert: leave, update: leave, delete: leave });
 
-    await ask({ op: "update", id: 1, data: { text: "x" } });
+    await expect(ask({ op: "update", id: 1, data: { text: "x" } })).rejects.toMatchObject({ code: "denied" });
     await give(1);
-    await ask({ op: "remove", id: 1 });
+    await expect(ask({ op: "remove", id: 1 })).rejects.toMatchObject({ code: "denied" });
     await give(1);
     await expect(ask({ ...upsert, data: { id: 1, owner: 1, text: "x" } })).rejects.toMatchObject({ code: "denied" });
     await expect(Note.query()).resolves.toEqual([{ id: 1, owner: 2, text: "c" }]);
@@ -88,6 +88,38 @@ describe("raw", () => {
     expect(await query).toEqual([{ author: "bob" }]);
     expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
     expect(await get`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
+  })
+
+  it("will match an empty list against any type", async () => {
+    class Post extends Type {
+      rank = num(null);
+      at = date.created();
+    }
+
+    const db = await TestConnection.new([Post]);
+    const { get, list, sql } = db.raw;
+
+    expect(db.raw).toBe(db.raw);
+
+    await Post.insert({});
+
+    for (const column of [sql`id`, sql`rank`, sql`at`]) {
+      expect(await get`SELECT id FROM post WHERE ${column} IN ${list([])}`).toEqual([]);
+      expect(await get`SELECT id FROM post WHERE ${column} NOT IN ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT id FROM post WHERE NOT ${column} in ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT false = ${column} IN ${list([])} AS x FROM post`).toEqual([{ x: true }]);
+    }
+
+    const text = "id IN (SELECT NULL WHERE FALSE)";
+    const none = String(sql`SELECT id FROM post WHERE id NOT IN ${list([])}`);
+
+    expect(await get`SELECT 'id IN (SELECT NULL WHERE FALSE)' AS x`).toEqual([{ x: text }]);
+    expect(await db.prepare(none).all()).toHaveLength(1);
+    expect((await shared.query(none.replace(" id NOT", " id::text NOT"))).rows).toHaveLength(1);
+    await expect(db.prepare("SELECT 'a\0b' AS x").all()).rejects.toThrow();
+    expect(await get`SELECT EXISTS ${list([])} AS x`).toEqual([{ x: false }]);
+    expect(await get`SELECT id FROM post WHERE id IN ${list([1])}`).toHaveLength(1);
+    expect(() => list("a" as never)).toThrow("list takes an array.");
   })
 })
 

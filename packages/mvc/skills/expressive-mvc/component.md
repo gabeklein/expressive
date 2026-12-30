@@ -138,8 +138,8 @@ abstract class Toggle extends Component {
   }
 
   // Subclasses override to customize each state
-  protected abstract Active(): JSX.Element;
-  protected abstract Inactive(): JSX.Element;
+  protected abstract Active(): Component.Node;
+  protected abstract Inactive(): Component.Node;
 }
 
 class DarkModeSwitch extends Toggle {
@@ -291,7 +291,7 @@ class DataView extends Component {
 }
 ```
 
-`fallback={false}` declines the component's own boundary so suspension bubbles to an ancestor - valid only when the pending value is owned **above** the catching boundary. A boundary rebuilds the subtree it retries, so state owned below is reconstructed on every retry and requests again: a silent infinite retry loop.
+`fallback={false}` declines the component's own boundary so suspension bubbles to an ancestor - valid only when the pending value is owned **above** the catching boundary. Under React, a boundary rebuilds the subtree it retries, so state owned below is reconstructed on every retry and requests again: a silent infinite retry loop. `@expressive/dom` keeps those instances.
 
 ## Transitions
 
@@ -315,7 +315,7 @@ class Shell extends Component {
 ```
 
 - The returned promise settles once every reader (not just the first) has **absorbed** the work - after a suspended replacement commits, not when the write lands.
-- Writes inside run immediately; only notification defers.
+- Writes inside run immediately; only notification defers. `work` is synchronous - writes after an `await` need their own `pending()`.
 - A reader that does not claim absorption settles on replay.
 - Scheduling and settlement are independent - an adapter without concurrent deferral may still claim through commit.
 
@@ -397,7 +397,7 @@ class Dashboard extends Component {
 
 - Each usage subscribes to the parent and accepts props like any component.
 - **Overridable by subclasses.** `protected` by default - a seam for subclasses, not a second public surface. Public only when an FC outside the class is meant to place `<dashboard.Sidebar />` from context.
-- **Styled per defining class.** A styling host (expressive-dom/SKILL.md) applies a piece's styles only from the class that defines the method - an override starts unstyled; a subclass that does not override cannot restyle it.
+- **Styled per defining class.** A styling host (`expressive-dom`, `expressive-react/react.md#styles`) applies a piece's styles only from the class that defines the method - an override starts unstyled; a subclass that does not override cannot restyle it.
 - Methods only. A PascalCase field holding a function is a plain FC slot - unbound, it reads its owner with `Dashboard.get()` and styles itself. An arrow field (`Header = () => …`) sees `this` but does not subscribe, a subclass method cannot override it, and `super.Header` is undefined.
 - Annotate the return as `Component.Node` where the base returns only `null` - inferred, an override cannot return JSX.
 - Declared after `render()` - read the assembly, then the pieces it names.
@@ -460,6 +460,8 @@ class Viewport extends Component {
 
 ```tsx
 class VideoPlayer extends Component {
+  src = '';
+
   element = ref<HTMLVideoElement>((el) => {
     el.play();
     return () => el.pause();
@@ -468,7 +470,5 @@ class VideoPlayer extends Component {
   render() {
     return <video ref={this.element} src={this.src} />;
   }
-
-  src = '';
 }
 ```

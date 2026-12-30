@@ -1859,6 +1859,32 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it("will create, extend and rebuild tables with reserved names", async () => {
+    class Order extends Type {
+      select = str();
+    }
+
+    class Group extends Type {
+      order = one(Order, null);
+      where = num();
+      from = str(null, index);
+    }
+
+    const conn = SQLiteConnection.new([Order, Group]);
+    const db = conn.raw;
+
+    await db.run`CREATE TABLE \`order\` (id INTEGER PRIMARY KEY, \`select\` TEXT NOT NULL)`;
+    await db.run`CREATE TABLE \`group\` (id INTEGER NOT NULL PRIMARY KEY, order_id INTEGER, \`where\` TEXT NOT NULL)`;
+    await db.run`INSERT INTO \`group\` (\`where\`) VALUES ('2')`;
+    await conn.sync(true, true);
+
+    const order = await Order.insert({ select: "a" });
+
+    await Group.insert({ order: order.id, where: 3, from: "b" });
+    await expect(Group.query({ id: asc() })).resolves.toMatchObject([{ where: 2 }, { order: order.id, where: 3, from: "b" }]);
+    await conn.close();
+  })
+
   it("will report drift unless forced", async () => {
     class Post extends Type {
       title = str();
@@ -3780,8 +3806,8 @@ describe("engine", () => {
     const conn = await SQLiteConnection.new([Foo], { source: engine });
 
     expect(engine.batch).toHaveBeenCalledWith([
-      expect.stringMatching(/^CREATE TABLE foo \(.*\);$/),
-      "CREATE INDEX IF NOT EXISTS `foo_name` ON foo (`name`);"
+      expect.stringMatching(/^CREATE TABLE `foo` \(.*\);$/),
+      "CREATE INDEX IF NOT EXISTS `foo_name` ON `foo` (`name`);"
     ]);
 
     await conn.close();

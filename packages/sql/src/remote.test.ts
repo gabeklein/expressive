@@ -312,9 +312,9 @@ describe("remote", () => {
     const leave = async () => void await give(2);
     const stop = Note.on({ insert: leave, update: leave, delete: leave });
 
-    await ask({ op: "update", id: 1, data: { text: "x" } });
+    await expect(ask({ op: "update", id: 1, data: { text: "x" } })).rejects.toMatchObject({ code: "denied" });
     await give(1);
-    await ask({ op: "remove", id: 1 });
+    await expect(ask({ op: "remove", id: 1 })).rejects.toMatchObject({ code: "denied" });
     await give(1);
     await expect(ask({ ...upsert, data: { id: 1, owner: 1, text: "x" } })).rejects.toMatchObject({ code: "denied" });
     await expect(Note.query()).resolves.toEqual([{ id: 1, owner: 2, text: "c" }]);

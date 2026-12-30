@@ -5,6 +5,10 @@ description: Typed environment variables (@expressive/env) - `env.NAME` read fro
 
 # @expressive/env
 
+```bash
+npm install @expressive/env @expressive/mvc   # built into @expressive/web and /dev, which export env and add the Vite plugin
+```
+
 ```ts
 import { env } from "@expressive/env";
 
