@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "react": ["./react-18/node_modules/@types/react"],
+      "react/*": ["./react-18/node_modules/@types/react/*"],
+      "react-dom": ["./react-18/node_modules/@types/react-dom"],
+      "react-dom/*": ["./react-18/node_modules/@types/react-dom/*"],
+      "@expressive/react/jsx-runtime": ["./src/jsx-runtime"],
+      "@expressive/react/jsx-dev-runtime": ["./src/jsx-dev-runtime"],
+      "@expressive/mvc/*": ["../mvc/src/*"],
+      "@expressive/jsx/*": ["../jsx/src/*"],
+      "@expressive/*": ["../*/src"]
+    },
+    "tsBuildInfoFile": "./tsconfig.react18.tsbuildinfo"
+  },
+  "include": ["src/index.ts", "src/context.test.tsx", "src/state.get.test.tsx"]
+}
