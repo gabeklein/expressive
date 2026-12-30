@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { bool, date, internal, key, num, str, unique } from './fields';
 import { Memory } from './memory';
 import { one } from './one';
+import { now } from './query/Value';
 import { Remote } from './remote';
 import { Type } from './Type';
 import { asc, equal, greaterThan, isIn, notEqual, notNull } from './where';
@@ -990,20 +991,26 @@ describe("rules", () => {
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "a" }]);
   })
 
-  it("will reset what an upsert names and doesn't give, under a rule", async () => {
+  it("will default what an upsert names and doesn't give, under a rule", async () => {
     class Page extends Ruled {
       owner = num();
       text = str({ fallback: "blank" });
       note = str(null);
+      made = date({ fallback: now });
     }
 
+    const past = new Date(0);
     const db = Memory.new({ Page });
 
-    await db.insert("page", { owner: 1, text: "old", note: "old" });
+    await db.insert("page", { owner: 1, text: "old", note: "old", made: past });
     Page.write = () => ({ owner: 1 });
 
-    await Remote.handle(db)({ v: 1, op: "insert", type: "Page", data: { id: 1, owner: 1 }, conflict: { on: ["id"], update: ["text", "note"] } });
-    await expect(db.select("page", [])).resolves.toEqual([{ id: 1, owner: 1, text: "blank", note: null }]);
+    await Remote.handle(db)({ v: 1, op: "insert", type: "Page", data: { id: 1, owner: 1, made: past }, conflict: { on: ["id"], update: ["text", "note", "made"] } });
+
+    const [row] = await db.select("page", []);
+
+    expect(row).toMatchObject({ id: 1, owner: 1, text: "blank", note: null });
+    expect(row.made > past).toBe(true);
   })
 
   it("will hold the row an upsert reaches to the rule", async () => {

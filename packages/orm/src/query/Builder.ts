@@ -24,7 +24,7 @@ declare namespace Builder {
   interface Statement {
     /** Run, resolving rows keyed by selection alias. */
     all(params?: unknown[]): Promise<any[]>;
-    /** Run, resolving the rows affected - for a query with no selection or write, the count. */
+    /** Run, resolving the rows affected, changed or matched as they were - for a query with no selection or write, the count. */
     run(params?: unknown[]): Promise<number>;
     /** The statement as text. */
     toString(): string;

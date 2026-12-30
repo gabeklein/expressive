@@ -1,7 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, type Hooked, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
@@ -1793,8 +1793,8 @@ async function rewrite(type: typeof Type, constraints: Type.Constraint[], data?:
 
 /** Update the row of `id`, or delete it without `data`, only while it matches `scope` as it is written. */
 async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constraint[], data?: Type.Update<any>){
-  const { ref } = type;
-  const connection = type.connection as Hooked;
+  const { connection, ref } = type;
+  const { around } = HOOKED.get(connection)!;
   const missed = new Error();
   const act = async () => {
     if (!await rewrite(type, [["id", "=", id], ...scope], data))
@@ -1807,12 +1807,12 @@ async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constr
     if (data) {
       const row = await type["prepare"](data, true);
 
-      await connection.update(ref, id, row, act);
+      await around("update", ref, act, id, row);
       written++;
       await spread(type, slot(id), row);
     }
     else {
-      await connection.remove(ref, id, act);
+      await around("delete", ref, act, id);
       drop(type, slot(id));
     }
   }
