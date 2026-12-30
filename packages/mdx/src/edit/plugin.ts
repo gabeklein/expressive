@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
@@ -12,7 +13,10 @@ type Provider = (source: string, id: string) => Promise<Ranges | undefined>;
 type Answer = Omit<Reply, 'rid'>;
 
 const START = 'virtual:expressive-edit';
-const CLIENT = fileURLToPath(new URL('./client.js', import.meta.url));
+const CLIENT = join(
+  dirname(fileURLToPath(import.meta.url)),
+  'client.js'
+).replaceAll('\\', '/');
 const FORWARDED = [
   'forwarded',
   'via',
@@ -143,7 +147,7 @@ export default function edit(): Plugin {
     resolveId: (id) => (id == START ? '\0' + START : undefined),
     load(id) {
       if (id == '\0' + START)
-        return `import { start } from ${JSON.stringify(CLIENT.replaceAll('\\', '/'))};\nstart(import.meta.hot);`;
+        return `import { start } from ${JSON.stringify(CLIENT)};\nstart(import.meta.hot);`;
 
       if (this.environment.config.consumer == 'client')
         return pages.get(id)?.source;

@@ -39,7 +39,7 @@ interface Draft {
   /** What the file has. */
   was: string;
   /** What the server was asked to write, and where the run began in its block. */
-  sent?: { text: string; start: number };
+  sent?: { text: string; block: string; start: number };
   /** Not to be sent as it is: it was refused, or ends in a space the file can't have. */
   held?: boolean;
   error?: string;
@@ -161,16 +161,23 @@ export class Editor extends Component {
 
     for (const [id, draft] of [...this.drafts]) {
       const now = this.runNow(id);
+      const block =
+        draft.sent && this.server.latest(draft.sent.block, 'blocks');
 
       if (now == id) continue;
 
       this.drafts.delete(id);
 
       if (now) this.drafts.set(now, draft);
-      else if (draft.sent && this.selected?.block) this.respell(draft, data.to);
-      else if (draft.text.trim() != draft.was.trim())
-        this.message = `This text changed in the file, so “${draft.text.slice(0, 60)}” was left out.`;
+      else if (block && block == this.selected?.block)
+        this.respell(draft, data.to);
+      else if (draft.text.trim() != (draft.sent?.text ?? draft.was).trim())
+        this.lose(draft.text);
     }
+  }
+
+  private lose(text: string) {
+    this.message = `This text changed in the file, so “${text.slice(0, 60)}” was left out.`;
   }
 
   /** Goes on typing where the text was divided into other runs, as by an address in it becoming a link. */
@@ -769,14 +776,19 @@ export class Editor extends Component {
   }
 
   private async send(id: string) {
+    let text = '';
+
     for (let tries = 0; tries < 5; tries++) {
       const now = this.runNow(id);
       const draft = this.drafts.get(now);
 
+      if (!draft && text) this.lose(text);
       if (!draft || draft.held) return;
 
       const [page, run] = now.split(':') as [string, string];
-      const { text } = draft;
+
+      text = draft.text;
+
       const el = all().find((x) => this.runOf(x) == now);
       const runs = el
         ? all().filter((x) => idOf(x).block == idOf(el).block)
@@ -784,6 +796,7 @@ export class Editor extends Component {
 
       draft.sent = {
         text,
+        block: el ? idOf(el).block : '',
         start: el ? placeOf(runs, { el, offset: 0 }).offset : 0
       };
 
@@ -812,7 +825,7 @@ export class Editor extends Component {
       else this.drafts.delete(now);
     }
 
-    this.message = error ?? this.refusal() ?? '';
+    this.message = error ?? this.refusal() ?? (draft ? '' : this.message);
   }
 
   private queue(run: () => Promise<unknown>) {
