@@ -52,7 +52,10 @@ describe("raw", () => {
       at = date.created();
     }
 
-    const { get, list, sql } = (await TestConnection.new([Post])).raw;
+    const db = await TestConnection.new([Post]);
+    const { get, list, sql } = db.raw;
+
+    expect(db.raw).toBe(db.raw);
 
     await Post.insert({});
 
@@ -60,7 +63,15 @@ describe("raw", () => {
       expect(await get`SELECT id FROM post WHERE ${column} IN ${list([])}`).toEqual([]);
       expect(await get`SELECT id FROM post WHERE ${column} NOT IN ${list([])}`).toHaveLength(1);
       expect(await get`SELECT id FROM post WHERE NOT ${column} in ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT false = ${column} IN ${list([])} AS x FROM post`).toEqual([{ x: true }]);
     }
+
+    const text = "id IN (SELECT NULL WHERE FALSE)";
+
+    expect(await get`SELECT 'id IN (SELECT NULL WHERE FALSE)' AS x`).toEqual([{ x: text }]);
+    expect(await get`SELECT EXISTS ${list([])} AS x`).toEqual([{ x: false }]);
+    expect(await get`SELECT id FROM post WHERE id IN ${list([1])}`).toHaveLength(1);
+    expect(() => list("a" as never)).toThrow("list takes an array.");
   })
 })
 

@@ -111,7 +111,7 @@ export abstract class PostgresConnection extends Connection {
   }
 
   prepare(from: Builder | string) {
-    const sql = typeof from == "string" ? untyped(from) : String(new PostgresGenerator(from));
+    const sql = typeof from == "string" ? typed(from) : String(new PostgresGenerator(from));
 
     const send = async (params?: any[]) => {
       await this.idle();
@@ -136,6 +136,17 @@ export abstract class PostgresConnection extends Connection {
         : async (params?: any[]) => (await send(params)).affectedRows || 0,
       toString: () => format(sql, { language: 'postgresql', keywordCase: "upper" })
     };
+  }
+
+  get raw(): Connection.Raw {
+    const raw = super.raw;
+    const { list, sql } = raw;
+
+    return Object.assign(raw, {
+      list: (values: unknown[]) => Array.isArray(values) && !values.length
+        ? sql`(SELECT NULL WHERE FALSE\0)`
+        : list(values)
+    });
   }
 
   protected param(index: number){
@@ -474,8 +485,10 @@ function datatype(field: Field){
   return connection(field)._storage(field);
 }
 
-function untyped(sql: string){
-  return sql.replace(/\b(NOT\s+)?IN\s*\(SELECT NULL WHERE FALSE\)/gi, (_, not) => not ? "<> ALL('{}')" : "= ANY('{}')");
+function typed(sql: string){
+  return sql
+    .replace(/\b(NOT\s+)?IN\s*\(SELECT NULL WHERE FALSE\0\)/gi, (_, not) => not ? "OPERATOR(<>) ALL('{}')" : "OPERATOR(=) ANY('{}')")
+    .replace(/\0/g, "");
 }
 
 function definition(field: Field){
