@@ -1651,7 +1651,7 @@ describe("keyset", () => {
     expect(select).toHaveBeenCalledTimes(8);
   })
 
-  it("will throw iterating past a row without an order value", async () => {
+  it("will iterate past a row without an order value", async () => {
     class Task extends connect() {
       name = str();
       rank = num({ nullable: true });
@@ -1660,9 +1660,7 @@ describe("keyset", () => {
     for (const [name, rank] of [["A", null], ["B", null], ["C", 1], ["D", 2]] as const)
       await Task.insert({ name, rank });
 
-    await expect(collect(Task.query({ rank: asc(), id: asc() }, 1))).rejects.toThrow(
-      "Task.query() cannot resume after a row without rank, id."
-    );
+    expect(await collect(Task.query({ rank: asc(), id: asc() }, 1))).toEqual([["A"], ["B"], ["C"], ["D"]]);
   })
 
   it("will throw iterating a composite key", async () => {
@@ -1730,9 +1728,10 @@ describe("keyset", () => {
 
     it("will throw resuming after a row without an order value", async () => {
       await ready;
-      const [row] = await Post.query({ name: "A" }, 1);
+      const [{ id, rank }] = await Post.query({ name: "A" }, 1);
 
-      await expect(Post.query({ rank: asc() }, 2, row)).rejects.toThrow("Post.query() cannot resume after a row without rank, id.");
+      await expect(Post.query(undefined, 2, { id, rank } as any)).rejects.toThrow("Post.query() cannot resume after a row without made, id.");
+      await expect(Post.query({ rank: asc() }, 2, { rank } as any)).rejects.toThrow("Post.query() cannot resume after a row without rank, id.");
     })
   })
 })

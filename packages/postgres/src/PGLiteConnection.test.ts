@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, many, notIn, notNull, num, one, orNull, Query, Remote, str, Type, uuid, notEqual, equal } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -3696,6 +3696,136 @@ describe("filter scope", () => {
     await expect(User.count()).resolves.toBe(3);
     await expect(Post.count({ title: "z" })).resolves.toBe(0);
     await expect(Post.count()).resolves.toBe(3);
+  })
+})
+
+describe("paging", () => {
+  async function ready(){
+    class Team extends Type {
+      name = str();
+    }
+
+    class User extends Type {
+      nick = str(null);
+      rank = num(null);
+      team = one(Team, null);
+    }
+
+    await PGLiteConnection.new([Team, User]);
+
+    for (const name of ["a", "b"])
+      await Team.insert({ name });
+
+    for (const [nick, rank, team] of [[null, 1, 1], ["b", null, 2], [null, null, null], ["a", 2, null], ["b", 1, 1], [null, 1, 2]] as const)
+      await User.connection.insert("user", { nick, rank, team_id: team });
+
+    return User;
+  }
+
+  const ids = (rows: { id: unknown }[]) => rows.map(row => row.id);
+
+  it.each<[string, any]>([
+    ["ascending", { nick: asc() }],
+    ["descending", { nick: desc() }],
+    ["by two columns", { nick: asc(), rank: desc() }],
+    ["by two columns the other way", { rank: desc(), nick: asc() }],
+    ["by a relation", { team: asc(), id: desc() }],
+    ["within a filter", { nick: desc(), rank: 1 }],
+    ["past a condition on the column", { nick: [asc(), notNull()] }],
+    ["where every value is missing", { nick: [null, asc()], rank: desc() }]
+  ])("will read every row once by a column with missing values, %s", async (_, where) => {
+    const User = await ready();
+    const all = await User.query(where, 100);
+
+    expect(all).toHaveLength(await User.count(where));
+
+    for (const limit of [1, 2, 3, 4, 6]) {
+      const found: unknown[] = [];
+
+      for await (const batch of User.query(where, limit))
+        found.push(...ids(batch));
+
+      expect(found).toEqual(ids(all));
+    }
+
+    for (const [index, row] of all.entries()) {
+      const after = JSON.parse(JSON.stringify(row));
+
+      expect(ids(await User.query(where, 2, after))).toEqual(ids(all).slice(index + 1, index + 3));
+      expect(ids(await User.query(where, undefined, after))).toEqual(ids(all).slice(index + 1));
+      expect(ids(await User.where(where).query({}, 2, after))).toEqual(ids(all).slice(index + 1, index + 3));
+    }
+  })
+
+  it.each([["ascending", asc], ["descending", desc]])("will read every row while deleting what it reads, %s", async (_, order) => {
+    const User = await ready();
+    const found: unknown[] = [];
+
+    for await (const batch of User.query({ nick: order() }, 2)) {
+      found.push(...ids(batch));
+
+      for (const { id } of batch)
+        await User.delete(id);
+    }
+
+    expect(found).toHaveLength(6);
+    await expect(User.count()).resolves.toBe(0);
+  })
+
+  it.each([["ascending", asc], ["descending", desc]])("will read every row on a page, %s", async (_, order) => {
+    const User = await ready();
+
+    class Local extends Type {
+      static table = "user";
+      nick = str(null);
+      rank = num(null);
+    }
+
+    const db = await PGLiteConnection.new({ Local: class Local extends Type {
+      static read = () => true as const;
+      nick = str(null);
+      rank = num(null);
+    } });
+
+    for (const { nick, rank } of await User.query({ id: asc() }))
+      await db.insert("local", { nick: nick ?? null, rank: rank ?? null });
+
+    const serve = Remote.handle(db);
+
+    await Remote.new({ Local }, async request => JSON.parse(JSON.stringify(await serve(JSON.parse(JSON.stringify(request))) ?? null)));
+
+    const found: unknown[] = [];
+
+    for await (const batch of Local.query({ nick: order() }, 2))
+      found.push(...ids(batch));
+
+    expect(found).toEqual(ids(await Local.query({ nick: order() }, 100)));
+    expect(found).toHaveLength(6);
+  })
+
+  it("will order by a key's own columns as given, limited or not", async () => {
+    class Pair extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+    }
+
+    await PGLiteConnection.new([Pair]);
+
+    for (const a of [1, 2])
+      for (const b of [1, 2])
+        await Pair.insert({ a, b });
+
+    const pairs = async (where: any, limit?: number) => (await Pair.query(where, limit)).map(({ a, b }) => `${a}${b}`);
+
+    for (const limit of [undefined, 4]) {
+      await expect(pairs({ a: asc(), b: desc() }, limit)).resolves.toEqual(["12", "11", "22", "21"]);
+      await expect(pairs({ b: desc(), a: asc() }, limit)).resolves.toEqual(["12", "22", "11", "21"]);
+      await expect(pairs({ b: desc(), id: asc() }, limit)).resolves.toEqual(["12", "22", "11", "21"]);
+      await expect(pairs({ id: desc(), a: asc() }, limit)).resolves.toEqual(["22", "21", "12", "11"]);
+    }
+
+    await expect(pairs({ a: asc(), b: desc() }, 2)).resolves.toEqual(["12", "11"]);
   })
 })
 
