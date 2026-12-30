@@ -8,6 +8,8 @@ const DATA = 'application/ld+json';
 const LINKS = ['href', 'src', 'background'];
 // A scheme, an anchor, or a placeholder the mail service fills in, such as `{{url}}`.
 const ABSOLUTE = /^(?:(?!javascript:)[a-z][a-z\d+.-]*:|#|[^\w./?-])/i;
+// `localhost:3000/a` reads as a scheme, but is a host that lacks one.
+const HOST = /^(?:localhost|[\w-]+(?:\.[\w-]+)+):\d+(?:[/?#]|$)/i;
 const COLOR = /(?:^|[\s,(])((?:ok)?l(?:ab|ch)|hwb|color|color-mix)\(/;
 // Bytes of HTML Gmail shows before it cuts a message off.
 const LIMIT = 102_000;
@@ -15,7 +17,9 @@ const LIMIT = 102_000;
 const said = new Set<string>();
 
 function absolute(url: string, what: string, where: string) {
-  if (!ABSOLUTE.test(url.trim()))
+  const given = url.trim();
+
+  if (HOST.test(given) || !ABSOLUTE.test(given))
     throw new Error(
       `${what} on ${where} needs an absolute URL - an email has no page to resolve it against.`
     );
@@ -41,6 +45,9 @@ export function check(
 
     if (url !== undefined) absolute(url, `${name}="${url}"`, where);
   }
+
+  if (tag == 'a' && !['href', 'id', 'name'].some((key) => attributes.has(key)))
+    throw new Error(`${where} has no href, so it links nowhere.`);
 
   if (tag == 'img' && !attributes.has('alt'))
     warnings.push(
