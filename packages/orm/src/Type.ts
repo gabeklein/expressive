@@ -1197,7 +1197,7 @@ const plain = (value: unknown) =>
 function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>){
   const merged: Record<string, any> = { ...more };
 
-  for (const key in own) {
+  for (const key of Object.keys(own)) {
     const value = own[key];
     const extra = merged[key];
 
@@ -1211,7 +1211,7 @@ function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>){
 function equalities(type: typeof Type, where: Type.Filter<any>){
   const filled: Record<string, unknown> = {};
 
-  for (const key in where) {
+  for (const key of Object.keys(where)) {
     let value = where[key] as unknown;
 
     if (value === undefined || !plain(value))
@@ -1689,7 +1689,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   const constraints = buildConstraints({ ...where, ...subsetOf(type) })
     .filter(([, op]) => op != "asc" && op != "desc");
 
-  if (!empty && !constraints.length)
+  if (!empty && buildConstraints(where).every(ordered))
     throw new Error(`${type.name} needs a condition to write by query.`);
 
   return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {

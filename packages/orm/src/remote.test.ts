@@ -72,6 +72,20 @@ describe("client", () => {
     expect((await post.author).name).toBe("Ann");
   })
 
+  it("will throw for a relation matched by nothing", async () => {
+    const { serve, send, Author, Post } = pair();
+
+    await Post.new({ author: await Author.new({ name: "Ann" }), title: "Hello" });
+    send.mockClear();
+
+    for (const author of [{ name: undefined }, {}]) {
+      await expect(Post.query({ author })).rejects.toThrow("needs an id, an entity or a value to match by");
+      await expect(serve({ v: 1, op: "select", type: "Post", where: [["author", "=", author]] })).rejects.toThrow("Post.author can't take");
+    }
+
+    expect(send).not.toHaveBeenCalled();
+  })
+
   it("will send properties, not columns", async () => {
     const { send, Author, Post } = pair();
     const ann = await Author.new({ name: "Ann" });
