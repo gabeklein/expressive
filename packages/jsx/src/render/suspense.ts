@@ -12,6 +12,7 @@ import { activeRoot, within } from './host';
 
 const dirty = new Set<Boundary>();
 const stashes = new WeakMap<globalThis.Node, Fiber>();
+const parkings = new WeakSet<globalThis.Node>();
 let holding: { thrown: unknown; fiber?: Fiber; handler?: Boundary } | undefined;
 let settling = false;
 const REDIRECT = Symbol.for('@expressive/router#redirect');
@@ -20,8 +21,12 @@ const HOLD = Symbol.for('@expressive/router#hold-redirect');
 type Branded = { [key: symbol]: unknown };
 
 function park(fiber: Fiber) {
+  const parking = fragment(activeRoot());
+
+  withdraw([fiber]);
+  parkings.add(parking);
   fiber.parked = true;
-  move(fiber, fragment(activeRoot()), null);
+  move(fiber, parking, null);
 }
 
 function hold(fiber: Fiber, error: unknown) {
@@ -92,16 +97,36 @@ function hide(owner: Fiber, boundary: Boundary) {
 
   for (const child of owner.children) move(child, stash, null);
 
-  for (const portal of portals(owner, []).filter((each) => !each.hidden)) {
-    moveRange(portal.portalStart!, portal.portalEnd!, conceal(portal));
-    portal.root!.host.portaled?.(portal, false);
-  }
-
+  withdraw(owner.children);
   stashes.set(stash, owner);
 
   owner.stash = stash;
   owner.placeholder = within(owner.root!, () => range('fragment', owner.end.parentNode!, owner.end, owner.childContext!));
   draw(owner, boundary);
+}
+
+/** Take portals in `fibers` off the page. */
+function withdraw(fibers: Fiber[]) {
+  for (const portal of portals(fibers).filter((each) => !each.hidden)) {
+    moveRange(portal.portalStart!, portal.portalEnd!, conceal(portal));
+    portal.root!.host.portaled?.(portal, false);
+  }
+}
+
+/** Put portals in `fibers` on the page in order, unless what is around them is still off it. */
+function expose(fibers: Fiber[]) {
+  if (!fibers.length || concealed(fibers[0].end)) return;
+
+  withdraw(fibers);
+
+  for (const portal of portals(fibers)) {
+    const content = portal.hidden!;
+
+    portal.hidden = undefined;
+    place(portal, content);
+    attach(content);
+    portal.root!.host.portaled?.(portal, false);
+  }
 }
 
 /** Give a portal somewhere off the page to render into. */
@@ -113,13 +138,13 @@ function conceal(portal: Fiber) {
   return content;
 }
 
-/** Whether a node is in content a boundary has hidden. */
+/** Whether a node is in content a boundary has hidden, or that waits to show. */
 function concealed(node: globalThis.Node) {
   let top = node;
 
   while (top.parentNode) top = top.parentNode;
 
-  return stashes.has(top);
+  return stashes.has(top) || parkings.has(top);
 }
 
 function draw(owner: Fiber, boundary: Boundary) {
@@ -136,26 +161,15 @@ function reveal(owner: Fiber) {
   owner.placeholder = undefined;
   owner.stash = undefined;
 
-  if (concealed(owner.end)) return;
-
-  for (const portal of portals(owner, []).filter((each) => each.hidden)) {
-    const content = portal.hidden!;
-
-    portal.hidden = undefined;
-    place(portal, content);
-    attach(content);
-    portal.root!.host.portaled?.(portal, false);
-  }
+  expose(owner.children);
 }
 
-/** Portals in what a fiber shows - in its fallback alone, while that shows. */
-function portals(fiber: Fiber, found: Fiber[]) {
-  for (const child of fiber.placeholder ? [fiber.placeholder] : fiber.children) {
-    if (child.kind == 'portal') found.push(child);
-    portals(child, found);
-  }
-
-  return found;
+/** Portals in what fibers show - in a fallback alone, while that shows, and in nothing parked. */
+function portals(fibers: Fiber[]): Fiber[] {
+  return fibers.filter((each) => !each.parked).flatMap((each) => [
+    ...(each.kind == 'portal' ? [each] : []),
+    ...portals(each.placeholder ? [each.placeholder] : each.children)
+  ]);
 }
 
 function suspend(fiber: Fiber, thrown: unknown, passive: boolean, empty: boolean) {
@@ -314,4 +328,4 @@ function redirects(error: Error, handler: Boundary) {
 }
 
 
-export { conceal, concealed, gather, hold, hostOf, settle, suspend, unwait };
+export { conceal, concealed, expose, gather, hold, hostOf, settle, suspend, unwait };

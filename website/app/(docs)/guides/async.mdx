@@ -75,7 +75,7 @@ class Config extends Model {
 }
 ```
 
-A promise built in a field initializer would start before the instance is activated - in React StrictMode or other abandoned constructions, that work continues with no live instance to receive it. So `set()` refuses outright: handing it a Promise throws a `TypeError` at init (*"Direct promises are not supported... Use `set(() => promise)` instead."*). With a factory, work doesn't start until the instance is live.
+A promise built in a field initializer would start before the instance is activated - in React StrictMode or other abandoned constructions, that work continues with no live instance to receive it. So `set()` refuses outright: handing it a Promise throws a `TypeError` at init (*"Direct promises and thenables are not supported... Use a factory - its result is awaited."*). With a factory, work doesn't start until the instance is live.
 
 ## Async methods
 
@@ -145,6 +145,7 @@ class Profile extends Component {
   async catch(error: Error) {
     this.fallback = <p>Failed to load. Retrying...</p>;
     await new Promise((r) => setTimeout(r, 1000));
+    this.data = await loadUser();
     // When catch resolves, render is retried.
   }
 
@@ -154,9 +155,11 @@ class Profile extends Component {
 }
 ```
 
+A failed factory does not run again - reading the field rethrows the same error. Assigning the field is what lets the retried render succeed.
+
 The full `catch()` and `fallback` semantics live in [Components](/docs/guides/components#error-boundaries).
 
-A rejection nobody renders is different. An async `new()`, or a constructor callback returning a promise, has no reader for its failure to reach - the instance is still created, and the rejection goes to the class's [`catch` handlers](/docs/guides/state-classes#class-level-setup-with-modelon) with kind `setup`. Unhandled, it escapes uncaught. The same goes for an async method that keeps writing after its instance is destroyed: those writes are stored, reported with kind `dead`, and unhandled, output nothing.
+A rejection nobody renders is different. An async `new()`, or a constructor callback returning a promise, has no reader for its failure to reach. `.new()` has already returned the instance, so the rejection goes to the class's [`catch` handlers](/docs/guides/state-classes#class-level-setup-with-modelon) with kind `setup`, and the instance is destroyed. Unhandled, it escapes uncaught. The same goes for an async method that keeps writing after its instance is destroyed: those writes are stored, reported with kind `dead`, and unhandled, output nothing.
 
 ## Reusable async patterns
 

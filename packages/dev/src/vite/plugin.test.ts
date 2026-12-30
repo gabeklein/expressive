@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, createServer, createServerModuleRunner, optimizeDeps, resolveConfig, type InlineConfig, type Plugin, type PluginOption, type UserConfig, type ViteDevServer } from "vite";
+import hot from "@expressive/dom/vite";
 import type { Model } from "@expressive/mvc";
 import { Current } from "@expressive/rpc";
 import { Web } from "@expressive/web/web";
@@ -424,16 +425,28 @@ describe("vite host", () => {
     expect(await load.call({}, join(realpathSync(root), ".expressive/call.ts"))).toContain("Remote calls do not run at build.");
   });
 
-  it("will serve api/ alone with no platform, its Models hot, and stop on a project with pages", async () => {
+  it("will serve api/ alone with no platform, and stop on a project with pages", async () => {
     const server = await serve(project({ "api/(count).ts": `import { Model } from "@expressive/mvc"; class Count extends Model { at = 1 } export const GET = () => ({ at: Count.new().at });` }), host());
 
     await server.listen(0);
     expect(await (await fetch(new URL("/api/count", server.resolvedUrls!.local[0]))).json()).toEqual({ at: 1 });
     expect(server.config.oxc).not.toHaveProperty("jsx.importSource");
-    expect((await server.environments.ssr.transformRequest("/api/(count).ts"))?.code).toContain("/api/(count).ts\", { Count }");
 
     await expect(serve(project({ "app/index.tsx": PAGE }), host())).rejects.toThrow("Found app/ but no package to show its pages - install @expressive/web, and take expressive() from @expressive/web/vite.");
     await expect(serve(project({ "src/app.tsx": PAGE }), command(true))).rejects.toThrow(/^Found src\/app\.tsx but no package to show its pages - install @expressive\/web\.$/);
+  });
+
+  it("will patch classes in the client alone, whoever adds the plugin", async () => {
+    class Patched extends Native {
+      plugins = () => [[hot()]];
+    }
+
+    for (const plugins of [host(), host(Patched)]) {
+      const { environments } = await serve(project({ "api/count.ts": `import { Model } from "@expressive/mvc"; export class Count extends Model {}`, "lib/seen.ts": `import { Model } from "@expressive/mvc"; export class Seen extends Model {}` }), plugins);
+
+      expect((await environments.ssr.transformRequest("/api/count.ts"))?.code).not.toContain("{ Count });");
+      expect((await environments.client.transformRequest("/lib/seen.ts"))?.code).toContain("{ Seen });");
+    }
   });
 
   it("will serve a platform's own names, and no address as a page where it has none", async () => {

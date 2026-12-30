@@ -3,7 +3,7 @@ type Declaration = Record<string, unknown>;
 
 interface Block {
   declarations: Declaration;
-  group?: true;
+  group?: 'root' | 'rule';
   name: string;
   ordinal: number;
   when?: readonly Condition[];

@@ -1,6 +1,6 @@
 ---
 name: expressive-inspect
-description: In-process inspector for Expressive MVC (@expressive/inspect) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use when debugging or testing Expressive state from an agent, browser tool, test or driver, or wiring the Vite or server relay.
+description: In-process inspector for Expressive MVC (@expressive/inspect) - registry of live instances, ownership tree, path reads, frame journal with causality, orphans and health. Use when debugging or testing Expressive state from an agent (curl against the page open on a dev server, `/__inspect`), browser tool, test or driver, or wiring the Vite or server relay.
 ---
 
 # Inspect
@@ -8,6 +8,8 @@ description: In-process inspector for Expressive MVC (@expressive/inspect) - reg
 `@expressive/inspect` - in-process inspector over live instances: registry, ownership, path reads, a frame journal with causality. No UI; network only through the dev-server relay ([Vite](#vite)) or a handler your server mounts ([Server](#server)). Base layer for agents (via a browser tool or a driver's `evaluate`), devtools, and test helpers.
 
 ## Install
+
+An app on `@expressive/web` has it: `expressive dev` installs it and serves the relay - query the open page as under [Vite](#vite).
 
 ```ts
 // first import of the app entry, before any Model is constructed

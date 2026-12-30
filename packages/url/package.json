@@ -1,6 +1,6 @@
 {
   "name": "@expressive/url",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "description": "The URL as state: a host-agnostic router built on Expressive MVC components.",
   "keywords": [
     "expressive",
@@ -50,13 +50,13 @@
   },
   "devDependencies": {
     "@expressive/dom": "workspace:^",
-    "@expressive/mvc": "^0.100.0",
+    "@expressive/mvc": "^0.101.0",
     "tsdown": "^0.20.1"
   },
   "dependencies": {
-    "@expressive/jsx": "^0.2.4"
+    "@expressive/jsx": "^0.3.0"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.100.0"
+    "@expressive/mvc": "^0.101.0"
   }
 }

@@ -29,7 +29,6 @@ A PR adding a feature extends an example and this table.
 | mapped group `this.then(items, this.step)` | `Agent.turn`, `Deploy.canary`, `Crawl.run` |
 | loop - a step scheduling itself | `Agent.turn`, `Pull.page` |
 | loop - a plain `for` scheduling serially | `Deploy.rollout` |
-| a step scheduling itself - a loop | `Pull.page` |
 | a pending `set<T>()` read waits | `Sync.token`, read by `Pull.page`; sync test `will wait for a token before pulling` |
 | `_` helper - computes, the step assigns | `Deploy._spread`, `Deploy.canary` |
 | `run`'s return typing the result | `SubmitOrder.run`, `Agent.run`, `Deploy.run`, `Crawl.run` |

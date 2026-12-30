@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import '../test.setup';
 import { Container, Css, Email, render } from '.';
 
-type Rules = Record<`_${string}`, any>;
+type Rules = Record<`_${string}` | `:${string}`, any>;
 
 class Pack extends Css {
   readonly $ink = '#234';
@@ -613,6 +613,26 @@ describe('condition', () => {
     );
   });
 
+  it('will write a state of the root for the root itself', async () => {
+    const { css, html } = await head(
+      () => (
+        <a _b href="https://a.b">
+          Go
+        </a>
+      ),
+      { ':hover': { _b: { color: 'blue' } } }
+    );
+
+    expect(css).toMatch(
+      /^(\.[\w-]+-group:hover) (\.[\w-]+), \1\2\{color: blue !important;\}$/m
+    );
+
+    const [, group, rule] = /^\.([\w-]+):hover \.([\w-]+)/m.exec(css!)!;
+    const [, classes] = /<a [^>]*class="([^"]*)"/.exec(html)!;
+
+    expect(classes.split(' ')).toEqual(expect.arrayContaining([group, rule]));
+  });
+
   it('will throw for a change of layout', async () => {
     const change = (rule: object) =>
       head(() => <div _a>Hi</div>, { _a: { display: 'flex', $small: rule } });
@@ -677,6 +697,15 @@ describe('no equivalent', () => {
     await refuse({ display: 'contents' }).toThrow('display: contents on');
   });
 
+  it('will refuse a list of sizes in an inline style', async () => {
+    const show = (style: any) => render(<p style={style}>Hi</p>);
+
+    await expect(show({ padding: [12, 24] })).rejects.toThrow(
+      'padding: 12,24 on <p> is not valid CSS.'
+    );
+    await show({ borderTop: '1px solid rgb(0, 0, 0)' });
+  });
+
   it('will refuse layout tables cannot do', async () => {
     const flex = { display: 'flex' };
 
@@ -725,6 +754,60 @@ describe('no equivalent', () => {
     );
 
     expect(html).toContain('<b>Hi</b>');
+  });
+});
+
+describe('long text', () => {
+  const url = 'https://example.com/a/long/address';
+
+  it('will let a printed URL break, so it fits a phone', async () => {
+    expect(await body(() => <p>See {url}</p>)).toBe(
+      `<p style="word-break: break-word;">See ${url}</p>`
+    );
+    expect(await body(() => <p>See a site</p>)).toBe('<p>See a site</p>');
+  });
+
+  it('will keep a choice of its own, or of an element around', async () => {
+    expect(
+      await body(() => <p style={{ wordBreak: 'keep-all' }}>{url}</p>)
+    ).toContain('style="word-break: keep-all;"');
+    expect(
+      await body(() => (
+        <div style={{ wordBreak: 'keep-all' }}>
+          <p>{url}</p>
+        </div>
+      ))
+    ).toContain(`<p>${url}</p>`);
+  });
+
+  it('will leave a row, a cell and what is not shown', async () => {
+    const row = { display: 'flex' };
+    const grid = { display: 'grid', gridTemplateColumns: '1fr 1fr' };
+
+    for (const node of [
+      <div style={row}>
+        <p>{url}</p>
+        <p style={{ flex: 1 }}>b</p>
+      </div>,
+      <div style={row}>
+        {url}
+        <b>b</b>
+      </div>,
+      <div style={grid}>
+        <p>{url}</p>
+      </div>,
+      <table>
+        <tr>
+          <td>{url}</td>
+        </tr>
+      </table>,
+      <div style={{ display: 'none' }}>{url}</div>
+    ])
+      expect(await body(() => node)).not.toContain('break-word');
+  });
+
+  it('will count characters, not how they are escaped', async () => {
+    expect(await body(() => <p>{'a&b&c&d&e&f&g'}</p>)).not.toContain('break');
   });
 });
 

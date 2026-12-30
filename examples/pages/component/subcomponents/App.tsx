@@ -23,10 +23,12 @@ class FruitPicker extends Picker {
   names = ['Apple', 'Banana', 'Cherry'];
 
   protected Item({ index }: { index: number }) {
+    const { names, selected } = this;
+
     return (
       <>
-        {index === this.selected ? '🍎 ' : '🍏 '}
-        {this.names[index]}
+        {index === selected ? '🍎 ' : '🍏 '}
+        {names[index]}
       </>
     );
   }
@@ -45,15 +47,18 @@ class PalettePicker extends Picker {
   names = Object.keys(this.colors);
 
   protected Item({ index }: { index: number }) {
-    return <span className="swatch" style={{ background: this.colors[this.names[index]] }} />;
+    const { names, colors } = this;
+
+    return <span className="swatch" style={{ background: colors[names[index]] }} />;
   }
 
   protected Summary() {
-    const name = this.names[this.selected];
+    const { names, colors, selected } = this;
+    const name = names[selected];
 
     return (
       <small>
-        {name} <code>{this.colors[name]}</code>
+        {name} <code>{colors[name]}</code>
       </small>
     );
   }

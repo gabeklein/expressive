@@ -23,7 +23,6 @@ describe('Css', () => {
   it('will append px only where the CSSOM rejects a bare number', () => {
     expect(glob(8, 'paddingTop')).toEqual({ paddingTop: '8px' });
     expect(glob(10, 'zIndex')).toEqual({ zIndex: 10 });
-    expect(glob(1.5, 'lineHeight')).toEqual({ lineHeight: 1.5 });
     expect(glob(700, 'fontWeight')).toEqual({ fontWeight: 700 });
     expect(glob(0, 'margin')).toEqual({ margin: 0 });
     expect(glob('4em', 'width')).toEqual({ width: '4em' });
@@ -37,6 +36,24 @@ describe('Css', () => {
   it('will expand the size shorthand', () => {
     expect(css.size(4)).toEqual({ width: 4, height: 4 });
     expect(css.size([1, 2])).toEqual({ width: 1, height: 2 });
+  });
+
+  it('will read a line height up to 4 as a ratio and above as px', () => {
+    const Lines = () => [createElement('i', {}), createElement('b', {}), createElement('u', {})];
+
+    class Pack extends Css {
+      text(lineHeight: number) {
+        return { lineHeight };
+      }
+    }
+
+    Pack.use()(Lines, { _i: { lineHeight: 1.5 }, _b: { lineHeight: 4 }, _u: { text: 20 } });
+
+    const root = place(createElement(Lines, {}));
+    const height = (tag: string) => getComputedStyle(root.querySelector(tag)!).lineHeight;
+
+    expect([height('i'), height('b'), height('u')]).toEqual(['1.5', '4', '20px']);
+    expect(css.lineHeight('2em')).toEqual({ lineHeight: '2em' });
   });
 
   it('will give durations and delays milliseconds', () => {

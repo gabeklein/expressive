@@ -275,7 +275,7 @@ describe('prerendered sheet', () => {
   it('will hydrate over it without rewriting classes or rules', async () => {
     const Card = () => createElement('div', { children: createElement('span', {}) });
 
-    style(Card, { color: 'blue', _span: { color: 'red' }, '@media (min-width: 1px)': { padding: '1px' } });
+    style(Card, { color: 'blue', _span: { color: 'red' }, '@media (min-width: 1px)': { padding: '1px' }, ':not(.off)': { _div: { margin: '1px' } } });
 
     const { page, root, sheet } = await prerender(createElement(Card, {}));
     const before = sheet.sheet!.cssRules.length;

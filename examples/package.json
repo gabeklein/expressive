@@ -14,7 +14,7 @@
     "@expressive/mvc": "workspace:*",
     "@expressive/react": "workspace:*",
     "@expressive/steps": "workspace:*",
-    "@expressive/ui": "^0.13.0",
+    "@expressive/ui": "^0.14.0",
     "@expressive/url": "workspace:*"
   },
   "devDependencies": {

@@ -119,6 +119,120 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 # @expressive/orm
 
+## 0.31.0
+
+### Minor Changes
+
+- [#1029](https://github.com/gabeklein/expressive/pull/1029) [`464555c`](https://github.com/gabeklein/expressive/commit/464555c7ccc3d46de6e3006a024c53ef27eac1c7) **Breaking:** `static subset` is removed. A class that has one throws when it is bound or first used, rather than reach the whole table; a page asking for it gets `Request failed.` In its place:
+
+  - `User.where({ role: "admin" })` reads those rows, and its `insert` fills `role`.
+  - A `read` and `write` rule returning the same filter holds a page's requests to them. A rule never fills an insert - the page sends the value, or the field has a fallback.
+  - `many(Post, "author", { draft: true })` filters a relation's list.
+
+  A `Query`, a `one()` relation and `get(id)` have no filter of the class to apply - give a `Query` its own condition. A hook registered on a subclass sharing its parent's table runs for every row of it - check the row in the handler.
+
+- [#1000](https://github.com/gabeklein/expressive/pull/1000) [`e1a925e`](https://github.com/gabeklein/expressive/commit/e1a925e030297a57ced1ab174786838a7bf640c5) An entity sent as JSON - returned from a server function, or given to `Response.json` or `JSON.stringify` - goes as its new `toJSON()`: its columns, less any marked `internal` or `{ read: false }`, an empty one as `null`, with a relation as its id. Before, it carried every column, every other property, and each related entity already loaded, whole.
+
+  Return a related entity beside it to send both, or override `toJSON()`. A row, as `query` and `insert` give, and a copy, as `{ ...entity }`, still carry every column. A property named `toJSON` or `columns` now throws - rename it; `{ column }` keeps a column's name.
+
+- [#1023](https://github.com/gabeklein/expressive/pull/1023) [`3462642`](https://github.com/gabeklein/expressive/commit/3462642e637a7e8f83d2ab74bd0115078e51a5c8) A filter no longer reaches rows it doesn't name.
+
+  - A filter naming a related row that doesn't exist matches nothing on every driver, `notEqual` and `notIn` included; `isIn` still matches by the rest of its list. Before, on `Memory`, `notEqual({ name: "Nobody" })` matched every row with a value, and `update` or `delete` by `{ editor: { name: "Nobody" } }` wrote the rows with no editor; on SQLite the read failed, and on both SQL drivers a write by a required relation threw.
+  - A property which isn't a column throws, even as `undefined`: `User.nmae isn't a column, so a filter can't name it. To match an entity, give its id.` Before, a read ignored it and returned every row. An entity given as the filter itself throws this way when its class has a getter or any other property which isn't a column - give `{ id: user.id }`. On a page, a property the server doesn't share is refused before a request is sent, with the server's own message.
+  - An order given only for a column the filter fixes to one value falls back to the newest first. Before, `User.query({ role: ["admin", desc()] })` read in no set order. Paging no longer needs such a column in the row it resumes after, so `{ editor: [null, asc()] }` can be read in batches.
+  - Of two orders on one column the first holds. Before, `User.query({ name: [asc(), desc()] }, 2)` could repeat a row and skip another on SQL, and `User.where({ name: asc() }).query({ name: desc() })` read in opposite orders on `Memory` and SQL.
+  - `Remote.handle` no longer takes a class for exposed, or a key part for given, by a name every object has, such as `toString`.
+
+- [#1001](https://github.com/gabeklein/expressive/pull/1001) [`3d51b20`](https://github.com/gabeklein/expressive/commit/3d51b20e15076bb57c36a61e5a4bfec0adb958da) An entity a server function returns arrives on the page as the entity a `load` would give - the same instance if one is loaded, with `set` and `delete` working. It is a plain row where the page never uses the class, or the caller is refused its schema.
+
+- [#1033](https://github.com/gabeklein/expressive/pull/1033) [`44ed207`](https://github.com/gabeklein/expressive/commit/44ed2073e9fcd9468ada0e3243dde8cfcc52c605) An order puts missing values last ascending and first descending on every driver, as Postgres does. On SQLite and `Memory` they move to the other end. SQLite needs 3.30 or later to order by a column which can be null. A driver of your own must sort the same way, in `select` and `prepare`.
+
+  Paging by a nullable column reads every row. Before, `for await (const batch of User.query({ nick: asc() }, 2))` left out the rows without a `nick`, with no error, or threw, by the driver. A list ordered by one column places an inserted row without a value where a read would.
+
+  An order by a composite key's own columns holds with a `limit`. Before, on SQLite and Postgres, `Pair.query({ a: asc(), b: desc() }, 2)` read `b` ascending.
+
+- [#973](https://github.com/gabeklein/expressive/pull/973) [`968f8bb`](https://github.com/gabeklein/expressive/commit/968f8bb664cd7290179b4e0de5dbf26e3a2aae6b) An entity class a client module imports from a server module works on the client, under `@expressive/web` or `@expressive/rpc`.
+
+  - Each package gains an `rpc-runtime` entry, imported only by generated code - the stand-in's base class. The class body, fields and methods stay on the server.
+  - `Type.server()` returns the function answering a stand-in's requests as `Remote.handle` does - validation, rules, hooks - for a class with a `read` or `write`.
+  - The stand-in asks the server for its class's schema once, then runs `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete`.
+  - A `one()` relation of an entity on the page loads on first read, suspending - for every entity that came with it, in one request, by the related class's own rules, whether or not a page imports it. No gate of its folder runs. One with its own `static server` the page must import. `columns` has its id without loading.
+  - A column says what clients may do with it, through its stand-in or `Remote.handle`: `{ write: false }` is sent but never taken from a request, `{ read: false }` is taken but never sent or filtered by, and the `internal` modifier - `hash = str(null, internal)` - is both. A row your own server function returns still carries every column.
+  - A stand-in's read gets 1000 rows at most, and one matching more is refused as `invalid`.
+
+- [#977](https://github.com/gabeklein/expressive/pull/977) [`4a85fdc`](https://github.com/gabeklein/expressive/commit/4a85fdcd62a85659812b9d49cfe09e118dc5ddcf) A `Query` built on a page with a class from a server module runs on the server, reads only.
+
+  - Selections, counts, relations, joins, groups, order, limit, templates, math and `now` run. Writes, raw SQL and in-memory tables throw on the page.
+  - The server checks the query against its own classes and builds its own: each table is scoped by its class's `read` rule, a property its column keeps from clients is refused, every value is bound, and a select sends 1000 rows at most.
+  - Limits: 8 tables, each joined by an equality to one named before it; 1000 listed values; no limit or offset on a count.
+  - A query is one request, to the first class it names, through that class's gates alone. It reaches any other class of the connection by that class's own `read` rule - a folder's gate does not protect a class's rows, so a `read` of `true` is every row to everyone.
+  - A stand-in asks for its schema as its module loads, and the schema now names the class and the classes its relations reach. A page is told at once, by an uncaught error, of a class its server refuses.
+  - A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where a page's `Query` reads it.
+  - A page importing from `@expressive/sql` no longer prints Vite warnings about Node modules.
+
+- [#942](https://github.com/gabeklein/expressive/pull/942) [`f08f8d3`](https://github.com/gabeklein/expressive/commit/f08f8d326fd85408109c9357a2d94e9f87e6065f) A class's `protected static read` and `write` are the rules for who may read and write it through `Remote.handle`.
+
+  - Each is called per request, returning `true`, a filter or nothing - an empty filter refuses; `write` receives the operation. A filter joins reads, refuses an insert whose row falls outside it, and limits updates and deletes by id to rows inside it. An update or upsert may write a property a filter names only with a value matching it.
+  - A filter's type names the entity's own properties and `id`, no longer the members every `Type` has.
+  - A read or write a rule refuses rejects with a new `Remote.Error` code, `denied`.
+  - Breaking: `Remote.handle` serves a class by these rules, and one with neither is not served. Give it `protected static read(){ return true }` and `protected static write(){ return true }` to keep serving it whole.
+  - `Memory` no longer treats a missing or `null` conflict key as a match on upsert, as SQL doesn't.
+  - `Memory` rejects an insert whose id is already taken, as SQL does.
+  - An upsert whose conflict key is empty in the row to write is sent as a plain insert.
+  - Breaking: `Remote.handle` refuses an upsert whose conflict target isn't the id - every part of a composite key - or one `unique` property, as `invalid`.
+
+### Patch Changes
+
+- [#1010](https://github.com/gabeklein/expressive/pull/1010) [`048798d`](https://github.com/gabeklein/expressive/commit/048798d7e8ae48ae395ed4231369ca59ad59bb27) Fix `Query` conditions SQLite and Postgres dropped or loosened, matching more rows than asked for - `update` and `delete` included.
+
+  - A condition between two columns of the first table, or of the table written to, now filters: `where(item.a).equal(item.b)`. Before, the statement ran without it.
+  - So does one between any two tables, whichever is written or added first.
+  - A group of alternatives followed by another condition is parenthesized: `(a OR b) AND c`. Before, it ran as `a OR (b AND c)`.
+  - An insert from joined tables keeps its joins.
+  - An `update` with both a join and a filter runs. Before, it was a syntax error. One through a left join throws - it ran as an inner join.
+  - On `Memory`, a comparison to an empty column, a `null` argument or an empty computed value matches nothing, as in SQL. A literal `null` still matches an empty column.
+  - On `Memory`, an `update` or `delete` of a left-joined table writes the rows matched. Before, an unmatched one made it throw.
+
+- [#1022](https://github.com/gabeklein/expressive/pull/1022) [`a56303a`](https://github.com/gabeklein/expressive/commit/a56303ac95a1539c245c689978d5305bafbab74f) A filter matching a relation by nothing throws. `{ author: { name: undefined } }` picked whichever author came first, usually the newest, so a read, `count`, `update` or `delete` reached that author's rows. So did `{}`, an undefined `id`, a property the class doesn't have, and an order alone.
+
+  At the top level of a filter, `undefined` still drops its condition.
+
+  A filter is its own properties, inherited ones ignored, wherever it is read: a write by `Object.create({ title: "a" })` throws. Before, one was checked but not applied, so the statement ran without it.
+
+- [#1018](https://github.com/gabeklein/expressive/pull/1018) [`a82d35b`](https://github.com/gabeklein/expressive/commit/a82d35b0afb5c0c54599cb31a0b6bee69d15924a) A failed `Type.get(id)` that is awaited only rejects. It was also thrown as an uncaught error, ending a node process whose caller caught the rejection.
+
+  - Not awaited before it fails, it is still reported. A `Model.on({ catch })` hook no longer sees an awaited one; a hook on the entity's own class does.
+  - An unawaited `get` or `Type.new` failure is reported even when an awaited one failed with the same error object.
+
+- [#1016](https://github.com/gabeklein/expressive/pull/1016) [`932895b`](https://github.com/gabeklein/expressive/commit/932895bc42adda3bc462a16bec8cfcb3246abf88) Run `Query` writes and joins on SQLite and Postgres that worked only on `Memory`.
+
+  - A `delete` with a join or a followed relation runs: `where(item.by.name).equal("x"); where(item).delete()`. Before, it was a syntax error.
+  - An `update` through a left-joined table runs, writing rows with no match too. Before, it threw.
+  - On SQLite, updating the second of two tables of one class runs. Before, it was an error.
+  - On Postgres, in-memory rows join wherever they are added. Before, a `select` naming them after an entity table was an error.
+  - A table given as a value stands for its key: `where(item).match({ by: user })` joins `user`. Before, it matched nothing on `Memory`, and on SQL a left-joined table was filtered, not joined. A table without a single `id` throws.
+  - On SQL, a query writing to two tables throws `A query can write to only one table.` Before, a second write could be dropped or land on the first table.
+  - On SQL, an `update` or `delete` with a limit or order throws a clear error rather than a syntax error.
+
+- [#1019](https://github.com/gabeklein/expressive/pull/1019) [`bb85b8f`](https://github.com/gabeklein/expressive/commit/bb85b8fcff3d504f50f02e3a98ab4145e7854bb0) Accept a `Query` template's arguments wherever a single value goes, on every connection.
+
+  - Math takes them: `where(vote).update({ score: add(vote.score, n) })`. Before, `Memory` wrote the argument's source code into the column, and SQL was a syntax error. One that isn't a number throws.
+  - `update`, an insert and `in([a, b])` take them, checked and encoded by their column. Before, they threw, or for a relation were a syntax error on SQL. An `undefined` one throws rather than being skipped.
+  - An argument given as a limit, an `orEqual` flag, a whole list or row, text, or inside a JSON value or in-memory rows throws a clear error. Before, `match(argument)` matched every row, and a JSON value lost it.
+  - In-memory rows, and an insert of several, throw for math, a column or `now` as a value. Before, `Memory` stored the expression itself and SQLite stored `NULL` or an empty value.
+  - A page's query on Postgres divides like the other connections: `views / 2` is 2.5 for 5 views. Before, it was 2.
+
+- [#1013](https://github.com/gabeklein/expressive/pull/1013) [`83dd752`](https://github.com/gabeklein/expressive/commit/83dd7524a72e797af75d6bc8d434512b004d030b) Fix `Query` conditions on a relation's columns, and relations read through a left join.
+
+  - A table joined by a nullable relation takes only its row: `where(user.id).equal(post.editor.id)`. Before, `Memory` took every row, `update` and `delete` included, and Postgres threw.
+  - Comparing a relation's column to another column filters: `where(post.title).equal(post.editor.name)`. Before, a nullable one matched every row.
+  - A required relation read through a left join is left joined: `post.editor.team` is empty where there is no editor. Before, it dropped the row. Its columns are typed as possibly `undefined`.
+  - On SQL, a table tied to the others only by a computed value joins: `where(user.rank).equal(add(post.rank, 1))`. One compared only to itself now throws `has no joins`.
+  - On SQLite, an `update` joining one class twice runs. Before, it was an error.
+
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/mvc@0.101.0
+
 ## 0.30.0
 
 ### Minor Changes

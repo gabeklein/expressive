@@ -1,5 +1,20 @@
 # @expressive/cli
 
+## 0.5.0
+
+### Minor Changes
+
+- [#996](https://github.com/gabeklein/expressive/pull/996) [`bfc0371`](https://github.com/gabeklein/expressive/commit/bfc0371030b1e64e6685177b8ea654e1b8a6c39d) `add(Class)` gives a command another Model's options and commands, with no subcommand name to type. The field holds that Model, filled with its own values, and help lists its options in their own section. `add(() => import("./module"))` loads the class when the command is reached, and adds nothing if the function resolves to `undefined`.
+
+- [#998](https://github.com/gabeklein/expressive/pull/998) [`2b657c3`](https://github.com/gabeklein/expressive/commit/2b657c370a4f341be9cdcb4049cb733a805f27fa) Breaking: `main(import.meta, Type, { as })` takes a required `name`, what the package's command is called under the shared root. It was the package name without its scope, which is still used for installed packages that give none.
+
+  The root now imports every member's bin before running a command, so a bin can set up a class that another package's command uses, and two packages may provide one command with the same class. Keep heavy imports inside `run()`. A bin that fails to import prints a warning on every run, and only its own command fails.
+
+### Patch Changes
+
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/mvc@0.101.0
+
 ## 0.4.0
 
 ### Minor Changes

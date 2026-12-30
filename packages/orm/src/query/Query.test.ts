@@ -578,7 +578,7 @@ describe("order", () => {
       order test.rating asc, test.name desc
       select test.name"
     `);
-    await expect(query).resolves.toEqual(["c", "d", "b", "a"]);
+    await expect(query).resolves.toEqual(["d", "b", "a", "c"]);
   })
 
   it("will sort descending", async () => {

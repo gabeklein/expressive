@@ -104,7 +104,7 @@ function sort<T>(items: T[], keys: [(item: T) => unknown, number][]) {
       const y = plain(key(b)) ?? null;
 
       if (x !== y)
-        return (y === null || x !== null && x > y ? 1 : -1) * dir;
+        return (x === null || y !== null && x > y ? 1 : -1) * dir;
     }
 
     return 0;
@@ -256,6 +256,10 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
       data.forEach((input, field) => {
         row[field.column] = value(input, scope, field);
       });
+
+      for (const field of target.fields.values())
+        if (!data.has(field) && field.fallback !== undefined)
+          await field.apply(row, {});
 
       scope.set(target, await store.insert(target as evaluate.Table, row));
     }

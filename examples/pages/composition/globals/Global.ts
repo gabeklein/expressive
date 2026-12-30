@@ -14,11 +14,13 @@ export class Viewport extends Model {
   }
 
   protected new() {
-    const update = () => (this.width = window.innerWidth);
+    this.get(() => {
+      const update = () => (this.width = window.innerWidth);
 
-    window.addEventListener('resize', update);
+      window.addEventListener('resize', update);
 
-    return () => window.removeEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    });
   }
 }
 
@@ -42,7 +44,7 @@ export class Theme extends Model {
   }
 
   protected new() {
-    return this.get(({ dark }) => {
+    this.get(({ dark }) => {
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     });
   }

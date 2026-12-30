@@ -21,6 +21,7 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
   const [host, ...added] = command(dotenv, undefined, platform);
   let close!: () => void;
   const closed = new Promise<void>(resolve => (close = resolve));
+  const listening = { port };
 
   if (dotenv) register();
 
@@ -29,13 +30,16 @@ export async function runDev(root = process.cwd(), { inspect: relay = true, port
     mode: nodeMode(),
     configFile: viteConfigFile(root),
     plugins: [host, ...added, env(), relay && inspect(), ...(await pickup(root)), { name: "expressive:closed", closeServer: ({ reason }) => void (reason === "close" && close()) }],
-    server: port === undefined ? undefined : { port },
+    server: listening,
   });
 
   const configured = (await host.api!.config()).port;
 
+  // A restart resolves these options again and listens on the port they give.
+  listening.port ??= configured;
+
   try {
-    await server.listen(port ?? configured);
+    await server.listen(listening.port);
   } catch (error) {
     await server.close();
     throw error;

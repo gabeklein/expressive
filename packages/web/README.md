@@ -1,7 +1,7 @@
 # @expressive/web
 
-Web apps on Expressive, with one install and one command: pages from files, server calls, `api/`
-routes and static prerendering, over Vite.
+Web apps on Expressive, with one install and one command: pages from files, server functions and
+database classes a page imports directly, `api/` routes and static prerendering, over Vite.
 
 ```bash
 npm install @expressive/web @expressive/mvc
@@ -10,7 +10,13 @@ npx expressive dev
 
 An app imports everything but Models from this package. `@expressive/dom` renders its pages,
 `@expressive/url` routes the tree `app/` generates, and `@expressive/dev` serves it - for `api/` alone,
-install that one instead.
+install that one instead. For `.mdx` pages, add
+[`@expressive/mdx`](https://www.npmjs.com/package/@expressive/mdx).
+
+Pages that need nothing at request time are written as HTML by the build. The rest render in the
+browser - there is no per-request server rendering.
+
+Agents: the condensed guide is `skills/expressive-web/SKILL.md` in this package.
 
 ## Project layout
 
@@ -100,7 +106,8 @@ A project with no Vite config gets `@expressive/mdx`'s plugin added when it is i
 
 JSX compiles against `@expressive/web`'s runtime, which is `@expressive/dom`'s. Set
 `"jsxImportSource": "@expressive/web"` in the app's tsconfig; the types carry dom's `Model`
-augmentation (`Model.get()` and friends), so nothing else is needed.
+augmentation (`Model.get()` and friends), so nothing else is needed. JSX source an app imports from
+another package, as in a monorepo, takes the same `jsxImportSource` in that package's tsconfig.
 
 The tsconfig's `include` must list `api/`, `index.ts` and `index.dev.ts` beside `app/` - nothing
 imports them, so `tsc` checks them only through `include`. Add any folder they import from too:
@@ -651,6 +658,7 @@ import { rename, Taken } from "../api/account";
   an error as `application/problem+json` with `type` naming its class.
 - A call refuses a method other than `POST` (405), a content-type other than `application/json`
   (415) and `Sec-Fetch-Site: cross-site` (403). Parameter names are part of the wire.
+- `Date`, `Map`, `Set`, `BigInt` and bytes cross both ways as themselves, tagged in the JSON.
 - A plain module's path is never a route; `(name).ts` beside it serves that. Importing a call named
   like a route in its folder fails dev and the build.
 - The folder gates run before a call as before a route: a refusal rejects the call with the gate's
@@ -681,11 +689,38 @@ import { rename, Taken } from "../api/account";
   only as a type with `import type`. It lives in a plain module, an `index.ts` or a
   `_` module - one in a route stays on the server - and, in `api/`, on a static path. The
   contract is `@expressive/rpc`'s, under "Classes from a package".
+- Entities of `@expressive/sql`, `@expressive/postgres` and `@expressive/orm` are such classes, so a
+  page can query and write a table without a function between:
+
+  ```ts
+  // api/notes.ts
+  import { SQLiteConnection, Type, str } from "@expressive/sql";
+
+  export class Note extends Type {
+    text = str();
+
+    protected static read() { return true; } // every row, to anyone
+    protected static write(op: string) { return op == "insert"; }
+  }
+
+  export const db = await SQLiteConnection.new({ Note }, "app.db"); // awaited, creates missing tables
+
+  // app/(notes)/index.tsx
+  import { Note } from "../../api/notes";
+
+  await Note.insert({ text: "Hello" });
+  const recent = await Note.query({}, 20);
+  ```
+
+  A class's `read` and `write` rules are its access control - with neither, nothing is served. A gate
+  covers only requests to the class behind it, and a request to one class can reach the others of its
+  connection, so give every class rules. `@expressive/orm`'s guide has the rest, under "From a server module".
 
 `Current` (from `@expressive/web/server`) is the request in progress, readable from any server
 Model or function in a call, a gate or a route: `.url`, `.cookies`, `.request`, `.params`, `.env`,
 and `setHeader` for the reply. Gates and routes also read the body and reply through it - `json()`,
-`text()`, `send()` and `ctx`.
+`text()`, `send()` and `ctx`. For cookies, extend `Cookies` from the same entry with a field for each:
+`AppCookies.get()` reads the request's, and `AppCookies.set({ ... })` sends them with the reply.
 
 To guard a page, give its Route a required field that awaits a call - the call's folder gates run
 first, so a refusal stops the page before it renders. A `Redirect` (or a subclass) navigates; any
@@ -708,8 +743,8 @@ The dev server and the build fail on:
   its path exports too.
 
 In dev, routes load on the module runner per request, so an edit to a route or a helper it imports
-lands on the next one; a file added, removed or renamed under `api/` is picked up as well. `api/`
-routes are never prerendered.
+lands on the next one; a file added, removed or renamed under `api/` is picked up as well. The edit
+reloads all of the app's server modules, in-memory state included. `api/` routes are never prerendered.
 
 ### `_` modules
 
@@ -998,6 +1033,16 @@ A Route's `Layout` is now `Frame`, and `_Layout` in its styles `_Frame`.
 | `export const Params = { id: "" }` in `api/` | `api/photo/[id].ts`, read as `this.id` in `GET(this: { id: string })` - always a string |
 | `api/_store.ts` - private; a client import of it fails | `_` means nothing; a client import of an async function from it opens a call |
 
+### From 0.6
+
+| 0.6 | Now |
+| --- | --- |
+| `fetch` and `around` in the settings | [`handle`](#handle), around pages and static files too |
+| `bindings`, or `env` in `index.ts` | `settings.env` in [`index.dev.ts`](#env-and-indexdevts) |
+| `host`, `scheduled` and other members | a root [`server.ts`](#server-entry), beside the app it exports |
+| `remote` in the settings | gone - a call is named by its path |
+| `remote.ts` and `remote/` in `app/` | a module in [`api/`](#api-routes), or a [`_` module](#_-modules) |
+
 ## Commands
 
 ```
@@ -1062,13 +1107,107 @@ What the `Frame` makes from the path, such as a canonical link or JSON-LD, is on
 page and left out of `200.html`. An inline `<script>` or `<style>` in the `<head>`, and a `<base>`,
 stay as the page was served.
 
-`<script src="./theme.ts">` names a file beside the route. It is bundled on its own as a classic
-script, which runs before the first paint, or as a module with `type="module"`. It can import other
-scripts and JSON, but no server code. Other assets belong in `public/`.
+A relative `src` on a script names a file to build - see [Scripts](#scripts). Other files the head
+names belong in `public/`.
 
 If the `Frame` throws in Node, calls the server or takes over 5 seconds, a warning says why and
 pages open in the default document until scripts load. A build fails for a missing script, or for an
 `<html>` that surrounds only some pages.
+
+### Scripts
+
+Some code has to run before the page shows: picking a stored theme, starting analytics. Write it as
+a file beside the root route, and name that file in the document's `<head>`:
+
+```tsx
+<script src="./theme.ts" />
+```
+
+```ts
+// app/theme.ts
+import { THEME_KEY } from "./keys";
+
+const theme = localStorage.getItem(THEME_KEY);
+
+if (theme) document.documentElement.dataset.theme = theme;
+```
+
+The build bundles the file with its imports, apart from the app, and writes it to `assets/` under a
+hashed name. In dev, an edit to it or to anything it imports reloads the page.
+
+- As written, it is a classic script: it runs before the first paint and holds the page back until
+  it has, so keep it small. With `type="module"` it runs once the page is parsed.
+- It runs once per page load, never on a render.
+- It can import other scripts and JSON. Styles, `import.meta.url`, `api/` files and `_` modules fail
+  the build.
+- An attribute it sets on `<html>` stays, unless the `Frame` writes the same one. Classes from both
+  are kept.
+- A `src` starting with `/` or a URL is left as written, for files in `public/` and other sites. A
+  relative one that names no file fails the build.
+
+Only scripts in the document's `<head>` are built this way. Code a page needs is an `import`.
+
+### Images
+
+Name an image by its path from the file you are in, and the build prepares it for the page:
+
+```tsx
+// app/(about).tsx, beside app/harbor.jpg
+export default () => <img src="./harbor.jpg" alt="The harbor at dawn" />;
+```
+
+Markdown's `![The harbor at dawn](./harbor.jpg)` works the same in `.mdx` pages. Install `sharp` for
+the smaller copies and previews:
+
+```bash
+npm install --save-dev sharp
+```
+
+The page then gets:
+
+- WebP copies 480, 800, 1200, 1800 and 2700 pixels wide, up to the image's own width. The browser
+  downloads the one that fits the space and the screen.
+- A blurred preview of a few hundred bytes inside the HTML, which shows until the image loads and
+  needs no JavaScript.
+- `width` and `height`, so the page doesn't move as images arrive.
+- Lazy loading: an image off screen waits until it is scrolled near.
+
+It is the same for prerendered pages and those rendered in the browser. Dev shows the original file
+at its real size.
+
+**The first image on a page** should load at once. Write `loading="eager"` on it.
+
+**Anything you write wins.** `width={400}` sets the size and derives the height. `sizes="50vw"` helps
+the browser pick a copy when CSS sets the width of an eager image; a lazy one is measured in browsers
+that support it. Your own `srcSet` replaces the generated one, and `style` adds to the preview's
+background.
+
+**To leave an image alone**, put it in `public/` and write `src="/harbor.jpg"`. URLs and expressions
+such as `src={photo.url}` are never touched. To choose between local files while running, import them,
+which gives plain URLs:
+
+```tsx
+import day from "./day.jpg";
+import night from "./night.jpg";
+
+export default ({ dark }: { dark?: boolean }) => <img src={dark ? night : day} alt="" />;
+```
+
+Good to know:
+
+- SVGs, GIFs and animated images keep their file, and get a size alone. So does every image where
+  `sharp` isn't installed.
+- See-through images and very small ones get no preview.
+- CSS that sets only a width keeps the image's shape. CSS that sets only a height needs `width: auto`.
+- With `object-fit: contain`, the preview shows in the space around the image. Turn it off with
+  `style={{ background: "none" }}`.
+- Location and camera data are dropped from the WebP copies, but stay in an original that is
+  published as is.
+- A `<source>` in a `<picture>` is left as written, and so is an image in a package or in server code.
+- A relative path that names no file fails the build, as does one to an image in `api/` or under a
+  `_` name.
+- Copies are kept in `node_modules/.vite/expressive-images`, so only new or changed images are made
+  again.
 
 ### Prerendering
 

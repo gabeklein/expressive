@@ -801,12 +801,42 @@ describe("rules", () => {
     Note.write = () => mine;
 
     await serve({ v: 1, op: "insert", type: "Note", data: { owner: 1, text: "mine" } });
-    await serve({ v: 1, op: "update", type: "Note", id: 1, data: { text: "x" } });
     await serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 1, text: "y" } });
-    await serve({ v: 1, op: "remove", type: "Note", id: 1 });
+
+    const refused = { code: "denied", message: "No Note with that id is inside its rule." };
+
+    for (const id of [1, 99]) {
+      await expect(serve({ v: 1, op: "update", type: "Note", id, data: { text: "x" } })).rejects.toMatchObject(refused);
+      await expect(serve({ v: 1, op: "remove", type: "Note", id })).rejects.toMatchObject(refused);
+    }
 
     await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "theirs" }, { id: 2, owner: 1, text: "y" }]);
     await expect(serve({ v: 1, op: "update", type: "Note", id: 2, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
+  })
+
+  it("will keep a client's entity when its rule holds back the write", async () => {
+    const { serve, Note } = notes();
+
+    const Client = class extends Type {
+      owner = num();
+      text = str();
+    };
+
+    Remote.new({ Note: Client }, serve);
+    Note.read = () => true;
+    Note.write = () => mine;
+    await Note.insert({ owner: 2, text: "theirs" });
+
+    const note = await Client.get(1);
+    const refused = { code: "denied" };
+
+    await expect(note.set({ text: "x" })).rejects.toMatchObject(refused);
+    await expect(Client.update(1, { text: "x" })).rejects.toMatchObject(refused);
+    await expect(note.delete()).rejects.toMatchObject(refused);
+    await expect(Client.delete(1)).rejects.toMatchObject(refused);
+
+    expect(note.get(null)).toBe(false);
+    expect(note.text).toBe("theirs");
   })
 
   it("will not fill an insert from its rule", async () => {

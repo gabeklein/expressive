@@ -29,9 +29,8 @@ export default () => (
     <small>
       Subscriptions are per component and per field: the badge tracks{' '}
       <code>count</code>, the total tracks <code>total</code>, and the greeting
-      re-renders for neither. <code>is</code> is the instance itself - reads
-      through it don't subscribe, which is how the shelf writes to a cart it never
-      displays.
+      re-renders for neither. The shelf takes only <code>add</code> - a method is
+      already bound and isn't state, so it writes to a cart it never subscribes to.
     </small>
   </div>
 );
@@ -58,12 +57,12 @@ const Greeting = () => {
 };
 
 const Shelf = () => {
-  const { is: cart } = Cart.get();
+  const { add } = Cart.get();
 
   return (
     <div className="shelf">
       {SHELF.map(({ name, price }) => (
-        <button key={name} onClick={() => cart.add(price)}>
+        <button key={name} onClick={() => add(price)}>
           {name} <small>${price}</small>
         </button>
       ))}

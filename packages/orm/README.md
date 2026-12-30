@@ -10,7 +10,7 @@ npm install @expressive/orm @expressive/mvc
 
 ## Memory
 
-A connection keeping rows in arrays. It runs the floor and `Query` - joins, filters, order, paging, projections, math, inserts, updates and deletes - but not raw SQL templates, and reports every write for live rows. For tests and prototypes - `clear()` resets it between tests - or, with a file or IndexedDB name as `Memory.new(types, source)`, for apps whose data fits in memory - see [Persisted memory](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#persisted-memory).
+A connection keeping rows in arrays. It runs the floor and `Query` - joins, filters, order, paging, projections, math, inserts, updates and deletes - but not raw SQL templates, and reports every write for live rows. It does not enforce `unique` or foreign keys. For tests and prototypes - `clear()` resets it between tests - or, with a file or IndexedDB name as `Memory.new(types, source)`, for apps whose data fits in memory - see [Persisted memory](https://github.com/gabeklein/expressive/blob/main/packages/orm/GUIDE.md#persisted-memory).
 
 ```ts
 import { Memory, Query, Type, one, str } from '@expressive/orm';
@@ -52,8 +52,8 @@ The floor, keyed by table name and the class's primary column:
 
 | Method | Does |
 |---|---|
-| `select(table, constraints, limit?, offset?)` | rows matching `[column, op, value]` tuples |
-| `insert(table, data, returns?)` | inserts a row, returning it when asked |
+| `select(table, constraints, limit?, offset?)` | rows matching `[column, op, value]` tuples, ordered by `asc` and `desc` ones - a `null` last ascending, first descending |
+| `insert(table, data, returns?, conflict?)` | inserts a row, returning it when asked; `conflict` says how to treat an existing one |
 | `update(table, id, data)` | updates one row |
 | `remove(table, id)` | deletes one row |
 
@@ -62,5 +62,7 @@ Optional:
 - `prepare(builder)` - runs a `Query`; `Builder` holds its tables, joins, filters, order, limit, offset, selection and writes. Without it `Query` and `Type.query` throw.
 - `subscribe(listener)` - reports `{ table, op: "insert" | "update" | "delete", id, row? }` for changes made anywhere; returns a stop function. A loaded entity takes an update, reloading the row through `select` when `row` is absent; a delete destroys it.
 - `sync(fix?)` - checks the schema, creating what is missing unless `fix` is `false`. Runs when the connection is awaited.
+
+- `transact(fn)`, protected - runs `fn` in one transaction, enabling `transaction(fn)`.
 
 Driver seams come from `@expressive/orm/driver`: `Builder`, `evaluate`, `Where`, and for SQL generators `Computed`, `DataField`, `DataTable`, `Parameter` and `QueryTemplate`.

@@ -12,7 +12,8 @@ mutations, caching, retry, and request cancellation.
 | Unit/integration test without browser history | `Router.new({ path })` + `<Component for>`                                                             |
 | React Native or another non-browser host      | `Router`; render host navigation UI                                                                    |
 | Existing framework router                     | Keep it and bridge route values into MVC; do not add `@expressive/url` during an unrelated refactor |
-| Framework SSR/data routing                    | The framework router                                                                                   |
+| File routes, prerendering, server code        | `@expressive/web`, built on this package                                                               |
+| Request-time SSR, loader data                 | The framework's router                                                                                 |
 
 A parent-less `Route` creates a private headless Router - fine for small tests.
 Provide the router explicitly when its starting path or lifetime matters.

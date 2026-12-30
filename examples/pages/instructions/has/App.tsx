@@ -4,7 +4,7 @@ import { Component, has } from '@expressive/mvc';
 
 // `has(Item)` is an owned pool. `add` spawns a member and returns it;
 // members carry their own identity, so dropping the pool into the tree
-// is the whole render - no keys, no spread, no <Row>, no use().
+// is the whole render - no keys, no spread, no row wrapper.
 export default class TodoList extends Component {
   todos = has(Item);
   draft = '';
@@ -30,7 +30,7 @@ export default class TodoList extends Component {
   }
 
   render() {
-    const { todos, draft, remaining } = this;
+    const { todos, draft, remaining, clearDone } = this;
 
     return (
       <div className="container todo">
@@ -59,7 +59,7 @@ export default class TodoList extends Component {
 
           <footer>
             <small>{remaining} of {todos.size} left</small>
-            <button className="ghost" onClick={() => this.clearDone()}>
+            <button className="ghost" onClick={clearDone}>
               Clear done
             </button>
           </footer>
@@ -70,8 +70,8 @@ export default class TodoList extends Component {
 }
 
 // Each todo is a Component - it owns its fields, its behavior, and its
-// own markup. With #247 an instance renders directly as an element, so
-// the parent never writes a row wrapper or wires props.
+// own markup. An instance renders directly as an element, so the parent
+// never writes a row wrapper or wires props.
 class Item extends Component {
   text = '';
   done = false;
@@ -86,11 +86,13 @@ class Item extends Component {
   }
 
   render() {
+    const { text, done, toggle, remove } = this;
+
     return (
-      <li className={this.done ? 'done' : ''}>
-        <button className="check" onClick={this.toggle} aria-label="toggle" />
-        <span onClick={this.toggle}>{this.text}</span>
-        <button className="remove" onClick={this.remove} aria-label="remove">×</button>
+      <li className={done ? 'done' : ''}>
+        <button className="check" onClick={toggle} aria-label="toggle" />
+        <span onClick={toggle}>{text}</span>
+        <button className="remove" onClick={remove} aria-label="remove">×</button>
       </li>
     );
   }

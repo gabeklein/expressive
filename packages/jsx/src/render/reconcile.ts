@@ -14,7 +14,7 @@ import { mount, patchElement, patchFragment, patchText, unmountFiber } from './m
 import { patchPortal } from './portal';
 import { activeRoot } from './host';
 import { authored } from '../core/appearance';
-import { gather } from './suspense';
+import { expose, gather } from './suspense';
 
 function reconcile(fiber: Fiber, value: RenderNode, context: Context, boundary?: Boundary, appearance?: Appearance) {
   const detached = fiber.stash || fiber.staging;
@@ -70,6 +70,10 @@ function reconcileChildren(owner: Fiber, parent: globalThis.Node, before: global
   for (const child of old)
     if (!used.has(child)) unmountFiber(child);
 
+  const entered = next.some((child) => child.parked)
+    ? next.filter((child) => child.parked || !old.includes(child))
+    : [];
+
   let anchor = before;
   for (let index = next.length - 1; index >= 0; index--) {
     const child = next[index];
@@ -81,6 +85,7 @@ function reconcileChildren(owner: Fiber, parent: globalThis.Node, before: global
   }
 
   owner.children = next;
+  expose(entered);
 }
 
 function patch(old: Fiber | undefined, value: RenderNode, parent: globalThis.Node, before: globalThis.Node | null, context: Context, boundary?: Boundary, appearance?: Appearance): Fiber {

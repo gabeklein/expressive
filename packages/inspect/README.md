@@ -51,6 +51,8 @@ A Node process under `--inspect`, or a browser with a debug port: `inspect(await
 
 ## From a running dev server
 
+`expressive dev` of `@expressive/web` includes this. In any other Vite app:
+
 ```ts
 // vite.config.ts - installs the inspector and relays to open pages
 import inspect from '@expressive/inspect/vite';

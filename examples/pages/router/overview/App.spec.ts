@@ -14,7 +14,7 @@ test('will navigate in memory between routes and params', async ({ page, open })
   };
 
   await expect(view).toHaveText('Welcome. Pick a link - navigation is in-memory here.');
-  await follow('About', '/about', 'Each view is its own Component, matched by its Route.');
+  await follow('About', '/about', 'Each view is its own component, matched by its Route.');
   await follow('New user', '/user/new', 'Create a user.');
   await follow('User', '/user/ada', 'Param name = ada');
   await expect(view.locator('b')).toHaveText('ada');

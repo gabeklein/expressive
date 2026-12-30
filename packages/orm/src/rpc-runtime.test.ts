@@ -489,12 +489,68 @@ describe("entity", () => {
     expect(seen).toEqual(["a", "b"]);
   });
 
+  it("will resolve the written columns that changed", async () => {
+    class Post extends Ruled {
+      title = str();
+      body = str(null);
+      rank = num({ fallback: 0 });
+      edited = date.updated();
+    }
+
+    Memory.new({ Post });
+    Post.read = Post.write = () => true;
+    await Post.insert({ title: "a", edited: new Date(5) });
+
+    const { type } = stand(Post);
+
+    class Titled extends type {
+      get label(){
+        return [this.title, this.rank];
+      }
+    }
+
+    const note = await Titled.one();
+
+    note.get((current: Any) => void current.label);
+
+    const done = note.set({ title: "b", rank: 0 });
+
+    await Titled.update(note.id, { title: "b" });
+    note.body = "local";
+
+    await expect(done).resolves.toEqual(["title", "edited"]);
+  });
+
   it("will not apply a write the server refuses", async () => {
     const { type } = notes();
     const note = await type.insert({ title: "a" });
 
     await expect(note.set({ rank: "high" })).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
     expect(note.rank).toBe(0);
+  });
+
+  it("will keep an entity whose row a rule holds back from a write", async () => {
+    class Post extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    Memory.new({ Post });
+    Post.read = () => true;
+    Post.write = () => ({ owner: 1 });
+    await Post.insert({ owner: 2, text: "theirs" });
+
+    const { type } = stand(Post);
+    const post = await type.one();
+    const refused = { name: "RemoteError", code: "denied" };
+
+    await expect(post.set({ text: "x" })).rejects.toMatchObject(refused);
+    await expect(type.update(1, { text: "x" })).rejects.toMatchObject(refused);
+    await expect(post.delete()).rejects.toMatchObject(refused);
+    await expect(type.delete(1)).rejects.toMatchObject(refused);
+
+    expect(post.get(null)).toBe(false);
+    expect(post.text).toBe("theirs");
   });
 
   it("will keep the other forms of set", async () => {

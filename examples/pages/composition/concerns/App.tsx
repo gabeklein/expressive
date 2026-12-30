@@ -1,6 +1,6 @@
 import './App.css';
 
-import { Model, Component, get } from '@expressive/mvc';
+import { Model, Component } from '@expressive/mvc';
 
 const TAGS = ['all', 'math', 'code'];
 
@@ -72,69 +72,58 @@ class Screen extends Component {
   }
 }
 
-class Filters extends Component {
-  query = get(Query);
+const Filters = () => {
+  const {
+    is: query,
+    text,
+    tag: current
+  } = Query.get();
 
-  render() {
-    const { query } = this;
-
-    return (
-      <div className="filters">
-        <input
-          value={query.text}
-          placeholder="Search titles"
-          onInput={(e) => (query.text = e.currentTarget.value)}
-        />
-        <div className="tags">
-          {TAGS.map((tag) => (
-            <button
-              key={tag}
-              className={query.tag === tag ? 'tag on' : 'tag'}
-              onClick={() => (query.tag = tag)}>
-              {tag}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  }
-}
-
-class Results extends Component {
-  query = get(Query);
-  catalog = get(Catalog);
-  selection = get(Selection);
-
-  render() {
-    const { query, catalog, selection } = this;
-    const found = catalog.find(query.text, query.tag);
-
-    return (
-      <ul className="results">
-        {found.map(({ title }) => (
-          <li
-            key={title}
-            className={selection.title === title ? 'hit on' : 'hit'}
-            onClick={() => (selection.title = title)}>
-            {title}
-          </li>
+  return (
+    <div className="filters">
+      <input
+        value={text}
+        placeholder="Search titles"
+        onInput={(e) => (query.text = e.currentTarget.value)}
+      />
+      <div className="tags">
+        {TAGS.map((tag) => (
+          <button
+            key={tag}
+            className={tag === current ? 'tag on' : 'tag'}
+            onClick={() => (query.tag = tag)}>
+            {tag}
+          </button>
         ))}
-        {!found.length && <li className="empty">nothing matches</li>}
-      </ul>
-    );
-  }
-}
+      </div>
+    </div>
+  );
+};
 
-class Detail extends Component {
-  selection = get(Selection);
+const Results = () => {
+  const { text, tag } = Query.get();
+  const { find } = Catalog.get();
+  const { is: selection, title: selected } = Selection.get();
 
-  render() {
-    const { selection } = this;
+  const found = find(text, tag);
 
-    return (
-      <footer className="detail">
-        {selection.title ?? 'no book selected'}
-      </footer>
-    );
-  }
-}
+  return (
+    <ul className="results">
+      {found.map(({ title }) => (
+        <li
+          key={title}
+          className={title === selected ? 'hit on' : 'hit'}
+          onClick={() => (selection.title = title)}>
+          {title}
+        </li>
+      ))}
+      {!found.length && <li className="empty">nothing matches</li>}
+    </ul>
+  );
+};
+
+const Detail = () => {
+  const { title } = Selection.get();
+
+  return <footer className="detail">{title ?? 'no book selected'}</footer>;
+};

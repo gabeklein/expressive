@@ -115,12 +115,12 @@ const stop = state.get((current, changed) => {
 });
 ```
 
-The effect runs immediately, then re-runs whenever a tracked property changes. It returns an unsubscribe function.
+The effect runs immediately, then re-runs whenever a tracked property changes. It returns a function to stop it, which can also be awaited: `await stop` ends the effect once its current run settles.
 
 ### What the effect callback receives
 
 - `current` - a tracking proxy of the instance. Reads subscribe.
-- `changed` - a readonly array of keys changed since the last run. Empty on the first run - or `undefined` when that first run was deferred, because the effect was registered before the instance was ready. (Registering effects during construction is fine; they wait for the instance to settle - activation, plus any async setup such as an `async new()`.)
+- `changed` - a readonly array of keys changed since the last run. Empty on the first run. (Registering effects during construction is fine; they wait for the instance to settle - activation, plus any async setup such as an `async new()`.)
 
 ### What the effect can return
 
@@ -129,7 +129,7 @@ The effect runs immediately, then re-runs whenever a tracked property changes. I
   - `false` - manually cancelled (someone called the returned `stop`)
   - `null` - instance destroyed
 - **`null`** - cancel the effect after one run.
-- **`Promise<void>`** - ignored.
+- **`Promise<void>`** - holds the effect until it settles, so runs never overlap. Changes meanwhile cause one re-run after. A rejection goes to [`catch` handlers](/docs/guides/state-classes#class-level-setup-with-modelon) with kind `effect`.
 - **`void`** - no cleanup.
 
 > An effect that writes to a property it also reads won't re-trigger itself in the same cycle - the write lands in the next batch. Handy for normalize-on-change, without the infinite loop.

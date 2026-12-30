@@ -1,5 +1,19 @@
 # @expressive/mvc
 
+## 0.101.0
+
+### Minor Changes
+
+- [#984](https://github.com/gabeklein/expressive/pull/984) [`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d) `def(this)`, called in a constructor, keeps the instructions declared so far when a subclass redeclares their fields. A plain value becomes the instruction's starting value; a replacing instruction defines the field while the claimed one receives its values through `set`. `def(factory, { overridden })` discards, yields to or rejects an override.
+
+  Without `def(this)` a subclass field still replaces an instruction.
+
+### Patch Changes
+
+- [#997](https://github.com/gabeklein/expressive/pull/997) [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068) The hot-patching skill says an unnamed default class is patched, under the id `default`.
+
+- [#939](https://github.com/gabeklein/expressive/pull/939) [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4) The shipped skills name `@expressive/url` for routing, in place of `@expressive/router`.
+
 ## 0.100.0
 
 ### Minor Changes

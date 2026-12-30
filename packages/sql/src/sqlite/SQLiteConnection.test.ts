@@ -1859,6 +1859,32 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it("will create, extend and rebuild tables with reserved names", async () => {
+    class Order extends Type {
+      select = str();
+    }
+
+    class Group extends Type {
+      order = one(Order, null);
+      where = num();
+      from = str(null, index);
+    }
+
+    const conn = SQLiteConnection.new([Order, Group]);
+    const db = conn.raw;
+
+    await db.run`CREATE TABLE \`order\` (id INTEGER PRIMARY KEY, \`select\` TEXT NOT NULL)`;
+    await db.run`CREATE TABLE \`group\` (id INTEGER NOT NULL PRIMARY KEY, order_id INTEGER, \`where\` TEXT NOT NULL)`;
+    await db.run`INSERT INTO \`group\` (\`where\`) VALUES ('2')`;
+    await conn.sync(true, true);
+
+    const order = await Order.insert({ select: "a" });
+
+    await Group.insert({ order: order.id, where: 3, from: "b" });
+    await expect(Group.query({ id: asc() })).resolves.toMatchObject([{ where: 2 }, { order: order.id, where: 3, from: "b" }]);
+    await conn.close();
+  })
+
   it("will report drift unless forced", async () => {
     class Post extends Type {
       title = str();
@@ -3780,8 +3806,8 @@ describe("engine", () => {
     const conn = await SQLiteConnection.new([Foo], { source: engine });
 
     expect(engine.batch).toHaveBeenCalledWith([
-      expect.stringMatching(/^CREATE TABLE foo \(.*\);$/),
-      "CREATE INDEX IF NOT EXISTS `foo_name` ON foo (`name`);"
+      expect.stringMatching(/^CREATE TABLE `foo` \(.*\);$/),
+      "CREATE INDEX IF NOT EXISTS `foo_name` ON `foo` (`name`);"
     ]);
 
     await conn.close();
@@ -4324,6 +4350,66 @@ describe("recency", () => {
 
     expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
     expect((await Item.load({ id: desc() }, undefined, 1)).map(x => x.id)).toEqual(["d", "c", "b", "a"]);
+  })
+})
+
+describe("missing values in order", () => {
+  async function ready(){
+    class User extends Type {
+      nick = str(null);
+      rank = num(null);
+    }
+
+    await TestConnection.new([User]);
+
+    for (const [nick, rank] of [[null, 1], ["b", null], [null, null], ["a", 2], ["b", 1]] as const)
+      await User.insert({ nick, rank });
+
+    return User;
+  }
+
+  const ids = (rows: { id: unknown }[]) => rows.map(x => x.id);
+
+  it.each<[string, any, number[]]>([
+    ["ascending", { nick: asc() }, [4, 2, 5, 1, 3]],
+    ["descending", { nick: desc() }, [3, 1, 5, 2, 4]],
+    ["by two columns", { nick: asc(), rank: desc() }, [4, 2, 5, 3, 1]],
+    ["by two the other way", { rank: desc(), nick: asc() }, [2, 3, 4, 5, 1]],
+    ["within a filter", { nick: desc(), rank: 1 }, [1, 5]]
+  ])("will read last ascending, first descending - %s", async (_, where, all) => {
+    const User = await ready();
+
+    for (const [index, row] of (await User.query(where, 100)).entries())
+      for (const limit of [1, 2, undefined])
+        expect(ids(await User.query(where, limit, JSON.parse(JSON.stringify(row))))).toEqual(all.slice(index + 1).slice(0, limit));
+
+    for (const limit of [1, 2, 3, 6]) {
+      const User = await ready();
+      const found: unknown[] = [];
+
+      for await (const batch of User.query(where, limit))
+        for (const { id } of batch) {
+          found.push(id);
+          await User.delete(id);
+        }
+
+      expect(found).toEqual(all);
+    }
+  })
+
+  it("will order a composite key's columns as given, with a limit", async () => {
+    class Pair extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+    }
+
+    await TestConnection.new([Pair]);
+
+    for (const [a, b] of [[1, 1], [1, 2], [2, 1]] as const)
+      await Pair.insert({ a, b });
+
+    expect((await Pair.query({ a: asc(), b: desc() }, 2)).map(x => [x.a, x.b])).toEqual([[1, 2], [1, 1]]);
   })
 })
 

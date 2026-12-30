@@ -15,7 +15,7 @@ type Send = (body: unknown) => Promise<any>;
 interface Schema {
   name: string;
   key: string[];
-  fields: Record<string, { type?: string; to?: string; at?: string; nullable?: true; optional?: true; unique?: true; fixed?: true }>;
+  fields: Record<string, { type?: string; to?: string; at?: string; nullable?: true; optional?: true; unique?: true; fixed?: true; update?: true }>;
   related: Record<string, Schema>;
   at?: string;
 }
@@ -429,6 +429,25 @@ async function update(type: Class, id: unknown, values: Values){
   return read(await ask(type, { op: "update", id, data }) || data);
 }
 
+async function write(type: Class, entity: Type, values: Values){
+  const { fields } = await schema(type);
+  const events = new Set<unknown>();
+  const stop = (entity as Model).set(event => void events.add(event));
+
+  try {
+    const patch = await update(type, identify(entity), values);
+
+    await (Model.prototype.set as Function).call(apply(entity, patch));
+
+    return Object.keys(patch).filter(key => (
+      events.has(key) && (values[key] !== undefined || fields[key].update)
+    ));
+  }
+  finally {
+    stop();
+  }
+}
+
 /**
  * Base of the class standing in, in a client build, for an entity class a server module exports.
  *
@@ -593,9 +612,7 @@ class Type extends Model {
     const self = this.is;
     const type = self.constructor as Class;
 
-    return schema(type).then(() => update(type, identify(self), arg1)).then(patch => (
-      (Model.prototype.set as Function).call(apply(self, patch))
-    ));
+    return write(type, self, arg1);
   }
 
   async delete(){
