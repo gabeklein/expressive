@@ -39,7 +39,7 @@ api/                      optional server code under /api: HTTP routes, calls, f
 index.ts                  optional server settings: export default config({ port, handle, target }) - see Settings
 server.ts                 optional server entry over the built app, /fetch or /node (server.ts, below)
 index.dev.ts              optional, dev only: index.ts's settings plus env() - see env and index.dev.ts
-index.html                optional shell (#root and the entry script injected if missing)
+index.html                optional, instead of an `<html>` in the root `Layout` (#root and the entry script injected if missing)
 vite.config.ts            optional, merged under the host's
 .env, .env.*              optional - see Environment
 ```
@@ -483,6 +483,40 @@ const db = connect(env.DATABASE_URL);
 - The same files fill `process.env` in dev, during `dev build` and at the built server's boot, for dependencies that read it - keys already set and `NODE_ENV` are left alone. `--no-env` skips this; `env` reads the files either way. Elsewhere - a script, a tool, a `--no-env` app opting back in - call `registerEnv()` from `@expressive/web/server` first.
 - Mode is `NODE_ENV`, for client and server alike - `development` in dev, `production` for a build and a built server it is unset for. Files load from the working directory; a `vite.config.ts` `root` elsewhere splits the two sides.
 - Types: run `expressive env` (a `prepare` script fits) - dev does not create `env.d.ts`, only refreshes it on `.env` changes.
+
+## The document
+
+The root route's `Layout` may return the whole document - no `index.html` needed:
+
+```tsx
+// app/index.tsx
+export default class Site extends Route {
+  locale = "en";
+
+  Layout({ children }: { children?: Component.Node }) {
+    return (
+      <html lang={this.locale}>
+        <head>
+          <title>Site</title>
+          <link rel="icon" href="/icon.svg" />
+          <script src="./theme.ts" />
+        </head>
+        <body className="app">{children}</body>
+      </html>
+    );
+  }
+}
+```
+
+- An app of one page may return it from that page's function (`app/index.tsx` or `app.tsx`). With more routes, a function index is one page among them - use `Layout`. A build fails for an `<html>` that surrounds only some pages.
+- Every page opens in it, prerendered or not. Dev and the build render the `Layout` in Node down to `<body>`, for no page in particular: no page runs, and `this.path` or params say nothing. If it throws, calls the server or takes over 5s, a warning says why and pages open in the default document until scripts load.
+- What it makes from the path - a canonical link, JSON-LD - is on each prerendered page and left out of `200.html`. An inline `<script>` or `<style>` and a `<base>` in the head stay as served.
+- Charset, viewport, `#root` and the entry script are added.
+- In the browser, attributes of `<html>` and `<body>` and the head's `<title>`, `<meta>` and `<link>` stay live, and a page's own replace them (`expressive-dom/SKILL.md#head-elements`).
+- `<script src="./file.ts">`, relative to the route file, is bundled on its own: classic, so it runs before the first paint, or after parsing with `type="module"`. It runs once per page load, never on a render. It imports scripts and JSON only; `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file. A `src` starting with `/` or a URL is left as written.
+- A class such a script adds to `<html>` stays beside the `Layout`'s own `className`; any other attribute both write is the `Layout`'s once it renders.
+- `href` is left as written: serve the file from `public/`.
+- With an `index.html` too, the `Layout` wins where both say something.
 
 ## Prerendering
 

@@ -45,7 +45,7 @@ function hostOf(parent: globalThis.Node) {
   let host = parent;
 
   for (let owner = stashes.get(host); owner; owner = stashes.get(host))
-    host = owner.end.parentNode!;
+    host = owner.portalContainer || owner.end.parentNode!;
 
   return host;
 }
@@ -95,6 +95,7 @@ function hide(owner: Fiber, boundary: Boundary) {
   owner.portals = portals(owner, []).map((portal) => {
     const content = fragment(portal.root!);
     moveRange(portal.portalStart!, portal.portalEnd!, content);
+    stashes.set(content, portal);
     portal.root!.host.portaled?.(portal, false);
     return [portal, content];
   });

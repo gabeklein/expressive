@@ -81,3 +81,27 @@ describe("fill", () => {
     );
   });
 });
+
+it("will put what a layout says of the document over the shell's own", () => {
+  const link = `<link rel="icon" href="/i.svg">`;
+  const shell = `<html lang="de" class="x"><head><title>Shell</title>${link}<style data-prerender>a{}</style>\n</head><body><div id="root"></div></body></html>`;
+  const html = filled(shell, { path: "/", html: "", css: "b{}", head: `${link}<meta name="a" content="b">`, shell: { html: ` lang="en"`, body: ` class="app"`, head: "<script></script>" } });
+
+  expect(html).toMatch(/^<html class="x" lang="en"><head>/);
+  expect(html).toContain(`<body class="app">`);
+  expect(html).toContain("<script></script>");
+  expect(html.match(/<link/g)).toHaveLength(1);
+  expect(html.match(/<style.*?<\/style>/g)).toEqual(["<style data-prerender>b{}</style>"]);
+  expect(filled(shell, { path: "/", html: "", css: "", head: "", shell: { html: "", body: "", head: "" } })).toContain(`<html lang="de" class="x">`);
+});
+
+it("will find the shell's own html and body tags, whatever else reads as one", () => {
+  const said = { html: ` hidden=""`, body: ` data-c="3" class="app"`, head: "" };
+  const link = `<link rel="icon" href="/i.svg">`;
+  const html = filled(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden><head><title><body></title><meta content="<body>"><script>"<body>"</script><noscript><body></noscript></head><BODY data-b="1"DATA-C="2"><body-part></body-part><div id="root"></div></BODY></HTML>`, { path: "/", html: "", css: "", head: link, shell: said });
+
+  expect(html).toContain(`<!-- <html> <body> ${link} --><HTML data-a="1 > 0" hidden="">`);
+  expect(html).toContain(`<title><body></title><meta content="<body>"><script>"<body>"</script><noscript><body></noscript>`);
+  expect(html).toContain(`<BODY data-b="1" data-c="3" class="app"><body-part>`);
+  expect(html.split("<link")).toHaveLength(3);
+});

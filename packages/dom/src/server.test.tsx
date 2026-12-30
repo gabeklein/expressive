@@ -493,6 +493,31 @@ describe('renderToString', () => {
     expect(head).toBe('<title>Page</title>');
   });
 
+  it('will return what html, head and body elements say apart from the page, with shell', async () => {
+    const Page = vi.fn(() => <h1>hi</h1>);
+    const App = () => (
+      <html lang="en">
+        <head><title>Site</title><style>{'a{}'}</style><script src="/x.js" /></head>
+        <body className="app"><Page /></body>
+      </html>
+    );
+    const shell = { html: ' lang="en"', head: '<style>a{}</style><script src="/x.js"></script>', body: ' class="app"' };
+
+    expect(await renderToString(<App />, { shell: 'only' })).toMatchObject({ head: '<title>Site</title>', shell });
+    expect(Page).not.toHaveBeenCalled();
+    expect(await renderToString(<App />, { shell: true, markers: false })).toMatchObject({ html: '<h1>hi</h1>', head: '<title>Site</title>', shell });
+
+    Page.mockClear();
+    expect(await renderToString(<main><Page /></main>, { shell: 'only' })).toMatchObject({ shell: undefined });
+    expect(Page).not.toHaveBeenCalled();
+  });
+
+  it('will merge what nested html elements say, the innermost over the rest', async () => {
+    const { shell } = await renderToString(<html lang="en" data-a="1"><html lang="fr"><i /></html></html>, { shell: true });
+
+    expect(shell!.html).toBe(' data-a="1" lang="fr"');
+  });
+
   it('will keep head elements only from the render a catch boundary kept', async () => {
     let failed = false;
 

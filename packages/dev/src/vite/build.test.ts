@@ -6,7 +6,11 @@ const build = vi.hoisted(() => vi.fn(async () => {}));
 const prerender = vi.hoisted(() => vi.fn(async function* (): AsyncGenerator<object> {}));
 
 vi.mock("vite", async importOriginal => ({ ...(await importOriginal<object>()), build }));
+const close = vi.hoisted(() => vi.fn());
+const launch = vi.hoisted(() => vi.fn(async (..._: unknown[]) => ({ document: async () => "around", close })));
+
 vi.mock("./prerender", () => ({ prerender }));
+vi.mock("./render", () => ({ launch }));
 vi.mock("./project", async importOriginal => ({ ...(await importOriginal<object>()), resolveProject: (root: string) => ({ root, appPath: root == "/api" ? undefined : "/app/app.tsx" }) }));
 vi.mock("./plugin", async importOriginal => {
   const { command, ...rest } = await importOriginal<typeof import("./plugin")>();
@@ -17,14 +21,16 @@ const registered = vi.hoisted(() => vi.fn());
 
 vi.mock("@expressive/env", () => ({ register: registered }));
 
-import { prerenderBuild } from "./render";
 import { clientBuild, runBuild, serverBuild } from "./build";
 import { command } from "./plugin";
 import { Platform, type Built, type Page } from "../platform";
 
+const { prerenderBuild } = await vi.importActual<typeof import("./render")>("./render");
+
 class Native extends Platform {
   name = "@acme/native";
-  built = vi.fn(async ({ pages }: Built) => {
+  built = vi.fn(async ({ document, pages }: Built) => {
+    expect(await document()).toBe("around");
     for await (const _ of pages());
   });
 }
@@ -36,10 +42,12 @@ it("will build the client, the server, then the platform's pages", async () => {
 
   expect(build.mock.calls.map(([config]: any) => config.build.outDir)).toEqual(["dist/client", "dist/server"]);
   expect(build.mock.calls[0]).toMatchObject([{ root: "/app", build: { minify: false } }]);
-  expect(native.built).toHaveBeenCalledWith({ dir: "/app/dist/client", pages: expect.any(Function) });
-  expect(prerender).toHaveBeenCalledWith("/app", { pretty: true }, [], native);
+  expect(native.built).toHaveBeenCalledWith({ dir: "/app/dist/client", document: expect.any(Function), pages: expect.any(Function) });
+  expect(launch).toHaveBeenCalledExactlyOnceWith("/app", { pretty: true }, [], native);
+  expect(prerender).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
 
-  const [, , kept] = prerender.mock.calls[0] as unknown[];
+  const [, , kept] = launch.mock.calls[0];
 
   expect(vi.mocked(command).mock.calls.map(([, given]) => given === kept)).toEqual([true, true]);
 });
@@ -100,7 +108,6 @@ it("will build for a given platform, handing it the pages once both are built", 
   expect(native.read).toEqual([page]);
 
   expect(native.built).toHaveBeenCalledAfter(build);
-  expect(prerender).toHaveBeenCalledWith("/app", {}, [], native);
 
   const [, both, [later], none] = (build.mock.lastCall as any)[0].plugins;
 
@@ -145,4 +152,9 @@ it("will minify and write by default", () => {
 it("will leave public/ to the client build", () => {
   expect(clientBuild("/app").build?.copyPublicDir).toBeUndefined();
   expect(serverBuild("/app").build).toMatchObject({ copyPublicDir: false });
+});
+
+it("will give a platform the error of a bundle that doesn't build", async () => {
+  launch.mockRejectedValueOnce(new Error("no bundle"));
+  await expect(runBuild("/app", {}, Native.new())).rejects.toThrow("no bundle");
 });
