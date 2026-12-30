@@ -63,22 +63,22 @@ stop();
 ```
 
 ```ts
-function watch<T extends object>(
+function watch<T extends object, R = void>(
   target: T,
-  callback: Effect<T>,
+  callback: Effect<T, EffectOutput | Promise<R>>,
   recursive?: boolean,
   scheduler?: (work: () => void) => void
-): Model.Release<any>;
+): Release<R>;
 
-function watch<T extends object>(
+function watch<T extends object, R = void>(
   target: T,
-  callback: Effect<Required<T>>,
+  callback: Effect<Required<T>, EffectOutput | Promise<R>>,
   requireValues: true,
   scheduler?: (work: () => void) => void
-): Model.Release<any>;
+): Release<R>;
 ```
 
-The callback receives a tracking proxy and the list of changed keys - reads through the proxy decide what the effect follows.
+`EffectOutput` is a cleanup function, `null` or nothing. The callback receives a tracking proxy and the list of changed keys - reads through the proxy decide what the effect follows.
 
 Adapters may supply `scheduler` to bracket this subscriber's replay when it was queued by `pending(work)`. The scheduler must invoke its callback synchronously; React passes `startTransition`. Omit it for normal effect timing.
 
