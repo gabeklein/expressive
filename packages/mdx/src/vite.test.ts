@@ -265,3 +265,27 @@ it('will wrap each h2 with what follows it, leaving out exports', async () => {
   expect(two).toContain('"Two"');
   expect(code).toContain('export const a = 1;');
 });
+
+it('will mark prose in the browser, where an editor is in the dev server', async () => {
+  const code = async (
+    command: string,
+    consumer: string,
+    plugins: unknown[]
+  ) => {
+    const plugin = mdx();
+    (plugin.configResolved as any)({ root: '/', command, plugins });
+    const context = { environment: { config: { consumer } } };
+    const hook = plugin.transform as any;
+
+    return (await hook.call(context, 'Hi **you**.\n', '/app/page.mdx')).code;
+  };
+  const editor = [{}, { api: { expressiveEditor: true } }];
+  const marked = await code('serve', 'client', editor);
+
+  expect(marked).toMatch(
+    /"data-edit": "[\da-f]{16}:1:0",\s+"data-marks": "strong"/
+  );
+  expect(await code('serve', 'client', [])).not.toContain('mdx-text');
+  expect(await code('serve', 'server', editor)).not.toContain('mdx-text');
+  expect(await code('build', 'client', editor)).not.toContain('mdx-text');
+});
