@@ -788,7 +788,7 @@ describe('lazy child', () => {
 });
 
 describe('unmount', () => {
-  it.each([false, true])('will dispose instance (strict: %s)', (reactStrictMode) => {
+  it.each([false, true])('will dispose instance (strict: %s)', async (reactStrictMode) => {
     const didDispose = vi.fn();
 
     class Control extends Component {
@@ -802,6 +802,7 @@ describe('unmount', () => {
     expect(didDispose).not.toBeCalled();
 
     element.unmount();
+    if (reactStrictMode) await flushMicrotasks();
 
     expect(didDispose).toBeCalled();
   });
@@ -1429,6 +1430,7 @@ describe('strict mode', () => {
     expect(warn).not.toBeCalled();
 
     element.unmount();
+    await flushMicrotasks();
 
     expect(didDestroy).toBeCalledTimes(1);
   });
@@ -1527,6 +1529,51 @@ describe('strict mode', () => {
     await flushMicrotasks();
 
     expect(order).toEqual(['construct', 'construct', 'init']);
+  });
+
+  reactOnly.it('will outlive content which suspends again', async () => {
+    let gate: Promise<void> | undefined;
+    let instance!: Control;
+
+    class Control extends Component {
+      foo = 'bar';
+
+      render() {
+        return this.foo;
+      }
+    }
+
+    const Gate = () => {
+      if (gate) throw gate;
+      return null;
+    };
+
+    const App = () => (
+      <Suspense fallback="loading">
+        <Control is={(x) => void (instance = x)} />
+        <Gate />
+      </Suspense>
+    );
+
+    const element = render(<App />, { reactStrictMode: true });
+
+    for (let i = 0; i < 2; i++) {
+      const pending = mockPromise<void>();
+
+      gate = pending;
+      element.rerender(<App />);
+      expect(screen).toHaveText('loading');
+
+      await act(async () => {
+        gate = undefined;
+        pending.resolve();
+      });
+    }
+
+    await act(async () => void (instance.foo = 'baz'));
+
+    expect(element.container.textContent).toBe('baz');
+    expect(instance.get(null)).toBe(false);
   });
 
   reactOnly.it('will outlive the discarded half of a double render', async () => {
@@ -1669,7 +1716,7 @@ describe('for', () => {
     expect(session.get(null)).toBe(false);
   });
 
-  it('will keep one provided class under StrictMode', () => {
+  it('will keep one provided class under StrictMode', async () => {
     const made: Session[] = [];
 
     class Tracked extends Session {
@@ -1694,6 +1741,7 @@ describe('for', () => {
     expect(screen).toHaveText('0');
 
     view.unmount();
+    await flushMicrotasks();
 
     expect(made[0].get(null)).toBe(true);
   });

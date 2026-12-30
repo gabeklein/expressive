@@ -113,6 +113,22 @@ it('will defer cleanup following an uncommitted render', async () => {
   expect(unmount).toHaveBeenCalledTimes(1);
 });
 
+it('will cleanup once if replayed and unmounted in one tick', async () => {
+  const { render, commit, unwind, unmount } = harness();
+
+  render();
+  commit();
+  render();
+  unwind();
+  commit();
+  render();
+  unwind();
+
+  await Promise.resolve();
+
+  expect(unmount).toHaveBeenCalledTimes(1);
+});
+
 it('will not cleanup if effects re-run after render', async () => {
   const { render, commit, unwind, unmount } = harness();
 

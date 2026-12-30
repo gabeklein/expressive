@@ -132,6 +132,7 @@ describe('Component for', () => {
       expect(cleanup).not.toBeCalled();
 
       element.unmount();
+      if (reactStrictMode) await flushMicrotasks();
 
       expect(cleanup).toBeCalledTimes(1);
     });
@@ -319,6 +320,7 @@ describe('Component for', () => {
     expect(didDestroy).not.toBeCalled();
 
     element.unmount();
+    await flushMicrotasks();
 
     expect(didDestroy).toBeCalledTimes(1);
   });
