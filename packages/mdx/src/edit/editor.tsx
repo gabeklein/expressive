@@ -196,6 +196,7 @@ export class Editor extends Component {
     }
 
     if (this.current().some((el) => !this.runOf(el))) void this.hold(data.to);
+    for (const check of [...this.waiting]) check();
   }
 
   /** Holds back what is done until the page has other runs. */
@@ -627,6 +628,7 @@ export class Editor extends Component {
 
     if (isInside) {
       if (this.linking) this.unlink(true);
+      if (el && this.busy) this.start(el, event);
       return;
     }
 

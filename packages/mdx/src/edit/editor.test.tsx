@@ -1285,3 +1285,32 @@ it('will change what it says after typing beside other text', async () => {
   await app.is('One **two** threex\n\ny **word**\n\n**b**\n\n**a**\n');
   expect(message()).toBe('');
 });
+
+it('will type where the text was clicked while it is redrawn', async () => {
+  const app = await both('One two\n');
+
+  clickAt('One');
+  select('One');
+  command('b');
+  clickAt('One two');
+  type('!');
+  await app.is('**One** two!\n');
+});
+
+it('will go on once told that the page shows a later version', async () => {
+  const app = await both('One\n');
+  const [page] = run('One').dataset.edit!.split(':');
+
+  clickAt('One');
+  app.move([[0, 0]]);
+  expect(app.editor['busy']).toBe(1);
+  app.page.emit('expressive-edit:moved', {
+    from: 'next',
+    to: page,
+    runs: [[0, 0]],
+    blocks: [[0, 0]]
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(app.editor['busy']).toBe(0);
+});
