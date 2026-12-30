@@ -177,12 +177,14 @@ const CHECKS: [string, (report: Report) => Promise<void>][] = [
     }
 
     const context = new Context({ Session });
-    const { session } = Consumer.new(context);
+    const consumer = Consumer.new(context);
+    const { session } = consumer;
     const same = session === context.get(Session);
 
     report('get(Session) resolves the instance in context', same,
       same ? 'same instance' : `resolved ${session}`);
 
+    consumer.set(null);
     context.pop();
   }],
 

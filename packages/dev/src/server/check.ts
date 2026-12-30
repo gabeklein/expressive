@@ -12,7 +12,7 @@ export function check(settings: unknown, exports: Iterable<string> = [], file: "
   if (settings === undefined && file === "index.dev.ts") return fail("no default export - export the settings, `export default settings`.", "env-and-indexdevts");
   if (typeof settings != "object" || settings === null) return fail("the default export is not config({ ... }).");
 
-  for (const name of exports) if (name === "bindings") fail("`bindings` became `settings.env`, set in index.dev.ts.", "from-06");
+  for (const name of exports) if (name === "bindings") fail("`bindings` became `settings.env`, set in index.dev.ts.", "env-and-indexdevts");
 
   for (const [key, value] of Object.entries(settings)) {
     if (KEYS.has(key)) continue;
@@ -20,9 +20,9 @@ export function check(settings: unknown, exports: Iterable<string> = [], file: "
       if (value !== undefined && typeof value != "function") fail("`env` is a function returning the bindings: `settings.env = async () => ({ ... })`.", "env-and-indexdevts");
       continue;
     }
-    if (key === "fetch" || key === "around") fail("`fetch` and `around` became `handle`.", "from-06");
+    if (key === "fetch" || key === "around") fail("`fetch` and `around` became `handle`.", "handle");
     if (key === "env") fail("`env` is set in index.dev.ts, never index.ts.", "env-and-indexdevts");
-    if (key === "remote") fail("`remote` is gone - a call is named by its path on every build.", "from-06");
+    if (key === "remote") fail("`remote` is gone - a call is named by its path on every build.", "calls");
     if (key === "host") fail("`host` became server.ts beside index.ts: import the app from `@expressive/web/fetch` (or a Node listener from `@expressive/web/node`) and export what the host needs.", "server-entry");
     if (typeof value == "function") fail(`\`${key}\` goes in server.ts, beside the app it exports.`, "server-entry");
 

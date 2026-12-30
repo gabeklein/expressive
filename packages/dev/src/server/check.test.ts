@@ -38,7 +38,7 @@ describe("check", () => {
     expect(() => check({ host: () => ({}) })).toThrow("packages/web#server-entry");
   });
 
-  it("will link a 0.6 key to the upgrade notes, any other to where it is documented", () => {
+  it("will link to where the replacement is documented", () => {
     const link = (settings: unknown, ...rest: [string[]?, "index.dev.ts"?]) => {
       try {
         check(settings, ...rest);
@@ -47,9 +47,9 @@ describe("check", () => {
       }
     };
 
-    for (const key of ["fetch", "around", "remote"]) expect(link({ [key]: {} })).toBe("from-06");
-    expect(link({}, ["bindings"])).toBe("from-06");
-
+    expect(link({ around() {} })).toBe("handle");
+    expect(link({ remote: {} })).toBe("calls");
+    expect(link({}, ["bindings"])).toBe("env-and-indexdevts");
     expect(link({ prot: 1 })).toBe("server");
     expect(link(null)).toBe("server");
     expect(link({ scheduled() {} })).toBe("server-entry");
