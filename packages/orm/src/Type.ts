@@ -1689,7 +1689,7 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   const constraints = buildConstraints({ ...where, ...subsetOf(type) })
     .filter(([, op]) => op != "asc" && op != "desc");
 
-  if (!empty && !constraints.length)
+  if (!empty && buildConstraints(where).every(ordered))
     throw new Error(`${type.name} needs a condition to write by query.`);
 
   return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {
