@@ -64,7 +64,7 @@ it('will fill in a nested section from the ones above, each piece bound to its o
     protected Badge() {
       return <b>docs</b>;
     }
-    Layout(props: { children?: any }) {
+    Frame(props: { children?: any }) {
       return <main>{props.children}</main>;
     }
   }
@@ -97,7 +97,7 @@ it('will fill in a nested section from the ones above, each piece bound to its o
   expect(html).toContain('<aside>calm</aside>');
   expect(html).toContain('<b>guides</b>');
   expect(html.match(/<main>/g)).toHaveLength(1);
-  expect(found).not.toHaveProperty('Layout');
+  expect(found).not.toHaveProperty('Frame');
 });
 
 it('will refuse a URL param named for an element', async () => {
@@ -177,7 +177,7 @@ describe('page', () => {
     label = 'Docs';
     meta = { order: 1 };
 
-    Layout(props: { children?: any }) {
+    Frame(props: { children?: any }) {
       const { label = 'none', meta } = this.page;
       return (
         <article>

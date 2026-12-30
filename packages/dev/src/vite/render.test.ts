@@ -64,9 +64,9 @@ describe("launch", { timeout: 30_000 }, () => {
     const root = project({
       "app/index.tsx": `
         import { Route, style } from "@expressive/web";
-        function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
-        style(Layout, { color: "teal" });
-        export default class Site extends Route { Layout(props) { return <Layout>{props.children}</Layout>; } Index() { return <h1>home</h1>; } }
+        function Frame(props) { return <main><title>Site</title>{props.children}</main>; }
+        style(Frame, { color: "teal" });
+        export default class Site extends Route { Frame(props) { return <Frame>{props.children}</Frame>; } Index() { return <h1>home</h1>; } }
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog)/[slug].tsx": `
@@ -89,8 +89,8 @@ describe("launch", { timeout: 30_000 }, () => {
     const about = await output(renderer.render("/about"));
 
     expect(about.head).toBe("<title>Site</title>");
-    expect(about.css).toMatch(/^\/\*0,-0\.5\*\/\.Layout-\w+\{color: teal;\}$/);
-    expect(about.html).toMatch(/<main class="Layout-\w+">.*<h2>about<\/h2>.*<\/main>/);
+    expect(about.css).toMatch(/^\/\*0,-0\.5\*\/\.Frame-\w+\{color: teal;\}$/);
+    expect(about.html).toMatch(/<main class="Frame-\w+">.*<h2>about<\/h2>.*<\/main>/);
     expect(about.html).not.toContain("<h1>");
 
     renderer.close();
@@ -328,11 +328,11 @@ describe("launch", { timeout: 30_000 }, () => {
     const shell = { html: ' lang="en"', body: "", head: "" };
 
     const [routed, alone, page, server, broken] = await Promise.all([
-      document({ ...files, "app/index.tsx": root(`Layout({ children }) { return ${LAYOUT("{children}")}; } Index() { throw new Error("ran"); }`) }),
+      document({ ...files, "app/index.tsx": root(`Frame({ children }) { return ${LAYOUT("{children}")}; } Index() { throw new Error("ran"); }`) }),
       document({ "app.tsx": `const Page = () => { throw new Error("ran"); }; export default () => ${LAYOUT("<Page />")};` }),
       document({ "app/index.tsx": `export default () => ${LAYOUT("home")};`, "app/(about).tsx": `export default () => <p>about</p>;` }),
-      document({ ...files, "app/index.tsx": root(`me = set(() => user()); Layout() { return ${LAYOUT("").replace("Site", "{this.me}")}; }`) }).catch(error => error),
-      document({ ...files, "app/index.tsx": root(`Layout() { throw new Error("no window"); }`) }).catch(error => error),
+      document({ ...files, "app/index.tsx": root(`me = set(() => user()); Frame() { return ${LAYOUT("").replace("Site", "{this.me}")}; }`) }).catch(error => error),
+      document({ ...files, "app/index.tsx": root(`Frame() { throw new Error("no window"); }`) }).catch(error => error),
     ]);
 
     expect(routed).toMatchObject({ head: "<title>Site</title>", shell });

@@ -114,7 +114,7 @@ test("guards a param folder's page below its index by the folder's id", async ({
   expect(sent).toEqual(['{"id":"3"}']);
 });
 
-test("places a file route in a group the Route's Layout renders only where it matches", async ({ page, open }) => {
+test("places a file route in a group the Route's Frame renders only where it matches", async ({ page, open }) => {
   await open("/room/3/notes");
   await expect(page.locator("aside").getByRole("heading")).toHaveText("Notes");
 

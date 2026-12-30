@@ -10,13 +10,13 @@ it("will style a site's own piece, extended with names of its own", async () => 
   }
 
   class Blog extends Prose {
-    Layout() {
+    Frame() {
       return <footer>end</footer>;
     }
   }
 
   Site.use()(Blog, ($) => ({
-    _Layout: { _footer: { color: $.soft, background: $.glow, edge: 'Top' } }
+    _Frame: { _footer: { color: $.soft, background: $.glow, edge: 'Top' } }
   }));
 
   const { css } = await renderToString(

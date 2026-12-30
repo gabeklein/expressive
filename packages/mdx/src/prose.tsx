@@ -27,7 +27,7 @@ import { transitions } from './transition';
 /**
  * An `Mdx` with a neutral look for reading - a blog, a changelog, a policy.
  *
- * Extend it and replace any piece: a markdown element is a field, `Article` and `Layout` are methods.
+ * Extend it and replace any piece: a markdown element is a field, `Article` and `Frame` are methods.
  * A page can use `Callout`, `Tabs`, `Cards`, `Card` and `Steps` without importing them.
  * Its `--mdx-*` CSS variables set colors and spacing. Fonts are the page's, and colors follow its `color-scheme`.
  *
@@ -81,7 +81,7 @@ export class Prose extends Mdx {
     );
   }
 
-  Layout({
+  Frame({
     children
   }: {
     children?: Component.Node;
@@ -108,5 +108,5 @@ style(Prose, ($) => ({
       color: $.soft
     }
   },
-  _Layout: { maxWidth: 720, margin: [0, 'auto'], padding: [48, 24] }
+  _Frame: { maxWidth: 720, margin: [0, 'auto'], padding: [48, 24] }
 }));
