@@ -10,7 +10,13 @@ import { withWorkspaceLinks } from './workspace-links';
  * in SKILL.md after #289 deleted it), and a link to an anchor that was removed
  * with it.
  */
-const SCOPES = ['@expressive/mvc', '@expressive/react', '@expressive/url', '@expressive/steps', '@expressive/dom', '@expressive/jsx', '@expressive/inspect', '@expressive/rpc', '@expressive/cli', '@expressive/env', '@expressive/dev', '@expressive/web', '@expressive/mdx', '@expressive/email', '@expressive/orm', '@expressive/sql', '@expressive/postgres'];
+const SCOPES: string[] = [];
+
+for await (const path of new Glob('packages/*/package.json').scan('.')) {
+  const { name, private: hidden } = await Bun.file(path).json();
+
+  if (!hidden) SCOPES.push(name);
+}
 
 /** Written at build time by the serve-llm plugin, so it has no source file. */
 const GENERATED_LLM = 'examples/index.md';
@@ -87,7 +93,7 @@ const toSkills = (path: string) => path.replace(/^(packages\/[^/]+\/)?skills\//,
 
 const docs: Doc[] = [];
 
-for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt'])
+for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt', 'README.md'])
   for await (const path of new Glob(pattern).scan('.'))
     docs.push({ path, text: await Bun.file(path).text() });
 
@@ -151,7 +157,7 @@ for (const { path, text } of docs) {
   }
 
   // --- /llm/ links must resolve to a file the build actually publishes ---
-  for (const match of text.matchAll(/\]\((\/llm\/[^)#\s]+)\)/g)) {
+  for (const match of text.matchAll(/\]\((?:https:\/\/expressive\.dev)?(\/llm\/[^)#\s]+)\)/g)) {
     const target = match[1].slice(5);
 
     if (target === GENERATED_LLM)
