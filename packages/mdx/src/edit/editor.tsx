@@ -1361,7 +1361,7 @@ export class Editor extends Component {
 
   /** What the timeline can go to: the file's versions, and with a diff its commits. */
   stops(): Stop[] {
-    const { versions = [] } = this.shownFile() ?? {};
+    const { versions } = this.shownFile()!;
 
     return (
       this.compared?.stops ??
@@ -1398,13 +1398,11 @@ export class Editor extends Component {
   /** Shows what changed since the last save, or the page again. */
   diff(then?: () => void) {
     const { compared } = this;
-    const file = this.shownFile()?.file;
+    const { file } = this.shownFile()!;
 
     if (!compared) this.stop();
     this.act(() =>
       this.redraw(async () => {
-        if (!file) return;
-
         const { error, page } = await this.server.ask(
           compared ? { do: 'close' } : { do: 'compare', file }
         );

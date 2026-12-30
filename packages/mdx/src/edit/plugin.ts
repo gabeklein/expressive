@@ -160,8 +160,12 @@ export default function edit(): Plugin {
     const all = [...pages.values()];
 
     if (ask.do == 'hello') {
-      for (const { status } of all)
-        if (status.versions.length > 1 || ask.pages.includes(status.page))
+      for (const { status, file } of all)
+        if (
+          status.versions.length > 1 ||
+          ask.pages.includes(status.page) ||
+          isCompared(file)
+        )
           host.tell('status', status);
 
       if (comparison) {
