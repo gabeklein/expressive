@@ -28,8 +28,10 @@ const PROSE = 'p, h1, h2, h3, h4, h5, h6, li, td, th';
 const FIELDS = 'input, textarea, select, [contenteditable]';
 const PAUSE = 250;
 
-const say = (error = '') =>
-  error == 'stale' ? 'The page changed meanwhile - try again.' : error;
+const say = (error: string | void) =>
+  error == 'stale'
+    ? 'The page changed meanwhile - try again.'
+    : (error ?? '');
 const within = (at: number, size: number, room: number) =>
   Math.max(8, Math.min(room - size - 8, at));
 
@@ -882,7 +884,7 @@ export class Editor extends Component {
     void this.flush();
     void this.queue(async () => {
       try {
-        this.message = say((await run()) ?? '');
+        this.message = say(await run());
       } finally {
         this.resume();
       }

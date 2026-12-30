@@ -75,6 +75,7 @@ const popover = () =>
 
 /** A dev server and its files, and a page showing the first of them as it changes. */
 async function app(files: Record<string, string>) {
+  const place = main;
   const plugin = edit() as any;
   const pages = mdx({ highlight: false }) as any;
   const httpServer = new EventEmitter();
@@ -88,8 +89,8 @@ async function app(files: Record<string, string>) {
     send: (event: string, data: any) =>
       void setTimeout(() => page.emit(event, data))
   };
-  /** Runs before the page renders again. */
-  const rendering = { wait: async () => {} };
+  /** What asks are answered with, in place of being done. */
+  const refuse: Record<string, (string | Error)[]> = {};
   let rendered = '';
 
   const source = (name = shown[0]!) =>
@@ -111,6 +112,8 @@ async function app(files: Record<string, string>) {
     );
     const next = document.createElement('div');
 
+    await wait(2);
+
     render(
       <>
         {contents.map(({ default: Content }: any) => (
@@ -123,7 +126,7 @@ async function app(files: Record<string, string>) {
       </>,
       next
     );
-    main.replaceChildren(...next.childNodes);
+    place.replaceChildren(...next.childNodes);
     rendered = sources.join();
     await wait();
   }
@@ -139,7 +142,6 @@ async function app(files: Record<string, string>) {
       client: {
         moduleGraph: { getModulesByFile: () => [{}] },
         reloadModule: async () => {
-          await rendering.wait();
           await show();
         }
       }
@@ -157,14 +159,31 @@ async function app(files: Record<string, string>) {
   const hot: Hot = {
     on: page.on.bind(page),
     off: page.off.bind(page),
-    send: (event, data) =>
-      void setTimeout(() => events.emit(event, data, client))
+    send(event, data: any) {
+      const error = refuse[data.do]?.shift();
+
+      if (error instanceof Error) throw error;
+
+      setTimeout(() =>
+        error
+          ? page.emit('expressive-edit:reply', { rid: data.rid, error })
+          : events.emit(event, data, client)
+      );
+    }
   };
 
   return {
     hot,
     page,
-    rendering,
+    refuse,
+    /** Says a page's text went elsewhere. */
+    move: (blocks: [number, number][] = []) =>
+      page.emit('expressive-edit:moved', {
+        from: runs()[0]!.dataset.edit!.split(':')[0],
+        to: 'next',
+        runs: [],
+        blocks
+      }),
     source,
     show: (...names: string[]) => {
       shown.splice(0, 9, ...names);
@@ -228,12 +247,14 @@ async function open(source: string, { mac = false, others = {} } = {}) {
     },
     close,
     mount,
-    is: (wanted: string, name?: string) =>
-      vi.waitFor(() => {
+    async is(wanted: string, name?: string) {
+      await vi.waitFor(() => {
         expect(server.source(name)).toBe(wanted);
         expect(server.isShown()).toBe(true);
         expect((editor as any).busy).toBe(0);
-      }, 2000)
+      }, 2000);
+      await wait(5);
+    }
   };
 }
 
@@ -270,6 +291,7 @@ function clickAt(text: string, to = '', init?: object) {
 
   caret = document.createRange();
   caret.setStart(node, at);
+  getSelection()!.collapse(node, at);
 
   return click(el, init);
 }
@@ -788,4 +810,149 @@ it('will drag the bar, keeping it on screen and in its place', async () => {
   app.close();
   localStorage.setItem('expressive-edit:bar', '{"x":9000,"y":0}');
   app.mount();
+});
+
+it('will edit what was dragged over, and format nothing at a space', async () => {
+  const app = await both('One  -  two **three** **four**\n');
+
+  select('two');
+  click(run('One'));
+  expect(String(getSelection())).toBe('two');
+  input('deleteContentBackward');
+  await app.is('One  -   **three** **four**\n');
+
+  const [, , gap] = runs();
+
+  getSelection()!.setBaseAndExtent(gap!.lastChild!, 0, gap!.lastChild!, 1);
+  command('b');
+  await app.is('One  -   **three** **four**\n');
+  clickAt('One', ' -');
+  getSelection()!.collapse(run('One').lastChild!, 4);
+  command('b');
+  key('a');
+  await app.is('One  -   **three** **four**\n');
+});
+
+it('will leave out what was to follow a change if the text is left', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  key('Enter');
+  type('x');
+  key('ArrowLeft');
+  key('Escape');
+  await wait(50);
+  expect(app.source()).toBe('One\n\nTwo\n');
+
+  clickAt('Two');
+  key('Enter');
+  await app.is('One\n\nTwo\n\n\u200b\u2060\n');
+  fire(host()!, 'paste', { clipboardData: { getData: () => '' } });
+  fire(host()!, 'input');
+  expect(app.source()).toContain('\u200b');
+  (host()!.firstChild!.lastChild as Text).data = 'Three';
+  getSelection()!.collapse(host()!.firstChild!.lastChild!, 5);
+  fire(host()!, 'input');
+  await app.is('One\n\nTwo\n\nThree\n');
+});
+
+it('will send what was typed on a page since left', async () => {
+  const app = await both('One\n', { others: { 'b.mdx': 'Two\n' } });
+
+  await app.show('page.mdx');
+  clickAt('One');
+  type('!');
+  await app.show('b.mdx');
+  await app.is('One!\n', 'page.mdx');
+  app.editor.leave();
+  await vi.waitFor(() => expect(button('Edit · unsaved')).toBeTruthy());
+});
+
+it('will try again when the page changed first, and say if it cannot', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  app.refuse.apply = ['stale'];
+  type('!');
+  await app.is('One!\n\nTwo\n');
+
+  app.refuse.apply = Array(10).fill('stale');
+  type('?');
+  await app.editor.flush();
+  key('Escape');
+  await app.editor.flush();
+  await app.is('One!?\n\nTwo\n');
+
+  app.refuse.travel = ['stale'];
+  app.editor.undo(-1);
+  await vi.waitFor(() => expect(message()).toContain('try again'));
+  app.refuse.discard = ['No.'];
+  app.editor.discard();
+  await vi.waitFor(() => expect(message()).toBe('No.'));
+  app.refuse.save = [new Error('Gone')];
+  app.editor.save();
+  await vi.waitFor(() => expect(message()).toBe('Error: Gone'));
+});
+
+it('will say what was left out when its text is gone', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('!');
+  app.refuse.apply = ['stale'];
+  void app.editor.flush();
+  await Promise.resolve();
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('“One!” was left out'));
+  main.append('');
+  await wait(5);
+  expect(host()).toBe(null);
+  click(run('Two'));
+  expect(host()).toBe(null);
+});
+
+it('will say what was left out before it was sent', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type('!');
+  void app.editor.flush();
+  await Promise.resolve();
+  type('?');
+  clickAt('Two');
+  type('!');
+  app.move();
+  await vi.waitFor(() => expect(message()).toContain('was left out'));
+  await app.editor.flush();
+});
+
+it('will change nothing once its paragraph is gone', async () => {
+  const app = await both('One\n');
+
+  clickAt('One');
+  app.move([[0, 9]]);
+  key('Enter');
+  run('One').dataset.edit = 'next:0:0';
+  await wait(20);
+  expect(app.source()).toBe('One\n');
+});
+
+it('will go on typing before an address as it becomes a link', async () => {
+  const app = await both('One\n\nTwo\n');
+
+  clickAt('One');
+  type(' https://a.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  getSelection()!.collapse(run('One').lastChild!, 0);
+  type('x');
+  await app.is('xOne https://a.dev\n\nTwo\n');
+
+  clickAt('Two');
+  type(' https://b.dev');
+  void app.editor.flush();
+  await Promise.resolve();
+  clickAt('One');
+  await app.is('xOne https://a.dev\n\nTwo https://b.dev\n');
+  expect(message()).toBe('');
 });
