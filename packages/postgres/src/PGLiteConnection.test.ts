@@ -744,7 +744,7 @@ describe("plan", () => {
         column: "email",
         action: "add unique to email on user",
         reason: 'Column "email" in table user is not UNIQUE, but User.email is unique',
-        sql: ['ALTER TABLE "user" ADD UNIQUE ("email");']
+        sql: [expect.stringContaining('ALTER TABLE "user" ADD UNIQUE ("email");')]
       }]
     });
     await expect(conn.sync(false)).rejects.toThrow('Column "email" in table user is not UNIQUE, but User.email is unique');
@@ -752,6 +752,51 @@ describe("plan", () => {
 
     expect((await conn.plan()).steps).toEqual([]);
     await expect(User.insert({ email: "a" })).rejects.toThrow(/unique/);
+  })
+
+  it("will add unique once from two connections", async () => {
+    const user = () => {
+      class User extends Type {
+        email = str(unique);
+      }
+
+      return User;
+    };
+
+    const pg = new PGlite();
+
+    await pg.exec('CREATE TABLE "user" ("id" INTEGER NOT NULL PRIMARY KEY, "email" TEXT NOT NULL);');
+
+    const plans = await Promise.all([1, 2].map(() => PGLiteConnection.new([user()], pg).plan()));
+
+    for (const { steps } of plans) {
+      expect(steps).toHaveLength(1);
+      await pg.exec(steps[0].sql.join("\n"));
+    }
+
+    expect((await pg.query("SELECT conname FROM pg_constraint WHERE conrelid = '\"user\"'::regclass AND contype = 'u'")).rows).toEqual([{ conname: "user_email_key" }]);
+  })
+
+  it("will report unique a partitioned table can't hold", async () => {
+    class Event extends Type {
+      code = num(unique);
+      region = num(unique);
+    }
+
+    const pg = new PGlite();
+
+    await pg.exec(`
+      CREATE TABLE "event" ("id" INTEGER NOT NULL, "code" INTEGER NOT NULL, "region" INTEGER NOT NULL) PARTITION BY LIST ("region");
+      CREATE TABLE "event_one" PARTITION OF "event" FOR VALUES IN (1);
+    `);
+
+    const { steps, problems } = await PGLiteConnection.new([Event], pg).plan();
+
+    expect(steps.map(step => step.column)).toEqual(["region"]);
+    expect(problems).toEqual([
+      'Column "code" in table event cannot be made unique: Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from Event.code.'
+    ]);
+    await pg.exec(steps[0].sql.join("\n"));
   })
 
   it("will refuse unique over repeated values", async () => {
@@ -769,9 +814,9 @@ describe("plan", () => {
     const conn = PGLiteConnection.new([User], pg);
     const plan = async () => (await conn.plan()).problems;
 
-    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 2 rows repeat a value.']);
+    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 2 extra rows repeat a value.']);
     await pg.exec('DELETE FROM "user" WHERE "id" = 3');
-    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 1 row repeats a value.']);
+    expect(await plan()).toEqual(['Column "email" in table user cannot be made unique: 1 extra row repeats a value.']);
   })
 
   it("will accept any unique index or primary key as unique", async () => {

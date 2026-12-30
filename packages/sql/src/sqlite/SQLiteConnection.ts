@@ -328,10 +328,10 @@ export class SQLiteConnection extends Connection {
         if (steps.some(step => step.action == action))
           continue;
 
-        const repeated = await this.#repeated(field, `\`${column}\``);
+        const problem = await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
 
-        if (repeated)
-          problems.push(repeated);
+        if (problem)
+          problems.push(problem);
         else
           steps.push({
             table,
@@ -352,7 +352,7 @@ export class SQLiteConnection extends Connection {
         });
     }
 
-    return { steps, problems };
+    return { steps, problems: [...new Set(problems)] };
   }
 
   protected async apply(steps: Connection.Step[]){
@@ -488,13 +488,22 @@ export class SQLiteConnection extends Connection {
     ));
   }
 
+  async #blocked(field: Field): Promise<string | undefined> {
+    const db = await this.#statements();
+    const { column, parent } = field;
+    const name = uniqueName(field);
+
+    if (await db.get(`SELECT name FROM sqlite_master WHERE name = ? COLLATE NOCASE`, [name]))
+      return `Column ${column} in table ${parent!.table} cannot be made unique: an index named ${name} exists and does not make it so. Drop or rename it.`;
+  }
+
   async #repeated({ column, parent }: Field, value: string): Promise<string | undefined> {
     const db = await this.#statements();
     const { table } = parent!;
     const { count } = await db.get(`SELECT COUNT(${value}) - COUNT(DISTINCT ${value}) AS count FROM ${table}`);
 
     if (count)
-      return `Column ${column} in table ${table} cannot be made unique: ${count} ${count == 1 ? "row repeats" : "rows repeat"} a value.`;
+      return `Column ${column} in table ${table} cannot be made unique: ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`;
   }
 
   protected async misfit(type: Query.Table, fields: Field[], columns: TableInfo[]){
@@ -657,10 +666,12 @@ function index(field: Field){
   return `CREATE INDEX IF NOT EXISTS \`${indexName(field)}\` ON ${field.parent!.table} (\`${field.column}\`);`;
 }
 
-function uniqueIndex({ column, parent }: Field){
-  const { table } = parent!;
+function uniqueName({ column, parent }: Field){
+  return `${parent!.table}.${column}.unique`;
+}
 
-  return `CREATE UNIQUE INDEX \`${table}_${column}_unique\` ON ${table} (\`${column}\`);`;
+function uniqueIndex(field: Field){
+  return `CREATE UNIQUE INDEX \`${uniqueName(field)}\` ON ${field.parent!.table} (\`${field.column}\`);`;
 }
 
 function restored(field: Field, info: TableInfo){

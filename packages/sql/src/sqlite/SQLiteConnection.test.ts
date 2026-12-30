@@ -1884,7 +1884,7 @@ describe("plan", () => {
         column: "email",
         action: "add unique to email on user",
         reason: "Column email in table user is not UNIQUE, but User.email is unique",
-        sql: ["CREATE UNIQUE INDEX `user_email_unique` ON user (`email`);"]
+        sql: ["CREATE UNIQUE INDEX `user.email.unique` ON user (`email`);"]
       }]
     });
     await expect(conn.sync(false)).rejects.toThrow("Column email in table user is not UNIQUE, but User.email is unique");
@@ -1895,20 +1895,67 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it("will report an index in the way of unique", async () => {
+    class User extends Type {
+      mail = str();
+      email = str(unique);
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, mail TEXT NOT NULL, email TEXT NOT NULL);" +
+      "CREATE UNIQUE INDEX `user.email.unique` ON user (mail);"
+    );
+
+    expect(await conn.plan()).toEqual({
+      steps: [],
+      problems: ["Column email in table user cannot be made unique: an index named user.email.unique exists and does not make it so. Drop or rename it."]
+    });
+
+    await db.exec("DROP INDEX `user.email.unique`");
+    await conn.sync();
+    await conn.close();
+  })
+
+  it("will name an index apart for each table and column", async () => {
+    class A extends Type {
+      b_c = str(unique, { index: "a_b_c_unique" });
+    }
+
+    class Pair extends Type {
+      static table = "a_b";
+      c = str(unique);
+      d = str({ index: "a_b_c_unique" });
+    }
+
+    const { conn } = await open([A, Pair],
+      "CREATE TABLE a (id INTEGER NOT NULL PRIMARY KEY, b_c TEXT NOT NULL);" +
+      "CREATE TABLE a_b (id INTEGER NOT NULL PRIMARY KEY, c TEXT NOT NULL, d TEXT NOT NULL);"
+    );
+
+    await conn.sync();
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
   it("will refuse unique over repeated values", async () => {
     class User extends Type {
       email = str(null, unique);
     }
 
-    const { conn, db } = await open([User],
+    class Account extends User {
+      static table = "user";
+    }
+
+    const { conn, db } = await open([User, Account],
       "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT);" +
       "INSERT INTO user VALUES (1, 'a'), (2, 'a'), (3, 'a'), (4, NULL), (5, NULL);"
     );
     const plan = async () => (await conn.plan()).problems;
 
-    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 2 rows repeat a value."]);
+    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 2 extra rows repeat a value."]);
     await db.exec("DELETE FROM user WHERE id = 3");
-    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 1 row repeats a value."]);
+    expect(await plan()).toEqual(["Column email in table user cannot be made unique: 1 extra row repeats a value."]);
     await conn.close();
   })
 
@@ -1961,7 +2008,7 @@ describe("plan", () => {
       "INSERT INTO user VALUES (1, '1', 'a'), (2, ' 1', 'A');"
     );
 
-    expect((await conn.plan(true)).problems).toEqual(["Column rank in table user cannot be made unique: 1 row repeats a value."]);
+    expect((await conn.plan(true)).problems).toEqual(["Column rank in table user cannot be made unique: 1 extra row repeats a value."]);
 
     await db.exec("UPDATE user SET rank = id");
     await conn.sync(true, true);

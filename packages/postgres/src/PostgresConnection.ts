@@ -356,12 +356,24 @@ export abstract class PostgresConnection extends Connection {
     }
 
     for (const field of await getUnenforced.call(this, info)) {
-      const { table } = field.parent!;
-      const { column } = field;
-      const [{ count }] = await this.fetch<{ count: number }>(`SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count FROM "${table}"`, []);
+      const { name, table } = field.parent!;
+      const { column, key } = field;
+      const prefix = `Column "${column}" in table ${table} cannot be made unique:`;
+      const [{ barred, count }] = await this.fetch<{ barred: boolean, count: number }>(`
+        SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count, (
+          SELECT c.relkind = 'f' OR EXISTS (SELECT FROM unnest(p.partattrs::int2[]) part WHERE part <> a.attnum)
+          FROM pg_class c
+          JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = '${column}'
+          LEFT JOIN pg_partitioned_table p ON p.partrelid = c.oid
+          WHERE c.oid = '"${table}"'::regclass
+        ) AS barred
+        FROM "${table}"
+      `, []);
 
-      if (count)
-        problems.push(`Column "${column}" in table ${table} cannot be made unique: ${count} ${count == 1 ? "row repeats" : "rows repeat"} a value.`);
+      if (barred)
+        problems.push(`${prefix} Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
+      else if (count)
+        problems.push(`${prefix} ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`);
       else
         steps.push(uniqueStep(field));
     }
@@ -548,6 +560,8 @@ function indexStep(field: Field): Connection.Step {
   };
 }
 
+const UNIQUE = "i.indnkeyatts = 1 AND i.indisunique AND i.indisvalid AND i.indpred IS NULL";
+
 function uniqueStep(field: Field): Connection.Step {
   const { column, key } = field;
   const { name, table } = field.parent!;
@@ -557,7 +571,19 @@ function uniqueStep(field: Field): Connection.Step {
     column,
     action: `add unique to ${column} on ${table}`,
     reason: `Column "${column}" in table ${table} is not UNIQUE, but ${name}.${key} is unique`,
-    sql: [`ALTER TABLE "${table}" ADD UNIQUE ("${column}");`]
+    sql: [`
+      DO $$ BEGIN
+        LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
+
+        IF NOT EXISTS (
+          SELECT FROM pg_index i
+          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+          WHERE i.indrelid = '"${table}"'::regclass AND a.attname = '${column}' AND ${UNIQUE}
+        ) THEN
+          ALTER TABLE "${table}" ADD UNIQUE ("${column}");
+        END IF;
+      END $$;`
+    ]
   };
 }
 
@@ -654,7 +680,7 @@ async function getIndexedColumns(this: PostgresConnection, unique?: boolean){
     JOIN pg_class t ON t.oid = i.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
-    WHERE ${unique ? "i.indnkeyatts = 1 AND i.indisunique AND i.indisvalid AND i.indpred IS NULL" : "i.indnatts = 1"} AND n.nspname = 'public'
+    WHERE ${unique ? UNIQUE : "i.indnatts = 1"} AND n.nspname = 'public'
   `, []);
 
   return new Set(rows.map(({ table, column }) => `${table}.${column}`));
