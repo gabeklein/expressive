@@ -1230,7 +1230,8 @@ describe("calendar days", () => {
       expect(type["fromServer"](returned)).toBe(task);
       expect(task.due).toEqual(fifth);
 
-      await type.update({ due: fifth, slot: 1 }, { done: null });
+      await type.update({ due: "2026-01-05", slot: 1 }, { done: null });
+      expect(task.done).toBeUndefined();
       await type.delete({ due: fifth, slot: 1 });
       await expect(db.select("task", [])).resolves.toEqual([]);
     });

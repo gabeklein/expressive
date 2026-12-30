@@ -612,64 +612,65 @@ describe("client query", () => {
 describe("calendar days", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("will keep the day where the server is in another time zone", async () => {
-    class Team extends Ruled {
-      founded = date({ datatype: "date" });
-    }
-
-    class Task extends Ruled {
-      team = one(Team, null);
-      due = date(null, { datatype: "date" });
-    }
-
-    const db = Memory.new({ Team, Task });
-    Team.read = Task.read = () => true;
-
-    await db.insert("team", { founded: "2020-02-03" });
-    await db.insert("task", { team_id: 1, due: "2026-01-05" });
-    await db.insert("task", { due: null });
-
-    const answer = Task["server"](AT);
-    const tasks: Any = Thin["client"]({ address: "", name: "Task" }, async body => {
-      vi.stubEnv("TZ", "UTC");
-
-      try {
-        return structuredClone(await answer(structuredClone(body)));
+  for (const zone of ["America/New_York", "Asia/Tokyo"])
+    it(`will keep the day between a UTC server and ${zone}`, async () => {
+      class Team extends Ruled {
+        founded = date({ datatype: "date" });
       }
-      finally {
-        vi.stubEnv("TZ", "America/New_York");
+
+      class Task extends Ruled {
+        team = one(Team, null);
+        due = date(null, { datatype: "date" });
       }
+
+      const db = Memory.new({ Team, Task });
+      Team.read = Task.read = () => true;
+
+      await db.insert("team", { founded: "2020-02-03" });
+      await db.insert("task", { team_id: 1, due: "2026-01-05" });
+      await db.insert("task", { due: null });
+
+      const answer = Task["server"](AT);
+      const tasks: Any = Thin["client"]({ address: "", name: "Task" }, async body => {
+        vi.stubEnv("TZ", "UTC");
+
+        try {
+          return structuredClone(await answer(structuredClone(body)));
+        }
+        finally {
+          vi.stubEnv("TZ", zone);
+        }
+      });
+
+      vi.stubEnv("TZ", zone);
+
+      const due = new Date(2026, 0, 5);
+      const founded = new Date(2020, 1, 3);
+
+      await expect(Query((where: Any) => where(tasks))).resolves.toMatchObject([{ due }, { due: undefined }]);
+      await expect(Query((where: Any) => where(tasks).due)).resolves.toEqual([due, undefined]);
+      await expect(Query((where: Any) => {
+        const task = where(tasks);
+
+        where(task.due).equal(due);
+
+        return { at: { due: task.due }, team: task.team };
+      })).resolves.toMatchObject([{ at: { due }, team: { founded } }]);
+
+      await expect(Query((where: Any) => {
+        const { due, team } = where(tasks);
+
+        return { due, team };
+      })).resolves.toEqual([{ due, team: { id: 1, founded } }, { due: undefined, team: undefined }]);
+
+      const on: Any = Query((where: Any) => (day: Date) => {
+        const task = where(tasks);
+
+        where(task.due).in([day]);
+
+        return task.due;
+      });
+
+      await expect(on(due)).resolves.toEqual([due]);
     });
-
-    vi.stubEnv("TZ", "America/New_York");
-
-    const due = new Date(2026, 0, 5);
-    const founded = new Date(2020, 1, 3);
-
-    await expect(Query((where: Any) => where(tasks))).resolves.toMatchObject([{ due }, { due: undefined }]);
-    await expect(Query((where: Any) => where(tasks).due)).resolves.toEqual([due, undefined]);
-    await expect(Query((where: Any) => {
-      const task = where(tasks);
-
-      where(task.due).equal(due);
-
-      return { at: { due: task.due }, team: task.team };
-    })).resolves.toMatchObject([{ at: { due }, team: { founded } }]);
-
-    await expect(Query((where: Any) => {
-      const { due, team } = where(tasks);
-
-      return { due, team };
-    })).resolves.toEqual([{ due, team: { id: 1, founded } }, { due: undefined, team: undefined }]);
-
-    const on: Any = Query((where: Any) => (day: Date) => {
-      const task = where(tasks);
-
-      where(task.due).in([day]);
-
-      return task.due;
-    });
-
-    await expect(on(due)).resolves.toEqual([due]);
-  });
 });

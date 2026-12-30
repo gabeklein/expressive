@@ -220,9 +220,7 @@ function slot(type: Class, row: Values){
 }
 
 function at(type: Class, id: unknown){
-  const names = key(type);
-
-  return JSON.stringify(names.length > 1 ? names.map(name => (id as Values)[name]) : [id]);
+  return key(type).length > 1 ? slot(type, read(type, { ...id as Values })) : JSON.stringify([id]);
 }
 
 async function keyed(type: Class, id: unknown, method: string){
