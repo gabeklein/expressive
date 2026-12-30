@@ -7,7 +7,7 @@ export class Global extends Component {
 }
 
 export class Viewport extends Model {
-  width = 0;
+  width = window.innerWidth;
 
   get compact() {
     return this.width < 600;
@@ -17,7 +17,6 @@ export class Viewport extends Model {
     this.get(() => {
       const update = () => (this.width = window.innerWidth);
 
-      update();
       window.addEventListener('resize', update);
 
       return () => window.removeEventListener('resize', update);

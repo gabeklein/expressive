@@ -86,7 +86,7 @@ class Recoverable extends Fragile {
   }
 
   // Returning a pending promise holds the fallback up; resolving immediately
-  // would re-render, throw again, and pass the error to the parent.
+  // would retry while `broken` is still set, and fail again.
   catch() {
     this.fallback = <this.Fallback />;
 

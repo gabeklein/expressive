@@ -93,7 +93,7 @@ const toSkills = (path: string) => path.replace(/^(packages\/[^/]+\/)?skills\//,
 
 const docs: Doc[] = [];
 
-for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt', 'README.md'])
+for (const pattern of ['packages/*/skills/**/*.md', 'skills/**/*.md', 'website/content/**/*.{md,mdx}', 'website/public/llms.txt', 'README.md', 'packages/*/README.md'])
   for await (const path of new Glob(pattern).scan('.'))
     docs.push({ path, text: await Bun.file(path).text() });
 
@@ -163,7 +163,8 @@ for (const { path, text } of docs) {
     if (target === GENERATED_LLM)
       continue;
 
-    const source = fromSkills(target);
+    // the root `expressive` skill is installed, not served
+    const source = !target.startsWith('expressive/') && fromSkills(target);
     const found = await Promise.all(
       [source, `website/content/llm/${target}`].map((file) => !!file && Bun.file(file).exists())
     );

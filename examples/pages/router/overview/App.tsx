@@ -42,7 +42,7 @@ const Frame = (props: { children?: Component.Node }) => (
 
 const Home = () => <p>Welcome. Pick a link - navigation is in-memory here.</p>;
 
-const About = () => <p>Each view is its own Component, matched by its Route.</p>;
+const About = () => <p>Each view is its own component, matched by its Route.</p>;
 
 const NewUser = () => <p>Create a user.</p>;
 
