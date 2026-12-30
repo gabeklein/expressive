@@ -513,10 +513,32 @@ export default class Site extends Route {
 - What it makes from the path - a canonical link, JSON-LD - is on each prerendered page and left out of `200.html`. An inline `<script>` or `<style>` and a `<base>` in the head stay as served.
 - Charset, viewport, `#root` and the entry script are added.
 - In the browser, attributes of `<html>` and `<body>` and the head's `<title>`, `<meta>` and `<link>` stay live, and a page's own replace them (`expressive-dom/SKILL.md#head-elements`).
-- `<script src="./file.ts">`, relative to the route file, is bundled on its own: classic, so it runs before the first paint, or after parsing with `type="module"`. It runs once per page load, never on a render. It imports scripts and JSON only; `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file. A `src` starting with `/` or a URL is left as written.
-- A class such a script adds to `<html>` stays beside the `Frame`'s own `className`; any other attribute both write is the `Frame`'s once it renders.
+- `<script src="./theme.ts" />` builds a file - see Scripts.
 - `href` is left as written: serve the file from `public/`.
 - With an `index.html` too, the `Frame` wins where both say something.
+
+## Scripts
+
+Code that must run before the page shows - a stored theme, analytics - is a file beside the root route, named by a relative `src` in the document's `<head>`: `<script src="./theme.ts" />`.
+
+- Bundled on its own with its imports, to a hashed file in `assets/`. An edit reloads the page in dev.
+- Classic: runs before the first paint and blocks it - keep it small. `type="module"` runs after parsing. Once per page load, never on a render.
+- Imports scripts and JSON only: `api/` and `_` modules, styles and `import.meta.url` fail the build, as does a missing file.
+- A class it adds to `<html>` stays beside the `Frame`'s own `className`; any other attribute both write is the `Frame`'s once it renders.
+- A `src` starting with `/` or a URL is left as written. So is any `<script>` outside the document's head - import a page's code instead.
+
+## Images
+
+`<img src="./harbor.jpg" alt="…" />`, or `![…](./harbor.jpg)` in `.mdx`: a literal `src` starting `./` or `../`, relative to the module, builds that file. Prefer it to an import or `public/` for content images.
+
+- With `sharp` installed in the app (`npm install --save-dev sharp`), a build makes WebP copies 480-2700px wide as `srcSet` with `sizes`, and inlines a blurred preview as the element's `background`. Without it, only `width` and `height`.
+- Added everywhere: `width`, `height`, `loading="lazy"`, `decoding="async"`. Write `loading="eager"` on a page's first visible image.
+- The element's own props win. One literal `width` or `height` derives the other. `srcSet` replaces the generated one and drops `sizes`. `style` merges over the preview. A spread after `src` drops everything but the URL - spread first. On an eager image sized by CSS, write `sizes`.
+- Left as written: `/harbor.jpg` (`public/`), URLs, expressions (`src={photo.url}`), `<source>`, modules in `node_modules`. To pick between local files at runtime, import them - plain URLs.
+- SVG, GIF and animated files keep their file, with a size. See-through and tiny images get no preview.
+- CSS setting only `width` keeps the shape; only `height` needs `width: auto`. `object-fit: contain` shows the preview around the image - `style={{ background: "none" }}`.
+- Copies lose EXIF, location included; an original published as is keeps it.
+- Dev shows the original. A missing file fails, as does one in `api/` or under a `_` name.
 
 ## Prerendering
 
