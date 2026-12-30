@@ -334,6 +334,23 @@ it('will add the editor to pages', () => {
   expect(plugin.resolveId('other')).toBeUndefined();
 });
 
+it('will know what components a page it edits is given', async () => {
+  const plugin = edit() as any;
+  const pages = mdx() as any;
+  const config = { root, command: 'serve', plugins: [plugin, pages] };
+
+  pages.configResolved(config);
+
+  const { code } = await pages.transform.call(
+    { environment: { config: { consumer: 'client' } } },
+    'One.',
+    join(root, 'page.mdx')
+  );
+  const [, id] = /useMDXComponents as \w+\} from "([^"]+)"/.exec(code)!;
+
+  expect(plugin.load(plugin.resolveId(id))).toContain('provide(components())');
+});
+
 const compared = '<mdx-del>One</mdx-del>';
 
 it('will show two versions in place of a page until closed', async () => {

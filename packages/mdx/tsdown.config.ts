@@ -11,7 +11,8 @@ export default defineConfig({
     index: 'src/index.ts',
     vite: 'src/vite.ts',
     edit: 'src/edit.ts',
-    'edit/client': 'src/edit/client.tsx'
+    'edit/client': 'src/edit/client.tsx',
+    'edit/components': 'src/edit/components.ts'
   },
   platform: 'neutral',
   external: [/^node:/, /^virtual:/],

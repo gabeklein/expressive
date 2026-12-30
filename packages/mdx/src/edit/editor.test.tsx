@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import mdx from '../vite';
+import { BLANK } from './blank';
 import type { Hot } from './connection';
 import type { Editor } from './editor';
 import edit from './plugin';
@@ -324,10 +325,22 @@ function select(from: string, to = from) {
   );
 }
 
+const TABLE =
+  '| Name | Description |\n| --- | --- |\n| First | What it is |\n| Second | What it is |';
+const menu = () => document.querySelector<HTMLElement>('[data-menu]');
+const plus = () => button('Add a block below');
+const field = (name = 'input') => menu()!.querySelector<any>(name)!;
+const options = () =>
+  [...menu()!.querySelectorAll('[role=option]')].map((x) => x.textContent);
+const find = (value: string) => fire(field(), 'input', { target: { value } });
+/** Presses a key in the menu. */
+const choose = (name: string, init?: object) => key(name, init, field());
+
 const both = async (source: string, options?: Parameters<typeof open>[1]) => {
   const app = await open(source, options);
 
   app.editor.enter();
+  await wait();
 
   return app;
 };
@@ -1956,4 +1969,224 @@ it('will edit nothing where the file changed as it was clicked', async () => {
   await app.is('One.1\n\nThree.\n');
   expect(app.editor.compared).toBe(undefined);
   expect(host()).toBe(null);
+});
+
+it('will add a block after the one pointed at', async () => {
+  const app = await both('- One.\n- Two.\n\nThree.\n');
+
+  expect(plus().hasAttribute('data-open')).toBe(false);
+  fire(run('One').parentElement!, 'pointerover');
+  expect(plus().hasAttribute('data-open')).toBe(true);
+  plus().click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  expect(plus().getAttribute('aria-expanded')).toBe('true');
+  const near = (app.editor as any).near;
+  fire(run('Three'), 'pointerover');
+  expect((app.editor as any).near).toBe(near);
+
+  find('HEAD');
+  await wait();
+  expect(options()).toEqual(['Heading', 'Subheading']);
+  choose('ArrowUp');
+  await wait();
+  choose('Enter');
+  await app.is(`- One.\n- Two.\n\n### ${BLANK}\n\nThree.\n`);
+  expect(menu()).toBe(null);
+  expect(host()!.tagName).toBe('H3');
+  type('Next');
+  await app.is('- One.\n- Two.\n\n### Next\n\nThree.\n');
+});
+
+it('will add a block from the bar, its text selected', async () => {
+  const app = await both('One.\n\nTwo.\n');
+
+  const shown = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+  button('Add a block').click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  fire(menu()!.querySelectorAll('[role=option]')[7]!, 'pointermove');
+  await wait();
+  (menu()!.querySelector('[aria-selected=true]') as HTMLElement).click();
+  await app.is(`One.\n\nTwo.\n\n${TABLE}\n`);
+  expect(String(getSelection())).toBe('Name');
+  expect(app.editor.editing).toBe(true);
+  expect(shown).toHaveBeenLastCalledWith({ block: 'nearest' });
+  expect(shown.mock.contexts.at(-1)).toBe(host());
+
+  clickAt('One');
+  button('Add a block').click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  choose('Enter');
+  await app.is(`One.\n\n${BLANK}\n\nTwo.\n\n${TABLE}\n`);
+});
+
+it('will add code as it was typed', async () => {
+  const app = await both('One.\n');
+
+  button('Add a block').click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  find('snippet');
+  await wait();
+  choose('Enter');
+  await vi.waitFor(() => expect(field('textarea')).not.toBe(null));
+  field('textarea').value = '  a\n';
+  field().value = ' ts ';
+  key('a', {}, field('textarea'));
+  key('Enter', {}, field('textarea'));
+  expect(menu()).not.toBe(null);
+  key('Enter', { metaKey: true }, field('textarea'));
+  await app.is(`One.\n\n\`\`\`ts\n  a\n\`\`\`\n\n${BLANK}\n`);
+
+  button('Add a block').click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  find('code');
+  await wait();
+  choose('Enter');
+  await vi.waitFor(() => expect(field('textarea')).not.toBe(null));
+  key('Escape', {}, field('textarea'));
+  await wait();
+  expect(menu()).toBe(null);
+});
+
+it('will open the menu at a slash in an empty paragraph', async () => {
+  const app = await both('One.\n');
+
+  clickAt('One');
+  type('/');
+  input('insertParagraph');
+  type('/');
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  find('list');
+  await wait();
+  choose('Tab');
+  choose('ArrowDown');
+  await wait();
+  choose('Enter');
+  await app.is(`One./\n\n1. ${BLANK}\n`);
+
+  type('/');
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  choose('/');
+  await app.is('One./\n\n1. /\n');
+
+  plus().click();
+  await vi.waitFor(() => expect(menu()).not.toBe(null));
+  choose('/');
+  await wait(400);
+  expect(menu()).toBe(null);
+  expect(app.source()).toBe('One./\n\n1. /\n');
+});
+
+it('will close the menu where it was opened, at Escape, or for a click elsewhere', async () => {
+  const app = await both('One.\n\nTwo.\n');
+  const isOpen = async (wanted: boolean) => {
+    await wait();
+    expect(!!menu()).toBe(wanted);
+  };
+
+  clickAt('One');
+  expect(plus().hasAttribute('data-open')).toBe(true);
+
+  for (const close of [
+    () => plus().click(),
+    () => button('Add a block').click(),
+    () => choose('Escape'),
+    () => key('Escape', {}, document.body),
+    () => clickAt('One')
+  ]) {
+    plus().click();
+    await isOpen(true);
+    close();
+    await isOpen(false);
+    expect(host()!.textContent).toBe('One.');
+    expect(document.activeElement).toBe(host());
+  }
+
+  plus().click();
+  await isOpen(true);
+  await app.show('page.mdx');
+  expect(document.activeElement).toBe(field());
+  find('nothing');
+  await wait();
+  expect(fire(plus(), 'mousedown').defaultPrevented).toBe(true);
+  expect(fire(menu()!, 'mousedown').defaultPrevented).toBe(true);
+  expect(fire(field(), 'mousedown').defaultPrevented).toBe(false);
+  expect(menu()!.textContent).toBe('Nothing by that name');
+  choose('ArrowDown');
+  choose('Enter');
+  await isOpen(true);
+  clickAt('Two');
+  await isOpen(false);
+  expect(host()!.textContent).toBe('Two.');
+  expect(app.source()).toBe('One.\n\nTwo.\n');
+});
+
+it('will offer a component only where the page has it', async () => {
+  await both('One.\n');
+  const { provide } = await import('./components');
+
+  for (const has of [true, false]) {
+    provide(has ? { Steps: 'ol' } : {});
+    button('Add a block').click();
+    await vi.waitFor(() => expect(menu()).not.toBe(null));
+    expect(options().includes('Steps')).toBe(has);
+    choose('Escape');
+    await wait();
+  }
+});
+
+it('will say why a block was not added', async () => {
+  const app = await both('One.\n\nTwo.\n');
+  const add = async () => {
+    fire(run('Two'), 'pointerover');
+    plus().click();
+    await vi.waitFor(() => expect(menu()).not.toBe(null));
+  };
+
+  await add();
+  app.refuse.apply = ['stale', "A block can't go here."];
+  choose('Enter');
+  await vi.waitFor(() => expect(message()).toBe("A block can't go here."));
+
+  await add();
+  app.move([[0, 0]]);
+  choose('Enter');
+  await vi.waitFor(() => expect(message()).toContain('try again'));
+  expect(app.source()).toBe('One.\n\nTwo.\n');
+});
+
+it('will put the menu above what it is opened from where there is more room', async () => {
+  let resized!: () => void;
+
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(run: () => void) {
+        resized = run;
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  await both('One.\n');
+
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
+  const at = vi.spyOn(plus(), 'getBoundingClientRect');
+
+  fire(run('One'), 'pointerover');
+
+  for (const [top, wanted] of [
+    [600, 'auto'],
+    [100, '134px']
+  ] as const) {
+    at.mockReturnValue({ left: 9, top, bottom: top + 26 } as DOMRect);
+    plus().click();
+    await vi.waitFor(() => expect(menu()).not.toBe(null));
+    expect(menu()!.style.top).toBe(wanted);
+    menu()!.style.top = '';
+    resized();
+    expect(menu()!.style.top).toBe(wanted);
+    choose('Escape');
+    await wait();
+  }
 });

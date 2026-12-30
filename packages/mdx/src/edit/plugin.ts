@@ -7,17 +7,30 @@ import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
 import { Comparison } from './compare';
 import { Refused } from './markdown';
 import type { Ask, Reply } from './protocol';
-import type { Ranges } from './ranges';
+import { PROVIDER, type Ranges } from './ranges';
 import { Versions, type Host } from './versions';
 
 type Provider = (source: string, id: string) => Promise<Ranges | undefined>;
 type Answer = Omit<Reply, 'rid'>;
 
 const START = 'virtual:expressive-edit';
-const CLIENT = join(
-  dirname(fileURLToPath(import.meta.url)),
-  'client.js'
-).replaceAll('\\', '/');
+const here = (file: string) =>
+  JSON.stringify(
+    join(dirname(fileURLToPath(import.meta.url)), file).replaceAll('\\', '/')
+  );
+const VIRTUAL = new Map([
+  [
+    START,
+    `import { start } from ${here('client.js')};
+start(import.meta.hot);`
+  ],
+  [
+    PROVIDER,
+    `import { useMDXComponents as components } from "@expressive/mdx";
+import { provide } from ${here('components.js')};
+export const useMDXComponents = () => provide(components());`
+  ]
+]);
 const FORWARDED = [
   'forwarded',
   'via',
@@ -55,7 +68,7 @@ function trustedOrigin() {
 /**
  * Edit `.mdx` pages in the page itself under `expressive dev`.
  *
- * Experimental. Edits, formats, and starts paragraphs and list items; components and code blocks are left alone.
+ * Experimental. Edits and formats text, and adds blocks; components and code blocks already there are left alone.
  * Changes wait in the dev server until saved to their files, and nothing of it is in a build.
  * Only a browser on this computer can edit, or one at `EDIT_ORIGIN` - a single `https` address, for a proxy here that checks who is signed in.
  *
@@ -243,11 +256,11 @@ export default function edit(): Plugin {
       host.root = root;
       providers = plugins.flatMap(({ api }) => api?.expressiveRanges ?? []);
     },
-    resolveId: (id) => (id == START ? '\0' + START : undefined),
+    resolveId: (id) => (VIRTUAL.has(id) ? '\0' + id : undefined),
     load(id) {
-      if (id == '\0' + START)
-        return `import { start } from ${JSON.stringify(CLIENT)};\nstart(import.meta.hot);`;
+      const virtual = id[0] == '\0' && VIRTUAL.get(id.slice(1));
 
+      if (virtual) return virtual;
       if (this.environment.config.consumer != 'client') return;
 
       return isCompared(id) ? comparison!.source : pages.get(id)?.source;

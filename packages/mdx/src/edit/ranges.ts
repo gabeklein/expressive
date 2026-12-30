@@ -55,6 +55,9 @@ export interface Ranges {
   shape: string;
 }
 
+/** What a page being edited gets its components through. */
+export const PROVIDER = 'virtual:expressive-edit/components';
+
 export const idOf = (file: string, source: string) =>
   createHash('sha256')
     .update(file)
