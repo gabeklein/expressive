@@ -562,6 +562,31 @@ describe("handle", () => {
     expect(() => Remote.handle(Memory.new(), { expose: { User: [] } })).toThrow("Type User in expose is not served by this connection.");
   })
 
+  it("will not take a name every object has for one exposed or given", async () => {
+    class Author extends Type {
+      name = str();
+    }
+
+    class Other extends Type {
+      name = str();
+    }
+
+    class Pair extends Type {
+      id = key(() => [this.at, this.constructed]);
+      at = num();
+      constructed = num();
+    }
+
+    const db = open(Memory.new({ Author, toString: Other, Pair }));
+    const serve = Remote.handle(db, { expose: { Author: ["name"] } });
+
+    await expect(serve({ v: 1, op: "select", type: "toString", where: [] })).rejects.toThrow("Type toString is not served by this connection.");
+
+    const id = Object.create({ constructed: 2 }, { at: { enumerable: true, value: 1 }, other: { enumerable: true, value: 2 } });
+
+    await expect(Remote.handle(db)({ v: 1, op: "remove", type: "Pair", id })).rejects.toThrow("Pair needs an id of at,constructed.");
+  })
+
   it("will share key parts under expose", async () => {
     class Tag extends Type {
       id = key(() => [this.post, this.name]);

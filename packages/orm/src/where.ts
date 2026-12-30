@@ -73,8 +73,33 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
+function named({ fields, name }: Type.Class, key: string) {
+  if (!fields.has(key))
+    throw new Error(`${name}.${key} isn't a column, so a filter can't name it. To match an entity, give its id.`);
+}
+
+/** Constraints checked to name columns, less an order repeated on one - the first given holds. */
+function distinct(type: Type.Class, constraints: Type.Constraint[]) {
+  const ordered = new Set<string>();
+
+  return constraints.filter(([key, op]) => {
+    named(type, key);
+    return op != "asc" && op != "desc" || !ordered.has(key) && ordered.add(key);
+  });
+}
+
+/** Constraints of a filter, every property it has checked to be a column - one that is `undefined` too. */
+function within(type: Type.Class, where: Type.Filter<any> = {}) {
+  for (const key of Object.keys(where))
+    named(type, key);
+
+  return distinct(type, buildConstraints(where));
+}
+
 export {
   buildConstraints,
+  distinct,
+  within,
   Where,
   equal,
   greaterThan,

@@ -71,7 +71,7 @@ class OneToOneField<T extends Type = Type> extends Field {
       if (query)
         throw new Error(`Relation ${this} takes an entity, id or table in a query.`);
 
-      if (compare && !matches(Class, value))
+      if (compare && !matches(value))
         throw new Error(`Relation ${Class.name} for ${this.key} needs an id, an entity or a value to match by.`);
 
       const got = compare
@@ -85,8 +85,8 @@ class OneToOneField<T extends Type = Type> extends Field {
   }
 }
 
-function matches({ fields }: Type.Class, where: Type.Filter<any>){
-  return buildConstraints(where).some(([key, op]) => fields.has(key) && op != "asc" && op != "desc");
+function matches(where: Type.Filter<any>){
+  return buildConstraints(where).some(([, op]) => op != "asc" && op != "desc");
 }
 
 export function getRelated<T extends Type.Class>(Class: T, type: Type.Class) {
