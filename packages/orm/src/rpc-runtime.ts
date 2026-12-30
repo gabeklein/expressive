@@ -1,6 +1,7 @@
 import { def, Model } from '@expressive/mvc';
 
-import { Where } from './where';
+import { given, held, type Order, type Source } from './list';
+import { buildConstraints, orders, Where } from './where';
 
 type Values = Record<string, any>;
 type Class = typeof Type & (new (row?: Values) => Type & Values);
@@ -17,6 +18,10 @@ interface Schema {
   key: string[];
   fields: Record<string, { type?: string; to?: string; at?: string; nullable?: true; optional?: true; unique?: true; fixed?: true; update?: true }>;
   related: Record<string, Schema>;
+  /** Lists by property - without `by`, one its server filters. */
+  many?: Record<string, { to: string; at?: string; by?: string; order?: Order[] }>;
+  /** The property the class orders by unless told otherwise, before its key. */
+  recent?: string;
   at?: string;
 }
 
@@ -43,6 +48,7 @@ const FAILED = new WeakMap<object, Map<string, unknown>>();
 const MOST = 1000;
 
 let RAW: object | undefined;
+let written = 0;
 
 function find(type: object): Served | undefined {
   for (let next: object | null = type; next; next = Object.getPrototypeOf(next)) {
@@ -280,6 +286,60 @@ function related(self: Type, name: string, to: string, at: string | undefined, i
   throw waiting;
 }
 
+/** What a list of `type` reads and writes through - requests to its server. */
+function source(type: Class): Source<any> {
+  const schema = () => served(type).schema!;
+
+  return {
+    name: type.name,
+    load: (where, limit) => type.load(where, limit),
+    one: (where, expect) => type.one(where, expect),
+    count: where => type.count(where),
+    query: (where, limit, from) => type.query(where, limit, from),
+    insert: async values => type.insert(values),
+    written: () => written,
+    related: key => schema().fields[key]?.type == "one",
+    order(where){
+      const { key, recent } = schema();
+      const order = orders(buildConstraints(where)).map(([key, op]): Order => [key, op]);
+
+      if (!order.length && recent)
+        order.push([recent, "desc"]);
+
+      return [...order, ...key.map((name): Order => [name, order.length ? order[0][1] : "desc"])];
+    }
+  };
+}
+
+function collection({ to, at, by, order = [] }: NonNullable<Schema["many"]>[string]){
+  return def((name, self: Type) => {
+    let list: unknown;
+
+    return {
+      enumerable: false,
+      set: false,
+      get(){
+        if (list)
+          return list;
+
+        const label = `${self.constructor.name}.${name}`;
+
+        if (!by)
+          throw new Error(`${label} is filtered on its server, so a page can't read it - use ${to}.where() with a filter.`);
+
+        const type = target(self.constructor, to, at);
+
+        if (!type)
+          throw new Error(`${label} lists ${to}, which its server doesn't share with this page.`);
+
+        const where = { [by]: self.id, ...Object.fromEntries(order.map(([key, op]) => [key, new Where(op)])) };
+
+        return list = held(source(type as Class), where, undefined, true);
+      }
+    };
+  });
+}
+
 /** The class of a relation to `to` - the page's own stand-in, else one asking through the class that leads to it. */
 function target(from: object, to: string, at?: string){
   const { root, type, schema } = served(from);
@@ -294,7 +354,7 @@ function target(from: object, to: string, at?: string){
       throw asked.catch(() => {});
   }
 
-  if (!PLACED.has(at) && !REACHED.has(at) && schema!.related[to]?.at == at)
+  if (!PLACED.has(at) && !REACHED.has(at) && (schema!.related[to]?.at == at || Object.values(schema!.many || {}).some(many => many.to == to && many.at == at)))
     REACHED.set(at, reach(root || served(from), to));
 
   return PLACED.get(at) || REACHED.get(at);
@@ -417,6 +477,7 @@ function drop(type: Class, at: string){
   const entities = loaded(type);
   const entity = entities.get(at);
 
+  written++;
   entities.delete(at);
   entity?.set(null);
 }
@@ -426,7 +487,11 @@ async function update(type: Class, id: unknown, values: Values){
 
   await schema(type);
 
-  return read(await ask(type, { op: "update", id, data }) || data);
+  const row = await ask(type, { op: "update", id, data });
+
+  written++;
+
+  return read(row || data);
 }
 
 async function write(type: Class, entity: Type, values: Values){
@@ -467,6 +532,11 @@ class Type extends Model {
     for (const name in fields)
       if (fields[name].type == "one")
         (this as Values)[name] = relation(fields[name].to!, fields[name].at, (this as Values)[name]);
+
+    const { many } = find(this.constructor)?.schema || {};
+
+    for (const name in many)
+      (this as Values)[name] = collection(many[name]);
   }
 
   /** This entity's row as the page has it - frozen, by property, a relation as its id. */
@@ -547,12 +617,14 @@ class Type extends Model {
     refuse(this, "new()");
   }
 
-  static where(this: Class){
-    refuse(this, "where()");
+  static where(this: Class, where: unknown, limit?: number): any {
+    return held(source(this), given(this, where), limit);
   }
 
-  static count(this: Class){
-    refuse(this, "count()");
+  static async count(this: Class, where?: Values): Promise<number> {
+    await schema(this);
+
+    return ask(this, { op: "count", where: constraints(this, where) });
   }
 
   static async query(this: Class, where?: Values, limit?: number, from?: unknown){
@@ -569,7 +641,7 @@ class Type extends Model {
     return (await select(this, where, limit, offset)).map(row => settle(this, row));
   }
 
-  static async one(this: Class, where?: Values | false, expect?: boolean){
+  static async one(this: Class, where?: Values | false, expect?: boolean): Promise<any>{
     const [entity] = await this.load(where || undefined, 1);
 
     if (!entity && where !== false && expect !== false)
@@ -585,6 +657,8 @@ class Type extends Model {
     await schema(this);
 
     const row = await ask(this, { op: "insert", data: sent(values), returns: true });
+
+    written++;
 
     return row && settle(this, read(row));
   }
