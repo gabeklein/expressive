@@ -27,7 +27,7 @@ interface Node {
   [key: string]: any;
 }
 
-type Sharp = typeof import("sharp");
+type Sharp = (typeof import("sharp"))["default"];
 
 /** What a build makes of one image. */
 interface Made {
