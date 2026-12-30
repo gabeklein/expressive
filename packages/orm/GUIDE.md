@@ -635,16 +635,7 @@ const everyone = await Author.where(true);
 
 The filter is required - `true` matches every row, and a missing one throws rather than read a whole table. The value is a `Type.List`: a real array - `length`, indexes, `map`, `reduce`, `Array.isArray` - whose methods that return an array return a plain one. Awaited, it loads and resolves itself, and after that it is no longer a thenable; awaiting a held list again selects nothing. Read before then, `length` or an index loads it and suspends, as a lazy relation does. `one` and `count` read without loading it; `where(more, limit?)` narrows to a new list and `query(more?, limit?, from?)` gives its rows, each merging filters as a `Type.Query` does - a narrower one never reads outside the list it came from.
 
-To work with part of a table, filter it where it is used:
-
-```ts
-const admins = User.where({ role: "admin" });
-
-await admins.insert({ name: "Ann" }); // role is "admin"
-await admins.query({ age: greaterThan(30) });
-```
-
-An insert given another `role` throws. `User.get(id)`, a write by id and a `Query` reach the whole table. To hold a page's requests to those rows, return the same filter from a [`read` and `write` rule](#rules).
+To list [part of a table](#part-of-a-table), keep its filter beside the class.
 
 Hold one in a Model with `set` - the field suspends until the list loads, and effects and components reading it follow its members:
 
@@ -760,6 +751,51 @@ const posts = await get`
     statuses.length && sql`status IN ${list(statuses)}`
   )}`;
 ```
+
+### Part of a table
+
+A class has no filter of its own - keep one beside it and give it where it is used:
+
+```ts
+const ADMIN = { role: "admin" };
+
+const admins = User.where(ADMIN);
+
+await admins.insert({ name: "Ann" }); // role is "admin"
+await admins.query({ age: greaterThan(30) });
+
+await User.one({ id, ...ADMIN }, false); // undefined for anyone else
+```
+
+An insert given another `role` throws. In a `Query`, a function adds the table with its condition - for a select, an update or a delete:
+
+```ts
+const admin = (where: Query.Where) => {
+  const user = where(User);
+
+  where(user).match(ADMIN);
+
+  return user;
+};
+
+await Query(where => admin(where).name);
+await Query(where => void where(admin(where)).update({ age: 40 }));
+```
+
+A [hook](#hooks) checks the row:
+
+```ts
+User.on({
+  delete(row){
+    if (row.role == "admin")
+      throw new Error("Admins can't be deleted.");
+  }
+});
+```
+
+- `many(Post, "author", { draft: true })` filters a [relation](#relations) and fills its inserts. `one()` takes no filter - check the entity it gives.
+- To hold a page's requests to those rows, return the filter from a [`read` and `write` rule](#rules).
+- Nothing applies a filter for you in server code: `User.get(id)`, a write by id or a `Query` naming `User` reaches the whole table. Rows a caller must never reach, such as another tenant's, need the database's own row security.
 
 ## Transactions
 

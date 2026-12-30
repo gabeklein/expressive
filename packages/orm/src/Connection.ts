@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, row } from './Field';
+import { Field, match, row, scoped } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -119,6 +119,8 @@ let latest: Connection | undefined;
 
 function check(target: Function, type: Query.Table){
   const codecs = Reflect.get(target.prototype, "codecs") as Codecs | undefined;
+
+  scoped(type);
 
   if (type.hasOwnProperty('connection'))
     throw new Error(`Type ${type.name} already has assigned connection.`);

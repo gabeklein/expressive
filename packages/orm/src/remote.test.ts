@@ -1646,6 +1646,42 @@ describe("serve", () => {
     await expect(ask({ v: 1, op: "select", where: [], of: "Twin" })).resolves.toMatchObject({ error: { code: "unknown" } });
   });
 
+  it("will keep to the server which class has a static subset", async () => {
+    class Person extends Ruled {
+      name = str();
+    }
+
+    class Admin extends Person {
+      static subset = { name: "Ann" };
+    }
+
+    class Post extends Ruled {
+      author = one(Admin);
+      title = str();
+    }
+
+    const db = open(Memory.new({ Person, Post }));
+    const failed = { code: "failed", message: "Request failed.", cause: expect.objectContaining({ message: expect.stringContaining("Admin has a static subset") }) };
+    const post = { v: 1, op: "insert", type: "Post", data: { title: "a", author: 1 } };
+
+    for (const request of [
+      { op: "schema" },
+      { op: "select", where: [] },
+      { op: "insert", data: { name: "Ann" } },
+      { op: "update", id: 1, data: { name: "Ann" } },
+      { op: "remove", id: 1 }
+    ])
+      await expect(Admin["server"](AT)({ v: 1, ...request })).rejects.toMatchObject(failed);
+
+    await expect(Post["server"](AT)({ v: 1, op: "schema" })).rejects.toMatchObject(failed);
+    await expect(Post["server"](AT)(post)).rejects.toMatchObject(failed);
+    await expect(Post["server"](AT)({ v: 1, op: "query", tree: { tables: [{ type: "Post" }, { from: [0, "author"] }], returns: { o: { f: [1, "name"] } } }, args: [] })).rejects.toMatchObject(failed);
+    await expect(Remote.handle(db)(post)).rejects.toMatchObject(failed);
+
+    await expect(Person["server"](AT)({ v: 1, op: "insert", data: { name: "Ben" }, returns: true })).resolves.toEqual({ data: { id: 1, name: "Ben" } });
+    await expect(db.select("post", [])).resolves.toEqual([]);
+  });
+
   it("will tell an alias from its class, and two classes bound under one name apart", async () => {
     class Post extends Ruled {
       live = bool({ fallback: true });

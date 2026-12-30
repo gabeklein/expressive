@@ -1,6 +1,6 @@
 import { Connection, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
-import { type Field, identify, omits, plain, present, row } from './Field';
+import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
@@ -180,7 +180,9 @@ class Remote extends Connection {
       if (!type || expose && !Object.hasOwn(expose, request.type))
         throw new RemoteError("unknown", `Type ${request.type} is not served by this connection.`);
 
-      return answer(type, request, expose?.[request.type], check && (request => check(request, context as C)));
+      return answer(type, request, expose?.[request.type], check && (request => check(request, context as C))).catch(error => {
+        throw hidden(error);
+      });
     };
   }
 
@@ -557,6 +559,9 @@ function described(type: Entity){
   return { name: type.name, key: parts ? parts.map(part => part.key) : ["id"], fields };
 }
 
+/** An error as a caller may see it - one naming a class's `static subset` is the server's to fix. */
+const hidden = (error: unknown) => UNSCOPED.has(error as Error) ? new RemoteError("failed", "Request failed.", error) : error;
+
 async function serve(type: typeof Type, body: unknown): Promise<unknown> {
   try {
     const { of, ...rest } = Object(body) as { of?: unknown };
@@ -582,7 +587,9 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
         : await answer(type as Entity, valid(request), undefined, undefined, true)
     };
   }
-  catch (error) {
+  catch (thrown) {
+    const error = hidden(thrown);
+
     if (!(error instanceof RemoteError) || error.code == "failed")
       throw error;
 
