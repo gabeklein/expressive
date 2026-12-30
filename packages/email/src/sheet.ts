@@ -38,7 +38,7 @@ export function sheetOf(css: string) {
           if (!given.size) return '';
 
           const target = selector
-            .replace(`.${own}`, part ? `.${own}-${part}` : `.${own}`)
+            .replaceAll(`.${own}`, part ? `.${own}-${part}` : `.${own}`)
             .replace(/:where\(((?:[^()]|\([^()]*\))*)\)/g, '$1');
           const body = write(
             new Map(
