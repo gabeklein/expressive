@@ -3,7 +3,7 @@ import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
 import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
-import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
+import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
@@ -379,6 +379,13 @@ class Identity extends Map<unknown, Type> {
 }
 
 function register(type: typeof Type){
+  scoped(type);
+
+  return entities(type);
+}
+
+/** The loaded entities of a class by id - of one already in use, where `register` admits it. */
+function entities(type: typeof Type){
   const { connection } = type;
   const types = connection._identity();
   let map = types.get(type);
@@ -468,7 +475,7 @@ function locate(type: typeof Type, id: unknown): Connection.Key {
 }
 
 function rekey(entity: Type, before: unknown) {
-  const { loaded } = entity.constructor as typeof Type;
+  const loaded = entities(entity.constructor as typeof Type);
   const after = slot(entity.id);
 
   if (after !== before) {
@@ -478,7 +485,7 @@ function rekey(entity: Type, before: unknown) {
 }
 
 function retire(entity: Type, key: unknown) {
-  const { loaded } = entity.constructor as typeof Type;
+  const loaded = entities(entity.constructor as typeof Type);
   const record = journal(entity);
 
   if (record)
@@ -732,6 +739,8 @@ abstract class Type extends Model {
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T>): () => boolean;
 
   static on<T extends Type>(this: Type.Class<T>, handler: Type.On<T> | NonNullable<Model.On<T>["setup"]>){
+    scoped(this);
+
     const stop = (Model.on as Function).call(this, handler) as () => boolean;
 
     if (typeof handler == "function" || !HOOKS.some(key => key in handler))
@@ -751,9 +760,6 @@ abstract class Type extends Model {
 
   static get fields(): Map<string, Field> {
     let fields = FIELDS.get(this);
-
-    if ("subset" in this)
-      throw new Error(`${this.name} has a static subset, which no longer scopes it - filter where it is used, as where({ role: "admin" }).`);
 
     if (!fields) {
       (Model.new as Function).call(this).set(null);
@@ -818,6 +824,8 @@ abstract class Type extends Model {
    */
   static new<T extends Model>(this: Model.Type<T>, values: T extends Type ? Type.Insert<T> : never): Type.Async<T> {
     const type = this as unknown as typeof Type;
+
+    scoped(type);
 
     return awaitable(placeholder(() => (Model.new as Function).call(type, async (entity: Type) => {
       const { loaded } = type;

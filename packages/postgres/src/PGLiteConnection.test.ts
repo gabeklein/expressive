@@ -3542,6 +3542,38 @@ describe("filter by a relation's fields", () => {
   })
 })
 
+describe("static subset", () => {
+  it.each<[string, (Admin: any) => unknown]>([
+    ["get", Admin => Admin.get(1)],
+    ["count", Admin => Admin.count()],
+    ["query", Admin => Admin.query()],
+    ["insert", Admin => Admin.insert({ name: "Ben" })],
+    ["new", Admin => Admin.new({ name: "Ben" })],
+    ["update", Admin => Admin.update(1, { name: "Ben" })],
+    ["delete", Admin => Admin.delete({ id: 1 })],
+    ["on", Admin => Admin.on({ update(){}, delete(){} })]
+  ])("will throw, leaving the parent working, after %s", async (_, use) => {
+    class User extends Type {
+      name = str();
+    }
+
+    class Admin extends User {
+      static subset = { name: "Ann" };
+    }
+
+    await PGLiteConnection.new([User]);
+    await User.insert({ name: "Ann" });
+
+    await expect(async () => use(Admin)).rejects.toThrow("Admin has a static subset");
+
+    expect(await User.get(1)).toMatchObject({ name: "Ann" });
+    await expect(User.insert({ name: "Cam" })).resolves.toMatchObject({ id: 2 });
+    await expect(User.update(1, { name: "Anne" })).resolves.toBeUndefined();
+    await expect(User.delete(2)).resolves.toBeUndefined();
+    await expect(User.query()).resolves.toEqual([{ id: 1, name: "Anne" }]);
+  })
+})
+
 describe("raw SQL in a condition", () => {
   async function ready(){
     class User extends Type {

@@ -1,4 +1,4 @@
-import { Field, omits, row } from '../Field';
+import { Field, omits, row, scoped } from '../Field';
 import type { Type } from '../Type';
 import { Computed } from './Computed';
 import { Query } from './Query';
@@ -254,6 +254,7 @@ class Builder {
    */
   use(type: Query.Table, arg2?: boolean | {}, ...rest: {}[]): {} {
     refuse(type, arg2, ...rest);
+    scoped(type);
 
     if (!this.connection)
       this.connection = type.connection;

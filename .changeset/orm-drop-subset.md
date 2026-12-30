@@ -4,7 +4,7 @@
 "@expressive/postgres": minor
 ---
 
-**Breaking:** `static subset` is removed. A class that has one throws when it is bound or first used, rather than reach the whole table. In its place:
+**Breaking:** `static subset` is removed. A class that has one throws when it is bound or first used, rather than reach the whole table; a page asking for it gets `Request failed.` In its place:
 
 - `User.where({ role: "admin" })` reads those rows, and its `insert` fills `role`.
 - A `read` and `write` rule returning the same filter holds a page's requests to them. A rule never fills an insert - the page sends the value, or the field has a fallback.
