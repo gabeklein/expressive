@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -466,6 +466,7 @@ describe("remote classes", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "rpc-scan-")));
     const resolve = vi.fn(async (spec: string, importer: string): Promise<string | undefined> => {
       if (spec.startsWith(".")) return join(dirname(importer), spec + ".ts");
+      if (spec.startsWith("app/")) return join(root, spec.slice(4) + ".ts");
       if (spec.startsWith("@/")) return join(root, spec.slice(2) + ".ts");
       if (spec === "linked" || spec === "renamed") return join(root, "linked/src/index.js");
       if (spec === "vendor") return join(root, "node_modules/vendor/server.js");
@@ -558,6 +559,7 @@ describe("remote classes", () => {
       "node_modules/vendor/type.ts": `export class Type {}`,
       "api/fault.ts": `export class Fault extends Error {}`,
       "shared/entities.ts": `import { Type } from "vendor"; export class User extends Type {} const Made = make(); export { Made }; export type { Hidden } from "./none";`,
+      "shared/own.ts": `export * from "./entities"; export let User;`,
       "shared/index.ts": `export type * from "./none"; export * as all from "./none"; export * from "plain"; export * from "./missing"; export * from "vendor"; export * from "./index"; export * from "@/shared/entities"; export * from "../api/fault"; export { type User as Typed, Type as Named } from "vendor";`,
       "shared/default.ts": `import { User } from "./entities"; import type { Type } from "vendor"; export default User; export { Type };`,
       "shared/missing.ts": `export {};`,
@@ -573,8 +575,32 @@ describe("remote classes", () => {
     expect(await from("@/shared/index", "Type")).toEqual({ name: "Post", ...remote });
     expect(await from("@/shared/index", "Fault")).toEqual({ name: "Post", parent: { file: join(root, "api/fault.ts"), name: "Fault" } });
 
-    for (const [path, name] of [["@/shared/entities", "Made"], ["@/shared/index", "Hidden"], ["@/shared/index", "Typed"], ["../shared/default", "User"], ["../shared/default", "Type"], ["@/shared/index", "default"]])
+    for (const [path, name] of [["@/shared/entities", "Made"], ["@/shared/own", "User"], ["@/shared/index", "Hidden"], ["@/shared/index", "Typed"], ["../shared/default", "User"], ["../shared/default", "Type"], ["@/shared/index", "default"]])
       expect(await from(path, name)).toBe(`Post extends Base, which "${path}" does not export as a class.`);
+  });
+
+  it("will follow a base into a linked package without an rpc-runtime, and into the app by its own name", async () => {
+    const { root, scan } = project({
+      ...VENDOR,
+      "package.json": pkg("app"),
+      "shared/entities.ts": `import { Type } from "vendor"; export class User extends Type {}`,
+      "linked/package.json": pkg("linked"),
+      "linked/src/index.js": `import { Type } from "vendor"; import { Gone } from "./gone"; export class User extends Type {} export class Fault extends Error {} const Made = make(); export { Made, Gone };`,
+      "linked/src/gone.ts": `export {};`,
+    });
+    const from = (path: string, name: string) => scan(`import { ${name} as Base } from "${path}"; export class Post extends Base {}`);
+    const User = { errors: [], remotes: [{ name: "Post", from: "vendor/rpc-runtime", base: "Type" }], problems: [] };
+
+    expect(await from("app/shared/entities", "User")).toMatchObject(User);
+    expect(await from("linked", "User")).toMatchObject(User);
+
+    for (const name of ["Fault", "Made", "Gone", "Unknown"]) expect(await from("linked", name)).toMatchObject({ errors: [{ name: "Post" }], remotes: [], problems: [] });
+
+    const watch = vi.fn();
+    const entities = join(root, "shared/entities.ts");
+
+    await scanModule(join(root, "api/posts.ts"), `import { User } from "../shared/entities"; export class Post extends User {}`, { resolve: async () => entities, read: file => readFileSync(file, "utf8"), watch }, () => true);
+    expect(watch).toHaveBeenCalledWith(entities);
   });
 
   it("will find a package that is not installed by the package.json naming it above where it resolves", async () => {

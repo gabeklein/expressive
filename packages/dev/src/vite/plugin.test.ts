@@ -3275,6 +3275,18 @@ describe("vite host", () => {
       await server.transformRequest("/app/index.tsx");
       expect(await call("tome")).toEqual([200, []]);
 
+      const shelves = "import { Rows } from '../../shared/rows'; export class Shelf extends Rows {}";
+
+      mkdirSync(join(root, "shared"));
+      writeFileSync(join(root, "shared/rows.ts"), "export class Rows {}");
+      await save("api/shop/books.ts", shelves);
+      await save("app/index.tsx", "import { Shelf } from '../api/shop/books'; export default () => <h1>{Shelf.name}</h1>;");
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("`Shelf` is not a call");
+
+      await save("shared/rows.ts", "import { Table } from 'store'; export class Rows extends Table {}");
+      await server.transformRequest("/app/index.tsx");
+      expect(await stub()).toContain('export const Shelf = /* @__PURE__ */ clientFor(r0, at, "Shelf");');
+
       await save("api/shop/books.ts", "export async function count() { return 1; }");
       expect((await call("tome"))[0]).toBe(404);
       expect(await stub()).not.toMatch(/rpc-runtime|clientFor/);

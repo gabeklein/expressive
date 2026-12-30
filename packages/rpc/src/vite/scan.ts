@@ -64,7 +64,6 @@ interface Found {
   module: Module;
 }
 
-/** An import scanning stops at: a package's, not followed into its files. */
 interface Edge {
   imported: Import;
   found?: Package;
@@ -291,36 +290,40 @@ async function endOf(start: Found, name: string, sources: Sources, owned: (file:
   }
 }
 
-/** The class an import names, through aliases and re-exports, or the package import it comes to. */
+/** The class an import names, through aliases and re-exports, or the package import it comes to: one installed, or deciding by its rpc-runtime. */
 async function trace(imported: Import, importer: string, sources: Sources, modules: Map<string, Module>, seen = new Set<string>()): Promise<Found | Edge | undefined> {
   const { from, name } = imported;
   const relative = RELATIVE.test(from);
   const found = relative || from === ROOT ? undefined : await find(from, importer, sources);
-  const file = found || LIBRARY.test(from) ? undefined : await sources.resolve(from, importer);
+  const file = found?.target || found?.unread || LIBRARY.test(from) ? undefined : await sources.resolve(from, importer);
   const inside = relative || (file && isAbsolute(file) && !/[\\/]node_modules[\\/]/.test(file) && existsSync(file));
 
   if (!inside) return { imported, found };
   if (!file || seen.has(`${file}#${name}`)) return;
   seen.add(`${file}#${name}`);
 
+  sources.watch?.(file);
+
   const module = readModule(file, sources, modules);
   const value = module.exports.get(name);
+  const edge = found && { imported, found };
 
   if (isClass(value)) return { cls: value, module };
-  if (value) return;
 
   const named = forwarded(module, name);
 
-  if (named) return trace(named, file, sources, modules, seen);
+  if (named) return (await trace(named, file, sources, modules, seen)) ?? edge;
+  if (module.exports.has(name)) return edge;
 
   for (const star of stars(module, name)) {
     const next = await trace(star, file, sources, modules, seen);
 
     if (next && ("cls" in next || await exported(next.imported, file, sources))) return next;
   }
+
+  return edge;
 }
 
-/** The import a module's `name` export passes on. */
 function forwarded(module: Module, name: string): Import | undefined {
   const value = (local: string) => {
     const imported = module.imports.get(local);
@@ -339,7 +342,6 @@ function forwarded(module: Module, name: string): Import | undefined {
   }
 }
 
-/** Where a module's `export *`s may find `name`. */
 function stars({ body }: Module, name: string): Import[] {
   if (name === "default") return [];
 

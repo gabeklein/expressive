@@ -277,19 +277,24 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
   const ownsApi = (file: string) => !!apiRoute(file);
 
-  const scans = new Map<string, { at: number; scan: Promise<RouteScan> }>();
+  const scans = new Map<string, { read: Map<string, number | undefined>; scan: Promise<RouteScan> }>();
+  const editedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
-  const cached = (file: string, scan: (source: string) => Promise<RouteScan>) => {
-    const at = statSync(file).mtimeMs;
+  const cached = (file: string, sources: Sources, scan: (source: string, sources: Sources) => Promise<RouteScan>) => {
     let known = scans.get(file);
 
-    if (known?.at !== at) scans.set(file, (known = { at, scan: scan(readFileSync(file, "utf8")) }));
+    if (!known || [...known.read].some(([file, at]) => editedAt(file) !== at)) {
+      const read = new Map([[file, editedAt(file)]]);
+      const watch = (file: string) => void read.set(file, editedAt(file));
+
+      scans.set(file, (known = { read, scan: scan(readFileSync(file, "utf8"), { ...sources, watch }) }));
+    }
 
     return known.scan;
   };
 
   const sourcing = (context: Pick<Rollup.PluginContext, "resolve">) => (vite ? serverSources(vite) : resolving(context));
-  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, source => scanCalls(route, source, sourcing(context), ownsApi));
+  const scanOf = (context: Pick<Rollup.PluginContext, "resolve">, route: ApiFile) => cached(route.file, sourcing(context), (source, sources) => scanCalls(route, source, sources, ownsApi));
 
   const standing = (at: string, remotes: RouteScan["remotes"]) => remotes.map(remote => ({ ...remote, address: `${at}/${kebab(remote.name)}` }));
   const apiPath = (route: ApiFile) => [apiPrefix, ...route.path].join("/");
@@ -313,7 +318,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     return exposed;
   };
 
-  const serverScan = (file: string, sources: Sources) => cached(file, source => scanServer(file, source, sources, ownsServer));
+  const serverScan = (file: string, sources: Sources) => cached(file, sources, (source, sources) => scanServer(file, source, sources, ownsServer));
 
   /** Every `_` module with its scan and what is wrong with it - its place and form first, then its exports. */
   const serverChecked = async (sources: Sources) =>
@@ -842,6 +847,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       if (place) {
         const module = await serverModuleAt(this, file);
         const { problems, calls, signatures, errors, remotes } = await serverScan(file, sourcing(this));
+        for (const decides of scans.get(file)!.read.keys()) this.addWatchFile(decides);
         const at = base + module.path.join("/");
 
         if (problems.length) this.error(`${module.name}: ${problems.join(" ")}`);
@@ -853,7 +859,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       }
 
       if (route) {
-        const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(file, "utf8"), sourcing(this), ownsApi);
+        const { problems, calls, signatures, errors, remotes } = await scanCalls(route, readFileSync(file, "utf8"), { ...sourcing(this), watch: decides => this.addWatchFile(decides) }, ownsApi);
         const at = apiPath(route);
 
         if (problems.length) this.error(`${route.name}: ${problems.join(" ")}`);
