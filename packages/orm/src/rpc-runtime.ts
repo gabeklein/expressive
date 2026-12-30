@@ -147,12 +147,16 @@ function plain(value: unknown): unknown {
   return value instanceof Type ? value.id : Array.isArray(value) ? value.map(plain) : value;
 }
 
-function sent(values: Values){
+function sent(type: Class, values: Values){
+  const { fields } = served(type).schema!;
   const data: Values = {};
 
-  for (const key in values)
-    if (values[key] !== undefined)
-      data[key] = plain(values[key]);
+  for (const key in values) {
+    const value = values[key];
+
+    if (value !== undefined)
+      data[key] = fields[key]?.type == "one" ? (value as Values | null)?.id ?? value : plain(value);
+  }
 
   return data;
 }
@@ -207,7 +211,7 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
 async function insert(type: Class, values: Values): Promise<Values | undefined> {
   await schema(type);
 
-  const row: Values | undefined = await ask(type, { op: "insert", data: sent(values), returns: true });
+  const row: Values | undefined = await ask(type, { op: "insert", data: sent(type, values), returns: true });
 
   written++;
 
@@ -519,9 +523,9 @@ function drop(type: Class, at: string){
 }
 
 async function update(type: Class, id: unknown, values: Values){
-  const data = sent(values);
-
   await schema(type);
+
+  const data = sent(type, values);
 
   const row = await ask(type, { op: "update", id, data });
 

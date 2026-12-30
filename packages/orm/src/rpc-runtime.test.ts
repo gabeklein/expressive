@@ -176,7 +176,7 @@ describe("insert", () => {
     const note = await type.where(true).insert({ title: "Hello" });
 
     expect(note).toBeInstanceOf(type);
-    expect(note.title).toBe("Hello");
+    expect(note.columns).toEqual({ id: 1, title: "Hello", body: undefined, rank: 0, tags: undefined, author: undefined, written: new Date(5) });
     expect("secret" in note).toBe(false);
     await expect(type.one({ id: 1 })).resolves.toBe(note);
   });
@@ -190,6 +190,28 @@ describe("insert", () => {
     expect(note.columns.author).toBe(1);
     await expect(type.query({ author: ann })).resolves.toHaveLength(1);
     await expect(type.query({ author: isIn([ann, 7]) })).resolves.toHaveLength(1);
+  });
+
+  it("will take a row it resolved as a relation", async () => {
+    const { type, authors } = notes();
+    const ann = await authors.insert({ name: "Ann" });
+    const bob = await authors.insert({ name: "Bob" });
+
+    await expect(type.insert({ title: "a", author: ann })).resolves.toMatchObject({ author: 1 });
+
+    const note = await type.where({ author: ann }).insert({ title: "b" });
+
+    expect(note.columns.author).toBe(1);
+    await note.set({ author: bob });
+    expect(note.columns.author).toBe(2);
+    await note.set({ author: null });
+    expect(note.columns.author).toBeUndefined();
+  });
+
+  it("will send a json value holding an id whole", async () => {
+    const { type } = notes();
+
+    await expect(type.insert({ title: "a", tags: { id: 7 } })).resolves.toMatchObject({ tags: { id: 7 } });
   });
 
   it("will resolve nothing where the server answers no row", async () => {
