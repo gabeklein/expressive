@@ -196,6 +196,27 @@ const hint = root.querySelector('label b')!;
 check('group state off', getComputedStyle(hint).color, 'rgb(13, 13, 13)');
 root.querySelector<HTMLInputElement>('label input')!.focus();
 check('group state styles descendant', getComputedStyle(hint).color, 'rgb(14, 14, 14)');
+
+function Joined() {
+  return <fieldset _set><b _mark>mark</b></fieldset>;
+}
+
+style(Joined, {
+  ':enabled': { ':not(.off)': { _mark: { color: 'rgb(15, 15, 15)' } } },
+  _set: { ':enabled': { '@media (min-width: 1px)': { ':not(.off)': { _mark: { paddingTop: '6px' } } } } },
+  _mark: { color: 'rgb(16, 16, 16)', paddingTop: '1px' }
+});
+
+const joined = document.body.appendChild(document.createElement('div'));
+render(<Joined />, joined);
+
+const mark = getComputedStyle(joined.querySelector('b')!);
+
+check('nested states of one element join', mark.color, 'rgb(15, 15, 15)');
+check('nested states join in a rule and across media', mark.paddingTop, '6px');
+joined.querySelector('fieldset')!.classList.add('off');
+check('joined states need every state', `${mark.color} ${mark.paddingTop}`, 'rgb(16, 16, 16) 1px');
+
 const [key, inner] = root.querySelectorAll('kbd');
 check('base beats pack rule', getComputedStyle(key).color, 'rgb(21, 21, 21)');
 check('own rule beats pack rule', getComputedStyle(key).padding, '3px');
