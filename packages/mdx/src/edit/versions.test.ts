@@ -182,7 +182,7 @@ it('will undo, redo, and drop what was undone on another change', async () => {
   const { status } = page;
 
   await page.travel(1);
-  await page.travel(9);
+  await expect(page.travel(9)).rejects.toThrow("can't be shown");
   expect(page.status).toEqual(status);
 
   await page.travel(0);
@@ -308,4 +308,68 @@ it('will not write over a file it has not read, or outside the project', async (
   await linked.change(typing(0, 'Uno.'));
   await expect(linked.save()).rejects.toThrow('outside the project');
   expect(disk()).toBe('One.\n');
+});
+
+it('will follow a paragraph whose typing is undone', async () => {
+  const page = await open('One.\n\nTwo.\n\nThree.\n');
+
+  await page.change(typing(1, 'Dos.'));
+  await page.travel(0);
+  expect(moved().blocks).toEqual([
+    [0, 0],
+    [1, 1],
+    [2, 2]
+  ]);
+});
+
+it('will save what changed elsewhere with a version from before it', async () => {
+  const page = await open('One.\n\nTwo.\n\nThree.\n');
+  const wrote = (source: string) => {
+    writeFileSync(file, source);
+    return page.wrote(source);
+  };
+
+  await page.change(typing(0, 'Uno.'));
+  await wrote('One.\n\nTwo.\n\nTres.\n');
+  await page.travel(1);
+  await page.save();
+  expect(disk()).toBe('Uno.\n\nTwo.\n\nTres.\n');
+  expect(page.source).toBe(disk());
+
+  await page.travel(0);
+  await page.save();
+  expect(disk()).toBe('One.\n\nTwo.\n\nTres.\n');
+});
+
+it('will keep what was undone when the file changes elsewhere', async () => {
+  const page = await open('One.\n\nTwo.\n');
+
+  await page.change(typing(0, 'Uno.'));
+  await page.travel(0);
+  await page.wrote('One.\n\nDos.\n');
+  expect(page.source).toBe('One.\n\nDos.\n');
+  expect(page.status).toMatchObject({ count: 3, at: 2, saved: 2 });
+  await page.travel(1);
+  expect(page.source).toBe('Uno.\n\nTwo.\n');
+});
+
+it('will end a conflict when the change is undone', async () => {
+  const page = await open('One.\n\nTwo.\n');
+
+  await page.change(typing(0, 'Uno.'));
+  writeFileSync(file, 'I.\n\nTwo.\n');
+  await page.wrote(disk());
+  await page.travel(0);
+  expect(page.status.conflict).toBe(false);
+  await page.save();
+  expect(page.source).toBe('I.\n\nTwo.\n');
+  expect(disk()).toBe(page.source);
+});
+
+it('will not save a file that was deleted', async () => {
+  const page = await open('One.\n');
+
+  await page.change(typing(0, 'Uno.'));
+  rmSync(file);
+  await expect(page.save()).rejects.toThrow('page.mdx was deleted');
 });

@@ -20,6 +20,8 @@ afterEach(() => {
   rmSync(root, { recursive: true });
 });
 
+const LOCAL = { origin: 'http://localhost:5173', host: 'localhost:5173' };
+
 function start() {
   const plugin = edit() as any;
   const pages = mdx() as any;
@@ -48,7 +50,7 @@ function start() {
   });
 
   function connect(
-    headers: Record<string, string> = { origin: 'http://localhost:5173' },
+    headers: Record<string, string> = LOCAL,
     remoteAddress = '127.0.0.1'
   ) {
     const _socket = { remoteAddress };
@@ -58,6 +60,7 @@ function start() {
     clients.add(client);
 
     return {
+      client,
       told: (event: string) =>
         client.send.mock.calls.flatMap(([name, data]) =>
           name == `expressive-edit:${event}` ? [data] : []
@@ -91,6 +94,12 @@ function start() {
   const load = (file: string, consumer?: string) =>
     plugin.load.call(context(consumer), file);
 
+  const remove = (file: string) => {
+    rmSync(file);
+
+    return plugin.hotUpdate.handler.call(context(), { type: 'delete', file });
+  };
+
   function update(file: string, source: string, consumer?: string) {
     writeFileSync(file, source);
 
@@ -101,7 +110,7 @@ function start() {
     });
   }
 
-  return { connect, open, load, update, modules, reloadModule };
+  return { connect, open, load, update, remove, events, modules, reloadModule };
 }
 
 /** Opens a page and asks for its id. */
@@ -219,12 +228,14 @@ it('will answer only a browser here, or at EDIT_ORIGIN', async () => {
     return !!error;
   };
   const remote = { origin: 'https://edit.example', host: 'edit.example' };
-  const local = { origin: 'http://localhost:5173' };
+  const local = LOCAL;
 
   await app.open('page.mdx', 'One.\n');
 
   expect(await isRefused(local)).toBe(false);
-  expect(await isRefused({ origin: 'http://[::1]:5173' }, '::1')).toBe(false);
+  expect(
+    await isRefused({ origin: 'http://[::1]:5173', host: '[::1]:5173' }, '::1')
+  ).toBe(false);
   expect(await isRefused(remote)).toBe(false);
   expect(await isRefused({ ...remote, 'x-forwarded-for': '1.2.3.4' })).toBe(
     false
@@ -236,6 +247,7 @@ it('will answer only a browser here, or at EDIT_ORIGIN', async () => {
     true
   );
   expect(await isRefused({})).toBe(true);
+  expect(await isRefused({ ...local, host: 'localhost:8080' })).toBe(true);
   expect(await isRefused({ origin: 'https://other.example' })).toBe(true);
   expect(await isRefused({ ...remote, host: 'other.example' })).toBe(true);
   expect(await isRefused({ ...remote, origin: 'http://edit.example' })).toBe(
@@ -251,3 +263,48 @@ it.each(['http://edit.example', 'https://edit.example/docs', 'https://'])(
     expect(start).toThrow('one https address');
   }
 );
+
+it('will survive a message it cannot read', async () => {
+  const { connect, events } = start();
+
+  for (const headers of [LOCAL, {}] as Record<string, string>[]) {
+    const { client } = connect(headers);
+
+    events.emit('expressive-edit:ask', undefined, client);
+    await vi.waitFor(() =>
+      expect(client.send).toBeCalledWith('expressive-edit:reply', {
+        rid: undefined,
+        error: expect.any(String)
+      })
+    );
+  }
+});
+
+it('will keep unsaved work when the server restarts', async () => {
+  const { file, id, ask } = await page(start(), 'One.\n\nTwo.\n');
+  const op = { type: 'text', run: 0, text: 'Uno.' } as const;
+
+  await ask({ do: 'apply', page: id, op });
+  writeFileSync(file, 'One.\n\nDos.\n');
+
+  const app = start();
+
+  await app.connect().ask({ do: 'tidy' });
+  expect(app.load(file)).toBe('Uno.\n\nDos.\n');
+
+  rmSync(file);
+  expect(start().load(file)).toBe('Uno.\n\nDos.\n');
+});
+
+it('will let go of a deleted page, unless it has unsaved work', async () => {
+  const app = start();
+  const { file, id, ask } = await page(app);
+  const op = { type: 'text', run: 0, text: 'Uno.' } as const;
+  const other = await app.open('other.mdx', 'Two.\n');
+
+  await ask({ do: 'apply', page: id, op });
+  await app.remove(file);
+  await app.remove(other);
+  expect(app.load(file)).toBe('Uno.\n');
+  expect(app.load(other)).toBeUndefined();
+});

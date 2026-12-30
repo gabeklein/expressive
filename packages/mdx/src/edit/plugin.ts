@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Duplex } from 'node:stream';
 import type { Plugin, ViteDevServer, WebSocketClient } from 'vite';
 
@@ -11,12 +12,18 @@ type Answer = Omit<Reply, 'rid'>;
 
 const FORWARDED = [
   'forwarded',
+  'via',
   'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
   'x-real-ip',
   'cf-connecting-ip'
 ];
 const LOOPBACK = /^((::ffff:)?127(\.\d{1,3}){3}|::1)$/;
 const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
+
+/** Unsaved work by project, so that it outlives a restart of the dev server. */
+const open = new Map<string, Map<string, Versions>>();
 
 const originOf = (origin: string) =>
   URL.canParse(origin) ? new URL(origin) : undefined;
@@ -36,8 +43,8 @@ function trustedOrigin() {
 }
 
 export default function edit(): Plugin {
-  const pages = new Map<string, Versions>();
   const trusted = new WeakSet<Duplex>();
+  let pages: Map<string, Versions>;
   let server: ViteDevServer;
   let providers: Provider[] = [];
   let remote: string | undefined;
@@ -118,7 +125,6 @@ export default function edit(): Plugin {
     api: { expressiveEditor: true },
     configResolved({ root, plugins }) {
       host.root = root;
-      remote = trustedOrigin();
       providers = plugins.flatMap(({ api }) => api?.expressiveRanges ?? []);
     },
     load(id) {
@@ -139,8 +145,13 @@ export default function edit(): Plugin {
     },
     hotUpdate: {
       order: 'pre',
-      async handler({ file, modules, read }) {
+      async handler({ type, file, modules, read }) {
         const page = pages.get(file);
+
+        if (type == 'delete') {
+          if (page?.isSaved) pages.delete(file);
+          return;
+        }
 
         if (!page || this.environment.config.consumer != 'client') return;
 
@@ -151,12 +162,23 @@ export default function edit(): Plugin {
     },
     configureServer(created) {
       server = created;
+      remote = trustedOrigin();
+      pages = open.get(host.root) ?? new Map();
+      open.set(host.root, pages);
+
+      for (const page of pages.values()) {
+        page.host = host;
+        inTurn(async () => page.wrote(readFileSync(page.file, 'utf8'))).catch(
+          () => {}
+        );
+      }
 
       server.httpServer?.on('upgrade', ({ headers, socket }) => {
         const { origin = '', host } = headers;
         const isHere =
           !FORWARDED.some((name) => name in headers) &&
-          LOCAL_HOST.test(originOf(origin)?.hostname ?? '');
+          LOCAL_HOST.test(originOf(origin)?.hostname ?? '') &&
+          originOf(origin)!.host == host;
         const isRemote =
           !!remote && origin == remote && `https://${host}` == remote;
 
@@ -166,14 +188,14 @@ export default function edit(): Plugin {
 
       server.ws.on(
         'expressive-edit:ask',
-        async ({ rid, ...ask }: Ask & { rid: number }, client) => {
+        async (ask: Ask & { rid: number }, client) => {
           const reply: Answer = isTrusted(client)
             ? await inTurn(() => answer(ask)).catch(({ message }) => ({
                 error: message
               }))
             : { error: 'Only a browser on this computer can edit.' };
 
-          client.send('expressive-edit:reply', { rid, ...reply });
+          client.send('expressive-edit:reply', { ...reply, rid: ask?.rid });
         }
       );
     }

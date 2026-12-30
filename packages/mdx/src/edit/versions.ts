@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
 import { BLANK, clean } from './blank';
@@ -22,6 +22,8 @@ type Pairs = [number, number][];
 
 interface Version {
   source: string;
+  /** How many of the changes made elsewhere are in it. */
+  seen: number;
   /** Set by typing, so that more of it in the same place adds to this version. */
   typed?: { block: number; time: number };
 }
@@ -36,17 +38,19 @@ export class Versions {
   private all: Version[];
   private at = 0;
   private conflict = false;
-  /** What was on disk before it conflicted, to merge from once it can be. */
-  private base?: string;
+  private elsewhere: { from: string; to: string }[] = [];
+  /** What `page` was read from. */
+  private shown: string;
   private ids: Set<string>;
 
   constructor(
-    private host: Host,
+    public host: Host,
     readonly file: string,
     private disk: string,
     public page: Ranges
   ) {
-    this.all = [{ source: disk }];
+    this.all = [{ source: disk, seen: 0 }];
+    this.shown = disk;
     this.ids = new Set([page.id]);
   }
 
@@ -88,15 +92,16 @@ export class Versions {
       const { block, source } = next;
       const isTyping = op.type == 'text' || op.type == 'replace';
       const typed = isTyping ? { block, time: Date.now() } : undefined;
-      const last = this.all[this.at]!.typed;
+      const { seen, typed: last } = this.all[this.at]!;
       const goesOn =
         typed &&
         last?.block == block &&
         typed.time - last.time < PAUSE &&
         !this.isSaved;
 
-      this.add({ source, typed }, this.at + (goesOn ? 0 : 1));
-      this.show(next.page, before, next.blocks, op);
+      this.add({ source, seen, typed }, this.at + (goesOn ? 0 : 1));
+      await this.check();
+      this.show(next.page, next.blocks ?? this.pairs(next.page), op);
       await host.reload(file);
     }
 
@@ -104,16 +109,16 @@ export class Versions {
   }
 
   async travel(to: number) {
+    if (to == this.at) return;
+
     const version = this.all[to];
-    const page = version && to != this.at && (await this.read(version.source));
+    const page = version && (await this.read(version.source));
 
-    if (!page) return;
-
-    const before = this.source;
+    if (!page) throw new Refused("That version can't be shown.");
 
     this.at = to;
-    if (this.isSaved) this.settle();
-    this.show(page, before, this.nearest(page, before));
+    await this.check();
+    this.show(page, this.nearest(page));
     await this.host.reload(this.file);
   }
 
@@ -123,35 +128,46 @@ export class Versions {
 
     if (!next) return;
 
-    this.all = all.with(at, { source: next.source });
+    this.all = all.with(at, {
+      ...all[at]!,
+      source: next.source,
+      typed: undefined
+    });
 
     if (at && at == all.length - 1 && all[at - 1]!.source == next.source)
       this.all = all.slice(0, this.at--);
 
-    this.show(next.page, before, this.nearest(next.page, before));
+    this.show(next.page, this.nearest(next.page));
     await this.host.reload(this.file);
   }
 
   async save() {
-    const { conflict, disk, file, host } = this;
-    const source = clean(this.source);
+    const { file, host } = this;
+    const { file: name } = this.status;
 
-    if (source == disk) return;
+    if (this.isSaved) return;
+    if (!existsSync(file))
+      throw new Refused(`${name} was deleted - put it back to save it.`);
 
     if (!realpathSync(file).startsWith(realpathSync(host.root) + sep))
       throw new Refused('The file is outside the project.');
+
+    if (readFileSync(file, 'utf8') == this.disk && (await this.catchUp()))
+      await host.reload(file);
+
+    if (this.conflict || readFileSync(file, 'utf8') != this.disk)
+      throw new Refused(
+        `${name} also changed on disk, in the same place - discard, or undo your change.`
+      );
+
+    const source = clean(this.source);
 
     if (source != this.source && !(await this.cleaned()))
       throw new Refused(
         "There is an empty paragraph here that can't be left out - type in it, or undo it."
       );
 
-    if (conflict || readFileSync(file, 'utf8') != disk)
-      throw new Refused(
-        `${this.status.file} also changed on disk, in the same place - discard, or undo your change.`
-      );
-
-    writeFileSync(file, source);
+    if (source != this.disk) writeFileSync(file, source);
     this.disk = source;
     host.tell('status', this.status);
   }
@@ -164,10 +180,10 @@ export class Versions {
 
     const page = await this.read(disk);
 
-    this.add({ source: disk });
-    this.settle();
+    this.add({ source: disk, seen: this.elsewhere.length });
+    this.conflict = false;
 
-    if (page) this.show(page, before);
+    if (page) this.show(page);
     else host.tell('status', this.status);
 
     await host.reload(file);
@@ -177,28 +193,65 @@ export class Versions {
   async wrote(disk: string) {
     if (disk == this.disk) return false;
 
-    const { source: before, isSaved, host } = this;
-    const next = isSaved
-      ? disk
-      : await merge(before, this.base ?? this.disk, disk);
-    const page = next == undefined ? undefined : await this.read(next);
-    const isTaken = next != undefined && (!!page || isSaved);
+    const { all, elsewhere } = this;
+    const last = elsewhere.at(-1);
 
-    if (isTaken) this.settle();
-    else {
-      this.base ??= this.disk;
-      this.conflict = true;
-    }
+    if (last?.to == this.disk && all.every((x) => x.seen < elsewhere.length))
+      last.to = disk;
+    else elsewhere.push({ from: this.disk, to: disk });
 
     this.disk = disk;
 
-    const isChanged = isTaken && next != before;
+    const isChanged = await this.catchUp();
 
-    if (isChanged) this.add({ source: next });
-    if (isChanged && page) this.show(page, before);
-    else host.tell('status', this.status);
+    this.host.tell('status', this.status);
 
     return isChanged;
+  }
+
+  /** Adds a version with what changed elsewhere, after any that were undone. */
+  private async catchUp() {
+    const { all, at, elsewhere, source: before } = this;
+    const next = await this.merged();
+
+    this.conflict = !next;
+
+    if (!next) return false;
+
+    const version = { source: next.source, seen: elsewhere.length };
+
+    if (next.source == before) {
+      this.all = all.with(at, { ...all[at]!, ...version });
+      return false;
+    }
+
+    this.add(version, all.length);
+    if (next.page) this.show(next.page);
+
+    return true;
+  }
+
+  private async check() {
+    this.conflict = !(await this.merged());
+  }
+
+  /** The version shown with what changed elsewhere since, unless they conflict. */
+  private async merged() {
+    const { all, at, disk, elsewhere, isSaved, page } = this;
+    let source: string | undefined = this.source;
+    const missed = elsewhere.slice(all[at]!.seen);
+
+    if (isSaved || !missed.length) return { source, page };
+
+    for (const { from, to } of missed) {
+      source = clean(source) == from ? to : await merge(source, from, to);
+
+      if (source == undefined) return;
+    }
+
+    const found = await this.read(source);
+
+    if (found || source == disk) return { source, page: found };
   }
 
   private read(source: string) {
@@ -210,42 +263,48 @@ export class Versions {
     this.at = at;
   }
 
-  private settle() {
-    this.conflict = false;
-    this.base = undefined;
-  }
-
   /** The page without its empty paragraphs, if only they would go. */
   private async cleaned() {
-    const { page, source: before } = this;
-    const source = clean(before);
+    const { page, shown } = this;
+    const source = clean(shown);
     const found = await this.read(source);
-    const wanted = flatsOf(page, before).filter((x) => !x.includes(BLANK));
+    const wanted = flatsOf(page, shown).filter((x) => !x.includes(BLANK));
 
     if (found && flatsOf(found, source).join('\n') == wanted.join('\n'))
       return { source, page: found };
   }
 
+  /** Where each block went: the same text, or as many in a row between those. */
+  private pairs(page: Ranges): Pairs {
+    const [from, to] = [
+      flatsOf(this.page, this.shown),
+      flatsOf(page, this.source)
+    ];
+    const same = [...match(from, to), [from.length, to.length] as const];
+    let [a, b] = [0, 0];
+
+    return same.flatMap(([x, y]) => {
+      const pairs: Pairs =
+        x - a == y - b ? from.slice(a, x).map((_, i) => [a + i, b + i]) : [];
+
+      if (x < from.length) pairs.push([x, y]);
+      [a, b] = [x + 1, y + 1];
+
+      return pairs;
+    });
+  }
+
   /** Where each block went, or the one nearest where it was. */
-  private nearest(page: Ranges, before: string): Pairs {
-    const kept = new Map(
-      match(flatsOf(this.page, before), flatsOf(page, this.source))
-    );
+  private nearest(page: Ranges): Pairs {
+    const kept = new Map(this.pairs(page));
     let last = 0;
 
     return this.page.blocks.map((_, i) => [i, (last = kept.get(i) ?? last)]);
   }
 
   /** Shows a page's current version, telling it where its text went. */
-  private show(page: Ranges, before: string, blocks?: Pairs, op?: Op) {
+  private show(page: Ranges, blocks = this.pairs(page), op?: Op) {
     const { host, page: old } = this;
-    const isSame =
-      old.shape == page.shape && old.blocks.length == page.blocks.length;
-
-    blocks ??= isSame
-      ? old.blocks.map((_, i) => [i, i])
-      : match(flatsOf(old, before), flatsOf(page, this.source));
-
     const runs = blocks.flatMap(([a, b]): Pairs => {
       const [from, to] = [runsIn(old, a), runsIn(page, b)];
       const isKept =
@@ -261,6 +320,7 @@ export class Versions {
     });
 
     this.page = page;
+    this.shown = this.source;
     this.ids.add(page.id);
     host.tell('moved', { from: old.id, to: page.id, runs, blocks });
     host.tell('status', this.status);
