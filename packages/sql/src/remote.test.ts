@@ -371,6 +371,8 @@ describe("remote", () => {
     await ask({ op: "update", id: 2, data: { title: "2" } });
     await expect(ask({ op: "update", id: 3, data: { title: "3" } })).rejects.toMatchObject({ code: "denied" });
     await expect(ask({ op: "remove", id: 3 })).rejects.toMatchObject({ code: "denied" });
+    await expect(ask({ op: "update", id: 1, data: { author: ben.id, editor: null } })).rejects.toMatchObject({ code: "denied" });
+    await ask({ op: "update", id: 1, data: { author: ben.id } });
     await ask({ op: "remove", id: 1 });
     await expect(Post.query({ id: asc() })).resolves.toMatchObject([{ title: "2" }, { title: "Three" }]);
     await host.close();

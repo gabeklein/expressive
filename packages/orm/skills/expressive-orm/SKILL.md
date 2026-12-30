@@ -395,7 +395,7 @@ Rules apply to requests - through a server module or `Remote.handle` - never to 
 - Read - the filter joins the request's conditions.
 - Insert - refused unless the row it would write matches. The filter fills nothing, so a property it names comes from the client or a default - from the default alone where `expose` hides it.
 - Update or delete by id - reaches only rows inside the filter, else `denied`, whether the row is outside or missing; the page's entity keeps its values. Under `true` a missing id resolves, writing nothing.
-- An update may write a property the filter names only with a matching value. Under a list it keeps the row inside a filter it already matches - moving it to another is `denied`.
+- An update may write a property the filter names only with a matching value. Under a list the row must match one of the filters before and one after.
 - Upsert - the conflict target is the id (every part of a composite key) or one `unique` property, else `invalid`. Updating on conflict needs `write` for `"update"` too, and the row returns only where `read` covers it.
 - Ordinary statics: a subclass inherits them, one it declares replaces its parent's, `super.read()` reaches it. Annotate `Type.Rule<Upload>` to type-check the filter - on a base always, else its inferred return type refuses a subclass's.
 - A class the browser also loads (`Remote`) declares them bodiless - `static read?(): Type.Rule<Upload>`, `static write?(op: "insert" | "update" | "delete"): Type.Rule<Upload>`, as on `Type` they are `protected`; its parent must have none with a body - and gets them assigned in server code: `Upload.read = () => true`.
@@ -425,7 +425,7 @@ A connection with `subscribe` keeps loaded entities current with changes made el
 
 ## Drivers
 
-`Connection` (an abstract Model) - the floor is `select`, `insert`, `update` and `remove`, keyed by table name and primary column; each is documented on `Connection`. It takes and returns plain values - Dates, booleans, JSON values, and a `date({ datatype: "date" })` calendar day as the text `YYYY-MM-DD` - so a client connection can forward the four calls to a server's as they are, whatever either side's time zone. A composite `id` arrives as its tuple, in `key` order.
+`Connection` (an abstract Model) - the floor is `select`, `insert`, `update` and `remove`, keyed by table name and primary column; each is documented on `Connection`. `select` gets `[column, op, value]` tuples to match all of, or `["", "OR", lists]` for all of any one list - throw for an op it doesn't know. It takes and returns plain values - Dates, booleans, JSON values, and a `date({ datatype: "date" })` calendar day as the text `YYYY-MM-DD` - so a client connection can forward the four calls to a server's as they are, whatever either side's time zone. A composite `id` arrives as its tuple, in `key` order.
 
 A driver storing values its own way sets a protected `codecs` getter - a map from base helper (`str`, `num`, `bool`, `date`, `json`) to a `Connection.Codec`. A relation resolves by its referenced key. Without `codecs`, values pass through as they are, as on `Memory`. Optional: `prepare(builder)` runs `Query` (without it `Query` and `Type.query` throw); `subscribe(listener)` reports `{ table, op, id, row? }` and returns a stop function; `sync(fix?)` checks or creates the schema; protected `transact(fn)` enables `transaction(fn)`. `Connection` holds the lock and journal: call `idle()` before each statement; a pooled driver overrides `lock()` and `idle()`.
 

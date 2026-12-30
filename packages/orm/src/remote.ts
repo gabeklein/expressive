@@ -190,6 +190,10 @@ class Remote extends Connection {
 
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const [type, map] = target(this, table);
+
+    if (constraints.some(([, op]) => op == "OR"))
+      throw new Error(`${type} is on another server, which can't be asked for a rule's list of filters.`);
+
     const where = constraints.filter(([column, op]) => map.read(column) || op != "asc" && op != "desc").map(([column, op, value]) => (
       BARE.has(op) ? [map.key(column), op] : [map.key(column), op, value]
     ) as Remote.Constraint);
@@ -416,20 +420,26 @@ async function answer(
     return op in NULL ? NULL[op](values[name]) : match(op, values[name], plain(target, value));
   };
 
-  const inserted = prepared ? rule.filter(list => list.every(fits)) : rule;
-
-  if (!inserted.length)
+  if (prepared && !rule.some(list => list.every(fits)))
     throw outside();
 
   const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
-  const broken = (constraint: Type.Constraint) => written.includes(constraint[0]) && !fits(constraint);
-  const updated = request.op == "update" ? rule : takeover;
-  const kept = updated.filter(list => !list.some(broken));
+  const names = ([name]: Type.Constraint) => written.includes(name);
 
-  if (!kept.length)
-    throw new RemoteError("denied", `${type.name}.${updated[0].find(broken)![0]} is fixed by its rule.`);
+  /** Conditions for a row inside a rule both before and after what is written. */
+  const inside = (lists: Type.Constraint[][]) => {
+    const kept = lists.filter(list => list.every(item => !names(item) || fits(item)));
 
-  const scope = request.op == "insert" ? [...either(inserted), ...either(kept)] : either(request.op == "update" ? kept : rule);
+    if (!kept.length)
+      throw new RemoteError("denied", `${type.name}.${lists[0].find(item => names(item) && !fits(item))![0]} is fixed by its rule.`);
+
+    const rest = kept.map(list => list.filter(item => !names(item)));
+    const settled = !written.length || lists.length == 1 || rest.some(list => !list.length);
+
+    return settled ? either(lists) : [...either(lists), ...either(rest)];
+  };
+
+  const scope = [...inside(rule), ...inside(takeover)];
 
   try {
     switch (request.op) {
@@ -492,9 +502,9 @@ async function answer(
         const data = request.op == "update" ? own(request.data) as any : undefined;
 
         if (scope.length) {
-          const inside = (await select(type, [["id", "=", key], ...scope], 1)).length && await guarded(type, key as Connection.Key, scope, data);
+          const found = (await select(type, [["id", "=", key], ...scope], 1)).length && await guarded(type, key as Connection.Key, scope, data);
 
-          if (!inside)
+          if (!found)
             throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
         }
         else if (data)
@@ -737,7 +747,7 @@ function conditions(type: Entity, rule: unknown){
   if (rule === true)
     return [];
 
-  if (!rule || typeof rule == "object" && open(rule))
+  if (!rule || typeof rule == "object" && !Array.isArray(rule) && open(rule))
     return;
 
   const promised = typeof Object(rule).then == "function";

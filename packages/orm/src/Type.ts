@@ -217,9 +217,9 @@ declare namespace Type {
    * @example
    * const rule: Type.Rule<Note> = [{ owner: user }, { shared: true }];
    */
-  type Rule<T extends Type = Type> = Allowed<T> | Allowed<T>[];
+  type Rule<T extends Type = Type> = Allowed<T> | readonly Allowed<T>[];
 
-  type Allowed<T extends Type> = boolean | Filter<T> | null | undefined;
+  type Allowed<T extends Type> = boolean | Filter<T> | null | undefined | 0 | "";
 
   /** Model's lifecycle stages, with hooks for a class's rows - registered with `on`. */
   interface On<T extends Type = Type> extends Model.On<T> {
@@ -720,8 +720,8 @@ abstract class Type extends Model {
    * Rows a `Remote.handle` request may insert, update or delete - called per request with the operation, returning a rule.
    *
    * Undeclared, writes are refused. Inheritance, timing, typing and assigning are as for `read`.
-   * An insert is refused unless the row it would write matches the filter - nothing is filled.
-   * An update may write a property the filter names only with a value matching it.
+   * An insert is refused unless the row it would write matches the filter, or one of a list - nothing is filled.
+   * An update may write a property the filter names only with a value matching it, and must leave the row inside the rule.
    * An upsert that updates on conflict is asked for `"update"` as well.
    */
   protected static write?(op: "insert" | "update" | "delete"): Type.Rule<any>;

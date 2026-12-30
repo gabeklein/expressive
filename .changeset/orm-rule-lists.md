@@ -4,6 +4,6 @@
 "@expressive/postgres": minor
 ---
 
-A `read` or `write` rule may return a list of filters, allowing the rows any of them matches: `[{ owner: user }, { shared: true }]`. `true` in a list allows every row, and falsy entries are skipped. An update keeps a row inside a filter it already matches.
+A `read` or `write` rule may return a list of filters, allowing the rows any of them matches: `[{ owner: user }, { shared: true }]`. `true` in a list allows every row, and falsy entries are skipped. An update must leave the row inside the rule.
 
-For drivers: `Connection.select` may get an `OR` constraint, whose value is lists of constraints, and a left join's `joins` may hold a group of conditions.
+Breaking for drivers: `Connection.select` may get `["", "OR", lists]`, matching rows that match all of any one list, and `joins` may hold a group of conditions. A driver that ignores an op it doesn't know would return rows outside the rule - throw instead.

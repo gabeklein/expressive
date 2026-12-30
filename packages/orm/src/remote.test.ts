@@ -801,8 +801,10 @@ describe("rules", () => {
       await expect(read()).rejects.toMatchObject({ code: "denied", message: "Note can't be read." });
     }
 
-    Note.read = () => [[mine]] as never;
-    await expect(read()).rejects.toMatchObject({ code: "failed" });
+    for (const nested of [[mine], [undefined, mine]]) {
+      Note.read = () => [nested] as never;
+      await expect(read()).rejects.toMatchObject({ code: "failed" });
+    }
 
     Note.write = () => [mine, { text: "open" }];
     await ask({ op: "insert", data: { owner: 3, text: "open" } });
@@ -815,7 +817,73 @@ describe("rules", () => {
     await expect(all()).resolves.toEqual([{ id: 1, owner: 1, text: "x" }, { id: 3, owner: 2, text: "theirs" }, { id: 4, owner: 3, text: "open" }]);
   })
 
-  it("will keep a written row inside one filter of a list", async () => {
+  it("will count, return and upsert under a list", async () => {
+    const { db, Note } = notes();
+    const ask = async (request: object) => (await Note["server"]({ address: "/api/notes" })({ v: 1, ...request }) as { data: unknown }).data;
+
+    await db.insert("note", { owner: 1, text: "mine" });
+    await db.insert("note", { owner: 2, text: "open" });
+    await db.insert("note", { owner: 2, text: "theirs" });
+
+    Note.read = () => [mine, { text: "open" }];
+    Note.write = () => true;
+
+    await expect(ask({ op: "count", where: [] })).resolves.toBe(2);
+    await expect(ask({ op: "update", id: 2, data: { owner: 3 } })).resolves.toEqual({ id: 2, owner: 3, text: "open" });
+    await expect(ask({ op: "update", id: 2, data: { text: "shut" } })).resolves.toBeUndefined();
+
+    const skip = { op: "insert", conflict: { on: ["id"] }, returns: true };
+
+    await expect(ask({ ...skip, data: { id: 4, owner: 5, text: "open" } })).resolves.toEqual({ id: 4, owner: 5, text: "open" });
+    await expect(ask({ ...skip, data: { id: 5, owner: 5, text: "x" } })).resolves.toBeUndefined();
+
+    Note.write = Note.read;
+    await expect(ask({ ...skip, data: { id: 4, owner: 1, text: "x" } })).resolves.toBeUndefined();
+    await expect(Note["server"]({ address: "/api/notes" })({ v: 1, ...skip, data: { id: 3, owner: 1, text: "x" } })).resolves.toMatchObject({ error: { code: "denied" } });
+  })
+
+  it("will list filters on a composite key", async () => {
+    class Seat extends Ruled {
+      id = key(() => [this.row, this.place]);
+      row = num();
+      place = num();
+      held = bool({ fallback: false });
+    }
+
+    const db = Memory.new({ Seat });
+    const serve = Remote.handle(db);
+    const ask = (request: object) => serve({ v: 1, type: "Seat", ...request });
+
+    for (const [row, place] of [[1, 1], [1, 2], [2, 1]])
+      await db.insert("seat", { row, place, held: false });
+
+    Seat.read = Seat.write = () => [{ row: 1, place: 2 }, { row: 2 }];
+
+    await expect(ask({ op: "select", where: [["row", "asc"]] })).resolves.toMatchObject([{ row: 1, place: 2 }, { row: 2, place: 1 }]);
+    await ask({ op: "update", id: { row: 1, place: 2 }, data: { held: true } });
+    await expect(ask({ op: "update", id: { row: 1, place: 1 }, data: { held: true } })).rejects.toMatchObject({ code: "denied" });
+  })
+
+  it("will not send a list of filters to another server", async () => {
+    const { serve, Note } = notes();
+
+    class Gate extends Ruled {
+      owner = num();
+      text = str();
+    }
+
+    const gate = Remote.handle(Remote.new({ Note: Gate }, serve));
+    const ask = () => gate({ v: 1, op: "select", type: "Note", where: [] });
+
+    Note.read = () => true;
+    Gate.read = () => [mine];
+    await expect(ask()).resolves.toEqual([]);
+
+    Gate.read = () => [mine, { text: "open" }];
+    await expect(ask()).rejects.toMatchObject({ code: "failed", cause: { message: "Note is on another server, which can't be asked for a rule's list of filters." } });
+  })
+
+  it("will keep a written row inside a rule's list", async () => {
     const { db, serve, all, Note } = notes();
     const ask = (request: object) => serve({ v: 1, type: "Note", ...request });
     const upsert = (data: object, update: string[]) => ask({ op: "insert", data, conflict: { on: ["id"], update } });
@@ -827,12 +895,14 @@ describe("rules", () => {
     Note.write = () => [{ owner: 1, text: "a" }, { owner: 2, text: "b" }];
 
     await expect(ask({ op: "update", id: 1, data: { owner: 2 } })).rejects.toMatchObject({ code: "denied", message: "No Note with that id is inside its rule." });
+    await expect(ask({ op: "update", id: 9, data: { owner: 2, text: "b" } })).rejects.toMatchObject({ code: "denied" });
     await expect(ask({ op: "update", id: 1, data: { owner: 3 } })).rejects.toMatchObject({ code: "denied", message: "Note.owner is fixed by its rule." });
     await expect(upsert({ id: 2, owner: 1, text: "a" }, ["owner"])).rejects.toMatchObject({ code: "denied", message: "Note can't take a row outside its rule." });
     await expect(all()).resolves.toEqual(rows);
 
-    await upsert({ id: 2, owner: 2, text: "b" }, ["owner"]);
-    await expect(all()).resolves.toEqual(rows);
+    await upsert({ id: 2, owner: 1, text: "a" }, ["owner", "text"]);
+    await ask({ op: "update", id: 1, data: { owner: 2, text: "b" } });
+    await expect(all()).resolves.toEqual([{ id: 1, owner: 2, text: "b" }, { id: 2, owner: 1, text: "a" }]);
   })
 
   it("will call a rule for each request with its operation", async () => {

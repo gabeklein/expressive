@@ -501,7 +501,7 @@ class Builder {
       }
 
       if (table.joins.length)
-        line += " on " + table.joins.map(item => expression(item, true)).join(" and ");
+        line += " on " + table.joins.map(item => item instanceof Cond ? condition(item) : `(${expression(item, true)})`).join(" and ");
 
       lines.push(line);
     });
