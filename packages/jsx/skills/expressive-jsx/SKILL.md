@@ -1,13 +1,13 @@
 ---
 name: expressive-jsx
-description: The base JSX host (@expressive/jsx) - the reconciler, style engine and JSX runtime other hosts build on. Use when writing a host for a new platform (terminal, canvas, native, a test renderer), when a library must render under any host, or when wiring element styling into another reconciler. Apps render through a host package instead - expressive-dom.
+description: The base JSX host (@expressive/jsx) - the reconciler, style engine and JSX runtime other hosts build on. Use when writing a host for a new platform (terminal, canvas, native, a test renderer), when a library must render under any host, or when wiring element styling into another reconciler. Apps render through a host package instead - expressive-dom or expressive-react.
 ---
 
 # @expressive/jsx
 
 The renderer core: vnodes, the reconciler, the style engine (`style`, `Style`, `Css`) and the JSX runtime. A host supplies the platform - nodes, props, styles - and gets components, Models, suspense, boundaries, portals, transitions and hot reload from the core.
 
-Apps never import it - `@expressive/dom` (and `@expressive/web` on top of it) is the host an app uses. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
+Apps never import it - they use a host: `@expressive/dom` (and `@expressive/web` on top of it), or `@expressive/react`, which keeps React's reconciler and takes the runtime and styles from here. A host depends on `@expressive/jsx` as a regular dependency, never a peer. Pre-1.0: the host contract below may change between minors.
 
 ## Portable components
 
@@ -119,6 +119,7 @@ A host with its own reconciler drives the same steps the core runs:
 
 - `styleElement(styles, type, props, appearance?, dev?)` per host element - returns its `claim` and the `inner` appearance its children render under.
 - `placeComponent(type, props, appearance)` per component element - returns the `props` to render with (a caller's rules ride in `style`) and the `appearance` to keep on the component's `Rendered` record.
+- `styled(type)` - whether `style()` has maps for a component or a class it extends.
 - `renderComponent(record, render)` per component render - returns the output and the appearance it renders under. A subcomponent rendered through a host wrapper sets `record.method` to its owner and key.
 - `authorAppearance(author, appearance)` per element - children passed in keep their author's rules. The host records each element's author itself.
 

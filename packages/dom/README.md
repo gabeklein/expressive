@@ -1,12 +1,20 @@
 <h1 align="center">@expressive/dom</h1>
 
 <p align="center">
-  MVC-native JSX rendering for the browser DOM.
+  MVC-native JSX rendering for the DOM - browser and server.
 </p>
 
 ---
 
-`@expressive/dom` renders Expressive MVC without React or Preact. Function components are renderer-stateless: they project props and MVC snapshots into DOM, while `Model.get()` supplies dependency tracking. Owned state lives on classes - a Component field or `<Component for>`.
+`@expressive/dom` renders Expressive MVC without React or Preact. State lives on classes - a Component field or `<Component for>` - and function components read it with `Model.get()`, re-rendering only for the fields they use.
+
+- Styles scoped to a component, with typed macros, conditions and CSS variables.
+- `renderToString` on the server, `hydrate` in the browser.
+- `<title>`, `<meta>` and `<link>` from any component.
+- Suspense, error boundaries and transitions that keep instances alive.
+- Hot reload that keeps state, through `@expressive/dom/vite`.
+
+For file routes, prerendering and server calls, start from [`@expressive/web`](https://www.npmjs.com/package/@expressive/web), which includes this package.
 
 ```bash
 npm install @expressive/mvc @expressive/dom
@@ -43,18 +51,9 @@ const unmount = render(
 );
 ```
 
-`style` recursively composes conditional class tokens and inline declarations. Strings become classes; objects merge left-to-right and render inline. Use `className` for a browser-specific class outside the composition. The `class` attribute spelling and CSS declaration strings are not supported.
+## Styles
 
-```tsx
-<button
-  className="external-widget"
-  style={[styles.button, active && 'active', { width }]}
-/>
-```
-
-`style` on a component automatically reaches its rendered host root, including through component, fragment, provider, portal, and collection boundaries. A fragment applies it to each host root. Forwarded style overrides the root's own, with the outermost caller winning. A component which reads its `style` prop while rendering owns placement, and nothing is forwarded. It receives a frozen object of the caller's inline declarations - spread, pluck or merge it freely; the caller's classes travel hidden with it. `className` applies to elements only.
-
-A component may register immutable maps with `style(Component, map)`. A `_name` entry is a rule, applied by a truthy `_name` attribute or a matching host tag and emitted as one class named after its source; nested inside a rule it opens a descendant scope. Component names never match - they do not survive minification. Bare keys are declarations, or macro calls where a macro owns the name, and those at the top of a map form a base rule applied to each of the component's host roots. Macros are methods of a `Style` subclass, whose `use()` returns the `style` resolving them; maps passed to `use()` hold rules for every component it styles, below each component's own; a function inside a map is a value, not a definition. `$name` keys apply a condition named by a `$name` field on the pack, or set a CSS variable any other `$name` field declares - with its value as the `:root` default, or a `--name` to use as is; a map may be a function receiving `var()` references to them. `_` attributes never reach the DOM, and `0` or `''` leaves a rule off. A map never reaches inside a child component; only the class chain inherits.
+`style(Component, map)` registers rules for the elements a component writes. A `_name` rule applies while the attribute is truthy, or to a matching tag; bare keys style the component's own roots.
 
 ```tsx
 import { Css } from '@expressive/dom';
@@ -67,19 +66,34 @@ function Button({ active }: { active: boolean }) {
 
 style(Button, {
   padding: 8,
+  ':hover': { opacity: 0.8 },
   _active: { fontWeight: 700 }
 });
 ```
 
-Register styles before the component's first render. A key resolves at its topmost definition, the subclass first; a macro returning its own name falls to the next definition down, then through any `default(value, key)` method. Unhandled keys reach the host, which joins arrays and rejects functions and objects - units belong to a macro, never a guess.
+A map never reaches inside a child component. A caller styles a child with a rule on its element - `<Button _wide />` - which beats the child's own. Extend `Css` to add macros, named conditions and variables.
 
-Inline style always beats classes; among classes, a caller's rule beats the callee's, and a rule carried through more component `style` props wins - independent of render order. `false`, `null`, and `undefined` omit an entry; `0` remains a macro argument.
+The `style` prop takes class names, declarations and nested arrays of both:
 
-`Component` retains the React adapter's semantics: fields read by `render()` are dependencies, owned instances mount and clean up with the DOM range, and an externally activated instance can be placed directly without transferring ownership.
+```tsx
+<button style={[active && 'active', { width }]} />
+```
 
-The first release includes keyed reconciliation, native events, refs, SVG, `<Component for>` providers, direct `has` / `map` collection rendering, portals, lazy components, error and suspense fallbacks, generated component appearance rules, and retention of committed content while `pending()` work suspends. It deliberately excludes standalone hooks, synthetic events, memo wrappers, streaming and build-time style extraction. `renderToString` from `@expressive/dom/server` renders markup and style rules without a DOM, and `hydrate()` adopts that markup in the browser.
+## Server rendering
 
-See [the DOM renderer guide](skills/expressive-dom/SKILL.md) for the API and constraints. This package targets browser DOM, with server rendering through `@expressive/dom/server`; native rendering and build-time expressive-jsx extraction are not included.
+```tsx
+import { renderToString } from '@expressive/dom/server';
+
+const { html, css, head } = await renderToString(<App />);
+```
+
+Suspended data and lazy components are awaited. In the browser, `hydrate(<App />, container)` adopts the markup in place.
+
+## Limits
+
+No hooks, synthetic events, streaming or build-time style extraction. React components do not render, and `@expressive/react` cannot share a page with it. Pre-1.0: minor releases may break.
+
+See [the DOM renderer guide](skills/expressive-dom/SKILL.md) for the full API.
 
 ## License
 

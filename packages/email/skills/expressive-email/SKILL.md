@@ -1,11 +1,15 @@
 ---
 name: expressive-email
-description: Build and render emails with @expressive/email - ordinary JSX and styles, rewritten as tables with inlined styles and a plain-text part. Use when writing email templates on @expressive/dom.
+description: Build and render emails with @expressive/email - ordinary JSX and styles, rewritten as tables with inlined styles and a plain-text part, previewed on a page as they will be sent. Use when writing, previewing, testing or rendering email templates on @expressive/dom or @expressive/web.
 ---
 
 # @expressive/email
 
-Templates are function components on the `@expressive/dom` JSX runtime (`jsxImportSource`). Styling is `style()` as in `expressive-dom`. `render` rewrites the result for email clients.
+Templates are function components on the `@expressive/dom` JSX runtime (`jsxImportSource`). Styling is `style()` as in `expressive-dom`. `render` rewrites the result for email clients, on a server or in a browser. Layout is checked in Gmail (web and iOS) and Apple's Mail on iOS - not yet in Outlook, Yahoo, AOL or Proton.
+
+```bash
+npm install @expressive/email @expressive/dom @expressive/mvc
+```
 
 ```tsx
 import { Button, Container, Css, Email, Text, render } from '@expressive/email';
