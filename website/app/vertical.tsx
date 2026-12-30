@@ -6,8 +6,9 @@ import { Community } from './community';
 import { Compare } from './compare';
 import { Brand } from './header';
 import { Playground } from './playground';
-import { framing, SECTIONS } from './sections';
+import { framing } from './sections';
 import { fade, style } from './style';
+import { Switcher } from './switcher';
 
 /** A section of the site: its `Index` is a landing page under a bar of its pages, and the rest are its docs. */
 export class Vertical extends Docs {
@@ -23,29 +24,13 @@ export class Vertical extends Docs {
   }
 
   protected Links() {
-    const here = framing(this.router.path);
-
     return (
       <>
+        <Switcher />
         <div _tools>
           <Search />
           <ThemeToggle />
         </div>
-        <nav _links aria-label="Site">
-          {SECTIONS.map(({ to, label }) => (
-            <Link
-              _link
-              _here={to == here?.to}
-              aria-current={to == here?.to || undefined}
-              key={to}
-              to={to}>
-              {label}
-            </Link>
-          ))}
-          <Link _link to="/examples">
-            Playground
-          </Link>
-        </nav>
       </>
     );
   }
@@ -91,25 +76,7 @@ style(Vertical, ($) => ({
       ':hover': { color: $.ink, background: $.fill }
     }
   },
-  _Links: {
-    _tools: { row: 8 },
-    _links: {
-      display: 'flex',
-      gap: 2,
-      padding: 2,
-      background: $.fill,
-      borderRadius: 9
-    },
-    _link: {
-      flex: 1,
-      padding: [5, 10],
-      borderRadius: 7,
-      textAlign: 'center',
-      color: $.soft,
-      ':hover': { color: $.ink }
-    },
-    _here: { color: $.ink, fontWeight: 500, background: $.paper }
-  }
+  _Links: { _tools: { row: 8 } }
 }));
 
 /** The section's pages in a line below the header, a folder of them in a menu. */
