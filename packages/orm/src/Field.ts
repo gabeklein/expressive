@@ -149,6 +149,19 @@ export declare namespace Field {
   type Object<T> = unknown extends T ? T : T extends null | undefined ? T : T & { readonly "~object"?: true };
 }
 
+export const UNSCOPED = new WeakSet<object>();
+
+/** Throw for a class with a `static subset` - before it joins a connection, or it would fail its parent too. */
+export function scoped(type: Function) {
+  if (!("subset" in type))
+    return;
+
+  const error = new Error(`${type.name} has a static subset, which no longer scopes it. Filter where it is used - see "Part of a table" in the orm guide.`);
+
+  UNSCOPED.add(error);
+  throw error;
+}
+
 export function updates({ update }: Field) {
   return typeof update == "function" ? update() : update;
 }

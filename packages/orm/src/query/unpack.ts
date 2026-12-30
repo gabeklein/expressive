@@ -2,7 +2,7 @@ import { INLINE, SHARED } from '../Connection';
 import { Field } from '../Field';
 import { allowed, answered, failed, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
-import { Builder, scope, viewed, whole as tableOf } from './Builder';
+import { Builder, viewed } from './Builder';
 import { Computed } from './Computed';
 import { Cond, type Expression, now, Parameter } from './Value';
 
@@ -230,7 +230,6 @@ async function run(root: Entity, input: unknown, args: unknown, rule: (type: Ent
 
       const proxy = builder.use(found, !!i && table.optional === true) as Record<string, unknown>;
 
-      scope(builder, tableOf(builder, proxy)!);
       proxies.push(proxy);
     }
 

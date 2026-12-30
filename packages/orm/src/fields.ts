@@ -1,6 +1,6 @@
 import { def } from '@expressive/mvc';
 
-import { Config, configure, Field, Fixed, Nullable, Omissible, Optional } from './Field';
+import { Config, configure, Field, Fixed, Nullable, Omissible, Optional, scoped } from './Field';
 import { now } from './query/Value';
 import { type Type } from './Type';
 
@@ -79,6 +79,8 @@ function field<T, F extends Field = Field>(
     let fields = FIELDS.get(type);
 
     if (!fields) {
+      scoped(type);
+
       const taken = typeof subject.toJSON != "function" ? "toJSON" : Object.hasOwn(subject, "columns") && "columns";
 
       if (taken)

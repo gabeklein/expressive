@@ -154,7 +154,7 @@ function found(type: object, key: string): Function | undefined {
     if (Object.prototype.hasOwnProperty.call(proto, key)) return method(proto, key);
 }
 
-const FILE_ONLY = ["Layout", "Index", "Default", "Fallback", "Catch"] as const;
+const FILE_ONLY = ["Frame", "Index", "Default", "Fallback", "Catch"] as const;
 
 /** Say once per class that it uses what only a file route has. */
 function idle(route: Route) {
@@ -170,8 +170,8 @@ function idle(route: Route) {
 
 /** What a file route shows - its hooks around the routes below, unless its class renders itself. Unmatched, it mounts none of them, as a scope the router sees through would. */
 function compose(route: Route, frame: () => Component.Node): Component.Node {
-  const { Layout, Index, Fallback, matched } = route;
-  const hooked = (Layout || Index || Fallback) && !declared(route, "render");
+  const { Frame, Index, Fallback, matched } = route;
+  const hooked = (Frame || Index || Fallback) && !declared(route, "render");
   const children = matched ? childrenOfRoute(route) : null;
   const given = matched && hooked ? children || EMPTY : children;
   const out = frame.call(given === declaredChildren(route) ? route : Object.create(route, { children: { value: given } }));
@@ -184,7 +184,7 @@ function compose(route: Route, frame: () => Component.Node): Component.Node {
   else if (children) content = children;
 
   if (Fallback) content = <Component fallback={<Fallback />}>{content}</Component>;
-  if (Layout) content = <Layout>{content}</Layout>;
+  if (Frame) content = <Frame>{content}</Frame>;
 
   return jsx(typeOf(out), { ...propsOf(out), children: content });
 }
@@ -211,15 +211,15 @@ function extend(self: Route) {
   });
 
   if (self.constructor !== Route)
-    for (const key of ["Layout", "Index", "Default"] as const)
+    for (const key of ["Frame", "Index", "Default"] as const)
       if (declared(self, key))
         (self as unknown as Record<string, Function>)[key] = function (this: Route, props: { children?: Component.Node }) {
-          const frames = DEV && key == "Layout" && !declared(self, "render");
+          const frames = DEV && key == "Frame" && !declared(self, "render");
           let read = false;
           const given = frames ? { ...props, get children() { return (read = true), props.children; } } : props;
           const content = place(self, declared(self, key)!.call(this, given), key);
 
-          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Layout`, () => read));
+          if (frames) afterPass(() => framing(self, self.constructor, `${self.constructor.name}: Frame`, () => read));
 
           return content;
         };
@@ -254,16 +254,16 @@ function shown(this: Route, error: Error) {
   return new Promise<void>(() => void (this.fallback = <Catch error={error} />));
 }
 
-/** Show a route's `Default` inside its `Layout` until the path changes - given the path below it that nothing matched. */
+/** Show a route's `Default` inside its `Frame` until the path changes - given the path below it that nothing matched. */
 function lost(this: Route) {
-  const { Layout } = this;
+  const { Frame } = this;
   const Default = this.Default!;
   const content = <Default path={this.router.match(this.path, "*")!.params["*"]} />;
   const outlet = own(<Route to="*" as={() => content} />);
 
   OWN.add(outlet as object);
 
-  return new Promise<void>(() => void (this.fallback = Layout ? <Layout>{outlet}</Layout> : content));
+  return new Promise<void>(() => void (this.fallback = Frame ? <Frame>{outlet}</Frame> : content));
 }
 
 /** Say once per class and place what a `<Route to>` there does wrong - a code route outside `render()`, or a placement in `Index` or `Default`. */
@@ -278,7 +278,7 @@ function warn(route: Route, where: string, to: string, placed?: boolean) {
   WARNED.set(type, seen);
   console.warn(
     placed
-      ? `${type.name}: <Route to="${to}" /> in ${where} places nothing - ${where == "Index" ? "Index shows only on its Route's own path" : "Default shows only where no route below matches"}. Place it in Layout or render().`
+      ? `${type.name}: <Route to="${to}" /> in ${where} places nothing - ${where == "Index" ? "Index shows only on its Route's own path" : "Default shows only where no route below matches"}. Place it in Frame or render().`
       : `${type.name}: <Route to="${to}"> in ${where} is a code route - routes in code belong to an overridden render(). Make it a file route, or place one with <Route to="${to}" />.`,
   );
 }
@@ -394,10 +394,9 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
     if (placement(node)) return named.has(props.to as string) ? own(jsx(Route, { label: props.label, meta: props.meta, children: named.get(props.to as string) }, key)) : null;
     if ((Route.is(typeOf(node)) && props.to) || props.children === undefined) return node;
 
-    const before = childrenOf(props.children);
-    const after = before.map(fill);
+    const after = inside(props.children, fill);
 
-    if (after.every((child, i) => child === before[i])) return node;
+    if (after === props.children) return node;
 
     const filled = jsx(typeOf(node), { ...props, children: after }, key);
 
@@ -408,8 +407,31 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
 
   const content = fill(tree);
 
-  return claims.length ? jsx(Fragment, { children: [content, ...claims] }) : content;
+  return claims.length ? beside(content, claims) : content;
 }
+
+/** Children with `fill` applied to each, the empty ones kept - a node's place among them is what it is known by. The same children where it changes none. */
+function inside(children: unknown, fill: (node: Component.Node) => Component.Node): Component.Node {
+  if (!Array.isArray(children)) return fill(children as Component.Node);
+
+  const after = children.map(child => inside(child, fill));
+
+  return after.some((child, i) => child !== children[i]) ? after : children;
+}
+
+/** Put routes after what a route returned - in the `<body>` of a document, which nothing may follow. */
+function beside(content: Component.Node, claims: Component.Node[]): Component.Node {
+  const type = isElement(content) && typeOf(content);
+  const props = propsOf(content);
+  const children = props.children as Component.Node;
+
+  if (type == "body") return jsx("body", { ...props, children: [children, claims] });
+  if (type == "html" && childrenOf(children).some(isBody)) return jsx("html", { ...props, children: inside(children, child => isBody(child) ? beside(child, claims) : child) });
+
+  return jsx(Fragment, { children: [content, ...claims] });
+}
+
+const isBody = (node: unknown) => isElement(node) && typeOf(node) == "body";
 
 /** The generated route that built a route class - none for other models. */
 export const hostOf = (model: Model) => HOSTS.get(model as Route);

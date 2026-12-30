@@ -8,6 +8,7 @@ import type { Boundary, Container, Fiber } from './fiber';
 import { hydrationOf, isComment, marker } from './host';
 import { complete } from './mount';
 import { reconcileChildren } from './reconcile';
+import { conceal, concealed } from './suspense';
 import { rootOf } from './host';
 import type { Host } from './host';
 import { activeRoot, within } from './host';
@@ -20,11 +21,6 @@ function mountPortal(value: VNode, parent: globalThis.Node, before: globalThis.N
   const root = { ...rootOf(host, container), waiting: activeRoot().waiting };
   const portalStart = root.host.marker(root, 'portal-root');
   const portalEnd = root.host.marker(root, '/portal-root');
-
-  if (value.props[LEAD]) container.prepend(portalStart, portalEnd);
-  else container.append(portalStart, portalEnd);
-
-  hydration.reserve(portalStart, portalEnd);
 
   const output: Fiber = {
     kind: 'portal',
@@ -42,6 +38,12 @@ function mountPortal(value: VNode, parent: globalThis.Node, before: globalThis.N
     portalEnd,
     root
   };
+
+  if (concealed(anchor)) conceal(output).append(portalStart, portalEnd);
+  else if (value.props[LEAD]) container.prepend(portalStart, portalEnd);
+  else container.append(portalStart, portalEnd);
+
+  hydration.reserve(portalStart, portalEnd);
 
   complete(output, () => {
     hydration.aside(() => reconcilePortal(output, value.props.children, context, boundary, appearance));

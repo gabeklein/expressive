@@ -1,7 +1,7 @@
 import { ALIAS, INLINE, SELECT } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder, readonly, rerun, RESOLVE, scope, viewed, VIEWS, whole } from './query/Builder';
+import { Builder, readonly, RESOLVE, viewed, VIEWS, whole } from './query/Builder';
 import { Computed } from './query/Computed';
 import { clause, type Query } from './query/Query';
 import { Cond, Parameter, QueryTemplate, Value } from './query/Value';
@@ -142,9 +142,9 @@ function keyed({ field, nullable }: Ref){
 }
 
 /** A field which throws as its class is read - thrown sooner, Model reports the instance as never activated. */
-function refuse(message: string){
+function refuse(error: unknown){
   return field(() => {
-    throw new Error(message);
+    throw error;
   });
 }
 
@@ -158,10 +158,17 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
       if (!within || within !== current)
         throw new Error(`A View's join is only read by its own fields - ${type.name}.${key} was read later.`);
 
-      const found = apart(() => type.fields).get(key);
+      let found: Field | undefined;
+
+      try {
+        found = apart(() => type.fields).get(key);
+      }
+      catch (error) {
+        return refuse(error);
+      }
 
       if (!found)
-        return refuse(`${type.name} has no column ${key}.`);
+        return refuse(new Error(`${type.name} has no column ${key}.`));
 
       const at = [...path, key];
 
@@ -169,7 +176,7 @@ function pick(type: Type.Class, join: number, path: string[], nullable: boolean)
         return pick(found.entity as Type.Class, join, at, nullable || found.nullable);
 
       if (found.absent)
-        return refuse(`${type.name}.${key} is a composite key - assign its parts, and key by them.`);
+        return refuse(new Error(`${type.name}.${key} is a composite key - assign its parts, and key by them.`));
 
       const ref: Ref = { join, path: at, field: found, nullable };
       const token = field((key, type) => derive(key, type, ref));
@@ -260,8 +267,6 @@ function attach(definition: Definition, { type, on }: Source, record: Recording)
       throw only();
   }
 
-  scope(builder, table);
-
   const added = [...builder.filters.children].filter(item => !before.has(item));
   const links = [...joins().filter(cond => !held.has(cond)), ...added].filter((item): item is Cond => (
     item instanceof Cond && reached.has(item.right)
@@ -331,15 +336,19 @@ function follow(type: Function, record: Recording){
   };
 
   const { form } = read();
+  const { builder } = record;
+  const { accept } = builder;
 
-  rerun(record.builder, () => {
+  builder.accept = args => {
     const next = read();
 
     if (next.form != form)
       throw new Error(`${type.name} joins by other conditions than when this query was built - build it again.`);
 
     record.values = next.values;
-  });
+
+    return accept.call(builder, args);
+  };
 }
 
 /**

@@ -116,11 +116,15 @@ function key(type: object){
   return served(type).schema!.key;
 }
 
+function failed({ message, code }: { message: string, code: string }){
+  return Object.assign(new Error(message), { name: "RemoteError", code });
+}
+
 async function ask(type: object, body: Values){
   const { data, error } = await served(type).send({ v: 1, ...body });
 
   if (error)
-    throw Object.assign(new Error(error.message), { name: "RemoteError", code: error.code });
+    throw failed(error);
 
   return data;
 }
@@ -155,10 +159,15 @@ function read(row: Values){
   return row;
 }
 
-function constraints(where: Values = {}){
+function constraints(type: Class, where: Values = {}){
   const found: [string, string, unknown?][] = [];
 
-  for (const key in where)
+  const { fields } = served(type).schema!;
+
+  for (const key in where) {
+    if (!Object.hasOwn(fields, key))
+      throw failed({ code: "unknown", message: `${type.name}.${key} isn't available to clients - it is internal, or not a stored property.` });
+
     for (const item of [where[key]].flat())
       if (item instanceof Where) {
         if (!item.skip)
@@ -168,6 +177,7 @@ function constraints(where: Values = {}){
         found.push([key, "IS NULL"]);
       else if (item !== undefined)
         found.push([key, "=", plain(item)]);
+  }
 
   return found;
 }
@@ -180,7 +190,7 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
 
   const rows: Values[] = await ask(type, {
     op: "select",
-    where: constraints(where),
+    where: constraints(type, where),
     limit: limit === Infinity ? undefined : limit,
     offset
   });

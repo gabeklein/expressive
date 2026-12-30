@@ -45,7 +45,7 @@ beforeEach(async () => {
   document.body.innerHTML = '<div></div>';
 
   class Site extends Route {
-    Layout({ children }: any) {
+    Frame({ children }: any) {
       return (
         <>
           <Search />
