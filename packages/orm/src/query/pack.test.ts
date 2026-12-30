@@ -492,7 +492,7 @@ describe("client query", () => {
     })).resolves.toEqual([{ id: 1, owner: "Ann" }]);
 
     expect(outlines).toHaveLength(1);
-    expect(outlines[0].match(/role = "admin"/g)).toHaveLength(2);
+    expect(outlines[0].match(/role = Admin.subset.role/g)).toHaveLength(2);
 
     expect(() => Query((where: Any) => where(pages).owner.role)).toThrow("Admin.role can't be used");
 

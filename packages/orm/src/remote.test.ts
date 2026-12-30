@@ -464,6 +464,12 @@ describe("handle", () => {
     await expect(server.select("post", [])).resolves.toMatchObject([{ title: "One" }, { title: "Two" }]);
     await expect(server.select("author", [])).resolves.toHaveLength(2);
 
+    Post.subset = { author: { name: "Ann" } };
+
+    await expect(select()).rejects.toMatchObject({ code: "failed" });
+    await expect(serve({ v: 1, op: "insert", type: "Post", data: { title: "Three", author: 2 } })).rejects.toMatchObject({ code: "failed" });
+    await expect(server.select("author", [])).resolves.toHaveLength(2);
+
     Post.subset = { note: null };
 
     await expect(select()).resolves.toEqual(["One"]);

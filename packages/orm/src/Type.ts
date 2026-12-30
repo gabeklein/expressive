@@ -640,9 +640,10 @@ abstract class Type extends Model {
    *
    * Scopes a subclass to part of a shared table - a subclass without fields of its own takes its parent's `table`.
    * In a `Query` each table added from the class, or joined through a relation to it, reaches only rows inside it, a left-joined one in its join.
-   * A value of `undefined` or an empty list, or a property which isn't a column, throws wherever the subset applies.
+   * A value of `undefined` or an empty list, or a property which isn't a column, throws wherever the subset applies - so does a relation given an object without an `id`.
+   * As a getter it is read for each statement, a built `Query` included. A `Query` throws when more than its values differ from when it was built.
    * An operator, such as `notEqual(1)`, scopes reads; an insert then throws, having no value to write.
-   * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`) and instance writes (`set`, `delete`) are not.
+   * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`), instance writes (`set`, `delete`) and an `insert` whose `conflict` mode takes over an existing row are not.
    * `Insert` still types the fields as required.
    *
    * @example
