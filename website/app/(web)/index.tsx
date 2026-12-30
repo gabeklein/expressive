@@ -3,6 +3,7 @@ import api from '../home/snippets/web/api.ts?snippet';
 import guide from '../home/snippets/web/guide.tsx?snippet';
 import post from '../home/snippets/web/post.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
+import { PostResult } from '../results';
 import { Vertical } from '../vertical';
 
 export default class Web extends Vertical {
@@ -32,7 +33,12 @@ export default class Web extends Vertical {
         about="Pages from files, typed calls to the server, MDX and static prerendering, on classes you already know. This site is built with it."
         install="npm install @expressive/web @expressive/mvc"
         playground
-        demo={<Snippet of={post} />}>
+        demo={
+          <>
+            <Snippet of={post} />
+            <PostResult />
+          </>
+        }>
         <Feature
           shaded
           title="Routes are classes."

@@ -88,7 +88,8 @@ style(Compare, ($) => ({
     color: $.soft
   },
   _pill: {
-    padding: [4, 10],
+    padding: [4, 6],
+    $lg: { paddingInline: 10 },
     borderRadius: 99,
     fontFamily: $.mono,
     fontSize: '0.75rem',

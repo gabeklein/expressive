@@ -3,6 +3,7 @@ import relations from '../home/snippets/orm/relations.ts?snippet';
 import rows from '../home/snippets/orm/rows.ts?snippet';
 import user from '../home/snippets/orm/user.ts?snippet';
 import { Feature, Landing, Ways } from '../landing';
+import { UserResult } from '../results';
 import { Vertical } from '../vertical';
 
 export default class Orm extends Vertical {
@@ -24,7 +25,12 @@ export default class Orm extends Vertical {
         }
         about="Declare columns as fields, then query, relate and watch rows as live objects. There is no schema file and no code to generate. SQLite to start with, Postgres when you need it."
         install="npm install @expressive/sql @expressive/mvc"
-        demo={<Snippet of={user} />}>
+        demo={
+          <>
+            <Snippet of={user} />
+            <UserResult />
+          </>
+        }>
         <Feature
           shaded
           title="Rows are Models."

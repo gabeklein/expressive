@@ -54,6 +54,7 @@ export function Landing({
       <Background />
       <main>
         <Hero
+          brief
           kicker={kicker}
           title={title}
           about={about}
@@ -70,7 +71,7 @@ export function Landing({
         </Hero>
         {children}
       </main>
-      <Footer />
+      <Footer name={`Expressive ${name}`} docs={`${at}/getting-started`} />
     </>
   );
 }
@@ -134,16 +135,26 @@ style(Feature, ($) => ({
 /** An example running in place. */
 export class Running extends Component {
   of = '';
-  height = 420;
+  height = 280;
   runs = 0;
 
+  /** Only ever taller, so the page below holds still. */
+  fit(height: number) {
+    this.height = Math.max(this.height, Math.ceil(height) + 2);
+  }
+
   render() {
-    const { height, is, of, runs } = this;
+    const { fit, height, is, of, runs } = this;
 
     return (
       <>
         <div _stage style={{ height: `${height}px` }}>
-          <Frame key={runs} of={of} label={plainly(LABELS[of])} />
+          <Frame
+            key={runs}
+            of={of}
+            label={plainly(LABELS[of])}
+            fit={fit}
+          />
           <Actions of={of} restart={() => is.runs++} />
         </div>
         <Open example={of} />
@@ -156,9 +167,9 @@ style(Running, ($) => ({
   _stage: {
     position: 'relative',
     overflow: 'hidden',
-    background: $.paper,
+    background: $.raised,
     edge: true,
-    borderRadius: 8
+    borderRadius: $.radius
   }
 }));
 
@@ -192,7 +203,10 @@ style(Ways, ($) => ({
   _list: {
     display: 'grid',
     gap: 16,
-    $md: { gridTemplateColumns: '1fr 1fr' }
+    $md: {
+      gridTemplateColumns: '1fr 1fr',
+      ':has(> :nth-child(3):last-child)': { gridTemplateColumns: 'repeat(3, 1fr)' }
+    }
   },
   _way: {
     display: 'grid',

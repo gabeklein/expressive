@@ -1,7 +1,7 @@
 import { Model } from '@expressive/mvc';
 
 import { Icon } from './icon';
-import { fade, style } from './style';
+import { style } from './style';
 
 export const DISCORD = 'https://discord.gg/EBWC7HyTBd';
 export const GITHUB = 'https://github.com/gabeklein/expressive';
@@ -83,9 +83,8 @@ style(Community, ($) => ({
     height: 36,
     fontSize: '0.875rem',
     fontWeight: 500,
-    background: fade($.fill, 50),
-    edge: true,
-    ':hover': { background: $.fill },
+    color: $.soft,
+    ':hover': { color: $.ink, background: $.fill },
     _span: { display: 'none', $xl: { display: 'inline' } },
     _small: { display: 'none', $xl: { display: 'inline' } },
     $xl: { width: 'auto', padding: [0, 10] }

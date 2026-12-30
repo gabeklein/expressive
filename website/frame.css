@@ -1,0 +1,10 @@
+/* One shown among a page's own code takes that code's background, and leaves the telling to the page. */
+html:root[data-quiet] {
+  --bg: light-dark(#f3f4f6, #191919);
+  --surface: light-dark(#fafafa, #121212);
+}
+
+[data-quiet] .container > h1 + p,
+[data-quiet] .container > small {
+  display: none;
+}

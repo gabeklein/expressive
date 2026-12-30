@@ -4,7 +4,7 @@ import { Component, get, ref } from '@expressive/mvc';
 import { Community } from './community';
 import { Icon } from './icon';
 import { SECTIONS, within } from './sections';
-import { style } from './style';
+import { fade, style } from './style';
 
 /** Names the section being read, over a menu of them all. */
 export class Switcher extends Component {
@@ -86,7 +86,8 @@ style(Switcher, ($) => ({
     display: 'flex',
     alignItems: 'center',
     gap: 6,
-    padding: [6, 10],
+    height: 36,
+    padding: [0, 10],
     fontSize: '0.875rem',
     fontWeight: 600,
     color: $.ink,
@@ -101,11 +102,13 @@ style(Switcher, ($) => ({
     inset: ['calc(100% + 6px)', 12, 'auto'],
     fontSize: '0.875rem',
     padding: 6,
-    background: $.paper,
+    background: $.raised,
     edge: true,
     borderRadius: 10,
-    boxShadow: '0 12px 24px rgb(0 0 0 / 0.12)',
-    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', 0], width: 300 }
+    boxShadow: '0 12px 32px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.5))',
+    animation: 'settle 120ms ease-out',
+    $still: { animation: 'none' },
+    $md: { inset: ['calc(100% + 6px)', 'auto', 'auto', -6], width: 300 }
   },
   _item: {
     display: 'grid',
@@ -114,7 +117,11 @@ style(Switcher, ($) => ({
     borderRadius: 7,
     ':hover': { background: $.fill }
   },
-  _here: { background: $.fill },
+  _here: {
+    background: fade($.accent, 12),
+    ':hover': { background: fade($.accent, 12) },
+    _strong: { color: $.accent }
+  },
   _community: { row: true, $md: { display: 'none' } },
   _place: { padding: [8, 10], color: $.soft },
   _strong: { fontWeight: 600, color: $.ink },

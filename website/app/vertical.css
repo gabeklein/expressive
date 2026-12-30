@@ -30,6 +30,18 @@
   top: 56px;
 }
 
+/* The display face, as on every home page. */
+#docs article h1 {
+  font: 700 2rem/1.2 Rubik, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+/* As wide as the text above it. */
+#docs article h2::after {
+  inset-inline: 16px;
+  height: 1px;
+}
+
 @media (max-width: 1279px) {
   #docs > div {
     --mdx-offset: 120px;
@@ -47,8 +59,21 @@
     border: 0;
   }
 
+  #docs > div > header button {
+    margin: -12px;
+    padding: 12px;
+  }
+
   #docs > div > aside {
     height: calc(100dvh - 56px);
     background: var(--mdx-paper);
   }
+}
+
+/* Code scrolled below the copy button fades out before it. */
+#docs article button[aria-label^='Cop'] {
+  background: var(--mdx-raised);
+  box-shadow:
+    -10px 0 8px 2px var(--mdx-raised),
+    8px 0 0 2px var(--mdx-raised);
 }

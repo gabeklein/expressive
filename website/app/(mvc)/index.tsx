@@ -2,6 +2,7 @@ import { Snippet } from '../home/snippet';
 import cart from '../home/snippets/mvc/cart.ts?snippet';
 import provide from '../home/snippets/mvc/provide.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
+import { CartResult } from '../results';
 import { Vertical } from '../vertical';
 
 export default class Mvc extends Vertical {
@@ -34,7 +35,12 @@ export default class Mvc extends Vertical {
         about="Fields are the state and methods are the handlers. Whatever read a value updates when it changes, in the React app you already have or with nothing to render at all."
         install="npm install @expressive/mvc @expressive/react"
         playground
-        demo={<Snippet of={cart} />}>
+        demo={
+          <>
+            <Snippet of={cart} />
+            <CartResult />
+          </>
+        }>
         <Feature
           shaded
           title="A component is a class."
@@ -57,7 +63,7 @@ export default class Mvc extends Vertical {
           about="With @expressive/steps every method is a step. If one fails, what the others did is undone, newest first. Decline this order to see it."
           to="/mvc/steps/getting-started"
           more="About steps">
-          <Running of="steps/checkout" height={620} />
+          <Running of="steps/checkout" />
         </Feature>
         <Ways
           title="Pick a way in."

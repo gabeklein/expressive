@@ -7,6 +7,8 @@ import { style } from './style';
 export class Frame extends Component {
   of = '';
   label = '';
+  /** Told how tall the example is, which then leaves out its own introduction. */
+  fit?: (height: number) => void = undefined;
   ready = false;
   scheme = new Scheme();
   frame = ref<HTMLIFrameElement>();
@@ -16,6 +18,25 @@ export class Frame extends Component {
   }
 
   protected new() {
+    this.get(({ fit, ready }) => {
+      if (!fit || !ready) return;
+
+      const { body, documentElement } = this.document;
+      const root = body.querySelector<HTMLElement>('#root')!;
+      const observer = new ResizeObserver(() => {
+        const { paddingTop, paddingBottom } = getComputedStyle(body);
+
+        if (root.offsetHeight)
+          fit(
+            root.offsetHeight + parseFloat(paddingTop) + parseFloat(paddingBottom)
+          );
+      });
+
+      documentElement.dataset.quiet = '';
+      observer.observe(root);
+      return () => observer.disconnect();
+    });
+
     this.get(({ ready, scheme: { dark } }) => {
       if (ready)
         this.document.documentElement.dataset.theme = dark ? 'dark' : 'light';

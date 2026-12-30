@@ -56,7 +56,7 @@ style(Gallery, ($) => ({
   _Index: {
     _stage: {
       position: 'relative',
-      height: 420,
+      height: 520,
       overflow: 'hidden',
       edge: true,
       borderRadius: 8

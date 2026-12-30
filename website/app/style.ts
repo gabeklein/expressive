@@ -12,6 +12,8 @@ export class Site extends Theme {
   readonly $md = '@media (min-width: 768px)';
   readonly $lg = '@media (min-width: 1024px)';
   readonly $xl = '@media (min-width: 1280px)';
+  /** A finger, not a mouse. */
+  readonly $coarse = '@media (pointer: coarse)';
   readonly $still = '@media (prefers-reduced-motion: reduce)';
 
   pill([block, inline]: [number, number]) {

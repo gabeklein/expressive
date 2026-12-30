@@ -15,6 +15,8 @@ interface Props {
   links: Component.Node;
   note?: string;
   facts: string;
+  /** No taller than it has to be on a large screen. */
+  brief?: boolean;
   /** Beside the pitch. */
   children?: Component.Node;
 }
@@ -28,10 +30,11 @@ export function Hero({
   links,
   note,
   facts,
+  brief,
   children
 }: Props) {
   return (
-    <section id="hero">
+    <section id="hero" _brief={brief}>
       <Aurora />
       <div _grid>
         <div _pitch>
@@ -40,10 +43,10 @@ export function Hero({
             <span _title>{title}</span>
           </h1>
           <p>{about}</p>
+          <div _links>{links}</div>
         </div>
         <div _demo>{children}</div>
         <div>
-          <div _links>{links}</div>
           <div _commands>
             <Copy label="Add to your app" command={install} />
             <Copy
@@ -69,6 +72,7 @@ style(Hero, ($) => ({
       padding: [0, 50]
     }
   },
+  _brief: { $lg: { minHeight: 'min(820px, calc(100vh - 56px))' } },
   _grid: {
     position: 'relative',
     display: 'grid',
@@ -81,8 +85,8 @@ style(Hero, ($) => ({
     $lg: {
       gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 0.92fr)',
       alignItems: 'center',
-      gap: 48,
-      maxWidth: 1020,
+      gap: [32, 48],
+      maxWidth: 1080,
       padding: [96, 0]
     }
   },
@@ -109,34 +113,26 @@ style(Hero, ($) => ({
   _links: {
     display: 'flex',
     flexWrap: 'wrap',
-    justifyContent: 'center',
     gap: 12,
-    margin: [64, 0, 32],
-    $lg: { justifyContent: 'start', marginTop: 0 }
+    marginTop: 32
   },
   _commands: {
     display: 'grid',
     gap: 8,
-    maxWidth: 448,
-    margin: [0, 'auto'],
-    $lg: { margin: 0 }
+    maxWidth: 448
   },
   _note: {
     maxWidth: 448,
-    margin: [16, 'auto', 0],
-    textAlign: 'center',
+    marginTop: 16,
     fontSize: '0.875rem',
-    color: $.soft,
-    $lg: { marginInline: 0 }
+    color: $.soft
   },
   _facts: {
     maxWidth: 448,
-    margin: [8, 'auto', 0],
-    textAlign: 'center',
+    marginTop: 12,
     fontFamily: $.mono,
     fontSize: '0.75rem',
-    color: fade($.soft, 80),
-    $lg: { marginInline: 0 }
+    color: $.soft
   }
 }));
 

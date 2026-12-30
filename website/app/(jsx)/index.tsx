@@ -3,6 +3,7 @@ import main from '../home/snippets/jsx/main.tsx?snippet';
 import source from '../home/snippets/jsx/plan.tsx?snippet';
 import receipt from '../home/snippets/jsx/receipt.tsx?snippet';
 import { Feature, Landing, Running, Ways } from '../landing';
+import { CounterResult } from '../results';
 import { Vertical } from '../vertical';
 import { Plan } from './plan';
 
@@ -28,16 +29,21 @@ export default class Jsx extends Vertical {
         about="A small renderer for class components, styles written beside them as plain objects, and the same JSX for email."
         install="npm install @expressive/dom @expressive/mvc"
         playground
-        demo={<Snippet of={main} />}>
+        demo={
+          <>
+            <Snippet of={main} />
+            <CounterResult />
+          </>
+        }>
         <Feature
           shaded
           title="Styles belong to a component."
-          about="An attribute such as _on turns a rule on. Nothing leaks out, and there are no class names to invent. This one runs from the code below it."
+          about="An attribute such as _on turns a rule on. Nothing leaks out, and there are no class names to invent. This one runs below its markup and rules."
           to="/jsx/styling"
           more="About styling">
-          <Plan />
-          <br />
           <Snippet of={source} />
+          <br />
+          <Plan />
         </Feature>
         <Feature
           flip
@@ -53,7 +59,7 @@ export default class Jsx extends Vertical {
           about="Every Component carries a boundary for both, so there is no wrapper to put around it."
           to="/jsx/playground"
           more="More to run">
-          <Running of="component/suspense" height={520} />
+          <Running of="component/suspense" />
         </Feature>
         <Ways
           title="Where to go."

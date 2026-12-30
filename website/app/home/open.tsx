@@ -1,6 +1,5 @@
 import { Link } from '@expressive/web';
 
-import { fade } from '../style';
 import { style } from './style';
 
 export function Open({ example }: { example: string }) {
@@ -19,7 +18,7 @@ style(Open, ($) => ({
   _link: {
     fontSize: '0.875rem',
     fontWeight: 500,
-    color: fade($.ink, 50),
+    color: $.soft,
     ':hover': { color: $.ink }
   }
 }));
