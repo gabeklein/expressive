@@ -735,7 +735,31 @@ const admins = User.query((user, where) => {
 console.log(String(admins));
 ```
 
-`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
+`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL - in a condition, kept within that condition by parentheses. `Memory` runs everything but raw SQL.
+
+A table of a class with a `static subset` reaches only its rows, in a select, count, update or delete:
+
+```ts
+class Admin extends User {
+  static subset = { role: "admin" };
+}
+
+await Query(where => {
+  const admin = where(Admin);
+
+  where(admin).update({ age: 40 });
+});
+```
+
+- No condition widens it - a group of alternatives applies within it.
+- A left-joined table is scoped in its join: a row it leaves without a match is kept.
+- A relation to such a class finds only rows inside it. One outside is missing, as when an entity loads it: a required relation drops the row from the query, a nullable one reads `undefined`.
+- An insert takes the subset's values over those given.
+- An update may write a column the subset names, as `Admin.update(filter, data)` may, moving the row out of it.
+- An operator, such as `{ age: greaterThan(17) }`, scopes too, but an insert throws - it has no value to write.
+- A value of `undefined` or an empty list, or a property which isn't a column, throws - from the class's statics too, wherever they apply the subset. So does a relation given fields to match, `{ team: { name: "Core" } }`: give an id or an entity.
+- A `static get subset()` is read for each run, so a template built for one tenant reads the next one's rows. When its properties, operators, list lengths or `null`s differ from when the query was built, the run throws - build it again.
+- Writes by id are not scoped, in a `Query` or out: `update(id)`, `delete(id)`, an entity's `set` and `delete`, and on the server an `insert` whose `conflict` mode takes over a row outside the subset.
 
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 

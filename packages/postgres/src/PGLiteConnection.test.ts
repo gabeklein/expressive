@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, notIn, notNull, num, one, orNull, Query, str, Type, uuid } from '@expressive/orm';
+import { asc, bool, date, desc, greaterThan, index, isIn, lessThan, now, isLike, isNull, json, key, notIn, notNull, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -3457,5 +3457,651 @@ describe("recency", () => {
     const [first] = await Item.query({ group: 1 }, 1);
 
     expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
+  })
+})
+
+describe("subset", () => {
+  const born = new Date(1000);
+
+  async function ready(){
+    class Team extends Type {
+      name = str();
+    }
+
+    class User extends Type {
+      name = str();
+      role = str();
+      age = num();
+      born = date();
+      team = one(Team, null);
+    }
+
+    class Admin extends User {
+      static subset = { role: "admin" };
+    }
+
+    class Post extends Type {
+      title = str();
+      author = one(Admin);
+      editor = one(Admin, null);
+    }
+
+    await TestConnection.new([Team, User, Post]);
+
+    const team = await Team.insert({ name: "Core" });
+
+    await User.insert({ name: "Ann", role: "admin", age: 40, born, team: team.id });
+    await User.insert({ name: "Bob", role: "user", age: 40, born: new Date(2000) });
+    await User.insert({ name: "Cam", role: "admin", age: 20, born: new Date(3000) });
+
+    await Post.insert({ title: "One", author: 1, editor: 2 });
+    await Post.insert({ title: "Two", author: 3, editor: 1 });
+    await Post.insert({ title: "Three", author: 2 });
+
+    const users = async () => (await User.query({ id: asc() })).map(({ name, role, age }) => `${name} ${role} ${age}`);
+
+    return { Team, User, Admin, Post, users };
+  }
+
+  it("will scope a select and a count", async () => {
+    const { Admin } = await ready();
+
+    const names = Query(where => {
+      const admin = where(Admin);
+      where(admin.id).asc();
+      return admin.name;
+    });
+
+    await expect(names).resolves.toEqual(["Ann", "Cam"]);
+    await expect(Query(where => void where(Admin))).resolves.toBe(2);
+    await expect(Admin.query(({ age }, where) => void where(age).equal(40))).resolves.toMatchObject([{ name: "Ann" }]);
+    await expect(Admin.query(admin => admin.name).one()).resolves.toBe("Ann");
+    await expect(Admin.count()).resolves.toBe(2);
+    await expect(Query(where => {
+      const admin = where(Admin);
+      where(admin.id).desc();
+      where(1);
+      return admin.name;
+    })).resolves.toEqual(["Cam"]);
+  })
+
+  it("will not widen by a group or another condition on its column", async () => {
+    const { Admin } = await ready();
+
+    await expect(Query(where => {
+      const admin = where(Admin);
+      where(where(admin.age).equal(40), where(admin.role).equal("user"));
+      return admin.name;
+    })).resolves.toEqual(["Ann"]);
+
+    await expect(Query(where => {
+      const admin = where(Admin);
+      where(admin.role).equal("user");
+      return admin.name;
+    })).resolves.toEqual([]);
+  })
+
+  it("will scope a template", async () => {
+    const { Admin } = await ready();
+
+    const aged = Query(where => (age: number) => {
+      const admin = where(Admin);
+      where(admin.age).equal(age);
+      return admin.name;
+    });
+
+    await expect(aged(40)).resolves.toEqual(["Ann"]);
+    await expect(aged(20)).resolves.toEqual(["Cam"]);
+  })
+
+  it("will scope an update", async () => {
+    const { Admin, users } = await ready();
+
+    await expect(Query(where => {
+      where(where(Admin)).update({ age: 9 });
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Ann admin 9", "Bob user 40", "Cam admin 9"]);
+  })
+
+  it("will let an update write its column, as the static does", async () => {
+    const { Admin, users } = await ready();
+
+    await expect(Query(where => {
+      const admin = where(Admin);
+      where(admin.age).equal(40);
+      where(admin).update({ role: "user" });
+    })).resolves.toBe(1);
+
+    await expect(Admin.update({ age: 20 }, { role: "user" })).resolves.toBe(1);
+
+    expect(await users()).toEqual(["Ann user 40", "Bob user 40", "Cam user 20"]);
+  })
+
+  it("will scope a delete", async () => {
+    const { Admin, Post, users } = await ready();
+    await Post.delete({ title: isLike("%") });
+
+    await expect(Query(where => {
+      where(where(Admin)).delete();
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Bob user 40"]);
+  })
+
+  it("will scope a joined table", async () => {
+    const { User, Admin } = await ready();
+
+    await expect(Query(where => {
+      const user = where(User);
+      const admin = where(Admin);
+
+      where(admin.age).equal(user.age);
+      where(user.id).asc();
+
+      return { user: user.name, admin: admin.name };
+    })).resolves.toEqual([
+      { user: "Ann", admin: "Ann" },
+      { user: "Bob", admin: "Ann" },
+      { user: "Cam", admin: "Cam" }
+    ]);
+
+    await expect(Query(where => {
+      const a = where(Admin);
+      const b = where(Admin);
+
+      where(b.born).over(a.born);
+
+      return { a: a.name, b: b.name };
+    })).resolves.toEqual([{ a: "Ann", b: "Cam" }]);
+  })
+
+  it("will scope a left join in its join", async () => {
+    const { User, Admin } = await ready();
+
+    await expect(Query(where => {
+      const user = where(User);
+      const admin = where(Admin, true);
+
+      where(admin.id).equal(user.id);
+      where(user.id).asc();
+
+      return { user: user.name, admin: admin.name };
+    })).resolves.toEqual([
+      { user: "Ann", admin: "Ann" },
+      { user: "Bob", admin: undefined },
+      { user: "Cam", admin: "Cam" }
+    ]);
+  })
+
+  it("will scope a write through a join", async () => {
+    const { User, Admin, Post, users } = await ready();
+
+    await expect(Query(where => {
+      const user = where(User);
+      const admin = where(Admin);
+
+      where(admin.id).equal(user.id);
+      where(user).update({ age: 1 });
+    })).resolves.toBe(2);
+
+    await expect(Query(where => {
+      const user = where(User);
+      const admin = where(Admin, true);
+
+      where(admin.id).equal(user.id);
+      where(admin).update({ age: 2 });
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Ann admin 2", "Bob user 40", "Cam admin 2"]);
+
+    await Post.delete({ title: isLike("%") });
+
+    await expect(Query(where => {
+      const user = where(User);
+      const admin = where(Admin, true);
+
+      where(admin.id).equal(user.id);
+      where(admin).delete();
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Bob user 40"]);
+  })
+
+  it("will treat a related row outside it as missing", async () => {
+    const { Post } = await ready();
+
+    await expect(Query(where => {
+      const post = where(Post);
+
+      where(post.id).asc();
+
+      return { title: post.title, by: post.author.name, editor: post.editor.name };
+    })).resolves.toEqual([
+      { title: "One", by: "Ann", editor: undefined },
+      { title: "Two", by: "Cam", editor: "Ann" }
+    ]);
+
+    await expect(Query(where => where(Post).title)).resolves.toHaveLength(3);
+  })
+
+  it("will load a related row outside it as missing", async () => {
+    const { Admin, Post } = await ready();
+    const [one, , three] = await Post.where({ id: asc() });
+
+    expect(one.author).toBeInstanceOf(Admin);
+    expect(one.editor).toBeUndefined();
+    expect(three.author).toBeUndefined();
+  })
+
+  it("will fill an insert", async () => {
+    const { Admin, users } = await ready();
+
+    await Query(where => {
+      where(Admin, { name: "Dee", role: "user", age: 1, born });
+    });
+
+    await Query(where => {
+      where(Admin, { name: "Eli", role: "user", age: 2, born }, { name: "Fay", role: "user", age: 3, born });
+    });
+
+    expect((await users()).slice(3)).toEqual(["Dee admin 1", "Eli admin 2", "Fay admin 3"]);
+  })
+
+  it("will encode its values", async () => {
+    const { Team, User } = await ready();
+
+    const team = await Team.get(1);
+    const named = (subset: Record<string, unknown>) => {
+      class Some extends User {
+        static subset = subset;
+      }
+
+      return Query(where => {
+        const some = where(Some);
+        where(some.id).asc();
+        return some.name;
+      });
+    };
+
+    await expect(named({ born })).resolves.toEqual(["Ann"]);
+    await expect(named({ team })).resolves.toEqual(["Ann"]);
+    await expect(named({ team: 1 })).resolves.toEqual(["Ann"]);
+    await expect(named({ team: null })).resolves.toEqual(["Bob", "Cam"]);
+    await expect(named({ team: isNull() })).resolves.toEqual(["Bob", "Cam"]);
+    await expect(named({ team: [notNull(), asc()] })).resolves.toEqual(["Ann"]);
+    await expect(named({ born: greaterThan(born) })).resolves.toEqual(["Bob", "Cam"]);
+    await expect(named({ born: lessThan(now) })).resolves.toEqual(["Ann", "Bob", "Cam"]);
+    await expect(named({ born: isIn([born, new Date(3000)]), age: 20 })).resolves.toEqual(["Cam"]);
+    await expect(named({ role: notEqual("admin") })).resolves.toEqual(["Bob"]);
+    await expect(named({ name: isLike("%m") })).resolves.toEqual(["Cam"]);
+  })
+
+  it("will refuse a subset which can't scope", async () => {
+    const { User, users } = await ready();
+    const before = await users();
+    const row = { name: "Dee", role: "user", age: 1, born };
+
+    for (const subset of [{ role: undefined }, { role: equal(undefined) }, { role: [] }, { rank: 1 }] as Record<string, unknown>[]) {
+      class Some extends User {
+        static subset = subset;
+      }
+
+      const message = `Some.subset.${Object.keys(subset)[0]} needs a column and a value.`;
+
+      expect(() => Query(where => where(Some).name)).toThrow(message);
+      expect(() => Query(where => void where(Some, row))).toThrow(message);
+      expect(() => Some.query(some => some.name)).toThrow(message);
+      expect(() => Some.get(1)).toThrow(message);
+      expect(() => Some.new(row)).toThrow(message);
+
+      for (const run of [
+        () => Some.query(),
+        () => Some.query({ age: 40 }, 1, { id: 1 } as any),
+        () => Some.where(true),
+        () => Some.load(),
+        () => Some.one(),
+        () => Some.count(),
+        () => Some.update({ age: 40 }, { age: 1 }),
+        () => Some.delete({ age: 40 }),
+        () => Some.insert(row),
+        () => Some.insert({ ...row, id: 1 } as any, { conflict: "update" })
+      ])
+        await expect((async () => await run())()).rejects.toThrow(message);
+    }
+
+    expect(await users()).toEqual(before);
+  })
+
+  it("will refuse an insert for a subset holding a condition", async () => {
+    const { User, users } = await ready();
+    const row = { name: "Dee", role: "user", age: 1, born };
+
+    class Some extends User {
+      static subset: Record<string, unknown> = { team: notEqual(2) };
+    }
+
+    const message = "Some.subset.team is a condition - an insert needs a value.";
+
+    expect(() => Query(where => void where(Some, row))).toThrow(message);
+    expect(() => Some.new(row)).toThrow(message);
+    await expect(Some.insert(row)).rejects.toThrow(message);
+    await expect(Some.query()).resolves.toMatchObject([{ name: "Ann" }]);
+
+    expect(await users()).toHaveLength(3);
+  })
+
+  it("will refuse a relation matched by other fields", async () => {
+    const { Team, User, users } = await ready();
+    const row = { name: "Dee", role: "user", age: 1, born };
+
+    for (const team of [{ name: "Core" }, { name: undefined }, { id: undefined, name: "Core" }, notEqual({ name: "Core" }), isIn([1, { name: "Core" }])]) {
+      class Some extends User {
+        static subset = { team };
+      }
+
+      const message = "Some.subset.team is a relation - it needs an id or an entity, not other fields to match.";
+
+      expect(() => Query(where => where(Some).name)).toThrow(message);
+      await expect(Some.query()).rejects.toThrow(message);
+      await expect(Some.count()).rejects.toThrow(message);
+      await expect(Some.delete({ age: 40 })).rejects.toThrow(message);
+
+      if ("name" in team) {
+        expect(() => Query(where => void where(Some, row))).toThrow(message);
+        await expect(Some.insert(row)).rejects.toThrow(message);
+      }
+    }
+
+    await expect(Team.count()).resolves.toBe(1);
+    expect(await users()).toHaveLength(3);
+  })
+
+  it("will read a subset again for each run", async () => {
+    const { User } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const as = <T>(next: string, run: () => T) => {
+      role = next;
+      return run();
+    };
+
+    const names = Query(where => {
+      const mine = where(Mine);
+      where(mine.id).asc();
+      return mine.name;
+    });
+
+    const aged = Query(where => (age: number) => {
+      const mine = where(Mine);
+      where(mine.age).equal(age);
+      return mine.name;
+    });
+
+    const inner = Query(where => (age: number) => {
+      const user = where(User);
+      const mine = where(Mine);
+
+      where(mine.id).equal(user.id);
+      where(user.age).equal(age);
+
+      return mine.name;
+    });
+
+    const left = Query(where => (age: number) => {
+      const user = where(User);
+      const mine = where(Mine, true);
+
+      where(mine.id).equal(user.id);
+      where(user.age).equal(age);
+      where(user.id).asc();
+
+      return { mine: mine.name };
+    });
+
+    await expect(as("admin", () => names.get())).resolves.toEqual(["Ann", "Cam"]);
+    await expect(as("user", () => names.get())).resolves.toEqual(["Bob"]);
+    await expect(as("none", () => names)).resolves.toEqual([]);
+
+    const runs = [
+      as("admin", () => aged(40).get()),
+      as("user", () => aged(40).get()),
+      as("admin", () => inner(40).get()),
+      as("user", () => inner(40).get()),
+      as("admin", () => left(40).get()),
+      as("user", () => left(40).get()),
+      as("none", () => aged(40).get())
+    ];
+
+    await expect(Promise.all(runs)).resolves.toEqual([
+      ["Ann"], ["Bob"],
+      ["Ann"], ["Bob"],
+      [{ mine: "Ann" }, { mine: undefined }], [{ mine: undefined }, { mine: "Bob" }],
+      []
+    ]);
+  })
+
+  it("will write by the subset as each run finds it", async () => {
+    const { User, users } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const grow = Query(where => (age: number) => {
+      const mine = where(Mine);
+      where(mine.age).over(age);
+      where(mine).update({ age: 1 });
+    });
+
+    const add = Query(where => (name: string) => {
+      const mine = where(Mine);
+      where(mine.name).equal(name);
+      where(Mine, { name: "New", role: "x", age: 2, born });
+    });
+
+    role = "user";
+    await expect(grow(0)).resolves.toBe(1);
+    await expect(add("Bob")).resolves.toBe(1);
+    await expect(add("Ann")).resolves.toBe(0);
+
+    expect(await users()).toEqual(["Ann admin 40", "Bob user 1", "Cam admin 20", "New user 2"]);
+  })
+
+  it("will take arguments beside a subset", async () => {
+    const { User, users } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const find = Query((where, { add, div }) => (over: number, a: number, b: number, name: string) => {
+      const user = where(User);
+      const mine = where(Mine, true);
+
+      where(mine.id).equal(user.id);
+      where(user.age).over(div(over, 2));
+      where(user.age).in([a, add(b, 1)]);
+      where(user.name).not(name);
+      where(user.id).asc();
+
+      return { user: user.name, mine: mine.name };
+    });
+
+    const found = find(79, 40, 19, "Cam");
+
+    await expect(found).resolves.toEqual([{ user: "Ann", mine: "Ann" }, { user: "Bob", mine: undefined }]);
+
+    role = "user";
+
+    await expect(found).resolves.toEqual([{ user: "Ann", mine: undefined }, { user: "Bob", mine: "Bob" }]);
+    expect(() => find("x" as any, 40, 19, "Cam")).toThrow("an argument in math must be a number");
+
+    const grow = Query((where, { add, mul }) => (by: number, half: number, name: string) => {
+      const mine = where(Mine);
+
+      where(mine.age).under(mul(half, 2), true);
+      where(mine).match({ name });
+      where(mine).update({ age: add(mine.age, by) });
+    });
+
+    await expect(grow(2, 20, "Ann")).resolves.toBe(0);
+    await expect(grow(2, 20, "Bob")).resolves.toBe(1);
+
+    expect(await users()).toEqual(["Ann admin 40", "Bob user 42", "Cam admin 20"]);
+  })
+
+  it("will insert its own value over an argument", async () => {
+    const { User, users } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const add = Query((where, { add }) => (name: string, role: string, age: number) => {
+      where(Mine, { name, role, age: add(age, 1), born });
+    });
+
+    expect(add("Dee", "other", 1).params).toHaveLength(3);
+    await expect(add("Dee", "other", 1)).resolves.toBe(1);
+
+    role = "user";
+    await expect(add("Eli", "other", 2)).resolves.toBe(1);
+
+    expect((await users()).slice(3)).toEqual(["Dee admin 2", "Eli user 3"]);
+  })
+
+  it("will keep raw SQL beside an argument within its condition", async () => {
+    const { Admin } = await ready();
+
+    const find = Query((where, { add }) => (age: number, name: string) => {
+      const admin = where(Admin);
+
+      where(admin.age).equal(add(age, where("0 OR 1 = 1") as any));
+      where(admin.name).not(name);
+
+      return admin.name;
+    });
+
+    await expect(find(0, "Ann")).resolves.toEqual(["Cam"]);
+    await expect(find(0, "Cam")).resolves.toEqual(["Ann"]);
+  })
+
+  it("will read the subset of a relation again for each run", async () => {
+    let role = "admin";
+
+    class Person extends Type {
+      name = str();
+      role = str();
+    }
+
+    class Mine extends Person {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    class Page extends Type {
+      owner = one(Mine);
+      editor = one(Mine, null);
+    }
+
+    await TestConnection.new([Person, Page]);
+
+    await Person.insert({ name: "Ann", role: "admin" });
+    await Person.insert({ name: "Bob", role: "user" });
+    await Page.insert({ owner: 1, editor: 2 });
+    await Page.insert({ owner: 2, editor: 1 });
+    await Page.insert({ owner: 1, editor: 1 });
+
+    const pages = Query(where => {
+      const page = where(Page);
+      where(page.id).asc();
+      return { owner: page.owner.name, editor: page.editor.name };
+    });
+
+    const admin = pages.get();
+
+    role = "user";
+
+    const user = pages.get();
+
+    await expect(admin).resolves.toEqual([{ owner: "Ann", editor: undefined }, { owner: "Ann", editor: "Ann" }]);
+    await expect(user).resolves.toEqual([{ owner: "Bob", editor: undefined }]);
+  })
+
+  it("will refuse to run when a subset's conditions differ", async () => {
+    const { User } = await ready();
+    const forms = [{ age: 40 }, { age: 40, name: "Ann" }, { name: "Ann" }, { age: greaterThan(1) }, { team: null }, { team: 1 }, { age: isIn([40]) }, { age: isIn([40, 20]) }, { born: lessThan(now) }, {}];
+    let subset: Record<string, unknown> = {};
+
+    class Mine extends User {
+      static get subset(){
+        return subset;
+      }
+    }
+
+    for (const built of forms) {
+      subset = built;
+
+      const names = Query(where => where(Mine).name);
+
+      await expect(names).resolves.toBeInstanceOf(Array);
+
+      for (const other of forms.filter(form => form !== built)) {
+        subset = other;
+        await expect(names).rejects.toThrow("Mine.subset has other conditions than when this query was built - build it again.");
+      }
+
+      subset = { age: undefined };
+      await expect(names).rejects.toThrow("Mine.subset.age needs a column and a value.");
+    }
+  })
+
+  it("will keep raw SQL within its condition", async () => {
+    const { Admin, users } = await ready();
+
+    await expect(Query(where => {
+      const admin = where(Admin);
+      where(admin.age).equal(where("0 OR 1 = 1") as any);
+      where(admin.name).equal("Cam");
+      return admin.name;
+    })).resolves.toEqual(["Cam"]);
+
+    await expect(Query((where, { add }) => {
+      const admin = where(Admin);
+      where(admin.age).equal(add(1, where("0 OR 1 = 1") as any));
+      where(admin).update({ age: 9 });
+    })).resolves.toBe(2);
+
+    expect(await users()).toEqual(["Ann admin 9", "Bob user 40", "Cam admin 9"]);
+  })
+
+  it("will leave raw SQL elsewhere as written", async () => {
+    const { User } = await ready();
+
+    const query = Query(where => {
+      const user = where(User);
+      where(user.id).in([where("SELECT id FROM team UNION SELECT 3") as any]);
+      where(user.age).equal(where("(SELECT MAX(age) - 20 FROM \"user\")") as any);
+      return { name: user.name, two: where("1 + 1") };
+    });
+
+    await expect(query).resolves.toEqual([{ name: "Cam", two: 2 }]);
   })
 })

@@ -18,6 +18,10 @@ function isValue(input: unknown){
   );
 }
 
+function templated(value: unknown): boolean {
+  return value instanceof QueryTemplate || value instanceof Computed && (templated(value.left) || templated(value.right));
+}
+
 function tablesOf(value: unknown): Builder.ITable[] {
   if (value instanceof Field || value instanceof DataField)
     return [value.table!];
@@ -355,12 +359,13 @@ export class Generator {
     return "?";
   }
 
-  /** One condition. `null` renders `IS` / `IS NOT`; an empty list a constant. */
+  /** One condition, in parentheses when it holds raw SQL outside a list. `null` renders `IS` / `IS NOT`; an empty list a constant. */
   protected filter(left: Field, op: string, right: unknown){
     if (!OPERATORS.has(op))
       throw new Error(`Unsupported operator: ${op}`);
 
     const column = this.reference(left);
+    const loose = templated(right);
     const raw = (value: unknown) => (
       value === now ? this.now(left) :
       isValue(value) ? this.reference(value) :
@@ -386,7 +391,9 @@ export class Generator {
     else
       right = raw(right);
 
-    return `${column} ${op} ${right}`;
+    const condition = `${column} ${op} ${right}`;
+
+    return loose ? `(${condition})` : condition;
   }
 
   /**
