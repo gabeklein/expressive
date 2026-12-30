@@ -1119,9 +1119,9 @@ describe("remote classes", () => {
     expect(await post("/kinds", "sub", [{}], "user")).toEqual({ status: 200, body: [{ $class: [{ id: 1, text: "sub" }, "/kinds/sub"] }] });
   });
 
-  it("will stub a class again once its linked package gains or loses its rpc-runtime", async () => {
+  it("will stub a class again once its linked package loses its rpc-runtime or has it back", async () => {
     const root = project({
-      "linked/tally/package.json": `{ "name": "tally", "type": "module", "exports": "./server.js" }`,
+      "linked/tally/package.json": vendor("package.json"),
       "linked/tally/server.js": vendor("server.js"),
       "linked/tally/rpc-runtime.js": vendor("rpc-runtime.js"),
       "api/notes.ts": `import { Table } from "tally"; export class Note extends Table {}`,
@@ -1133,17 +1133,15 @@ describe("remote classes", () => {
     const { server } = await listen(root, {}, true);
     const stub = async () => (await server.transformRequest("/api/notes.ts"))!.code;
 
-    expect(await stub()).toContain(`export const Note = define("Note", "Note");`);
+    const refused = "api/notes.ts: Note is a class but not an Error - only error classes reach the client.";
+
+    expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`);
 
     const settled = () => new Promise(ready => setTimeout(ready, 300));
 
     await settled();
-    writeFileSync(join(root, "linked/tally/package.json"), vendor("package.json"));
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = /* @__PURE__ */ clientFor(r0, at, "Note");`), { timeout: 5000 });
-
-    await settled();
     writeFileSync(join(root, "linked/tally/package.json"), `{ "name": "tally", "type": "module", "exports": "./server.js" }`);
-    await vi.waitFor(async () => expect(await stub()).toContain(`export const Note = define("Note", "Note");`), { timeout: 5000 });
+    await vi.waitFor(() => expect(stub()).rejects.toThrow(refused), { timeout: 5000 });
 
     await settled();
     writeFileSync(join(root, "linked/tally/rpc-runtime.js"), `export class Other {}`);
