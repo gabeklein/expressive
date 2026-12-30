@@ -1,23 +1,30 @@
+import type { Component } from '@expressive/mvc';
+
 import { fade } from '../style';
 import { Reveal } from './reveal';
 import { style } from './style';
 
-const HOOKS = [
-  'useState useEffect useMemo useCallback useRef useContext useReducer useLayoutEffect useId useTransition',
-  'useSWR useQuery useMutation useInfiniteQuery useForm useFieldArray useController useStore useSelector useDispatch',
-  'useDeferredValue useSyncExternalStore useImperativeHandle useOptimistic useActionState useFormStatus useMediaQuery useDebounce useVirtualizer useLocalStorage'
-].map((row) => row.split(' '));
-
-export function Complicated() {
+/** Everything a kind of app asks for, going by. */
+export function Complicated({
+  title,
+  of,
+  children
+}: {
+  title: string;
+  /** Rows of names, each split by spaces. */
+  of: string[];
+  children?: Component.Node;
+}) {
   return (
     <section>
       <Reveal _head>
         <h2>
-          React has gotten complicated<span>.</span>
+          {title}
+          <span>.</span>
         </h2>
       </Reveal>
       <div _rows>
-        {HOOKS.map((row, i) => (
+        {of.map((row, i) => (
           <div _row key={i}>
             <div
               _track
@@ -25,9 +32,9 @@ export function Complicated() {
                 animationDuration: `${34 + i * 6}s`,
                 animationDirection: i % 2 ? 'reverse' : 'normal'
               }}>
-              {[...row, ...row].map((hook, i) => (
+              {`${row} ${row}`.split(' ').map((name, i) => (
                 <span _hook key={i}>
-                  {hook}
+                  {name}
                 </span>
               ))}
             </div>
@@ -35,11 +42,7 @@ export function Complicated() {
         ))}
       </div>
       <Reveal _foot>
-        <p _lead>
-          Hooks accumulate with features. Their logic stays tied to React.
-          Wiring them makes components larger, tightly coupled, and difficult to
-          trace.
-        </p>
+        <p _lead>{children}</p>
       </Reveal>
     </section>
   );
@@ -55,7 +58,7 @@ style(Complicated, ($) => ({
   _h2: {
     fontSize: 'clamp(1.4rem, 6vw, 3rem)',
     lineHeight: 1,
-    whiteSpace: 'nowrap',
+    textWrap: 'balance',
     $md: { fontSize: 'clamp(1.4rem, 6vw, 3rem)' }
   },
   _rows: {

@@ -1,49 +1,60 @@
 import './home.css';
 
+import { Link } from '@expressive/web';
+
+import { Ways } from '../landing';
 import { Background } from './background';
-import { Basics } from './basics';
+import { Batteries } from './batteries';
 import { Begin } from './begin';
-import { Benefits } from './benefits';
-import { Comparison } from './comparison';
+import { Aside, Comparison } from './comparison';
 import { Complicated } from './complicated';
-import { Context } from './context';
 import { Counter } from './counter';
 import { Footer } from './footer';
 import { Hero, Start } from './hero';
 import { Product } from './product';
+import { Proof } from './proof';
+import expressive from './snippets/app/expressive.tsx?snippet';
+import hono from './snippets/app/hono.tsx?snippet';
+import next from './snippets/app/next.tsx?snippet';
+import narrow from './snippets/app/counter-narrow.tsx?snippet';
+import wide from './snippets/app/counter.tsx?snippet';
 import { Vibe } from './vibe';
-import { Viewed } from './viewed';
 
-const size = __SIZES__?.['react: typical app'];
-const version = __VERSIONS__['@expressive/react'];
-
-const NAME = 'Expressive MVC';
+const NAME = 'Expressive';
+const TITLE = 'Expressive - The full stack, made of classes';
 const ORIGIN = 'https://expressive.dev';
 const ABOUT =
-  'Cleaner React state with smaller components and fewer lines per feature';
+  'A full-stack framework where pages, server calls, data and styles are all one kind of class';
 const CARD = `${ORIGIN}/brand/og.png`;
+const INSTALL = 'npm install @expressive/web @expressive/mvc';
+const START = '/web/getting-started';
+
+const TOOLS = [
+  'react-router @tanstack/react-query zustand react-hook-form zod @hookform/resolvers swr immer',
+  'next hono express drizzle-orm drizzle-kit prisma @trpc/server @trpc/client superjson dotenv',
+  'tailwindcss styled-components clsx class-variance-authority @radix-ui/react-dialog react-email next-mdx-remote bullmq xstate react-error-boundary'
+];
 
 const SCHEMA = {
   '@context': 'https://schema.org',
   '@graph': [
     {
       '@type': 'Organization',
-      name: 'Expressive MVC',
+      name: 'Expressive',
       url: 'https://expressive.dev',
       logo: 'https://expressive.dev/brand/icon-512.png',
-      description:
-        'Class-based reactive state management for React. Define state and logic as plain classes; components update when the values they read change.',
+      description: ABOUT,
       sameAs: [
         'https://github.com/gabeklein/expressive',
-        'https://www.npmjs.com/package/@expressive/react'
+        'https://www.npmjs.com/package/@expressive/web'
       ]
     },
     {
       '@type': 'WebSite',
-      name: 'Expressive MVC',
+      name: 'Expressive',
       url: 'https://expressive.dev',
       description:
-        'Documentation and interactive examples for Expressive MVC, class-based reactive state management for React.'
+        'Documentation and interactive examples for Expressive, a full-stack framework made of classes.'
     }
   ]
 };
@@ -51,23 +62,23 @@ const SCHEMA = {
 export default function Home() {
   return (
     <>
-      <title>{NAME}</title>
+      <title>{TITLE}</title>
       <meta name="description" content={ABOUT} />
-      <meta property="og:title" content={NAME} />
+      <meta property="og:title" content={TITLE} />
       <meta property="og:description" content={ABOUT} />
       <meta property="og:image" content={CARD} />
       <meta property="og:image:width" content="2400" />
       <meta property="og:image:height" content="1260" />
       <meta property="og:type" content="website" />
       <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:title" content={NAME} />
+      <meta name="twitter:title" content={TITLE} />
       <meta name="twitter:description" content={ABOUT} />
       <meta name="twitter:image" content={CARD} />
       <script type="application/ld+json" innerHTML={JSON.stringify(SCHEMA)} />
       <Background />
       <main>
         <Hero
-          kicker="Class-based state for React"
+          kicker="The full stack, made of classes"
           title={
             <>
               Structure without
@@ -75,31 +86,92 @@ export default function Home() {
               all the baggage.
             </>
           }
-          about="Expressive MVC moves data, behavior, and lifecycle into focused classes. Components stay small, application logic stays readable, and every feature takes less code to build, test, and change."
-          install="npm install @expressive/mvc @expressive/react"
-          links={<Start />}
-          note="Drops into React you already have - not a framework, no rewrite."
+          about="Expressive is a framework for whole apps. Pages, server calls, data and styles are all built from one kind of class, so there is less to install, less to wire together, and less code in every feature."
+          install={INSTALL}
+          links={<Start start={START} docs="/web" />}
+          note={
+            <>
+              Already have a React app?{' '}
+              <Link to="/mvc">Bring just the classes.</Link>
+            </>
+          }
           facts={[
             `${__TESTS__.toLocaleString('en-US')} tests`,
             '100% coverage',
-            size && `${(size / 1024).toFixed(1)} kB min+gzip`,
-            `v${version}`
-          ]
-            .filter(Boolean)
-            .join(' · ')}>
-          <Counter />
+            `v${__VERSIONS__['@expressive/web']}`,
+            'MIT'
+          ].join(' · ')}>
+          <Counter wide={wide} narrow={narrow} />
         </Hero>
-        <Complicated />
-        <Product />
-        <Comparison />
+        <Complicated title="Full-stack has gotten complicated" of={TOOLS}>
+          Every feature brings a library, and every library its own idea of
+          state, loading and errors. Much of the work is getting them to agree.
+        </Complicated>
+        <Product
+          kicker="What Expressive is"
+          title={
+            <>
+              One kind of class,
+              <br />
+              from table to screen.
+            </>
+          }>
+          A page is a class. So is a database row, a form, a route and a job.
+          They hold state, find each other and clean up in the same way, so what
+          you learn for one works for all of them.
+        </Product>
+        <Comparison
+          kicker="For a whole app"
+          title="The same app."
+          ending="Fewer moving parts."
+          about="Notes in a SQLite database: list them, add one, check it off. Every version runs and shows all of its code, besides setup files and a login."
+          of={{ Notes: expressive, 'Next.js': next, 'Hono + Query': hono }}>
+          <Aside>
+            One class, Note, is the table, the server's rules and the row on
+            screen. Checking it off saves it and updates that row alone. There
+            is no endpoint, query key or cache to look after.
+          </Aside>
+        </Comparison>
+        <Batteries />
+        <Proof />
         <Vibe />
-        <Context />
-        <Viewed />
-        <Basics />
-        <Benefits />
-        <Begin />
+        <Ways
+          title="Or take one piece."
+          of={[
+            {
+              to: '/web',
+              label: 'The whole app',
+              about: 'Pages, server calls and a build, from one install'
+            },
+            {
+              to: '/mvc',
+              label: 'State for React',
+              about: 'One feature at a time, in the app you already have'
+            },
+            {
+              to: '/orm',
+              label: 'Data',
+              about: 'SQLite or Postgres in any Node or Bun service'
+            },
+            {
+              to: '/jsx',
+              label: 'Rendering and styles',
+              about: 'Components without React, and the same JSX for email'
+            }
+          ]}
+        />
+        <Begin
+          title="One file is an app."
+          about="Export a component from app/index.tsx and run npx expressive dev."
+          install={INSTALL}
+          start={START}
+          docs="/web"
+          ask="Ask your agent if Expressive is right for you.">
+          Expressive is young: every package is before 1.0, and minor versions
+          can break things.
+        </Begin>
       </main>
-      <Footer />
+      <Footer name="Expressive" docs="/web" />
     </>
   );
 }

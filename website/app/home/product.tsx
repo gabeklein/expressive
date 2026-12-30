@@ -155,22 +155,22 @@ const BuiltInSeparation = (
   </svg>
 );
 
-export function Product() {
+export function Product({
+  kicker,
+  title,
+  children
+}: {
+  kicker: string;
+  title: Component.Node;
+  children?: Component.Node;
+}) {
   return (
     <Section id="product" shaded>
       <div _grid>
         <div _pitch>
-          <div _kicker>What Expressive adds</div>
-          <h2>
-            React renders your app.
-            <br />
-            MVC keeps it organized.
-          </h2>
-          <p _lead>
-            Expressive MVC is a model layer for your app. It gives data, async
-            and side effects a home away from display logic. Components stay
-            simple and behavior easy to read, write and debug.
-          </p>
+          <div _kicker>{kicker}</div>
+          <h2>{title}</h2>
+          <p _lead>{children}</p>
         </div>
         <div _points>
           <Gain title="Smaller components" art={SmallerComponents}>

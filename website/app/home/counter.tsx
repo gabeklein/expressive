@@ -9,6 +9,8 @@ import { Trace } from './trace';
 
 /** A counter beside its source, which counts along. */
 export class Counter extends Component {
+  wide = wide;
+  narrow = narrow;
   count = 0;
   clicks = 0;
   hue = 260;
@@ -35,7 +37,7 @@ export class Counter extends Component {
   }
 
   render() {
-    const { clicks, count, hue, increment, trace } = this;
+    const { clicks, count, hue, increment, narrow, trace, wide } = this;
 
     return (
       <div ref={trace.root}>

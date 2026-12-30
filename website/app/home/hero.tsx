@@ -15,7 +15,7 @@ interface Props {
   /** What installs it. */
   install: string;
   links: Component.Node;
-  note?: string;
+  note?: Component.Node;
   facts: string;
   /** Smaller, for a page below the site's own. */
   brief?: boolean;
