@@ -192,6 +192,32 @@ describe('head', () => {
     release();
   });
 
+  it('will show a tag which first appears while its page is suspended', async () => {
+    const [Lazy, loaded] = lazy<{ default: () => Component.Node }>();
+
+    class Page extends Toggles {
+      named = false;
+      fallback = <i>wait</i>;
+
+      render() {
+        return <>{this.named && <title>Page</title>}<Lazy /></>;
+      }
+    }
+
+    let page!: Page;
+    const release = render(<div><title>Layout</title><Page is={(self: Page) => void (page = self)} /></div>, document.body);
+
+    page.named = true;
+    await flushMicrotasks();
+    expect(document.title).toBe('Layout');
+
+    loaded.resolve({ default: () => <b>ready</b> });
+    await flushMicrotasks();
+    expect(document.title).toBe('Page');
+
+    release();
+  });
+
   it('will rank a portal where it was rendered', () => {
     const aside = document.body.appendChild(document.createElement('aside'));
     const root = document.body.appendChild(document.createElement('div'));
