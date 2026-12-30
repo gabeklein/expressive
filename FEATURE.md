@@ -30,10 +30,9 @@ Each touches one package and can land alone. Nothing changes on the web.
 
 ## Open
 
-- How a workspace holding `/web` and `/app` picks its platform, in place of reading package.json.
 - Where a build's API address is set. Now the `API_URL` variable.
 - Redirects to another origin. Not supported yet.
-- A workspace with both platforms: `/app` registers only where the project's package.json lists it; `/web` always does.
+- A workspace with both platforms: `/app` registers only where the project's package.json lists it; `/web` always does. To be replaced: package.json is not to be the first place looked.
 - Installed apps calling functions a deploy removed.
 
 ## Release
