@@ -1153,6 +1153,38 @@ describe("app", () => {
     await shows(() => hall.textContent, "[]notes");
   });
 
+  it.each([
+    ["an element", "<main>", "</main>"],
+    ["a document", "<html><head />", "</html>"],
+  ])("will keep a placed page as what is ahead of it in %s comes and goes", async (_, open, close) => {
+    const { view } = await app({
+      "index.tsx": `${ROUTE}
+        const Frame = ({ children }) => <>{children}</>;
+        export default class Site extends Route {
+          menu = false;
+          Layout({ children }) {
+            return ${open}<body><button onClick={() => { this.menu = !this.menu; }} />{this.menu && <b>menu</b>}<Route as={Frame}><Route to="notes" /></Route>{children}{this.menu && <i>end</i>}</body>${close};
+          }
+          Index() { return <>home</>; }
+        }`,
+      "(notes).tsx": `export default () => <input name="notes" />;`,
+      "(other).tsx": `export default () => <input name="other" />;`,
+    }, "/notes");
+
+    for (const name of ["notes", "other"]) {
+      go("/" + name);
+      await shows(() => view.querySelector("input")?.name, name);
+
+      const input = view.querySelector("input");
+
+      for (const text of ["menuend", ""]) {
+        view.querySelector("button")!.click();
+        await shows(() => view.textContent, text);
+        expect(view.querySelector("input")).toBe(input);
+      }
+    }
+  });
+
   it("will render a pathless group only where a placement inside it matches, and a plain wrapper always", async () => {
     const room = `${ROUTE}
       const Staff = ({ children }) => <>staff:{children};</>;
