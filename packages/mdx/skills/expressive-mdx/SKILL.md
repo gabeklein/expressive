@@ -40,7 +40,7 @@ app/(docs)/
 - Frontmatter's `title` is the route's `label`, the rest its `meta` - plain JSON. `NavLinks` and `Docs` read both.
 - Only `.mdx`, never `.md`.
 - A module exports its content as `default`, `frontmatter` and `toc` - `{ depth, id, title }` for each heading from `h2` to `h3`.
-- `![Alt](./photo.jpg)` builds the image beside the page - sizes, preview, lazy loading (`expressive-web/SKILL.md#images`). `/photo.jpg` is `public/`'s, as is.
+- `![Alt](./photo.jpg)` builds the image beside the page - sizes, preview, lazy loading (`expressive-web/SKILL.md#images`). A section's own `img` component gets them as props. `/photo.jpg` is `public/`'s, as is.
 - Headings get slug ids. A markdown `h2` and what follows it, up to the next, is a `<section>`.
 
 ## Sections

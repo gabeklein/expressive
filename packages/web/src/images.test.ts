@@ -75,7 +75,7 @@ it("will offer an image beside its module at narrower widths, with its size and 
     "app/turned.jpg": await picture(700, 300).withMetadata({ orientation: 6 }).jpeg().toBuffer(),
     "app/(small).tsx": page(`<img src="./small.webp" />`),
     "app/small.webp": await picture(40, 20).webp().toBuffer(),
-    "app/(clear).tsx": page(`<img src="./clear.png" />`),
+    "app/(clear).tsx": page(`<img src="./clear.png" style="framed" />`),
     "app/clear.png": await picture(600, 600, 4).png().toBuffer(),
     "app/(moving).tsx": page(`<img src="./moving.webp" />`),
     "app/moving.webp": await sharp(Buffer.concat([Buffer.alloc(300 * 300 * 3, 10), Buffer.alloc(300 * 300 * 3, 200)]), { raw: { width: 300, height: 600, channels: 3, pageHeight: 300 } }).webp().toBuffer(),
@@ -97,6 +97,7 @@ it("will offer an image beside its module at narrower widths, with its size and 
   expect(img("small")).not.toHaveProperty("srcset");
   expect(img("small")).not.toHaveProperty("style");
   expect(img("clear").srcset).toMatch(/ 480w, \S+ 600w$/);
+  expect(img("clear")).toMatchObject({ class: "framed" });
   expect(img("clear")).not.toHaveProperty("style");
   expect(img("moving")).toMatchObject({ width: "300", height: "300" });
   expect((await sharp(Buffer.from(img("moving").src.split(",")[1], "base64")).metadata()).pages).toBe(2);
@@ -149,10 +150,15 @@ it("will show the file itself in dev", async () => {
   const server = await createServer({ root, configFile: false, logLevel: "silent", plugins: [expressive()], resolve: { alias: ALIAS }, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, watch: null, ws: false } });
 
   try {
-    const image = await server.ssrLoadModule(`\0expressive:image:${join(root, "app/harbor.jpg")}`);
+    const id = `\0expressive:image:${join(root, "app/harbor.jpg")}`;
+
+    await expect(server.ssrLoadModule(id)).rejects.toThrow();
+
+    expect((await server.transformRequest("/app/index.tsx"))!.code).toContain("__image0.src");
+
+    const image = await server.ssrLoadModule(id);
 
     expect({ ...image }).toEqual({ src: "/app/harbor.jpg", width: 1600, height: 900, srcSet: undefined, style: undefined });
-    expect((await server.transformRequest("/app/index.tsx"))!.code).toContain("__image0.src");
   } finally {
     await server.close();
   }
@@ -172,7 +178,7 @@ function given(props: string, { type = `"img"`, runtime = "@expressive/web/jsx-r
   const out = vi.fn();
   const image = { src: "/a.jpg", width: 1000, height: 500, srcSet: "set", style: { background: "preview" } };
 
-  new Function("_jsx", "out", "_components", "__image0", "mine", code.replace(/^import .*$/gm, ""))((_: unknown, props: object) => props, out, {}, image, { width: 7, style: { color: "red" } });
+  new Function("_jsx", "out", "_components", "__image0", "mine", "style", code.replace(/^import .*$/gm, ""))((_: unknown, props: object) => props, out, {}, image, { width: 7, style: { color: "red" } }, "framed");
 
   return out.mock.calls[0][0];
 }
@@ -184,7 +190,8 @@ it("will keep what an element says over what is added", () => {
   expect(given(`{ src: "./a.jpg", loading: "eager", decoding: "sync" }`)).toEqual({ ...ADDED, loading: "eager", decoding: "sync", sizes: "(max-width: 1000px) 100vw, 1000px" });
   expect(given(`{ src: "./a.jpg", loading: "lazy", sizes: "50vw" }`)).toEqual({ ...ADDED, sizes: "50vw" });
   expect(given(`{ src: "./a.jpg", srcSet: "mine" }`)).toEqual({ ...ADDED, srcSet: "mine", sizes: undefined });
-  expect(given(`{ style: { color: "red" }, "src": "./a.jpg" }`)).toEqual({ ...ADDED, style: { background: "preview", color: "red" } });
+  expect(given(`{ style: { color: "red" }, "src": "./a.jpg" }`)).toEqual({ ...ADDED, style: [{ background: "preview" }, { color: "red" }] });
+  expect(given(`{ style, src: "./a.jpg" }`)).toEqual({ ...ADDED, style: [{ background: "preview" }, "framed"] });
   expect(given(`{ ...mine, src: "./a.jpg" }`)).toEqual({ ...ADDED, width: 7, style: { color: "red" } });
   expect(given(`{ src: "./a.jpg", ...mine }`)).toEqual({ src: "/a.jpg", width: 7, style: { color: "red" } });
 });
@@ -197,6 +204,7 @@ it("will size an image from the side an element gives", () => {
   expect(given(`{ src: "./a.jpg", width: 10, height: 10 }`)).toEqual({ ...rest, width: 10, height: 10, sizes: "auto, (max-width: 10px) 100vw, 10px" });
   expect(given(`{ src: "./a.jpg", width: "100%" }`)).toMatchObject({ width: "100%", "data-image": "", sizes: ADDED.sizes });
   expect(given(`{ src: "./a.jpg", width: mine.width }`)).not.toHaveProperty("height");
+  expect(given(`{ src: "./a.jpg", height: mine.width }`)).not.toHaveProperty("width");
 });
 
 it("will take markdown's images, and leave any other element or source", () => {
@@ -209,6 +217,14 @@ it("will take markdown's images, and leave any other element or source", () => {
   expect(given(`{ src: "./a.jpg" }`, { runtime: "./own" })).toBeUndefined();
   expect(given(`{ src: "./a.jpg" }`, { id: "app/page.ts" })).toBeUndefined();
   expect(given(`{ src: "./a.jpg" }`, { id: "node_modules/x/page.jsx" })).toBeUndefined();
+});
+
+it("will show an image given inside another's props", () => {
+  expect(given(`{ src: "./a.jpg", title: _jsx("img", { src: "./a.jpg", width: 400 }).height }`)).toEqual({ ...ADDED, title: 200 });
+});
+
+it("will leave the server's own modules as written", () => {
+  for (const id of ["api/mail.tsx", "app/_mail.tsx"]) expect(given(`{ src: "./a.jpg" }`, { id })).toBeUndefined();
 });
 
 it("will fail for an image that isn't there, or that is the server's", () => {

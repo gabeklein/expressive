@@ -46,7 +46,7 @@ export function images(): Plugin {
   let config: ResolvedConfig;
   let sharp: Promise<Sharp | undefined> | undefined;
 
-  let used = false;
+  const known = new Set<string>();
 
   const making = new Map<string, Promise<Made>>();
 
@@ -70,9 +70,10 @@ export function images(): Plugin {
     },
 
     async load(id) {
-      if (!id.startsWith(IMAGE)) return;
-
       const file = id.slice(IMAGE.length);
+
+      if (!id.startsWith(IMAGE) || !known.has(file)) return;
+
       const source = readFileSync(file);
 
       this.addWatchFile(file);
@@ -105,29 +106,28 @@ export function images(): Plugin {
       const { body } = this.parse(code) as unknown as { body: Node[] };
       const found = elements(body);
 
-      if (!found.length) return;
-
-      used = true;
+      if (!found.length || serverOnly(config.root, file)) return;
 
       const imports = new Map<string, string>();
-      const edits = found.map(({ props, src, last }) => {
+      const edits = found.flatMap(({ props, src, last }) => {
         const [, path, rest] = /^([^?#]*)(.*)$/s.exec(src.value.value)!;
-        const image = locate(path, file, config.root);
+        const image = normalizePath(locate(path, file, config.root));
         const name = imports.get(image) ?? `__image${imports.size}`;
 
         imports.set(image, name);
+        known.add(image);
 
-        return { props, src, text: write(code, name, props, src, last, rest) };
+        return rewrite(name, props, src, last, rest);
       });
 
       let out = code;
 
-      for (const { props, text } of edits.sort((a, b) => b.props.start - a.props.start)) out = out.slice(0, props.start) + text + out.slice(props.end);
+      for (const [start, end, text] of edits.sort(([a], [b]) => b - a)) out = out.slice(0, start) + text + out.slice(end);
 
-      return { code: out + [...imports].map(([image, name]) => `\nimport * as ${name} from ${JSON.stringify(IMAGE + normalizePath(image))};`).join(""), map: null };
+      return { code: out + [...imports].map(([image, name]) => `\nimport * as ${name} from ${JSON.stringify(IMAGE + image)};`).join(""), map: null };
     },
 
-    transformIndexHtml: () => (used || config.command == "serve" ? [{ tag: "style", children: RULE, injectTo: "head" }] : []),
+    transformIndexHtml: () => (known.size || config.command == "serve" ? [{ tag: "style", children: RULE, injectTo: "head" }] : []),
   };
 }
 
@@ -151,8 +151,8 @@ async function make(sharp: Sharp, source: Buffer, file: string, own: number, cac
 
   const upright = sharp(source).rotate();
   const kind = extname(file);
-  const dir = join(cache, digest(source));
-  const quality = kind.toLowerCase() == ".png" ? 90 : 80;
+    const quality = kind.toLowerCase() == ".png" ? 90 : 80;
+  const dir = join(cache, `${digest(source)}-${quality}`);
   const largest = Math.min(own, WIDTHS[WIDTHS.length - 1]);
   const widths = [...WIDTHS.filter(width => width < largest * 0.9), largest];
 
@@ -219,33 +219,29 @@ function locate(path: string, from: string, root: string) {
   return file;
 }
 
-/** Props of an element showing `image`, its own over what is added. */
-function write(code: string, image: string, props: Node, src: Node, last: boolean, rest: string) {
-  const own = new Map<string | undefined, Node>(props.properties.map((each: Node) => [keyOf(each), each.value]));
-  const swaps: [Node, string][] = [[src.value, `${image}.src${rest && ` + ${JSON.stringify(rest)}`}`]];
-  const added: string[] = [];
+type Edit = [start: number, end: number, text: string];
 
-  if (last && !rest) {
-    const [width, height] = ["width", "height"].map(key => own.has(key) && Number(own.get(key)!.value));
-    const wide = width || (height ? `(Math.round(${height} * ${image}.width / ${image}.height) || undefined)` : `${image}.width`);
-    const style = own.get("style");
-    const loading = own.get("loading");
+/** What makes an element show `image`, its own props over what is added. */
+function rewrite(image: string, props: Node, src: Node, last: boolean, rest: string): Edit[] {
+  const edits: Edit[] = [[src.value.start, src.value.end, `${image}.src${rest && ` + ${JSON.stringify(rest)}`}`]];
 
-    added.push(`loading: "lazy"`, `decoding: "async"`);
+  if (!last || rest) return edits;
 
-    if (width === false && height === false) added.push(`width: ${wide}`, `height: ${image}.height`);
-    else if (width && height === false) added.push(`height: Math.round(${width} * ${image}.height / ${image}.width) || undefined`);
-    else if (height && width === false) added.push(`width: ${wide}`);
+  const own = new Map<string | undefined, Node>(props.properties.map((each: Node) => [keyOf(each), each]));
+  const [width, height] = ["width", "height"].map(key => own.has(key) && Number(own.get(key)!.value.value));
+  const wide = width || (height ? `(Math.round(${height} * ${image}.width / ${image}.height) || undefined)` : `${image}.width`);
+  const style = own.get("style");
+  const loading = own.get("loading");
+  const added = [`loading: "lazy"`, `decoding: "async"`];
 
-    if (height === false) added.push(`"data-image": ""`);
-    if (!own.has("srcSet")) added.push(`srcSet: ${image}.srcSet`, `sizes: ${image}.srcSet && \`${!loading || loading.value == "lazy" ? "auto, " : ""}(max-width: \${${wide}}px) 100vw, \${${wide}}px\``);
-    if (style) swaps.push([style, `{ ...${image}.style, ...${code.slice(style.start, style.end)} }`]);
-    else added.push(`style: ${image}.style`);
-  }
+  if (width === false && (height === false || height)) added.push(`width: ${wide}`);
+  if (height === false) added.push(`"data-image": ""`);
+  if (height === false && width === false) added.push(`height: ${image}.height`);
+  else if (height === false && width) added.push(`height: Math.round(${width} * ${image}.height / ${image}.width) || undefined`);
 
-  let out = code.slice(props.start + 1, props.end - 1);
+  if (!own.has("srcSet")) added.push(`srcSet: ${image}.srcSet`, `sizes: ${image}.srcSet && \`${!loading || loading.value.value == "lazy" ? "auto, " : ""}(max-width: \${${wide}}px) 100vw, \${${wide}}px\``);
+  if (style) edits.push([style.end, style.end, "]"], [style.start, style.value.start, `style: [${image}.style, `]);
+  else added.push(`style: ${image}.style`);
 
-  for (const [{ start, end }, text] of swaps.sort(([a], [b]) => b.start - a.start)) out = out.slice(0, start - props.start - 1) + text + out.slice(end - props.start - 1);
-
-  return `{ ${added.map(each => `${each}, `).join("")}${out} }`;
+  return [...edits, [props.start + 1, props.start + 1, ` ${added.join(", ")},`]];
 }

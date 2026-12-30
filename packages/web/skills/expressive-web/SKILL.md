@@ -534,7 +534,7 @@ Code that must run before the page shows - a stored theme, analytics - is a file
 - With `sharp` installed in the app (`npm install --save-dev sharp`), a build makes WebP copies 480-2700px wide as `srcSet` with `sizes`, and inlines a blurred preview as the element's `background`. Without it, only `width` and `height`.
 - Added everywhere: `width`, `height`, `loading="lazy"`, `decoding="async"`. Write `loading="eager"` on a page's first visible image.
 - The element's own props win. One literal `width` or `height` derives the other. `srcSet` replaces the generated one and drops `sizes`. `style` merges over the preview. A spread after `src` drops everything but the URL - spread first. On an eager image sized by CSS, write `sizes`.
-- Left as written: `/harbor.jpg` (`public/`), URLs, expressions (`src={photo.url}`), `<source>`, modules in `node_modules`. To pick between local files at runtime, import them - plain URLs.
+- Left as written: `/harbor.jpg` (`public/`), URLs, expressions (`src={photo.url}`), `<source>`, modules in `node_modules`, `api/` and `_` modules. To pick between local files at runtime, import them - plain URLs.
 - SVG, GIF and animated files keep their file, with a size. See-through and tiny images get no preview.
 - CSS setting only `width` keeps the shape; only `height` needs `width: auto`. `object-fit: contain` shows the preview around the image - `style={{ background: "none" }}`.
 - Copies lose EXIF, location included; an original published as is keeps it.

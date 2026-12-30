@@ -1158,7 +1158,7 @@ Good to know:
   `style={{ background: "none" }}`.
 - Location and camera data are dropped from the WebP copies, but stay in an original that is
   published as is.
-- A `<source>` in a `<picture>` is left as written, and so is an image in a package.
+- A `<source>` in a `<picture>` is left as written, and so is an image in a package or in server code.
 - A relative path that names no file fails the build, as does one to an image in `api/` or under a
   `_` name.
 - Copies are kept in `node_modules/.vite/expressive-images`, so only new or changed images are made
