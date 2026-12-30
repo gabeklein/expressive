@@ -172,6 +172,22 @@ describe("where", () => {
     expect((await notes.query({}, 5, rows[0])).map(x => x.text)).toEqual(["B", "C"]);
   })
 
+  it("will give a reader the error of a failed load, asking again no sooner than a second later", async () => {
+    const { Note, select } = await seeded();
+    const notes = Note.where({ kind: "memo" });
+
+    select.mockRejectedValue(new Error("offline"));
+
+    await expect(settled(() => notes.length)).rejects.toThrow("offline");
+    expect(() => notes.length).toThrow("offline");
+    expect(select).toHaveBeenCalledTimes(1);
+
+    select.mockReset();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    await expect(settled(() => notes.length)).resolves.toBe(3);
+    vi.restoreAllMocks();
+  });
+
   it("will read again after a failed load", async () => {
     const { Note, select } = await seeded();
     const notes = Note.where({ id: asc() });

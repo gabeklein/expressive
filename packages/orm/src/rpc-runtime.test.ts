@@ -991,6 +991,7 @@ describe("list", () => {
     expect(await list).toBe(list);
     expect(() => type.where()).toThrow("Status.where() needs a filter - pass true for every row.");
     await expect(type.count({ hidden: "SECRET" })).rejects.toThrow("Status.hidden isn't available to clients");
+    await expect(send({ v: 1, op: "count", where: [["hidden", "=", "SECRET"]] })).resolves.toMatchObject({ error: { code: "unknown" } });
   });
 
   it("will read a relation, follow what is inserted and deleted, and place each by every order", async () => {
@@ -1068,6 +1069,22 @@ describe("list", () => {
     expect(await claim.statuses.count()).toBe(2);
   });
 
+  it("will drop a row deleted through a subclass or a class imported later", async () => {
+    const { claim, Status } = await claims(false);
+    const list = await claim.statuses;
+    const { type } = stand(Status);
+
+    class Shown extends type {}
+
+    const [shown] = await (Shown as Any).load({ text: "A" });
+    const [other] = await type.load({ text: "B" });
+
+    await shown.delete();
+    expect(texts(list)).toEqual(["B"]);
+    await other.delete();
+    expect(texts(list)).toEqual([]);
+  });
+
   it("will not name a relation when two classes reached share its name", async () => {
     const [One, Two] = [1, 2].map(() => {
       class Same extends Ruled {
@@ -1129,7 +1146,7 @@ describe("list", () => {
       elsewhere: { to: "Elsewhere", at: expect.any(String), by: "claim", order: [] }
     });
     expect(JSON.stringify(data)).not.toMatch(/hidden|SECRET|Audit|Kept/);
-    expect(() => claim.flagged).toThrow("Claim.flagged is filtered on its server, so a page can't read it - use Status.where() with a filter.");
+    expect(() => claim.flagged).toThrow("Claim.flagged has a condition or an order its server keeps, so a page can't read it - use Status.where() with your own.");
     expect(claim.audits).toBeUndefined();
     expect(Object.keys(claim.columns)).toEqual(["id", "name"]);
   });

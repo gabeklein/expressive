@@ -39,7 +39,7 @@ const SERVED = new WeakMap<object, Served>();
 const NAMED = new Map<string, Map<string, Function>>();
 const PLACED = new Map<string, Function>();
 const REACHED = new Map<string, Function>();
-const LOADED = new WeakMap<object, Map<string, Type>>();
+const LOADED = new Map<object, Map<string, Type>>();
 const ASKED = new WeakMap<object, Map<string, Promise<void>>>();
 const OPEN = new WeakMap<object, { ids: Set<unknown>, sent: Promise<void> }>();
 const ARRIVED = new WeakMap<object, Type[]>();
@@ -325,7 +325,8 @@ function collection({ to, at, by, order = [] }: NonNullable<Schema["many"]>[stri
     let list: unknown;
 
     const find = async () => {
-      await Promise.allSettled([...NAMED.get(to)?.values() || []].map(type => served(type).asked));
+      for (let waiting; waiting = arriving(to);)
+        await waiting;
 
       return target(self.constructor, to, at) as Class;
     };
@@ -335,7 +336,7 @@ function collection({ to, at, by, order = [] }: NonNullable<Schema["many"]>[stri
       set: false,
       get(){
         if (!by)
-          throw new Error(`${self.constructor.name}.${name} is filtered on its server, so a page can't read it - use ${to}.where() with a filter.`);
+          throw new Error(`${self.constructor.name}.${name} has a condition or an order its server keeps, so a page can't read it - use ${to}.where() with your own.`);
 
         return list ||= held(source(to, find), {
           [by]: self.id,
@@ -346,6 +347,16 @@ function collection({ to, at, by, order = [] }: NonNullable<Schema["many"]>[stri
   });
 }
 
+/** The wait for a class named `name` the page imports, its schema still to come. */
+function arriving(name: string){
+  for (const type of NAMED.get(name)?.values() || []) {
+    const { asked, schema } = served(type);
+
+    if (asked && !schema)
+      return asked.catch(() => {});
+  }
+}
+
 /** The class of a relation to `to` - the page's own stand-in, else one asking through the class that leads to it. */
 function target(from: object, to: string, at?: string){
   const { root, type, schema } = served(from);
@@ -353,12 +364,10 @@ function target(from: object, to: string, at?: string){
   if (!at || at == schema!.at)
     return at && type;
 
-  for (const type of NAMED.get(to)?.values() || []) {
-    const { asked, schema } = served(type);
+  const waiting = arriving(to);
 
-    if (asked && !schema)
-      throw asked.catch(() => {});
-  }
+  if (waiting)
+    throw waiting;
 
   if (!PLACED.has(at) && !REACHED.has(at) && [schema!.related[to], ...Object.values(schema!.many || {})].some(next => next?.at == at))
     REACHED.set(at, reach(root || served(from), to));
@@ -480,12 +489,17 @@ function settle(type: Class, row: Values){
 }
 
 function drop(type: Class, at: string){
-  const entities = loaded(type);
-  const entity = entities.get(at);
+  const { schema } = served(type);
 
   written++;
-  entities.delete(at);
-  entity?.set(null);
+
+  for (const [other, entities] of [...LOADED])
+    if (other == type || schema!.at && served(other).schema?.at == schema!.at) {
+      const entity = entities.get(at);
+
+      entities.delete(at);
+      entity?.set(null);
+    }
 }
 
 async function update(type: Class, id: unknown, values: Values){

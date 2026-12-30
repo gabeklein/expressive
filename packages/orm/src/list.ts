@@ -152,6 +152,7 @@ function held<T extends Type>(source: Source<T>, where: Type.Filter<T>, limit?: 
   let due = false;
   let renewing = false;
   let pending: Promise<unknown> | undefined;
+  let failed: { error: unknown, at: number } | undefined;
 
   const add = (item: T, index: number) => {
     list.splice(index, 0, item);
@@ -226,9 +227,11 @@ function held<T extends Type>(source: Source<T>, where: Type.Filter<T>, limit?: 
         items.forEach(add);
         ready = true;
         loaded = Date.now();
+        failed = undefined;
         return proxy;
       }, error => {
         pending = undefined;
+        failed = { error, at: Date.now() };
         throw error;
       });
       pending.catch(() => {});
@@ -289,7 +292,7 @@ function held<T extends Type>(source: Source<T>, where: Type.Filter<T>, limit?: 
 
       if (key == "length" || typeof key == "string" && /^\d+$/.test(key)) {
         if (!ready)
-          throw load();
+          throw failed && Date.now() - failed.at < FRESH ? failed.error : load();
 
         if (due && listeners.size) {
           due = false;

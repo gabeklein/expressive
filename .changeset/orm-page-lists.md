@@ -7,3 +7,5 @@ A page can hold lists of an entity class it imports from a server module. `where
 This lets a request read and write a class that only a `many()` relation leads to, by its rules and without its folder's gate, as a `one()` relation already did. Check that no `write` rule of such a class counts on a gate.
 
 An entity inserted through a list is placed by every order the list has. It used to go first when there was more than one.
+
+A list whose load fails gives a reader its error. A component or effect reading it used to ask again without end.
