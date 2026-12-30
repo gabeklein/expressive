@@ -58,6 +58,15 @@ class Css extends Style {
       : { width: value, height: value };
   }
 
+  /**
+   * A number up to 4 is a ratio of the font size; above 4 it is px.
+   *
+   * `1.5` stays `1.5` and `20` is `20px`. Write another unit, or px up to 4, as a string.
+   */
+  lineHeight(value: number | string | false | null) {
+    return { lineHeight: typeof value == 'number' && value > 4 ? `${value}px` : value };
+  }
+
   /** A number is milliseconds; a list joins with commas. */
   transitionDuration(value: Time | readonly Time[]) {
     return time('transitionDuration', value);
