@@ -10,6 +10,8 @@ export interface Scope {
   type: Style;
   /** Most px the content can be wide, where an ancestor sets a limit. */
   room?: number;
+  /** Long words are left alone: in a row or cell, or where the author chose how text wraps. */
+  whole?: boolean;
   /** What renders, but not well in every client. */
   warnings: string[];
 }

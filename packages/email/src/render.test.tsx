@@ -179,6 +179,9 @@ describe('render', () => {
       render(<Button href={undefined as unknown as string}>Go</Button>)
     ).rejects.toThrow('<a> in Button has no href, so it links nowhere.');
 
+    await expect(render(<a className="Footer-link">Go</a>)).rejects.toThrow(
+      /^<a> has no href/
+    );
     expect((await render(<a id="top">x</a>)).html).toContain('id="top"');
   });
 

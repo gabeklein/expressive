@@ -114,7 +114,7 @@ Transitions, animations and `zIndex` are dropped. Everything else passes through
 
 Under `NODE_ENV` `development` or `test`, and on a page, these warn once in the console: an `<img>` with no `alt`, colors such as `oklch()` and `color-mix()`, and HTML over 102 KB, which Gmail cuts off.
 
-Text with a word of 30 characters or more, such as a printed URL, gets `wordBreak: 'break-word'` so it fits a phone. Set `wordBreak` for another.
+Text with a word of 30 characters or more, such as a printed URL, gets `wordBreak: 'break-word'` so it fits a phone. Not in a row or a cell, where it would collapse, nor under a `wordBreak`, `overflowWrap` or `whiteSpace` of your own.
 
 ## Conditions
 
