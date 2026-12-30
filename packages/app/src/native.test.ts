@@ -18,14 +18,20 @@ const env = (consumer: string) => ({ environment: { config: { consumer } } });
 describe('dev server', () => {
   it('will answer this machine alone, and no other origin', () => {
     vi.stubEnv('NS_HMR_HOST', undefined);
-    vi.stubEnv('NS_HMR_PREFER_LAN_HOST', '0');
+    for (const off of [undefined, '', '0', 'false', 'Off', ' no ']) {
+      vi.stubEnv('NS_HMR_PREFER_LAN_HOST', off);
+      expect(setup().added.server).toEqual({ host: '127.0.0.1', cors: false });
+    }
+
+    vi.stubEnv('NS_HMR_HOST', ' ');
     expect(setup().added.server).toEqual({ host: '127.0.0.1', cors: false });
   });
 
   it.each([
     ['NS_HMR_HOST', '192.168.1.2'],
     ['NS_HMR_PREFER_LAN_HOST', '1'],
-    ['NS_HMR_PREFER_LAN_HOST', 'true']
+    ['NS_HMR_PREFER_LAN_HOST', 'true'],
+    ['NS_HMR_PREFER_LAN_HOST', 'yes']
   ])('will answer the network where %s is %s, still no other origin', (name, value) => {
     vi.stubEnv(name, value);
     expect(setup().added.server).toEqual({ host: true, cors: false });

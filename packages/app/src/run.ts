@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -44,6 +44,27 @@ async function ready(device: string) {
 }
 
 /**
+ * Signals `pid` and what it runs, as `ps` lists them - a native build outlives NativeScript otherwise.
+ *
+ * What it detached is left alone: its own cleanup, and an emulator.
+ */
+function stop(pid: number, signal: NodeJS.Signals) {
+  const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .map((row) => row.trim().split(/\s+/).map(Number));
+  const group = rows.find(([id]) => id == pid)?.[2];
+  const found = [pid];
+
+  for (const parent of found) for (const [id, of, among] of rows) if (of == parent && among == group) found.push(id);
+
+  for (const id of found)
+    try {
+      process.kill(id, signal);
+    } catch {}
+}
+
+/**
  * Runs the app with NativeScript's CLI, whose Vite server ends with it. Resolves once it ends.
  *
  * NativeScript stays open and idle where the app never started, so its log is read for that until it has.
@@ -70,7 +91,7 @@ export async function run(device: string, port?: number): Promise<void> {
 
   const end = (signal: NodeJS.Signals) => {
     ended = signal;
-    child.kill(signal);
+    stop(child.pid!, signal);
   };
 
   child.stdout.setEncoding('utf8').on('data', (text: string) => {
@@ -82,7 +103,7 @@ export async function run(device: string, port?: number): Promise<void> {
     failed = FAILED.test(log);
     starting = !failed && !STARTED.test(log);
 
-    if (failed) child.kill();
+    if (failed) stop(child.pid!, 'SIGTERM');
   });
 
   process.on('SIGINT', end).on('SIGTERM', end);

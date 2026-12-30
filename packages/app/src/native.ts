@@ -9,7 +9,7 @@ const ENTRY = 'virtual:entry-with-polyfills';
 export function lan() {
   const { NS_HMR_HOST, NS_HMR_PREFER_LAN_HOST } = process.env;
 
-  return /^(1|true)$/i.test(NS_HMR_PREFER_LAN_HOST ?? '') || !!NS_HMR_HOST;
+  return !/^(0|false|off|no)?$/i.test(NS_HMR_PREFER_LAN_HOST?.trim() ?? '') || !!NS_HMR_HOST?.trim();
 }
 
 /**

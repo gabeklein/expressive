@@ -134,11 +134,38 @@ it('will fail as NativeScript does', async () => {
   await expect(run('ios')).rejects.toThrow('NativeScript ended with SIGKILL.');
 });
 
-it('will pass a signal on, ending by SIGINT and returning for SIGTERM', async () => {
-  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+const alive = (pid: number) => {
+  try {
+    return kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+const kill = process.kill.bind(process);
+
+/** Records what the test process is ended by, and lets signals to others through. */
+function ending() {
+  const ended = vi.fn();
+
+  vi.spyOn(process, 'kill').mockImplementation((pid, signal) => (pid == process.pid ? ended(signal) ?? true : kill(pid, signal)));
+
+  return ended;
+}
+
+const CHILDREN = `
+  const { spawn } = require("node:child_process");
+  const open = ["-e", "setInterval(() => {}, 1000)"];
+  const build = spawn(process.execPath, open, { stdio: "inherit" });
+  const emulator = spawn(process.execPath, open, { stdio: "ignore", detached: true });
+  console.log("up", build.pid, emulator.pid);
+  ${OPEN}`;
+
+it('will pass a signal on to all NativeScript runs but what it detached, ending by SIGINT and returning for SIGTERM', async () => {
+  const ended = ending();
   const listeners = process.listenerCount('SIGINT');
 
-  project(`console.log("up"); ${OPEN}`);
+  project(CHILDREN);
 
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     write.mockClear();
@@ -146,20 +173,34 @@ it('will pass a signal on, ending by SIGINT and returning for SIGTERM', async ()
     const before = process.listeners(signal);
     const running = run('ios');
 
-    await vi.waitFor(() => expect(shown()).toBe('up\n'));
-    expect(kill).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(shown()).toMatch(/^up/), 3000);
+    expect(ended).not.toHaveBeenCalled();
+
+    const [build, emulator] = shown().match(/\d+/g)!.map(Number);
+
     process.listeners(signal).find((listener) => !before.includes(listener))!(signal);
     await running;
+    await vi.waitFor(() => expect(alive(build)).toBe(false));
+    expect(alive(emulator)).toBe(true);
+    kill(emulator, 'SIGKILL');
   }
 
-  expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, 'SIGINT');
+  expect(ended).toHaveBeenCalledExactlyOnceWith('SIGINT');
   expect(process.listenerCount('SIGINT')).toBe(listeners);
 });
 
 it('will end by SIGINT where NativeScript took Ctrl-C itself', async () => {
-  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+  const ended = ending();
 
   project('process.kill(process.pid, "SIGINT")');
   await run('ios');
-  expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, 'SIGINT');
+  expect(ended).toHaveBeenCalledExactlyOnceWith('SIGINT');
+});
+
+it('will end where NativeScript is gone by the time a signal comes', async () => {
+  vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw new Error('ESRCH');
+  });
+  project(`console.log("Error in action chain: x"); setTimeout(() => {}, 300);`);
+  await expect(run('ios')).rejects.toThrow('The app did not start');
 });
