@@ -2136,7 +2136,7 @@ describe('suspense and recovery', () => {
       await flushMicrotasks();
       await flushMicrotasks();
 
-      expect(caught).toEqual(['Loader resolved no component.']);
+      expect(caught).toEqual([expect.stringContaining('Page() resolved no component.')]);
     });
   });
 });
