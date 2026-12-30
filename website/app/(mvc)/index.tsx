@@ -30,6 +30,8 @@ const TITLE = 'Expressive MVC - Class-based state for React';
 const ABOUT =
   'Cleaner React state with smaller components and fewer lines per feature';
 
+const CARD = 'https://expressive.dev/brand/og.png';
+
 const HOOKS = [
   'useState useEffect useMemo useCallback useRef useContext useReducer useLayoutEffect useId useTransition',
   'useSWR useQuery useMutation useInfiniteQuery useForm useFieldArray useController useStore useSelector useDispatch',
@@ -66,6 +68,8 @@ export default class Mvc extends Vertical {
         <meta name="description" content={ABOUT} />
         <meta property="og:title" content={TITLE} />
         <meta property="og:description" content={ABOUT} />
+        <meta property="og:image" content={CARD} />
+        <meta name="twitter:card" content="summary_large_image" />
         <Background />
         <main>
           <Hero

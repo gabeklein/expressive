@@ -2,19 +2,19 @@ import { Section } from './section';
 import { style } from './style';
 
 const FIGURES = [
-  { before: '716', after: '301', of: 'packages installed for the site' },
-  { before: '411 kB', after: '79 kB', of: 'JavaScript on the home page' },
-  { before: '912 ms', after: '600 ms', of: 'to the largest paint, on slow 4G' }
+  { before: '559', after: '236', of: 'packages installed, with dev tools' },
+  { before: '411 kB', after: '79 kB', of: 'JavaScript on the home page, gzipped' },
+  { before: '912 ms', after: '600 ms', of: 'to its largest paint, on slow 4G and a slow CPU' }
 ];
 
 export function Proof() {
   return (
     <Section id="proof">
       <div _head>
-        <h2>You are looking at one.</h2>
+        <h2>This site runs on Expressive.</h2>
         <p _lead>
-          This site was a React app on React Router, Fumadocs and Tailwind. We
-          moved it to Expressive, kept its pages and design, and measured both.
+          It was a React app on React Router, Fumadocs and Tailwind. We moved it,
+          kept its pages and design, and measured before and after.
         </p>
       </div>
       <dl>

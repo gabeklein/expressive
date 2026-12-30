@@ -7,11 +7,11 @@ export class Note extends Type {
   added = date.created();
 
   protected static read() {
-    return true;
+    return true; // anyone - return a filter before deploying
   }
 
   protected static write() {
-    return true;
+    return true; // same
   }
 }
 

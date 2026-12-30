@@ -20,11 +20,10 @@ import narrow from './snippets/app/counter-narrow.tsx?snippet';
 import wide from './snippets/app/counter.tsx?snippet';
 import { Vibe } from './vibe';
 
-const NAME = 'Expressive';
 const TITLE = 'Expressive - The full stack, made of classes';
 const ORIGIN = 'https://expressive.dev';
 const ABOUT =
-  'A full-stack framework where pages, server calls, data and styles are all one kind of class';
+  'A full-stack framework where pages, routes, data and jobs are all one kind of class';
 const CARD = `${ORIGIN}/brand/og.png`;
 const INSTALL = 'npm install @expressive/web @expressive/mvc';
 const START = '/web/getting-started';
@@ -32,7 +31,7 @@ const START = '/web/getting-started';
 const TOOLS = [
   'react-router @tanstack/react-query zustand react-hook-form zod @hookform/resolvers swr immer',
   'next hono express drizzle-orm drizzle-kit prisma @trpc/server @trpc/client superjson dotenv',
-  'tailwindcss styled-components clsx class-variance-authority @radix-ui/react-dialog react-email next-mdx-remote bullmq xstate react-error-boundary'
+  'tailwindcss styled-components clsx class-variance-authority @radix-ui/react-dialog react-email next-mdx-remote xstate react-error-boundary'
 ];
 
 const SCHEMA = {
@@ -86,8 +85,9 @@ export default function Home() {
               all the baggage.
             </>
           }
-          about="Expressive is a framework for whole apps. Pages, server calls, data and styles are all built from one kind of class, so there is less to install, less to wire together, and less code in every feature."
+          about="Expressive is a framework for whole apps. Pages, routes, data and jobs are all one kind of class, so there is less to install, less to wire together, and less code in every feature."
           install={INSTALL}
+          label="Start an app"
           links={<Start start={START} docs="/web" />}
           note={
             <>
@@ -103,7 +103,7 @@ export default function Home() {
           ].join(' · ')}>
           <Counter wide={wide} narrow={narrow} />
         </Hero>
-        <Complicated title="Full-stack has gotten complicated" of={TOOLS}>
+        <Complicated wrap title="Full-stack has gotten complicated" of={TOOLS}>
           Every feature brings a library, and every library its own idea of
           state, loading and errors. Much of the work is getting them to agree.
         </Complicated>
@@ -116,7 +116,7 @@ export default function Home() {
               from table to screen.
             </>
           }>
-          A page is a class. So is a database row, a form, a route and a job.
+          A page is a class. So is a database row, a route and a job.
           They hold state, find each other and clean up in the same way, so what
           you learn for one works for all of them.
         </Product>
@@ -124,7 +124,7 @@ export default function Home() {
           kicker="For a whole app"
           title="The same app."
           ending="Fewer moving parts."
-          about="Notes in a SQLite database: list them, add one, check it off. Every version runs and shows all of its code, besides setup files and a login."
+          about="Notes in a SQLite database: list them, add one, check it off. Every version runs, and shows all of its code but setup files. None has a login."
           of={{ Notes: expressive, 'Next.js': next, 'Hono + Query': hono }}>
           <Aside>
             One class, Note, is the table, the server's rules and the row on
@@ -136,7 +136,7 @@ export default function Home() {
         <Proof />
         <Vibe />
         <Ways
-          title="Or take one piece."
+          title="Start where you need it."
           of={[
             {
               to: '/web',
@@ -163,6 +163,7 @@ export default function Home() {
         <Begin
           title="One file is an app."
           about="Export a component from app/index.tsx and run npx expressive dev."
+          label="Start an app"
           install={INSTALL}
           start={START}
           docs="/web"

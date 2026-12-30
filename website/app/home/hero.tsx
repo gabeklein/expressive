@@ -14,6 +14,8 @@ interface Props {
   about: string;
   /** What installs it. */
   install: string;
+  /** What installing it does. */
+  label?: string;
   links: Component.Node;
   note?: Component.Node;
   facts: string;
@@ -29,6 +31,7 @@ export function Hero({
   title,
   about,
   install,
+  label = 'Add to your app',
   links,
   note,
   facts,
@@ -50,7 +53,7 @@ export function Hero({
         <div>
           <div _links>{links}</div>
           <div _commands>
-            <Copy label="Add to your app" command={install} />
+            <Copy label={label} command={install} />
             <Copy
               label="Ask your agent"
               command="npx skills add gabeklein/expressive"

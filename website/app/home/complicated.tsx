@@ -7,10 +7,13 @@ import { style } from './style';
 /** Everything a kind of app asks for, going by. */
 export function Complicated({
   title,
+  wrap,
   of,
   children
 }: {
   title: string;
+  /** Too long for one line on a phone. */
+  wrap?: boolean;
   /** Rows of names, each split by spaces. */
   of: string[];
   children?: Component.Node;
@@ -18,7 +21,7 @@ export function Complicated({
   return (
     <section>
       <Reveal _head>
-        <h2>
+        <h2 _wrap={wrap}>
           {title}
           <span>.</span>
         </h2>
@@ -58,9 +61,10 @@ style(Complicated, ($) => ({
   _h2: {
     fontSize: 'clamp(1.4rem, 6vw, 3rem)',
     lineHeight: 1,
-    textWrap: 'balance',
+    whiteSpace: 'nowrap',
     $md: { fontSize: 'clamp(1.4rem, 6vw, 3rem)' }
   },
+  _wrap: { whiteSpace: 'normal', textWrap: 'balance' },
   _rows: {
     display: 'grid',
     gap: 12,

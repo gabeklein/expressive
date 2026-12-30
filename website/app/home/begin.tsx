@@ -9,6 +9,7 @@ export function Begin({
   title,
   about,
   install,
+  label = 'Add to your app',
   start,
   docs,
   ask,
@@ -17,6 +18,8 @@ export function Begin({
   title: string;
   about: string;
   install: string;
+  /** What installing it does. */
+  label?: string;
   start?: string;
   docs?: string;
   /** What to put to an agent. */
@@ -33,7 +36,7 @@ export function Begin({
           <Start last start={start} docs={docs} />
         </div>
         <div _commands>
-          <Copy label="Add to your app" command={install} />
+          <Copy label={label} command={install} />
           <Copy label={ask} command="npx skills add gabeklein/expressive" />
         </div>
         <p _note>{children}</p>

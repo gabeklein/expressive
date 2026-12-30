@@ -7,9 +7,8 @@ export function Batteries() {
       <div _head>
         <h2>Batteries included.</h2>
         <p _lead>
-          The parts most apps end up needing, made to work together. Pages and
-          server calls come with the first install. Add the others when you get
-          to them.
+          Pages, server calls and styles come with the first install. Add data,
+          components and the rest as you need them.
         </p>
       </div>
       <Points>
@@ -38,8 +37,8 @@ export function Batteries() {
           styles as the rest of the app.
         </Point>
         <Point title="Jobs" delay={100}>
-          Every method is a step. When one fails, what the others did is undone,
-          newest first.
+          Every method is a step. When one fails, fields go back to what they
+          were and the undo you gave each step runs, newest first.
         </Point>
         <Point title="Tools" delay={150}>
           Hot reload that keeps state, typed <code>.env</code>, and an inspector
@@ -47,15 +46,15 @@ export function Batteries() {
         </Point>
       </Points>
       <p _foot _lead>
-        Logins are yours to choose. Cookies, guards and per-row rules are there
-        to build one on.
+        Bring your own login. Cookies, gates and per-row rules are there to build
+        it on.
       </p>
     </Section>
   );
 }
 
 style(Batteries, {
-  _head: { maxWidth: 672, marginBottom: 64 },
+  _head: { maxWidth: 672, marginBottom: 48 },
   _h2: { marginBottom: 16 },
-  _foot: { maxWidth: 672, margin: [64, 'auto', 0], textAlign: 'center' }
+  _foot: { maxWidth: 672, margin: [48, 'auto', 0], textAlign: 'center' }
 });

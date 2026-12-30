@@ -64,13 +64,12 @@ export default async function Notes() {
 // app/item.tsx
 'use client';
 
-import { useOptimistic, useTransition } from 'react';
+import { startTransition, useOptimistic } from 'react';
 
 import type { Note } from '../db';
 import { setDone } from './actions';
 
 export function Item({ note }: { note: Note }) {
-  const [, startTransition] = useTransition();
   const [done, setOptimistic] = useOptimistic(note.done);
 
   function toggle() {
