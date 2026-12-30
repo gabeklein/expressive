@@ -177,7 +177,7 @@ class Remote extends Connection {
       const request = valid(input);
       const type = served(connection, request.type);
 
-      if (!type || expose && !(request.type in expose))
+      if (!type || expose && !Object.hasOwn(expose, request.type))
         throw new RemoteError("unknown", `Type ${request.type} is not served by this connection.`);
 
       return answer(type, request, expose?.[request.type], check && (request => check(request, context as C)));
@@ -680,7 +680,7 @@ function locate(type: Entity, value: Remote.Id){
     return value;
   }
 
-  if (!value || typeof value != "object" || Object.keys(value).length != parts.length || parts.some(part => !(part.key in value)))
+  if (!value || typeof value != "object" || Object.keys(value).length != parts.length || parts.some(part => !Object.hasOwn(value, part.key)))
     throw new RemoteError("malformed", `${type.name} needs an id of ${parts.map(part => part.key)}.`);
 
   return parts.map(part => value[part.key]);

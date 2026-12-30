@@ -1199,16 +1199,16 @@ describe("query rows", () => {
     expect(users).toHaveLength(0);
   })
 
-  it("will ignore unknown fields", async () => {
+  it("will throw for a property which isn't a column", async () => {
     await ready;
-    const users = await User.query({ foo: "bar" } as any);
 
-    expect(users).toHaveLength(3);
+    await expect(User.query({ foo: "bar" } as any)).rejects.toThrow("User.foo isn't a column, so a filter can't name it.");
+    await expect(User["fetch"]([["foo", "=", 1]])).rejects.toThrow("User.foo isn't a column, so a filter can't name it.");
   })
 
   it("will accept constraints", async () => {
     await ready;
-    const users = await User["fetch"]([["name", "=", "Alice"], ["foo", "=", 1]]);
+    const users = await User["fetch"]([["name", "=", "Alice"], ["id", ">", 1]]);
 
     expect(users.map(x => x.id)).toEqual([2]);
   })

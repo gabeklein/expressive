@@ -73,8 +73,28 @@ function buildConstraints(where: Type.Filter<any>) {
   return constraints;
 }
 
+/** The column a filter names - throws for a property the class has none for. */
+function named({ fields, name }: Type.Class, key: string) {
+  const field = fields.get(key);
+
+  if (!field)
+    throw new Error(`${name}.${key} isn't a column, so a filter can't name it. To match an entity, give its id.`);
+
+  return field;
+}
+
+/** Constraints of a filter, every property it has checked to be a column - one that is `undefined` too. */
+function within(type: Type.Class, where: Type.Filter<any> = {}) {
+  for (const key of Object.keys(where))
+    named(type, key);
+
+  return buildConstraints(where);
+}
+
 export {
   buildConstraints,
+  named,
+  within,
   Where,
   equal,
   greaterThan,

@@ -8,7 +8,7 @@ import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { buildConstraints, desc, equal, Where } from './where';
+import { buildConstraints, desc, equal, named, Where, within } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -1115,7 +1115,7 @@ async function select(
   offset: number = 0
 ){
   const { connection, ref } = type;
-  const constraints = Array.isArray(from) ? [...from] : buildConstraints(from || {});
+  const constraints = Array.isArray(from) ? [...from] : within(type, from);
   const query = [] as Type.Constraint[];
 
   if (limit)
@@ -1124,9 +1124,9 @@ async function select(
     constraints.push(...ordering(type, constraints));
 
   for (let [key, op, value] of constraints) {
-    const field = type.fields.get(key);
+    const field = named(type, key);
 
-    if (field?.parts) {
+    if (field.parts) {
       if (op != "=" && op != "asc" && op != "desc")
         throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
 
@@ -1135,12 +1135,13 @@ async function select(
       for (const [i, part] of field.parts.entries())
         query.push([part.column, op, op == "=" ? await part.set(parts[i], true) : undefined]);
     }
-    else if (field) {
-      const computed = BARE.has(op) ? undefined : op.includes("LIKE") ? value : Array.isArray(value)
-        ? Promise.all(value.map(v => field.set(present(v), true)))
-        : field.set(present(value), true);
+    else {
+      if (BARE.has(op))
+        value = undefined;
+      else if (!op.includes("LIKE"))
+        [op, value] = await resolved(field, op, value);
 
-      query.push([field.column, op, await computed]);
+      query.push([field.column, op, value]);
     }
   }
 
@@ -1149,12 +1150,35 @@ async function select(
   return connection.select(ref, query, limit, offset);
 }
 
+/** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
+async function resolved(field: Field, op: string, value: unknown): Promise<[op: string, value: unknown]> {
+  const given = [value].flat();
+  const found = await Promise.all(given.map(value => field.set(present(value), true)));
+
+  if ("entity" in field) {
+    const known = found.filter((id, i) => id != null || given[i] == null);
+
+    if (known.length < found.length)
+      return ["IN", op == "IN" ? known : []];
+  }
+
+  return [op, Array.isArray(value) ? found : found[0]];
+}
+
 const BARE = new Set(["asc", "desc", "IS NULL", "IS NOT NULL"]);
 
 const ordered = ([, op]: Type.Constraint) => op == "asc" || op == "desc";
 
+/** The orders among constraints, less those of a column they fix to one value. */
+function orders(constraints: Type.Constraint[]) {
+  const fixed = new Set(constraints.filter(([, op]) => op == "=" || op == "IS NULL").map(([key]) => key));
+
+  return constraints.filter(constraint => ordered(constraint) && !fixed.has(constraint[0]));
+}
+
+/** The class's own order, unless the constraints give one. */
 function ordering(type: typeof Type, constraints: Type.Constraint[]): Type.Constraint[] {
-  return constraints.some(ordered) ? [] : buildConstraints(newest(type) || {});
+  return orders(constraints).length ? [] : buildConstraints(newest(type) || {});
 }
 
 function settled(type: typeof Type, constraints: Type.Constraint[]): Type.Constraint[] {
@@ -1180,18 +1204,17 @@ interface Batch<T extends Type> {
 const plain = (value: unknown) =>
   value !== null && !Array.isArray(value) && !(value instanceof Where && (value.op != "=" || value.skip));
 
-function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>){
-  const merged: Record<string, any> = { ...more };
+function narrow(own: Type.Filter<any> = {}, more?: Type.Filter<any>): Record<string, any> {
+  const merged = new Map<string, any>(Object.entries(more || {}));
 
   for (const key of Object.keys(own)) {
     const value = own[key];
-    const extra = merged[key];
+    const extra = merged.get(key);
 
-    if (value !== undefined)
-      merged[key] = extra === undefined || plain(value) ? value : [value, extra].flat();
+    merged.set(key, value === undefined ? extra : extra === undefined || plain(value) ? value : [value, extra].flat());
   }
 
-  return merged;
+  return Object.fromEntries(merged);
 }
 
 function equalities(type: typeof Type, where: Type.Filter<any>){
@@ -1219,6 +1242,8 @@ const identity = (value: unknown) =>
   value;
 
 function filled(type: typeof Type, where: Type.Filter<any>, data: Record<string, any>){
+  within(type, where);
+
   const fixed = equalities(type, where);
 
   for (const key in fixed)
@@ -1300,8 +1325,8 @@ function follow(held: WeakRef<Type[]>, item: Type){
 }
 
 function position(type: typeof Type, where: Type.Filter<any>, list: Record<string, any>[], item: Record<string, any>){
-  const constraints = buildConstraints(where);
-  const order = [...constraints, ...ordering(type, constraints)].filter(ordered);
+  const constraints = within(type, where);
+  const order = orders([...constraints, ...ordering(type, constraints)]);
 
   if (order.length != 1)
     return 0;
@@ -1480,9 +1505,9 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   if (!after)
     return type["fetch"](where, limit);
 
-  const filter = buildConstraints(where || {});
+  const filter = within(type, where);
   const base = [...filter, ...settled(type, filter)];
-  const order = base.filter(([, op]) => op == "asc" || op == "desc");
+  const order = orders(base);
 
   if (order.some(([key]) => after[key] == null || type.fields.get(key)?.parts))
     throw new Error(`${type.name}.query() cannot resume after a row without ${order.map(([key]) => key).join(", ")}.`);
@@ -1504,12 +1529,10 @@ function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> |
   if (where && Object.values(where).some(value => value !== undefined))
     return where;
 
-  for (const field of type.fields.values())
-    if (RECENT in field)
-      return { [field.key]: desc(), id: desc() };
+  const recent = Array.from(type.fields.values()).find(field => RECENT in field);
+  const order = recent && { [recent.key]: desc(), id: desc() } || type.fields.get("id")!.increment && { id: desc() };
 
-  if (type.fields.get("id")!.increment)
-    return { id: desc() };
+  return order ? { ...order, ...where, ...order } : undefined;
 }
 
 function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
@@ -1670,17 +1693,16 @@ function isQuery(where: unknown): where is Type.Filter<any> {
 }
 
 async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: boolean){
-  const constraints = buildConstraints(where).filter(item => !ordered(item));
+  const constraints = within(type, where).filter(item => !ordered(item));
 
   if (!empty && !constraints.length)
     throw new Error(`${type.name} needs a condition to write by query.`);
 
   return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {
     const field = type.fields.get(key)!;
-    const related = (value: unknown) => field.set(value, true);
 
-    if ("entity" in field && value != null)
-      value = Array.isArray(value) ? await Promise.all(value.map(related)) : await related(value);
+    if ("entity" in field && value != null && !op.includes("LIKE"))
+      [op, value] = await resolved(field, op, value);
 
     return [key, op, value];
   }));
