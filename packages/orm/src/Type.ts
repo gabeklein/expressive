@@ -1051,6 +1051,7 @@ abstract class Type extends Model {
    * Runs as `Remote.handle` does - validation, rules, hooks. A class with neither `read` nor `write` is refused; any other shares every stored property its column doesn't keep back.
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
+   * `{ op: "count" }` answers how many rows a filter matches, where `read` covers them.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule.
    * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
    * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
@@ -1231,6 +1232,11 @@ function scope<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> | unde
   return thenable(() => step(from).then(batch => batch.rows), members);
 }
 
+/** An order by property, a composite key as each of its parts. */
+function stepped(type: typeof Type, order: Type.Constraint[]){
+  return order.flatMap(([key, op]) => (type.fields.get(key)!.parts || [{ key }]).map(({ key }): Order => [key, op]));
+}
+
 const SOURCES = new WeakMap<typeof Type, Source>();
 
 function source<T extends Type>(type: Type.Class<T>): Source<T> {
@@ -1251,9 +1257,8 @@ function source<T extends Type>(type: Type.Class<T>): Source<T> {
       },
       order(where, limit){
         const constraints = within(type, where);
-        const order = orders([...constraints, ...(limit ? settled : ordering)(type, constraints)]);
 
-        return order.flatMap(([key, op]) => (type.fields.get(key)!.parts || [{ key }]).map(({ key }): Order => [key, op]));
+        return stepped(type, orders([...constraints, ...(limit ? settled : ordering)(type, constraints)]));
       }
     });
 
@@ -1575,6 +1580,7 @@ export {
   newest,
   select,
   source,
+  stepped,
   tally,
   Type,
   Type as default,

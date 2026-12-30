@@ -9,6 +9,8 @@ type Order = [key: string, op: string];
 /** What a list reads and writes through - a class's own statics on a server, its requests on a page. */
 interface Source<T extends Type = any> {
   name: string;
+  /** Resolves once `order` and `related` can answer. */
+  ready?(): Promise<unknown>;
   load(where: Type.Filter<T>, limit?: number): Promise<T[]>;
   one(where: Type.Filter<T>, expect?: boolean): Promise<T | undefined>;
   count(where: Type.Filter<T>): Promise<number>;
@@ -252,6 +254,8 @@ function held<T extends Type>(source: Source<T>, where: Type.Filter<T>, limit?: 
     },
     insert: {
       value: async (entry: T | object) => {
+        await source.ready?.();
+
         const item = entry instanceof Model ? entry : await source.insert(filled(source, where, entry));
 
         await Promise.allSettled([pending]);

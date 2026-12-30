@@ -5,7 +5,7 @@ import { RECENT } from './fields';
 import { pointer, relations } from './many';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { ordering, root, select, tally, Type } from './Type';
+import { ordering, root, select, stepped, tally, Type } from './Type';
 import { query } from './query/unpack';
 import { buildConstraints, ordered, Where } from './where';
 
@@ -491,49 +491,45 @@ function schema(type: Entity){
   const found = reached(type);
   const related: Record<string, unknown> = {};
 
-  for (const next of found)
+  for (const next of reached(type, true))
     if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
         related[next.name] = { ...described(next), at: placed(next) };
       }
       catch {}
 
-  return { ...own, at: placed(type), related, many: lists(type), recent: ordering(type, []).find(([key]) => key != "id" && type.fields.get(key)!.read)?.[0] };
+  const order = ordering(type, []).filter(([key]) => key == "id" || type.fields.get(key)!.read);
+
+  return { ...own, at: placed(type), related, many: lists(type), order: stepped(type, order) };
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
 const answered = (type: Entity) => (type as unknown as typeof Type)["server"] === Type["server"];
 
-/** `type` and each class the relations a client sees lead to. */
-function reached(type: Entity){
+/** `type` and each class the relations a client sees lead to - through `many()` too, unless `ones`. */
+function reached(type: Entity, ones?: boolean){
   const found = new Set([type]);
 
-  for (const { fields } of found) {
+  for (const next of found) {
+    const { fields } = next;
     const parts = fields.get("id")!.parts || [];
 
     for (const field of fields.values())
       if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
         found.add(field.entity as Entity);
+
+    if (!ones)
+      for (const [, { type }] of relations(next))
+        if (answered(type as Entity))
+          found.add(type as Entity);
   }
-
-  return found;
-}
-
-/** `reached`, and what a `many()` leads to on the same connection - a `Query` reads those already, so they are served for reads only. */
-function readable(type: Entity){
-  const found = reached(type);
-
-  for (const next of found)
-    for (const other of [...reached(next), ...relations(next).map(([, { type }]) => type as Entity)])
-      if (other.connection === next.connection && answered(other))
-        found.add(other);
 
   return found;
 }
 
 /** The `many()` relations this caller may read, by property - one with a condition by name only, which stays here. */
 function lists(type: Entity){
-  const found = readable(type);
+  const found = reached(type);
   const many: Record<string, object> = {};
 
   for (const [key, relation] of relations(type)) {
@@ -543,8 +539,7 @@ function lists(type: Entity){
       continue;
 
     try {
-      if (!allowed(other, "select", true))
-        continue;
+      allowed(other, "select");
 
       const by = pointer(relation, type);
       const constraints = buildConstraints(relation.where || {});
@@ -613,14 +608,10 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
     const { of, ...rest } = Object(body) as { of?: unknown };
 
     if (of !== undefined) {
-      const owned = called(reached(type as Entity), of);
-      const other = owned || called(readable(type as Entity), of);
+      const other = called(reached(type as Entity), of);
 
       if (!other)
         throw new RemoteError("unknown", `${type.name} has no relation to ${show(of)} it can answer for.`);
-
-      if (!owned && ["insert", "update", "remove"].includes((rest as { op?: any }).op))
-        throw new RemoteError("denied", `${type.name} leads to ${other.name} for reads only - import ${other.name} on the page to write it.`);
 
       return serve(other, rest);
     }
