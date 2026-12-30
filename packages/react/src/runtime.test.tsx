@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Model } from '@expressive/mvc';
 import '.';
 import { Component, pending } from '@expressive/mvc';
-import { mockPromise, reactOnly } from '../test.setup';
+import { mockPromise, react19, reactOnly } from '../test.setup';
 import { Runtime, useHook } from './runtime';
 
 // Stub Runtime with a hand-driven lifecycle so a subscription update can fire
@@ -107,6 +107,22 @@ it('will defer cleanup following an uncommitted render', async () => {
   unwind();
 
   expect(unmount).not.toHaveBeenCalled();
+
+  await Promise.resolve();
+
+  expect(unmount).toHaveBeenCalledTimes(1);
+});
+
+it('will cleanup once if replayed and unmounted in one tick', async () => {
+  const { render, commit, unwind, unmount } = harness();
+
+  render();
+  commit();
+  render();
+  unwind();
+  commit();
+  render();
+  unwind();
 
   await Promise.resolve();
 
@@ -220,7 +236,7 @@ reactOnly.describe('pending', () => {
     expect(settled()).toBe(true);
   });
 
-  it('will release a claim when its subscriber is hidden mid-flight', async () => {
+  react19.it('will release a claim when its subscriber is hidden mid-flight', async () => {
     const { gate, Content, mount, transition, settled } = scenario();
     let hide!: () => void;
 
@@ -246,7 +262,7 @@ reactOnly.describe('pending', () => {
     gate.resolve();
   });
 
-  it('will not claim for a subscriber which is already hidden', async () => {
+  react19.it('will not claim for a subscriber which is already hidden', async () => {
     const { Content, mount, transition, settled } = scenario();
 
     await mount(

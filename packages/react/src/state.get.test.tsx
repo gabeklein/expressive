@@ -15,7 +15,7 @@ import {
   type MockInstance
 } from 'vitest';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
-import { collect, mockPromise, flushMicrotasks, revisions, reactOnly } from '../test.setup';
+import { collect, mockPromise, flushMicrotasks, revisions, reactOnly, reported } from '../test.setup';
 import { observer } from '@expressive/mvc/observable';
 import { Runtime } from './runtime';
 
@@ -45,7 +45,7 @@ describe('Model.get', () => {
 
     error.mockRestore();
 
-    expect(calls).toEqual([]);
+    expect(reported(calls)).toEqual([]);
   });
 
   it('will resolve from context outside render', () => {

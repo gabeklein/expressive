@@ -9,6 +9,7 @@ import { Runtime } from './adapter';
 import { weak } from './runtime';
 import { ErrorBoundary, dedupe } from './boundary';
 import { idle } from './idle';
+import { strictState } from './strict';
 
 // React detects class components by this brand (preact reads `prototype.render`).
 Object.defineProperty(Component.prototype, 'isReactComponent', {
@@ -37,7 +38,7 @@ Object.assign(Runtime, {
   createContext: React.createContext,
   useContext: React.useContext,
   useEffect: React.useEffect,
-  useState: React.useState,
+  useState: strictState(React),
   useRef: React.useRef,
   useSyncExternalStore: React.useSyncExternalStore,
   startTransition: React.startTransition,

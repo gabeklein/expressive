@@ -26,4 +26,8 @@ export async function collect() {
 
 export const reactOnly = { describe: describe.skip, it: it.skip };
 
+export const react19 = reactOnly;
+
+export const reported = (calls: unknown[][]) => calls;
+
 export const preactDiffers = it.fails;
