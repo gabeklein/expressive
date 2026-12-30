@@ -238,6 +238,14 @@ describe('formatting', () => {
       undefined,
       '**foo** [**link** text](/u)\n'
     ],
+    [
+      '**Go https://a.dev now**\n',
+      'strong',
+      'Go',
+      'now',
+      undefined,
+      'Go https://a.dev now\n'
+    ],
     ['Say **b***c* d.\n', 'strong', 'c', 'c', undefined, 'Say **b*c*** d.\n'],
     [
       'Some **big** words.\n',

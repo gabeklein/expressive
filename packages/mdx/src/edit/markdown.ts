@@ -289,7 +289,7 @@ function* change(op: Inline, units: Unit[], runs: Run[]): Generator<Unit[]> {
 
     const remove = texts.every(has) && !(tag == 'a' && op.href);
 
-    if (remove && inside.some((x) => x.marks.some(isBare)))
+    if (remove && tag == 'a' && inside.some((x) => x.marks.some(isBare)))
       throw new Refused('An address is always a link.');
 
     const isCut = (unit: Unit, i: number) =>
