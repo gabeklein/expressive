@@ -599,7 +599,8 @@ abstract class Type extends Model {
   /**
    * Write a patch to the row, then settle it into this entity.
    *
-   * Resolves the columns it wrote whose value changed, `update` ones included - not computed properties. `null` clears a nullable column. Columns with an `update` option are written too.
+   * Resolves the columns it wrote that changed while the write ran, whoever changed them - not computed properties.
+   * `null` clears a nullable column. Columns with an `update` option are written too.
    * A patch naming no column with a value writes nothing and resolves no keys.
    * Rejects for a fixed column, a deleted entity, or one still loading. Inside a transaction a rollback restores the entity.
    *
