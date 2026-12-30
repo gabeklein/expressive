@@ -73,11 +73,29 @@ export default class Site extends Route {
     const { path } = this.router;
 
     return (
-      <>
-        <link rel="canonical" href={`https://expressive.dev${trim(path)}`} />
-        {!framing(path) && <Header />}
-        {children}
-      </>
+      <html lang="en">
+        <head>
+          <title>Expressive MVC</title>
+          <link rel="canonical" href={`https://expressive.dev${trim(path)}`} />
+          <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
+          <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+          <link rel="apple-touch-icon" href="/brand/icon-touch.png" />
+          <link rel="preconnect" href="https://fonts.googleapis.com" />
+          <link
+            rel="preconnect"
+            href="https://fonts.gstatic.com"
+            crossOrigin="anonymous"
+          />
+          <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Nunito:wght@700&family=Rubik:wght@600;700&display=swap"
+          />
+        </head>
+        <body>
+          {!framing(path) && <Header />}
+          {children}
+        </body>
+      </html>
     );
   }
 
