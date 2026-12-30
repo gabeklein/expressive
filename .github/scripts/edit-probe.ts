@@ -633,6 +633,14 @@ try {
     await browser.send('Input.insertText', { text: '日本' });
     await type('c');
   }, 'After the list.!', 'After the list.!ab日本c'));
+  await test('fast: a paragraph after typing beside bold', () => saved(async () => {
+    await click('Second');
+    await browser.eval(`(() => { const el = ${RUN('owne')}; const next = [...document.querySelectorAll('mdx-text')]; const to = next[next.indexOf(el) + 1]; getSelection().collapse(to.firstChild, to.textContent.length); })()`);
+    await type(' tail');
+    await Bun.sleep(400);
+    await enter();
+    await type('y');
+  }, 'Second **owne**.', 'Second **owne**. tail\n\ny'));
   await test('fast: undo waits its turn', () => saved(async () => {
     await click('After the');
     await end('After the');

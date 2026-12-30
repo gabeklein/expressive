@@ -1259,3 +1259,29 @@ it('will wait for the page as long as an input method writes', async () => {
     vi.useRealTimers();
   }
 });
+
+it('will change what it says after typing beside other text', async () => {
+  const app = await both('One **two** three\n\n**a**\n');
+
+  clickAt(' three');
+  type('x');
+  await app.editor.flush();
+  key('Enter');
+  type('y');
+  await app.is('One **two** threex\n\ny\n\n**a**\n');
+
+  clickAt('y');
+  type(' word ');
+  await app.editor.flush();
+  select('word');
+  command('b');
+  await app.is('One **two** threex\n\ny **word**\n\n**a**\n');
+
+  clickAt('a');
+  getSelection()!.collapse(run('a').lastChild!, 0);
+  type(' b');
+  await app.editor.flush();
+  key('Enter');
+  await app.is('One **two** threex\n\ny **word**\n\n**b**\n\n**a**\n');
+  expect(message()).toBe('');
+});

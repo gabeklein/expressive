@@ -128,12 +128,12 @@ export default function edit(): Plugin {
     if (!page) throw new Refused('The page is out of date - reload it.');
     if (page.page.id != ask.page) throw new Refused('stale');
 
-    const caret = ask.do == 'apply' ? await page.change(ask.op) : undefined;
+    const made = ask.do == 'apply' ? await page.change(ask.op) : undefined;
 
     if (ask.do == 'travel') await page.travel(ask.to);
     if (ask.do == 'discard') await page.discard();
 
-    return { page: page.page.id, caret };
+    return { page: page.page.id, ...made };
   }
 
   return {

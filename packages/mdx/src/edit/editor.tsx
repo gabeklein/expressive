@@ -192,7 +192,7 @@ export class Editor extends Component {
 
       if (now) this.drafts.set(now, draft);
       else if (draft.sent) this.respell(draft, data.to);
-      else this.lose(draft.text);
+      else if (draft.text.trim() != draft.was.trim()) this.lose(draft.text);
     }
 
     if (this.current().some((el) => !this.runOf(el))) void this.hold(data.to);
@@ -503,15 +503,15 @@ export class Editor extends Component {
   }
 
   stop() {
-    this.act(() => this.editing && this.close());
-  }
-
-  private close() {
     if (this.composing) {
       this.host?.blur();
       this.composed('');
     }
 
+    this.act(() => this.editing && this.close());
+  }
+
+  private close() {
     void this.flush();
     void this.queue(async () => {
       const isBlank = (el: HTMLElement) => textOf(el) == BLANK;
@@ -871,14 +871,15 @@ export class Editor extends Component {
     });
   }
 
-  /** The selection, as the file has it: without spaces at the ends of what was typed. */
+  /** The selection, as the file has it: it can lack spaces at the ends of what was typed. */
   private points(): { from: Point; to: Point } {
     const { from, to } = this.span()!;
+    const lead = (text: string) => text.length - text.trimStart().length;
     const point = ({ el, offset }: Spot) => {
       const { text, was } = this.drafts.get(this.runOf(el)) ?? {};
 
       if (text != undefined) {
-        offset -= text.length - text.trimStart().length;
+        offset -= lead(text) - lead(was!);
         offset = Math.max(0, Math.min(offset, was!.length));
       }
 
@@ -950,31 +951,31 @@ export class Editor extends Component {
         start: el ? placeOf(runs, { el, offset: 0 }).offset : 0
       };
 
-      const { error } = await this.server.ask({
+      const { error, text: has } = await this.server.ask({
         do: 'apply',
         page,
         op: { type: 'text', run: Number(run), text }
       });
 
-      if (error != 'stale') return this.settled(id, text, error);
+      if (error != 'stale') return this.settled(id, text, has, error);
     }
 
     this.schedule();
   }
 
-  private settled(id: string, text: string, error?: string) {
-    const now = this.runNow(id);
-    const draft = this.drafts.get(now);
+  private settled(id: string, text: string, now?: string, error?: string) {
+    const run = this.runNow(id);
+    const draft = this.drafts.get(run);
 
     if (draft) {
-      const { was, text: typed } = draft;
-      const has = error ? was : text.trim();
+      const { text: typed, was } = draft;
+      const has = now ?? was;
 
       if (typed != text)
-        this.drafts.set(now, { ...draft, was: has, sent: undefined });
+        this.drafts.set(run, { ...draft, was: has, sent: undefined });
       else if (error || text != has)
-        this.drafts.set(now, { text, was: has, held: true, error });
-      else this.drafts.delete(now);
+        this.drafts.set(run, { text, was: has, held: true, error });
+      else this.drafts.delete(run);
     }
 
     this.message = error ?? this.refusal() ?? (draft ? '' : this.message);

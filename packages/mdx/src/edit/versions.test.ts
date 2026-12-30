@@ -133,7 +133,7 @@ it('will take typing without a pause as one change', async () => {
 
 it('will tell where text went when its runs change', async () => {
   const page = await open('One two.\n\nThree.<b />\n');
-  const caret = await page.change({
+  const { caret } = await page.change({
     type: 'split',
     from: { run: 0, offset: 4 },
     to: { run: 0, offset: 4 }

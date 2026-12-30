@@ -438,6 +438,8 @@ export interface Applied {
   source: string;
   page: Ranges;
   block: number;
+  /** What was typed as written, which can lack spaces at its ends. */
+  text?: string;
 }
 
 /** Applies a change, trying the plainest spelling first, and reads the page again to be sure nothing else changed. */
@@ -487,7 +489,17 @@ export async function apply(
           found?.shape == page.shape &&
           flatsOf(found, spelled).join('\n') == expected
         )
-          return { source: spelled, page: found, block: index };
+          return {
+            source: spelled,
+            page: found,
+            block: index,
+            ...(op.type == 'text' && {
+              text: wanted
+                .filter((x) => x.run == op.run)
+                .map((x) => x.text)
+                .join('')
+            })
+          };
       }
     }
   }
