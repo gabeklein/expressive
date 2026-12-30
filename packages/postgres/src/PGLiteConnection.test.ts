@@ -67,8 +67,12 @@ describe("raw", () => {
     }
 
     const text = "id IN (SELECT NULL WHERE FALSE)";
+    const none = String(sql`SELECT id FROM post WHERE id NOT IN ${list([])}`);
 
     expect(await get`SELECT 'id IN (SELECT NULL WHERE FALSE)' AS x`).toEqual([{ x: text }]);
+    expect(await db.prepare(none).all()).toHaveLength(1);
+    expect((await shared.query(none.replace(" id NOT", " id::text NOT"))).rows).toHaveLength(1);
+    await expect(db.prepare("SELECT 'a\0b' AS x").all()).rejects.toThrow();
     expect(await get`SELECT EXISTS ${list([])} AS x`).toEqual([{ x: false }]);
     expect(await get`SELECT id FROM post WHERE id IN ${list([1])}`).toHaveLength(1);
     expect(() => list("a" as never)).toThrow("list takes an array.");

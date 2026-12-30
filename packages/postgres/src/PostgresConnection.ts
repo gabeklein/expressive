@@ -144,7 +144,7 @@ export abstract class PostgresConnection extends Connection {
 
     return Object.assign(raw, {
       list: (values: unknown[]) => Array.isArray(values) && !values.length
-        ? sql`(SELECT NULL WHERE FALSE\0)`
+        ? sql`(SELECT NULL /* expressive: empty list */ WHERE FALSE)`
         : list(values)
     });
   }
@@ -486,9 +486,10 @@ function datatype(field: Field){
 }
 
 function typed(sql: string){
-  return sql
-    .replace(/\b(NOT\s+)?IN\s*\(SELECT NULL WHERE FALSE\0\)/gi, (_, not) => not ? "OPERATOR(<>) ALL('{}')" : "OPERATOR(=) ANY('{}')")
-    .replace(/\0/g, "");
+  return sql.replace(
+    /\b(NOT\s+)?IN\s*\(SELECT NULL \/\* expressive: empty list \*\/ WHERE FALSE\)/gi,
+    (_, not) => not ? "OPERATOR(<>) ALL('{}')" : "OPERATOR(=) ANY('{}')"
+  );
 }
 
 function definition(field: Field){
