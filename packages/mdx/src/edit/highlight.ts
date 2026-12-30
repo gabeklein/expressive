@@ -18,7 +18,8 @@ export interface Highlight {
 const PAD = 2;
 const RADIUS = 5;
 const PROSE = `:is(${BLOCK}):has(${TAG})`;
-const DIFF = 'mdx-ins, mdx-del';
+/** What a diff marks text with. */
+export const DIFF = 'mdx-ins, mdx-del';
 
 const round = (x: number) => Math.round(x * 10) / 10;
 

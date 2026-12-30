@@ -1632,9 +1632,13 @@ it('will edit what is clicked in a diff, where it was', async () => {
   const app = await compared('One.\n\nTwo.\n\nThree four.\n');
   const scroll = vi.spyOn(window, 'scrollBy').mockReturnValue();
 
+  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(0, app.editor.compared ? 70 : 100, 0, 20)
+  );
+
   clickAt('Three', ' four');
   await app.is('One.1\n\nTwo.\n\nThree four.\n');
-  expect(scroll).toBeCalledWith({ top: 0, behavior: 'instant' });
+  expect(scroll).toBeCalledWith({ top: 30, behavior: 'instant' });
   await vi.waitFor(() => expect(host()?.textContent).toBe('Three four.'));
   type('!');
   await app.is('One.1\n\nTwo.\n\nThree! four.\n');
@@ -1677,6 +1681,8 @@ it('will follow a diff only on its page', async () => {
   expect(app.editor.compared).toBe(undefined);
   app.page.emit('expressive-edit:compared', now);
   expect(app.editor.compared).toEqual(now);
+  app.page.emit('expressive-edit:compared', { ...now, page: 'next' });
+  expect(app.editor.compared!.page).toBe('next');
 });
 
 it('will look for commits again when the window is back in focus', async () => {
@@ -1737,6 +1743,12 @@ it('will draw what is selected, also from the address field', async () => {
   getSelection()!.removeAllRanges();
   await wait(50);
   expect(drawn()).toBe(1);
+  app.editor.leave();
+  await settled(app.editor);
+  select('One');
+  fire(document, 'selectionchange');
+  await wait(50);
+  expect(drawn()).toBe(0);
   app.close();
   expect(document.querySelector('[data-mdx-highlights]')).toBe(null);
 });
@@ -1800,4 +1812,148 @@ it('will draw nothing once what was linked is gone', async () => {
   main.replaceChildren();
   await wait(50);
   expect(document.querySelector('[data-mdx-highlights] path')).toBe(null);
+});
+
+it('will turn the mode on at a click in a diff from outside it', async () => {
+  const app = await open('One.\n\nTwo.\n');
+
+  app.editor.diff();
+  await vi.waitFor(() => expect(app.editor.compared).toBeTruthy());
+  await settled(app.editor);
+  clickAt('Two', '', { ctrlKey: true });
+  await vi.waitFor(() => expect(host()?.textContent).toBe('Two.'));
+  expect(app.editor.active).toBe(true);
+});
+
+it('will edit nothing in a page that a diff opens on', async () => {
+  const app = await both('One.\n\nTwo.\n');
+
+  app.editor.diff();
+  clickAt('Two');
+  await vi.waitFor(() => expect(output()).toBe('No changes'));
+  await settled(app.editor);
+  expect(host()).toBe(null);
+
+  app.editor.diff();
+  await settled(app.editor);
+  clickAt('Two');
+  await vi.waitFor(() => expect(host()).not.toBe(null));
+  type('2');
+  await app.is('One.\n\nTwo.2\n');
+  await app.editor['server'].ask({ do: 'compare', file: 'page.mdx' });
+  await vi.waitFor(() => expect(output()).toBe('1 change'));
+  expect(host()).toBe(null);
+  expect(app.editor.editing).toBe(false);
+});
+
+it('will leave a diff at a click before it is told of it', async () => {
+  const app = await compared();
+
+  app.page.emit('expressive-edit:compared', null);
+  clickAt('One');
+  await app.is('One.1\n\nTwo.\n');
+  await vi.waitFor(() => expect(host()?.textContent).toBe('One.1'));
+  type('2');
+  await app.is('One.21\n\nTwo.\n');
+});
+
+it('will edit the text clicked, not the same text elsewhere', async () => {
+  const app = await compared('One.\n\nTwo.\n\nTwo.\n');
+
+  await app.write('Two.\n\nTwo.\n');
+  await vi.waitFor(() =>
+    expect(app.editor.compared!.stops.at(-1)!.label).toBe('Last save')
+  );
+  app.editor.slide('to', 9);
+  await vi.waitFor(() => expect(ends()[1]).toBe('Last save'));
+  await settled(app.editor);
+  caret = document.createRange();
+  caret.setStart(runs().at(-1)!.firstChild!, 3);
+  click(runs().at(-1)!);
+  await app.is('One.1\n\nTwo.\n\nTwo.\n');
+  expect(host()).toBe(null);
+});
+
+it('will close a diff on leaving the mode', async () => {
+  const app = await compared();
+
+  button('Done').click();
+  await app.is('One.1\n\nTwo.\n');
+  expect(app.editor.compared).toBe(undefined);
+});
+
+it('will close a diff when a router tells late that its page is left', async () => {
+  const { editor, show } = await compared('One.\n\nTwo.\n', {
+    'b.mdx': 'Else.\n'
+  });
+
+  await show('b.mdx');
+  vi.stubGlobal('location', { pathname: '/elsewhere' });
+  await vi.waitFor(() => expect(editor.compared).toBe(undefined));
+});
+
+it('will move a handle only when it is dragged', async () => {
+  const { editor } = await compared();
+  const [from] = track().querySelectorAll('[role=slider]');
+
+  fire(from!, 'pointerdown', { clientX: 190, pointerId: 1 });
+  expect(editor.goal).toBe(undefined);
+  editor.undo(-9);
+  expect(editor.goal).toBe(undefined);
+});
+
+it('will draw again when the page changes or something moves', async () => {
+  const app = await compared();
+  let left = 0;
+  const drawn = () =>
+    document.querySelector('[data-mdx-highlights] path')?.getAttribute('d');
+
+  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(
+    () => [new DOMRect(left, 0, 50, 20)] as any
+  );
+
+  for (const move of [
+    () => fire(document, 'transitionend'),
+    () => fire(main, 'load'),
+    () => fire(main, 'scroll'),
+    () => fire(document, 'selectionchange'),
+    () => main.append('More')
+  ]) {
+    await wait(40);
+
+    const before = drawn();
+
+    left += 10;
+    move();
+    await vi.waitFor(() => expect(drawn()).not.toBe(before));
+  }
+
+  await wait(40);
+
+  const draw = vi.spyOn(app.editor as any, 'highlights');
+
+  left += 10;
+  fire(document, 'transitionend');
+  await wait(80);
+  expect(draw).toBeCalledTimes(1);
+});
+
+it('will go on at the end of a changed text', async () => {
+  const app = await compared();
+
+  clickAt('1');
+  await app.is('One.1\n\nTwo.\n');
+  await vi.waitFor(() => expect(host()).not.toBe(null));
+  type('2');
+  await app.is('One.12\n\nTwo.\n');
+});
+
+it('will edit nothing where the file changed as it was clicked', async () => {
+  const app = await compared();
+
+  clickAt('Two');
+  void app.write('One.\n\nThree.\n');
+  await app.is('One.1\n\nThree.\n');
+  expect(app.editor.compared).toBe(undefined);
+  expect(host()).toBe(null);
 });

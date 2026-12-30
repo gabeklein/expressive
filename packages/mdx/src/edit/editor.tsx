@@ -2,7 +2,7 @@ import { Component } from '@expressive/mvc';
 
 import { BLANK } from './blank';
 import { Connection, type Hot } from './connection';
-import { changesIn, Highlighter, selectionIn } from './highlight';
+import { changesIn, DIFF, Highlighter, selectionIn } from './highlight';
 import type { Op, Point, Tag } from './markdown';
 import {
   all,
@@ -20,6 +20,7 @@ import {
   TAG,
   takeBack,
   textOf,
+  topOf,
   type Place,
   type Spot
 } from './page';
@@ -183,7 +184,10 @@ export class Editor extends Component {
         this.files = [...others, status];
       },
       compared: (data) => {
-        this.compared = data && this.isHere(data) ? data : undefined;
+        const isHere = !!data && this.isHere(data);
+
+        if (isHere && !this.compared) this.stop();
+        this.compared = isHere ? data : undefined;
       },
       lost: () => {
         this.message = "The dev server is gone - what is typed now isn't kept.";
@@ -359,7 +363,7 @@ export class Editor extends Component {
       });
     }
 
-    this.checkPath();
+    if (this.path) setTimeout(() => this.checkPath(), PAUSE);
 
     if (this.drafts.size)
       for (const el of all()) {
@@ -669,22 +673,24 @@ export class Editor extends Component {
     const nth = before.findIndex((runs) => runs.includes(el));
     const from = before[nth];
     const point = pointAt(clientX, clientY);
-    const { top } = el.getBoundingClientRect();
+    const { compared } = this;
+    const isShown =
+      !compared || compared.to == `version ${this.shownFile()!.at}`;
 
-    if (!from) return this.diff();
+    this.enter();
+    if (!from || !isShown) return this.diff();
 
     const text = textIn(from);
     const spot = point ? spotOf(from, ...point, false) : { el, offset: 0 };
-    const offset = Math.min(placeOf(from, spot).offset, text.length);
+    const { offset } = placeOf(from, spot);
+    const top = topOf(spot);
 
     this.diff(() => {
       const runs = kept()[nth];
 
       if (!runs || textIn(runs) != text) return;
 
-      const { top: now } = spotAt(runs, {
-        offset
-      }).el.getBoundingClientRect();
+      const now = topOf(spotAt(runs, { offset }));
 
       scrollBy({ top: now - top, behavior: 'instant' });
       this.begin(idOf(runs[0]!).block, runs, { offset });
@@ -841,7 +847,7 @@ export class Editor extends Component {
 
     this.stop();
     if (!el || !(wanted || active)) return;
-    if (this.compared) this.startFromDiff(el, event);
+    if (this.isDiff()) this.startFromDiff(el, event);
     else this.start(el, event);
   }
 
@@ -1395,17 +1401,24 @@ export class Editor extends Component {
     });
   }
 
+  /** Whether the page shows a diff, which after a reload it does before that is told. */
+  private isDiff() {
+    return (
+      !!this.compared || !!document.querySelector(`${DIFF}, [data-mdx-change]`)
+    );
+  }
+
   /** Shows what changed since the last save, or the page again. */
   diff(then?: () => void) {
-    const { compared } = this;
-    const { file } = this.shownFile()!;
+    const isOpen = this.isDiff();
+    const ask: Ask = isOpen
+      ? { do: 'close' }
+      : { do: 'compare', file: this.shownFile()!.file };
 
-    if (!compared) this.stop();
+    if (!isOpen) this.stop();
     this.act(() =>
       this.redraw(async () => {
-        const { error, page } = await this.server.ask(
-          compared ? { do: 'close' } : { do: 'compare', file }
-        );
+        const { error, page } = await this.server.ask(ask);
 
         if (page) await this.rendered(page);
         if (!error && then) this.later.unshift(then);

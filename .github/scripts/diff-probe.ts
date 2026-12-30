@@ -500,6 +500,7 @@ try {
   });
 
   await test('a click in the diff goes on editing there, without the text moving', async () => {
+    await browser.eval('window.kept = 2');
     const box = await browser.eval(
       `(() => { const el = ${RUN('Filler paragraph number 2')}; el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = document.createRange(); r.setStart(el.firstChild, 6); r.setEnd(el.firstChild, 7); const { left, top, height } = r.getBoundingClientRect(); return { left, y: top + height / 2, top: el.getBoundingClientRect().top }; })()`
     );
@@ -509,7 +510,11 @@ try {
       async () =>
         !(await bar()) &&
         (await browser.eval(`document.activeElement.isContentEditable`))
-    );
+    ).catch(async () => {
+      throw new Error(
+        `not editing: ${await browser.eval(`JSON.stringify([window.kept, document.querySelector('[data-bar] p')?.textContent, document.elementFromPoint(${box.left}, ${box.y})?.outerHTML.slice(0, 200)])`)}`
+      );
+    });
     equal(
       await browser.eval(
         `[getSelection().focusNode.data.slice(0, 24), getSelection().focusOffset]`

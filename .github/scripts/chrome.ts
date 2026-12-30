@@ -1,3 +1,5 @@
+import { createServer } from 'node:net';
+
 export const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const running = new Set<ReturnType<typeof Bun.spawn>>();
@@ -39,7 +41,12 @@ export class Browser {
   }
 
   private async launch(profile: string) {
-    const port = 9300 + Math.floor(Math.random() * 500);
+    const port = await new Promise<number>((done) => {
+      const server = createServer().listen(0, () => {
+        const { port } = server.address() as { port: number };
+        server.close(() => done(port));
+      });
+    });
 
     this.proc = Bun.spawn([
       CHROME, '--headless=new', '--disable-gpu', '--no-sandbox', `--remote-debugging-port=${port}`,
