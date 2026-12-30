@@ -307,6 +307,41 @@ describe("launch", { timeout: 30_000 }, () => {
     renderer.close();
   });
 
+  it("will render what surrounds every page alone, never running one", async () => {
+    const LAYOUT = (body: string) => `<html lang="en"><head><title>Site</title></head><body>${body}</body></html>`;
+    const document = async (files: Record<string, string>) => {
+      const renderer = await launch(project(files));
+
+      try {
+        return (await renderer.document()) as Rendered | undefined;
+      } finally {
+        renderer.close();
+      }
+    };
+    const root = (body: string) => `
+      import { Route } from "@expressive/dev";
+      import { set } from "@expressive/mvc";
+      import { user } from "../api/user";
+      export default class Site extends Route { ${body} }
+    `;
+    const files = { "api/user.ts": `export async function user() { return "ada"; }`, "app/(about).tsx": `export default () => { throw new Error("ran"); };` };
+    const shell = { html: ' lang="en"', body: "", head: "" };
+
+    const [routed, alone, page, server, broken] = await Promise.all([
+      document({ ...files, "app/index.tsx": root(`Layout({ children }) { return ${LAYOUT("{children}")}; } Index() { throw new Error("ran"); }`) }),
+      document({ "app.tsx": `const Page = () => { throw new Error("ran"); }; export default () => ${LAYOUT("<Page />")};` }),
+      document({ "app/index.tsx": `export default () => ${LAYOUT("home")};`, "app/(about).tsx": `export default () => <p>about</p>;` }),
+      document({ ...files, "app/index.tsx": root(`me = set(() => user()); Layout() { return ${LAYOUT("").replace("Site", "{this.me}")}; }`) }).catch(error => error),
+      document({ ...files, "app/index.tsx": root(`Layout() { throw new Error("no window"); }`) }).catch(error => error),
+    ]);
+
+    expect(routed).toMatchObject({ head: "<title>Site</title>", shell });
+    expect(alone).toMatchObject({ head: "<title>Site</title>", shell });
+    expect(page).toBeUndefined();
+    expect(server).toEqual(new Error("Remote calls do not run at build."));
+    expect(broken).toEqual(new Error("no window"));
+  });
+
   it("will clean up if the bundle fails to build", async () => {
     const root = project({ "app.tsx": `export default () => <p>{</p>;` });
 

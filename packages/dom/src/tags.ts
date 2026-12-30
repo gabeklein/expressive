@@ -39,8 +39,13 @@ function headKey(tag: string, get: (name: string) => unknown) {
   return name ? `meta ${String(name).toLowerCase().replace(DETAIL, '$1')}` : undefined;
 }
 
+/** An element every document has already. */
+function isDocument(type: unknown) {
+  return type == 'html' || type == 'head' || type == 'body';
+}
+
 function isStringified(key: string) {
   return key.startsWith('aria-') || key.startsWith('data-') || ENUMERATED.includes(key);
 }
 
-export { ALIASES, BOOLEAN, RAW, SVG, VOID, headKey, isEvent, isHoisted, isStringified };
+export { ALIASES, BOOLEAN, RAW, SVG, VOID, headKey, isDocument, isEvent, isHoisted, isStringified };

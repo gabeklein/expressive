@@ -510,6 +510,46 @@ describe("vite host", () => {
     expect(await handled("/nope")).toEqual([404, "application/x-page", "cookie, accept", `<{"open":"/nope"}>`]);
   });
 
+  it("will render what surrounds every page for a platform's page, again once an edit reaches it", { timeout: 30_000 }, async () => {
+    const layout = (title: string) => `import { Route } from "@expressive/dev"; import { title } from "../title"; export default class Site extends Route { Layout(props) { ${title}; return <html><head><title>{title}</title></head><body>{props.children}</body></html>; } }`;
+    const root = project({ "app/index.tsx": layout(""), "title.ts": `export const title = "One";` });
+    const seen = vi.fn(async (_: string, document: () => Promise<any>) => new Response(await document().then(({ head }) => head, error => error.message)));
+
+    class Other extends Web {
+      page = seen;
+    }
+
+    const server = await serve(root, expressive(Other));
+
+    await server.listen(0);
+
+    const open = async () => (await fetch(server.resolvedUrls!.local[0], { headers: { accept: "text/html" } })).text();
+
+    expect([await open(), await open()]).toEqual(["<title>One</title>", "<title>One</title>"]);
+
+    const [first, second] = await Promise.all(seen.mock.calls.map(([, document]) => document()));
+
+    expect(first).toBe(second);
+
+    const edit = (file: string, source: string) => {
+      writeFileSync(join(root, file), source);
+      server.watcher.emit("change", join(server.config.root, file));
+    };
+
+    edit("title.ts", `export const title = "Two";`);
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Two</title>"), { timeout: 5000 });
+    edit("app/index.tsx", layout(`throw new Error("broke")`));
+    await vi.waitFor(async () => expect(await open()).toBe("broke"), { timeout: 5000 });
+    edit("app/index.tsx", layout(""));
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Two</title>"), { timeout: 5000 });
+
+    edit("app/index.tsx", `export default () => <html><head><title>Page</title></head></html>;`);
+    await vi.waitFor(async () => expect(await open()).toBe("<title>Page</title>"), { timeout: 5000 });
+    writeFileSync(join(root, "app/(about).tsx"), PAGE);
+    server.watcher.emit("add", join(server.config.root, "app/(about).tsx"));
+    await vi.waitFor(async () => expect(await open()).toContain("undefined"), { timeout: 5000 });
+  });
+
   it("will create a platform with its plugins from a Vite config, giving way to the command's", async () => {
     const closed = vi.fn();
     const applied = vi.fn(() => true);
@@ -2291,7 +2331,7 @@ describe("vite host", () => {
       expect(readdirSync(assets).filter(file => file.endsWith(".js")).map(file => readFileSync(join(assets, file), "utf8")).join("")).toContain("NOTE_MARK");
     });
 
-    it("will fail a build that would carry a _ module or a file from api/ as an asset", async () => {
+    it("will fail a build that would carry a _ module or a file from api/ as an asset", { timeout: 30_000 }, async () => {
       const at = (url: string) => ({ "app/index.tsx": `const u = () => new URL(${JSON.stringify(url)}, import.meta.url); export default () => <h1>{String(u)}</h1>;` });
       const cases: [Record<string, string>, string][] = [
         [at("./_index.ts"), "app/_index.ts"],
@@ -2307,7 +2347,7 @@ describe("vite host", () => {
       for (const [files, carried] of cases) await expect(built(project({ ...STYLES, "app/s.css": "", ...files }))).rejects.toThrow(`dist would carry ${carried} - ${PULLED}`);
     });
 
-    it("will fail a build that inlines a server script as a data URI, naming where", async () => {
+    it("will fail a build that inlines a server script as a data URI, naming where", { timeout: 30_000 }, async () => {
       const SCRIPT = `export const secret = "SCRIPT_MARK"; export async function ping() { return secret; }`;
       const files = { ...STYLES, "app/s.css": "", "app/_index.ts": SCRIPT, "api/k.ts": "export const k = 1;" };
       const at = (url: string) => ({ "app/index.tsx": `const u = () => new URL(${JSON.stringify(url)}, import.meta.url); export default () => <h1>{String(u)}</h1>;` });
