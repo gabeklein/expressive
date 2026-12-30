@@ -2314,3 +2314,12 @@ it('will not lose code to a click elsewhere, and give the bar its focus back', a
   key('Escape', {}, field('textarea'));
   expect(document.activeElement).toBe(button('Add a block'));
 });
+
+it('will open the menu before it is told of the version shown', async () => {
+  const app = await both('One.\n');
+
+  app.move([[0, 0]]);
+  button('Add a block').click();
+  await opened();
+  expect(app.editor.shownFile()!.file).toBe('page.mdx');
+});

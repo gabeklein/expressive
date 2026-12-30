@@ -1609,7 +1609,7 @@ export class Editor extends Component {
       this.selected?.block.split(':')[0] ?? this.pages.split(',')[0]!;
     const id = this.server.latestPage(page);
 
-    return this.files.find((x) => x.page == id);
+    return this.files.find((x) => this.server.latestPage(x.page) == id);
   }
 
   /** What the timeline can go to: the file's versions, and with a diff its commits. */
