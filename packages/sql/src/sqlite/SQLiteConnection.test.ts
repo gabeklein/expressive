@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { asc, bool, date, desc, greaterThan, index, isIn, isLike, isNull, json, key, lessThan, many, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, notEqual, equal } from '@expressive/orm';
+import { asc, bool, date, desc, equal, greaterThan, greaterThanOrEqual, index, isIn, isLike, isNull, join as joined, json, key, lessThan, lessThanOrEqual, many, notEqual, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, View } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 
 import { spy } from '../../test.setup';
@@ -3553,6 +3553,89 @@ describe("null", () => {
   })
 })
 
+describe("filter given null", () => {
+  const range = [greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, isLike, isIn, notIn];
+  const given: [any, string?][] = [
+    [null, "Two"],
+    [isNull(), "Two"],
+    [equal(null), "Two"],
+    [notNull(), "One"],
+    [notEqual(null), "One"],
+    ...range.map((op): [any] => [op(null as any)])
+  ];
+
+  function define(){
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      title = str();
+      score = num(null);
+      author = one(User);
+      editor = one(User, null);
+    }
+
+    return { User, Post };
+  }
+
+  it("will write to no other row", async () => {
+    const { User, Post } = define();
+
+    await TestConnection.new({ User, Post });
+    await User.insert({ name: "Ann" });
+
+    for (const [value, match] of given)
+      for (const column of ["title", "author", "score", "editor"])
+        for (const verb of ["count", "update", "delete"]) {
+          for (const { id } of await Post.query())
+            await Post.delete(id);
+
+          await Post.insert({ title: "One", score: 1, author: 1, editor: 1 });
+          await Post.insert({ title: "Two", author: 1 });
+
+          const where = { [column]: value };
+          const ran = verb == "update" ? Post.update(where, { title: "x" }) : (Post as any)[verb](where);
+          const result = await ran.catch((error: Error) => error.message);
+          const left = (await Post.query({ id: asc() })).map(row => row.title);
+          const required = column == "title" || column == "author";
+          const hit = required ? undefined : match;
+
+          expect([result, left], `${verb} ${column} ${value?.op}`).toEqual([
+            required ? expect.stringContaining("is not nullable") : match ? 1 : expect.stringContaining("Cannot compare NULL with"),
+            verb == "count" ? ["One", "Two"] :
+            verb == "update" ? ["One", "Two"].map(title => title === hit ? "x" : title) :
+            ["One", "Two"].filter(title => title !== hit)
+          ]);
+        }
+  });
+
+  it("will count the rows of a View its query gives", async () => {
+    const { User, Post } = define();
+
+    class Shown extends View {
+      #post = joined(Post);
+      title = this.#post.title;
+      score = this.#post.score;
+      editor = this.#post.editor.name;
+    }
+
+    await TestConnection.new({ User, Post });
+    await User.insert({ name: "Ann" });
+    await Post.insert({ title: "One", score: 1, author: 1, editor: 1 });
+    await Post.insert({ title: "Two", author: 1 });
+
+    for (const [value, match] of given)
+      for (const column of ["title", "score", "editor"]) {
+        const where: any = { [column]: value };
+        const rows = await Shown.query(where).then(rows => rows.length, (error: Error) => error.message);
+
+        expect(rows, `${column} ${value?.op}`).toEqual(match ? column == "title" ? match == "One" ? 2 : 0 : 1 : expect.stringContaining("Cannot compare NULL with"));
+        await expect(Shown.count(where).catch((error: Error) => error.message)).resolves.toBe(rows);
+      }
+  });
+});
+
 describe("engine", () => {
   it("will run on a given engine", async () => {
     class Foo extends Type {
@@ -4384,6 +4467,174 @@ describe("missing values in order", () => {
       await Pair.insert({ a, b });
 
     expect((await Pair.query({ a: asc(), b: desc() }, 2)).map(x => [x.a, x.b])).toEqual([[1, 2], [1, 1]]);
+  })
+})
+
+describe("view", () => {
+  class Team extends Type {
+    name = str();
+  }
+
+  class User extends Type {
+    name = str();
+    bio = str(null);
+    nick = str(null);
+    team = one(Team);
+  }
+
+  class Post extends Type {
+    title = str();
+    draft = bool({ fallback: false });
+    made = date();
+    author = one(User);
+    editor = one(User, null);
+  }
+
+  class Tag extends Type {
+    label = str();
+    post = num();
+  }
+
+  class Card extends View {
+    #post = joined(Post, (post, where) => {
+      where(post.draft).equal(false);
+      where(where(post.title).equal("One"), where(post.title).equal("Two"), where(post.title).equal("Three"));
+    });
+
+    title = this.#post.title;
+    made = this.#post.made;
+    by = this.#post.author.name;
+    nick = this.#post.author.nick;
+    editor = this.#post.editor.name;
+    team = this.#post.editor.team.name;
+  }
+
+  class PostTag extends View {
+    #card = joined(Card);
+    #tag = joined(Tag, (tag, where) => { where(tag.post).equal(this.#card.id as number); });
+
+    id = this.#tag.id;
+    title = this.#card.title;
+    label = this.#tag.label;
+  }
+
+  class Person extends Type {
+    bio = str(null);
+    nick = str(null);
+    lead = one(User, null);
+  }
+
+  class Shown extends View {
+    #person = joined(Person);
+    bio = this.#person.bio;
+    nick = this.#person.nick;
+    lead = this.#person.lead.name;
+  }
+
+  const made = new Date(1e12);
+  const ONE = { id: 1, title: "One", made, by: "Ann", nick: undefined, editor: "Bob", team: "Core" };
+  const TWO = { id: 2, title: "Two", made, by: "Bob", nick: "b", editor: undefined, team: undefined };
+
+  async function seed(){
+    await TestConnection.new({ Team, User, Post, Tag, Person });
+    await Team.insert({ name: "Core" });
+    await User.insert({ name: "Ann", bio: "hi", team: 1 });
+    await User.insert({ name: "Bob", nick: "b", team: 1 });
+    await Post.insert({ title: "One", made, author: 1, editor: 2 });
+    await Post.insert({ title: "Two", made, author: 2 });
+    await Post.insert({ title: "Three", made, author: 1, draft: true });
+    await Tag.insert({ label: "a", post: 1 });
+    await Tag.insert({ label: "b", post: 1 });
+    await Tag.insert({ label: "c", post: 2 });
+    await Person.insert({ nick: "a", lead: 2 });
+    await Person.insert({ bio: "a", nick: "c", lead: 1 });
+    await Person.insert({});
+    await Person.insert({ bio: "b", nick: "b" });
+  }
+
+  it("will read a join", async () => {
+    await seed();
+
+    await expect(Card.query({ id: asc() })).resolves.toEqual([ONE, TWO]);
+    await expect(Card.query({ made, title: isLike("T%"), editor: isNull() })).resolves.toEqual([TWO]);
+    await expect(Card.count({ id: isIn([1, 99]) })).resolves.toBe(1);
+    expect((await Card.get(1)).columns).toEqual(ONE);
+    await expect(PostTag.query({ title: "One", id: asc() })).resolves.toEqual([
+      { id: 1, title: "One", label: "a" },
+      { id: 2, title: "One", label: "b" }
+    ]);
+  })
+
+  it("will join in a Query, with arguments and math", async () => {
+    await seed();
+
+    const query = Query((where, fn) => (by: string, add: number) => {
+      const tag = where(Tag);
+      const card = where(Card);
+
+      where(card.id).equal(tag.post);
+      where(where(card.by).equal(by), where(tag.label).equal("b"));
+      where(card.id).under(fn.add(tag.post, add), true);
+      where(tag.id).asc();
+
+      return { label: tag.label, card, sum: fn.add(card.id, 10) };
+    });
+
+    await expect(query("Bob", 0)).resolves.toEqual([{ label: "b", card: ONE, sum: 11 }, { label: "c", card: TWO, sum: 12 }]);
+    await expect(query("Bob", -1)).resolves.toEqual([]);
+  })
+
+  it("will write to rows matched through a View", async () => {
+    await seed();
+
+    await expect(Query(where => {
+      const user = where(User);
+      const card = where(Card);
+      where(card.by).equal(user.name);
+      where(card.title).equal("One");
+      where(user).update({ bio: "wrote" });
+    })).resolves.toBe(1);
+
+    await expect(Query(where => {
+      const tag = where(Tag);
+      const card = where(Card);
+      where(tag.post).equal(card as any);
+      where(card.title).equal("One");
+      where(tag).delete();
+    })).resolves.toBe(2);
+
+    await expect(User.query({ bio: "wrote" })).resolves.toMatchObject([{ name: "Ann" }]);
+    await expect(Tag.query()).resolves.toMatchObject([{ label: "c" }]);
+  })
+
+  it("will keep a filter's text a value", async () => {
+    await seed();
+
+    const odd = "a\0b' OR '1'='1";
+
+    await Post.update(1, { title: "Two" });
+    await User.update(1, { name: odd });
+    await expect(Card.query({ by: odd })).resolves.toMatchObject([{ id: 1, by: odd }]);
+    await expect(Card.count({ by: isIn([odd, "\\' OR 1=1 --"]) })).resolves.toBe(1);
+    await expect(Card.query({ by: isLike("x' OR '1'='1") })).resolves.toEqual([]);
+  })
+
+  it.each<[string, any, number[]]>([
+    ["a nullable column, ascending", { bio: asc() }, [2, 4, 1, 3]],
+    ["a nullable column, descending", { bio: desc() }, [3, 1, 4, 2]],
+    ["a relation's column, ascending", { lead: asc() }, [2, 1, 3, 4]],
+    ["a relation's column, descending", { lead: desc() }, [4, 3, 1, 2]],
+    ["two columns", { lead: desc(), nick: asc() }, [4, 3, 1, 2]]
+  ])("will page through missing values - %s", async (_, where, all) => {
+    await seed();
+
+    const row = (rows: any[]) => rows.map(({ id }) => id);
+
+    await expect(Shown.query(where, 9).then(row)).resolves.toEqual(all);
+
+    for (const [index, after] of (await Shown.query(where, 9)).entries())
+      for (const limit of [1, 2, undefined])
+        expect(row(await Shown.query(where, limit, JSON.parse(JSON.stringify(after))))).toEqual(all.slice(index + 1).slice(0, limit));
   })
 })
 

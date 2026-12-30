@@ -1,4 +1,5 @@
 import { NameOf, Exact, field, Has, OptionsOf, PEEK, peek, presets } from "./fields";
+import { INLINE } from "./Connection";
 import { configure, Field, Nullable, underscore } from './Field';
 import { type Builder, relate } from './query/Builder';
 import Type, { adopt } from "./Type";
@@ -124,6 +125,12 @@ declare namespace one {
   ) => Has<[...P, ...C], Nullable> extends true ? T | undefined : T;
 }
 
+/** Throw for a relation to a View. */
+function related(to: Type.Class, { name }: Function, key: string){
+  if (INLINE in to)
+    throw new Error(`${name}.${key} cannot relate to ${to.name}, a View - it has no table.`);
+}
+
 /**
  * A relation to one entity of another class, stored as its id.
  *
@@ -132,7 +139,7 @@ declare namespace one {
  * In a `Query` it is the related table, joined - inner when required, left when nullable or read through a left join.
  * A write takes an entity, an id, or an object - with an `id` it is used by it, without one it is inserted as a new related row.
  * A filter takes the same; an object without `id` matches by its fields, and throws when it gives none a value.
- * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key.
+ * `{ onDelete, onUpdate }` set the foreign key's actions. The target cannot have a composite key, or be a `View`.
  *
  * @example
  * author = one(User);
@@ -141,6 +148,8 @@ declare namespace one {
 function one<T extends Type, C extends one.Options[]>(from: Type.Class<T>, ...config: C & Exact<C, one.Datatypes>){
   return field<Has<C, Nullable> extends true ? T | undefined : T, OneToOneField<T>>(
     (key, parent) => {
+      related(from, parent, key);
+
       const field = configure(new OneToOneField<T>(key), [{ helper: one, entity: from, column: `${underscore(key)}_id` }, ...config]);
       let rel = ONE.get(parent);
 
@@ -238,4 +247,4 @@ one.and = presets(one, 1) as typeof one.and;
 /** Modifier for `one()` - load the related entity on first read, not with its parent. */
 const lazy = { lazy: true };
 
-export { one, lazy };
+export { one, lazy, related };

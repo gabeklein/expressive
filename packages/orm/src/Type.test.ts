@@ -6,7 +6,7 @@ import { Field } from './Field';
 import { Memory } from './memory';
 import { Query } from './query/Query';
 import { Type } from './Type';
-import { asc, desc, equal, greaterThan, isIn, isLike, isNull, lessThan, notEqual, notNull, Where } from './where';
+import { asc, desc, equal, greaterThan, greaterThanOrEqual, isIn, isLike, isNull, lessThan, lessThanOrEqual, notEqual, notIn, notNull, Where } from './where';
 import { bool, date, internal, json, key, lazy, now, num, one, optional, orNull, many, Remote, str, uuid } from '.';
 
 function spy<K extends "select" | "insert" | "update" | "remove">(connection: Connection, key: K) {
@@ -2141,7 +2141,7 @@ describe("extended types", () => {
   });
 })
 
-describe("views", () => {
+describe("aliases", () => {
   function quiet(){
     const db = Memory.new();
     Object.defineProperty(db, "subscribe", { value: undefined });
@@ -2188,7 +2188,7 @@ describe("views", () => {
     expect(EditUser.table).toBe("person");
   })
 
-  it("will chain views", () => {
+  it("will chain aliases", () => {
     class User extends connect() {
       name = str();
     }
@@ -2199,7 +2199,7 @@ describe("views", () => {
     expect(AdminEditUser.table).toBe("user");
   })
 
-  it("will not be a view when adding a field", () => {
+  it("will not be an alias when adding a field", () => {
     class User extends connect() {
       name = str();
     }
@@ -2214,7 +2214,7 @@ describe("views", () => {
     expect(Writer.table).toBe("author");
   })
 
-  it("will not be a view when given a table", () => {
+  it("will not be an alias when given a table", () => {
     class User extends connect() {
       name = str();
     }
@@ -2238,8 +2238,8 @@ describe("views", () => {
       static table = "archive";
     }
 
-    expect(() => Memory.new({ User, EditUser })).toThrow("EditUser is a view of User - leave it out of the connection, or give it a static table.");
-    expect(() => Memory.new([User, AdminEditUser])).toThrow("AdminEditUser is a view of User");
+    expect(() => Memory.new({ User, EditUser })).toThrow("EditUser is an alias of User - leave it out of the connection, or give it a static table.");
+    expect(() => Memory.new([User, AdminEditUser])).toThrow("AdminEditUser is an alias of User");
     expect(() => Memory.new([User, Archive])).not.toThrow();
   })
 
@@ -2321,7 +2321,7 @@ describe("views", () => {
     await expect(edit.posts.query()).resolves.toMatchObject([{ title: "Hi" }]);
   })
 
-  it("will not be a view when listed", async () => {
+  it("will not be an alias when listed", async () => {
     class Base extends Type {
       created = date();
     }
@@ -2342,7 +2342,7 @@ describe("views", () => {
     expect(Log.table).toBe("base");
   })
 
-  it("will not be a view of a base without fields", () => {
+  it("will not be an alias of a base without fields", () => {
     class Base extends connect() {}
     class User extends Base {}
 
@@ -4544,3 +4544,61 @@ describe("on", () => {
     expect(stop()).toBe(false);
   })
 })
+
+describe("filter given null", () => {
+  const range = [greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, isLike, isIn, notIn];
+  const given: [any, string?][] = [
+    [null, "Two"],
+    [isNull(), "Two"],
+    [equal(null), "Two"],
+    [notNull(), "One"],
+    [notEqual(null), "One"],
+    ...range.map((op): [any] => [op(null as any)])
+  ];
+
+  function define(){
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      title = str();
+      score = num(null);
+      author = one(User);
+      editor = one(User, null);
+    }
+
+    return { User, Post };
+  }
+
+  it("will write to no other row", async () => {
+    const { User, Post } = define();
+
+    await Memory.new({ User, Post });
+    await User.insert({ name: "Ann" });
+
+    for (const [value, match] of given)
+      for (const column of ["title", "author", "score", "editor"])
+        for (const verb of ["count", "update", "delete"]) {
+          for (const { id } of await Post.query())
+            await Post.delete(id);
+
+          await Post.insert({ title: "One", score: 1, author: 1, editor: 1 });
+          await Post.insert({ title: "Two", author: 1 });
+
+          const where = { [column]: value };
+          const ran = verb == "update" ? Post.update(where, { title: "x" }) : (Post as any)[verb](where);
+          const result = await ran.catch((error: Error) => error.message);
+          const left = (await Post.query({ id: asc() })).map(row => row.title);
+          const required = column == "title" || column == "author";
+          const hit = required ? undefined : match;
+
+          expect([result, left], `${verb} ${column} ${value?.op}`).toEqual([
+            required ? expect.stringContaining("is not nullable") : match ? 1 : 0,
+            verb == "count" ? ["One", "Two"] :
+            verb == "update" ? ["One", "Two"].map(title => title === hit ? "x" : title) :
+            ["One", "Two"].filter(title => title !== hit)
+          ]);
+        }
+  });
+});

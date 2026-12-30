@@ -1,6 +1,6 @@
 import { Field, type Omits } from '../Field';
 import type { Stored, Type } from '../Type';
-import { Builder, thenable } from './Builder';
+import { Builder, ONCE, thenable, whole } from './Builder';
 import { BitWise, Computed, MathOps } from './Computed';
 import { Cond, Expression, Group, type Moment, QueryTemplate } from './Value';
 
@@ -284,7 +284,8 @@ function later(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>,
   return Object.setPrototypeOf(Object.assign((...args: unknown[]) => query(made => made(...args)), whole), callable);
 }
 
-function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
+/** The `where` a `Query` function is given, for `builder`. */
+function clause(builder: Builder): Query.Where {
   function where(arg1: any, ...rest: any[]): any {
     if (typeof arg1 == "function")
       return builder.use(arg1, ...rest);
@@ -292,7 +293,7 @@ function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
     if (arg1 instanceof Field)
       return builder.field(arg1);
 
-    if (builder.tables.has(arg1))
+    if (whole(builder, arg1))
       return builder.table(arg1);
 
     if (arg1 instanceof Cond || arg1 instanceof Group)
@@ -317,12 +318,16 @@ function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
     set: to => builder.connection = to
   })
 
+  return where as Query.Where;
+}
+
+function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>){
   const builder = new Builder();
   const helper: Query.Functions | undefined = factory.length > 1
     ? Object.assign((template: string) => new QueryTemplate(template, builder), Query.fn)
     : undefined;
 
-  let result = factory.call(builder, where as Query.Where, helper!);
+  let result = factory.call(builder, clause(builder), helper!);
   let template: boolean | undefined;
 
   if (typeof result === 'function'){
@@ -330,6 +335,9 @@ function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
     result = (result as Function)(...params);
     template = true;
   }
+
+  if (!template)
+    ONCE.add(builder);
 
   builder.commit(result);
 
@@ -341,4 +349,4 @@ function build(factory: Query.Function<unknown> | Query.Factory<unknown, any[]>)
 Object.defineProperty(Query, "Builder", { get: () => Builder });
 Query.fn = { ...MathOps, bit: BitWise } as Query.Functions;
 
-export { Query };
+export { clause, Query };

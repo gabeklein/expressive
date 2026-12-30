@@ -81,7 +81,11 @@ const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
 const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
-const VIEW = {} as { of(type: Query.Table): boolean };
+const ALIAS = {} as { of(type: Query.Table): boolean };
+/** On a View - adds its joins to a `Query` builder, returning its columns. */
+const INLINE = Symbol("inline");
+/** Each View served to clients, by address - no connection lists one. */
+const SHARED = new Map<string, Query.Table>();
 const COLLECT = Symbol.for("@expressive/orm.collect");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
@@ -305,16 +309,19 @@ abstract class Connection extends Model {
       if (seen.has(type))
         throw new Error(`Type ${type.name} is bound twice.`);
 
+      if (INLINE in type)
+        throw new Error(`${type.name} is a View - leave it out of the connection.`);
+
       seen.add(type);
       check(new.target, type);
     }
 
     for (const type of seen)
-      for (let of = type; !of.hasOwnProperty("table") && VIEW.of(of);) {
+      for (let of = type; !of.hasOwnProperty("table") && ALIAS.of(of);) {
         of = Object.getPrototypeOf(of);
 
         if (seen.has(of))
-          throw new Error(`${type.name} is a view of ${of.name} - leave it out of the connection, or give it a static table.`);
+          throw new Error(`${type.name} is an alias of ${of.name} - leave it out of the connection, or give it a static table.`);
       }
 
     super();
@@ -637,4 +644,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SHARED };

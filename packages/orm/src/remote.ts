@@ -1,4 +1,4 @@
-import { Connection, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, INLINE, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
@@ -89,6 +89,12 @@ class RemoteError extends Error {
       this.cause = cause;
   }
 }
+
+/** What a client is told of `error` - a refusal as it is, else only that the request failed. */
+function failed(error: unknown){
+  return error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+}
+
 const OPS = new Set(["=", "<>", "!=", "<", "<=", ">", ">=", "LIKE", "IN", "NOT IN", "IS NULL", "IS NOT NULL", "asc", "desc"]);
 const BARE = new Set(["IS NULL", "IS NOT NULL", "asc", "desc"]);
 
@@ -237,6 +243,9 @@ async function answer(
   check?: (request: Remote.Request) => unknown,
   decoded?: boolean
 ): Promise<unknown> {
+  if (request.op != "select" && INLINE in type && (type["read"] || type["write"]))
+    throw new RemoteError("denied", `${type.name} is a View and read-only.`);
+
   const scope = allowed(type, request.op);
   const primary = type.fields.get("id")!;
   const parts = primary.parts || [];
@@ -473,7 +482,7 @@ async function answer(
     }
   }
   catch (error) {
-    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+    throw failed(error);
   }
 }
 
@@ -482,17 +491,23 @@ const KINDS = new Map<unknown, string>([[String, "str"], [Number, "num"], [Boole
 
 function schema(type: Entity){
   const own = described(type);
-  const found = reached(type);
   const related: Record<string, unknown> = {};
 
-  for (const next of found)
-    if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
-      try {
-        related[next.name] = { ...described(next), at: placed(next) };
-      }
-      catch {}
+  try {
+    const found = reached(type);
 
-  return { ...own, at: placed(type), related };
+    for (const next of found)
+      if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
+        try {
+          related[next.name] = { ...described(next), at: placed(next) };
+        }
+        catch {}
+
+    return { ...own, at: placed(type), related };
+  }
+  catch (error) {
+    throw failed(error);
+  }
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
@@ -502,12 +517,17 @@ const answered = (type: Entity) => (type as unknown as typeof Type)["server"] ==
 function reached(type: Entity){
   const found = new Set([type]);
 
-  for (const { fields } of found) {
-    const parts = fields.get("id")!.parts || [];
+  try {
+    for (const { fields } of found) {
+      const parts = fields.get("id")!.parts || [];
 
-    for (const field of fields.values())
-      if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
-        found.add(field.entity as Entity);
+      for (const field of fields.values())
+        if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
+          found.add(field.entity as Entity);
+    }
+  }
+  catch (error) {
+    throw failed(error);
   }
 
   return found;
@@ -524,7 +544,7 @@ function called(found: Set<Entity>, name: unknown){
 function placed(type: Entity){
   const { connection } = type;
 
-  if (!connection)
+  if (!connection || INLINE in type)
     return;
 
   const bound = root(type as unknown as typeof Type) as unknown as Entity;
@@ -624,6 +644,13 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
 
   if (!type["read"] && !type["write"])
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
+
+  try {
+    void type.fields;
+  }
+  catch (error) {
+    throw failed(error);
+  }
 
   const refuse = () => op == "select"
     ? new RemoteError("denied", `${type.name} can't be read.`)
@@ -866,5 +893,5 @@ function valid(input: unknown): Remote.Request {
   }
 }
 
-export { allowed, answered, MOST, Remote, RemoteError, serve };
+export { allowed, answered, failed, MOST, Remote, RemoteError, serve };
 export type { Entity };

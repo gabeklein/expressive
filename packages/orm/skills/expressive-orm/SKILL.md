@@ -1,6 +1,6 @@
 ---
 name: expressive-orm
-description: Expressive ORM core (@expressive/orm) - entities as @expressive/mvc Models extending Type, field helpers, keys, relations, references and the identity map, Query, transactions and sessions, live rows, the Memory driver and the driver contract. Use when defining entities, reading or writing rows, building a Query, observing entities, testing on Memory, or writing a driver.
+description: Expressive ORM core (@expressive/orm) - entities as @expressive/mvc Models extending Type, field helpers, keys, relations, references and the identity map, Query, Views over joins, transactions and sessions, live rows, the Memory driver and the driver contract. Use when defining entities, reading or writing rows, building a Query, observing entities, testing on Memory, or writing a driver.
 ---
 
 # Expressive ORM
@@ -50,7 +50,7 @@ Every helper has `.and(...presets)` - the same helper with those options first: 
 
 `date.created()` and `date.updated()` are presets of `date`. `date.created()` is written on insert only - upserts leave it, an update giving it fails to compile and throws. It is also the class's recency order; two on one class throw. `date.updated()` is set to now on every update and upsert that doesn't give it. Any column takes `fixed` and `update`; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
 
-Table is the class name in snake case; `static table` overrides. Bound as an object - `Connection.new({ User, Post })` - a class without `table` takes its key in snake case instead, which survives minification where a class name doesn't; prefer it for anything bundled. `static schema` qualifies it on `Memory` - SQLite and Postgres connections reject it. A subclass declaring no fields of its own is a view - it takes the parent's table (a parent holding only statics, such as a shared `connection`, doesn't count), `get(id)` builds it without a select from a row loaded or loading through the parent or a sibling view, inherited `many()` resolve as on the parent, and every write or delete settles or destroys each loaded instance of the row, whichever class loaded it; a class listed in `Connection.new` is never a view, and listing one beside the class it views throws unless it sets `static table`. Unlisted (ambient binding), a fieldless subclass of a base with columns would be one - give it `static table`.
+Table is the class name in snake case; `static table` overrides. Bound as an object - `Connection.new({ User, Post })` - a class without `table` takes its key in snake case instead, which survives minification where a class name doesn't; prefer it for anything bundled. `static schema` qualifies it on `Memory` - SQLite and Postgres connections reject it. A subclass declaring no fields of its own is an alias - it takes the parent's table (a parent holding only statics, such as a shared `connection`, doesn't count), `get(id)` builds it without a select from a row loaded or loading through the parent or a sibling alias, inherited `many()` resolve as on the parent, and every write or delete settles or destroys each loaded instance of the row, whichever class loaded it; a class listed in `Connection.new` is never an alias, and listing one beside its parent throws unless it sets `static table`. Unlisted (ambient binding), a fieldless subclass of a base with columns would be one - give it `static table`.
 
 ### Keys
 
@@ -322,6 +322,36 @@ const admins = User.query((user, where) => { where(user.admin).equal(true) });
 - A write resolves the rows affected, and may filter through joined tables. On SQL a query writes to one table, and an update or delete takes no limit or order. A query returning nothing and writing nothing resolves the count. A query runs when awaited, once per `then`.
 - A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit`; a template string embeds raw SQL (not on `Memory`).
 - `String(query)` is the SQL, or the query's intent without one.
+
+## Views
+
+`View` - columns of other classes, from one table or a join. `join(Class, on?)` in a field initializer; fields assigned from it are the columns.
+
+```ts
+import { join, View } from '@expressive/sql';
+
+export class PostCard extends View {
+  #post = join(Post, (post, where) => { where(post.draft).equal(false) });
+  #tag = join(Tag, (tag, where) => { where(tag.post).equal(this.#post.id) });
+
+  id = this.#tag.id;            // a post repeats per tag
+  title = this.#post.title;
+  by = this.#post.author.name;  // through a relation
+  label = this.#tag.label;
+
+  protected static read(){ return !!caller().user }
+}
+```
+
+- Reads as any class: `query`, `get`, `load`, `one`, `count`, `where`, a table in `Query`. Not in the connection; no `str()` columns; not a target of `one` / `many`.
+- Fields pick one column, never compute - use a getter. Rows are flat: a relation or an object of columns throws. Hold joins in `#` fields, not `private` - a join in any other field throws. Methods and subclasses can't read them, so keep a View's joins in one class.
+- `id` defaults to the first join's. A later join not matched on its key or a `unique` column can repeat it - declare `id` from that join or `key(() => [this.a, this.b])`, else reading throws. Two such joins need a `key()` of an id from each. An `id` that may be empty throws too. A declared `id` is otherwise not checked.
+- Each join after the first needs a condition to one before it. `on` takes conditions only. Compare a `one()` by its id: `where(comment.post.id).equal(this.#post.id)`.
+- Joins are inner; a column through a nullable relation is `undefined` where empty. A `Query` can't left join a View.
+- `on` runs again for each call of a `Query` template, so a per-caller value in it is the caller's - keep it free of side effects, it can run twice at build. A `Query` without arguments keeps the values it was built with: build it per caller. `View.query()`, as any class's, reads them when awaited. In a template a changed condition, list length or constant in math, or a value becoming or leaving `null`, throws "build it again". A page gets no detail of what it throws - refuse callers in `read`.
+- Read-only: every write throws, and so does declaring `write`. Write to a joined class. An entity's, a list's and a `Query`'s writes still typecheck.
+- `get(id)` selects every time and gives a new entity - hold it in a field, never call it in render. Entities don't follow writes to joined classes - `get` again.
+- Served from a server module by its own `read` only: none, nothing served; joined classes' `read` rules do not narrow it. Use one to share some columns of a private class (`by` above, with `User` closed). `read` of `true` is every row to everyone. Not served by `Remote.handle`. A page's `Query` refuses a name two served classes share.
 
 ## Transactions
 

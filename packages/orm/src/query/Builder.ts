@@ -1,3 +1,4 @@
+import { INLINE } from '../Connection';
 import { Field, omits, row, scoped } from '../Field';
 import type { Type } from '../Type';
 import { Computed } from './Computed';
@@ -31,11 +32,24 @@ declare namespace Builder {
   }
 }
 
+/** A View in a query, by its columns - a table to select, never to write. */
+interface Viewed {
+  type: Query.Table;
+  fields: Map<string, Field>;
+  tables: Builder.ITable[];
+  toString(): string;
+}
+
 const { assign, create, defineProperty, freeze, getOwnPropertyNames, getPrototypeOf, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
 const RELATED = new WeakSet<Builder.ITable>();
 const READERS = new WeakSet<object>();
+const VIEWS = new WeakMap<Builder, Map<unknown, Viewed>>();
+/** What a View's join does to each value its conditions compare to, while it adds them. */
+const RESOLVE = new WeakMap<Builder, (value: unknown) => unknown>();
+/** Builders whose values bind only once, as they are built - a View there needn't read its conditions again. */
+const ONCE = new WeakSet<Builder>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -121,7 +135,7 @@ class Builder {
 
     returns = resolve(returns);
 
-    const entity = this.tables.get(returns as {});
+    const entity = whole(this, returns);
 
     if (entity?.type) {
       const columns = new Map<string, Field>();
@@ -136,13 +150,12 @@ class Builder {
     else if (returns) {
       const columns = new Map<string, unknown>();
       const nested = new Map<string, Builder.ITable>();
-      const { tables } = this;
 
-      function scan(obj: any, path?: string) {
+      const scan = (obj: any, path?: string) => {
         getOwnPropertyNames(obj).forEach(key => {
           const use = path ? `${path}.${key}` : key;
           const selects = resolve(obj[key]) as any;
-          const table = tables.get(selects);
+          const table = whole(this, selects);
 
           if (table?.type) {
             nested.set(use, table);
@@ -152,8 +165,8 @@ class Builder {
             columns.set(use, selects);
           else
             scan(selects, use);
-        })
-      }
+        });
+      };
 
       scan(returns);
       NESTED.set(this, nested);
@@ -183,13 +196,21 @@ class Builder {
   }
 
   table(proxy: {}){
-    const target = this.tables.get(proxy)!;
+    const view = viewed(this, proxy);
+    const target = this.tables.get(proxy) || view as unknown as Builder.ITable;
+
+    const write = () => {
+      if (view)
+        throw readonly(view.type);
+    };
 
     return <Query.Verbs<any>> {
       delete: () => {
+        write();
         this.deletes.add(target);
       },
       update: (data: Record<string, unknown>) => {
+        write();
         refuse(data);
 
         const updates: Builder.Insert = new Map();
@@ -262,6 +283,16 @@ class Builder {
       throw new Error(
         `Joined entity ${type.name} does not share a connection with other tables in Query.`
       );
+
+    if (INLINE in type) {
+      if (typeof arg2 == "object")
+        throw readonly(type);
+
+      if (arg2)
+        throw new Error(`${type.name} is a View and can't be left joined.`);
+
+      return (type as any)[INLINE](this);
+    }
 
     const { fields, schema } = type;
     const { tables } = this;
@@ -375,7 +406,12 @@ class Builder {
   where(left: Field, op: string, right: unknown){
     right = Array.isArray(right) ? right.map(item => resolve(item)) : resolve(right);
 
-    const table = this.tables.get(right as {});
+    const read = RESOLVE.get(this);
+
+    if (read)
+      right = Array.isArray(right) && op == "IN" ? right.map(read) : read(right);
+
+    const table = whole(this, right);
 
     if (table) {
       right = table.fields.get("id") || (right as Record<string, Field>).id;
@@ -544,6 +580,28 @@ class Builder {
   }
 }
 
+/** A value sent apart from the SQL - `read` gives it at each call. */
+function bind(builder: Builder, read: (param: Parameter) => unknown){
+  const param: Parameter = assign(new Parameter(), { toParam: () => read(param) });
+
+  builder.params.push(param);
+
+  return param;
+}
+
+function viewed(builder: Builder, proxy: unknown){
+  return VIEWS.get(builder)?.get(proxy);
+}
+
+/** The table or View `value` stands for, if one. */
+function whole(builder: Builder, value: unknown){
+  return builder.tables.get(value as {}) || viewed(builder, value) as Builder.ITable | undefined;
+}
+
+function readonly({ name }: { name: string }){
+  return new Error(`${name} is a View and read-only - write to a class it joins.`);
+}
+
 function fit(builder: Builder, value: unknown, field: Field){
   if (value instanceof Field || value instanceof Value)
     return value;
@@ -642,14 +700,15 @@ function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = "
 
 function entry(builder: Builder, table: Builder.ITable, raw: Record<string, any>, prefix = ""){
   const { connection } = builder;
+  const { fields } = table.type as Type.Class;
   const columns: Record<string, unknown> = {};
 
   table.fields.forEach((field, key) => {
     const value = raw[prefix + key];
-    columns[field.column] = connection && !field.absent ? connection._decode(field, value) : value;
+    columns[fields.get(key)!.column] = connection && !field.absent ? connection._decode(field, value) : value;
   });
 
-  return row(table.fields, columns);
+  return row(fields, columns);
 }
 
 function decode(builder: Builder, select: unknown, value: unknown, raw: Record<string, any>){
@@ -704,9 +763,16 @@ function unsupported(builder: Builder): Builder.Statement {
 }
 
 export {
+  bind,
   Builder,
   MISSING,
   NESTED,
+  ONCE,
+  readonly,
   relate,
-  thenable
+  RESOLVE,
+  thenable,
+  viewed,
+  VIEWS,
+  whole
 };

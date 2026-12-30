@@ -90,7 +90,7 @@ Options, in any order:
   **A row or a copy is not covered.** What `query`, `insert`, `entity.columns`, `entity.get()` or `{ ...entity }` gives is a plain object and carries every column, `internal` ones included - return the properties you mean to send: `({ id: row.id, name: row.name })`.
 - A datatype - `sql.*` or an object like `{ datatype: "varchar", length: 255 }`, see [Datatypes](#datatypes).
 - `{ column }` - column name; default is the property in snake case.
-- `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is a deprecated alias.
+- `{ fallback }` - column default, also optional on insert. `sql.now` is the database's current time in the column's storage; `"NOW"` is its deprecated spelling.
 
 Every helper has `.and(...presets)`: a helper with the same signature and those options applied first, so `const email = str.and(sql.varchar(255), unique)` declares `email = email()` the way the line above does. Types follow every option, preset or given. `date.created()` and `date.updated()` are presets of `date()` and default to `sql.now`. `created` is written on insert only - upserts leave it, and an update giving it fails to compile and throws. It is also the class's [recency](#read-and-write): unfiltered reads take the newest first by it, and a second `created()` on one class throws. `updated` is set to now on every update and upsert that doesn't give it. Underneath they are `{ fixed: true }` and `{ update: sql.now }`, which any column takes; `update` also takes a function, called once per write. A `Query` assignment still writes a fixed column.
 
@@ -100,7 +100,7 @@ Other members of an entity - methods, child models, a form - are behaviour, not 
 
 The table is the class name in snake case; `static table` overrides it. Bind classes as an object - `SQLiteConnection.new({ User, Post })` - and a class without `table` takes its key instead, in snake case. Keys survive minification where class names don't, so a bundled app keeps its tables.
 
-A subclass that declares no fields of its own is a view on its parent's table - it adds behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its views, and a write or delete through either reaches both.
+A subclass that declares no fields of its own is an alias of its parent - it shares the table, adding behaviour, not columns. Its instances read and write the parent's rows, `get(id)` builds one without a query when the row is loaded or loading through the parent or another of its aliases, and a write or delete through either reaches both.
 
 ```ts
 class EditUser extends User {
@@ -115,7 +115,7 @@ const edit = await EditUser.get(1); // no query - same row as `user`
 await edit.set({ name: "Ann" });    // user.name is "Ann" too
 ```
 
-Leave views out of the connection - listing one beside the class it views throws. A listed class keeps its own table, so give a subclass `static table` for a table of its own with the same columns. Inherited `many()` relations work on a view as on its parent.
+Leave aliases out of the connection - listing one beside its parent throws. A listed class keeps its own table, so give a subclass `static table` for a table of its own with the same columns. Inherited `many()` relations work on an alias as on its parent.
 
 Every entity has an incrementing integer `id`. Declare it with `key` to rename the column or change its type:
 
@@ -794,8 +794,62 @@ User.on({
 ```
 
 - `many(Post, "author", { draft: true })` filters a [relation](#relations) and fills its inserts. `one()` takes no filter - check the entity it gives.
+- A [`View`](#views) whose join holds the condition is the read-only way: every read of it keeps to those rows, `get(id)` and a `Query` included.
 - To hold a page's requests to those rows, return the filter from a [`read` and `write` rule](#rules).
 - Nothing applies a filter for you in server code: `User.get(id)`, a write by id or a `Query` naming `User` reaches the whole table. Rows a caller must never reach, such as another tenant's, need the database's own row security.
+
+## Views
+
+A class extending `View` holds columns of other classes - some of one table's, or a join of several. Each `join` takes a class, and the fields assigned from it are the columns.
+
+```ts
+import { join, View } from '@expressive/sql';
+
+export class PostCard extends View {
+  #post = join(Post, (post, where) => {
+    where(post.draft).equal(false);
+  });
+
+  title = this.#post.title;
+  by = this.#post.author.name; // through a relation
+
+  protected static read() {
+    return !!Session.get().user;
+  }
+}
+
+await PostCard.query({ by: "Ann" }); // [{ id: 1, title: "One", by: "Ann" }]
+await PostCard.get(1);
+```
+
+It reads as any class does - `query`, `get`, `load`, `one`, `count`, `where`, and as a table in a `Query`. A field picks one column and doesn't compute; a getter or method can. Rows are flat: a field given a relation or an object of columns throws. Hold each join in a `#` field, which only the class body reads; a join in any other field throws, `private` ones included. A subclass can't read its base's joins, so keep a `View`'s joins in one class. A `View` has no table and declares no columns with `str()` and the like: leave it out of the connection, and relate to the class it joins, not to it.
+
+A join after the first needs a condition comparing its columns to one from a join above it:
+
+```ts
+class PostTag extends View {
+  #post = join(Post);
+  #tag = join(Tag, (tag, where) => {
+    where(tag.post).equal(this.#post.id);
+  });
+
+  id = this.#tag.id; // a post has many tags, so its id would repeat
+  title = this.#post.title;
+  label = this.#tag.label;
+}
+```
+
+- An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. With two such joins, use a `key()` of an id from each. It can't be a column that may be empty, such as one through a nullable relation. An `id` you declare is taken as unique, unchecked.
+- Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
+- A join's callback runs again for each call of a `Query` template, so a session's value in it stays the caller's own. It can run twice as a query is built - keep it free of side effects. A `Query` without arguments keeps the values it was built with, so build it where it runs. `View.query()`, like any class's `query()`, reads its values when awaited, so await it where you call it.
+- Only values may change between calls of one template. Another condition, a list of another length, another constant in math, or a value becoming or leaving `null` throws - build the query again.
+- A page gets no detail of an error thrown in a callback. Refuse a caller in `read`.
+- To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
+- A `View` is read-only: every write throws, as does declaring a `write` rule. Write to a class it joins. The types refuse `insert`, `update`, `delete` and `new` on the class; an entity's, a list's and a `Query`'s writes still typecheck.
+- Each `get(id)` selects and gives an entity of its own, since the joins may no longer hold the row, or never for this caller. Keep the one you got - calling `get` in a component's render would load again each time. An entity keeps what it read when a joined class is written; `get` it again for a later row.
+- A `Query` can't left join a `View`.
+
+[Served to a page](#from-a-server-module), a `View` sends its own columns by its own [rules](#rules). It inherits none: with no `read` it serves nothing, and the `read` of a class it joins does not narrow it. So a `View` can show an author's name where `User` itself is private - and its rule must be right about every row and column it has. `internal` and `{ read: false }` on a joined column still hold, so such a column can't be its `id`. `Remote.handle` does not serve one. Name it apart from other served classes: a page's `Query` can't tell two of one name.
 
 ## Transactions
 

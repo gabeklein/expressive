@@ -1,10 +1,10 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SHARED } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
-import { thenable } from './query/Builder';
+import { bind, Builder, ONCE, thenable, whole } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
@@ -385,8 +385,11 @@ function register(type: typeof Type){
   return entities(type);
 }
 
-/** The loaded entities of a class by id - of one already in use, where `register` admits it. */
+/** The loaded entities of a class by id - of one already in use, where `register` admits it. A View keeps none, as its rows are its joins' to give. */
 function entities(type: typeof Type){
+  if (INLINE in type)
+    return new Identity();
+
   const { connection } = type;
   const types = connection._identity();
   let map = types.get(type);
@@ -401,7 +404,7 @@ function entities(type: typeof Type){
   return map;
 }
 
-const VIEWS = new WeakMap<typeof Type, boolean>();
+const ALIASES = new WeakMap<typeof Type, boolean>();
 
 function adds(type: typeof Type, parent: typeof Type) {
   const base = parent === Type ? ["id"] : [...parent.fields.keys()];
@@ -409,34 +412,34 @@ function adds(type: typeof Type, parent: typeof Type) {
   return [...type.fields.keys()].some(key => !base.includes(key));
 }
 
-function view(type: typeof Type): boolean {
-  let is = VIEWS.get(type);
+function aliases(type: typeof Type): boolean {
+  let is = ALIASES.get(type);
 
   if (is === undefined) {
     const parent = Object.getPrototypeOf(type) as typeof Type;
 
-    VIEWS.set(type, false);
+    ALIASES.set(type, false);
 
     try {
-      is = parent !== Type && !adds(type, parent) && (view(parent) || adds(parent, Object.getPrototypeOf(parent)));
+      is = parent !== Type && !adds(type, parent) && (aliases(parent) || adds(parent, Object.getPrototypeOf(parent)));
     }
     catch (error) {
-      VIEWS.delete(type);
+      ALIASES.delete(type);
       throw error;
     }
 
-    VIEWS.set(type, is);
+    ALIASES.set(type, is);
   }
 
   return is;
 }
 
-VIEW.of = type => view(type as typeof Type);
+ALIAS.of = type => aliases(type as typeof Type);
 
 const HOOKS = ["insert", "update", "delete"];
 
 function root(type: typeof Type): typeof Type {
-  return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
+  return !LISTED.has(type) && aliases(type) ? root(Object.getPrototypeOf(type)) : type;
 }
 
 function shared(type: typeof Type) {
@@ -671,13 +674,13 @@ abstract class Type extends Model {
    * Table name - unless assigned, the key the class is bound under in snake case, else the class name.
    *
    * A key survives minification where a class name does not - bind with `Connection.new({ User })` to keep the default.
-   * A subclass that declares no fields of its own is a view - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its views.
+   * A subclass that declares no fields of its own is an alias - it takes its parent's table, and `get(id)` reuses a row loaded or loading through the parent or another of its aliases.
    * The parent must declare fields - a base holding only statics is not a table.
-   * A class listed in `Connection.new` is never a view - listing one beside a class it would view throws, unless it sets `table`.
+   * A class listed in `Connection.new` is never an alias - listing one beside a class it would share a table with throws, unless it sets `table`.
    * Under ambient binding, give a fieldless subclass of a base with columns its own `table`.
    */
   static get table(): string {
-    if (!LISTED.has(this) && view(this))
+    if (!LISTED.has(this) && aliases(this))
       return (Object.getPrototypeOf(this) as typeof Type).table;
 
     return underscore(NAMED.get(this) ?? this.name);
@@ -763,7 +766,14 @@ abstract class Type extends Model {
     let fields = FIELDS.get(this);
 
     if (!fields) {
-      (Model.new as Function).call(this).set(null);
+      try {
+        (Model.new as Function).call(this).set(null);
+      }
+      catch (error) {
+        FIELDS.delete(this);
+        throw error;
+      }
+
       fields = FIELDS.get(this)!;
     }
 
@@ -851,7 +861,7 @@ abstract class Type extends Model {
   /**
    * Update one row by id.
    *
-   * Settles the change into every loaded entity of the row, views included. Columns with an `update` option are written too. Throws for a fixed column.
+   * Settles the change into every loaded entity of the row, aliases included. Columns with an `update` option are written too. Throws for a fixed column.
    * A missing row is not an error.
    */
   static async update<T extends Type>(this: Type.Class<T>, id: Type.Id<T>, data: Type.Update<T>): Promise<void>;
@@ -957,6 +967,15 @@ abstract class Type extends Model {
 
   /** Count rows matching a filter - the whole table when omitted. */
   static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
+    if (INLINE in this) {
+      const type = this as unknown as typeof Type;
+
+      return await Query(function(_){
+        ONCE.add(this);
+        constrain(this, type, within(type, where).filter(item => !ordered(item)));
+      });
+    }
+
     const constraints = await conditions(this, where, true);
 
     return await matching(this, constraints);
@@ -1054,12 +1073,15 @@ abstract class Type extends Model {
    * Rows answer by property - a relation as its id, a missing value as `null`.
    * `{ op: "schema" }` answers the class's key and properties, where a rule serves the caller anything.
    * `{ op: "query" }` runs a `Query` a client built - reads only, each table scoped by its class's `read` rule.
-   * A query names any class of the connection and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
+   * A query names any class of the connection, or served `View` of them, and a relation leads to its own, each by that class's `read` and `write` alone - no gate runs for it, and no client need import it.
    * Neither reaches one with its own `server` - requests to that class go only to the function it returned.
    * An update answers the stored row where `read` covers it.
    * Resolves `{ data }`, or `{ error: { code, message } }` for a refusal. A failure past validation throws, its cause kept here, as does a rule.
    */
-  protected static server(this: Type.Class, _served: { address: string }): (body: unknown) => Promise<unknown> {
+  protected static server(this: Type.Class, served: { address: string }): (body: unknown) => Promise<unknown> {
+    if (INLINE in this)
+      SHARED.set(served.address, this);
+
     return async body => (await import('./remote')).serve(this as unknown as typeof Type, body);
   }
 
@@ -1132,6 +1154,9 @@ async function select(
   else if (!Array.isArray(from))
     constraints.push(...ordering(type, constraints));
 
+  if (INLINE in type)
+    return inlined(type, constraints, limit, offset);
+
   for (let [key, op, value] of constraints) {
     const field = type.fields.get(key)!;
 
@@ -1161,6 +1186,29 @@ async function select(
   return connection.select(ref, query.filter(item => (
     !ordered(item) || !sorted.has(item[0]) && sorted.add(item[0])
   )), limit, offset);
+}
+
+/** Rows of a View, keyed as `connection.select` does - its joins' values are read before this returns. */
+async function inlined(type: typeof Type, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]> {
+  const builder = new Builder();
+
+  ONCE.add(builder);
+
+  const { fields } = whole(builder, constrain(builder, type, constraints))!;
+  const connection = builder.connection!;
+
+  if (!connection.prepare)
+    throw new Error(`${type.name} needs a connection with prepare().`);
+
+  builder.limit = limit;
+  builder.offset = offset;
+  builder.commit(Object.fromEntries([...fields].filter(([, field]) => !field.absent)));
+
+  const rows = await connection.prepare(builder).all(builder.accept([]));
+
+  return rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => (
+    [key, connection._decode(fields.get(key)!, value)]
+  ))));
 }
 
 /** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
@@ -1735,6 +1783,41 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 
     return [key, op, value];
   }));
+}
+
+const NULLS = new Map([["IS NULL", "="], ["IS NOT NULL", "<>"], ["!=", "<>"]]);
+
+/** Add a View to a query, with a filter's constraints - its values bound, as `connection.select` does. */
+function constrain(query: Builder, type: typeof Type, constraints: Type.Constraint[]){
+  const self = query.use(type) as Query.From;
+  const { fields } = whole(query, self)!;
+
+  for (const [key, op, value] of constraints) {
+    const field = fields.get(key)!;
+    const order = ordered([key, op, value]);
+
+    if (field.parts && !order && op != "=")
+      throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
+
+    const parts = field.parts && !order && locate(type, value) as unknown[];
+
+    for (const [i, { key }] of (field.parts || [field]).entries()) {
+      const column = fields.get(key)!;
+      const given = (value: unknown) => {
+        const encoded = op.includes("LIKE") ? value : query.encode(column, present(value));
+        return bind(query, () => encoded);
+      };
+
+      if (order)
+        query.order.has(column) || query.order.set(column, op as "asc" | "desc");
+      else if (value == null)
+        query.filters.add(column, NULLS.get(op) || op, null);
+      else
+        query.where(column, op == "!=" ? "<>" : op, parts ? given(parts[i]) : Array.isArray(value) ? value.map(given) : given(value));
+    }
+  }
+
+  return self;
 }
 
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){

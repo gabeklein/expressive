@@ -1,6 +1,6 @@
 import { def } from "@expressive/mvc";
 
-import { getRelated } from "./one";
+import { getRelated, related } from "./one";
 import Type, { type Fills, held, narrow } from "./Type";
 
 type Related<T> = {
@@ -45,6 +45,8 @@ function many<T extends Type>(Class: Type.Class<T>, field?: PropertyKey | Type.F
   }
 
   return def((key, subject: Type) => {
+    related(Class, subject.constructor, key);
+
     let handle: Many<T, any> | undefined;
 
     return {
