@@ -1,4 +1,4 @@
-import { render, screen, act, waitFor } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, vi, expect, it, describe } from 'vitest';
 import React, { Suspense } from 'react';
 
@@ -1960,6 +1960,234 @@ describe('owner', () => {
 
     expect(wrapper).toBeInstanceOf(Component);
     expect(wrapper.get(Model)).toBe(host);
+  });
+});
+
+describe('props written while suspended', () => {
+  class Item extends Model {
+    value = {} as { id?: number };
+  }
+
+  class Box extends Component {
+    value = {} as { id?: number };
+
+    get id() {
+      return this.value.id;
+    }
+
+    get copy() {
+      return { ...this.value };
+    }
+
+    render() {
+      return <>{this.id}{this.props.children}</>;
+    }
+  }
+
+  let gate: Promise<void> | undefined;
+  let renders = 0;
+
+  function count() {
+    if (++renders > 100) {
+      gate = undefined;
+      throw new Error('Render loop');
+    }
+  }
+
+  const Gate = () => {
+    count();
+    if (gate) throw gate;
+    return null;
+  };
+
+  class Self extends Box {
+    render() {
+      Gate();
+      return <>{this.id}</>;
+    }
+  }
+
+  const Fresh = (props: { id: number, children?: React.ReactNode }) => (
+    <Box value={{ id: props.id }}>{props.children}</Box>
+  );
+  const Read = React.memo(() => <>{Box.get().value.id}</>);
+  const ReadItem = React.memo(() => <>{Item.get().value.id}</>);
+  const ReadCopy = React.memo(() => <>{Box.get().copy.id}</>);
+
+  const cases = {
+    'a later sibling': (id: number) => <><Box value={{ id }} /><Gate /></>,
+    'an earlier sibling': (id: number) => <><Gate /><Box value={{ id }} /></>,
+    'itself': (id: number) => <Self value={{ id }} />,
+    'a parent passing new objects': (id: number) => <><Fresh id={id} /><Gate /></>,
+    'unchanged values': () => <><Box value={{ id: 2 }} /><Gate /></>,
+    'a provider around it': (id: number) => <Component for={Item} value={{ id }}><Box value={{ id }} /><Gate /></Component>,
+  };
+
+  const readers = {
+    'a descendant reading a field': (id: number) => <><Box value={{ id }}><Read /></Box><Gate /></>,
+    'a reader of a provided Model': (id: number) => <><Component for={Item} value={{ id }}><ReadItem /></Component><Gate /></>,
+  };
+
+  beforeEach(() => {
+    gate = undefined;
+    renders = 0;
+  });
+
+  async function suspend(content: (id: number) => React.ReactNode, transition: boolean, reactStrictMode = false) {
+    let set!: (id: number) => void;
+
+    const App = () => {
+      const [id, setId] = React.useState(1);
+      set = setId;
+      return <Suspense fallback="loading">{content(id)}</Suspense>;
+    };
+
+    const view = render(<App />, { reactStrictMode });
+    const wait = mockPromise<void>();
+
+    gate = wait;
+
+    await act(async () => transition ? React.startTransition(() => set(2)) : set(2));
+
+    return {
+      view,
+      set,
+      async reveal() {
+        await act(async () => {
+          gate = undefined;
+          wait.resolve();
+        });
+      }
+    };
+  }
+
+  describe.each([['an update', false], ['a transition', true]])('by %s', (_, transition) => {
+    reactOnly.it.each([
+      ...Object.entries(cases).flatMap(([name, content]) => [[name, false, content], [name, true, content]] as const),
+      ...Object.entries(readers).map(([name, content]) => [name, false, content] as const)
+    ])('will settle beside %s (strict: %s)', async (_, strict, content) => {
+      const { view, reveal } = await suspend(content, transition, strict);
+
+      await reveal();
+
+      expect(view.container.textContent).toMatch(/^2+$/);
+    });
+  });
+
+  class Counter extends Box {
+    clicks = 0;
+
+    render() {
+      return <>{this.id}/{this.clicks} <Read /></>;
+    }
+  }
+
+  reactOnly.it('will hold readers at committed props until a transition commits', async () => {
+    const didEffect = vi.fn();
+
+    class Test extends Counter {
+      new() {
+        this.get(({ id }) => didEffect(id));
+      }
+    }
+
+    const { view, reveal } = await suspend((id) => <><Test value={{ id }} /><Gate /></>, true);
+
+    expect(view.container.textContent).toBe('1/0 1');
+
+    await reveal();
+
+    expect(view.container.textContent).toBe('2/0 2');
+    expect(didEffect).toHaveBeenLastCalledWith(2);
+  });
+
+  class Search extends Component {
+    text = '';
+    label = '';
+
+    render() {
+      return (
+        <>
+          {this.label}
+          <input value={this.text} onChange={(e) => (this.text = e.target.value)} />
+        </>
+      );
+    }
+  }
+
+  async function type(input: HTMLInputElement, text: string) {
+    for (const char of text)
+      await act(async () => void fireEvent.change(input, { target: { value: input.value + char } }));
+  }
+
+  const search = (id: number) => (
+    <><Search label={'p' + id} /><Suspense>{id > 1 && <Gate />}</Suspense></>
+  );
+
+  reactOnly.it('will take typing during a suspended transition', async () => {
+    const { view, reveal } = await suspend(search, true);
+    const input = view.container.querySelector('input')!;
+
+    await type(input, 'abc');
+    expect(input.value).toBe('abc');
+
+    await reveal();
+    expect(input.value).toBe('abc');
+    expect(view.container.textContent).toBe('p2');
+  });
+
+  reactOnly.it('will take typing after a transition is abandoned', async () => {
+    const { view, set } = await suspend(search, true);
+    const input = view.container.querySelector('input')!;
+
+    await act(async () => React.startTransition(() => set(1)));
+    await type(input, 'abc');
+
+    expect(input.value).toBe('abc');
+  });
+
+  reactOnly.it('will show props assigned after a transition is abandoned', async () => {
+    let instance!: Search;
+
+    const { view, set } = await suspend((id) => (
+      <><Search is={(x) => void (instance = x)} label={'p' + id} /><Suspense>{id > 1 && <Gate />}</Suspense></>
+    ), true);
+
+    await act(async () => React.startTransition(() => set(1)));
+    await act(async () => void Object.assign(instance, { props: { label: 'direct' } }));
+
+    expect(view.container.textContent).toBe('direct');
+  });
+
+  reactOnly.it('will show its own writes during a suspended transition', async () => {
+    let counter!: Counter;
+
+    const { view } = await suspend((id) => (
+      <><Counter is={(x) => void (counter = x)} value={{ id }} /><Gate /></>
+    ), true);
+
+    await act(async () => void counter.clicks++);
+
+    expect(view.container.textContent).toContain('/1');
+  });
+
+  preactDiffers('will survive a sibling which suspends', async () => {
+    let box!: Box;
+    const same = <Box is={(x) => void (box = x)} />;
+
+    await suspend(() => <>{same}<Gate /></>, false);
+
+    expect(box.get(null)).toBe(false);
+  });
+
+  reactOnly.it.fails('will settle beside a reader of only a computed copy', async () => {
+    const { view, reveal } = await suspend((id) => (
+      <><Fresh id={id}><ReadCopy /></Fresh><Gate /></>
+    ), false);
+
+    await reveal();
+
+    expect(view.container.textContent).toBe('22');
   });
 });
 

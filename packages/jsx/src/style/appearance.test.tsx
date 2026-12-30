@@ -1448,7 +1448,51 @@ describe('conditions', () => {
     const root = place(<Tile />).querySelector('div')!;
     expect(root.className).toBe('Tile-group');
     expect(root.querySelector('b')!.className).toBe('Tile_label-Tile_hover');
-    expect(rules('Tile')).toEqual([':where(.Tile-group:hover) .Tile_label-Tile_hover { color: blue; }']);
+    expect(rules('Tile')).toEqual([':where(.Tile-group:hover) .Tile_label-Tile_hover, :where(.Tile-group:hover).Tile_label-Tile_hover { color: blue; }']);
+  });
+
+  it('will apply a rule to the root itself while the root holds a state', () => {
+    class Pack extends Style {
+      readonly $on = ':not(.off)';
+    }
+
+    function Lozenge() {
+      return <div _row><i _row /></div>;
+    }
+
+    function Knob() {
+      return <button />;
+    }
+
+    function Drawer() {
+      return <div _row><b _cell /></div>;
+    }
+
+    function Relay() {
+      return <Lozenge _relay />;
+    }
+
+    style(Lozenge, { ':not(.off)': { _row: { color: 'red' } } });
+    style(Drawer, { ':not(.off, [data-fill="5%"])': { _row: { ':not(.no)': { _cell: { color: 'red' } } } } });
+    style(Relay, { ':not(.off)': { _relay: { padding: '3px' } } });
+    Pack.use({ $on: { _button: { color: 'red' } } })(Knob, {});
+
+    const root = place(<><Lozenge /><Knob /><Drawer /><Relay /></>);
+    const color = (selector: string) => getComputedStyle(root.querySelector(selector)!).color;
+
+    expect(color('div')).toBe('red');
+    expect(color('i')).toBe('red');
+    expect(color('button')).toBe('red');
+    expect(color('b')).toBe('red');
+    expect(getComputedStyle(root.lastElementChild!).padding).toBe('3px');
+
+    for (const node of root.children) node.classList.add('off');
+
+    expect(color('div')).not.toBe('red');
+    expect(color('i')).not.toBe('red');
+    expect(color('button')).not.toBe('red');
+    expect(color('b')).not.toBe('red');
+    expect(getComputedStyle(root.lastElementChild!).padding).not.toBe('3px');
   });
 
   it('will style a descendant while the root holds a state under media', () => {
@@ -1464,8 +1508,8 @@ describe('conditions', () => {
       'Dock_label-Dock_hover-media_print Dock_label-Dock_focus-within-media_print'
     );
     expect(rules('Dock')).toEqual([
-      '@media print { :where(.Dock-group:hover) .Dock_label-Dock_hover-media_print { color: blue; } }',
-      '@media print { :where(.Dock-group:focus-within) .Dock_label-Dock_focus-within-media_print { color: blue; } }'
+      '@media print { :where(.Dock-group:hover) .Dock_label-Dock_hover-media_print, :where(.Dock-group:hover).Dock_label-Dock_hover-media_print { color: blue; } }',
+      '@media print { :where(.Dock-group:focus-within) .Dock_label-Dock_focus-within-media_print, :where(.Dock-group:focus-within).Dock_label-Dock_focus-within-media_print { color: blue; } }'
     ]);
   });
 
@@ -1488,7 +1532,7 @@ describe('conditions', () => {
     );
     expect(rules('Capsule')).toEqual([
       '@media print { .Capsule-media_print-hover:where(:hover) { opacity: 0.5; } }',
-      '@media print { :where(.Capsule-group:hover) .Capsule_label-media_print-Capsule_hover { color: blue; } }',
+      '@media print { :where(.Capsule-group:hover) .Capsule_label-media_print-Capsule_hover, :where(.Capsule-group:hover).Capsule_label-media_print-Capsule_hover { color: blue; } }',
       '@media print { @media (min-width: 1px) { .Capsule_label-media_print-media_min-width_1px { color: red; } } }'
     ]);
   });
@@ -1508,7 +1552,7 @@ describe('conditions', () => {
     const root = place(<Ledger />).querySelector('div')!;
     expect(root.querySelector('b')!.className).toBe('Ledger_label-Ledger_hover-media_print');
     expect(rules('Ledger')).toEqual([
-      '@media print { :where(.Ledger-group:hover) .Ledger_label-Ledger_hover-media_print { color: blue; opacity: 0.5; } }',
+      '@media print { :where(.Ledger-group:hover) .Ledger_label-Ledger_hover-media_print, :where(.Ledger-group:hover).Ledger_label-Ledger_hover-media_print { color: blue; opacity: 0.5; } }',
       '.Ledger_page-focus-within:where(:focus-within) { opacity: 0.5; color: red; }'
     ]);
   });
@@ -1540,8 +1584,8 @@ describe('conditions', () => {
 
     place(<Thumb />);
     expect(rules('Thumb')).toEqual([
-      ':where(.Thumb-group:hover) .Thumb_delete-Thumb_hover { opacity: 1; }',
-      ':where(.Thumb-group:focus-within) .Thumb_delete-Thumb_focus-within { opacity: 1; }'
+      ':where(.Thumb-group:hover) .Thumb_delete-Thumb_hover, :where(.Thumb-group:hover).Thumb_delete-Thumb_hover { opacity: 1; }',
+      ':where(.Thumb-group:focus-within) .Thumb_delete-Thumb_focus-within, :where(.Thumb-group:focus-within).Thumb_delete-Thumb_focus-within { opacity: 1; }'
     ]);
   });
 
@@ -1697,12 +1741,12 @@ describe('conditions', () => {
 
       expect(place(<Awning />).querySelector('div')!.className).toBe('Awning-group');
       expect(rules('Awning')).toEqual([
-        ':where(.Awning-group:hover) .Awning_title-Awning_hover { color: red; }'
+        ':where(.Awning-group:hover) .Awning_title-Awning_hover, :where(.Awning-group:hover).Awning_title-Awning_hover { color: red; }'
       ]);
 
       expect(place(<Shade />).querySelector('div')!.className).toBe('Shade-group');
       expect(rules('Shade')).toEqual([
-        ':where(.Shade-group:hover) .Shade_title-Shade_hover { color: red; }'
+        ':where(.Shade-group:hover) .Shade_title-Shade_hover, :where(.Shade-group:hover).Shade_title-Shade_hover { color: red; }'
       ]);
 
       expect(place(<Bare />).querySelector('b')!.className).toBe('');
@@ -1774,12 +1818,12 @@ describe('conditions', () => {
     place(<Abacus />);
 
     expect(rules('Easel')).toEqual([
-      ':where(.Easel-group:hover:focus) .Easel_title-Easel_hover-Easel_focus { color: red; }',
-      '@media print { :where(.Easel-group:hover:focus) .Easel_title-Easel_hover-media_print-Easel_focus { color: black; } }'
+      ':where(.Easel-group:hover:focus) .Easel_title-Easel_hover-Easel_focus, :where(.Easel-group:hover:focus).Easel_title-Easel_hover-Easel_focus { color: red; }',
+      '@media print { :where(.Easel-group:hover:focus) .Easel_title-Easel_hover-media_print-Easel_focus, :where(.Easel-group:hover:focus).Easel_title-Easel_hover-media_print-Easel_focus { color: black; } }'
     ]);
     expect(rules('Abacus')).toEqual([
-      ':where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-Abacus_row_focus { color: red; }',
-      '@media print { :where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-media_print-Abacus_row_focus { color: black; } }'
+      ':where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-Abacus_row_focus, :where(.Abacus-group:focus-within):where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-Abacus_row_focus { color: red; }',
+      '@media print { :where(.Abacus-group:focus-within) :where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-media_print-Abacus_row_focus, :where(.Abacus-group:focus-within):where(.Abacus_row-group:hover:focus) .Abacus_li_title-Abacus_focus-within-Abacus_row_hover-media_print-Abacus_row_focus { color: black; } }'
     ]);
   });
 

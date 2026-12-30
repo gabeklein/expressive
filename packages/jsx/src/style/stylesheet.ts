@@ -287,9 +287,17 @@ function emit(block: Block, depth: number, styles: Styles): string {
     if (typeof condition != 'string')
       anchors.set(condition.on, (anchors.get(condition.on) || '') + condition.state);
 
-  const scope = [...anchors].map(([on, state]) => `:where(.${emit(on, 0, styles)}${state}) `).join('');
-  const selector = `${scope}.%${states ? `:where(${states})` : ''}${element}`;
-  const key = [...at, selector, block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
+  const held = [...anchors].map(([on, state]) => `:where(.${emit(on, 0, styles)}${state})`);
+  const onRoot = [...anchors.keys()][0]?.group == 'root';
+
+  function select(name: string) {
+    const parts = [...held, `.${name}${states ? `:where(${states})` : ''}${element}`];
+    const nested = parts.join(' ');
+
+    return onRoot ? `${nested}, ${parts[0]}${parts.slice(1).join(' ')}` : nested;
+  }
+
+  const key = [...at, select('%'), block.group ? `\0${groups++}` : JSON.stringify(block.declarations), block.ordinal].join('\0');
   const label = [
     depth ? `${block.name}-d${depth}` : block.name,
     ...when.map((condition) => typeof condition == 'string' ? condition : condition.on.name + condition.state),
@@ -305,7 +313,7 @@ function emit(block: Block, depth: number, styles: Styles): string {
   if (!sheet.names.has(name)) {
     sheet.names.set(name, key);
 
-    const prelude = [...at, selector.replace('%', name)].join('{');
+    const prelude = [...at, select(name)].join('{');
 
     if (!block.group && !styles.has?.(prelude)) {
       const { positions } = sheet;

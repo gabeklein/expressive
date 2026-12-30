@@ -3,6 +3,7 @@ import { observer, watch } from '@expressive/mvc/observable';
 import { resolver } from '@expressive/mvc/host';
 import { useAmbient } from './context';
 import { Runtime, useFactory, useSettle, useSetup, useWeak } from './runtime';
+import { refresh, type Caused } from './writer';
 
 const normal = resolver((Type, compute) => {
   const idle = Runtime.idle();
@@ -31,6 +32,7 @@ function use(local: Context, compute: (context: Context) => unknown) {
     let mounted = false;
     let pending = false;
     let force!: () => void;
+    let setup!: Caused;
     let target: unknown;
     let value: unknown;
     let unwatch: (() => void) | undefined;
@@ -44,7 +46,7 @@ function use(local: Context, compute: (context: Context) => unknown) {
     function observed() {
       if (mounted) {
         claim();
-        update();
+        refresh(setup, update);
       }
       else pending = true;
     }
@@ -107,7 +109,8 @@ function use(local: Context, compute: (context: Context) => unknown) {
 
     return (next: typeof compute) => {
       pending = false;
-      useSetup((_self, reset) => {
+      useSetup((self, reset) => {
+        setup = self;
         force = reset;
 
         return () => {
