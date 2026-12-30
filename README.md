@@ -30,6 +30,10 @@ Use it for one feature of a React app, or for a whole app: the same classes back
 npm install @expressive/mvc @expressive/react
 ```
 
+```ts
+import '@expressive/react';   // once, in your entry module
+```
+
 ## Quick start
 
 ```tsx
@@ -142,6 +146,7 @@ All packages are pre-1.0 under one discipline: breaking changes land only in min
 - [What the packages cover together](website/content/llm/stack.md)
 - [Why classes?](https://expressive.dev/docs/why-classes/)
 - [Design decisions](packages/mvc/skills/expressive-mvc/design.md)
+- [Adopting in an existing React app](website/content/llm/adopt.md)
 - [Migrating from hooks](https://expressive.dev/docs/migrating-from-hooks/)
 - [Comparisons with other state libraries](https://expressive.dev/docs/comparisons/)
 - [Live examples](https://expressive.dev/examples/)

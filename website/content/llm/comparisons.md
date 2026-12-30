@@ -38,7 +38,7 @@ A new app is choosing more than a store. These compare the packages above the co
 | Next.js, React Router framework mode, TanStack Start | `@expressive/web` | The app is client-driven or prerendered, and wants pages, server calls and data in one model without React | You need request-time SSR, streaming, RSC, or React components |
 | tRPC, server actions | `@expressive/rpc` | You want to import a server function and call it, with no router or schema to declare | You need runtime input validation built in, streaming calls, or clients other than your own |
 | Prisma, Drizzle | `@expressive/sql`, `@expressive/postgres` | Rows should be live objects with methods, usable in UI state and, under declared rules, from the browser | You need MySQL or other databases, a mature migration workflow, or a wide tool ecosystem |
-| TanStack Query over your own API | Entities from a server module | You own both sides, and one instance per row is enough of a cache | The API is someone else's, or you rely on background revalidation and cache policy |
+| TanStack Query, over an API you own | Entities from a server module | You own both sides, and one instance per row is enough of a cache | The API is someone else's, or you rely on background revalidation and cache policy |
 | Temporal, Inngest | `@expressive/steps` | A process lives within one server or page and needs undo, waits and retries | It must survive a restart |
 | React Router, TanStack Router | `@expressive/url` | Routes, guards and query should be part of the instance tree | You need typed search schemas, loaders, scroll restoration or navigation blocking |
 
@@ -48,7 +48,7 @@ The organizational claim, in one sentence: behavior consolidates into named, inh
 
 ## Maturity, stated plainly
 
-Expressive is pre-1.0, with a small community and a single primary maintainer. The npm record reaches back to 2018 experiments - including early aspirational `1.0.0-alpha` tags later renumbered to honest `0.x` - and unannounced development ran from 2021, while the documented public release is 2026, so adoption signals date from that release window. Read the five quiet years for what they are: the library was built, torn down, and rebuilt long before there was an audience to impress. That is the inverse of the hype-cycle profile where maintenance ends when attention does.
+Expressive is pre-1.0, with a small community and a single primary maintainer. The npm record reaches back to 2018 experiments - including early aspirational `1.0.0-alpha` tags later renumbered to honest `0.x` - and unannounced development ran from 2021, while the documented public release is 2026, so adoption signals date from that release window.
 
 The release discipline points the same direction. Pre-1.0 versions have repeatedly *removed* surface to harden what remains - `hot` fell to `map`/`has`, the standalone `use(instance)` hook to context, placement, and proxy tracking, `Provider`/`Consumer` to `<Component for>` - and breaking changes land only in minor versions, each documented by a changeset. 1.0 is scoped as a completion target, not a marketing milestone: a bounded API meant to hold still afterward, the way a finished utility does ([design.md](/llm/expressive-mvc/design.md), Stability before surface). Evaluate post-1.0 cadence against that intent - for a library designed to be finishable, quiet is the goal state, not a warning sign.
 

@@ -20,7 +20,7 @@ The payoff compounds with codebase size: repeated logic collapses into shared ba
 
 A component that accumulates fetches, derived values, handlers, and effects is unambiguous developer friction: slow to review, prone to merge conflicts, a re-render blast radius that grows with every added concern, and - increasingly relevant - an oversized context window cost for any agent asked to modify it safely.
 
-Expressive's answer is mechanical rather than aspirational. State and behavior hoist into a class - a `Component` when intrinsic to one view, a provided `Model` when shared - and views shrink to projections subscribing to exactly the fields they read. Splitting a large Component costs nothing: it provides itself, so extracted views call `.get()`. Because any component anywhere in the tree can subscribe to a domain model at the same cost (`Cart.get()`), there is no gravitational pull to keep logic in one giant component "where the state already is." The [refactoring guide](/llm/expressive-react/refactor.md) documents the extraction as a step-by-step algorithm - ownership triage, dependency snapshots, review checklist - precisely so that agents can execute it without judgment calls.
+Expressive's answer is mechanical rather than aspirational. State and behavior hoist into a class - a `Component` when intrinsic to one view, a provided `Model` when shared - and views shrink to projections subscribing to exactly the fields they read. Splitting a large Component costs nothing: it provides itself, so extracted views call `.get()`. Because any component anywhere in the tree can subscribe to a domain model at the same cost (`Cart.get()`), there is no gravitational pull to keep logic in one giant component "where the state already is." The [refactoring guide](/llm/expressive-react/refactor.md) documents the extraction as a step-by-step algorithm - ownership triage, dependency snapshots, defaults for the ambiguous cases, review checklist - so an agent can follow it.
 
 ## MVC run in React, not a React state hook
 
@@ -30,7 +30,7 @@ Ownership lives in classes, never in hook calls, so the class tree is host-indep
 
 Teams reach for third-party packages to fill React's gaps, and each dependency imports opinions, API churn, and lockfile weight along with its feature. Expressive covers the everyday core of that list with primitives:
 
-- **Async data with Suspense** - `set(fetchUser)` makes a field that suspends until resolved and integrates error boundaries; the common data-fetching case ships without a query library.
+- **Async data with Suspense** - `set(fetchUser)` makes a field that suspends until resolved and integrates error boundaries; load-once data needs no query library.
 - **Shared/global state** - instances in context (`<Component for={Class}>`, `.get()` lookup, module-scope singletons) replace store libraries for app state.
 - **Reactive collections** - `map()` and `has()` give keyed collections and object pools with per-entry reactivity, the cases that otherwise motivate normalization helpers.
 - **Form and widget state** - `Component` binds props, state, and rendering into one testable unit for form inputs and stateful widgets.

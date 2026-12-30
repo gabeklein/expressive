@@ -13,6 +13,7 @@ Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressiv
 
 ## Should we use it
 - [One class from table to screen](/llm/stack.md): The packages as one stack - a complete full-stack app in two files, what each layer covers and where it stops, ways to adopt part of it, when to choose something else
+- [Adopting in an existing React app](/llm/adopt.md): What to keep, bridge or replace - TanStack Query, React Router, MUI, react-hook-form, Zustand - and a tested first step
 - [Why Expressive MVC](/llm/why.md): The case for the core - code that is cheap for people and agents to read, apps that read as business logic, oversized components addressed structurally
 - [Comparisons](/llm/comparisons.md): Zustand, Jotai, MobX, Redux Toolkit and Context; Next.js, tRPC, Prisma, Drizzle, TanStack and Temporal. When to prefer each, maturity stated plainly
 - [DOM renderer](/llm/dom.md): `@expressive/dom` against React - each difference with its net value, what is tested, when to prefer React
@@ -38,6 +39,7 @@ Each package ships its skill at `node_modules/@expressive/<pkg>/skills/expressiv
 - [@expressive/inspect](/llm/expressive-inspect/SKILL.md): Read and drive live instances from an agent, test or devtool - `curl` against a dev server's open page
 - [@expressive/dev](/llm/expressive-dev/SKILL.md): An `api/` server with no pages; the base under `web`
 - [@expressive/jsx](/llm/expressive-jsx/SKILL.md): For writing a renderer, or a component library that runs under any
+- [@expressive/ui](https://www.npmjs.com/package/@expressive/ui): Components for `dom` and React 19 - forms, tables, dialogs, selects, dates. Released separately, no skill yet
 
 ## Core reference
 - [Model Class](/llm/expressive-mvc/state/state.md): Instantiation, properties, methods, events, context

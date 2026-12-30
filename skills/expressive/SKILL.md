@@ -32,6 +32,7 @@ A project on Expressive can take these from the same family, sharing its `Model`
 | Multi-step process with undo, waits, retries - in-process | `steps` |
 | Docs or articles in `.mdx`, in a `web` app | `mdx` |
 | Emails, on `dom` | `email` |
+| Form, table, dialog, select, date components | `ui` (React 19 or `dom`; released separately, no skill - read its README) |
 | Component styles | `style()` in `dom`, `web` and `react` (React 19) |
 | Commands, `.env` access | `cli`, `env` |
 | Seeing live state while debugging | `inspect` |
