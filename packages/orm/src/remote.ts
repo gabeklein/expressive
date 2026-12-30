@@ -552,6 +552,7 @@ function described(type: Entity){
         optional: field.optional || field.increment || field.fallback !== undefined || undefined,
         unique: field.unique || undefined,
         fixed: field.fixed || undefined,
+        update: field.update !== undefined || undefined,
         read: field.read || field === primary || parts?.includes(field) ? undefined : false,
         write: field.write ? undefined : false
       };

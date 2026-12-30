@@ -257,6 +257,10 @@ async function evaluate(store: evaluate.Store, query: Builder, params: unknown[]
         row[field.column] = value(input, scope, field);
       });
 
+      for (const field of target.fields.values())
+        if (!data.has(field) && field.fallback !== undefined)
+          await field.apply(row, {});
+
       scope.set(target, await store.insert(target as evaluate.Table, row));
     }
 

@@ -497,7 +497,7 @@ declare namespace date {
    * A Date column set to now on insert and never updated - the class's recency.
    *
    * Upserts leave it. An update giving it fails to compile and throws.
-   * `one()`, `query()` and `load()` without a filter take the newest first by it, then by `id` for rows created the same millisecond. A class declares at most one.
+   * `one()`, `query()` and `load()` given no order take the newest first by it, then by `id` for rows created the same millisecond. A class declares at most one.
    */
   let created: Preset<Options, Datatypes, Date, [Created]>;
 
