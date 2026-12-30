@@ -22,7 +22,7 @@ interface Sender {
 type Table = Function & { fields?: Map<string, Field>; table?: string; connection?: unknown };
 
 const VIA = new WeakMap<Builder.ITable, [from: Builder.ITable, key: string]>();
-const JOINED = new WeakSet<Cond>();
+const JOINED = new WeakSet<Expression>();
 const SENDERS = new WeakMap<Table, Sender>();
 const NAMES = new WeakMap<Table, string>();
 
@@ -114,7 +114,7 @@ function ordered(tables: Builder.ITable[]){
   const placed = [root];
 
   const needs = (table: Builder.ITable) => [
-    ...table.joins.map(cond => cond.right instanceof Field && cond.right.table),
+    ...(table.joins as Cond[]).map(({ right }) => right instanceof Field && right.table),
     VIA.get(table)?.[0]
   ].filter(other => other && other !== table);
 

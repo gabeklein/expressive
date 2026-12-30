@@ -71,7 +71,7 @@ class DataTable<T extends Record<string, unknown> = any>
   output: Record<string, unknown>[] = [];
 
   used = new Set<DataField>();
-  joins: Cond[] = [];
+  joins: Expression[] = [];
   optional = false;
   fields = new Map<string, Field>();
   name = "input";
