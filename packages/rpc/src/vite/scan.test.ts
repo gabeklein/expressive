@@ -468,6 +468,7 @@ describe("remote classes", () => {
       if (spec.startsWith(".")) return join(dirname(importer), spec + ".ts");
       if (spec.startsWith("@/")) return join(root, spec.slice(2) + ".ts");
       if (spec === "linked" || spec === "renamed") return join(root, "linked/src/index.js");
+      if (spec === "vendor") return join(root, "node_modules/vendor/server.js");
       if (spec === "loose") return "/nowhere/loose/index.js";
     });
 
@@ -550,15 +551,30 @@ describe("remote classes", () => {
     expect(await scan(`import { Type } from "vendor"; export class Post extends Type {}`)).toMatchObject({ problems: [] });
   });
 
-  it("will not follow a base an alias resolves into the app - an Error class, as any package's", async () => {
-    const { scan } = project({
+  it("will follow a base through an alias and re-exports, as if imported from where it is declared", async () => {
+    const { root, scan } = project({
       ...VENDOR,
-      "lib/errors.ts": `export * from "./more"; const Made = make(); export class Odd extends Made {}`,
-      "lib/more.ts": `export class More extends Error {}`,
+      "node_modules/vendor/server.js": `export * from "./type";`,
+      "node_modules/vendor/type.ts": `export class Type {}`,
+      "api/fault.ts": `export class Fault extends Error {}`,
+      "shared/entities.ts": `import { Type } from "vendor"; export class User extends Type {} const Made = make(); export { Made }; export type { Hidden } from "./none";`,
+      "shared/index.ts": `export type * from "./none"; export * as all from "./none"; export * from "plain"; export * from "./missing"; export * from "vendor"; export * from "./index"; export * from "@/shared/entities"; export * from "../api/fault"; export { type User as Typed, Type as Named } from "vendor";`,
+      "shared/default.ts": `import { User } from "./entities"; import type { Type } from "vendor"; export default User; export { Type };`,
+      "shared/missing.ts": `export {};`,
     });
-    const found = await scan(`import { More, Odd } from "@/lib/errors"; export class A extends More {} export class B extends Odd {}`);
+    const remote = { from: "vendor/rpc-runtime", base: "Type" };
+    const from = (path: string, name: string) => scan(`import { ${name} as Base } from "${path}"; export class Post extends Base {}`).then(found => found.problems[0] ?? found.remotes[0] ?? found.errors[0]);
 
-    expect(found).toEqual({ calls: [], signatures: {}, errors: [{ name: "A" }, { name: "B" }], remotes: [], gate: false, problems: [] });
+    expect(await from("@/shared/entities", "User")).toEqual({ name: "Post", ...remote });
+    expect(await from("@/shared/index", "User")).toEqual({ name: "Post", ...remote });
+    expect(await from("../shared/index", "User")).toEqual({ name: "Post", ...remote });
+    expect(await from("../shared/default", "default")).toEqual({ name: "Post", ...remote });
+    expect(await from("@/shared/index", "Named")).toEqual({ name: "Post", ...remote });
+    expect(await from("@/shared/index", "Type")).toEqual({ name: "Post", ...remote });
+    expect(await from("@/shared/index", "Fault")).toEqual({ name: "Post", parent: { file: join(root, "api/fault.ts"), name: "Fault" } });
+
+    for (const [path, name] of [["@/shared/entities", "Made"], ["@/shared/index", "Hidden"], ["@/shared/index", "Typed"], ["../shared/default", "User"], ["../shared/default", "Type"], ["@/shared/index", "default"]])
+      expect(await from(path, name)).toBe(`Post extends Base, which "${path}" does not export as a class.`);
   });
 
   it("will find a package that is not installed by the package.json naming it above where it resolves", async () => {

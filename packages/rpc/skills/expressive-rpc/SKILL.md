@@ -189,6 +189,7 @@ rpc carries `body` and the answer and reads neither - an operation goes in `body
 - A linked package's `package.json` and `rpc-runtime` are watched; an installed one's are not - restart after changing them.
 - `send` carries values, not the package's own error classes - an error the server's function throws arrives as a plain failure unless the app exports its class.
 - A base `rpc-runtime` does not export, or from a package without one, is as before - taken for an Error class, [checked when the server loads](#limits). An `export *` rpc cannot read through - from another package, a missing file, a non-module - counts as exporting it.
+- A base may come through your own modules - by path or alias, re-exported or through `export *`. One from another package's module, linked or installed, is that package's: its `rpc-runtime` decides, whatever it extends.
 - A package is the one in `node_modules` above the importing module, else the `package.json` of that name above where the specifier resolves.
 
 Types are the server class's - the package's client class should honour what it can and throw by name for the rest.
