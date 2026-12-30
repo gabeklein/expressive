@@ -967,9 +967,16 @@ abstract class Type extends Model {
 
   /** Count rows matching a filter - the whole table when omitted. */
   static async count<T extends Type>(this: Type.Class<T>, where: Type.Filter<T> = {}): Promise<number> {
-    const constraints = INLINE in this
-      ? within(this, where).filter(item => !ordered(item))
-      : await conditions(this, where, true);
+    if (INLINE in this) {
+      const type = this as unknown as typeof Type;
+
+      return await Query(function(_){
+        ONCE.add(this);
+        constrain(this, type, within(type, where).filter(item => !ordered(item)));
+      });
+    }
+
+    const constraints = await conditions(this, where, true);
 
     return await matching(this, constraints);
   }
@@ -1778,7 +1785,9 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   }));
 }
 
-/** Add a class to a query, with a filter's constraints. A View's values bind, as a table's do in `connection.select`. */
+const NULLS = new Map([["IS NULL", "="], ["IS NOT NULL", "<>"], ["!=", "<>"]]);
+
+/** Add a View to a query, with a filter's constraints - its values bound, as `connection.select` does. */
 function constrain(query: Builder, type: typeof Type, constraints: Type.Constraint[]){
   const self = query.use(type) as Query.From;
   const { fields } = whole(query, self)!;
@@ -1795,9 +1804,6 @@ function constrain(query: Builder, type: typeof Type, constraints: Type.Constrai
     for (const [i, { key }] of (field.parts || [field]).entries()) {
       const column = fields.get(key)!;
       const given = (value: unknown) => {
-        if (!(INLINE in type))
-          return present(value);
-
         const encoded = op.includes("LIKE") ? value : query.encode(column, present(value));
         return bind(query, () => encoded);
       };
@@ -1805,7 +1811,7 @@ function constrain(query: Builder, type: typeof Type, constraints: Type.Constrai
       if (order)
         query.order.has(column) || query.order.set(column, op as "asc" | "desc");
       else if (value == null)
-        query.filters.add(column, op == "=" || op == "IS NULL" ? "=" : "<>", null);
+        query.filters.add(column, NULLS.get(op) || op, null);
       else
         query.where(column, op == "!=" ? "<>" : op, parts ? given(parts[i]) : Array.isArray(value) ? value.map(given) : given(value));
     }
@@ -1816,9 +1822,25 @@ function constrain(query: Builder, type: typeof Type, constraints: Type.Constrai
 
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
-    ONCE.add(this);
+    const self = from(type);
+    const { fields } = this.tables.get(self)!;
 
-    const self = constrain(this, type, constraints);
+    for (const [key, op, value] of constraints) {
+      const field = fields.get(key)!;
+
+      if (field.parts) {
+        if (op != "=")
+          throw new Error(`${type.name}.${key} is a composite key and can only be matched or ordered.`);
+
+        const parts = locate(type, value) as unknown[];
+
+        field.parts.forEach((part, i) => this.where(fields.get(part.key)!, "=", parts[i]));
+      }
+      else if (op == "IS NULL" || op == "IS NOT NULL")
+        this.where(field, op == "IS NULL" ? "=" : "<>", null);
+      else
+        this.where(field, op == "!=" ? "<>" : op, Array.isArray(value) ? value.map(present) : present(value));
+    }
 
     if (act)
       act(from(self));

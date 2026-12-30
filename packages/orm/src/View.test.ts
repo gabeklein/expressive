@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { asc, desc, bool, date, greaterThan, internal, isIn, isLike, isNull, join, key, many, Memory, notNull, num, one, optional, Query, str, Type, unique, View } from '.';
+import { asc, bool, date, desc, equal, greaterThan, greaterThanOrEqual, internal, isIn, isLike, isNull, join, key, lessThan, lessThanOrEqual, many, Memory, notEqual, notIn, notNull, num, one, optional, Query, str, Type, unique, View } from '.';
 import { Type as Thin } from './rpc-runtime';
 
 type Any = any;
@@ -1346,6 +1346,33 @@ describe("runs", () => {
 
     await expect(mine.query({ id: 99 })).resolves.toEqual([]);
     await expect(mine.query({ title: [desc(), asc()] })).resolves.toMatchObject([{ id: 1 }, { id: 3 }]);
+  });
+
+  it("will count the rows its query gives, given null", async () => {
+    const { seed, Post } = setup();
+    await seed();
+
+    class Shown extends View {
+      #post = join(Post);
+      title = this.#post.title;
+      editor = this.#post.editor.name;
+    }
+
+    const cases: [Any, number, number][] = [
+      [null, 0, 2],
+      [isNull(), 0, 2],
+      [equal(null), 0, 2],
+      [notNull(), 3, 1],
+      [notEqual(null), 3, 1],
+      ...[greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, isLike, isIn, notIn].map((op): Any => [op(null as Any), 0, 0])
+    ];
+
+    for (const [value, required, empty] of cases)
+      for (const [column, rows] of [["title", required], ["editor", empty]] as const) {
+        const where: Any = { [column]: value };
+
+        expect([(await Shown.query(where)).length, await Shown.count(where)], `${column} ${value?.op}`).toEqual([rows, rows]);
+      }
   });
 
   it.each<[string, Any, number[]]>([

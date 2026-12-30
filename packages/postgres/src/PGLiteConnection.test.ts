@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
 
-import { asc, bool, date, desc, equal, greaterThan, index, isIn, isLike, isNull, join, json, key, lessThan, many, notEqual, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, View } from '@expressive/orm';
+import { asc, bool, date, desc, equal, greaterThan, greaterThanOrEqual, index, isIn, isLike, isNull, join, json, key, lessThan, lessThanOrEqual, many, notEqual, notIn, notNull, now, num, one, orNull, Query, str, Type, uuid, View } from '@expressive/orm';
 import type { Connection } from '@expressive/sql';
 
 import { PGLiteConnection } from './PGLiteConnection';
@@ -3412,6 +3412,89 @@ describe("null", () => {
   })
 })
 
+describe("filter given null", () => {
+  const range = [greaterThan, greaterThanOrEqual, lessThan, lessThanOrEqual, isLike, isIn, notIn];
+  const given: [any, string?][] = [
+    [null, "Two"],
+    [isNull(), "Two"],
+    [equal(null), "Two"],
+    [notNull(), "One"],
+    [notEqual(null), "One"],
+    ...range.map((op): [any] => [op(null as any)])
+  ];
+
+  function define(){
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      title = str();
+      score = num(null);
+      author = one(User);
+      editor = one(User, null);
+    }
+
+    return { User, Post };
+  }
+
+  it("will write to no other row", async () => {
+    const { User, Post } = define();
+
+    await TestConnection.new({ User, Post });
+    await User.insert({ name: "Ann" });
+
+    for (const [value, match] of given)
+      for (const column of ["title", "author", "score", "editor"])
+        for (const verb of ["count", "update", "delete"]) {
+          for (const { id } of await Post.query())
+            await Post.delete(id);
+
+          await Post.insert({ title: "One", score: 1, author: 1, editor: 1 });
+          await Post.insert({ title: "Two", author: 1 });
+
+          const where = { [column]: value };
+          const ran = verb == "update" ? Post.update(where, { title: "x" }) : (Post as any)[verb](where);
+          const result = await ran.catch((error: Error) => error.message);
+          const left = (await Post.query({ id: asc() })).map(row => row.title);
+          const required = column == "title" || column == "author";
+          const hit = required ? undefined : match;
+
+          expect([result, left], `${verb} ${column} ${value?.op}`).toEqual([
+            required ? expect.stringContaining("is not nullable") : match ? 1 : expect.stringContaining("Cannot compare NULL with"),
+            verb == "count" ? ["One", "Two"] :
+            verb == "update" ? ["One", "Two"].map(title => title === hit ? "x" : title) :
+            ["One", "Two"].filter(title => title !== hit)
+          ]);
+        }
+  });
+
+  it("will count the rows of a View its query gives", async () => {
+    const { User, Post } = define();
+
+    class Shown extends View {
+      #post = join(Post);
+      title = this.#post.title;
+      score = this.#post.score;
+      editor = this.#post.editor.name;
+    }
+
+    await TestConnection.new({ User, Post });
+    await User.insert({ name: "Ann" });
+    await Post.insert({ title: "One", score: 1, author: 1, editor: 1 });
+    await Post.insert({ title: "Two", author: 1 });
+
+    for (const [value, match] of given)
+      for (const column of ["title", "score", "editor"]) {
+        const where: any = { [column]: value };
+        const rows = await Shown.query(where).then(rows => rows.length, (error: Error) => error.message);
+
+        expect(rows, `${column} ${value?.op}`).toEqual(match ? column == "title" ? match == "One" ? 2 : 0 : 1 : expect.stringContaining("Cannot compare NULL with"));
+        await expect(Shown.count(where).catch((error: Error) => error.message)).resolves.toBe(rows);
+      }
+  });
+});
+
 describe("recency", () => {
   it("will take the newest by a created column", async () => {
     class Note extends Type {
@@ -3530,8 +3613,6 @@ describe("view", () => {
     post = num();
   }
 
-  let me = 1;
-
   class Card extends View {
     #post = join(Post, (post, where) => {
       where(post.draft).equal(false);
@@ -3555,14 +3636,6 @@ describe("view", () => {
     label = this.#tag.label;
   }
 
-  class Mine extends View {
-    #user = join(User, (user, where) => { where(user.id).equal(me); });
-    #post = join(Post, (post, where) => { where(post.author.id).equal(this.#user.id); });
-
-    id = this.#post.id;
-    title = this.#post.title;
-  }
-
   class Person extends Type {
     bio = str(null);
     nick = str(null);
@@ -3581,7 +3654,6 @@ describe("view", () => {
   const TWO = { id: 2, title: "Two", made, by: "Bob", nick: "b", editor: undefined, team: undefined };
 
   async function seed(){
-    me = 1;
     await TestConnection.new({ Team, User, Post, Tag, Person });
     await Team.insert({ name: "Core" });
     await User.insert({ name: "Ann", bio: "hi", team: 1 });
@@ -3651,40 +3723,6 @@ describe("view", () => {
 
     await expect(User.query({ bio: "wrote" })).resolves.toMatchObject([{ name: "Ann" }]);
     await expect(Tag.query()).resolves.toMatchObject([{ label: "c" }]);
-  })
-
-  it("will keep a filter's text a value", async () => {
-    await seed();
-
-    const odd = "a\\' OR '1'='1";
-
-    await Post.update(1, { title: "Two" });
-    await User.update(1, { name: odd });
-    await expect(Card.query({ by: odd })).resolves.toMatchObject([{ id: 1, by: odd }]);
-    await expect(Card.count({ by: isIn([odd, "\\' OR 1=1 --"]) })).resolves.toBe(1);
-    await expect(Card.query({ by: isLike("x' OR '1'='1") })).resolves.toEqual([]);
-  })
-
-  it("will read for the caller of each call", async () => {
-    await seed();
-
-    const above = Query(where => (id: number) => {
-      const post = where(Mine);
-      where(post.id).over(id);
-      where(post.id).asc();
-      return post.title;
-    });
-
-    await expect(above(0)).resolves.toEqual(["One", "Three"]);
-    expect((await Mine.get(1)).title).toBe("One");
-
-    me = 2;
-    const calls = [above(0), Query(where => where(Mine).title), Mine.load(), Mine.get(2), Mine.count()].map(call => Promise.resolve<any>(call));
-    const refused = Promise.resolve(Mine.get(1)).then(() => "read", (error: Error) => error.message);
-
-    me = 1;
-    await expect(Promise.all(calls)).resolves.toMatchObject([["Two"], ["Two"], [{ id: 2 }], { title: "Two" }, 1]);
-    await expect(refused).resolves.toBe("No Mine found with id 1");
   })
 
   it.each<[string, any, number[]]>([

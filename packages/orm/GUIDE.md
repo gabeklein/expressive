@@ -841,7 +841,7 @@ class PostTag extends View {
 
 - An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. With two such joins, use a `key()` of an id from each. It can't be a column that may be empty, such as one through a nullable relation. An `id` you declare is taken as unique, unchecked.
 - Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
-- A join's callback runs again for each call of a `Query` template, so a session's value in it stays the caller's own. It can run twice as a query is built - keep it free of side effects. A `Query` without arguments keeps the values it was built with, so build it where it runs.
+- A join's callback runs again for each call of a `Query` template, so a session's value in it stays the caller's own. It can run twice as a query is built - keep it free of side effects. A `Query` without arguments keeps the values it was built with, so build it where it runs. `View.query()`, like any class's `query()`, reads its values when awaited, so await it where you call it.
 - Only values may change between calls of one template. Another condition, a list of another length, another constant in math, or a value becoming or leaving `null` throws - build the query again.
 - A page gets no detail of an error thrown in a callback. Refuse a caller in `read`.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
