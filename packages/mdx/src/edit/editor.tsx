@@ -31,6 +31,7 @@ const MODE = 'expressive-edit:mode';
 const CONTROLS =
   'button, summary, input, select, textarea, label, video, audio, [role=button], [role=tab]';
 const FIELDS = 'input, textarea, select, [contenteditable]';
+const MODIFIERS = /^(Shift|Control|Alt|Meta)$/;
 const PAUSE = 250;
 
 const say = (error: string | void) =>
@@ -93,7 +94,7 @@ export class Editor extends Component {
   /** The stops the timeline is on its way to. */
   goal?: { file: string; from?: string; to?: string } = undefined;
   /** Its handle that is held. */
-  scrubbing?: End = undefined;
+  scrubbing?: { file: string; end: End } = undefined;
 
   private server!: Connection;
   private selected?: Selected;
@@ -153,6 +154,11 @@ export class Editor extends Component {
     on('scroll', (event) => {
       this.float();
       this.highlighter.scroll(event);
+    });
+    const { navigation } = window as { navigation?: EventTarget };
+
+    navigation?.addEventListener('currententrychange', () => this.checkPath(), {
+      signal
     });
     on('transitionend', draw);
     on('load', draw);
@@ -330,6 +336,14 @@ export class Editor extends Component {
     return target instanceof Node && !!this.host?.contains(target);
   }
 
+  /** Closes the diff once its page is left, which a router may say only after it shows the next. */
+  private checkPath() {
+    if (!this.path || this.path == location.pathname) return;
+
+    this.path = '';
+    void this.server.ask({ do: 'close' });
+  }
+
   /** Puts typing, the caret and what is editable back after the page renders. */
   private settle() {
     if (this.composing) return;
@@ -345,10 +359,7 @@ export class Editor extends Component {
       });
     }
 
-    if (this.path && this.path != location.pathname) {
-      this.path = '';
-      void this.server.ask({ do: 'close' });
-    }
+    this.checkPath();
 
     if (this.drafts.size)
       for (const el of all()) {
@@ -836,7 +847,7 @@ export class Editor extends Component {
 
   private press(event: KeyboardEvent) {
     if (event.isComposing) return;
-    this.release();
+    if (!MODIFIERS.test(event.key)) this.release();
     this.composed('');
 
     const isHandled = this.isInside(event.target)
@@ -1336,7 +1347,8 @@ export class Editor extends Component {
 
   /** The file whose timeline is moving or compared, or of the text being edited, or else of the first there is. */
   shownFile() {
-    const { file } = this.goal ?? this.compared ?? {};
+    const { compared, goal, scrubbing } = this;
+    const { file } = goal ?? scrubbing ?? compared ?? {};
 
     if (file) return this.files.find((x) => x.file == file);
 
@@ -1471,11 +1483,13 @@ export class Editor extends Component {
       this.scrubbing = undefined;
     };
 
+    if (event.button) return;
+
     event.preventDefault();
     track.setPointerCapture(event.pointerId);
     track.addEventListener('pointermove', move);
-    track.addEventListener('lostpointercapture', drop, { once: true });
-    this.scrubbing = end;
+    document.addEventListener('lostpointercapture', drop, { once: true });
+    this.scrubbing = { file: this.shownFile()!.file, end };
     if (!handle) move(event);
   }
 

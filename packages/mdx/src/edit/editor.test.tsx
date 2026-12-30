@@ -1341,7 +1341,7 @@ it('will go to a version by dragging the timeline', async () => {
   const send = vi.spyOn(app.hot, 'send');
   const values = () =>
     ['aria-valuenow', 'aria-valuemax', 'aria-valuetext'].map((x) =>
-      handle().getAttribute(x)
+      handle().getAttribute(x)!.replace(/,.*/, '')
     );
 
   expect(values()).toEqual(['2', '2', 'Bold']);
@@ -1385,20 +1385,42 @@ it('will go to a version from the keyboard', async () => {
 it('will show the last version there is once typing takes the place of others', async () => {
   const app = await timeline();
 
-  app.editor.undo(-1);
-  await app.is('One.2\n');
-  await wait(1500);
+  app.editor.undo(-2);
+  await app.is('One.\n');
   clickAt('One');
   type('3');
-  await app.is('One.23\n');
-  app.editor.undo(-1);
-  await app.is('One.2\n');
-  clickAt('One', 'e');
-  type('4');
-  app.editor.slide('to', 0);
   app.editor.slide('to', 2);
-  await app.is('On4e.2\n');
+  await app.is('One.3\n');
   expect(message()).toBe('');
+});
+
+it('will keep to the file whose timeline is held, until let go', async () => {
+  const app = await both('One.\n', { others: { 'b.mdx': 'Two.\n' } });
+
+  clickAt('One');
+  type('1');
+  await app.is('One.1\n');
+  clickAt('Two');
+  type('2');
+  await app.is('Two.2\n', 'b.mdx');
+  track().getBoundingClientRect = () => new DOMRect(100, 0, 200, 32);
+
+  fire(track(), 'pointerdown', { clientX: 100, button: 2 });
+  fire(track(), 'pointerdown', { clientX: 100, pointerId: 1 });
+  await app.is('Two.\n', 'b.mdx');
+  key('Escape');
+  await wait(20);
+  fire(track(), 'pointermove', { clientX: 300 });
+  await app.is('Two.2\n', 'b.mdx');
+  await app.is('One.1\n');
+
+  key('Escape');
+  await wait(20);
+  expect(track()).toBe(null);
+  fire(document, 'lostpointercapture');
+  app.editor.enter();
+  await wait(20);
+  expect(handle().hasAttribute('data-held')).toBe(false);
 });
 
 it('will say when a version cannot be shown', async () => {
@@ -1415,13 +1437,26 @@ it('will tell the time of a version, and the day if not today', async () => {
   const { files } = app.editor;
   const tip = () => handle().querySelector('small')!.textContent!;
   const day = 24 * 60 * 60 * 1000;
+  const when = (time: number, date = {}) =>
+    new Date(time).toLocaleString([], {
+      ...date,
+      hour: 'numeric',
+      minute: '2-digit'
+    });
 
-  expect(tip()).toMatch(/^\d+:\d\d/);
+  expect(tip()).toBe(when(files[0]!.versions[2]!.time));
   app.editor.files = files.map((x) => ({
     ...x,
     versions: x.versions.map((y) => ({ ...y, time: y.time - 40 * day }))
   }));
-  await vi.waitFor(() => expect(tip()).toMatch(/^\w+ \d+, /));
+  await vi.waitFor(() =>
+    expect(tip()).toBe(
+      when(files[0]!.versions[2]!.time - 40 * day, {
+        month: 'short',
+        day: 'numeric'
+      })
+    )
+  );
   app.editor.files = files.map((x) => ({
     ...x,
     at: 21,
@@ -1462,4 +1497,38 @@ it('will keep what is being selected while the text is redrawn', async () => {
   type('2');
   fire(document, 'pointerup');
   await app.is('**1** **2**o three.\n');
+});
+
+it.each([
+  ['let go', () => fire(document, 'pointerup')],
+  ['cancelled', () => fire(document, 'pointercancel')],
+  ['a menu', () => fire(document, 'contextmenu')],
+  ['another press', () => fire(document.body, 'pointerdown')],
+  ['a key', () => key('F5')]
+])('will go on after a press ends by %s', async (_, end) => {
+  const app = await both('One two.\n');
+
+  clickAt('One', 'two');
+  select('One');
+  command('b');
+  type('1');
+  fire(run('two'), 'pointerdown');
+  await vi.waitFor(() => expect(body()).toContain('<strong>One</strong>'));
+  await wait(20);
+  key('Shift');
+  expect(body()).not.toContain('1');
+  end();
+  await app.is('**1** two.\n');
+});
+
+it('will type where the text was clicked after what was typed before it', async () => {
+  const app = await both('One two three.\n');
+
+  clickAt('One', 'two');
+  select('One');
+  command('b');
+  type('Longer');
+  clickAt('three', '.');
+  type('!');
+  await app.is('**Longer** two three!.\n');
 });

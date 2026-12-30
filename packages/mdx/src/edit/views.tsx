@@ -189,6 +189,7 @@ function Timeline() {
       ))}
       {ends.map(([end, at]) => {
         const { id, label, time } = stops[at]!;
+        const when = id == saved ? 'Saved' : timeOf(time);
 
         return (
           <button
@@ -196,17 +197,17 @@ function Timeline() {
             type="button"
             role="slider"
             data-handle={end}
-            data-held={scrubbing == end ? '' : undefined}
+            data-held={scrubbing?.end == end ? '' : undefined}
             aria-label={end == 'to' ? 'Version' : 'Compare with'}
             aria-valuemin={0}
             aria-valuemax={last}
             aria-valuenow={at}
-            aria-valuetext={label}
+            aria-valuetext={`${label}, ${when}`}
             style={{ left: `${left(at)}%` }}
             onKeyDown={step(end)}>
             <span data-tip>
               {label}
-              <small>{id == saved ? 'Saved' : timeOf(time)}</small>
+              <small>{when}</small>
             </span>
           </button>
         );
