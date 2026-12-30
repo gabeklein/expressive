@@ -394,10 +394,9 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
     if (placement(node)) return named.has(props.to as string) ? own(jsx(Route, { label: props.label, meta: props.meta, children: named.get(props.to as string) }, key)) : null;
     if ((Route.is(typeOf(node)) && props.to) || props.children === undefined) return node;
 
-    const before = childrenOf(props.children);
-    const after = before.map(fill);
+    const after = inside(props.children, fill);
 
-    if (after.every((child, i) => child === before[i])) return node;
+    if (after === props.children) return node;
 
     const filled = jsx(typeOf(node), { ...props, children: after }, key);
 
@@ -411,14 +410,23 @@ function place(route: Route, tree: Component.Node, where: string): Component.Nod
   return claims.length ? beside(content, claims) : content;
 }
 
+/** Children with `fill` applied to each, the empty ones kept - a node's place among them is what it is known by. The same children where it changes none. */
+function inside(children: unknown, fill: (node: Component.Node) => Component.Node): Component.Node {
+  if (!Array.isArray(children)) return fill(children as Component.Node);
+
+  const after = children.map(child => inside(child, fill));
+
+  return after.some((child, i) => child !== children[i]) ? after : children;
+}
+
 /** Put routes after what a route returned - in the `<body>` of a document, which nothing may follow. */
 function beside(content: Component.Node, claims: Component.Node[]): Component.Node {
   const type = isElement(content) && typeOf(content);
-  const { children } = propsOf(content);
-  const within = childrenOf(children);
+  const props = propsOf(content);
+  const children = props.children as Component.Node;
 
-  if (type == "body") return jsx("body", { ...propsOf(content), children: [...within, ...claims] });
-  if (type == "html" && within.some(isBody)) return jsx("html", { ...propsOf(content), children: within.map(child => isBody(child) ? beside(child as Component.Node, claims) : child) });
+  if (type == "body") return jsx("body", { ...props, children: [children, claims] });
+  if (type == "html" && childrenOf(children).some(isBody)) return jsx("html", { ...props, children: inside(children, child => isBody(child) ? beside(child, claims) : child) });
 
   return jsx(Fragment, { children: [content, ...claims] });
 }
