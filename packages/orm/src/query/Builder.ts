@@ -1,5 +1,7 @@
 import { Field, omits, row } from '../Field';
 import type { Type } from '../Type';
+import { buildConstraints, subsetOf } from '../where';
+import { Computed } from './Computed';
 import { Query } from './Query';
 import { Cond, DataField, DataTable, Expression, Group, Parameter, QueryTemplate, render, Value } from './Value';
 
@@ -30,10 +32,12 @@ declare namespace Builder {
   }
 }
 
-const { assign, create, defineProperty, freeze, getOwnPropertyNames, values } = Object;
+const { assign, create, defineProperty, freeze, getOwnPropertyNames, getPrototypeOf, values } = Object;
 
 const NESTED = new WeakMap<Builder, Map<string, Builder.ITable>>();
 const RELATED = new WeakSet<Builder.ITable>();
+const READERS = new WeakSet<object>();
+const SUBSETS = new WeakMap<Builder.ITable, () => void>();
 const MISSING = new WeakMap<object, (type: Query.Table, key: string) => never>();
 
 /**
@@ -85,8 +89,8 @@ class Builder {
 
     const runner = (...args: unknown[]) => {
       const params = this.accept(args);
-      const get = () => statement.all(params).then(rows => Promise.all(rows.map(row => this.parse(row))));
-      const query = thenable<unknown, {}>(() => this.returns ? get() : statement.run(params), {
+      const get = async () => Promise.all((await statement.all(this.accept(args))).map(row => this.parse(row)));
+      const query = thenable<unknown, {}>(async () => this.returns ? get() : statement.run(this.accept(args)), {
         params,
         toString: statement.toString
       }) as Query;
@@ -117,8 +121,7 @@ class Builder {
   commit(returns: unknown){
     this.pending.forEach(fn => fn());
 
-    if (typeof returns === 'function')
-      returns = returns();
+    returns = resolve(returns);
 
     const entity = this.tables.get(returns as {});
 
@@ -140,11 +143,7 @@ class Builder {
       function scan(obj: any, path?: string) {
         getOwnPropertyNames(obj).forEach(key => {
           const use = path ? `${path}.${key}` : key;
-          let selects = obj[key];
-
-          if (typeof selects == 'function')
-            selects = selects();
-
+          const selects = resolve(obj[key]) as any;
           const table = tables.get(selects);
 
           if (table?.type) {
@@ -170,7 +169,7 @@ class Builder {
     return Array.from({ length: args }, (_, i) => {
       const p = new Parameter(i);
 
-      return () => {
+      const read = () => {
         if (this.params.includes(p))
           throw new Error(`Parameter ${i} is already defined.`);
 
@@ -178,6 +177,10 @@ class Builder {
 
         return p;
       }
+
+      READERS.add(read);
+
+      return assign(read, { toString: () => refuse(read) });
     })
   }
 
@@ -189,6 +192,8 @@ class Builder {
         this.deletes.add(target);
       },
       update: (data: Record<string, unknown>) => {
+        refuse(data);
+
         const updates: Builder.Insert = new Map();
 
         for (const key in data)
@@ -198,6 +203,8 @@ class Builder {
         this.updates.set(target, updates);
       },
       match: (data: Record<string, unknown>) => {
+        refuse(data);
+
         for (const key in data)
           if (data[key] !== undefined)
             this.where(target.fields.get(key)!, "=", data[key]);
@@ -207,8 +214,11 @@ class Builder {
 
   field(field: Field){
     const use = (op: string) =>
-      (right: unknown, orEqual?: boolean) =>
-        this.where(field, orEqual ? op + '=' : op, right);
+      (right: unknown, orEqual?: boolean) => {
+        refuse(orEqual, op == "IN" && right);
+
+        return this.where(field, orEqual ? op + '=' : op, right);
+      };
 
     return {
       equal: use("="),
@@ -242,9 +252,12 @@ class Builder {
   /**
    * Add an entity class as a table, returning its column proxy.
    *
-   * `arg2` true left joins; an object inserts.
+   * `arg2` true left joins; an object inserts, the class's subset filled in.
+   * Rows are not kept to the subset - a `Query` function's `where(Class)` does that.
    */
   use(type: Query.Table, arg2?: boolean | {}, ...rest: {}[]): {} {
+    refuse(type, arg2, ...rest);
+
     if (!this.connection)
       this.connection = type.connection;
     else if (this.connection !== type.connection)
@@ -309,14 +322,27 @@ class Builder {
 
   insert(table: Builder.ITable, input: Record<string, unknown>){
     const inserts: Builder.Insert = new Map();
+    const type = table.type as Type.Class;
+    const subset = new Map(follow(this, table, () => (
+      Object.entries(subsetOf(type, true)).map(([key, value]) => [key, "=", value])
+    )).map(([field, , value]) => [field, value]));
 
     for (const [key, field] of table.fields)
-      this.put(inserts, field, input[key]);
+      this.put(inserts, field, subset.has(field) ? subset.get(field) : input[key]);
 
     this.inserts.set(table, inserts);
   }
 
   put(into: Builder.Insert, field: Field, value: unknown){
+    value = resolve(value, input => {
+      const output = fit(this, input, field);
+
+      if (output === undefined)
+        throw new Error(`Can't assign an undefined argument to \`${field}\`.`);
+
+      return output;
+    });
+
     if (value instanceof DataField)
       value.field = field;
     else
@@ -340,41 +366,29 @@ class Builder {
 
   /** Encode a value for a column, passing columns and expressions through. Throws when it does not fit. */
   digest(value: unknown, field: Field){
-    if (value instanceof Field || value instanceof Value)
-      return value;
+    refuseWithin(value);
 
-    if (value === null){
-      if (field.nullable)
-        return null;
-
-      throw new Error(`Column ${field} is not nullable.`);
-    }
-
-    if (value === undefined){
-      if (!field.nullable && !omits(field))
-        throw new Error(`Can't assign to \`${field}\`. A value is required but got undefined.`);
-
-      return;
-    }
-
-    try {
-      return this.encode(field, value);
-    }
-    catch (err: unknown){
-      throw new Error(`Provided value for ${field} is not acceptable.\n${err instanceof Error ? err.message : err}`);
-    }
+    return fit(this, value, field);
   }
 
   /**
-   * Add a condition - a join when `right` is a column, else a filter.
+   * Add a condition - a join when `right` is a column or a table, by its key, else a filter.
    *
    * A relation joins by its key alone, so a condition whose last table is a relation's is a filter.
    *
-   * Throws for `null` against a non-nullable column.
+   * Throws for `null` against a non-nullable column, and for a table without a single `id`.
    */
   where(left: Field, op: string, right: unknown){
-    if (typeof right == "function")
-      right = right();
+    right = Array.isArray(right) ? right.map(item => resolve(item)) : resolve(right);
+
+    const table = this.tables.get(right as {});
+
+    if (table) {
+      right = table.fields.get("id") || (right as Record<string, Field>).id;
+
+      if (!right || (right as Field).parts)
+        throw new Error(`Can't compare ${left} to ${table}, which has no single id.`);
+    }
 
     if (right === null && !left.nullable)
       throw new Error(`Column ${left} is not nullable.`);
@@ -395,8 +409,11 @@ class Builder {
       return where;
     }
 
-    if (right instanceof Parameter)
-      right.digest = value => this.encode(left, value);
+    refuseWithin(right);
+
+    for (const item of Array.isArray(right) ? right : [right])
+      if (item instanceof Parameter)
+        item.digest = value => this.encode(left, value);
 
     return this.filters.add(left, op, right);
   }
@@ -406,8 +423,10 @@ class Builder {
     return new DataTable(this, data).proxy;
   }
 
-  /** Resolve the bound values for a run from the template's arguments. */
+  /** Resolve the bound values for a run from the template's arguments, and from the subset of each class as it is now. */
   accept(args: unknown[]){
+    this.tables.forEach(table => SUBSETS.get(table)?.());
+
     return this.params.map(p => p.toParam(args));
   }
 
@@ -533,6 +552,73 @@ class Builder {
   }
 }
 
+function fit(builder: Builder, value: unknown, field: Field){
+  if (value instanceof Field || value instanceof Value)
+    return value;
+
+  if (value === null){
+    if (field.nullable)
+      return null;
+
+    throw new Error(`Column ${field} is not nullable.`);
+  }
+
+  if (value === undefined){
+    if (!field.nullable && !omits(field))
+      throw new Error(`Can't assign to \`${field}\`. A value is required but got undefined.`);
+
+    return;
+  }
+
+  try {
+    return builder.encode(field, value);
+  }
+  catch (err: unknown){
+    throw new Error(`Provided value for ${field} is not acceptable.\n${err instanceof Error ? err.message : err}`);
+  }
+}
+
+function resolve(value: unknown, digest?: Parameter["digest"]): unknown {
+  if (typeof value == "function") {
+    value = value();
+
+    if (digest && value instanceof Parameter)
+      value.digest = digest;
+  }
+  else if (value instanceof Computed) {
+    const sides = value as { left?: unknown; right: unknown };
+
+    sides.left = resolve(sides.left, numeric);
+    sides.right = resolve(sides.right, numeric);
+  }
+
+  return value;
+}
+
+function numeric(input: unknown){
+  if (input !== null && !Number.isFinite(input))
+    throw new Error(`Got '${input}' but an argument in math must be a number.`);
+
+  return input;
+}
+
+function refuse(...values: unknown[]){
+  if (values.some(value => READERS.has(value as object)))
+    throw new Error("A Query argument stands for one value - it can't be a list, row, limit, option or text, or part of one.");
+}
+
+function refuseWithin(value: unknown, seen = new Set<unknown>()){
+  refuse(value);
+
+  if (!value || seen.has(value))
+    return;
+
+  if (Array.isArray(value) || value instanceof Computed || getPrototypeOf(value) === Object.prototype) {
+    seen.add(value);
+    values(value).forEach(item => refuseWithin(item, seen));
+  }
+}
+
 /** Join a relation's table right after the one it is read from - ahead of any later one, whose conditions may name it. */
 function relate(query: Builder, relation: Field, entity: Query.Table){
   const from = relation.table!;
@@ -551,8 +637,73 @@ function relate(query: Builder, relation: Field, entity: Query.Table){
 
   RELATED.add(table);
   table.joins.push(new Cond(proxy.id, "=", relation, true));
+  scope(query, table);
 
   return table;
+}
+
+/** Bind each value of a table's subset, for every run to read again. A run throws when more than values changed. */
+function follow(query: Builder, table: Builder.ITable, read: () => Type.Constraint[]){
+  const listed = (op: string) => op.endsWith("IN");
+  const fixed = (value: unknown) => value == null || value instanceof Value;
+  const form = (from: Type.Constraint[]) => from.flatMap(([key, op, value]) => {
+    const items = listed(op) ? value : [value];
+    return [key, op, items.length, ...items.map((item: unknown) => fixed(item) && item)];
+  });
+
+  const built = read();
+  const expected = form(built);
+  let current = built;
+
+  SUBSETS.set(table, () => {
+    current = read();
+
+    const found = form(current);
+
+    if (found.length != expected.length || found.some((part, i) => part !== expected[i]))
+      throw new Error(`${table.type!.name}.subset has other conditions than when this query was built - build it again.`);
+  });
+
+  return built.map(([key, op, value], i): [Field, string, unknown] => {
+    const field = table.fields.get(key)!;
+
+    const bind = (value: unknown, now: () => unknown) => {
+      if (fixed(value))
+        return value ?? null;
+
+      const param = assign(new Parameter(), {
+        toParam: () => op == "LIKE" ? now() : query.digest(now(), field),
+        toString: () => `${table.type!.name}.subset.${key}`
+      });
+
+      query.params.push(param);
+
+      return param;
+    };
+
+    return [field, op, listed(op)
+      ? value.map((item: unknown, n: number) => bind(item, () => current[i][2][n]))
+      : bind(value, () => current[i][2])];
+  });
+}
+
+/** Keep a table to its class's subset - in its join when left joined, else as filters. */
+function scope(query: Builder, table: Builder.ITable){
+  if (query.inserts.has(table))
+    return;
+
+  const type = table.type as Type.Class;
+  const read = () => buildConstraints(subsetOf(type)).filter(([, op]) => op != "asc" && op != "desc");
+
+  for (const [field, op, value] of follow(query, table, read)) {
+    const not = op == "!=" || op == "IS NOT NULL";
+    const cond = new Cond(field, not ? "<>" : op == "IS NULL" ? "=" : op, value);
+
+    if (table.optional)
+      table.joins.push(cond);
+    else
+      query.filters.add(cond);
+  }
 }
 
 function select(columns: Map<string, unknown>, table: Builder.ITable, prefix = ""){
@@ -630,5 +781,6 @@ export {
   MISSING,
   NESTED,
   relate,
+  scope,
   thenable
 };

@@ -5,6 +5,8 @@ import { Memory } from '../memory';
 import { one } from '../one';
 import { Type as Thin } from '../rpc-runtime';
 import { Type } from '../Type';
+import { notEqual } from '../where';
+import type { Builder } from './Builder';
 import { Query } from './Query';
 import { now } from './Value';
 
@@ -316,6 +318,22 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will run a template with arguments in math and a list", async () => {
+    const { posts } = await seeded();
+
+    const over = Query((where: Any, fn: Any) => (by: Any, one: Any, two: Any) => {
+      const post = where(posts);
+
+      where(post.views).over(fn.add(post.id, by));
+      where(post.id).in([one, two]);
+
+      return post.title;
+    });
+
+    await expect(over(2, 1, 3)).resolves.toEqual(["One"]);
+    await expect(over(-9, 2, 3)).resolves.toEqual(["Two", "Three"]);
+  })
+
   it("will keep to rows a nullable relation matched", async () => {
     const { posts, authors } = await seeded();
 
@@ -446,6 +464,61 @@ describe("client query", () => {
     await Mine.connection.insert("post", { title: "b", views: 6 });
 
     await expect(Query((where: Any) => where(mine).title)).resolves.toEqual(["a"]);
+  })
+
+  it("will scope a table or a relation to its subset once", async () => {
+    class Person extends Ruled {
+      name = str();
+      role = str(internal);
+    }
+
+    class Admin extends Person {
+      static table = "person";
+      static subset: Record<string, unknown> = { role: "admin" };
+    }
+
+    class Page extends Ruled {
+      owner = one(Admin);
+      editor = one(Admin, null);
+    }
+
+    const outlines: string[] = [];
+
+    class Watched extends Memory {
+      prepare(query: Builder){
+        outlines.push(String(query));
+        return super.prepare(query);
+      }
+    }
+
+    const db = Watched.new([Person, Admin, Page]);
+    const pages: Any = Thin["client"]({ address: "", name: "Page" }, async (body: unknown) => structuredClone(await Page["server"](AT)(structuredClone(body))));
+
+    Admin.read = () => true;
+    Page.read = () => true;
+
+    await db.insert("person", { name: "Ann", role: "admin" });
+    await db.insert("person", { name: "Ben", role: "user" });
+    await db.insert("page", { owner_id: 1, editor_id: 2 });
+    await db.insert("page", { owner_id: 2, editor_id: 1 });
+
+    await expect(Query((where: Any) => {
+      const page = where(pages);
+      return { id: page.id, owner: page.owner.name, editor: page.editor.name };
+    })).resolves.toEqual([{ id: 1, owner: "Ann" }]);
+
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0].match(/role = Admin.subset.role/g)).toHaveLength(2);
+
+    expect(() => Query((where: Any) => where(pages).owner.role)).toThrow("Admin.role can't be used");
+
+    Admin.subset = { role: notEqual("admin") };
+
+    await expect(Query((where: Any) => where(pages).owner.name)).resolves.toEqual(["Ben"]);
+
+    Admin.subset = { role: undefined };
+
+    await expect(Query((where: Any) => where(pages).owner.name)).rejects.toMatchObject({ code: "failed" });
   })
 
   it("will wait for a class's schema, then build", async () => {

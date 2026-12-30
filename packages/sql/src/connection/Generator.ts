@@ -18,6 +18,10 @@ function isValue(input: unknown){
   );
 }
 
+function templated(value: unknown): boolean {
+  return value instanceof QueryTemplate || value instanceof Computed && (templated(value.left) || templated(value.right));
+}
+
 function tablesOf(value: unknown): Builder.ITable[] {
   if (value instanceof Field || value instanceof DataField)
     return [value.table!];
@@ -32,6 +36,7 @@ function tablesOf(value: unknown): Builder.ITable[] {
  * Renders a `Query` builder as one SQL statement - `String(generator)`.
  *
  * A dialect subclasses it and overrides the protected hooks. Literals render inline, escaped; parameters bind.
+ * Throws for a query writing to two tables, and for an update or delete with a limit or order.
  * Rendering puts `query.params` in the order of its `?` placeholders.
  */
 export class Generator {
@@ -41,6 +46,14 @@ export class Generator {
   constructor(public query: Builder){}
 
   toString() {
+    const { deletes, inserts, limit, offset, order, updates } = this.query;
+
+    if (inserts.size + updates.size + deletes.size > 1)
+      throw new Error('A query can write to only one table.');
+
+    if (updates.size + deletes.size && (limit || offset || order.size))
+      throw new Error("An update or delete can't be limited or ordered.");
+
     this.bound = [];
 
     const parts = [
@@ -256,15 +269,12 @@ export class Generator {
     return `SET ${sets}`;
   }
 
-  /** `UPDATE` head. Throws when the query updates more than one table. */
+  /** `UPDATE` head. */
   protected update(){
     const { updates } = this.query;
 
     if(!updates.size)
       return;
-
-    if(updates.size > 1)
-      throw new Error('Engine does not support multi-table updates.');
 
     const [ main ] = updates.keys();
 
@@ -349,12 +359,13 @@ export class Generator {
     return "?";
   }
 
-  /** One condition. `null` renders `IS` / `IS NOT`; an empty list a constant. */
+  /** One condition, in parentheses when it holds raw SQL outside a list. `null` renders `IS` / `IS NOT`; an empty list a constant. */
   protected filter(left: Field, op: string, right: unknown){
     if (!OPERATORS.has(op))
       throw new Error(`Unsupported operator: ${op}`);
 
     const column = this.reference(left);
+    const loose = templated(right);
     const raw = (value: unknown) => (
       value === now ? this.now(left) :
       isValue(value) ? this.reference(value) :
@@ -380,7 +391,9 @@ export class Generator {
     else
       right = raw(right);
 
-    return `${column} ${op} ${right}`;
+    const condition = `${column} ${op} ${right}`;
+
+    return loose ? `(${condition})` : condition;
   }
 
   /**

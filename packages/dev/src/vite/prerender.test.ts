@@ -6,19 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Page } from "../platform";
 import { Web } from "@expressive/web/web";
-import type { Kept } from "./modules";
-
-const launch = vi.hoisted(() => vi.fn());
-
-vi.mock("./render", () => ({ launch }));
 
 import { prerender as run } from "./prerender";
+import { launch } from "./render";
 
-const web = Web.new();
-const prerender = async (root: string, options = {}, kept?: Kept) => {
+const prerender = async (renderer: Parameters<typeof run>[0]) => {
   const pages: Page[] = [];
 
-  for await (const page of run(root, options, kept, web)) pages.push(page);
+  for await (const page of run(renderer)) pages.push(page);
 
   return pages;
 };
@@ -27,7 +22,6 @@ const dirs: string[] = [];
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  launch.mockReset();
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -49,34 +43,26 @@ function built(files: Record<string, string>) {
 }
 
 function renderer(render: (path: string) => Partial<Page> | "decided" | "unmatched" | null, listed: string[] = []) {
-  const close = vi.fn();
-
-  launch.mockResolvedValueOnce({
+  return {
     paths: async () => listed,
     render: async (path: string) => {
       const page = render(path);
       return page && (typeof page == "string" ? page : { path, files: [], output: path, ...page });
     },
-    close,
-  });
-
-  return { close };
+  };
 }
 
 describe("prerender", () => {
   it("will yield each listed page once as rendered, its path encoded as a browser reports it", async () => {
-    const { close } = renderer(() => ({}), ["/", "/about", "/blog/hello/", "/about", "/blog/a b", "/blog/caf%C3%A9"]);
-    const kept: Kept = [];
+    const listed = renderer(() => ({}), ["/", "/about", "/blog/hello/", "/about", "/blog/a b", "/blog/caf%C3%A9"]);
 
-    expect(await prerender("/app", { pretty: true }, kept)).toEqual(
+    expect(await prerender(listed)).toEqual(
       ["/", "/about", "/blog/hello", "/blog/a%20b", "/blog/caf%C3%A9"].map(path => ({ path, files: [], output: path })),
     );
-    expect(launch).toHaveBeenCalledWith("/app", { pretty: true }, kept, web);
-    expect(close).toHaveBeenCalled();
   });
 
   it("will say why a page has no output, and warn for a failed or unmatched one", async () => {
-    renderer(path => {
+    const listed = renderer(path => {
       if (path == "/a") return { path: "/" };
       if (path == "/c") throw new Error("broke");
       if (path == "/d") return "decided";
@@ -85,7 +71,7 @@ describe("prerender", () => {
       return {};
     }, ["/a", "/c", "/d", "/e", "/f", "/typo", "relative", "/x/../d", "/q?x=1", "/%E0%A4%A", 7 as any]);
 
-    expect(await prerender("/app")).toEqual([
+    expect(await prerender(listed)).toEqual([
       { path: "/a", files: [], left: "redirect" },
       { path: "/d", files: [], left: "redirect" },
       { path: "/e", files: [], left: "server" },
@@ -103,7 +89,6 @@ describe("prerender", () => {
   });
 
   it("will tell pages that decide in a real bundle, warning for a listed path no route matches", { timeout: 60_000 }, async () => {
-    const { launch: real } = await vi.importActual<typeof import("./render")>("./render");
     const packages = fileURLToPath(new URL("../../../", import.meta.url));
     const config = `export default { build: { rolldownOptions: { checks: { pluginTimings: false } } }, resolve: { alias: [
       { find: /^@expressive\\/([^/]+)$/, replacement: ${JSON.stringify(packages)} + "$1/src" },
@@ -123,26 +108,13 @@ describe("prerender", () => {
         }`,
     });
 
-    launch.mockImplementationOnce(real);
+    const bundle = await launch(root, {}, undefined, Web.new());
+    const pages = await prerender(bundle);
 
-    const pages = await prerender(root);
+    bundle.close();
 
     expect(pages.filter(page => page.output).map(({ path }) => path)).toEqual(["/", "/blog/a"]);
     expect(pages.filter(page => page.left == "redirect")).toHaveLength(4);
     expect(warn.mock.calls.map(([message]: unknown[]) => message)).toEqual(["/blgo/typo matches no route - not prerendered."]);
-  });
-
-  it("will close the renderer if listing paths fails, or reading stops early", async () => {
-    const close = vi.fn();
-
-    launch.mockResolvedValueOnce({ paths: async () => { throw new Error("no list"); }, render: vi.fn(), close });
-
-    await expect(prerender("/app")).rejects.toThrow("no list");
-    expect(close).toHaveBeenCalled();
-
-    const early = renderer(() => ({}), ["/", "/about"]);
-
-    for await (const _ of run("/app", {}, undefined, web)) break;
-    expect(early.close).toHaveBeenCalled();
   });
 });

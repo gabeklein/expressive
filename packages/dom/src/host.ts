@@ -1,11 +1,11 @@
-import { LEAD, PORTAL, activeRoot, documentOf, hostOf, hydrate as hydrateWith, isVNode, render as renderWith, vnode } from '@expressive/jsx';
-import type { Container, Host, RenderNode, StyleTarget } from '@expressive/jsx';
+import { Fragment, LEAD, PORTAL, activeRoot, documentOf, hostOf, hydrate as hydrateWith, isVNode, render as renderWith, vnode } from '@expressive/jsx';
+import type { Container, Host, RenderNode, StyleTarget, VNode } from '@expressive/jsx';
 
-import { portaled } from './head';
+import { offstage, portaled } from './head';
 import { hydration } from './hydrate';
 import { mountElement, patchProps, settleProps, unmountElement } from './render/element';
 import { stylesOf } from './style';
-import { SVG, isHoisted } from './tags';
+import { SVG, isDocument, isHoisted } from './tags';
 
 const dom: Host = {
   target: targetOf,
@@ -62,7 +62,9 @@ function activeDocument() {
 
 /** Send a top-level `<title>`, `<meta>` or `<link>` to the document head, as a portal. */
 function hoist(value: RenderNode, parent: globalThis.Node): RenderNode {
-  if (!isVNode(value) || !isHoisted(value.type, value.props)) return value;
+  if (!isVNode(value)) return value;
+  if (isDocument(value.type)) return unwrap(value, parent);
+  if (!isHoisted(value.type, value.props)) return value;
 
   const host = hostOf(parent) as Element;
 
@@ -70,6 +72,18 @@ function hoist(value: RenderNode, parent: globalThis.Node): RenderNode {
   if (host.namespaceURI == SVG && host.localName != 'foreignObject') return value;
 
   return vnode(PORTAL, { into: activeDocument().head, children: value, [LEAD]: value.type == 'title' }, value.key);
+}
+
+/** Below a container, `<html>`, `<head>` and `<body>` stand for the document's own: their content renders in place, the head's off the page but for what it hoists. */
+function unwrap(value: VNode, parent: globalThis.Node): RenderNode {
+  const { children, ...props } = value.props as Record<string, any>;
+  const into = offstage(activeDocument());
+  const host = hostOf(parent) as Element;
+
+  if (host.nodeType == 9 || host.localName == 'html' || host === into as globalThis.Node) return value;
+  if (value.type == 'head') return vnode(PORTAL, { into, children }, value.key);
+
+  return vnode(Fragment, { children: [vnode(PORTAL, { into, children: vnode(value.type, props) }), children] }, value.key);
 }
 
 function locate(into: string, parent: globalThis.Node): Container {

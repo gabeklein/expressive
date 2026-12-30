@@ -338,7 +338,7 @@ Of those saying the same thing, only the innermost component's stay in the docum
 - Between components not inside one another, the later in the page wins.
 - Elements already in the document's head are the outermost.
 
-They stay in place inside `<svg>` (not `<foreignObject>`), inside a shadow root, inside a `<head>` - including one a whole-document render writes - or with `itemProp` (microdata). Microdata props (`itemProp`, `itemScope`, `itemType`, `itemID`, `itemRef`) and `<meta charSet>`/`property` are typed with React's names.
+They stay in place inside `<svg>` (not `<foreignObject>`), inside a shadow root, inside the `<head>` of a whole-document render, or with `itemProp` (microdata). Microdata props (`itemProp`, `itemScope`, `itemType`, `itemID`, `itemRef`) and `<meta charSet>`/`property` are typed with React's names.
 
 ```tsx
 render() {
@@ -347,6 +347,11 @@ render() {
   return <article><title>{title}</title><meta name="description" content={summary} />…</article>;
 }
 ```
+
+`<html>`, `<head>` and `<body>` rendered below a container stand for the document's own:
+
+- Attributes of `<html>` and `<body>` go to the real elements and stay live - `<html lang={this.locale}>`. `className` adds to the classes already there; anything else replaces. Of several `<html>` or `<body>`, the innermost says each attribute it has, `className` whole. Unmounting restores what was there - a value the same as theirs counts as written by the server for them, and goes. Only attributes: a `ref` or listener gets a detached stand-in.
+- Children of `<html>` and `<body>` render in place. Children of `<head>` hoist as above; anything else in it, as `<script>` and `<style>`, neither shows nor runs - it is for the server's `shell`.
 
 ## Server rendering
 
@@ -363,6 +368,7 @@ Put `css` in a `<style>` in the document head. Calls are independent and can run
 - Suspended renders and lazy components are awaited and retried in place - fallbacks never draw. Load data through `set(async …)` fields; `async new()` is not awaited.
 - `new()` runs; effects and `ready` do not. Owned instances are destroyed once rendered; a placed instance is left as it was.
 - A `catch` boundary handles an error, then renders again - each failing component recovers once. A retry that fails no further into the subtree than the last rejects; an error an inner boundary gives up on reaches the outer one.
+- `renderToString(node, { shell: true })` treats `<html>`, `<head>` and `<body>` as `render()` in a container does. The result's `shell` has the attributes of `html` and `body`, as strings to follow the tag name, and as `head` what `<head>` held besides head elements - unset if no `<html>` rendered. `shell: 'only'` stops at `<body>`, rendering nothing in it.
 - `renderToString(node, { signal })` rejects with the signal's reason once it aborts - use it for a timeout (`AbortSignal.timeout(ms)`).
 - `markers: false` leaves out the range comments - the output can't be hydrated.
 - `inline: true` writes each element's plain class rules into its `style`, in cascade order before its own inline style - for email. Inlined declarations outrank the states and media queries left in `css`. States, media queries and descendant scopes stay in `css` only, and `var()` references are not resolved.

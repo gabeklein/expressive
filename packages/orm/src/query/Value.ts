@@ -114,7 +114,12 @@ class DataTable<T extends Record<string, unknown> = any>
             throw new Error(`Field for input ${column} is not defined.`);
 
           try {
-            emit[column] = this.parent.digest(entry[column], field);
+            const value = this.parent.digest(entry[column], field);
+
+            if(value instanceof Value || value instanceof Field)
+              throw new Error("In-memory rows take plain values, not a column, math or now.");
+
+            emit[column] = value;
           }
           catch(err: unknown){
             throw new Error(`A provided value at \`${column}\` at index [${index}] is not acceptable.\n${(err as Error).message}`);
