@@ -31,7 +31,7 @@ pre [data-mark] {
 @keyframes recede {
   to {
     opacity: 0;
-    transform: translateY(36vh);
+    translate: 0 36vh;
   }
 }
 

@@ -233,6 +233,7 @@ function Aurora() {
       <div _glow _first />
       <div _glow _second />
       <div _glow _third />
+      <div _veil />
     </div>
   );
 }
@@ -242,22 +243,27 @@ style(Aurora, ($) => ({
     position: 'absolute',
     inset: 0,
     overflow: 'hidden',
-    contentVisibility: 'auto',
-    maskImage: 'linear-gradient(to bottom, black, black 60%, transparent)',
-    '@supports (animation-timeline: scroll())': {
-      animation: 'recede linear both',
-      animationTimeline: 'scroll(root)',
-      animationRange: '0 90vh'
-    }
+    zIndex: -2,
+    contentVisibility: 'auto'
   },
   _glow: {
     position: 'absolute',
     margin: -REACH,
     willChange: 'transform',
-    animation: 'drift 18s ease-in-out infinite alternate',
+    animationName: 'drift',
+    animationDuration: '18s, auto',
+    animationTimingFunction: 'ease-in-out, linear',
+    animationIterationCount: 'infinite, 1',
+    animationDirection: 'alternate, normal',
+    animationFillMode: 'none, both',
     opacity: 0.4,
     $sm: { opacity: 1 },
-    $still: { animation: 'none' }
+    '@supports (animation-timeline: scroll())': {
+      animationName: 'drift, recede',
+      animationTimeline: 'auto, scroll(root)',
+      animationRange: 'normal, 0 90vh'
+    },
+    $still: { animationName: 'none' }
   },
   _first: {
     top: -192,
@@ -272,7 +278,7 @@ style(Aurora, ($) => ({
     width: 672 + REACH * 2,
     height: 672 + REACH * 2,
     background: light(10),
-    animationDelay: -9000
+    animationDelay: '-9s, 0s'
   },
   _third: {
     bottom: -224,
@@ -280,6 +286,12 @@ style(Aurora, ($) => ({
     width: 512 + REACH * 2,
     height: 512 + REACH * 2,
     background: light(15),
-    animationDelay: -17000
+    animationDelay: '-17s, 0s'
+  },
+  /** Ends the lights with the hero, where a mask would cost every frame. */
+  _veil: {
+    position: 'absolute',
+    inset: 0,
+    background: `linear-gradient(to bottom, ${fade($.paper, 0)} 60%, ${$.paper})`
   }
 }));

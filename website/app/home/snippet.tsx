@@ -54,7 +54,7 @@ style(Snippet, ($) => ({
     margin: 0,
     padding: [14, 16],
     overflowX: 'auto',
-    borderRadius: $.radius
+    ':focus-visible': { borderRadius: $.radius }
   },
   _code: {
     display: 'block',
