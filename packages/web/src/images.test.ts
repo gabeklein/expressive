@@ -192,6 +192,7 @@ it("will keep what an element says over what is added", () => {
   expect(given(`{ src: "./a.jpg", srcSet: "mine" }`)).toEqual({ ...ADDED, srcSet: "mine", sizes: undefined });
   expect(given(`{ style: { color: "red" }, "src": "./a.jpg" }`)).toEqual({ ...ADDED, style: [{ background: "preview" }, { color: "red" }] });
   expect(given(`{ style, src: "./a.jpg" }`)).toEqual({ ...ADDED, style: [{ background: "preview" }, "framed"] });
+  expect(given(`{ src: "./a.jpg", style: (mine, style) }`)).toEqual({ ...ADDED, style: [{ background: "preview" }, "framed"] });
   expect(given(`{ ...mine, src: "./a.jpg" }`)).toEqual({ ...ADDED, width: 7, style: { color: "red" } });
   expect(given(`{ src: "./a.jpg", ...mine }`)).toEqual({ src: "/a.jpg", width: 7, style: { color: "red" } });
 });

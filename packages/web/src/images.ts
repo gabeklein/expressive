@@ -117,7 +117,7 @@ export function images(): Plugin {
         imports.set(image, name);
         known.add(image);
 
-        return rewrite(name, props, src, last, rest);
+        return rewrite(code, name, props, src, last, rest);
       });
 
       let out = code;
@@ -151,7 +151,7 @@ async function make(sharp: Sharp, source: Buffer, file: string, own: number, cac
 
   const upright = sharp(source).rotate();
   const kind = extname(file);
-    const quality = kind.toLowerCase() == ".png" ? 90 : 80;
+  const quality = kind.toLowerCase() == ".png" ? 90 : 80;
   const dir = join(cache, `${digest(source)}-${quality}`);
   const largest = Math.min(own, WIDTHS[WIDTHS.length - 1]);
   const widths = [...WIDTHS.filter(width => width < largest * 0.9), largest];
@@ -222,7 +222,7 @@ function locate(path: string, from: string, root: string) {
 type Edit = [start: number, end: number, text: string];
 
 /** What makes an element show `image`, its own props over what is added. */
-function rewrite(image: string, props: Node, src: Node, last: boolean, rest: string): Edit[] {
+function rewrite(code: string, image: string, props: Node, src: Node, last: boolean, rest: string): Edit[] {
   const edits: Edit[] = [[src.value.start, src.value.end, `${image}.src${rest && ` + ${JSON.stringify(rest)}`}`]];
 
   if (!last || rest) return edits;
@@ -240,7 +240,7 @@ function rewrite(image: string, props: Node, src: Node, last: boolean, rest: str
   else if (height === false && width) added.push(`height: Math.round(${width} * ${image}.height / ${image}.width) || undefined`);
 
   if (!own.has("srcSet")) added.push(`srcSet: ${image}.srcSet`, `sizes: ${image}.srcSet && \`${!loading || loading.value.value == "lazy" ? "auto, " : ""}(max-width: \${${wide}}px) 100vw, \${${wide}}px\``);
-  if (style) edits.push([style.end, style.end, "]"], [style.start, style.value.start, `style: [${image}.style, `]);
+  if (style) edits.push([style.end, style.end, "]"], [style.start, style.shorthand ? style.start : code.indexOf(":", style.key.end) + 1, `style: [${image}.style, `]);
   else added.push(`style: ${image}.style`);
 
   return [...edits, [props.start + 1, props.start + 1, ` ${added.join(", ")},`]];
