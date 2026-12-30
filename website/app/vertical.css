@@ -42,10 +42,34 @@
   height: 1px;
 }
 
-/* More to scroll to fades out, as its scrollbar is hidden. */
+/* The pages fade out at either end while there are more, as their scrollbar is hidden. */
+#docs > div > aside > div {
+  --head: 16px;
+  padding-top: 0;
+}
+
 #docs > div > aside nav {
-  padding-bottom: 32px;
-  mask-image: linear-gradient(to top, transparent, #000 40px);
+  padding: var(--head) 0 48px;
+  scroll-padding-block: 48px;
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--head),
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
+
+#docs > div > aside summary {
+  border-radius: 7px;
+}
+
+#docs > div > aside summary:hover {
+  background: var(--mdx-fill);
+}
+
+/* As quiet as the pages opposite. */
+#docs > div > div:last-child {
+  scrollbar-width: none;
 }
 
 /* The bar over a page is ruled as its headings are. */
@@ -57,7 +81,20 @@
 /* In line with the title of the contents, on the other side. */
 @media (min-width: 1280px) {
   #docs > div > aside > div {
-    padding-top: 42px;
+    --head: 42px;
+  }
+}
+
+/* A finger, not a mouse. */
+@media (pointer: coarse) {
+  #docs aside nav a,
+  #docs aside nav summary,
+  #docs nav[aria-label='On this page'] a {
+    padding-block: 12px;
+  }
+
+  #docs > div > main > div:last-child summary {
+    height: 44px;
   }
 }
 
@@ -94,8 +131,27 @@
   }
 
   /* A cross, while the pages are open. */
-  #docs > div > header button[aria-expanded='true'] path {
-    d: path('M6 6l12 12M18 6L6 18');
+  #docs > div > header button[aria-expanded='true'] {
+    position: relative;
+
+    svg {
+      visibility: hidden;
+    }
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: calc(50% - 1px) 14px auto;
+      height: 2px;
+      border-radius: 1px;
+      background: currentColor;
+      rotate: 45deg;
+    }
+
+    &::after {
+      rotate: -45deg;
+    }
   }
 
   html:has(#docs > div > header button[aria-expanded='true']) {
@@ -104,11 +160,13 @@
 
   #docs > div > header ~ div {
     top: 56px;
+    animation: shade 200ms ease-out;
   }
 
   #docs > div > aside {
     height: calc(100dvh - 56px);
     background: var(--mdx-paper);
+    border-inline-start: 1px solid var(--mdx-line);
     transform: translateX(100%);
     transition:
       transform 200ms ease-out,
@@ -117,12 +175,17 @@
 
   #docs > div > header:has(button[aria-expanded='true']) ~ aside {
     transform: none;
+    transition: transform 200ms ease-out;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #docs > div > aside {
-    transition: none;
+  #docs > div > header ~ aside {
+    transition: none !important;
+  }
+
+  #docs > div > header ~ div {
+    animation: none;
   }
 }
 
@@ -132,4 +195,10 @@
   box-shadow:
     -4px 0 4px var(--mdx-raised),
     8px 0 0 var(--mdx-raised);
+}
+
+@keyframes shade {
+  from {
+    opacity: 0;
+  }
 }

@@ -5,6 +5,8 @@ import { fade } from '../style';
 import { Copy } from './copy';
 import { style } from './style';
 
+const GLOW = 'var(--glow, var(--purple))';
+
 interface Props {
   kicker: string;
   /** Shown on lines of its own. */
@@ -255,14 +257,14 @@ style(Aurora, ($) => ({
     left: -160,
     width: 576,
     height: 576,
-    background: fade($.purple, 20)
+    background: fade(GLOW, 20)
   },
   _second: {
     top: 64,
     right: -160,
     width: 672,
     height: 672,
-    background: fade($.purple, 10),
+    background: fade(GLOW, 10),
     animationDelay: -9000
   },
   _third: {
@@ -270,7 +272,7 @@ style(Aurora, ($) => ({
     left: '33%',
     width: 512,
     height: 512,
-    background: fade($.purple, 15),
+    background: fade(GLOW, 15),
     animationDelay: -17000
   }
 }));

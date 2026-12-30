@@ -14,6 +14,44 @@ export class Vertical extends Docs {
   Compare = Compare;
   Playground = Playground;
 
+  /** While the pages are open over an article, only they and the button to close them take focus. */
+  protected new() {
+    this.get(({ menu }) => {
+      if (!menu) return;
+
+      const find = (selector: string) =>
+        document.querySelector<HTMLElement>(`#docs > div > ${selector}`)!;
+
+      const pages = find('aside');
+      const article = find('main');
+      const wide = matchMedia('(min-width: 768px)');
+      const close = () => (this.menu = false);
+      const leave = ({ target }: Event) => {
+        if (!(target as Element).closest('#docs')) close();
+      };
+
+      const shown = requestAnimationFrame(() =>
+        pages.querySelector<HTMLElement>('[aria-current]')?.focus()
+      );
+
+      article.inert = true;
+      wide.addEventListener('change', close);
+      addEventListener('focusin', leave);
+      addEventListener('pointerdown', leave);
+
+      return () => {
+        cancelAnimationFrame(shown);
+        article.inert = false;
+        wide.removeEventListener('change', close);
+        removeEventListener('focusin', leave);
+        removeEventListener('pointerdown', leave);
+
+        if (pages.contains(document.activeElement))
+          find('header button').focus();
+      };
+    });
+  }
+
   protected Brand() {
     return null;
   }

@@ -48,9 +48,8 @@ export function Landing({
   const released = version != '0.0.0' && `v${version}`;
 
   return (
-    <div style={{
-        '--purple': `color-mix(in oklab, ${glow} 50%, transparent)`
-      }}>
+    <div
+      style={{ '--glow': `color-mix(in oklab, ${glow} 50%, transparent)` }}>
       <title>{heading}</title>
       <meta name="description" content={about} />
       <meta property="og:title" content={heading} />
