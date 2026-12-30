@@ -4567,6 +4567,17 @@ describe("filter scope", () => {
 })
 
 describe("paging", () => {
+  const SHAPES: [string, any][] = [
+    ["ascending", { nick: asc() }],
+    ["descending", { nick: desc() }],
+    ["by two columns", { nick: asc(), rank: desc() }],
+    ["by two columns the other way", { rank: desc(), nick: asc() }],
+    ["by a relation", { team: asc(), id: desc() }],
+    ["within a filter", { nick: desc(), rank: 1 }],
+    ["past a condition on the column", { nick: [asc(), notNull()] }],
+    ["where every value is missing", { nick: [null, asc()], rank: desc() }]
+  ];
+
   async function ready(){
     class Team extends Type {
       name = str();
@@ -4591,16 +4602,7 @@ describe("paging", () => {
 
   const ids = (rows: { id: unknown }[]) => rows.map(row => row.id);
 
-  it.each<[string, any]>([
-    ["ascending", { nick: asc() }],
-    ["descending", { nick: desc() }],
-    ["by two columns", { nick: asc(), rank: desc() }],
-    ["by two columns the other way", { rank: desc(), nick: asc() }],
-    ["by a relation", { team: asc(), id: desc() }],
-    ["within a filter", { nick: desc(), rank: 1 }],
-    ["past a condition on the column", { nick: [asc(), notNull()] }],
-    ["where every value is missing", { nick: [null, asc()], rank: desc() }]
-  ])("will read every row once by a column with missing values, %s", async (_, where) => {
+  it.each<[string, any]>(SHAPES)("will read every row once by a column with missing values, %s", async (_, where) => {
     const User = await ready();
     const all = await User.query(where, 100);
 
@@ -4624,19 +4626,110 @@ describe("paging", () => {
     }
   })
 
-  it.each([["ascending", asc], ["descending", desc]])("will read every row while deleting what it reads, %s", async (_, order) => {
-    const User = await ready();
-    const found: unknown[] = [];
+  it.each<[string, any]>(SHAPES)("will read every row while deleting what it reads, %s", async (_, where) => {
+    for (const limit of [1, 2, 3, 4, 6]) {
+      const User = await ready();
+      const all = ids(await User.query(where, 100));
+      const found: unknown[] = [];
 
-    for await (const batch of User.query({ nick: order() }, 2)) {
-      found.push(...ids(batch));
+      for await (const batch of User.query(where, limit)) {
+        found.push(...ids(batch));
 
-      for (const { id } of batch)
-        await User.delete(id);
+        for (const { id } of batch)
+          await User.delete(id);
+      }
+
+      expect(found).toEqual(all);
     }
+  })
 
-    expect(found).toHaveLength(6);
-    await expect(User.count()).resolves.toBe(0);
+  it.each<[string, any]>(SHAPES)("will resume after a row since deleted, with every row before it, %s", async (_, where) => {
+    const User = await ready();
+    const all = await User.query(where, 100);
+
+    for (const [index, row] of all.entries()) {
+      await User.delete(row.id);
+
+      expect(ids(await User.query(where, 2, row))).toEqual(ids(all).slice(index + 1, index + 3));
+      expect(ids(await User.query(where, undefined, row))).toEqual(ids(all).slice(index + 1));
+    }
+  })
+
+  it("will resume the same in a session and a transaction", async () => {
+    const User = await ready();
+    const db = User.connection as any;
+    const all = ids(await User.query({ nick: asc() }, 100));
+
+    const drain = async () => {
+      const found: unknown[] = [];
+
+      for await (const batch of User.query({ nick: asc() }, 2)) {
+        found.push(...ids(batch));
+
+        for (const { id } of batch)
+          await User.delete(id);
+      }
+
+      return found;
+    };
+
+    await expect(db.transaction(async () => {
+      expect(await drain()).toEqual(all);
+      throw new Error("Back.");
+    })).rejects.toThrow("Back.");
+
+    await expect(db.session(drain)).resolves.toEqual(all);
+  })
+
+  it("will read every row by a column of any type while deleting", async () => {
+    const TYPES = {
+      text: [() => str(null), "a", "b"],
+      uuid: [() => str({ datatype: "uuid" }, null), "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+      whole: [() => num(null), 1, 2],
+      real: [() => num({ datatype: "double" }, null), 1.5, 2.5],
+      decimal: [() => num({ datatype: "decimal", precision: 6, scale: 2 }, null), 1.25, 2.25],
+      flag: [() => bool(null), false, true],
+      at: [() => date(null), new Date(1000), new Date(2000)],
+      day: [() => date({ datatype: "date" }, null), new Date("2020-01-01"), new Date("2020-01-02")]
+    } as const;
+
+    for (const [name, [column, low, high]] of Object.entries(TYPES))
+      for (const [order, limit] of [[asc, 1], [asc, 2], [desc, 1], [desc, 2]] as const) {
+        class Item extends Type {
+          static table = `item_${name}`;
+          value = column() as any;
+        }
+
+        await TestConnection.new([Item]);
+
+        for (const value of [null, high, null, low])
+          await Item.insert({ value } as any);
+
+        const all = ids(await Item.query({ value: order() } as any, 100));
+        const found: unknown[] = [];
+
+        for await (const batch of Item.query({ value: order() } as any, limit)) {
+          found.push(...ids(batch));
+
+          for (const { id } of batch)
+            await Item.delete(id);
+        }
+
+        expect(found).toEqual(all);
+        expect(found).toHaveLength(4);
+      }
+  })
+
+  it.each([["ascending", asc], ["descending", desc]])("will place an insert among missing values as a read does, %s", async (_, order) => {
+    const User = await ready();
+    const where = { nick: order() };
+    const list = await User.where(where, 100);
+
+    for (const nick of [null, "aa", null, "z", "0"]) {
+      await list.insert({ nick } as any);
+
+      expect(ids([...list])).toEqual(ids(await User.query(where, 100)));
+    }
   })
 
   it.each([["ascending", asc], ["descending", desc]])("will read every row on a page, %s", async (_, order) => {
@@ -4650,6 +4743,7 @@ describe("paging", () => {
 
     const db = await TestConnection.new({ Local: class Local extends Type {
       static read = () => true as const;
+      static write = () => true as const;
       nick = str(null);
       rank = num(null);
     } });
@@ -4668,6 +4762,17 @@ describe("paging", () => {
 
     expect(found).toEqual(ids(await Local.query({ nick: order() }, 100)));
     expect(found).toHaveLength(6);
+
+    const drained: unknown[] = [];
+
+    for await (const batch of Local.query({ nick: order() }, 3)) {
+      drained.push(...ids(batch));
+
+      for (const { id } of batch)
+        await Local.delete(id);
+    }
+
+    expect(drained).toEqual(found);
   })
 
   it("will order by a key's own columns as given, limited or not", async () => {

@@ -6,7 +6,7 @@ import { Memory } from './memory';
 import { lazy, one } from './one';
 import { Remote } from './remote';
 import { Type } from './Type';
-import { date, key, num, optional, str } from './fields';
+import { bool, date, key, num, optional, str } from './fields';
 import { many } from './many';
 import { asc, desc, equal, isIn, notEqual, notIn, notNull } from './where';
 
@@ -549,6 +549,18 @@ describe("filter scope", () => {
 })
 
 describe("paging", () => {
+  const SHAPES: [string, any][] = [
+    ["ascending", { nick: asc() }],
+    ["descending", { nick: desc() }],
+    ["by two columns", { nick: asc(), rank: desc() }],
+    ["by two columns the other way", { rank: desc(), nick: asc() }],
+    ["by a relation", { team: asc(), id: desc() }],
+    ["by a column the database fills", { code: desc() }],
+    ["within a filter", { nick: desc(), rank: 1 }],
+    ["past a condition on the column", { nick: [asc(), notNull()] }],
+    ["where every value is missing", { nick: [null, asc()], rank: desc() }]
+  ];
+
   async function ready(){
     class Team extends Type {
       name = str();
@@ -574,17 +586,7 @@ describe("paging", () => {
 
   const ids = (rows: { id: unknown }[]) => rows.map(row => row.id);
 
-  it.each<[string, any]>([
-    ["ascending", { nick: asc() }],
-    ["descending", { nick: desc() }],
-    ["by two columns", { nick: asc(), rank: desc() }],
-    ["by two columns the other way", { rank: desc(), nick: asc() }],
-    ["by a relation", { team: asc(), id: desc() }],
-    ["by a column the database fills", { code: desc() }],
-    ["within a filter", { nick: desc(), rank: 1 }],
-    ["past a condition on the column", { nick: [asc(), notNull()] }],
-    ["where every value is missing", { nick: [null, asc()], rank: desc() }]
-  ])("will read every row once by a column with missing values, %s", async (_, where) => {
+  it.each<[string, any]>(SHAPES)("will read every row once by a column with missing values, %s", async (_, where) => {
     const User = await ready();
     const all = await User.query(where, 100);
 
@@ -608,19 +610,110 @@ describe("paging", () => {
     }
   })
 
-  it.each([["ascending", asc], ["descending", desc]])("will read every row while deleting what it reads, %s", async (_, order) => {
-    const User = await ready();
-    const found: unknown[] = [];
+  it.each<[string, any]>(SHAPES)("will read every row while deleting what it reads, %s", async (_, where) => {
+    for (const limit of [1, 2, 3, 4, 6]) {
+      const User = await ready();
+      const all = ids(await User.query(where, 100));
+      const found: unknown[] = [];
 
-    for await (const batch of User.query({ nick: order() }, 2)) {
-      found.push(...ids(batch));
+      for await (const batch of User.query(where, limit)) {
+        found.push(...ids(batch));
 
-      for (const { id } of batch)
-        await User.delete(id);
+        for (const { id } of batch)
+          await User.delete(id);
+      }
+
+      expect(found).toEqual(all);
     }
+  })
 
-    expect(found).toHaveLength(6);
-    await expect(User.count()).resolves.toBe(0);
+  it.each<[string, any]>(SHAPES)("will resume after a row since deleted, with every row before it, %s", async (_, where) => {
+    const User = await ready();
+    const all = await User.query(where, 100);
+
+    for (const [index, row] of all.entries()) {
+      await User.delete(row.id);
+
+      expect(ids(await User.query(where, 2, row))).toEqual(ids(all).slice(index + 1, index + 3));
+      expect(ids(await User.query(where, undefined, row))).toEqual(ids(all).slice(index + 1));
+    }
+  })
+
+  it("will resume the same in a session and a transaction", async () => {
+    const User = await ready();
+    const db = User.connection as any;
+    const all = ids(await User.query({ nick: asc() }, 100));
+
+    const drain = async () => {
+      const found: unknown[] = [];
+
+      for await (const batch of User.query({ nick: asc() }, 2)) {
+        found.push(...ids(batch));
+
+        for (const { id } of batch)
+          await User.delete(id);
+      }
+
+      return found;
+    };
+
+    await expect(db.transaction(async () => {
+      expect(await drain()).toEqual(all);
+      throw new Error("Back.");
+    })).rejects.toThrow("Back.");
+
+    await expect(db.session(drain)).resolves.toEqual(all);
+  })
+
+  it("will read every row by a column of any type while deleting", async () => {
+    const TYPES = {
+      text: [() => str(null), "a", "b"],
+      uuid: [() => str({ datatype: "uuid" }, null), "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"],
+      whole: [() => num(null), 1, 2],
+      real: [() => num({ datatype: "double" }, null), 1.5, 2.5],
+      decimal: [() => num({ datatype: "decimal", precision: 6, scale: 2 }, null), 1.25, 2.25],
+      flag: [() => bool(null), false, true],
+      at: [() => date(null), new Date(1000), new Date(2000)],
+      day: [() => date({ datatype: "date" }, null), new Date("2020-01-01"), new Date("2020-01-02")]
+    } as const;
+
+    for (const [name, [column, low, high]] of Object.entries(TYPES))
+      for (const [order, limit] of [[asc, 1], [asc, 2], [desc, 1], [desc, 2]] as const) {
+        class Item extends Type {
+          static table = `item_${name}`;
+          value = column() as any;
+        }
+
+        await Memory.new([Item]);
+
+        for (const value of [null, high, null, low])
+          await Item.insert({ value } as any);
+
+        const all = ids(await Item.query({ value: order() } as any, 100));
+        const found: unknown[] = [];
+
+        for await (const batch of Item.query({ value: order() } as any, limit)) {
+          found.push(...ids(batch));
+
+          for (const { id } of batch)
+            await Item.delete(id);
+        }
+
+        expect(found).toEqual(all);
+        expect(found).toHaveLength(4);
+      }
+  })
+
+  it.each([["ascending", asc], ["descending", desc]])("will place an insert among missing values as a read does, %s", async (_, order) => {
+    const User = await ready();
+    const where = { nick: order() };
+    const list = await User.where(where, 100);
+
+    for (const nick of [null, "aa", null, "z", "0"]) {
+      await list.insert({ nick } as any);
+
+      expect(ids([...list])).toEqual(ids(await User.query(where, 100)));
+    }
   })
 
   it.each([["ascending", asc], ["descending", desc]])("will read every row on a page, %s", async (_, order) => {
@@ -634,6 +727,7 @@ describe("paging", () => {
 
     const db = await Memory.new({ Local: class Local extends Type {
       static read = () => true as const;
+      static write = () => true as const;
       nick = str(null);
       rank = num(null);
     } });
@@ -652,6 +746,17 @@ describe("paging", () => {
 
     expect(found).toEqual(ids(await Local.query({ nick: order() }, 100)));
     expect(found).toHaveLength(6);
+
+    const drained: unknown[] = [];
+
+    for await (const batch of Local.query({ nick: order() }, 3)) {
+      drained.push(...ids(batch));
+
+      for (const { id } of batch)
+        await Local.delete(id);
+    }
+
+    expect(drained).toEqual(found);
   })
 
   it("will order by a key's own columns as given, limited or not", async () => {
@@ -677,6 +782,162 @@ describe("paging", () => {
     }
 
     await expect(pairs({ a: asc(), b: desc() }, 2)).resolves.toEqual(["12", "11"]);
+  })
+})
+
+describe("paging without in-memory rows", () => {
+  class Plain extends Memory {}
+
+  Object.defineProperty(Plain.prototype, "prepare", { value: undefined });
+
+  class Refusing extends Memory {
+    prepare(): never {
+      throw new Error("No in-memory rows.");
+    }
+  }
+
+  class Ignoring extends Memory {
+    prepare(){
+      return { all: async () => [], run: async () => 0 };
+    }
+  }
+
+  async function ready(Driver: typeof Memory, nicks: (string | null)[]){
+    class User extends Type {
+      nick = str(null);
+      rank = num(null);
+    }
+
+    const db = Driver.new([User]);
+    const select = vi.fn(db.select.bind(db));
+
+    Object.assign(db, { select });
+
+    for (const nick of nicks)
+      await User.insert({ nick, rank: 1 });
+
+    return { User, select };
+  }
+
+  const names = (rows: { nick?: string }[]) => rows.map(({ nick }) => nick || null);
+  const message = "User.query() can't tell whether rows without nick come first or last here - read without a limit, or order by another column.";
+
+  it.each<[string, typeof Memory, any, (string | null)[]]>([
+    ["with no prepare, ascending", Plain, asc, [null, null, "x", "y"]],
+    ["with no prepare, descending", Plain, desc, ["y", "x", null, null]],
+    ["whose prepare ignores them, ascending", Ignoring, asc, [null, null, "x", "y"]],
+    ["whose prepare throws, ascending", Refusing, asc, [null, null, "x", "y"]],
+    ["whose prepare throws, descending", Refusing, desc, ["y", "x", null, null]]
+  ])("will read every row while deleting, on a driver %s", async (_, Driver, order, all) => {
+    const { User } = await ready(Driver, [null, "x", null, "y"]);
+    const found: unknown[] = [];
+
+    for await (const batch of User.query({ nick: order() }, 2)) {
+      found.push(...names(batch));
+
+      for (const { id } of batch)
+        await User.delete(id);
+    }
+
+    expect(found).toEqual(all);
+  })
+
+  it("will learn once for every read of the connection", async () => {
+    const { User, select } = await ready(Plain, [null, "x", null, "y"]);
+    const count = async () => {
+      select.mockClear();
+
+      for await (const _ of User.query({ nick: asc() }, 3));
+
+      return select.mock.calls.length;
+    };
+
+    const first = await count();
+
+    await expect(count()).resolves.toBe(first - 3);
+  })
+
+  it("will throw rather than guess when no row can tell", async () => {
+    const { User } = await ready(Plain, [null, "x"]);
+    const [missing, given] = await User.query({ nick: asc() });
+
+    await User.delete(1);
+    await expect(User.query({ nick: asc() }, 2, missing)).rejects.toThrow(message);
+    await expect(User.query({ nick: asc() }, 2, { ...given, nick: "z" })).resolves.toEqual([]);
+
+    await User.insert({ nick: null });
+    await User.delete(2);
+    await expect(User.query({ nick: desc() }, 2, given)).rejects.toThrow(message);
+    await expect(User.query({ nick: desc() }, 2, { ...missing, id: 0 })).resolves.toEqual([]);
+  })
+
+  it("will tell apart classes sorted differently behind one connection", async () => {
+    class Mixed extends Plain {
+      async select(name: string, where: Type.Constraint[], limit?: number, offset = 0){
+        const rows = await super.select(name, where);
+
+        if (name == "last" && where.some(([key, op]) => key == "nick" && op == "asc"))
+          rows.sort((a, b) => Number(a.nick == null) - Number(b.nick == null));
+
+        return rows.slice(offset, limit ? offset + limit : undefined);
+      }
+    }
+
+    class First extends Type {
+      nick = str(null);
+    }
+
+    class Last extends Type {
+      nick = str(null);
+    }
+
+    Mixed.new([First, Last]);
+
+    for (const [Class, all] of [[First, [null, null, "x", "y"]], [Last, ["x", "y", null, null]]] as const) {
+      for (const nick of [null, "x", null, "y"])
+        await Class.insert({ nick });
+
+      const found: unknown[] = [];
+
+      for await (const batch of Class.query({ nick: asc() }, 2)) {
+        found.push(...names(batch));
+
+        for (const { id } of batch)
+          await Class.delete(id);
+      }
+
+      expect(found).toEqual(all);
+    }
+  })
+
+  it("will not fail an insert when the lookup does", async () => {
+    const { User, select } = await ready(Plain, ["x"]);
+    const list = await User.where({ nick: asc() }, 10);
+
+    select.mockRejectedValue(new Error("Offline."));
+
+    await expect(list.insert({ nick: "z", rank: 1 })).resolves.toMatchObject({ nick: "z" });
+    expect(names([...list])).toEqual(["x", "z"]);
+  })
+
+  it("will not guess by rows with a composite key", async () => {
+    class Pair extends Type {
+      id = key(() => [this.a, this.b]);
+      a = num();
+      b = num();
+      nick = str(null);
+    }
+
+    Plain.new([Pair]);
+
+    await Pair.insert({ a: 1, b: 1, nick: "x" });
+    await Pair.insert({ a: 1, b: 2, nick: null });
+
+    const list = await Pair.where({ nick: desc() }, 10);
+
+    await list.insert({ a: 1, b: 3, nick: null });
+
+    expect(list.map(({ nick }) => nick || null)).toEqual(["x", null, null]);
   })
 })
 
