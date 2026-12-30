@@ -60,7 +60,7 @@ settle     release children → ready handlers → parked effects replay
 
 > **`new()` runs on the server.** It is part of activation, so it fires wherever the instance is constructed - including during `renderToString`. Its teardown waits for the request to end - when the caller pops the root's context, or at garbage collection (`expressive-react/react.md`) - so a resource opened in `new()` - socket, subscription, file handle - outlives the response. Anything touching `window`, timers or subscriptions belongs in an effect declared in `new()` - a host holds it until the owning component commits (`expressive-react/react.md`), so it never runs on the server.
 
-> **`new()` is for consumers and own-state.** Avoid it in reusable classes meant to be subclassed: it's a public method, so a subclass defining its own `new()` silently replaces yours. For internal init in a shippable base class, pass a trailing init callback to `super` - same phase as `new()`, but can't be clobbered:
+> **`new()` is for consumers and own-state.** Avoid it in reusable classes meant to be subclassed: it's an ordinary method, so a subclass defining its own `new()` silently replaces yours. For internal init in a shippable base class, pass a trailing init callback to `super` - same phase as `new()`, but can't be clobbered:
 >
 > ```ts
 > class Route extends Component {

@@ -35,7 +35,7 @@ Callbacks can return:
 - `() => void` - cleanup function, called on destroy.
 - `object` - merged as initial values.
 - `array` - flattened and re-processed.
-- `Promise` - holds `ready` and effects until it resolves. `.new()` still returns the instance at once; a rejection is reported to [`catch` handlers](#error-handling) with kind `setup`, then destroys it.
+- `Promise` - holds `ready` and effects until it resolves. `.new()` still returns the instance at once; a rejection is reported to [`catch` handlers](#error-handling) with kind `setup`, and the instance is destroyed.
 
 ### `Model.is(maybe)`
 
