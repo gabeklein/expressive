@@ -33,6 +33,7 @@ beforeEach(() => {
   main = document.body.appendChild(document.createElement('main'));
   caret = null;
   document.caretRangeFromPoint = () => caret;
+  Object.assign(document, { fonts: { ready: Promise.resolve() } });
   Selection.prototype.modify = function (_, direction, unit) {
     const { anchorNode, anchorOffset, focusNode, focusOffset } = this;
     const { length } = focusNode!.textContent!;
@@ -1394,8 +1395,8 @@ it('will show the last version there is once typing takes the place of others', 
   await app.is('One.2\n');
   clickAt('One', 'e');
   type('4');
-  app.editor.slide(0);
-  app.editor.slide(2);
+  app.editor.slide('to', 0);
+  app.editor.slide('to', 2);
   await app.is('On4e.2\n');
   expect(message()).toBe('');
 });
@@ -1404,7 +1405,7 @@ it('will say when a version cannot be shown', async () => {
   const app = await timeline();
 
   app.refuse.travel = ['No.'];
-  app.editor.slide(0);
+  app.editor.slide('to', 0);
   await vi.waitFor(() => expect(message()).toBe('No.'));
   expect(handle().getAttribute('aria-valuenow')).toBe('2');
 });
