@@ -12,3 +12,9 @@
 - It is read-only. Write to a class it joins.
 
 The docs and the error for listing one now call a subclass with no fields of its own an alias, not a view.
+
+Classes other than a `View` change too:
+
+- One whose fields can't be read, as with two on one column, throws on every read. Before, only the first threw and later reads went on without the rest.
+- A page's `Query` which fails to set up, or a class which can't be described to it, answers `Request failed.` with the cause kept on the server.
+- A page's `Query` refuses a name two served classes share as `invalid`, not `unknown`.
