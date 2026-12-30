@@ -1,5 +1,24 @@
 # @expressive/env
 
+## 0.3.0
+
+### Minor Changes
+
+- [#1007](https://github.com/gabeklein/expressive/pull/1007) [`3d9590d`](https://github.com/gabeklein/expressive/commit/3d9590d35a7bcbc4bec27fe4fb036b463fe2f2cb) `expressive env` writes the keys to a global type, `Expressive.Env`, which `Env` extends. An app gets them typed however `@expressive/env` was installed, where pnpm needed it as the app's own dependency. An `env.d.ts` from before still works, and the next run replaces it:
+
+  ```diff
+  - import "@expressive/env";
+  -
+  - declare module "@expressive/env" {
+  + declare namespace Expressive {
+  ```
+
+### Patch Changes
+
+- Updated dependencies [[`bfc0371`](https://github.com/gabeklein/expressive/commit/bfc0371030b1e64e6685177b8ea654e1b8a6c39d), [`2b657c3`](https://github.com/gabeklein/expressive/commit/2b657c370a4f341be9cdcb4049cb733a805f27fa), [`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/cli@0.5.0
+  - @expressive/mvc@0.101.0
+
 ## 0.2.4
 
 ### Patch Changes

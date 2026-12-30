@@ -1,5 +1,40 @@
 # @expressive/jsx
 
+## 0.3.0
+
+### Minor Changes
+
+- [#1041](https://github.com/gabeklein/expressive/pull/1041) [`c5a94ec`](https://github.com/gabeklein/expressive/commit/c5a94ec51ea6e88df0402db591a3d18a9f60fa22) `lineHeight` in a `Css` map takes px as a number: above 4 is px, so `lineHeight: 20` is `20px`. Up to 4 stays a ratio, as `1.5`. An inline `style` is unchanged.
+
+  Breaking: a number above 4 was a ratio. Write it as a string, `'6'`, to keep one.
+
+- [#1008](https://github.com/gabeklein/expressive/pull/1008) [`b3a70bd`](https://github.com/gabeklein/expressive/commit/b3a70bd6b3247190bea5fffc7807c6370fefc8a2) The innermost `<title>`, `<meta>` or canonical link wins. A page's tag replaces its layout's and `index.html`'s for the same `name` or `property`, whichever mounted first, and the one replaced leaves the document until the page unmounts. Prerendered pages and `renderToString` follow the same rule. A host's `portaled` is now also called when a portal updates, hides, shows and unmounts.
+
+### Patch Changes
+
+- [#1027](https://github.com/gabeklein/expressive/pull/1027) [`7f59cc6`](https://github.com/gabeklein/expressive/commit/7f59cc6a262b57676a7e887cf6ed774048d016a7) An async function used as a component says so when it fails, and names itself, in place of `Loader resolved no component.`
+
+- [#994](https://github.com/gabeklein/expressive/pull/994) [`489a6a6`](https://github.com/gabeklein/expressive/commit/489a6a6dd87c55c24d82f4c63a78f4bc9d885168) Elements passed to another host's render, such as `renderToString` inside a page, keep the `style()` rules of the component that wrote them.
+
+- [#1017](https://github.com/gabeklein/expressive/pull/1017) [`ec2e561`](https://github.com/gabeklein/expressive/commit/ec2e561b4e266935ccefa10febd640b6a003e659) A style macro used at the top of a `style()` map applies the rules it returns, where they were silently dropped. Later keys, layers and subclasses override them, and a `_Title` among them throws like any misplaced subcomponent key.
+
+- [#1011](https://github.com/gabeklein/expressive/pull/1011) [`8c2cc7c`](https://github.com/gabeklein/expressive/commit/8c2cc7c2ce8d4a903367954a387b6fdfc9b816b1) The root route's `Frame` can return the whole document - `<html>`, `<head>` and `<body>` around `{children}` - in place of an `index.html`.
+
+  - Every page opens in it, prerendered or not. In the browser its attributes and head tags stay live, as `<html lang={this.locale}>`.
+  - `<script src="./theme.ts">` in its head is bundled on its own and runs before the first paint, or after parsing with `type="module"`.
+  - `@expressive/dom`: `<html>`, `<head>` and `<body>` rendered below a container now stand for the document's own, where they made stray elements. `renderToString` takes `shell`, returning what they say.
+  - `@expressive/dev`: `Platform.page` is handed `document`, and `Built` has one, rendering what surrounds every page through the platform's `/render`.
+
+- [#927](https://github.com/gabeklein/expressive/pull/927) [`301796f`](https://github.com/gabeklein/expressive/commit/301796f2251270ddacd4b893ca6d053ededf3acd) `renderToString()`'s `css` prefixes each rule with a `/*depth,ordinal*/` comment, and its hashed class names change value - they no longer depend on how a host serializes declarations. `hydrate()` adopts that sheet instead of restyling the page: no class rewrites, no second copy of its rules, and later rules still insert in cascade order.
+
+- [#1044](https://github.com/gabeklein/expressive/pull/1044) [`1f9b92f`](https://github.com/gabeklein/expressive/commit/1f9b92f02e8b30950f1de7af4038aaab7824c890) A rule under two nested states of one element, as `':hover': { ':focus': { _title } }`, applies when the element is in both. Before, it matched only across a component nested inside itself.
+
+- [#1026](https://github.com/gabeklein/expressive/pull/1026) [`83fcacf`](https://github.com/gabeklein/expressive/commit/83fcacf337f5effa872785d4a1425f8203d6ab84) A `Portal`, `<title>`, `<meta>` or `<link>` which first appears while a `fallback` covers it stays off the page until the content shows, then takes its place among the others. A tag was missing from the head until the next render, and a portal showed early. Portals of nested boundaries, and of a fallback, now follow the boundary around them.
+
+- [#1035](https://github.com/gabeklein/expressive/pull/1035) [`84a2c51`](https://github.com/gabeklein/expressive/commit/84a2c51daf8b88375dfbcd7e7de528830d0efac2) A `Portal` on a page a navigation is still loading no longer shows over the current one. It appears with its page, in order.
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/mvc@0.101.0
+
 ## 0.2.4
 
 ### Patch Changes

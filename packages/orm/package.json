@@ -1,6 +1,6 @@
 {
   "name": "@expressive/orm",
-  "version": "0.30.0",
+  "version": "0.31.0",
   "description": "Entities on @expressive/mvc Model: driver contract, Query builder and an in-memory driver.",
   "keywords": [
     "orm",
@@ -64,6 +64,6 @@
     "tsdown": "^0.20.1"
   },
   "peerDependencies": {
-    "@expressive/mvc": "^0.100.0"
+    "@expressive/mvc": "^0.101.0"
   }
 }

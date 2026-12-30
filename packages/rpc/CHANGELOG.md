@@ -1,5 +1,27 @@
 # @expressive/rpc
 
+## 0.7.0
+
+### Minor Changes
+
+- [#1001](https://github.com/gabeklein/expressive/pull/1001) [`3d51b20`](https://github.com/gabeklein/expressive/commit/3d51b20e15076bb57c36a61e5a4bfec0adb958da) An instance a call returns, of a class served from a package, arrives as the client's class. The class's `toJSON()` gives what is sent; a static `fromServer(value)` on the class its `rpc-runtime` makes builds it - throw a promise to wait first. Without either, or where the page never uses the class, it arrives as a plain value. A client can't send one - the call is refused with a 400.
+
+- [#960](https://github.com/gabeklein/expressive/pull/960) [`943506b`](https://github.com/gabeklein/expressive/commit/943506b0b61fe64b89c158a68e0bfc417c4c6838) Add classes from a package: a package opts in with an `rpc-runtime` path in its `exports` - as with `jsx-runtime`, only generated code imports it - and a server module may then export a class extending an export of that module. The client's stub imports the base from `<pkg>/rpc-runtime`, whose `static client({ address, name }, send)` returns the client's class; the `static server({ address, name })` of the base the server imports runs once, in no request, and returns the function answering each `send` - one gated call, at the class's name in kebab case under its module. The rpc-runtime's exports are the remote bases - the package's other exports, and the app's own imports of the package, are as before.
+
+  Fix a stub's own names colliding with a module's exports: a call or error class named `call`, `at` or `define` no longer breaks its stub.
+
+### Patch Changes
+
+- [#993](https://github.com/gabeklein/expressive/pull/993) [`db7407c`](https://github.com/gabeklein/expressive/commit/db7407cf30db10c66267915e47e3b3fd351dbba7) Nothing below a gate runs once it calls `send()`, awaited or not. A gate that sent a refusal without awaiting it replied with it, but the route or call below could still run. `next()` after `send()` throws.
+
+- [#992](https://github.com/gabeklein/expressive/pull/992) [`136ee8e`](https://github.com/gabeklein/expressive/commit/136ee8e248d4e541d2d6da865f140482833e698e) An unexpected error a call or its gate throws is logged with `console.error` on the server, in dev and in a build. It was lost behind a build's generic 500. Errors the client receives by class - an `HttpError`, an exported `Error` class - are not logged, so `@expressive/dev` no longer logs an exported class `handle` throws on a call.
+
+  An error whose fields can't be sent, such as one that refers to itself, is logged with the reason and answers a 500. Thrown by a gate or `handle`, it made the request itself fail.
+
+- [#995](https://github.com/gabeklein/expressive/pull/995) [`c5898c1`](https://github.com/gabeklein/expressive/commit/c5898c12064a84c76d7eb4507147108de3b61c88) An error class's own field named `error` reaches the client - the class's name overwrote it. A field declared as `stack` no longer leaves the server.
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/mvc@0.101.0
+
 ## 0.6.2
 
 ### Patch Changes

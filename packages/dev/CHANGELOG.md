@@ -1,5 +1,106 @@
 # @expressive/dev
 
+## 0.10.0
+
+### Minor Changes
+
+- [#983](https://github.com/gabeklein/expressive/pull/983) [`3ad62b4`](https://github.com/gabeklein/expressive/commit/3ad62b455634c015f7c9665979b3b2167e34cbe9) Every module in `api/` but a `(name).ts` route follows one export rule. An `index.ts` may export calls beside its gate, and needs no gate. A module may re-export calls and `Error` classes of other `api/` modules, so an `api/index.ts` can collect them for the app - each is served where it is declared, under that module's gates. As before, only what the client imports is served.
+
+  An index exporting a call that a module on its path also exports, such as `api/orders/index.ts` and `api/orders.ts`, now fails when the client imports it. An index with no gate fails only if it exports nothing or misspells `default`, and dev refuses its folder's requests until it is fixed.
+
+- [#982](https://github.com/gabeklein/expressive/pull/982) [`e8ad42d`](https://github.com/gabeklein/expressive/commit/e8ad42da176d213369098efd2b93fd0ab6538157) `expressive dev` and `expressive dev build` take a project with only an `api/` folder - no `app/` or `app.tsx`. It serves its HTTP routes, gates, `handle` and `public/` files, and builds no client code. Calls still need a client that imports them.
+
+- [#991](https://github.com/gabeklein/expressive/pull/991) [`6bef014`](https://github.com/gabeklein/expressive/commit/6bef014efaac804177540aa37ea7e30a8f8bd07a) `Route` from `@expressive/dev` is now `@expressive/url`'s own class, extended for the routes files export. Drop `protected` from `Frame`, `Index`, `Default`, `Fallback` and `Catch` - TypeScript rejects it on them now:
+
+  ```diff
+  - protected Index() {
+  + Index() {
+  ```
+
+  - A route module may extend `Route` from either package. One extending a second installed copy's fails generation, naming the file.
+  - An overridden `render()` calling `super.render()` gets the matched route below, without the hooks.
+  - An override of `go()` receives the finished path where it was called with an object.
+  - `super.Default()` is gone: throw `NotFound` to defer to the route above.
+  - A Route rendered in code behaves as in `@expressive/url`. Without a `fallback` it shows nothing while it suspends, where it left that to the route above - `fallback={false}` restores that. A relative `Redirect` from `@expressive/dev` thrown below it resolves against the file route it is in.
+  - In development, a Route rendered in code that declares a hook or `pages` warns once per class: only the Route a file exports shows them.
+
+- [#989](https://github.com/gabeklein/expressive/pull/989) [`2bf4d49`](https://github.com/gabeklein/expressive/commit/2bf4d49ab48ff36aac9bdb74b770cf27d721f016) A package can now show an app's pages its own way. `@expressive/dev/command` exports `Platform`, a Model holding the package's options, its Vite plugins, what it sends for a page and what it does with a finished build, and `Dev`, the `expressive dev` command, which takes it by `Dev.for()`. `expressive()` takes a `Platform` class in a hand-written Vite config. All are unstable, for packages rather than apps. `expressive()` now returns an array of plugins: use it in `plugins` as before, and read the host's `api` from its first entry.
+
+  `expressive()` in a project's own Vite config now gives way to the host `expressive dev` adds, where both ran before.
+
+  Requires Vite 8.3, up from 8.0. After `expressive dev` restarts on a Vite config change, it no longer loads that config again for every edit to a route.
+
+- [#970](https://github.com/gabeklein/expressive/pull/970) [`7180c0e`](https://github.com/gabeklein/expressive/commit/7180c0e4247091697edca86e409d96d72393173c) Serve classes from a package in `api/` and `_` modules. A plain `api/` module, an `index.ts` or a `_` module may export a class extending one a package's `rpc-runtime` exports (`@expressive/rpc`'s classes from a package): the page imports it and gets the package's client class, in dev, the build and prerendering, on the node and fetch targets. Each use is one call at the module's path under the class's name in kebab case, behind the folder's gates, and only a class client code imports by name is served.
+
+  One another `api/` module re-exports is served where it is declared, under that folder's gates. A remote class in a route stays on the server, as its other exports do. One imported from below an `api/` `[name]` folder fails dev and the build.
+
+- [#939](https://github.com/gabeklein/expressive/pull/939) [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4) Routing comes from `@expressive/url`, which replaces `@expressive/router`. An app on this version must not keep importing `@expressive/router`: the two copies do not share context, so a `Link` or `Route` from the old one does not see dev's router.
+
+- [#1011](https://github.com/gabeklein/expressive/pull/1011) [`8c2cc7c`](https://github.com/gabeklein/expressive/commit/8c2cc7c2ce8d4a903367954a387b6fdfc9b816b1) The root route's `Frame` can return the whole document - `<html>`, `<head>` and `<body>` around `{children}` - in place of an `index.html`.
+
+  - Every page opens in it, prerendered or not. In the browser its attributes and head tags stay live, as `<html lang={this.locale}>`.
+  - `<script src="./theme.ts">` in its head is bundled on its own and runs before the first paint, or after parsing with `type="module"`.
+  - `@expressive/dom`: `<html>`, `<head>` and `<body>` rendered below a container now stand for the document's own, where they made stray elements. `renderToString` takes `shell`, returning what they say.
+  - `@expressive/dev`: `Platform.page` is handed `document`, and `Built` has one, rendering what surrounds every page through the platform's `/render`.
+
+- [#1031](https://github.com/gabeklein/expressive/pull/1031) [`0c9130a`](https://github.com/gabeklein/expressive/commit/0c9130a3ff0fca308915548ff8f7b33ecf1d2620) A Route's `Layout` hook is now `Frame`: it wraps what the route shows, up to the whole document at the root. Rename the method, and its `_Layout` styles to `_Frame`:
+
+  ```diff
+  - Layout({ children }) {
+  + Frame({ children }) {
+  ```
+
+  - `Prose` and `Docs` from `@expressive/mdx` renamed theirs too.
+  - A Route file still declaring `Layout` fails generation, naming the file.
+  - A component of your own named `Frame` on an `Mdx` route is now its frame - rename it.
+
+- [#1002](https://github.com/gabeklein/expressive/pull/1002) [`412c56c`](https://github.com/gabeklein/expressive/commit/412c56c61821a33380cf324c214e9f3edc07de2e) `@expressive/web` is now the one package a web app installs: pages, `api/`, calls, the JSX runtime, the Vite plugins and `expressive dev`. `@expressive/dev` keeps the server, the build and the scan of `app/`, and serves an `api/` alone.
+
+  An app with pages moves by its imports. Replace `@expressive/dev` with `@expressive/web` in `package.json`, `jsxImportSource`, `declare module` and every file - each entry keeps its name:
+
+  ```diff
+  - import { Link, Route } from "@expressive/dev";
+  + import { Link, Route } from "@expressive/web";
+  ```
+
+  - `expressive dev` and `expressive dev build` work as before. With pages and only `@expressive/dev` installed they stop, naming `@expressive/web`.
+  - `@expressive/dev` no longer exports `Link`, `NavLinks`, the styling and rendering names, `/jsx-runtime` or `/jsx-dev-runtime`, and no longer depends on `@expressive/dom`.
+  - `expressive()` from `/vite` includes hot reload. Remove `hot()` from `@expressive/dom/vite` beside it: with both, the page fails to load.
+  - `runBuild` from `@expressive/dev/vite` takes a platform in place of `html`, which moved to `@expressive/web/vite`'s.
+  - `@expressive/mdx` runs on `@expressive/web`, still picked up where it is installed.
+
+### Patch Changes
+
+- [#977](https://github.com/gabeklein/expressive/pull/977) [`4a85fdc`](https://github.com/gabeklein/expressive/commit/4a85fdcd62a85659812b9d49cfe09e118dc5ddcf) In dev, a file or folder in `api/` named with `"`, `:`, `*`, `#`, `?`, `%` or `\` fails generation, as a route name already did.
+
+  In dev, a route module may build a `Query` on a server module's class at module scope, and one reading that class's statics as it loads fails naming the static.
+
+- [#1042](https://github.com/gabeklein/expressive/pull/1042) [`9fc9ac1`](https://github.com/gabeklein/expressive/commit/9fc9ac1d6eb1efcb00fa7c9d25b0f9325aba8b33) `expressive dev` stays on the port `index.ts` sets when Vite restarts, as it does after an edit to `vite.config.ts`, instead of moving to Vite's own.
+
+- [#1005](https://github.com/gabeklein/expressive/pull/1005) [`5af03f0`](https://github.com/gabeklein/expressive/commit/5af03f06dc8a32c8d71c37ff22b0983ba3c9a835) `expressive dev` under pnpm no longer prints "Failed to resolve dependency" for the `/dom` and `/jsx` runtimes. Its help no longer assumes the project has pages.
+
+- [#1036](https://github.com/gabeklein/expressive/pull/1036) [`3c95710`](https://github.com/gabeklein/expressive/commit/3c95710592a0b56023ed820b2cb65ebd5e601c71) Adding, removing or renaming a Route's `Frame`, `Index` or `Default` in development applies in place, or reloads where the open path depends on the `Default`. Removing one broke the page until a reload.
+
+- [#992](https://github.com/gabeklein/expressive/pull/992) [`136ee8e`](https://github.com/gabeklein/expressive/commit/136ee8e248d4e541d2d6da865f140482833e698e) An unexpected error a call or its gate throws is logged with `console.error` on the server, in dev and in a build. It was lost behind a build's generic 500. Errors the client receives by class - an `HttpError`, an exported `Error` class - are not logged, so `@expressive/dev` no longer logs an exported class `handle` throws on a call.
+
+  An error whose fields can't be sent, such as one that refers to itself, is logged with the reason and answers a 500. Thrown by a gate or `handle`, it made the request itself fail.
+
+- [#1025](https://github.com/gabeklein/expressive/pull/1025) [`32efb9e`](https://github.com/gabeklein/expressive/commit/32efb9ef43447a3071df279aa8089384b1f90d4e) A page a `Frame` places with `<Route to="name" />` is no longer rebuilt, losing what was typed in it, when a conditional element ahead of it appears or goes.
+
+- [#1043](https://github.com/gabeklein/expressive/pull/1043) [`b2b15d8`](https://github.com/gabeklein/expressive/commit/b2b15d82bb1a523153477545f5b5668d1bdfbd64) In dev, `api/` keeps working after its database tables are edited. A changed field or method on one could fail every query across a relation until the server restarted, any edit could fail with `already has assigned connection` where tables and connection sit in separate files, and `on` hooks could run twice.
+
+  For now, an edit to server code reloads all of the app's server modules, in-memory state included, where one to a module exporting only classes used to patch them in place. Classes in the browser still are.
+
+- [#1015](https://github.com/gabeklein/expressive/pull/1015) [`598740c`](https://github.com/gabeklein/expressive/commit/598740c676cf486498ece678ea1f0dd52237401b) An app compiles JSX source from another package, such as a monorepo's shared components, where that package doesn't install `@expressive/web` or `@expressive/mvc`. Under pnpm's and Bun's isolated installs it failed to resolve `@expressive/web/jsx-runtime`. Every package the app bundles now shares the app's own copy of each, one with another version installed too.
+- Updated dependencies [[`7f59cc6`](https://github.com/gabeklein/expressive/commit/7f59cc6a262b57676a7e887cf6ed774048d016a7), [`489a6a6`](https://github.com/gabeklein/expressive/commit/489a6a6dd87c55c24d82f4c63a78f4bc9d885168), [`ec2e561`](https://github.com/gabeklein/expressive/commit/ec2e561b4e266935ccefa10febd640b6a003e659), [`bfc0371`](https://github.com/gabeklein/expressive/commit/bfc0371030b1e64e6685177b8ea654e1b8a6c39d), [`2b657c3`](https://github.com/gabeklein/expressive/commit/2b657c370a4f341be9cdcb4049cb733a805f27fa), [`c5a94ec`](https://github.com/gabeklein/expressive/commit/c5a94ec51ea6e88df0402db591a3d18a9f60fa22), [`8c2cc7c`](https://github.com/gabeklein/expressive/commit/8c2cc7c2ce8d4a903367954a387b6fdfc9b816b1), [`3d9590d`](https://github.com/gabeklein/expressive/commit/3d9590d35a7bcbc4bec27fe4fb036b463fe2f2cb), [`db7407c`](https://github.com/gabeklein/expressive/commit/db7407cf30db10c66267915e47e3b3fd351dbba7), [`301796f`](https://github.com/gabeklein/expressive/commit/301796f2251270ddacd4b893ca6d053ededf3acd), [`b3a70bd`](https://github.com/gabeklein/expressive/commit/b3a70bd6b3247190bea5fffc7807c6370fefc8a2), [`136ee8e`](https://github.com/gabeklein/expressive/commit/136ee8e248d4e541d2d6da865f140482833e698e), [`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`1f9b92f`](https://github.com/gabeklein/expressive/commit/1f9b92f02e8b30950f1de7af4038aaab7824c890), [`83fcacf`](https://github.com/gabeklein/expressive/commit/83fcacf337f5effa872785d4a1425f8203d6ab84), [`84a2c51`](https://github.com/gabeklein/expressive/commit/84a2c51daf8b88375dfbcd7e7de528830d0efac2), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4), [`c5898c1`](https://github.com/gabeklein/expressive/commit/c5898c12064a84c76d7eb4507147108de3b61c88), [`3d51b20`](https://github.com/gabeklein/expressive/commit/3d51b20e15076bb57c36a61e5a4bfec0adb958da), [`943506b`](https://github.com/gabeklein/expressive/commit/943506b0b61fe64b89c158a68e0bfc417c4c6838), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4)]:
+  - @expressive/jsx@0.3.0
+  - @expressive/cli@0.5.0
+  - @expressive/env@0.3.0
+  - @expressive/rpc@0.7.0
+  - @expressive/mvc@0.101.0
+  - @expressive/url@0.14.0
+  - @expressive/inspect@0.6.11
+
 ## 0.9.0
 
 ### Minor Changes
