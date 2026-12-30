@@ -20,7 +20,7 @@ export const CALL = "call.ts";
 /** Named route exports that no longer count, and what replaced each. */
 const REMOVED: Record<string, string> = {
   Page: "Index() on the Route",
-  Layout: "Layout() on the Route",
+  Layout: "Frame() on the Route",
   Loading: "Fallback() on the Route",
   Catch: "Catch() on the Route",
   Params: "a [name] folder or file on the route's path - [id]/ or [id].tsx",
@@ -709,6 +709,7 @@ function read(name: string, loaded: Loaded, leaf: boolean, platform: string): Pa
     if (unlisted) throw new Error(`${name}: ${unlisted}`);
     if (Object.prototype.hasOwnProperty.call(sample, "params"))
       throw new Error(`${name}: a params field is gone - a param is a [name] folder or file on the route's path, [id]/ or [id].tsx, and the route takes it as a field: id = "".`);
+    if ("Layout" in sample) throw new Error(`${name}: Layout is now Frame - rename it, and _Layout in its styles.`);
     if (label !== undefined && typeof label != "string") throw new Error(`${name}: label must be a string.`);
 
     return {

@@ -9,7 +9,7 @@ import { NotFound, Redirect } from "@expressive/rpc";
 import { catches } from "./route";
 import { Router } from "./router";
 
-type Load = (source: { default?: unknown }, file: string) => typeof Route;
+type Load = (source: { default?: unknown }, file: string, used?: Set<string>, bound?: undefined, rest?: boolean, names?: string[]) => typeof Route;
 
 const load = (Router as unknown as Record<symbol, Load>)[Symbol.for("@expressive/dev#route")];
 const files = (Router as unknown as Record<symbol, <T>(tree: T) => T>)[Symbol.for("@expressive/dev#files")];
@@ -118,7 +118,7 @@ it("will not warn of a frame without its children on the server", async () => {
   const warn = vi.spyOn(console, "warn");
 
   class Frame extends Route {
-    Layout() {
+    Frame() {
       return <nav>frame</nav>;
     }
   }
@@ -211,7 +211,7 @@ it("will serve the pages a Route keeps as it is built, and a 404 for one it with
       this.pages = ["a"];
     }
 
-    Layout(props: { children?: Component.Node }) {
+    Frame(props: { children?: Component.Node }) {
       return <main>{props.children}</main>;
     }
   }
@@ -232,6 +232,27 @@ it("will serve the pages a Route keeps as it is built, and a 404 for one it with
 
   expect((await serve("/docs/a")).html.replace(/<!--.*?-->/g, "")).toContain("<main><h1>a</h1></main>");
   await expect(serve("/docs/admin")).rejects.toBeInstanceOf(NotFound);
+});
+
+it("will keep what a placing layout's document leaves to its body inside it", async () => {
+  const serve = (Frame: Route["Frame"]) => {
+    const Site = class extends Route {};
+
+    Site.prototype.Frame = Frame;
+
+    return renderToString(
+      <Router path="/nowhere">
+        <Route as={load({ default: Site }, "app/index.tsx", undefined, undefined, false, ["a"])}>
+          <Route to="a" as={() => <h1>a</h1>} />
+          <Route none as={() => { throw new NotFound(); }} />
+        </Route>
+      </Router>,
+      { shell: "only" },
+    );
+  };
+
+  await expect(serve(({ children }) => <html lang="fr"><head /><body><Route to="a" />{children}</body></html>)).resolves.toMatchObject({ shell: { html: ` lang="fr"` } });
+  await expect(serve(({ children }) => <html><Route to="a" />{children}</html>)).rejects.toBeInstanceOf(NotFound);
 });
 
 it("will not mount the routes of a folder the path is not in", async () => {

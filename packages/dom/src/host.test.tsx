@@ -229,12 +229,136 @@ describe('head elements', () => {
     shell.remove();
   });
 
-  it('will keep head elements in a head element it renders', () => {
-    const root = attached();
-    const unmount = render(<head><title>Inner</title></head>, root);
+  it('will give the document what html, head and body elements say, their content in place', async () => {
+    class Layout extends Component {
+      lang = 'en';
+      theme?: string = 'dark';
 
-    expect(root.querySelector('head > title')!.textContent).toBe('Inner');
+      render() {
+        return (
+          <html lang={this.lang} className="app">
+            <head><title>Site</title><script src="/x.js" /></head>
+            <body data-theme={this.theme}><main>hi</main></body>
+          </html>
+        );
+      }
+    }
+
+    document.documentElement.lang = 'de';
+
+    const [layout, root, release] = mount(Layout);
+    const { body, documentElement: html } = document;
+
+    expect(root.querySelector('html, head, body, script')).toBeNull();
+    expect(root.textContent).toBe('hi');
+    expect([document.title, html.lang, html.className, body.dataset.theme]).toEqual(['Site', 'en', 'app', 'dark']);
+    expect(document.querySelector('script')).toBeNull();
+
+    layout.lang = 'fr';
+    layout.theme = undefined;
+    await flushMicrotasks();
+    expect([html.lang, body.hasAttribute('data-theme')]).toEqual(['fr', false]);
+
+    release();
+    expect([html.lang, html.hasAttribute('class'), document.title]).toEqual(['de', false, '']);
+    html.removeAttribute('lang');
+  });
+
+  it('will add its class to those a script gave the document, and let the innermost say the rest', async () => {
+    const { documentElement: html } = document;
+
+    html.className = 'site dark';
+
+    class Inner extends Component {
+      tone?: string = 'red';
+      render() { return <html lang="fr" data-tone={this.tone}><i>in</i></html>; }
+    }
+
+    class Outer extends Component {
+      name = 'site';
+      shown = true;
+      render() { return <html lang="en" className={this.name} data-a="1">{this.shown && <Inner is={(is) => void (inner = is)} />}</html>; }
+    }
+
+    let inner!: Inner;
+    const [outer, , release] = mount(Outer);
+    const said = () => [html.lang, html.className, html.dataset.a, html.dataset.tone];
+
+    expect(said()).toEqual(['fr', 'site dark', '1', 'red']);
+
+    outer.name = 'page dark';
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', 'red']);
+
+    outer.name = 'page';
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', 'red']);
+
+    inner.tone = undefined;
+    await flushMicrotasks();
+    expect(said()).toEqual(['fr', 'dark page', '1', undefined]);
+
+    outer.shown = false;
+    await flushMicrotasks();
+    expect(html.lang).toBe('en');
+
+    release();
+    expect([html.className, html.hasAttribute('lang'), html.hasAttribute('data-a')]).toEqual(['dark', false, false]);
+    html.removeAttribute('class');
+  });
+
+  it('will keep its head and html as they update behind a fallback', async () => {
+    const [Lazy, loaded] = lazy<{ default: () => Component.Node }>();
+
+    class Page extends Component {
+      name = 'one';
+      show = false;
+      fallback = <i>wait</i>;
+
+      render() {
+        return <html lang={this.name}><head><title>{this.name}</title></head><body>{this.show && <Lazy />}</body></html>;
+      }
+    }
+
+    const [page, root, release] = mount(Page);
+
+    page.show = true;
+    await flushMicrotasks();
+    page.name = 'two';
+    await flushMicrotasks();
+    expect(root.textContent).toBe('wait');
+
+    loaded.resolve({ default: () => <b>ready</b> });
+    await flushMicrotasks();
+    expect([root.textContent, document.title, document.documentElement.lang]).toEqual(['ready', 'two', 'two']);
+    expect(document.querySelectorAll('title')).toHaveLength(1);
+
+    release();
+  });
+
+  it('will leave html, head and body elements of a whole document as they are', () => {
+    const other = document.implementation.createHTMLDocument();
+
+    other.documentElement.remove();
+
+    const unmount = render(<html lang="en"><head><title>Whole</title></head><body>hi</body></html>, other as any);
+
+    expect(other.documentElement.lang).toBe('en');
+    expect(other.querySelector('html > head > title')!.textContent).toBe('Whole');
+    expect(other.body.textContent).toBe('hi');
     unmount();
+  });
+
+  it('will not repeat a link the document already has', () => {
+    document.head.innerHTML = '<link rel="stylesheet" href="/x.css">';
+
+    const root = attached();
+    const unmount = render(<><link rel="stylesheet" href="/x.css" /><link rel="stylesheet" href="/y.css" /></>, root);
+
+    expect([...document.head.querySelectorAll('link')].map((each) => each.getAttribute('href')).sort()).toEqual(['/x.css', '/y.css']);
+    unmount();
+    expect(document.head.innerHTML).toBe('<link rel="stylesheet" href="/x.css">');
+    document.head.innerHTML = '';
   });
 
   it('will keep microdata and shadow root elements in place', () => {

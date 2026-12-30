@@ -1610,6 +1610,23 @@ describe("template", () => {
     expect(query).toThrow("Parameter 0 is already defined.");
   })
 
+  it("will throw for an argument where one value can't go", () => {
+    const only = "A Query argument stands for one value - it can't be a list, row, limit, option or text, or part of one.";
+    const using = (then: (where: Query.Where, foo: Query.From<Foo>, arg: any) => void) =>
+      expect(() => Query(where => (arg: any) => then(where, where(Foo), arg)));
+
+    using((where, foo, arg) => where(foo).match(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo).update(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).in(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).over("a", arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).equal({ is: [arg] } as any)).toThrow(only);
+    using((where, foo, arg) => where(foo).update({ first: { is: arg } as any })).toThrow(only);
+    using((where, _, arg) => where(arg)).toThrow(only);
+    using((where, _, arg) => where(Foo, arg)).toThrow(only);
+    using((where, _, arg) => where(`lower(${arg})`)).toThrow(only);
+    using((where, _, arg) => where(Foo, { first: arg, last: "", color: "" }, { first: "", last: "", color: "" })).toThrow(only);
+  })
+
   it("will send data as a parameter", async () => {
     await ready;
     const query = Query(where => (color: string) => {

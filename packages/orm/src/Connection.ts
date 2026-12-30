@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 
 import type { Builder } from './query/Builder';
 import type { Query } from './query/Query';
-import { Field, match, plain, row } from './Field';
+import { Field, match, row, scoped } from './Field';
 import type { Type } from './Type';
 
 declare namespace Connection {
@@ -120,6 +120,8 @@ let latest: Connection | undefined;
 function check(target: Function, type: Query.Table){
   const codecs = Reflect.get(target.prototype, "codecs") as Codecs | undefined;
 
+  scoped(type);
+
   if (type.hasOwnProperty('connection'))
     throw new Error(`Type ${type.name} already has assigned connection.`);
 
@@ -174,7 +176,7 @@ function bound(type: Query.Table){
 }
 
 function hooked(connection: Connection, table: string, key: Hook){
-  const found: [Registered, Query.Table[]][] = [];
+  const found: [Registered, Query.Table][] = [];
   let types: Set<Query.Table> | undefined;
 
   for (const entry of REGISTERED) {
@@ -187,9 +189,9 @@ function hooked(connection: Connection, table: string, key: Hook){
       (used === type || type.isPrototypeOf(used)) && bound(used) === connection && (used as Type.Class).ref === table
     );
 
-    const used = [...new Set([type, ...types ||= connection._types()])].filter(covers);
+    const used = [type, ...types ||= connection._types()].find(covers);
 
-    if (used.length)
+    if (used)
       found.push([entry, used]);
   }
 
@@ -205,34 +207,13 @@ function hook(connection: Connection){
     return found.length ? run(found, key, table, act, id, data) : act();
   }
 
-  async function run<R>(found: [Registered, Query.Table[]][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
+  async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const after: (() => unknown)[] = [];
-    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1][0].fields.get("id")!, id), 1))[0];
+    const raw = id === undefined ? data : (await connection.select(table, match(found[0][1].fields.get("id")!, id), 1))[0];
 
     if (raw)
-      for (const [{ handler }, used] of found) {
-        let fields: Map<string, Field> | undefined;
-        const args: Record<string, any>[] = [];
-
-        for (const type of used) {
-          const { subset = {} } = type as Type.Class;
-          const current = await row(type.fields, raw);
-
-          const apart = (key: string) => {
-            const field = type.fields.get(key);
-            return !field || plain(field, current[key]) !== plain(field, subset[key]);
-          };
-
-          if (Object.keys(subset).some(apart))
-            continue;
-
-          fields = type.fields;
-          args.push(current);
-          break;
-        }
-
-        if (!fields)
-          continue;
+      for (const [{ handler }, { fields }] of found) {
+        const args: Record<string, any>[] = [await row(fields, raw)];
 
         if (id !== undefined && data)
           args.push(await row(fields, { ...raw, ...data }));

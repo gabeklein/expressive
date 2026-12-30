@@ -26,20 +26,20 @@ declare module "@expressive/url" {
      */
     pages?: string[];
 
-    /** The level's frame - `children` is what the route resolved to: its `Index`, the matched file route below, or its `Default`. */
-    Layout?(props: { children?: Component.Node }): Component.Node;
+    /** Wraps what the level shows - `children` is what the route resolved to: its `Index`, the matched file route below, or its `Default`. */
+    Frame?(props: { children?: Component.Node }): Component.Node;
 
     /** Content at the route's own path - a leaf's whole page. */
     Index?(): Component.Node;
 
     /**
-     * What the route shows where nothing below it matches, inside its `Layout` - `path` is the unmatched rest.
+     * What the route shows where nothing below it matches, inside its `Frame` - `path` is the unmatched rest.
      *
      * Declaring it claims every path below the route. Without it the route above answers.
      */
     Default?(props: { path: string }): Component.Node;
 
-    /** Shown while what `Layout` frames suspends, inside it - and in place of the route while its own data does, unless `fallback` is set. */
+    /** Shown while what `Frame` wraps suspends, inside it - and in place of the route while its own data does, unless `fallback` is set. */
     Fallback?(): Component.Node;
 
     /** Shown for an error below in place of the route, until the path changes or `reset()`. Unused where the class declares `catch()`. */

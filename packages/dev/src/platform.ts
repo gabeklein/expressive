@@ -23,7 +23,7 @@ export abstract class Platform extends Model {
    * - `/client` exports `start(App, preload?)`, which shows the app, and `Root`, the `Route` around its pages, for a 404 and an error nothing caught.
    * - `/jsx-runtime` and `/jsx-dev-runtime` are its JSX.
    * - `/server`, `/fetch` and `/node` re-export this package's.
-   * - `/render`, needed only to read `Built.pages`, exports `render(node, { signal })`, whose result becomes a page's `output`.
+   * - `/render`, needed only to read pages or the document, exports `render(node, { signal, document })`, whose result becomes a page's `output`. With `document` true it is to stop where a page's content begins, resolving what surrounds every page.
    */
   abstract name: string;
 
@@ -41,8 +41,10 @@ export abstract class Platform extends Model {
    * It is asked after gates and `handle`, which can change the response.
    * Its status is replaced: 200, or 404 where no route matches. `Vary: Accept` is added.
    * Without this, no address is a page.
+   *
+   * `document` renders what surrounds every page, as `Built.document` does. It is kept until an edit, which a rejection is too.
    */
-  page?(url: string): Promise<Response>;
+  page?(url: string, document: () => Promise<unknown>): Promise<Response>;
 
   /**
    * Called when `dist/client` and `dist/server` are written, if the project has pages.
@@ -56,6 +58,12 @@ export abstract class Platform extends Model {
 export interface Built {
   /** Absolute path of `dist/client`. */
   dir: string;
+  /**
+   * Render what surrounds every page - the root route's own output, or a one-page app's component - as `/render` resolves it with `document`.
+   *
+   * Resolves `undefined` where nothing surrounds them. Rejects with the first error, as when it calls the server.
+   */
+  document(): Promise<unknown>;
   /**
    * Render each static page, one at a time as it is read.
    *

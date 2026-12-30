@@ -3,7 +3,7 @@
 "@expressive/mdx": minor
 ---
 
-`Route` from `@expressive/dev` is now `@expressive/url`'s own class, extended for the routes files export. Drop `protected` from `Layout`, `Index`, `Default`, `Fallback` and `Catch` - TypeScript rejects it on them now:
+`Route` from `@expressive/dev` is now `@expressive/url`'s own class, extended for the routes files export. Drop `protected` from `Frame`, `Index`, `Default`, `Fallback` and `Catch` - TypeScript rejects it on them now:
 
 ```diff
 - protected Index() {

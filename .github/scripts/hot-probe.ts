@@ -1965,7 +1965,7 @@ async function routeHooks() {
 export default class Counter extends Route {
   count = 0;
 
-  Layout({ children }) {
+  Frame({ children }) {
     return <section><h1>${frame}</h1>{children}<aside><Route to="log" /></aside></section>;
   }
 
@@ -2027,7 +2027,7 @@ export default class Counter extends Route {
     if ((await browser.eval('window.__probe')) != 'alive') throw new Error('a hook edit reloaded the page');
 
     ok = true;
-    console.log("PASS [dev] a Route's Index, Layout and Default edited - the route keeps its state and its placements, without a reload");
+    console.log("PASS [dev] a Route's Index, Frame and Default edited - the route keeps its state and its placements, without a reload");
   } catch (error) {
     console.log(`FAIL [dev] Route hook edit - ${error instanceof Error ? error.message : error}`);
   } finally {
@@ -2080,7 +2080,7 @@ export default function () {
 export default class Section extends Route {
   count = 0;
 
-  Layout({ children }) {
+  Frame({ children }) {
     return <section><button id="count" onClick={() => this.count++}>{this.count}</button>{children}</section>;
   }
 }

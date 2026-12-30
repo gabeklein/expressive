@@ -499,6 +499,111 @@ describe('hydrate', () => {
     expect(select.value).toBe('b');
   });
 
+  it('will adopt markup below html and body elements, and the head they came with', async () => {
+    const Icons = () => <link rel="icon" href="/i.svg" />;
+    const Page = () => <><title>Page</title><h1>hi</h1></>;
+    const App = () => (
+      <html lang="en" className="app">
+        <head><title>Site</title><Icons /></head>
+        <body><main><Page /></main></body>
+      </html>
+    );
+    const { html, head } = await renderToString(<App />, { shell: true });
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+    document.documentElement.className = 'app';
+
+    const main = root.querySelector('main');
+    const unmount = hydrate(<App />, root);
+
+    expect(root.querySelector('main')).toBe(main);
+    expect(root.innerHTML).toBe(html);
+    expect(document.head.innerHTML.replace(/<!--.*?-->/g, '')).toBe(head);
+    expect(document.documentElement.lang).toBe('en');
+
+    unmount();
+    expect(document.head.innerHTML).toBe('');
+    expect(document.documentElement.hasAttribute('lang')).toBe(false);
+    expect(document.documentElement.hasAttribute('class')).toBe(false);
+  });
+
+  it('will take a stylesheet from the server and drop it with the page, though the head changes before it loads', async () => {
+    class Page extends Component {
+      title = 'a';
+      render() { return <><link rel="stylesheet" href="data:text/css," /><title>{this.title}</title></>; }
+    }
+
+    let page!: Page;
+    const App = () => <Page is={(is) => void (page = is)} />;
+    const { html, head } = await renderToString(<App />);
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+
+    const unmount = hydrate(<App />, root);
+    const sheets = () => document.head.querySelectorAll('link');
+
+    page.title = 'b';
+    await flushMicrotasks();
+    expect(sheets()).toHaveLength(2);
+
+    sheets().forEach((each) => each.dispatchEvent(new Event('load')));
+    expect(sheets()).toHaveLength(1);
+
+    unmount();
+    expect(sheets()).toHaveLength(0);
+  });
+
+  it('will drop what the server wrote on the document once nothing says it', async () => {
+    class Layout extends Component {
+      tone?: string = 'red';
+      name?: string = 'site';
+      render() { return <html data-tone={this.tone} data-theme="light" className={this.name}><i /></html>; }
+    }
+
+    let layout!: Layout;
+    const App = () => <Layout is={(is) => void (layout = is)} />;
+    const { html } = await renderToString(<App />, { shell: true });
+    const root = attached();
+    const { documentElement: to } = document;
+
+    root.innerHTML = html;
+    to.dataset.tone = 'red';
+    to.dataset.theme = 'dark';
+    to.className = 'site early';
+
+    const unmount = hydrate(<App />, root);
+
+    expect([to.className, to.dataset.theme]).toEqual(['site early', 'light']);
+
+    layout.tone = layout.name = undefined;
+    await flushMicrotasks();
+    expect([to.hasAttribute('data-tone'), to.className]).toEqual([false, 'early']);
+
+    unmount();
+    expect([to.className, to.dataset.theme]).toEqual(['early', 'dark']);
+    to.removeAttribute('class');
+    to.removeAttribute('data-theme');
+  });
+
+  it('will drop a stylesheet from the server where the page leaves before it loads', async () => {
+    const App = () => <link rel="stylesheet" href="data:text/css," />;
+    const { html, head } = await renderToString(<App />);
+    const root = attached();
+
+    root.innerHTML = html;
+    document.head.innerHTML = head;
+
+    const unmount = hydrate(<App />, root);
+
+    expect(document.head.querySelectorAll('link')).toHaveLength(2);
+    unmount();
+    expect(document.head.querySelectorAll('link')).toHaveLength(0);
+  });
+
   it('will replace the server copy of a head element', async () => {
     const node = () => <div><title>Page</title><meta name="description" content="about" /></div>;
     const { head, html } = await renderToString(node());

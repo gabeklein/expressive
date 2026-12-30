@@ -64,9 +64,9 @@ describe("launch", { timeout: 30_000 }, () => {
     const root = project({
       "app/index.tsx": `
         import { Route, style } from "@expressive/web";
-        function Layout(props) { return <main><title>Site</title>{props.children}</main>; }
-        style(Layout, { color: "teal" });
-        export default class Site extends Route { Layout(props) { return <Layout>{props.children}</Layout>; } Index() { return <h1>home</h1>; } }
+        function Frame(props) { return <main><title>Site</title>{props.children}</main>; }
+        style(Frame, { color: "teal" });
+        export default class Site extends Route { Frame(props) { return <Frame>{props.children}</Frame>; } Index() { return <h1>home</h1>; } }
       `,
       "app/(about).tsx": `export default () => <h2>about</h2>;`,
       "app/(blog)/[slug].tsx": `
@@ -89,8 +89,8 @@ describe("launch", { timeout: 30_000 }, () => {
     const about = await output(renderer.render("/about"));
 
     expect(about.head).toBe("<title>Site</title>");
-    expect(about.css).toMatch(/^\/\*0,-0\.5\*\/\.Layout-\w+\{color: teal;\}$/);
-    expect(about.html).toMatch(/<main class="Layout-\w+">.*<h2>about<\/h2>.*<\/main>/);
+    expect(about.css).toMatch(/^\/\*0,-0\.5\*\/\.Frame-\w+\{color: teal;\}$/);
+    expect(about.html).toMatch(/<main class="Frame-\w+">.*<h2>about<\/h2>.*<\/main>/);
     expect(about.html).not.toContain("<h1>");
 
     renderer.close();
@@ -305,6 +305,41 @@ describe("launch", { timeout: 30_000 }, () => {
     expect(await renderer.paths()).toEqual(["/"]);
     expect(await html(renderer.render("/"))).toContain("<p>solo</p>");
     renderer.close();
+  });
+
+  it("will render what surrounds every page alone, never running one", async () => {
+    const LAYOUT = (body: string) => `<html lang="en"><head><title>Site</title></head><body>${body}</body></html>`;
+    const document = async (files: Record<string, string>) => {
+      const renderer = await launch(project(files));
+
+      try {
+        return (await renderer.document()) as Rendered | undefined;
+      } finally {
+        renderer.close();
+      }
+    };
+    const root = (body: string) => `
+      import { Route } from "@expressive/dev";
+      import { set } from "@expressive/mvc";
+      import { user } from "../api/user";
+      export default class Site extends Route { ${body} }
+    `;
+    const files = { "api/user.ts": `export async function user() { return "ada"; }`, "app/(about).tsx": `export default () => { throw new Error("ran"); };` };
+    const shell = { html: ' lang="en"', body: "", head: "" };
+
+    const [routed, alone, page, server, broken] = await Promise.all([
+      document({ ...files, "app/index.tsx": root(`Frame({ children }) { return ${LAYOUT("{children}")}; } Index() { throw new Error("ran"); }`) }),
+      document({ "app.tsx": `const Page = () => { throw new Error("ran"); }; export default () => ${LAYOUT("<Page />")};` }),
+      document({ "app/index.tsx": `export default () => ${LAYOUT("home")};`, "app/(about).tsx": `export default () => <p>about</p>;` }),
+      document({ ...files, "app/index.tsx": root(`me = set(() => user()); Frame() { return ${LAYOUT("").replace("Site", "{this.me}")}; }`) }).catch(error => error),
+      document({ ...files, "app/index.tsx": root(`Frame() { throw new Error("no window"); }`) }).catch(error => error),
+    ]);
+
+    expect(routed).toMatchObject({ head: "<title>Site</title>", shell });
+    expect(alone).toMatchObject({ head: "<title>Site</title>", shell });
+    expect(page).toBeUndefined();
+    expect(server).toEqual(new Error("Remote calls do not run at build."));
+    expect(broken).toEqual(new Error("no window"));
   });
 
   it("will clean up if the bundle fails to build", async () => {

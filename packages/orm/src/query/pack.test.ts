@@ -316,6 +316,22 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will run a template with arguments in math and a list", async () => {
+    const { posts } = await seeded();
+
+    const over = Query((where: Any, fn: Any) => (by: Any, one: Any, two: Any) => {
+      const post = where(posts);
+
+      where(post.views).over(fn.add(post.id, by));
+      where(post.id).in([one, two]);
+
+      return post.title;
+    });
+
+    await expect(over(2, 1, 3)).resolves.toEqual(["One"]);
+    await expect(over(-9, 2, 3)).resolves.toEqual(["Two", "Three"]);
+  })
+
   it("will keep to rows a nullable relation matched", async () => {
     const { posts, authors } = await seeded();
 
@@ -408,18 +424,9 @@ describe("client query", () => {
     expect(rows).toEqual([{ title: "Three", other: "Ann", maybe: undefined }]);
   })
 
-  it("will scope each table by its class's rule and subset", async () => {
+  it("will scope each table by its class's rule", async () => {
     const { db, Author, Post, posts } = world();
 
-    class Mine extends Ruled {
-      static table = "post";
-      static subset = { views: 5 };
-      title = str();
-      views = num();
-    }
-
-    Memory.new({ Mine });
-    Mine.read = () => true;
     Author.read = () => ({ org: 1 });
     Post.read = () => ({ made: new Date(1), author: { id: 1 } }) as Any;
 
@@ -439,13 +446,6 @@ describe("client query", () => {
     });
 
     expect(rows).toEqual([{ title: "One", by: "Ann" }, { title: "Three", by: "Ann", editor: "Ann" }]);
-
-    const mine: Any = Thin["client"]({ address: "", name: "Mine" }, async (body: unknown) => structuredClone(await Mine["server"](AT)(structuredClone(body))));
-
-    await Mine.insert({ title: "a" } as Any);
-    await Mine.connection.insert("post", { title: "b", views: 6 });
-
-    await expect(Query((where: Any) => where(mine).title)).resolves.toEqual(["a"]);
   })
 
   it("will wait for a class's schema, then build", async () => {
