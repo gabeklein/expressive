@@ -1,6 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 
 import { ambient, Connection, forget, HOOKED, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { daily, daylong } from './day';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
@@ -578,6 +579,7 @@ abstract class Type extends Model {
   /**
    * What `JSON.stringify` and a server function's reply send for this entity - its `columns`, less any a client can't read, an empty one as `null`.
    *
+   * A calendar day goes as `YYYY-MM-DD`.
    * Leaves out a column marked `internal` or `{ read: false }`; a key is always sent. Override it to send more or less.
    */
   toJSON(): object {
@@ -588,7 +590,7 @@ abstract class Type extends Model {
       const field = fields.get(key)!;
 
       return field.read || key == "id" || parts.includes(field);
-    }).map(([key, value]) => [key, value ?? null]));
+    }).map(([key, value]) => [key, (daylong(fields.get(key)!) ? daily(value) : value) ?? null]));
   }
 
   /** Runs before `delete()` removes the row - a throw cancels it. Not called by the static `delete`. */

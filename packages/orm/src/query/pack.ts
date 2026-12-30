@@ -1,3 +1,4 @@
+import { daily, daylong, midnight } from '../day';
 import { Field } from '../Field';
 import { type Builder, MISSING, NESTED, relate } from './Builder';
 import { Computed } from './Computed';
@@ -55,7 +56,7 @@ class Relation extends Field {
 }
 
 const connection = {
-  _encode: (_field: Field, value: unknown) => value,
+  _encode: (field: Field, value: unknown) => daylong(field) ? daily(value) : value,
   prepare(builder: Builder): Builder.Statement {
     if (builder.templates.size || builder.inserts.size || builder.updates.size || builder.deletes.size)
       throw new Error("A Query on a client only reads - writes and raw SQL run on the server.");
@@ -63,17 +64,38 @@ const connection = {
     const tree = pack(builder);
     const [{ type }] = builder.tables.values();
     const { ask } = held(SENDERS, type)!;
+    const paths = days(builder);
     const send = (args?: unknown[]) => ask({ op: "query", tree, args });
 
     builder.parse = async row => row;
 
     return {
-      all: async args => (await send(args) as unknown[]).map(settle),
+      all: async args => (await send(args) as unknown[]).map(row => settle(paths.reduce(revive, row))),
       run: send,
       toString: () => String(builder)
     };
   }
 };
+
+/** Where a row of the selection holds a calendar day. */
+function days({ returns }: Builder){
+  const selected: [string, unknown][] = returns instanceof Map ? [...returns] : [["", returns]];
+
+  return selected
+    .filter(([, value]) => value instanceof Field && daylong(value))
+    .map(([path]) => path ? path.split(".") : []);
+}
+
+/** `value` with the day at `path` as this side's midnight. */
+function revive(value: any, [key, ...rest]: string[]): any {
+  if (key === undefined)
+    return typeof value == "string" ? midnight(value) : value;
+
+  if (value)
+    value[key] = revive(value[key], rest);
+
+  return value;
+}
 
 function settle(value: unknown): unknown {
   if (value == null)
@@ -109,7 +131,7 @@ function pack(builder: Builder): Tree {
   const tables = ordered([...builder.tables.values()]);
   const ref = (field: Field): Ref => [tables.indexOf(field.table!), field.key];
 
-  const operand = (value: unknown): Operand => {
+  const operand = (value: unknown, left?: Field): Operand => {
     if (value instanceof Field)
       return { f: ref(value) };
 
@@ -125,11 +147,11 @@ function pack(builder: Builder): Tree {
     if (value instanceof Value)
       throw new Error("A Query on a client can't use in-memory rows as a table.");
 
-    return { v: value };
+    return { v: left ? connection._encode(left, value) : value };
   };
 
   const expression = (item: Expression): Expr => item instanceof Cond
-    ? { l: ref(item.left), o: item.op, r: Array.isArray(item.right) ? item.right.map(operand) : operand(item.right) }
+    ? { l: ref(item.left), o: item.op, r: Array.isArray(item.right) ? item.right.map(right => operand(right, item.left)) : operand(item.right, item.left) }
     : { g: Array.from(item.children, expression) };
 
   const { returns, entity } = builder;
@@ -189,11 +211,11 @@ function equip(type: Table, schema: Schema, sender: Sender){
   for (const [made, { name, fields }] of schemas) {
     const built = new Map<string, Field>();
 
-    for (const [key, { to, nullable, optional, read }] of Object.entries(fields)) {
+    for (const [key, { type, to, nullable, optional, read }] of Object.entries(fields)) {
       if (read === false)
         continue;
 
-      const options = { column: key, nullable: !!nullable, optional: !!optional };
+      const options = { column: key, nullable: !!nullable, optional: !!optional, ...type == "day" && { kind: Date, datatype: "date" } };
 
       built.set(key, to === undefined ? new Field(key, options) : new Relation(key, options, { to, entity: classes.get(to), sender } as {}));
     }

@@ -91,7 +91,7 @@ For a class served through a server module or `Remote.handle`. Rules and server 
 - `{ read: false }` - taken, never sent, filtered or ordered by. A key is always read.
 - `internal` - both, and a request naming it is answered as a misspelled name is.
 - A `write` rule scopes rows, not properties - every property it doesn't name is the client's to set without one of these.
-- An entity your own server function returns sends its `toJSON()` - the columns a client can read, a relation as its id; override to change it.
+- An entity your own server function returns sends its `toJSON()` - the columns a client can read, a relation as its id, a calendar day (`date({ datatype: "date" })`) as `YYYY-MM-DD`; override to change it.
 - **A row or copy still carries every column** - `query`, `insert`, `entity.columns`, `entity.get()`, `{ ...entity }`. Return the properties to send.
 
 ## Connect
@@ -154,6 +154,7 @@ Under `@expressive/web` or `@expressive/rpc`, a client module imports an entity 
 
 - Runs: `load(where, limit, offset)`, `one`, `query(where, limit)`, `insert(values)`, `update(id, values)`, `delete(id)`, entity `set(values)` and `delete()`. `where(filter, limit?)` holds a `Type.List` and `count` counts, as on a server - a list adds what its own `insert` makes, drops what this page deletes, and one over 1000 rows needs a `limit`. `load`, `one` and `insert` resolve entities on Model, one per key per class; a client `class Shown extends Note` adds members.
 - An entity a server function returns arrives as that class's entity, `set` and `delete` working - a plain row if its own class is not exported from a server module, the page never uses it or the caller is refused its schema. Its `toJSON()` decides what is sent, not the `read` rule.
+- A calendar day (`date({ datatype: "date" })`) is the same day on both sides, as local midnight on each - through reads, writes, filters, `Query` and returned entities. In a plain row a function returns (`query()`, `columns`) it is a Date, so an instant: send `toJSON()`. A function given a page's entity gets the day as `YYYY-MM-DD`.
 - Throws, naming the method: `get(id)`, `new`, `query(callback)`, `query` with `from`, writes by filter, insert options.
 - A `one()` relation suspends on its first read, lazy or not, then is the entity - for every entity that came with this one in one request, by the related class's `read` rule; a refusal or missing row throws from the read until the parent is loaded again. The page need not import the related class. One no rule serves this caller, or with its own `static server` the page doesn't import, throws from the read. `post.columns.author` is the id, without loading - use it in event handlers, and copy `post.columns`, not `{ ...post }`. `query` rows carry ids.
 - A `many()` relation is its `Type.List`, as on a server - `await claim.statuses`, `claim.statuses.insert({ text })` - by the related class's own rules, imported by the page or not. `undefined` where no `read` rule serves the caller. One declared with a condition throws from the read - give the page's own: `Post.where({ author: user.id, draft: true })`; a declared order by a readable property works. One request per entity's list - for a list on every row of a table, use a `Query`.

@@ -1,3 +1,4 @@
+import { daily, daylong } from '../day';
 import { Field } from '../Field';
 import { allowed, answered, MOST, RemoteError, type Entity } from '../remote';
 import type { Type } from '../Type';
@@ -202,6 +203,14 @@ async function query(root: Entity, input: unknown, args: unknown): Promise<unkno
     if (builder.tables.size != i + 1)
       return fail();
   }
+
+  for (const { fields } of tables())
+    for (const field of fields.values())
+      if (daylong(field)) {
+        const { get } = field;
+
+        field.get = (value, from) => daily(get.call(field, value, from)) as never;
+      }
 
   for (const input of list(tree.where, NODES))
     expression(input, 0);
