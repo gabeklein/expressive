@@ -81,7 +81,7 @@ const NAMED = new WeakMap<Query.Table, string>();
 const LISTED = new WeakSet<Query.Table>();
 const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
-const VIEW = {} as { of(type: Query.Table): boolean };
+const ALIAS = {} as { of(type: Query.Table): boolean };
 /** On a View - adds its joins to a `Query` builder, returning its columns. */
 const INLINE = Symbol("inline");
 /** On a View - reads its rows, as a connection's `select` does. */
@@ -338,7 +338,7 @@ abstract class Connection extends Model {
     }
 
     for (const type of seen)
-      for (let of = type; !of.hasOwnProperty("table") && VIEW.of(of);) {
+      for (let of = type; !of.hasOwnProperty("table") && ALIAS.of(of);) {
         of = Object.getPrototypeOf(of);
 
         if (seen.has(of))
@@ -661,4 +661,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SELECT, SHARED, VIEW };
+export { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, PLACE, REGISTERED, SELECT, SHARED };

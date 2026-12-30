@@ -1,14 +1,14 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SELECT, SHARED, VIEW } from './Connection';
+import { ALIAS, ambient, Connection, forget, INLINE, LISTED, NAMED, REGISTERED, SELECT, SHARED } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
 import { Query } from './query/Query';
 import { type Moment } from './query/Value';
 import type { Many } from './many';
-import { desc, equal, Where } from './where';
+import { buildConstraints, desc, equal, subsetOf, Where } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -288,7 +288,7 @@ class NotReady extends Connection {
 
 let DETACHED: Connection | undefined;
 
-const HANDLED = new WeakSet<object>();
+const HANDLED = new WeakMap<Type, unknown>();
 const AWAITED = new WeakSet<Type>();
 const PENDING = new WeakSet<Type>();
 const FRESH = 1000;
@@ -393,7 +393,7 @@ function register(type: typeof Type){
   return map;
 }
 
-const VIEWS = new WeakMap<typeof Type, boolean>();
+const ALIASES = new WeakMap<typeof Type, boolean>();
 
 function adds(type: typeof Type, parent: typeof Type) {
   const base = parent === Type ? ["id"] : [...parent.fields.keys()];
@@ -401,34 +401,34 @@ function adds(type: typeof Type, parent: typeof Type) {
   return [...type.fields.keys()].some(key => !base.includes(key));
 }
 
-function view(type: typeof Type): boolean {
-  let is = VIEWS.get(type);
+function aliases(type: typeof Type): boolean {
+  let is = ALIASES.get(type);
 
   if (is === undefined) {
     const parent = Object.getPrototypeOf(type) as typeof Type;
 
-    VIEWS.set(type, false);
+    ALIASES.set(type, false);
 
     try {
-      is = parent !== Type && !adds(type, parent) && (view(parent) || adds(parent, Object.getPrototypeOf(parent)));
+      is = parent !== Type && !adds(type, parent) && (aliases(parent) || adds(parent, Object.getPrototypeOf(parent)));
     }
     catch (error) {
-      VIEWS.delete(type);
+      ALIASES.delete(type);
       throw error;
     }
 
-    VIEWS.set(type, is);
+    ALIASES.set(type, is);
   }
 
   return is;
 }
 
-VIEW.of = type => view(type as typeof Type);
+ALIAS.of = type => aliases(type as typeof Type);
 
 const HOOKS = ["insert", "update", "delete"];
 
 function root(type: typeof Type): typeof Type {
-  return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
+  return !LISTED.has(type) && aliases(type) ? root(Object.getPrototypeOf(type)) : type;
 }
 
 function shared(type: typeof Type) {
@@ -636,10 +636,14 @@ abstract class Type extends Model {
   /** Schema qualifying the table, as `schema.table`. */
   static schema?: string;
   /**
-   * Values every row of this class holds - merged into inserts and into every query filter.
+   * Values every row of this class holds - merged into inserts and into every query filter, a `Query`'s included.
    *
    * Scopes a subclass to part of a shared table - a subclass without fields of its own takes its parent's `table`.
-   * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`) and instance writes (`set`, `delete`) are not.
+   * In a `Query` each table added from the class, or joined through a relation to it, reaches only rows inside it, a left-joined one in its join.
+   * A value of `undefined` or an empty list, or a property which isn't a column, throws wherever the subset applies - so does a relation given an object without an `id`.
+   * As a getter it is read for each statement, a built `Query` included. A `Query` throws when more than its values differ from when it was built.
+   * An operator, such as `notEqual(1)`, scopes reads; an insert then throws, having no value to write.
+   * Reads by id (`get(id)`) are scoped; writes by id (`update(id)`, `delete(id)`), instance writes (`set`, `delete`) and an `insert` whose `conflict` mode takes over an existing row are not.
    * `Insert` still types the fields as required.
    *
    * @example
@@ -681,7 +685,7 @@ abstract class Type extends Model {
    * Under ambient binding, give a fieldless subclass of a base with columns its own `table`.
    */
   static get table(): string {
-    if (!LISTED.has(this) && view(this))
+    if (!LISTED.has(this) && aliases(this))
       return (Object.getPrototypeOf(this) as typeof Type).table;
 
     return underscore(NAMED.get(this) ?? this.name);
@@ -781,6 +785,7 @@ abstract class Type extends Model {
    *
    * Returns the loaded entity, or a placeholder whose columns suspend until its row lands. Concurrent calls share one instance.
    * Await it for the loaded entity. A missing row rejects with `No <Class> found with id <id>`.
+   * A failed load rejects too. Unless awaited before it fails, it is also reported to `catch` as `setup`.
    * A composite key takes its tuple or its `id` string.
    *
    * @example
@@ -826,12 +831,13 @@ abstract class Type extends Model {
    */
   static new<T extends Model>(this: Model.Type<T>, values: T extends Type ? Type.Insert<T> : never): Type.Async<T> {
     const type = this as unknown as typeof Type;
+    const subset = subsetOf(type, true);
 
     return awaitable(placeholder(() => (Model.new as Function).call(type, async (entity: Type) => {
       const { loaded } = type;
 
       try {
-        const row = await type.prepare({ ...values, ...type.subset } as Type.Update<Type>);
+        const row = await type.prepare({ ...values, ...subset } as Type.Update<Type>);
         const inserted = await type.connection.insert(type.ref, row, true);
 
         settle(entity, await decode(type, inserted));
@@ -840,7 +846,7 @@ abstract class Type extends Model {
       }
       catch (error) {
         if (AWAITED.has(entity))
-          HANDLED.add(error as object);
+          HANDLED.set(entity, error);
 
         throw error;
       }
@@ -890,8 +896,8 @@ abstract class Type extends Model {
   /** Insert with a conflict mode chosen at runtime - `undefined` when `"ignore"` leaves an existing row. */
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options: Type.Conflict<T>): Promise<Type.Columns<T> | undefined>;
   static async insert<T extends Type>(this: Type.Class<T>, data: Type.Insert<T>, options?: Type.Conflict<T>){
-    const { connection, fields, ref, subset } = this;
-    const given = { ...data, ...subset } as Type.Update<T>;
+    const { connection, fields, ref } = this;
+    const given = { ...data, ...subsetOf(this, true) } as Type.Update<T>;
     const input = await this.prepare(given);
     const set = options && options.conflict != "ignore" ? await this.prepare({}, true) : {};
 
@@ -1125,8 +1131,8 @@ async function select(
   limit?: number,
   offset: number = 0
 ): Promise<any[]> {
-  const { connection, subset, ref } = type;
-  const constraints = Array.isArray(from) ? [...from] : buildConstraints({ ...from, ...subset });
+  const { connection, ref } = type;
+  const constraints = Array.isArray(from) ? [...from] : buildConstraints({ ...from, ...subsetOf(type) });
   const query = [] as Type.Constraint[];
 
   if (limit)
@@ -1494,7 +1500,7 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   if (!after)
     return type["fetch"](where, limit);
 
-  const filter = buildConstraints({ ...where, ...type.subset });
+  const filter = buildConstraints({ ...where, ...subsetOf(type) });
   const base = [...filter, ...settled(type, filter)];
   const order = base.filter(([, op]) => op == "asc" || op == "desc");
 
@@ -1534,6 +1540,8 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
   if (cached)
     return cached as T;
 
+  subsetOf(type);
+
   let kin: Type | undefined;
 
   for (const [other, sibling] of type.subset ? [] : siblings(type, key))
@@ -1565,7 +1573,7 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
       if (!row) {
         const error = new Error(`No ${type.name} found with id ${id}`);
 
-        HANDLED.add(error);
+        HANDLED.set(entity, error);
         throw error;
       }
 
@@ -1574,6 +1582,9 @@ function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
     catch (error) {
       if (loaded.get(key) === entity)
         loaded.delete(key);
+
+      if (AWAITED.has(entity))
+        HANDLED.set(entity, error);
 
       throw error;
     }
@@ -1671,7 +1682,7 @@ async function adopt<T extends Type>(type: Type.Class<T>, id: T["id"]): Promise<
 
 Type.on({
   catch(error) {
-    if (!HANDLED.has(error as object))
+    if (HANDLED.get(this) !== error)
       return error;
   }
 });
@@ -1681,7 +1692,7 @@ function isQuery(where: unknown): where is Type.Filter<any> {
 }
 
 async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: boolean){
-  const constraints = buildConstraints({ ...where, ...type.subset })
+  const constraints = buildConstraints({ ...where, ...subsetOf(type) })
     .filter(([, op]) => op != "asc" && op != "desc");
 
   if (!empty && !constraints.length)
@@ -1700,8 +1711,8 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
 
 function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verbs: Query.Verbs<any>) => void){
   return Query(function(from){
-    const self = from(type);
-    const { fields } = (this.tables.get(self) || this._views.get(self))!;
+    const self = this.use(type) as Query.From;
+    const { fields } = this._whole(self)!;
 
     for (const [key, op, value] of constraints) {
       const field = fields.get(key)!;
@@ -1769,33 +1780,8 @@ async function deleteWhere(type: typeof Type, where: Type.Filter<any>){
   return count;
 }
 
-function buildConstraints(where: Type.Filter<any>) {
-  const constraints: Type.Constraint[] = [];
-
-  for (const key in where) {
-    let field = where[key] as Where | Where[];
-
-    if (!Array.isArray(field))
-      field = [field];
-
-    for (const val of field) {
-      if (val === undefined || val instanceof Where && val.skip)
-        continue;
-
-      constraints.push(
-        val instanceof Where ? [key, val.op || "=", val.value] :
-        val === null ? [key, "IS NULL", undefined] :
-        [key, '=', val]
-      )
-    }
-  }
-
-  return constraints;
-}
-
 export {
   adopt,
-  buildConstraints,
   ordering,
   root,
   narrow,

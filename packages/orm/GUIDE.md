@@ -532,7 +532,7 @@ user.get(({ name }) => console.log(name)); // runs once the row lands
 await user; // the entity
 ```
 
-`Type.get(id)` is synchronous: the entity from the identity map, or a placeholder registered there at once, so concurrent gets share it. A placeholder's columns suspend until the row lands - a read throws a promise, which an effect or a React component waits for. Awaiting a reference resolves to the entity; `get(id)` and `Type.new` return `Type.Async<User>` - the entity, typed awaitable. A missing row rejects awaits and pending reads with `No User found with id 1` and leaves the identity map. `get(User, id)` in a Model, or `this.get(User, id)`, resolves through the same path, typed as the entity; `User.get()` with no id stays Model's context lookup.
+`Type.get(id)` is synchronous: the entity from the identity map, or a placeholder registered there at once, so concurrent gets share it. A placeholder's columns suspend until the row lands - a read throws a promise, which an effect or a React component waits for. Awaiting a reference resolves to the entity; `get(id)` and `Type.new` return `Type.Async<User>` - the entity, typed awaitable. A missing row rejects awaits and pending reads with `No User found with id 1` and leaves the identity map. So does a failed load, with its error. Unless awaited before it fails, mvc also reports it as uncaught, or to a `Model.on({ catch })` hook as `setup`. `get(User, id)` in a Model, or `this.get(User, id)`, resolves through the same path, typed as the entity; `User.get()` with no id stays Model's context lookup.
 
 [`where` and `one`](#read-and-write) resolve the same entities by filter.
 
@@ -723,6 +723,8 @@ const byName = Query(where => (name: string) => {
 const [found] = await byName("Gabe");
 ```
 
+Each argument is a placeholder for one value, used once: compare with it, list it in `in([a, b])`, write it with `update` or an insert, select it, or use it in math, where it must be a number. It throws as a limit, a whole list or row, or part of a JSON value. An `undefined` argument can't be written - pass `null` for a nullable column.
+
 `Type.query` starts from the class:
 
 ```ts
@@ -733,7 +735,31 @@ const admins = User.query((user, where) => {
 console.log(String(admins));
 ```
 
-`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL. `Memory` runs everything but raw SQL.
+`String(query)` is the SQL the connection runs; without a connection, or on `Memory`, it lists the query's intent. A second callback argument holds math (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`) and `bit` operators; a template string, from `where` or that helper, embeds raw SQL - in a condition, kept within that condition by parentheses. `Memory` runs everything but raw SQL.
+
+A table of a class with a `static subset` reaches only its rows, in a select, count, update or delete:
+
+```ts
+class Admin extends User {
+  static subset = { role: "admin" };
+}
+
+await Query(where => {
+  const admin = where(Admin);
+
+  where(admin).update({ age: 40 });
+});
+```
+
+- No condition widens it - a group of alternatives applies within it.
+- A left-joined table is scoped in its join: a row it leaves without a match is kept.
+- A relation to such a class finds only rows inside it. One outside is missing, as when an entity loads it: a required relation drops the row from the query, a nullable one reads `undefined`.
+- An insert takes the subset's values over those given.
+- An update may write a column the subset names, as `Admin.update(filter, data)` may, moving the row out of it.
+- An operator, such as `{ age: greaterThan(17) }`, scopes too, but an insert throws - it has no value to write.
+- A value of `undefined` or an empty list, or a property which isn't a column, throws - from the class's statics too, wherever they apply the subset. So does a relation given fields to match, `{ team: { name: "Core" } }`: give an id or an entity.
+- A `static get subset()` is read for each run, so a template built for one tenant reads the next one's rows. When its properties, operators, list lengths or `null`s differ from when the query was built, the run throws - build it again.
+- Writes by id are not scoped, in a `Query` or out: `update(id)`, `delete(id)`, an entity's `set` and `delete`, and on the server an `insert` whose `conflict` mode takes over a row outside the subset.
 
 A statement `Query` can't express runs as raw SQL through the connection's `raw` builders - in the current session and transaction, like any other. Each value binds as a parameter in the dialect's placeholders. `run` resolves the rows changed, and `get` the rows as the engine returns them; `sql` builds a fragment to nest, `all` and `any` join optional conditions, and `list` renders an `IN` list.
 
@@ -791,7 +817,7 @@ class PostTag extends View {
 
 - An entity's `id` is the first joined class's. Where another join can match more than one row, declare `id` from that join, or as a `key(() => [...])` of the `View`'s columns - reading it throws otherwise. With two such joins, use a `key()` of an id from each. It can't be a column that may be empty, such as one through a nullable relation. An `id` you declare is taken as unique, unchecked.
 - Every join is inner: a row with no match is left out. A column through a nullable relation is `undefined` instead.
-- A joined class's `subset` applies.
+- A joined class's `subset` applies, a relation's included. A `View` can declare a `subset` of its own, by its columns.
 - To compare a relation, name its id: `where(comment.post.id).equal(this.#post.id)`.
 - A `View` is read-only: every write throws, as does declaring a `write` rule. Write to a class it joins. The types refuse `insert`, `update`, `delete` and `new` on the class; an entity's, a list's and a `Query`'s writes still typecheck.
 - A loaded entity keeps what it read when a joined class is written. `load` it again for a later row.

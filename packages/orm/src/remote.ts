@@ -4,9 +4,9 @@ import { type Field, identify, omits, plain, present, row } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { buildConstraints, ordering, root, select, Type } from './Type';
+import { ordering, root, select, Type } from './Type';
 import { query } from './query/unpack';
-import { Where } from './where';
+import { buildConstraints, subsetOf, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
@@ -334,7 +334,7 @@ async function answer(
     for (const part of parts)
       scalar(part, (request.id as Remote.Values)[part.key]);
 
-  const subset = Object.entries(type.subset || {}).map(([key, value]) => [key, "=", value] as Type.Constraint);
+  const subset = buildConstraints(subsetOf(type));
 
   if (request.op == "update")
     for (const [name] of subset)
@@ -399,7 +399,7 @@ async function answer(
         throw new RemoteError("denied", `${type.name} can't take an insert.`);
 
   const prepared = request.op == "insert"
-    ? await invalid(() => type.prepare({ ...own(request.data, true), ...type.subset }))
+    ? await invalid(() => type.prepare({ ...own(request.data, true), ...subsetOf(type, true) }))
     : undefined;
 
   const patch: Remote.Values = {};
@@ -628,6 +628,13 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
 
   if (!type["read"] && !type["write"])
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
+
+  try {
+    subsetOf(type);
+  }
+  catch (error) {
+    throw new RemoteError("failed", "Request failed.", error);
+  }
 
   const refuse = () => op == "select"
     ? new RemoteError("denied", `${type.name} can't be read.`)

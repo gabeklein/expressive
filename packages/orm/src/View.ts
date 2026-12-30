@@ -1,7 +1,7 @@
-import { INLINE, SELECT, VIEW } from './Connection';
+import { ALIAS, INLINE, SELECT } from './Connection';
 import { Field } from './Field';
 import { field, FIELDS } from './fields';
-import { Builder, readonly } from './query/Builder';
+import { Builder, readonly, scope } from './query/Builder';
 import { clause, type Query } from './query/Query';
 import { Cond, Parameter } from './query/Value';
 import { type Stored, Type } from './Type';
@@ -39,6 +39,8 @@ interface Ref {
 interface Recording {
   builder: Builder;
   columns: any[];
+  /** What a join threw, for after the constructor - thrown in it, Model reports the instance as never activated. */
+  failed?: { error: unknown };
   /** Class whose join can repeat a row. */
   repeats?: string;
 }
@@ -189,7 +191,8 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
   const sizes = () => [order, updates, deletes].map(x => x.size).join();
   const had = sizes();
   const self: any = apart(() => builder.use(type));
-  const { fields } = (builder.tables.get(self) || builder._views.get(self))!;
+  const table = builder._whole(self)!;
+  const { fields } = table;
   const joins = () => [...builder.tables.values()].flatMap(table => table.joins);
   const held = new Set(joins());
   const reached = new Set<unknown>();
@@ -238,8 +241,7 @@ function attach(definition: Definition, { type, on }: Source, { builder, columns
       throw only();
   }
 
-  for (const [key, value] of Object.entries(type.subset || {}))
-    builder.where(fields.get(key)!, "=", value);
+  scope(builder, table);
 
   const added = [...builder.filters.children].filter(item => !before.has(item));
   const links = [...joins().filter(cond => !held.has(cond)), ...added].filter((item): item is Cond => (
@@ -277,12 +279,14 @@ function join(type: Type.Class, on?: On<any>): any {
   const index = current.joins.push(source) - 1;
   const definition = current;
 
-  if (recording) {
-    const single = attach(definition, source, recording);
-
-    if (!single)
-      recording.repeats ||= type.name;
-  }
+  if (recording && !recording.failed)
+    try {
+      if (!attach(definition, source, recording))
+        recording.repeats ||= type.name;
+    }
+    catch (error) {
+      recording.failed = { error };
+    }
 
   return pick(type, index, [], false);
 }
@@ -386,7 +390,7 @@ abstract class View extends Type {
   static get table(): string {
     const { definition } = defined(this);
 
-    if (VIEW.of(this))
+    if (ALIAS.of(this))
       return (Object.getPrototypeOf(this) as typeof View).table;
 
     return definition.ref ||= `${this.name}~${++count}`;
@@ -405,6 +409,9 @@ abstract class View extends Type {
       recording = record;
       new (this as unknown as new () => View)().set(null);
     });
+
+    if (record.failed)
+      throw record.failed.error;
 
     const own = fields.get("id")!;
     const ref = REFS.get(own);
