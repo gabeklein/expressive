@@ -1,7 +1,7 @@
 import { BLANK } from './blank';
 import { blank, flatsOf, flatten, Refused, type Op } from './markdown';
 import type { Restructured } from './paragraphs';
-import type { Outline, Ranges } from './ranges';
+import type { Block, Outline, Ranges } from './ranges';
 
 type Insert = Extract<Op, { type: 'insert' }>;
 
@@ -110,24 +110,18 @@ function* places(op: Insert, page: Ranges, source: string): Generator<Slot> {
   const isEmpty = flatsOf(page, source)[op.after] == EMPTY;
 
   for (let i = path.length - 2; i >= 0; i--) {
-    const { start, end, children } = path[i]!;
-    const line = source.lastIndexOf('\n', start - 1) + 1;
-    const indent = source.slice(line, start);
+    const { name, start, end } = path[i]!;
 
-    if (
-      !holds(path[i - 1]) ||
-      indent.trim() ||
-      !/^[ \t]*(\r?\n|$)/.test(source.slice(end))
-    )
-      continue;
+    if (!holds(path[i - 1])) continue;
 
-    const isReplaced = isEmpty && children[0] == path.at(-1);
+    const indent = source.slice(source.lastIndexOf('\n', start - 1) + 1, start);
+    const isReplaced = isEmpty && /^(p|h[1-6])$/.test(name);
 
     yield { from: isReplaced ? start : end, to: end, indent };
   }
 }
 
-/** Adds a block after another, in place of an empty paragraph, or at the end - reading the page again to be sure nothing else changed. */
+/** Adds a block after another, in place of an empty paragraph or heading, or at the end - reading the page again to be sure nothing else changed. */
 export async function insert(
   op: Insert,
   page: Ranges,
@@ -163,9 +157,10 @@ export async function insert(
 
       if (!isRight) continue;
 
-      const at = page.blocks.filter((x) => x.start < from).length;
-      const gone = from < to ? 1 : 0;
-      const by = added.blocks.length - gone;
+      const isNew = ({ start, end }: Block) =>
+        start >= from && end <= head.length;
+      const at = found.blocks.findIndex(isNew);
+      const kept = found.blocks.flatMap((x, i) => (isNew(x) ? [] : i));
       const first = added.runs[0]!.text;
 
       return {
@@ -173,9 +168,9 @@ export async function insert(
         page: found,
         block: at,
         caret: { block: at, offset: 0, to: first == BLANK ? 0 : first.length },
-        blocks: page.blocks.flatMap((_, i): [number, number][] =>
-          i < at ? [[i, i]] : i < at + gone ? [] : [[i, i + by]]
-        )
+        blocks: page.blocks
+          .flatMap((_, i) => (from < to && i == op.after ? [] : i))
+          .map((x, i) => [x, kept[i]!])
       };
     }
 
