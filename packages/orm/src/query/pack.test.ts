@@ -318,6 +318,22 @@ describe("client query", () => {
     await expect(over("x", "One")).rejects.toMatchObject({ name: "RemoteError", code: "invalid" });
   })
 
+  it("will run a template with arguments in math and a list", async () => {
+    const { posts } = await seeded();
+
+    const over = Query((where: Any, fn: Any) => (by: Any, one: Any, two: Any) => {
+      const post = where(posts);
+
+      where(post.views).over(fn.add(post.id, by));
+      where(post.id).in([one, two]);
+
+      return post.title;
+    });
+
+    await expect(over(2, 1, 3)).resolves.toEqual(["One"]);
+    await expect(over(-9, 2, 3)).resolves.toEqual(["Two", "Three"]);
+  })
+
   it("will keep to rows a nullable relation matched", async () => {
     const { posts, authors } = await seeded();
 

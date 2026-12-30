@@ -1611,6 +1611,23 @@ describe("template", () => {
     expect(query).toThrow("Parameter 0 is already defined.");
   })
 
+  it("will throw for an argument where one value can't go", () => {
+    const only = "A Query argument stands for one value - it can't be a list, row, limit, option or text, or part of one.";
+    const using = (then: (where: Query.Where, foo: Query.From<Foo>, arg: any) => void) =>
+      expect(() => Query(where => (arg: any) => then(where, where(Foo), arg)));
+
+    using((where, foo, arg) => where(foo).match(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo).update(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).in(arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).over("a", arg)).toThrow(only);
+    using((where, foo, arg) => where(foo.first).equal({ is: [arg] } as any)).toThrow(only);
+    using((where, foo, arg) => where(foo).update({ first: { is: arg } as any })).toThrow(only);
+    using((where, _, arg) => where(arg)).toThrow(only);
+    using((where, _, arg) => where(Foo, arg)).toThrow(only);
+    using((where, _, arg) => where(`lower(${arg})`)).toThrow(only);
+    using((where, _, arg) => where(Foo, { first: arg, last: "", color: "" }, { first: "", last: "", color: "" })).toThrow(only);
+  })
+
   it("will send data as a parameter", async () => {
     await ready;
     const query = Query(where => (color: string) => {
@@ -2196,6 +2213,75 @@ describe("subset", () => {
     await expect(add("Ann")).resolves.toBe(0);
 
     expect(await users()).toEqual(["Ann admin 40", "Bob user 1", "Cam admin 20", "New user 2"]);
+  })
+
+  it("will take arguments beside a subset", async () => {
+    const { User, users } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const find = Query((where, { add, div }) => (over: number, a: number, b: number, name: string) => {
+      const user = where(User);
+      const mine = where(Mine, true);
+
+      where(mine.id).equal(user.id);
+      where(user.age).over(div(over, 2));
+      where(user.age).in([a, add(b, 1)]);
+      where(user.name).not(name);
+      where(user.id).asc();
+
+      return { user: user.name, mine: mine.name };
+    });
+
+    const found = find(79, 40, 19, "Cam");
+
+    await expect(found).resolves.toEqual([{ user: "Ann", mine: "Ann" }, { user: "Bob", mine: undefined }]);
+
+    role = "user";
+
+    await expect(found).resolves.toEqual([{ user: "Ann", mine: undefined }, { user: "Bob", mine: "Bob" }]);
+    expect(() => find("x" as any, 40, 19, "Cam")).toThrow("an argument in math must be a number");
+
+    const grow = Query((where, { add, mul }) => (by: number, half: number, name: string) => {
+      const mine = where(Mine);
+
+      where(mine.age).under(mul(half, 2), true);
+      where(mine).match({ name });
+      where(mine).update({ age: add(mine.age, by) });
+    });
+
+    await expect(grow(2, 20, "Ann")).resolves.toBe(0);
+    await expect(grow(2, 20, "Bob")).resolves.toBe(1);
+
+    expect(await users()).toEqual(["Ann admin 40", "Bob user 42", "Cam admin 20"]);
+  })
+
+  it("will insert its own value over an argument", async () => {
+    const { User, users } = await ready();
+    let role = "admin";
+
+    class Mine extends User {
+      static get subset(){
+        return { role };
+      }
+    }
+
+    const add = Query((where, { add }) => (name: string, role: string, age: number) => {
+      where(Mine, { name, role, age: add(age, 1), born });
+    });
+
+    expect(add("Dee", "other", 1).params).toHaveLength(3);
+    await expect(add("Dee", "other", 1)).resolves.toBe(1);
+
+    role = "user";
+    await expect(add("Eli", "other", 2)).resolves.toBe(1);
+
+    expect((await users()).slice(3)).toEqual(["Dee admin 2", "Eli user 3"]);
   })
 
   it("will read the subset of a relation again for each run", async () => {
