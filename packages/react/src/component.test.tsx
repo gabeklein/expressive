@@ -2078,8 +2078,7 @@ describe('props written while suspended', () => {
 
   describe.each([['an update', false], ['a transition', true]])('by %s', (_, transition) => {
     reactOnly.it.each([
-      ...Object.entries(cases).flatMap(([name, content]) => [[name, false, content], [name, true, content]] as const),
-      ...Object.entries(readers).map(([name, content]) => [name, false, content] as const)
+      ...Object.entries({ ...cases, ...readers }).flatMap(([name, content]) => [[name, false, content], [name, true, content]] as const)
     ])('will settle beside %s (strict: %s)', async (_, strict, content) => {
       const { view, reveal } = await suspend(content, transition, strict);
 

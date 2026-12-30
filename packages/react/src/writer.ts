@@ -21,11 +21,11 @@ export function writing(by: Writer, write: () => void) {
  * restarts that render, which writes again - for as long as it stays suspended.
  */
 export function refresh(hook: Caused, update: () => void) {
-  const { cause } = hook;
+  const by = hook.cause;
 
   hook.cause = undefined;
 
-  if (cause?.open) cause.held.add(update);
+  if (by?.open) by.held.add(update);
   else update();
 }
 
