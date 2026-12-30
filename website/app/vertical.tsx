@@ -67,7 +67,7 @@ export class Vertical extends Docs {
   render(): Component.Node {
     return framing(this.router.path) ? (
       <div id="docs">
-        <this.Layout>{this.children}</this.Layout>
+        <this.Frame>{this.children}</this.Frame>
       </div>
     ) : (
       <this.Index />

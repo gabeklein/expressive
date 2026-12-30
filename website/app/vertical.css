@@ -1,4 +1,4 @@
-/* The frame `Docs` lays out, below the site's header - its own styles can't be extended for a `Layout` it defines. */
+/* The frame `Docs` lays out, below the site's header - its own styles can't be extended for a `Frame` it defines. */
 #docs > div {
   --mdx-offset: 130px;
   min-height: calc(100vh - 56px);
