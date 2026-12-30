@@ -96,7 +96,7 @@ export class Versions {
         !this.isSaved;
 
       this.add({ source, typed }, this.at + (goesOn ? 0 : 1));
-      this.show(next.page, before, next.blocks, block);
+      this.show(next.page, before, next.blocks, op);
       await host.reload(file);
     }
 
@@ -237,7 +237,7 @@ export class Versions {
   }
 
   /** Shows a page's current version, telling it where its text went. */
-  private show(page: Ranges, before: string, blocks?: Pairs, touched?: number) {
+  private show(page: Ranges, before: string, blocks?: Pairs, op?: Op) {
     const { host, page: old } = this;
     const isSame =
       old.shape == page.shape && old.blocks.length == page.blocks.length;
@@ -250,8 +250,12 @@ export class Versions {
       const [from, to] = [runsIn(old, a), runsIn(page, b)];
       const isKept =
         from.length == to.length &&
-        (a == touched ||
-          from.every((x, i) => old.runs[x]!.text == page.runs[to[i]!]!.text));
+        from.every((x, i) => {
+          const isTyped = op?.type == 'text' && op.run == x;
+          const { text } = isTyped ? op : old.runs[x]!;
+
+          return text.trim() == page.runs[to[i]!]!.text.trim();
+        });
 
       return isKept ? from.map((x, i) => [x, to[i]!]) : [];
     });

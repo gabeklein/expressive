@@ -149,6 +149,19 @@ it('will tell where text went when its runs change', async () => {
   });
 });
 
+it('will not say a run is the same when typing moved text out of it', async () => {
+  const page = await open('See https://a.dev now.\n');
+
+  await page.change(typing(1, 'https://b.dev'));
+  expect(moved().runs).toEqual([
+    [0, 0],
+    [1, 1],
+    [2, 2]
+  ]);
+  await page.change(typing(1, 'https://b.dev or'));
+  expect(moved()).toMatchObject({ runs: [], blocks: [[0, 0]] });
+});
+
 it('will undo, redo, and drop what was undone on another change', async () => {
   const page = await open('One.\n\nTwo.\n\nThree.\n');
 

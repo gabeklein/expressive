@@ -18,13 +18,16 @@ const FORWARDED = [
 const LOOPBACK = /^((::ffff:)?127(\.\d{1,3}){3}|::1)$/;
 const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
+const originOf = (origin: string) =>
+  URL.canParse(origin) ? new URL(origin) : undefined;
+
 /** The one address besides this computer's own that may edit, for a proxy here that checks who is signed in. */
 function trustedOrigin() {
   const origin = process.env.EDIT_ORIGIN;
 
   if (!origin) return;
 
-  if (!/^https:/.test(origin) || URL.parse(origin)?.origin != origin)
+  if (!/^https:/.test(origin) || originOf(origin)?.origin != origin)
     throw new Error(
       'EDIT_ORIGIN must be one https address with no path, such as https://edit.example.com'
     );
@@ -153,7 +156,7 @@ export default function edit(): Plugin {
         const { origin = '', host } = headers;
         const isHere =
           !FORWARDED.some((name) => name in headers) &&
-          LOCAL_HOST.test(URL.parse(origin)?.hostname ?? '');
+          LOCAL_HOST.test(originOf(origin)?.hostname ?? '');
         const isRemote =
           !!remote && origin == remote && `https://${host}` == remote;
 
