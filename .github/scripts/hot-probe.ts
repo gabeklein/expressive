@@ -1573,6 +1573,106 @@ export const GET = () => label + suffix + ' old';
   return ok ? 0 : 1;
 }
 
+async function tables() {
+  const dir = join(ROOT, 'tables');
+  const packages = ['jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web', 'orm'];
+  let ok = false;
+
+  write(dir, {
+    'api/tables.ts': `import { one, str, Type } from '@expressive/orm';
+
+export class User extends Type {
+  name = str();
+
+  greet() {
+    return 'old';
+  }
+}
+
+export class Post extends Type {
+  author = one(User);
+}
+
+export const inserted: unknown[] = [];
+
+Post.on({ insert: () => void inserted.push(1) });
+`,
+    'api/db.ts': `import { Memory } from '@expressive/orm';
+import { Post, User } from './tables';
+
+Memory.new({ User, Post });
+
+export * from './tables';
+`,
+    'api/label.ts': `export const label = 'one';
+`,
+    'api/(posts).ts': `import { Query } from '@expressive/orm';
+import { inserted, Post, User } from './db';
+import { label } from './label';
+
+export const GET = async () => {
+  inserted.length = 0;
+  await Post.insert({ author: await User.insert({ name: 'ada' }) });
+
+  const [name] = await Query(where => (where(Post).author as any).name);
+  const { author } = await Post.one();
+
+  return [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label].join();
+};
+`,
+    'app/index.tsx': `export const Page = () => <h1>hi</h1>;
+`
+  });
+
+  const vite = await createServer({
+    configFile: false,
+    root: dir,
+    logLevel: 'silent',
+    cacheDir: join(ROOT, '.vite-tables'),
+    plugins: [expressive()],
+    resolve: { alias: packages.flatMap(pkg => [{ find: new RegExp(`^@expressive/${pkg}$`), replacement: src(pkg) }, { find: new RegExp(`^@expressive/${pkg}/(.+)$`), replacement: `${src(pkg)}/$1` }]) },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true }
+  });
+
+  const landed = watching(vite);
+
+  await vite.listen();
+
+  const { port } = vite.httpServer!.address() as { port: number };
+  let edited = 'nothing';
+  let reply = '';
+
+  const answers = async (expected: string) => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/posts`);
+    return (reply = `${response.status} ${await response.text()}`) == `200 ${expected}`;
+  };
+  const edit = async (what: string, file: string, from: string, to: string, expected: string) => {
+    const path = join(dir, file);
+
+    edited = what;
+    await Bun.write(path, (await Bun.file(path).text()).replace(from, to));
+    await landed(() => answers(expected));
+  };
+
+  try {
+    if (!(await answers('ada,old,true,id+name,1,one'))) throw new Error('no answer');
+
+    await edit('a method', 'api/tables.ts', "'old'", "'new'", 'ada,new,true,id+name,1,one');
+    await edit('a field', 'api/tables.ts', 'name = str();', 'name = str();\n  bio = str(null);', 'ada,new,true,id+name+bio,1,one');
+    await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two');
+
+    ok = true;
+    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field and another module, a relation queried and a hook run once after each');
+  } catch (error) {
+    console.log(`FAIL [server] api/ tables, ${edited} edited - ${error instanceof Error ? error.message : error}, last reply: ${reply}`);
+  } finally {
+    await teardown('tables', shut(vite));
+  }
+
+  return ok ? 0 : 1;
+}
+
 async function modules() {
   const dir = join(ROOT, 'modules');
   const packages = ['mvc', 'jsx', 'dom', 'url', 'rpc', 'env', 'inspect', 'dev', 'web'];
@@ -2262,6 +2362,7 @@ try {
   failed += await guard('server', server);
   failed += await guard('settings', settings);
   failed += await guard('api', api);
+  failed += await guard('tables', tables);
   failed += await guard('modules', modules);
 
   if (chrome) {

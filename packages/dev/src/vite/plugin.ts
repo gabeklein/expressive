@@ -96,7 +96,11 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]);
+/** Classes are patched in the client alone: on the server one kept from an earlier run holds what that run made, as a table does its connection. */
+const unpatched = (plugin: Plugin): Plugin =>
+  /^@expressive\/\w+:hot$/.test(plugin.name) ? altered(plugin, { applyToEnvironment: ({ config }) => config.consumer === "client" }) : plugin;
+
+const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]).map(option => each(option, unpatched));
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
