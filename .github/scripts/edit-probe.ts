@@ -792,6 +792,9 @@ try {
     await escape();
   };
 
+  writeFileSync(FILE, readFileSync(resolve('.github/scripts/edit-probe/app/(docs)/index.mdx')));
+  await until(() => browser.eval(`!!${RUN('Hold Command and click')} && !${RUN('ab日本ce')}`));
+  await isClean();
   await test('menu: a heading from the + beside a paragraph', () => added('Text in a block component.</Callout>', async () => {
     await click('Text in a block', 4);
     await escape();
