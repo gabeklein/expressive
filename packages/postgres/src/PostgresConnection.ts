@@ -359,19 +359,28 @@ export abstract class PostgresConnection extends Connection {
       const { name, table } = field.parent!;
       const { column, key } = field;
       const prefix = `Column "${column}" in table ${table} cannot be made unique:`;
-      const [{ barred, count }] = await this.fetch<{ barred: boolean, count: number }>(`
+      const [{ barred, count, partial }] = await this.fetch<{ barred: boolean, count: number, partial: string | null }>(`
         SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count, (
           SELECT c.relkind = 'f' OR EXISTS (SELECT FROM unnest(p.partattrs::int2[]) part WHERE part <> a.attnum)
           FROM pg_class c
           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = '${column}'
           LEFT JOIN pg_partitioned_table p ON p.partrelid = c.oid
           WHERE c.oid = '"${table}"'::regclass
-        ) AS barred
+        ) AS barred, (
+          SELECT c.relname
+          FROM pg_index i
+          JOIN pg_class c ON c.oid = i.indexrelid
+          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+          WHERE i.indrelid = '"${table}"'::regclass AND a.attname = '${column}' AND ${ALONE} AND i.indpred IS NOT NULL
+          LIMIT 1
+        ) AS partial
         FROM "${table}"
       `, []);
 
       if (barred)
         problems.push(`${prefix} Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
+      else if (partial)
+        problems.push(`Column "${column}" in table ${table} is unique only where index ${partial} applies. Remove unique from ${name}.${key} to keep that rule, or create a full unique index on the column.`);
       else if (count)
         problems.push(`${prefix} ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`);
       else
@@ -560,7 +569,8 @@ function indexStep(field: Field): Connection.Step {
   };
 }
 
-const UNIQUE = "i.indnkeyatts = 1 AND i.indisunique AND i.indisvalid AND i.indpred IS NULL";
+const ALONE = "i.indnkeyatts = 1 AND i.indisunique AND i.indisvalid";
+const UNIQUE = `${ALONE} AND i.indpred IS NULL`;
 
 function uniqueStep(field: Field): Connection.Step {
   const { column, key } = field;

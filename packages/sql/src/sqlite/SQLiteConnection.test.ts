@@ -1872,7 +1872,6 @@ describe("plan", () => {
       "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL);" +
       "CREATE INDEX plain ON user (email);" +
       "CREATE UNIQUE INDEX pair ON user (email, id);" +
-      "CREATE UNIQUE INDEX part ON user (email) WHERE id > 1;" +
       "CREATE UNIQUE INDEX expression ON user (lower(email));" +
       "INSERT INTO user VALUES (1, 'a'), (2, 'b'), (3, 'c');"
     );
@@ -1892,6 +1891,32 @@ describe("plan", () => {
 
     expect((await conn.plan()).steps).toEqual([]);
     await expect(User.insert({ email: "a" })).rejects.toThrow(/UNIQUE/);
+    await conn.close();
+  })
+
+  it("will report unique held by a partial index alone", async () => {
+    class User extends Type {
+      email = str(unique);
+      age = num();
+    }
+
+    const { conn, db } = await open([User],
+      "CREATE TABLE user (id INTEGER NOT NULL PRIMARY KEY, email TEXT NOT NULL, age TEXT NOT NULL);" +
+      "CREATE UNIQUE INDEX live ON user (email) WHERE id > 1;" +
+      "CREATE UNIQUE INDEX pair ON user (email, id);" +
+      "CREATE UNIQUE INDEX expression ON user (lower(email));"
+    );
+    const partial = "Column email in table user is unique only where index live applies. Remove unique from User.email to keep that rule, or create a full unique index on the column.";
+    const drift = "Column age in table user has type TEXT, expected INTEGER";
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [drift, partial] });
+    expect(await conn.plan(true)).toEqual({ steps: [], problems: [partial] });
+    await expect(conn.sync(true, true)).rejects.toThrow(partial);
+
+    await db.exec("CREATE UNIQUE INDEX whole ON user (email)");
+    expect((await conn.plan()).problems).toEqual([drift]);
+    await conn.sync(true, true);
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
     await conn.close();
   })
 

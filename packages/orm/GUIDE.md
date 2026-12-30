@@ -79,7 +79,7 @@ Options, in any order:
 - `null` - nullable; the value is `T | undefined`.
 - `optional` - may be left out of an insert, for a column the database fills; on Postgres a missing column is tolerated and reads `undefined`.
 - `index` - `sync` creates a missing index as `<table>_<column>`, or `{ index: "name" }`; an existing single-column index on it counts.
-- `unique` - `sync` adds it to an existing column, refusing while rows repeat a value. A primary key or whole-table unique index on the column alone, of any name, counts; a composite, partial or expression one does not.
+- `unique` - `sync` adds it to an existing column, refusing while rows repeat a value. A primary key or whole-table unique index on the column alone, of any name, counts; a composite or expression one does not, so a full index joins it. Where only a partial index makes it unique, `sync` throws - remove `unique` from the field to keep that rule, or create a full unique index.
 - `{ write: false }` - a class served to clients sends it but never takes it - `admin = bool({ write: false, fallback: false })`. An insert or update naming it is `denied`. On a key, clients can't choose the id of a new row. Without `null`, `optional` or a fallback, clients can't insert.
 - `{ read: false }` - a served class takes it but never sends it, and a filter or order naming it is `denied`. A key is always read. Any caller `write` admits can overwrite it, and with `unique` a failed write reveals that a value exists - keep a secret the server sets `internal`.
 - `internal` - both: never sent or listed for clients, and a request naming it is `unknown`, answered as a misspelled name is so neither confirms the property exists.

@@ -262,7 +262,7 @@ export class SQLiteConnection extends Connection {
   /**
    * List what `sync` would do, without doing it.
    *
-   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, `unique` over repeated values, a missing referenced table, `static schema`.
+   * `problems` are what it cannot fix - drift without `force`, a column SQLite cannot add, `unique` over repeated values or held by a partial index alone, a missing referenced table, `static schema`.
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
@@ -328,7 +328,7 @@ export class SQLiteConnection extends Connection {
         if (steps.some(step => step.action == action))
           continue;
 
-        const problem = await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
+        const problem = await this.#partial(field) || await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
 
         if (problem)
           problems.push(problem);
@@ -471,21 +471,39 @@ export class SQLiteConnection extends Connection {
     return indexed(type).filter(field => !covered.has(field.column));
   }
 
-  async #unenforced(type: Query.Table, columns: TableInfo[]){
+  async #uniques(type: Query.Table, partial: boolean){
     const db = await this.#statements();
-    const keys = columns.filter(col => col.pk);
-    const covered = new Set(keys.length == 1 ? [keys[0].name] : []);
+    const found = new Map<string, string>();
 
-    for (const { name, unique, partial } of await db.all(`PRAGMA index_list(\`${type.table}\`)`)) {
-      const indexed = unique && !partial ? await db.all(`PRAGMA index_info(\`${name}\`)`) : [];
+    for (const index of await db.all(`PRAGMA index_list(\`${type.table}\`)`)) {
+      const matches = index.unique && !!index.partial === partial;
+      const columns = matches ? await db.all(`PRAGMA index_info(\`${index.name}\`)`) : [];
 
-      if (indexed.length == 1)
-        covered.add(indexed[0].name);
+      if (columns.length == 1)
+        found.set(columns[0].name, index.name);
     }
+
+    return found;
+  }
+
+  async #unenforced(type: Query.Table, columns: TableInfo[]){
+    const keys = columns.filter(col => col.pk);
+    const covered = new Set((await this.#uniques(type, false)).keys());
+
+    if (keys.length == 1)
+      covered.add(keys[0].name);
 
     return Array.from(type.fields.values()).filter(field => (
       field.unique && !covered.has(field.column) && columns.some(col => col.name === field.column)
     ));
+  }
+
+  async #partial({ column, key, parent }: Field): Promise<string | undefined> {
+    const { name, table } = parent!;
+    const index = (await this.#uniques(parent!, true)).get(column);
+
+    if (index)
+      return `Column ${column} in table ${table} is unique only where index ${index} applies. Remove unique from ${name}.${key} to keep that rule, or create a full unique index on the column.`;
   }
 
   async #blocked(field: Field): Promise<string | undefined> {
@@ -537,6 +555,8 @@ export class SQLiteConnection extends Connection {
     if (problems.length)
       return problems;
 
+    const unenforced = await this.#unenforced(type, columns);
+
     for (const field of type.fields.values()) {
       const info = field.unique && columns.find(col => col.name === field.column);
 
@@ -546,10 +566,11 @@ export class SQLiteConnection extends Connection {
       const column = `\`${field.column}\``;
       const expected = affinity(field);
       const value = info.type.toUpperCase() !== expected ? `CAST(${column} AS ${expected})` : column;
-      const repeated = await this.#repeated(field, `${value} COLLATE BINARY`);
+      const partial = unenforced.includes(field) && await this.#partial(field);
+      const problem = partial || await this.#repeated(field, `${value} COLLATE BINARY`);
 
-      if (repeated)
-        problems.push(repeated);
+      if (problem)
+        problems.push(problem);
     }
 
     return problems;
