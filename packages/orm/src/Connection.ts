@@ -75,6 +75,13 @@ type Codecs = ReadonlyMap<Function, Connection.Codec>;
 type Registered = { type: Type.Class; handler: Type.On<any> };
 type Hook = "insert" | "update" | "delete";
 
+/** A connection's writes as `hook` leaves them - `act` runs in place of the driver's own, `merge` where an insert left a row. */
+interface Hooked {
+  insert(table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict, merge?: () => Promise<any>): Promise<any>;
+  update(table: string, id: Connection.Key, data: Record<string, any>, act?: () => Promise<void>): Promise<void>;
+  remove(table: string, id: Connection.Key, act?: () => Promise<void>): Promise<void>;
+}
+
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
@@ -246,29 +253,20 @@ function hook(connection: Connection){
     return result;
   }
 
-  Object.defineProperties(connection, {
-    insert: {
-      configurable: true,
-      writable: true,
-      value: (table: string, data: Record<string, any>, returns?: boolean, conflict?: Connection.Conflict) => (
-        around("insert", table, () => insert.call(connection, table, data, returns, conflict), undefined, data)
-      )
-    },
-    update: {
-      configurable: true,
-      writable: true,
-      value: (table: string, id: Connection.Key, data: Record<string, any>) => (
-        around("update", table, () => update.call(connection, table, id, data), id, data)
-      )
-    },
-    remove: {
-      configurable: true,
-      writable: true,
-      value: (table: string, id: Connection.Key) => (
-        around("delete", table, () => remove.call(connection, table, id), id)
-      )
-    }
-  });
+  const writes: Hooked = {
+    insert: (table, data, returns, conflict, merge) => around("insert", table, async () => (
+      await insert.call(connection, table, data, returns, conflict) ?? merge?.()
+    ), undefined, data),
+    update: (table, id, data, act = () => update.call(connection, table, id, data)) => (
+      around("update", table, act, id, data)
+    ),
+    remove: (table, id, act = () => remove.call(connection, table, id)) => (
+      around("delete", table, act, id)
+    )
+  };
+
+  for (const [name, value] of Object.entries(writes))
+    Object.defineProperty(connection, name, { configurable: true, writable: true, value });
 }
 
 function forget(connection: Connection){
@@ -637,4 +635,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, forget, type Hooked, LISTED, NAMED, PLACE, REGISTERED, VIEW };

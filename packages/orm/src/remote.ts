@@ -1,10 +1,10 @@
-import { Connection, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, type Hooked, LISTED, NAMED, PLACE } from './Connection';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { ordering, root, select, Type } from './Type';
+import { guarded, ordering, rewrite, root, select, Type } from './Type';
 import { query } from './query/unpack';
 import { buildConstraints, Where } from './where';
 
@@ -445,15 +445,29 @@ async function answer(
         if (keyed && scope.length + takeover.length && await found([]) != await found([...scope, ...takeover]))
           throw outside();
 
-        const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
+        const onto = keyed ? await upsert(type, conflict!) : undefined;
+        const held = !!onto?.update && scope.length + takeover.length > 0;
+
+        const merge = async () => {
+          const taken = conflict!.update!.filter(name => onto!.update!.includes(type.fields.get(name)!.column));
+          const data = Object.fromEntries(taken.map(name => [name, request.data[name] ?? prepared![type.fields.get(name)!.column] ?? null]));
+
+          if (!await rewrite(type, [...existing, ...scope, ...takeover], data as any))
+            throw outside();
+
+          return (await select(type, existing, 1))[0];
+        };
+
+        const inserted = await (type.connection as Hooked).insert(
+          type.ref, prepared!, held || request.returns, held ? { on: onto.on } : onto, held ? merge : undefined
+        );
 
         if (!request.returns || !inserted || !returned)
           return;
 
-        if (returned.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1)).length)
-          return;
+        const [shown] = returned.length ? await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1) : [inserted];
 
-        return await out(inserted);
+        return shown && await out(shown);
       }
 
       case "update":
@@ -461,10 +475,17 @@ async function answer(
         if (scope.length && !(await select(type, [["id", "=", key], ...scope], 1)).length)
           return;
 
-        if (request.op == "remove")
-          return void await type.delete(key as any);
+        const data = request.op == "update" ? own(request.data) as any : undefined;
 
-        await type.update(key as any, own(request.data) as any);
+        if (scope.length)
+          await guarded(type, key as Connection.Key, scope, data);
+        else if (data)
+          await type.update(key as any, data);
+        else
+          await type.delete(key as any);
+
+        if (!data)
+          return;
 
         const [stored] = shown ? await select(type, [["id", "=", key], ...shown], 1) : [];
 

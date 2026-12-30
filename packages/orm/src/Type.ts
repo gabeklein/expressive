@@ -1,7 +1,7 @@
 import { Context, Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
-import { ambient, Connection, forget, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
+import { ambient, Connection, forget, type Hooked, LISTED, NAMED, REGISTERED, VIEW } from './Connection';
 import { FIELDS, Key, num, PEEK, peek, placeholder, RECENT, write } from './fields';
 import { columns, Field, Fixes, fixes, match, Omits, Optional, present, row, scoped, underscore, updates } from './Field';
 import { thenable } from './query/Builder';
@@ -1727,6 +1727,10 @@ async function conditions(type: typeof Type, where: Type.Filter<any>, empty?: bo
   if (!empty && !constraints.length)
     throw new Error(`${type.name} needs a condition to write by query.`);
 
+  return stated(type, constraints);
+}
+
+function stated(type: typeof Type, constraints: Type.Constraint[]){
   return Promise.all(constraints.map(async ([key, op, value]): Promise<Type.Constraint> => {
     const field = type.fields.get(key)!;
 
@@ -1764,14 +1768,10 @@ function matching(type: typeof Type, constraints: Type.Constraint[], act?: (verb
   });
 }
 
-async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Type.Update<any>){
-  const { fields } = type;
-  const constraints = await conditions(type, where);
-
-  register(type);
+function assigned(type: typeof Type, data: Type.Update<any>){
   const values: Record<string, unknown> = {};
 
-  for (const [key, field] of fields) {
+  for (const [key, field] of type.fields) {
     const given = (data as Record<string, unknown>)[key];
     const value = given === undefined ? updates(field) : given;
 
@@ -1781,6 +1781,54 @@ async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Typ
       values[key] = present(value);
   }
 
+  return values;
+}
+
+/** Update every row matching, or delete it without `data`, in one statement - resolving how many. */
+async function rewrite(type: typeof Type, constraints: Type.Constraint[], data?: Type.Update<any>){
+  const values = data && assigned(type, data);
+
+  return matching(type, await stated(type, constraints), verbs => values ? verbs.update(values) : verbs.delete());
+}
+
+/** Update the row of `id`, or delete it without `data`, only while it matches `scope` as it is written. */
+async function guarded(type: typeof Type, id: Connection.Key, scope: Type.Constraint[], data?: Type.Update<any>){
+  const { ref } = type;
+  const connection = type.connection as Hooked;
+  const missed = new Error();
+  const act = async () => {
+    if (!await rewrite(type, [["id", "=", id], ...scope], data))
+      throw missed;
+  };
+
+  register(type);
+
+  try {
+    if (data) {
+      const row = await type["prepare"](data, true);
+
+      await connection.update(ref, id, row, act);
+      written++;
+      await spread(type, slot(id), row);
+    }
+    else {
+      await connection.remove(ref, id, act);
+      drop(type, slot(id));
+    }
+  }
+  catch (error) {
+    if (error !== missed)
+      throw error;
+  }
+}
+
+async function updateWhere(type: typeof Type, where: Type.Filter<any>, data: Type.Update<any>){
+  const { fields } = type;
+  const constraints = await conditions(type, where);
+
+  register(type);
+
+  const values = assigned(type, data);
   const affected = shared(type) ? await select(type, constraints) : [];
   const count = await matching(type, constraints, verbs => verbs.update(values));
 
@@ -1810,6 +1858,8 @@ async function deleteWhere(type: typeof Type, where: Type.Filter<any>){
 
 export {
   adopt,
+  guarded,
+  rewrite,
   ordering,
   root,
   narrow,
