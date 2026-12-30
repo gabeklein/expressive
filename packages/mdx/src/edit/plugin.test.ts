@@ -111,7 +111,17 @@ function start() {
     });
   }
 
-  return { connect, open, load, update, remove, events, modules, reloadModule };
+  return {
+    connect,
+    open,
+    load,
+    update,
+    remove,
+    events,
+    clients,
+    modules,
+    reloadModule
+  };
 }
 
 /** Opens a page and asks for its id. */
@@ -410,7 +420,43 @@ it('will close what a page compares once it has been gone a while', async () => 
   await again.ask({ do: 'tidy' });
   expect(app.load(file)).toContain(compared);
 
+  await app.connect().ask({ do: 'hello', pages: [shown] });
   leave(again.client);
+  vi.advanceTimersByTime(9000);
+  await ask({ do: 'tidy' });
+  expect(app.load(file)).toContain(compared);
+
+  for (const other of app.clients) leave(other as any);
+  vi.advanceTimersByTime(3900);
+  await app.connect().ask({ do: 'hello', pages: [shown] });
+  vi.advanceTimersByTime(200);
+  await ask({ do: 'tidy' });
+  expect(app.load(file)).toContain(compared);
+
+  for (const other of app.clients) leave(other as any);
+  vi.advanceTimersByTime(3900);
+
+  const last = app.connect();
+
+  const hello = last.ask({ do: 'hello', pages: [shown] });
+
+  vi.advanceTimersByTime(200);
+  await hello;
+  expect(app.load(file)).toContain(compared);
+
+  leave(last.client);
+  vi.advanceTimersByTime(3900);
+
+  const { client: viewer, ask: greet } = app.connect();
+
+  await greet({ do: 'hello', pages: [shown] });
+  leave(viewer);
+  vi.advanceTimersByTime(200);
+  await ask({ do: 'tidy' });
+  expect(app.load(file)).toContain(compared);
+
+  leave(last.client);
+  await last.ask({ do: 'compare', file: 'page.mdx' });
   vi.advanceTimersByTime(5000);
   vi.useRealTimers();
   await vi.waitFor(() => expect(app.load(file)).toBe('Uno. Two three.\n'));
@@ -447,4 +493,47 @@ it('will say again what an unedited page has when its diff is loaded', async () 
     pages: [told('compared').at(-1).page]
   });
   expect(again.told('status')).toHaveLength(1);
+});
+
+it('will not keep a page compared for who saw another', async () => {
+  const app = start();
+  const { ask } = await page(app, 'One.\n');
+  const other = app.connect();
+  const file = await app.open('other.mdx', 'Two.\n');
+
+  await ask({ do: 'compare', file: 'page.mdx' });
+  await other.ask({ do: 'compare', file: 'other.mdx' });
+  await app.update(file, 'Three.\n');
+  await other.ask({ do: 'compare', file: 'other.mdx', from: 'version 0' });
+  expect(app.load(file)).toContain('Two');
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  app.events.emit('vite:client:disconnect', {}, other.client);
+  vi.advanceTimersByTime(5000);
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(app.load(file)).toBe('Three.\n'));
+});
+
+it('will compare nothing after refusing to', async () => {
+  const app = start();
+  const { file, id, ask, told } = await page(app, 'One. Two three.\n');
+  const op = { type: 'text', run: 0, text: 'Uno. Two three.' } as const;
+
+  await ask({ do: 'compare', file: 'page.mdx', to: 'version 9' }).then((x) =>
+    expect(x.error).toBe("That version can't be shown.")
+  );
+  await ask({ do: 'apply', page: id, op });
+  expect(told('compared')).toEqual([]);
+  expect(app.load(file)).toBe('Uno. Two three.\n');
+
+  await ask({ do: 'compare', file: 'page.mdx' });
+  app.reloadModule.mockClear();
+  await ask({ do: 'compare', file: 'page.mdx', from: 'version 1' });
+  expect(app.reloadModule).toBeCalledTimes(1);
+  await ask({ do: 'compare', file: 'page.mdx', to: 'version 0' });
+  expect(told('compared').at(-1)).toMatchObject({
+    from: 'version 1',
+    to: 'version 0'
+  });
+  expect(app.reloadModule).toBeCalledTimes(2);
 });
