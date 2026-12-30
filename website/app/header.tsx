@@ -49,7 +49,8 @@ style(Header, ($) => ({
     fontFamily: 'Nunito, sans-serif',
     fontWeight: 700,
     whiteSpace: 'nowrap',
-    color: $.ink
+    color: $.ink,
+    _span: { '@media (max-width: 359px)': { display: 'none' } }
   },
   _tools: { row: 8, marginInlineStart: 'auto' },
   _community: { display: 'none', $md: { display: 'flex' } },

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://expressive.dev/docs/">Documentation</a> ·
+  <a href="https://expressive.dev/mvc/introduction/">Documentation</a> ·
   <a href="https://expressive.dev/examples/">Playground</a> ·
   <a href="https://discord.gg/EBWC7HyTBd">Discord</a>
 </p>
@@ -68,7 +68,7 @@ No reducers, selectors, dependency arrays, or action wrappers. Update a property
 
 The same install covers React Native and Expo; every release is checked on Metro and Hermes. See [React Native](packages/react/skills/expressive-react/react.md#react-native) for the limits.
 
-Continue with [Getting Started](https://expressive.dev/docs/getting-started/), explore the [guides](https://expressive.dev/docs/guides/state-classes/), or browse the [API reference](https://expressive.dev/docs/api/state/).
+Continue with [Getting Started](https://expressive.dev/mvc/getting-started/), explore the [guides](https://expressive.dev/mvc/guides/state-classes/), or browse the [API reference](https://expressive.dev/mvc/api/state/).
 
 ## A whole app
 
@@ -146,11 +146,11 @@ All packages are pre-1.0 under one discipline: breaking changes land only in min
 ## Learn more
 
 - [What the packages cover together](https://expressive.dev/llm/stack.md)
-- [Why classes?](https://expressive.dev/docs/why-classes/)
+- [Why classes?](https://expressive.dev/mvc/why-classes/)
 - [Design decisions](packages/mvc/skills/expressive-mvc/design.md)
 - [Adopting in an existing React app](https://expressive.dev/llm/adopt.md)
-- [Migrating from hooks](https://expressive.dev/docs/migrating-from-hooks/)
-- [Comparisons with other state libraries](https://expressive.dev/docs/comparisons/)
+- [Migrating from hooks](https://expressive.dev/mvc/migrating-from-hooks/)
+- [Comparisons with other state libraries](https://expressive.dev/mvc/comparisons/)
 - [Live examples](https://expressive.dev/examples/)
 - [Using Expressive with a coding agent](packages/mvc/skills/expressive-mvc/SKILL.md)
 
