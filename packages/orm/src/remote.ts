@@ -1,4 +1,5 @@
 import { Connection, HOOKED, LISTED, NAMED, PLACE } from './Connection';
+import { daily, daylong } from './day';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
@@ -279,7 +280,7 @@ async function answer(
 
     for (const field of type.fields.values())
       if (!field.absent && (read || field.column in raw) && readable(field))
-        values[field.key] = read ? read[field.key] ?? null : raw[field.column];
+        values[field.key] = read ? (daylong(field) ? daily(read[field.key]) : read[field.key]) ?? null : raw[field.column];
 
     return values;
   };
@@ -610,7 +611,7 @@ function described(type: Entity){
   for (const field of type.fields.values())
     if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field)))
       fields[field.key] = {
-        type: "entity" in field ? "one" : KINDS.get(field.kind),
+        type: "entity" in field ? "one" : daylong(field) ? "day" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
         at: "entity" in field ? placed(field.entity as Entity) : undefined,
         nullable: field.nullable || undefined,

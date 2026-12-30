@@ -1,5 +1,5 @@
 import { Model } from '@expressive/mvc';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Type as Thin } from './rpc-runtime';
 import { date, internal, json, key, num, str } from './fields';
@@ -1172,4 +1172,66 @@ describe("unsupported", () => {
     expect(type.get(false)).toBeUndefined();
     expect(() => type.get()).toThrow("Could not find Note in context.");
   });
+});
+
+describe("calendar days", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  for (const zone of ["America/New_York", "Asia/Tokyo"])
+    it(`will keep the day between a UTC server and ${zone}`, async () => {
+      class Task extends Ruled {
+        id = key(() => [this.due, this.slot]);
+        due = date({ datatype: "date" });
+        slot = num();
+        done = date(null, { datatype: "date" });
+      }
+
+      const db = Memory.new({ Task });
+      Task.read = () => true;
+      Task.write = () => true;
+
+      const answer = Task["server"](AT);
+      const type: Any = Thin["client"]({ address: AT.address, name: "Task" }, async body => {
+        vi.stubEnv("TZ", "UTC");
+
+        try {
+          return structuredClone(await answer(structuredClone(body)));
+        }
+        finally {
+          vi.stubEnv("TZ", zone);
+        }
+      });
+
+      vi.stubEnv("TZ", zone);
+
+      const fifth = new Date(2026, 0, 5);
+      const task = await type.insert({ due: fifth, slot: 1 });
+
+      expect(task.due).toEqual(fifth);
+      expect(task.done).toBeUndefined();
+      expect(await db.select("task", [])).toMatchObject([{ due: "2026-01-05" }]);
+
+      await task.set({ done: new Date(2026, 0, 6) });
+
+      expect(task.done).toEqual(new Date(2026, 0, 6));
+      expect(task.toJSON()).toEqual({ due: "2026-01-05", slot: 1, done: "2026-01-06" });
+      expect(await db.select("task", [])).toMatchObject([{ done: "2026-01-06" }]);
+
+      await expect(type.query({ due: fifth })).resolves.toMatchObject([{ due: fifth }]);
+      await expect(type.count({ due: isIn([fifth]) })).resolves.toBe(1);
+      await expect(type.count({ due: greaterThan(fifth) })).resolves.toBe(0);
+
+      vi.stubEnv("TZ", "UTC");
+      const [stored] = await Task.where(true);
+      const returned = JSON.parse(JSON.stringify(stored));
+      vi.stubEnv("TZ", zone);
+
+      expect(returned).toMatchObject({ due: "2026-01-05", done: "2026-01-06" });
+      expect(type["fromServer"](returned)).toBe(task);
+      expect(task.due).toEqual(fifth);
+
+      await type.update({ due: fifth, slot: 1 }, { done: null });
+      await type.delete({ due: fifth, slot: 1 });
+      await expect(db.select("task", [])).resolves.toEqual([]);
+    });
 });
