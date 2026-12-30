@@ -60,6 +60,11 @@ class Probe extends Component {
   width = 0;
   ticks = 0;
 
+  box = ref<HTMLDivElement>(() => {
+    this.demo.log('ref() · element attached');
+    return () => this.demo.log('ref() · element detached');
+  });
+
   protected new() {
     this.demo.log('new() · constructed');
 
@@ -82,16 +87,11 @@ class Probe extends Component {
     return () => this.demo.log('new() cleanup · destroyed');
   }
 
-  box = ref<HTMLDivElement>(() => {
-    this.demo.log('ref() · element attached');
-    return () => this.demo.log('ref() · element detached');
-  });
-
   render() {
-    const { width, ticks } = this;
+    const { width, ticks, box } = this;
 
     return (
-      <div className="probe" ref={this.box}>
+      <div className="probe" ref={box}>
         <strong>{width}px</strong>
         <small>alive {ticks}s</small>
       </div>

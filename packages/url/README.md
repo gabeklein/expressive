@@ -15,7 +15,7 @@ A host-agnostic router for [Expressive MVC](https://github.com/gabeklein/express
 The URL is the state: `Router` keeps its path, query and hash in memory on any host, and `BrowserRouter` binds them to the address bar.
 
 ```bash
-npm install @expressive/url @expressive/react react
+npm install @expressive/url @expressive/mvc @expressive/react react
 ```
 
 Published as `@expressive/router` before 0.14. Swap the dependency and import paths; exports are unchanged.
@@ -207,16 +207,22 @@ fields suspend through the Route boundary.
 | `Group` | A nested section; transparent by default - override to turn route nesting into headed sections. |
 
 ```tsx
+import { Component } from '@expressive/mvc';
 import { NavLinks } from '@expressive/url';
 
 class SideNav extends NavLinks {
-  List = (props) => <ul className="side">{props.children}</ul>;
-  Group = (props) => (
-    <section>
-      <h3>{props.label}</h3>
-      {props.children}
-    </section>
-  );
+  List({ children }: { children?: Component.Node }) {
+    return <ul className="side">{children}</ul>;
+  }
+
+  Group({ label, children }: { label?: string; children?: Component.Node }) {
+    return (
+      <section>
+        <h3>{label}</h3>
+        {children}
+      </section>
+    );
+  }
 }
 ```
 

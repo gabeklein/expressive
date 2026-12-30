@@ -402,7 +402,7 @@ abstract class Connection extends Model {
     this.set(null);
   }
 
-  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them. */
+  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
   abstract select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]>;
 
   /**
@@ -473,14 +473,7 @@ abstract class Connection extends Model {
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
    * @example
-   * const client = await open();
-   *
-   * try {
-   *   return await db.session(() => handle(request), client);
-   * }
-   * finally {
-   *   await client.end();
-   * }
+   * const response = await db.session(() => handle(request), client);
    */
   async session<T>(fn: () => T | Promise<T>, client?: unknown): Promise<T> {
     if (client != null && typeof client != "object" && typeof client != "function")
@@ -615,7 +608,11 @@ abstract class Connection extends Model {
       await holder._active;
   }
 
-  /** Compile a `Query` builder into a statement. Without it a `Query` rejects when run. */
+  /**
+   * Compile a `Query` builder into a statement. Without it a `Query` rejects when run.
+   *
+   * An order sorts a `null` as `select` does.
+   */
   prepare?(builder: Builder): Builder.Statement;
 
   /**

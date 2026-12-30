@@ -60,7 +60,7 @@ await pending(() => {
 
 `pending()` with no arguments is the reader half. Inside a replay carrying pending work it returns a release callback, and settlement waits on that instead of on the replay returning - how the React adapter holds until commit. A hand-written `watch` effect can do the same; elsewhere it returns `undefined`.
 
-A promise returned by an effect stays ignored. To include other async work, claim during replay and release in `finally`:
+Settlement does not wait for a promise an effect returns. To include that work, claim during replay and release in `finally`:
 
 ```ts
 watch(state, () => {

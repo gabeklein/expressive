@@ -26,7 +26,7 @@ const db = await PGConnection.new([User], "postgres://localhost/app");
 - `PGLiteConnection.new(types, dataDir?, options?)` - a data directory (in memory when omitted) or a `PGlite` instance, then `PGliteOptions`.
 - `close()` ends a pool or `PGlite` the connection created; one passed in stays open.
 
-Awaiting a connection runs `sync`: it verifies existing tables against the classes, creates missing ones, adds missing columns with their foreign keys, and installs the live-row triggers. `sync(false)` throws for a missing table or column instead. A missing `optional` column that cannot be added is tolerated and reads `undefined`.
+Awaiting a connection runs `sync`: it verifies existing tables against the classes, creates missing ones, adds missing columns with their foreign keys, and installs the live-row triggers. `sync(false)` throws for a missing table, column or index instead. A missing `optional` column that cannot be added is tolerated and reads `undefined`.
 
 ## Extras
 
@@ -71,6 +71,6 @@ Requirements:
 
 - Postgres 14+ (`CREATE OR REPLACE TRIGGER`).
 - `sync` installs an `expressive_notify()` function and a trigger per table, each time it runs; tables created outside `sync` get theirs on the next one. Triggers `pg_notify` the `expressive_orm` channel with `{ table, op, id, row }`; `row` is dropped past 8000 bytes and the entity reloads it.
-- `PGConnection` holds one pool client for `LISTEN`, from the first entity loaded until `close()`.
+- `PGConnection` holds one pool client for `LISTEN`, from the first statement through a bound class until `close()`; `{ live: false }` as the last argument turns live rows off.
 - A pooler in transaction mode (PgBouncer, some serverless proxies) drops notifications silently. Connect directly or in session mode.
 - Notifications carry the full row on `expressive_orm`: any role that can `LISTEN` on the database receives it, whatever its table grants.

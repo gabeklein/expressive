@@ -301,7 +301,7 @@ export class SQLiteConnection extends Connection {
             column: field.column,
             action: `add column ${field.column} to ${table}`,
             reason: `Column ${field.column} does not exist in table ${table}`,
-            sql: [`ALTER TABLE ${table} ADD COLUMN ${definition(field, true)};`]
+            sql: [`ALTER TABLE \`${table}\` ADD COLUMN ${definition(field, true)};`]
           });
       }
 
@@ -405,7 +405,7 @@ export class SQLiteConnection extends Connection {
     if (!tableExists)
       return false;
 
-    const columns = await db.all(`PRAGMA table_info(${table})`) as TableInfo[];
+    const columns = await db.all(`PRAGMA table_info(\`${table}\`)`) as TableInfo[];
     const absent: Field[] = [];
     const drift: { field: Field, message: string }[] = [];
     const issues: string[] = [];
@@ -439,7 +439,7 @@ export class SQLiteConnection extends Connection {
     const db = await this.#statements();
     const covered = new Set<string>();
 
-    for (const { name } of await db.all(`PRAGMA index_list(${type.table})`)) {
+    for (const { name } of await db.all(`PRAGMA index_list(\`${type.table}\`)`)) {
       const columns = await db.all(`PRAGMA index_info(\`${name}\`)`);
 
       if (columns.length == 1)
@@ -468,7 +468,7 @@ export class SQLiteConnection extends Connection {
         checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${expected}`]);
 
       for (const [where, what] of checks) {
-        const { count } = await db.get(`SELECT COUNT(*) AS count FROM ${table} WHERE ${where}`);
+        const { count } = await db.get(`SELECT COUNT(*) AS count FROM \`${table}\` WHERE ${where}`);
 
         if (count)
           problems.push(
@@ -507,10 +507,10 @@ export class SQLiteConnection extends Connection {
         (col.notnull ? " NOT NULL" : "") +
         (col.dflt_value != null ? ` DEFAULT ${col.dflt_value}` : "")
       ))),
-      `INSERT INTO ${temp} (${copied.map(([column]) => `\`${column}\``).join(", ")}) ` +
-      `SELECT ${copied.map(([, value]) => value).join(", ")} FROM ${table};`,
-      `DROP TABLE ${table};`,
-      `ALTER TABLE ${temp} RENAME TO ${table};`,
+      `INSERT INTO \`${temp}\` (${copied.map(([column]) => `\`${column}\``).join(", ")}) ` +
+      `SELECT ${copied.map(([, value]) => value).join(", ")} FROM \`${table}\`;`,
+      `DROP TABLE \`${table}\`;`,
+      `ALTER TABLE \`${temp}\` RENAME TO \`${table}\`;`,
       ...indexes.map(({ sql }: { sql: string }) => `${sql};`)
     ];
   }
@@ -535,7 +535,7 @@ export class SQLiteConnection extends Connection {
     if (!foreignTableExists)
       return planning && this.using.has(reference.parent!) ? [] : [`Referenced table ${foreignTable} does not exist`];
 
-    const foreignColumn = (await db.all(`PRAGMA table_info(${foreignTable})`))
+    const foreignColumn = (await db.all(`PRAGMA table_info(\`${foreignTable}\`)`))
       .find(col => col.name === foreignKey);
 
     if (!foreignColumn)
@@ -564,7 +564,7 @@ export class SQLiteConnection extends Connection {
     if (parts)
       fields.push(`PRIMARY KEY (${parts.map(part => `\`${part.column}\``).join(', ')})`);
 
-    return `CREATE TABLE ${name} (${fields.join(', ')});`;
+    return `CREATE TABLE \`${name}\` (${fields.join(', ')});`;
   }
 }
 
@@ -587,7 +587,7 @@ function indexName(field: Field){
 }
 
 function index(field: Field){
-  return `CREATE INDEX IF NOT EXISTS \`${indexName(field)}\` ON ${field.parent!.table} (\`${field.column}\`);`;
+  return `CREATE INDEX IF NOT EXISTS \`${indexName(field)}\` ON \`${field.parent!.table}\` (\`${field.column}\`);`;
 }
 
 function restored(field: Field, info: TableInfo){
@@ -661,7 +661,7 @@ function definition(field: Field, adding?: boolean){
     parts += ' DEFAULT ' + literal(field, fallback);
 
   if (reference)
-    parts += ` REFERENCES ${reference.parent!.table}(${reference.column})`;
+    parts += ` REFERENCES \`${reference.parent!.table}\`(\`${reference.column}\`)`;
 
   if (onDelete) parts += ` ON DELETE ${onDelete}`;
   if (onUpdate) parts += ` ON UPDATE ${onUpdate}`;

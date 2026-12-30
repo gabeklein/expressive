@@ -7,6 +7,7 @@ import { normalizePath, type PluginOption, type ResolvedConfig, type ViteDevServ
 
 import { entryOf, LAYOUT, outlined, placed } from "./document";
 import { documentOf, html } from "./html";
+import { images } from "./images";
 import type { Rendered } from "./shell";
 
 const SCRIPTS = "/.expressive/script/";
@@ -34,7 +35,7 @@ export class Web extends Platform {
   #warned?: string;
 
   plugins(): PluginOption[] {
-    return [{ ...html(), configResolved: config => void (this.#config ??= config), configureServer: server => this.#serve(server) }, hot()];
+    return [{ ...html(), configResolved: config => void (this.#config ??= config), configureServer: server => this.#serve(server) }, images(), hot()];
   }
 
   async page(url: string, document: () => Promise<unknown>) {

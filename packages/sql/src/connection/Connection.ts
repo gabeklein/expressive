@@ -95,7 +95,7 @@ declare namespace Connection {
     /**
      * An `IN` operand list, one parameter per value.
      *
-     * An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. Anything but an array throws.
+     * An empty list renders an empty subquery, so `IN` matches nothing and `NOT IN` everything. On Postgres only those two take an empty list against a column that isn't text - not `= ANY`. Anything but an array throws.
      */
     list(values: readonly unknown[]): Fragment;
   }

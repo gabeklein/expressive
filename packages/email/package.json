@@ -1,6 +1,6 @@
 {
   "name": "@expressive/email",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Email components and rendering for @expressive/dom: table layouts, inlined styles and a plain-text part.",
   "license": "MIT",
   "author": {
@@ -44,8 +44,8 @@
     "test": "bun run typecheck && bun run coverage"
   },
   "peerDependencies": {
-    "@expressive/dom": "^0.14.3",
-    "@expressive/mvc": "^0.100.0"
+    "@expressive/dom": "^0.15.0",
+    "@expressive/mvc": "^0.101.0"
   },
   "devDependencies": {
     "@expressive/dom": "workspace:*",

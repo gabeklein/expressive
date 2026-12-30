@@ -57,7 +57,7 @@ class Manuscript extends Scale {
 }
 
 const Slider = () => {
-  const { is: scale, value, min, max } = Scale.get();
+  const { value, min, max, to } = Scale.get();
 
   return (
     <input
@@ -65,13 +65,13 @@ const Slider = () => {
       min={min}
       max={max}
       value={value}
-      onInput={(e) => scale.to(e.currentTarget.valueAsNumber)}
+      onInput={(e) => to(e.currentTarget.valueAsNumber)}
     />
   );
 };
 
 const Digits = () => {
-  const { is: scale, value, min, max } = Scale.get();
+  const { value, min, max, to } = Scale.get();
 
   return (
     <input
@@ -79,7 +79,7 @@ const Digits = () => {
       min={min}
       max={max}
       value={value}
-      onInput={(e) => scale.to(e.currentTarget.valueAsNumber)}
+      onInput={(e) => to(e.currentTarget.valueAsNumber)}
     />
   );
 };

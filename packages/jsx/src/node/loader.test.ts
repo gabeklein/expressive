@@ -55,7 +55,7 @@ describe('resolve', () => {
 
     loaded.resolve(undefined);
     await pending;
-    expect(() => resolve(Loader, {}, Loader)).toThrow('Loader resolved no component.');
+    expect(() => resolve(Loader, {}, Loader)).toThrow('an async function cannot render');
   });
 
   it('will load again after a rejection', async () => {

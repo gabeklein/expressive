@@ -1,6 +1,6 @@
 ---
 name: expressive-url
-description: Class-based client router on Expressive MVC (@expressive/url, formerly @expressive/router) - nested Route declarations, lexical matching, entry guards, code-split pages, navigation state, query map, Link/NavLinks. Use when adding or changing routing in an Expressive app, choosing Router vs BrowserRouter, or integrating page data with navigation.
+description: Class-based client router on Expressive MVC (@expressive/url, formerly @expressive/router) for React, preact and @expressive/dom, in memory for tests and React Native - nested Route declarations, async entry guards, code-split pages, navigation that holds the screen until the next is ready, reactive query map, Link/NavLinks. Use when adding or changing routing in an Expressive app, choosing Router vs BrowserRouter, or integrating page data with navigation.
 ---
 
 # Router
@@ -9,9 +9,13 @@ Read [production.md](production.md) when choosing a router, integrating async
 page data, testing browser behavior, or checking the supported URL/host
 boundary.
 
-Runnable source: the [`router`](https://expressive.dev/examples/router/overview) section - [`overview`](https://expressive.dev/examples/router/overview), [`params`](https://expressive.dev/examples/router/params), [`query`](https://expressive.dev/examples/router/query), [`guards`](https://expressive.dev/examples/router/guards), [`transitions`](https://expressive.dev/examples/router/transitions), [`nav`](https://expressive.dev/examples/router/nav). Complete programs, served as HTML.
+Runnable source: the [`router`](https://expressive.dev/examples/router/overview) section - [`overview`](https://expressive.dev/examples/router/overview), [`params`](https://expressive.dev/examples/router/params), [`query`](https://expressive.dev/examples/router/query), [`guards`](https://expressive.dev/examples/router/guards), [`transitions`](https://expressive.dev/examples/router/transitions), [`nav`](https://expressive.dev/examples/router/nav), [`browser`](https://expressive.dev/examples/router/browser), [`wizard`](https://expressive.dev/examples/router/wizard). Complete programs, served as HTML.
 
-Routes are nested JSX, matched lexically from the tree (no config); navigation state is a reactive `Router` instance any component can read or drive.
+Routes are nested JSX, matched lexically from the tree (no config); navigation state is a reactive `Router` instance any component can read or drive. In-app navigation holds the current screen until the next is ready.
+
+An app on `@expressive/web` routes by files in `app/` and imports `Route` and `Link` from there - start at `expressive-web`.
+
+Client only: no loaders, request-time SSR, basename, scroll restoration or navigation blocking - [the full list](production.md#host-and-url-boundary).
 
 ```bash
 npm install @expressive/url @expressive/mvc @expressive/react react
@@ -48,10 +52,11 @@ Routes are nested JSX. `to` is the pattern segment; `as` is the page (or layout)
 
 | Prop       | Meaning                                                                                  |
 | ---------- | ---------------------------------------------------------------------------------------- |
-| `to`       | URL pattern segment. `:name` captures a param. A trailing `*` is a catch-all matching the remaining path segments (captured as `*`) - needed on a **leaf** that should match deep paths; **redundant on a scope with child Routes**, whose children already extend the match. Omit for an index route. |
+| `to`       | URL pattern segment. `:name` captures a param. A trailing `*` is a catch-all matching the remaining path segments (captured as `*`) - needed on a **leaf** that should match deep paths; **redundant on a scope with child Routes**, whose children already extend the match. A leading `/` ignores the parent's path. Omit for an index route. |
 | `as`       | Component rendered when matched. As a layout, it receives matched children via `children`. |
 | `none`     | Matches when nothing else in this scope did. Scoped to its parent (root-level = app 404, nested = section 404). |
 | `redirect` | Entry guard. A static string redirects there when matched; a function gates the route (see [Entry guards](#entry-guards)). |
+| `fallback` | Shown on a cold load while the page or an async guard is pending.                         |
 | `label`    | Display name for NavLinks/breadcrumbs/titles (ignored by matching).                      |
 | `meta`     | Free-form metadata (icons, ordering, badges) - ignored by matching.                      |
 
@@ -96,8 +101,8 @@ The verdict is cached per concrete path of the route's own pattern: navigation b
 
 ```tsx
 class Documents extends Component {
-  session = new Session();
-  router = new Router();
+  session = get(Session);
+  router = get(Router);
 
   async vet() {
     if (!this.session.user) return '/login';
@@ -153,7 +158,7 @@ Navigation status and ordering wrap this seam; the override need not call `super
 const Bar = () => <div className="bar" data-busy={MyRouter.get().navigating || undefined} />;
 ```
 
-Hosts whose subscribers carry no scheduler apply navigation at normal priority - same timing as before the seam.
+Hosts whose subscribers carry no scheduler apply navigation at normal priority.
 
 ## Reading match state inside a page
 
@@ -168,12 +173,12 @@ const BlogPost = () => {
 
 | Member            | Type                              | Meaning                                                                 |
 | ----------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Stable identity across reads when captures are unchanged. |
+| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Values are as in the URL, percent-encoded - `decodeURIComponent` one that may hold more than URL-safe characters. Stable identity across reads when captures are unchanged. |
 | `route.matched`   | `boolean`                         | Whether this route is active. Read this in render (not `match`) so same-pattern navigations reconcile in place instead of remounting. |
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |
 | `route.anchor`    | `string`                          | Directory-style anchor for relative navigation.                         |
-| `route.go(to)`  | -                                 | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below); a number moves through history; a falsy `to` does nothing. |
+| `route.go(to, replace?)` | -                        | Navigate. A string resolves relative to this route; a params object swaps route params in place (see below); a number moves through history; a falsy `to` does nothing. |
 | `route.resolve(to)` | `string`                        | Resolve a (possibly relative) url to an absolute pathname.              |
 | `route.parent`    | `Route \| undefined`              | Nearest ancestor Route.                                                 |
 | `route.inner`     | `Route[]`                         | Registered child Routes, declaration order. Filter on `label` for step lists and progress. |
@@ -193,7 +198,7 @@ route.go({ c: '9' });           // -> /a/1/9   (keeps :b)
 route.go({ b: '8' });           // -> /a/8/2   (keeps :c)
 ```
 
-**A route can only set the params it declares.** Inherited (ancestor) segments are filled from the current path, read-only; a key the route does not own throws. This is where flat-vs-nested matters again: a flat `org/:orgId/user/:userId` leaf owns *both*, but in `<Route to="org/:orgId"><Route to="user/:userId"/></Route>` the inner leaf owns only `userId` - changing `orgId` is the parent scope's call. To cross levels, navigate to the owning route or pass an absolute path string. A declared param the current path can't supply and the object doesn't provide throws an unresolved-parameters error.
+**A route can only set the params it declares.** Inherited (ancestor) segments are filled from the current path, read-only; a key the route does not own throws. This is where flat-vs-nested matters again: a flat `org/:orgId/user/:userId` leaf owns *both*, but in `<Route to="org/:orgId"><Route to="user/:userId"/></Route>` the inner leaf owns only `userId` - changing `orgId` is the parent scope's call. To cross levels, navigate to the owning route or pass an absolute path string. Values go into the path as given - `encodeURIComponent` one that may hold `/`, `?` or `#`. A declared param the current path can't supply and the object doesn't provide throws an unresolved-parameters error.
 
 `route.go` resolves a string against the route - `'.'` is the route itself - and hands a number to the router as a history delta. A falsy target does nothing, so a target that may be missing passes straight in: `save().then(route.go)`.
 
@@ -286,10 +291,12 @@ There is no `NavLink` - extend `Link` and read `active`/`match` to express activ
 ```tsx
 class NavLink extends Link {
   render() {
+    const { active, go, href } = this;
+
     return (
-      <a href={this.href} onClick={this.go}
-         className={this.active ? 'active' : undefined}
-         aria-current={this.active ? 'page' : undefined}>
+      <a href={href} onClick={go}
+         className={active ? 'active' : undefined}
+         aria-current={active ? 'page' : undefined}>
         {this.props.children}
       </a>
     );
@@ -305,8 +312,13 @@ Renders a navigation tree from the route hierarchy. Subclass and override `Item`
 
 ```tsx
 class SideNav extends NavLinks {
-  List = (p) => <ul className="side">{p.children}</ul>;
-  Group = (p) => <section><h3>{p.label}</h3>{p.children}</section>;
+  List({ children }: { children?: Component.Node }) {
+    return <ul className="side">{children}</ul>;
+  }
+
+  Group({ label, children }: { label?: string; children?: Component.Node }) {
+    return <section><h3>{label}</h3>{children}</section>;
+  }
 }
 ```
 
@@ -374,7 +386,7 @@ Omit `super.children` and caller-passed children (e.g. a `<Route none>`) are dro
 - A contributed `none` turns a leaf into a see-through scope (prefix match).
 - Contribute in `children`, never `render()` - matching reads it without rendering.
 
-A subclass `render()` is the route's page: Route keeps its frame - arbitration, guards, redirects, match gate - and runs the page only when matched. `super.render()` places the default content (`as` around `children`).
+A subclass `render()` is the route's page: Route keeps its frame - arbitration, guards, redirects, match gate - and runs the page only when matched. `super.render()` places the default content (`as` around `children`). A Route subclass given as a catch-all's `as` matches the rest, read as `match['*']`.
 
 ## Lexical matching - the limits
 

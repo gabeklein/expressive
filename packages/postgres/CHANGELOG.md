@@ -1,5 +1,86 @@
 # @expressive/postgres
 
+## 0.19.0
+
+### Minor Changes
+
+- [#1029](https://github.com/gabeklein/expressive/pull/1029) [`464555c`](https://github.com/gabeklein/expressive/commit/464555c7ccc3d46de6e3006a024c53ef27eac1c7) **Breaking:** `static subset` is removed. A class that has one throws when it is bound or first used, rather than reach the whole table; a page asking for it gets `Request failed.` In its place:
+
+  - `User.where({ role: "admin" })` reads those rows, and its `insert` fills `role`.
+  - A `read` and `write` rule returning the same filter holds a page's requests to them. A rule never fills an insert - the page sends the value, or the field has a fallback.
+  - `many(Post, "author", { draft: true })` filters a relation's list.
+
+  A `Query`, a `one()` relation and `get(id)` have no filter of the class to apply - give a `Query` its own condition. A hook registered on a subclass sharing its parent's table runs for every row of it - check the row in the handler.
+
+- [#1000](https://github.com/gabeklein/expressive/pull/1000) [`e1a925e`](https://github.com/gabeklein/expressive/commit/e1a925e030297a57ced1ab174786838a7bf640c5) An entity sent as JSON - returned from a server function, or given to `Response.json` or `JSON.stringify` - goes as its new `toJSON()`: its columns, less any marked `internal` or `{ read: false }`, an empty one as `null`, with a relation as its id. Before, it carried every column, every other property, and each related entity already loaded, whole.
+
+  Return a related entity beside it to send both, or override `toJSON()`. A row, as `query` and `insert` give, and a copy, as `{ ...entity }`, still carry every column. A property named `toJSON` or `columns` now throws - rename it; `{ column }` keeps a column's name.
+
+- [#1001](https://github.com/gabeklein/expressive/pull/1001) [`3d51b20`](https://github.com/gabeklein/expressive/commit/3d51b20e15076bb57c36a61e5a4bfec0adb958da) An entity a server function returns arrives on the page as the entity a `load` would give - the same instance if one is loaded, with `set` and `delete` working. It is a plain row where the page never uses the class, or the caller is refused its schema.
+
+- [#973](https://github.com/gabeklein/expressive/pull/973) [`968f8bb`](https://github.com/gabeklein/expressive/commit/968f8bb664cd7290179b4e0de5dbf26e3a2aae6b) An entity class a client module imports from a server module works on the client, under `@expressive/web` or `@expressive/rpc`.
+
+  - Each package gains an `rpc-runtime` entry, imported only by generated code - the stand-in's base class. The class body, fields and methods stay on the server.
+  - `Type.server()` returns the function answering a stand-in's requests as `Remote.handle` does - validation, rules, hooks - for a class with a `read` or `write`.
+  - The stand-in asks the server for its class's schema once, then runs `load`, `one`, `query`, `insert`, `update` and `delete` by id, and an entity's `set` and `delete`.
+  - A `one()` relation of an entity on the page loads on first read, suspending - for every entity that came with it, in one request, by the related class's own rules, whether or not a page imports it. No gate of its folder runs. One with its own `static server` the page must import. `columns` has its id without loading.
+  - A column says what clients may do with it, through its stand-in or `Remote.handle`: `{ write: false }` is sent but never taken from a request, `{ read: false }` is taken but never sent or filtered by, and the `internal` modifier - `hash = str(null, internal)` - is both. A row your own server function returns still carries every column.
+  - A stand-in's read gets 1000 rows at most, and one matching more is refused as `invalid`.
+
+- [#977](https://github.com/gabeklein/expressive/pull/977) [`4a85fdc`](https://github.com/gabeklein/expressive/commit/4a85fdcd62a85659812b9d49cfe09e118dc5ddcf) A `Query` built on a page with a class from a server module runs on the server, reads only.
+
+  - Selections, counts, relations, joins, groups, order, limit, templates, math and `now` run. Writes, raw SQL and in-memory tables throw on the page.
+  - The server checks the query against its own classes and builds its own: each table is scoped by its class's `read` rule, a property its column keeps from clients is refused, every value is bound, and a select sends 1000 rows at most.
+  - Limits: 8 tables, each joined by an equality to one named before it; 1000 listed values; no limit or offset on a count.
+  - A query is one request, to the first class it names, through that class's gates alone. It reaches any other class of the connection by that class's own `read` rule - a folder's gate does not protect a class's rows, so a `read` of `true` is every row to everyone.
+  - A stand-in asks for its schema as its module loads, and the schema now names the class and the classes its relations reach. A page is told at once, by an uncaught error, of a class its server refuses.
+  - A property the server doesn't send - `internal`, `{ read: false }`, a getter, a misspelling - throws where a page's `Query` reads it.
+  - A page importing from `@expressive/sql` no longer prints Vite warnings about Node modules.
+
+### Patch Changes
+
+- [#1010](https://github.com/gabeklein/expressive/pull/1010) [`048798d`](https://github.com/gabeklein/expressive/commit/048798d7e8ae48ae395ed4231369ca59ad59bb27) Fix `Query` conditions SQLite and Postgres dropped or loosened, matching more rows than asked for - `update` and `delete` included.
+
+  - A condition between two columns of the first table, or of the table written to, now filters: `where(item.a).equal(item.b)`. Before, the statement ran without it.
+  - So does one between any two tables, whichever is written or added first.
+  - A group of alternatives followed by another condition is parenthesized: `(a OR b) AND c`. Before, it ran as `a OR (b AND c)`.
+  - An insert from joined tables keeps its joins.
+  - An `update` with both a join and a filter runs. Before, it was a syntax error. One through a left join throws - it ran as an inner join.
+  - On `Memory`, a comparison to an empty column, a `null` argument or an empty computed value matches nothing, as in SQL. A literal `null` still matches an empty column.
+  - On `Memory`, an `update` or `delete` of a left-joined table writes the rows matched. Before, an unmatched one made it throw.
+
+- [#1016](https://github.com/gabeklein/expressive/pull/1016) [`932895b`](https://github.com/gabeklein/expressive/commit/932895bc42adda3bc462a16bec8cfcb3246abf88) Run `Query` writes and joins on SQLite and Postgres that worked only on `Memory`.
+
+  - A `delete` with a join or a followed relation runs: `where(item.by.name).equal("x"); where(item).delete()`. Before, it was a syntax error.
+  - An `update` through a left-joined table runs, writing rows with no match too. Before, it threw.
+  - On SQLite, updating the second of two tables of one class runs. Before, it was an error.
+  - On Postgres, in-memory rows join wherever they are added. Before, a `select` naming them after an entity table was an error.
+  - A table given as a value stands for its key: `where(item).match({ by: user })` joins `user`. Before, it matched nothing on `Memory`, and on SQL a left-joined table was filtered, not joined. A table without a single `id` throws.
+  - On SQL, a query writing to two tables throws `A query can write to only one table.` Before, a second write could be dropped or land on the first table.
+  - On SQL, an `update` or `delete` with a limit or order throws a clear error rather than a syntax error.
+
+- [#1019](https://github.com/gabeklein/expressive/pull/1019) [`bb85b8f`](https://github.com/gabeklein/expressive/commit/bb85b8fcff3d504f50f02e3a98ab4145e7854bb0) Accept a `Query` template's arguments wherever a single value goes, on every connection.
+
+  - Math takes them: `where(vote).update({ score: add(vote.score, n) })`. Before, `Memory` wrote the argument's source code into the column, and SQL was a syntax error. One that isn't a number throws.
+  - `update`, an insert and `in([a, b])` take them, checked and encoded by their column. Before, they threw, or for a relation were a syntax error on SQL. An `undefined` one throws rather than being skipped.
+  - An argument given as a limit, an `orEqual` flag, a whole list or row, text, or inside a JSON value or in-memory rows throws a clear error. Before, `match(argument)` matched every row, and a JSON value lost it.
+  - In-memory rows, and an insert of several, throw for math, a column or `now` as a value. Before, `Memory` stored the expression itself and SQLite stored `NULL` or an empty value.
+  - A page's query on Postgres divides like the other connections: `views / 2` is 2.5 for 5 views. Before, it was 2.
+
+- [#1013](https://github.com/gabeklein/expressive/pull/1013) [`83dd752`](https://github.com/gabeklein/expressive/commit/83dd7524a72e797af75d6bc8d434512b004d030b) Fix `Query` conditions on a relation's columns, and relations read through a left join.
+
+  - A table joined by a nullable relation takes only its row: `where(user.id).equal(post.editor.id)`. Before, `Memory` took every row, `update` and `delete` included, and Postgres threw.
+  - Comparing a relation's column to another column filters: `where(post.title).equal(post.editor.name)`. Before, a nullable one matched every row.
+  - A required relation read through a left join is left joined: `post.editor.team` is empty where there is no editor. Before, it dropped the row. Its columns are typed as possibly `undefined`.
+  - On SQL, a table tied to the others only by a computed value joins: `where(user.rank).equal(add(post.rank, 1))`. One compared only to itself now throws `has no joins`.
+  - On SQLite, an `update` joining one class twice runs. Before, it was an error.
+
+- [#1029](https://github.com/gabeklein/expressive/pull/1029) [`464555c`](https://github.com/gabeklein/expressive/commit/464555c7ccc3d46de6e3006a024c53ef27eac1c7) Raw SQL in a `Query` condition stays within it: `where(user.age).equal(where("0 OR 1 = 1"))` renders in parentheses. Before, its `OR` applied to every other condition of the query too.
+- Updated dependencies [[`e65dee8`](https://github.com/gabeklein/expressive/commit/e65dee88b09694731d2a90cb3e0944005894b52d), [`048798d`](https://github.com/gabeklein/expressive/commit/048798d7e8ae48ae395ed4231369ca59ad59bb27), [`464555c`](https://github.com/gabeklein/expressive/commit/464555c7ccc3d46de6e3006a024c53ef27eac1c7), [`e1a925e`](https://github.com/gabeklein/expressive/commit/e1a925e030297a57ced1ab174786838a7bf640c5), [`3462642`](https://github.com/gabeklein/expressive/commit/3462642e637a7e8f83d2ab74bd0115078e51a5c8), [`a56303a`](https://github.com/gabeklein/expressive/commit/a56303ac95a1539c245c689978d5305bafbab74f), [`a82d35b`](https://github.com/gabeklein/expressive/commit/a82d35b0afb5c0c54599cb31a0b6bee69d15924a), [`3d51b20`](https://github.com/gabeklein/expressive/commit/3d51b20e15076bb57c36a61e5a4bfec0adb958da), [`932895b`](https://github.com/gabeklein/expressive/commit/932895bc42adda3bc462a16bec8cfcb3246abf88), [`44ed207`](https://github.com/gabeklein/expressive/commit/44ed2073e9fcd9468ada0e3243dde8cfcc52c605), [`bb85b8f`](https://github.com/gabeklein/expressive/commit/bb85b8fcff3d504f50f02e3a98ab4145e7854bb0), [`83dd752`](https://github.com/gabeklein/expressive/commit/83dd7524a72e797af75d6bc8d434512b004d030b), [`968f8bb`](https://github.com/gabeklein/expressive/commit/968f8bb664cd7290179b4e0de5dbf26e3a2aae6b), [`4a85fdc`](https://github.com/gabeklein/expressive/commit/4a85fdcd62a85659812b9d49cfe09e118dc5ddcf), [`1f7477a`](https://github.com/gabeklein/expressive/commit/1f7477a085f2f2db694b7bb7779ca2a9aeacc068), [`77c4814`](https://github.com/gabeklein/expressive/commit/77c481450ac1ee9f7964552b8dea2f61d1eeb7d4), [`464555c`](https://github.com/gabeklein/expressive/commit/464555c7ccc3d46de6e3006a024c53ef27eac1c7), [`ba264ea`](https://github.com/gabeklein/expressive/commit/ba264ea518a118b6ebe71d162f1c80a649fe91fc), [`f08f8d3`](https://github.com/gabeklein/expressive/commit/f08f8d326fd85408109c9357a2d94e9f87e6065f)]:
+  - @expressive/mvc@0.101.0
+  - @expressive/orm@0.31.0
+  - @expressive/sql@0.22.0
+
 ## 0.18.1
 
 ### Patch Changes

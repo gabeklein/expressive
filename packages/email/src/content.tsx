@@ -3,7 +3,7 @@ import type { Component } from '@expressive/mvc';
 
 import { style } from './css';
 
-type HeadingProps = JSX.IntrinsicElements['h1'] & {
+export type HeadingProps = JSX.IntrinsicElements['h1'] & {
   /** Default 1. */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
 };
@@ -22,9 +22,9 @@ style(Heading, {
   lineHeight: 1.3
 });
 
-export const Text = (props: JSX.IntrinsicElements['p']): Component.Node => (
-  <p {...props} />
-);
+export type TextProps = JSX.IntrinsicElements['p'];
+
+export const Text = (props: TextProps): Component.Node => <p {...props} />;
 
 style(Text, {
   margin: [16, 0],
@@ -32,9 +32,9 @@ style(Text, {
   lineHeight: '24px'
 });
 
-export const Hr = (props: JSX.IntrinsicElements['hr']): Component.Node => (
-  <hr {...props} />
-);
+export type HrProps = JSX.IntrinsicElements['hr'];
+
+export const Hr = (props: HrProps): Component.Node => <hr {...props} />;
 
 style(Hr, {
   width: '100%',
@@ -43,7 +43,9 @@ style(Hr, {
   borderTop: '1px solid #eaeaea'
 });
 
-type LinkProps = JSX.IntrinsicElements['a'] & { href: string };
+export type LinkProps = JSX.IntrinsicElements['a'] & { href: string };
+
+export type ButtonProps = LinkProps;
 
 export const Link = (props: LinkProps): Component.Node => (
   <a target="_blank" {...props} />
@@ -55,7 +57,7 @@ style(Link, {
 });
 
 /** A link drawn as a button. Its padding holds in Outlook on Windows too, where a link's is ignored. */
-export const Button = (props: LinkProps): Component.Node => (
+export const Button = (props: ButtonProps): Component.Node => (
   <a target="_blank" {...props} />
 );
 

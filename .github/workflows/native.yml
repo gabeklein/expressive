@@ -47,7 +47,8 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - run: bun run build
+      # only what the gauntlet packs - building mdx exhausts node's default heap on the macOS runner
+      - run: for name in mvc jsx url react; do bun run --cwd packages/$name build; done
 
       - name: Select an Xcode with Swift 6.2 or newer
         if: matrix.platform == 'ios'

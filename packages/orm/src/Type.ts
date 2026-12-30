@@ -99,8 +99,9 @@ declare namespace Type {
    *
    * From `query(where?, limit?, from?)`. Nothing is selected until it is awaited or iterated, and each time selects again.
    * Awaited, it resolves up to `limit` rows as frozen columns. Iterated, it reads `limit` more after each batch's last row until one comes back short.
-   * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most.
-   * Resuming after a row with no value in an order column, or whose order is a composite key, throws.
+   * Each batch continues from the last row's order values, so rows written ahead of the reader do not shift it - one select per order column at most, one more for a nullable one.
+   * A missing value sorts last ascending, first descending.
+   * Resuming after a row that lacks a required order column, or whose order is a composite key, throws.
    * Without a `limit`, or with `Infinity`, every match is one batch.
    * It is a thenable, not a `Promise` - an `async` function returning one resolves its rows.
    *
@@ -598,7 +599,8 @@ abstract class Type extends Model {
   /**
    * Write a patch to the row, then settle it into this entity.
    *
-   * Resolves the keys that changed. `null` clears a nullable column. Columns with an `update` option are written too.
+   * Resolves the columns it wrote that changed while the write ran, whoever changed them - not computed properties.
+   * `null` clears a nullable column. Columns with an `update` option are written too.
    * A patch naming no column with a value writes nothing and resolves no keys.
    * Rejects for a fixed column, a deleted entity, or one still loading. Inside a transaction a rollback restores the entity.
    *
@@ -1155,7 +1157,11 @@ async function select(
 
   register(type);
 
-  return connection.select(ref, query, limit, offset);
+  const sorted = new Set<string>();
+
+  return connection.select(ref, query.filter(item => (
+    !ordered(item) || !sorted.has(item[0]) && sorted.add(item[0])
+  )), limit, offset);
 }
 
 /** A condition with its values stored - one naming a related row that doesn't exist matches nothing. */
@@ -1341,7 +1347,9 @@ function position(type: typeof Type, where: Type.Filter<any>, list: Record<strin
 
   const [key, op] = order[0];
   const value = item[key];
-  const index = list.findIndex(other => op == "asc" ? other[key] > value : other[key] <= value);
+  const index = list.findIndex(({ [key]: other }) => op == "asc"
+    ? value != null && (other == null || other > value)
+    : value == null || other != null && other <= value);
 
   return index < 0 ? list.length : index;
 }
@@ -1517,17 +1525,31 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   const base = [...filter, ...settled(type, filter)];
   const order = orders(base);
 
-  if (order.some(([key]) => after[key] == null || type.fields.get(key)?.parts))
+  const blank = (key: string) => {
+    const { nullable, optional } = type.fields.get(key)!;
+    return nullable || optional;
+  };
+
+  if (order.some(([key]) => after[key] == null && !blank(key) || type.fields.get(key)!.parts))
     throw new Error(`${type.name}.query() cannot resume after a row without ${order.map(([key]) => key).join(", ")}.`);
 
   const rows: Type.Columns<T>[] = [];
 
-  for (let level = order.length; level-- && (!limit || rows.length < limit);) {
+  for (let level = order.length; level--;) {
     const [key, op] = order[level];
-    const pivot: Type.Constraint[] = order.slice(0, level).map(([key]) => [key, "=", after[key]]);
+    const value = after[key];
+    const pivot = order.slice(0, level).map(([key]): Type.Constraint => [key, after[key] == null ? "IS NULL" : "=", after[key]]);
+    const next: Type.Constraint[] = [];
 
-    pivot.push([key, op == "asc" ? ">" : "<", after[key]]);
-    rows.push(...await type["fetch"]([...base, ...pivot], limit && limit - rows.length));
+    if (value != null)
+      next.push([key, op == "asc" ? ">" : "<", value]);
+
+    if (blank(key) && (value == null) == (op == "desc"))
+      next.push([key, value == null ? "IS NOT NULL" : "IS NULL"]);
+
+    for (const item of next)
+      if (!limit || rows.length < limit)
+        rows.push(...await type["fetch"]([...base, ...pivot, item], limit && limit - rows.length));
   }
 
   return rows;
@@ -1610,24 +1632,32 @@ async function persist(entity: Type, patch: Type.Update<Type>) {
   const type = entity.constructor as typeof Type;
 
   if (!Object.entries(patch).some(([key, value]) => value !== undefined && type.fields.has(key)))
-    return settle(entity, {});
+    return [];
 
   const row = await type["prepare"](patch, true);
   const key = slot(entity.id);
+  const events = new Set<unknown>();
+  const stop = (entity as Model).set(event => void events.add(event));
 
-  await type.connection.update(type.ref, locate(type, entity.id), row);
-  written++;
+  try {
+    await type.connection.update(type.ref, locate(type, entity.id), row);
+    written++;
 
-  const values = await decode(type, row, true);
+    const values = await decode(type, row, true);
 
-  track(entity, values);
+    track(entity, values);
 
-  const updated = settle(entity, values);
+    const updated = settle(entity, values);
 
-  rekey(entity, key);
-  await spread(type, key, row, entity);
+    rekey(entity, key);
+    await spread(type, key, row, entity);
+    await updated;
 
-  return updated;
+    return Object.keys(values).filter(key => events.has(key));
+  }
+  finally {
+    stop();
+  }
 }
 
 async function spread(type: typeof Type, key: unknown, row: Record<string, unknown>, except?: Type) {

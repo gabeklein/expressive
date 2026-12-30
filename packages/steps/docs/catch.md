@@ -93,4 +93,4 @@ protected async scan(site: string) {
 - A step rejecting with its own aborted [signal](steps.md#the-step-signal)'s reason is no failure.
 - A hook's throw, a reset's throw, and any failure while the run is stopping or ending.
 
-`end` throws `end() cannot be caught.`; a handler that is not a function throws `catch() takes a step, a function or nothing.` Outside a step, `then.retry()` and `then.retried` throw.
+`.catch()` belongs in the step that issued the token - once that step has settled it throws `catch() must be called in the step which called it.` `end` throws `end() cannot be caught.`; a handler that is not a function throws `catch() takes a step, a function or nothing.` Outside a step, `then.retry()` and `then.retried` throw.

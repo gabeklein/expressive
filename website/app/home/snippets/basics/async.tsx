@@ -14,8 +14,10 @@ class Profile extends Component {
     return first + " " + last;
   });
 
-  async catch(error: Error) {
+  catch(error: Error) {
     this.fallback = <p>{error.message}</p>;
+
+    return new Promise<void>(() => {}); // keep it up
   }
 
   render() {

@@ -48,7 +48,9 @@ export async function GET(this: { id: string }) {
 ```
 
 - A thrown `HttpError` (`BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, …) answers its status with `{ message }`. Anything else is logged and answers 500.
-- A method the module lacks replies 405; `HEAD` runs `GET`.
+- A method the module lacks replies 405; `HEAD` runs `GET`. A verb other than `GET`, `HEAD` or `OPTIONS` from another site is a 403. `OPTIONS` is not answered for you - CORS goes in `handle` or a gate.
+- A `default` in place of verbs answers every method on its path and below. Return a fetch handler to mount an app there: `export default () => legacy.fetch` in `api/(legacy).ts` - the path is not rewritten.
+- `Current.get()` also has `json(check?)`, `text()`, `cookies`, `setHeader()`, and `send(status, body?)`, after which the function keeps running once the reply has left. `Cookies` declares cookies as fields. Both: `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - A folder's `index.ts` default export is its gate, run before everything below it, outermost first. Throw to refuse:
 
 ```ts
@@ -59,6 +61,9 @@ export default () => {
   if (Current.get().request.headers.get("authorization") != `Bearer ${KEY}`) throw new Unauthorized();
 };
 ```
+
+- Finishing passes - `return false` too. A returned `Response` or fetch handler answers; `await Current.get().next()` runs everything below and resolves its reply.
+- A Model a gate activates (`Session.new()`) is found by `Session.get()` below it until the request ends; its async `new()` may throw to refuse.
 
 ## Settings
 
@@ -77,7 +82,7 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 ## Commands
 
 ```
-expressive dev                 dev server; an edit reloads the modules it reaches - state they hold starts over
+expressive dev                 dev server; a server edit reloads all of the app's server modules, state included
 expressive dev --port <n>
 expressive dev build           dist/server/index.js
 node dist/server/index.js      run it - port from index.ts, default 3000

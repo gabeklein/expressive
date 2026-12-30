@@ -65,7 +65,7 @@ describe("floor", () => {
       "SELECT `foo`.`id` AS \"id\", `foo`.`name` AS \"name\", `foo`.`rank` AS \"rank\", `foo`.`active` AS \"active\" " +
       "FROM `foo` " +
       "WHERE `foo`.`name` != ? AND `foo`.`name` LIKE ? AND `foo`.`rank` > ? AND `foo`.`rank` IN (?,?) AND `foo`.`rank` IS NOT NULL AND `foo`.`active` = ? " +
-      "ORDER BY `foo`.`rank` asc,`foo`.`id` desc LIMIT 10",
+      "ORDER BY `foo`.`rank` asc NULLS LAST,`foo`.`id` desc LIMIT 10",
       ["Bob", "G%", 1, 3, 4, true]
     ]]);
   })

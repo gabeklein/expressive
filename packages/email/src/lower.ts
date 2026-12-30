@@ -1,6 +1,7 @@
 import { check } from './check';
 import {
   create,
+  decode,
   type Element,
   type Node,
   serialize,
@@ -98,14 +99,29 @@ function pick(style: Style, names: RegExp, not?: RegExp): Style {
 }
 
 /** An element as its author knows it - by the rule that styles it, where there is one. */
-export function nameOf({ classes, tag }: Pick<Element, 'classes' | 'tag'>) {
+export function nameOf(
+  { classes, tag }: Pick<Element, 'classes' | 'tag'>,
+  { plain }: Pick<Scope, 'plain'>
+) {
   const [, owner, rule] =
     classes
-      .map((name) => /^([A-Z][A-Za-z\d$]*)_(\w+)/.exec(name))
+      .map(
+        (name) =>
+          /^([A-Z][A-Za-z\d$]*)_(\w+)/.exec(name) ||
+          (plain.has(name) ? /^([A-Z][A-Za-z\d$]*)-/.exec(name) : null)
+      )
       .find(Boolean) || [];
 
-  return owner ? `<${tag} _${rule}> in ${owner}` : `<${tag}>`;
+  return `<${tag}${rule ? ` _${rule}` : ''}>${owner ? ` in ${owner}` : ''}`;
 }
+
+const WRAP = /^(?:word-break|overflow-wrap|white-space)$/;
+
+/** Text such as a printed URL, which would hold the email wider than a phone. */
+const unbroken = (node: Node) =>
+  typeof node == 'string' &&
+  !node.startsWith('<') &&
+  /\S{30}/.test(decode(node));
 
 function table(
   attributes: Record<string, string | undefined>,
@@ -150,6 +166,7 @@ function within(element: Element, scope: Scope): Scope {
     room: scope.room,
     type: scope.type,
     warnings: scope.warnings,
+    whole: scope.whole,
     rtl: dir ? dir == 'rtl' : scope.rtl,
     vars: own.length ? new Map([...scope.vars, ...own]) : scope.vars
   };
@@ -261,13 +278,17 @@ function itemOf(node: Node, flow: Flow, scope: Scope): Item {
   if (typeof node == 'string')
     return { nodes: [node.trim()], grow: 0, length: lengthOf(node) };
 
-  const where = nameOf(node);
+  const where = nameOf(node, scope);
+  const across = !flow.column;
   const inner = within(node, scope);
+
+  // A table row gives a cell that can break no more than its narrowest.
+  if (across || flow.tracks) inner.whole = true;
+
   const style = normalize(node.style, inner, where);
   const length = lengthOf(node);
   const { basis, grow } = grown(style);
   const align = take(style, 'align-self') || flow.align;
-  const across = !flow.column;
   const sized = across && (BLOCK.test(node.tag) || node.tag in TEXT);
   let width: string | undefined;
 
@@ -615,10 +636,11 @@ function build(
   fit: boolean
 ): Node[] {
   const { attributes, tag } = element;
-  const where = nameOf(element);
+  const where = nameOf(element, scope);
   const classes = marks(element, scope);
 
   check({ ...element, style }, where, scope.warnings);
+
   element.classes = classes;
 
   const text = tag in TEXT;
@@ -628,6 +650,18 @@ function build(
   const flow = /flex|grid/.test(display || '')
     ? flowOf(style, display!, where)
     : undefined;
+
+  inner.whole ||=
+    /^(?:pre|script|t[dh])$/.test(tag) ||
+    [...style.keys()].some((name) => WRAP.test(name));
+
+  if (
+    !inner.whole &&
+    !flow &&
+    display != 'none' &&
+    element.children.some(unbroken)
+  )
+    style.set('word-break', 'break-word');
 
   drop(style, ITEM);
   drop(style, LAYOUT);
@@ -697,7 +731,12 @@ function visit(node: Node, scope: Scope): Node[] {
 
   const inner = within(node, scope);
 
-  return build(node, normalize(node.style, inner, nameOf(node)), inner, false);
+  return build(
+    node,
+    normalize(node.style, inner, nameOf(node, scope)),
+    inner,
+    false
+  );
 }
 
 /** Rewrite a document's layout as tables, with the inline styles email clients share. */

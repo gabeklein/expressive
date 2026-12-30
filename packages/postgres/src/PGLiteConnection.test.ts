@@ -45,6 +45,38 @@ describe("raw", () => {
     expect(String(query).replace(/\s+/g, " ")).toContain("( author <> $1 AND (author IN ($2, $3)) )");
     expect(await get`SELECT author FROM post WHERE ${all()} AND author NOT IN ${list([])} AND NOT ${any()}`).toHaveLength(2);
   })
+
+  it("will match an empty list against any type", async () => {
+    class Post extends Type {
+      rank = num(null);
+      at = date.created();
+    }
+
+    const db = await TestConnection.new([Post]);
+    const { get, list, sql } = db.raw;
+
+    expect(db.raw).toBe(db.raw);
+
+    await Post.insert({});
+
+    for (const column of [sql`id`, sql`rank`, sql`at`]) {
+      expect(await get`SELECT id FROM post WHERE ${column} IN ${list([])}`).toEqual([]);
+      expect(await get`SELECT id FROM post WHERE ${column} NOT IN ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT id FROM post WHERE NOT ${column} in ${list([])}`).toHaveLength(1);
+      expect(await get`SELECT false = ${column} IN ${list([])} AS x FROM post`).toEqual([{ x: true }]);
+    }
+
+    const text = "id IN (SELECT NULL WHERE FALSE)";
+    const none = String(sql`SELECT id FROM post WHERE id NOT IN ${list([])}`);
+
+    expect(await get`SELECT 'id IN (SELECT NULL WHERE FALSE)' AS x`).toEqual([{ x: text }]);
+    expect(await db.prepare(none).all()).toHaveLength(1);
+    expect((await shared.query(none.replace(" id NOT", " id::text NOT"))).rows).toHaveLength(1);
+    await expect(db.prepare("SELECT 'a\0b' AS x").all()).rejects.toThrow();
+    expect(await get`SELECT EXISTS ${list([])} AS x`).toEqual([{ x: false }]);
+    expect(await get`SELECT id FROM post WHERE id IN ${list([1])}`).toHaveLength(1);
+    expect(() => list("a" as never)).toThrow("list takes an array.");
+  })
 })
 
 describe("session", () => {
@@ -3457,6 +3489,51 @@ describe("recency", () => {
     const [first] = await Item.query({ group: 1 }, 1);
 
     expect((await Item.query({ group: 1 }, 2, first)).map(x => x.id)).toEqual(["c", "d"]);
+  })
+})
+
+describe("missing values in order", () => {
+  async function ready(){
+    class User extends Type {
+      nick = str(null);
+      rank = num(null);
+    }
+
+    await PGLiteConnection.new([User]);
+
+    for (const [nick, rank] of [[null, 1], ["b", null], [null, null], ["a", 2], ["b", 1]] as const)
+      await User.insert({ nick, rank });
+
+    return User;
+  }
+
+  const ids = (rows: { id: unknown }[]) => rows.map(x => x.id);
+
+  it.each<[string, any, number[]]>([
+    ["ascending", { nick: asc() }, [4, 2, 5, 1, 3]],
+    ["descending", { nick: desc() }, [3, 1, 5, 2, 4]],
+    ["by two columns", { nick: asc(), rank: desc() }, [4, 2, 5, 3, 1]],
+    ["by two the other way", { rank: desc(), nick: asc() }, [2, 3, 4, 5, 1]],
+    ["within a filter", { nick: desc(), rank: 1 }, [1, 5]]
+  ])("will read last ascending, first descending - %s", async (_, where, all) => {
+    const User = await ready();
+
+    for (const [index, row] of (await User.query(where, 100)).entries())
+      for (const limit of [1, 2, undefined])
+        expect(ids(await User.query(where, limit, JSON.parse(JSON.stringify(row))))).toEqual(all.slice(index + 1).slice(0, limit));
+
+    for (const limit of [1, 2, 3, 6]) {
+      const User = await ready();
+      const found: unknown[] = [];
+
+      for await (const batch of User.query(where, limit))
+        for (const { id } of batch) {
+          found.push(id);
+          await User.delete(id);
+        }
+
+      expect(found).toEqual(all);
+    }
   })
 })
 

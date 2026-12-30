@@ -79,7 +79,7 @@ class Store extends Model {
 }
 
 const Layout = (props: { children?: Component.Node }) => {
-  const { is: store, draft } = Store.get();
+  const { is: store, draft, add } = Store.get();
 
   return (
     <div className="todomvc">
@@ -87,7 +87,7 @@ const Layout = (props: { children?: Component.Node }) => {
         className="new"
         onSubmit={(e) => {
           e.preventDefault();
-          store.add();
+          add();
         }}>
         <input
           autoFocus
@@ -104,9 +104,9 @@ const Layout = (props: { children?: Component.Node }) => {
 
 const Footer = () => {
   const {
-    is: store,
     remaining,
     completed,
+    clearCompleted,
     items: { size },
   } = Store.get();
 
@@ -122,7 +122,7 @@ const Footer = () => {
           <Tab to="/completed">Completed</Tab>
         </nav>
         {completed > 0 && (
-          <button className="clear" onClick={() => store.clearCompleted()}>
+          <button className="clear" onClick={clearCompleted}>
             Clear completed
           </button>
         )}
@@ -172,8 +172,8 @@ class List extends Component {
     const {
       shown,
       store: {
-        is: store,
         allDone,
+        toggleAll,
         items: { size },
       },
     } = this;
@@ -185,7 +185,7 @@ class List extends Component {
             <input
               type="checkbox"
               checked={allDone}
-              onChange={(e) => store.toggleAll(e.target.checked)}
+              onChange={(e) => toggleAll(e.target.checked)}
             />
             Toggle all
           </label>

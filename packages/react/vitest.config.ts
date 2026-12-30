@@ -6,6 +6,6 @@ export default mergeConfig(suite(true), defineConfig({
   test: {
     name: '@expressive/react',
     exclude: [...configDefaults.exclude, 'src/compat/**'],
-    projects: [{ extends: true }, './vitest.compat.config.ts']
+    projects: [{ extends: true }, './vitest.compat.config.ts', './vitest.react18.config.ts']
   }
 }));
