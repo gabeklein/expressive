@@ -116,6 +116,20 @@ function scope(){
   return context ??= local<Scope>("Transactions");
 }
 
+/**
+ * Runs `run` in the transaction and session it was made in, where it is called in none.
+ *
+ * A query returned from an async function runs as that settles, which Bun does outside both.
+ */
+export function kept<T>(run: () => T): () => T {
+  const hold = <S>(storage: Storage<S> | undefined, run: () => T) => {
+    const made = storage?.getStore();
+    return made ? () => storage!.getStore() ? run() : storage!.run(made, run) : run;
+  };
+
+  return hold(context, hold(sessions, run));
+}
+
 function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec, Field] {
   const target = field.reference || field;
   const codec = codecs.get(target.helper!);
@@ -574,7 +588,7 @@ abstract class Connection extends Model {
     const outer = storage.getStore();
     const session: Session = { loaded: new Map(), client: client ?? outer?.get(this)?.client };
 
-    return storage.run(new Map(outer).set(this, session), fn);
+    return storage.run(new Map(outer).set(this, session), async () => await fn());
   }
 
   /**
