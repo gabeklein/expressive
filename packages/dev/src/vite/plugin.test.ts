@@ -439,8 +439,8 @@ describe("vite host", () => {
   it("will leave OPTIONS and CORS headers to the app, unless Vite's cors is set", async () => {
     const root = project({ "api/(count).ts": `export const GET = () => 1; export const OPTIONS = () => new Response("mine");` });
     const headers = { origin: "http://localhost:1", "access-control-request-method": "GET" };
-    const answers = async (config: PluginOption[] = []) => {
-      const server = await serve(root, host(), SOURCES, config);
+    const answers = async (before?: Plugin) => {
+      const server = await serve(root, [before, host()]);
 
       await server.listen(0);
 
@@ -451,7 +451,7 @@ describe("vite host", () => {
     };
 
     expect(await answers()).toEqual([200, "mine", null]);
-    expect(await answers([{ name: "cors", enforce: "pre", config: () => ({ server: { cors: true } }) }])).toEqual([204, "", "*"]);
+    expect(await answers({ name: "cors", enforce: "pre", config: () => ({ server: { cors: true } }) })).toEqual([204, "", "*"]);
   });
 
   it("will patch classes in the client alone, whoever adds the plugin", async () => {
