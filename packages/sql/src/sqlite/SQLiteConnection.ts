@@ -544,14 +544,15 @@ export class SQLiteConnection extends Connection {
       const info = columns.find(col => col.name === field.column)!;
       const column = `\`${field.column}\``;
       const expected = affinity(field);
-      const fits = FITS[expected];
+      const { datatype } = field.reference || field;
+      const [fits, kind] = expected == "TEXT" && WRITTEN[datatype] || [FITS[expected], expected];
       const checks: [string, string][] = [];
 
       if (!field.nullable)
         checks.push([`${column} IS NULL`, "NULL"]);
 
       if (info.type.toUpperCase() !== expected && fits)
-        checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${expected}`]);
+        checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${kind}`]);
 
       for (const [where, what] of checks) {
         const { count } = await db.get(`SELECT COUNT(*) AS count FROM \`${table}\` WHERE ${where}`);
@@ -752,6 +753,12 @@ const FITS: Record<string, (column: string) => string> = {
     `OR ${NUMBER(column)} AND ${column} NOT GLOB '*[eE]*' AND CAST(${column} AS REAL) = CAST(${column} AS INTEGER)`,
   REAL,
   NUMERIC: REAL
+};
+
+const WRITTEN: Record<string, [fits: (column: string) => string, kind: string]> = {
+  date: [column => `date(${column}) IS ${column}`, "a calendar day"],
+  time: [column => `time(${column}) IS ${column}`, "a time of day"],
+  timestamp: [column => `${column} GLOB '[0-9][0-9][0-9][0-9]-*' AND datetime(${column}) IS NOT NULL`, "an ISO 8601 timestamp"]
 };
 
 function definition(field: Field, adding?: boolean){

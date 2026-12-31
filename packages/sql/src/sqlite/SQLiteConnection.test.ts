@@ -2316,6 +2316,59 @@ describe("plan", () => {
     await conn.close();
   })
 
+  it.each<[string, string, SQLiteConnection.Options["timestamps"], string, string]>([
+    ["date", "INTEGER", "ms", "1735600000000", "a calendar day"],
+    ["date", "INTEGER", "ms", "2460000", "a calendar day"],
+    ["date", "DATETIME", "ms", "'2025-01-01T13:45:00.000Z'", "a calendar day"],
+    ["date", "DATETIME", "ms", "'2025-02-30'", "a calendar day"],
+    ["time", "INTEGER", "seconds", "1735600000", "a time of day"],
+    ["timestamp", "DATETIME", "iso", "1735600000000", "an ISO 8601 timestamp"]
+  ])("will refuse to make a %s of %s under %s holding %s", async (datatype, type, timestamps, value, kind) => {
+    class Event extends Type {
+      at = date(null, { datatype } as { datatype: "date" });
+    }
+
+    const conn = SQLiteConnection.new([Event], { timestamps });
+    const db = await conn["db"]();
+
+    await db.exec(
+      `CREATE TABLE event (id INTEGER NOT NULL PRIMARY KEY, at ${type});` +
+      `INSERT INTO event (at) VALUES (${value}), (NULL);`
+    );
+
+    const before = await db.all("SELECT * FROM event");
+    const problem = `Column at in table event cannot be rebuilt: 1 row is not ${kind}.`;
+
+    expect((await conn.plan(true)).problems).toEqual([problem]);
+    await expect(conn.sync(true, true)).rejects.toThrow(problem);
+    expect(await db.all("SELECT * FROM event")).toEqual(before);
+    await conn.close();
+  })
+
+  it("will rebuild dates and times already written as text", async () => {
+    class Event extends Type {
+      day = date({ datatype: "date" });
+      time = date({ datatype: "time" });
+      at = date();
+    }
+
+    const conn = SQLiteConnection.new([Event], { timestamps: "iso" });
+    const db = await conn["db"]();
+
+    await db.exec(
+      "CREATE TABLE event (id INTEGER NOT NULL PRIMARY KEY, day DATE NOT NULL, time INTEGER NOT NULL, at DATETIME NOT NULL);" +
+      "INSERT INTO event VALUES (1, '2025-01-01', '13:45:00', '2025-01-01T13:45:00.000Z');"
+    );
+    await conn.sync(true, true);
+
+    expect(await Event.one({ id: 1 })).toMatchObject({
+      day: new Date(2025, 0, 1),
+      time: new Date("1970-01-01T13:45:00Z"),
+      at: new Date("2025-01-01T13:45:00Z")
+    });
+    await conn.close();
+  })
+
   it("will not alter a text column's values", async () => {
     class Post extends Type {
       title = str();
