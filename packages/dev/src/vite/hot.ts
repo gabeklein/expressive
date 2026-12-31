@@ -541,7 +541,7 @@ function members(node: unknown, { members, own, calls }: Part) {
 
     const name = computed ? property.value : property.name;
 
-    members.add(name);
+    if (name !== undefined) members.add(name);
     if (object.type === "ThisExpression" || object.type === "Super") own.add(name);
   });
 }
@@ -626,8 +626,8 @@ export function serverHot(): Plugin {
         const fields = part(makes(type));
 
         for (const member of type.body.body) {
-          if (!member.computed && member.key) declared.add(member.key.name);
-          if (carried(member)) add(methods, member.key.name, plainly(member.value));
+          if (!member.computed && member.key) declared.add(member.key.name ?? member.key.value);
+          if (carried(member)) add(methods, member.key.name ?? member.key.value, plainly(member.value));
           else if (member.kind === "constructor" || (member.key?.name !== "new" && !FUNCTION.test(member.value?.type))) members(member, fields);
         }
 

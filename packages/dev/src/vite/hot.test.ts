@@ -409,9 +409,9 @@ ${MVC}import { Base, Other, other, data } from "./base";
     class Held extends Base {
       own = this.initial(); up = this.inherited(); away = Other.start(); live = other.start(); far = start();
       max = limits.max; list = [...list]; total = total; label = Local.label; data = data.n;
-      save = () => this.write(); kind = this["named"]();
+      save = () => this.write(); kind = this["is named"](); at = limits[String("max") as "max"];
       built: string; constructor(...args: any[]) { super(...args); this.built = this.build(); }
-      named() { return "kind"; }
+      "is named"() { return "kind"; } "is not"() { return "unread"; }
       build() { return "build"; }
       protected new() { this.write(); }
       initial() { return this.deep(); }
@@ -450,7 +450,7 @@ ${MVC}import { Base, Other, other, data } from "./base";
     expect((await load("a.ts")).held[field]).not.toEqual(held[field]);
   });
 
-  it.each([`"write"`, `"listens"`, `"hooked"`])("will keep one as an edit to %s changes nothing its fields read", async from => {
+  it.each([`"write"`, `"unread"`, `"listens"`, `"hooked"`])("will keep one as an edit to %s changes nothing its fields read", async from => {
     const { load, edit } = await app({ ...FIRST, "a.ts": FIRST["a.ts"].replace(" up = this.inherited(); away = Other.start(); live = other.start();", "") });
     const { held } = await load("a.ts");
 
