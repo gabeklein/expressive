@@ -393,6 +393,65 @@ describe("Models", () => {
     expect(await get()).toBe("new3");
   });
 
+  const FIRST = { "a.ts": `${MVC}import { Base, Other, other, data } from "./base";
+    const list: number[] = [];
+    const limits = { max: 1 };
+    let total = 0;
+    limits.max = 5;
+    list.push(1);
+    data.n = 7;
+    const start = () => Local.start();
+    const count = (by: number) => { total += by; };
+    count(1);
+    class Local extends Model { static start() { return "local"; } static label = ""; }
+    Local.label = "l1";
+    class Held extends Base {
+      own = this.initial(); up = this.inherited(); away = Other.start(); live = other.start(); far = start();
+      max = limits.max; list = [...list]; total = total; label = Local.label; data = data.n;
+      save = () => this.write();
+      protected new() { this.write(); }
+      initial() { return this.deep(); }
+      deep() { return "deep"; }
+      write() { return "write"; }
+    }
+    export const held = Held.new();
+    held.get(() => { void "listens"; });
+    Held.on({ catch() { void "hooked"; } });`,
+    "base.ts": `${MVC}export const data = { n: 0 };
+    export class Base extends Model { inherited() { return "base"; } }
+    export class Other extends Model { static start() { return "static"; } start() { return "instance"; } }
+    export const other = Other.new();`,
+  };
+
+  it.each([
+    ["a.ts", `"deep"`, "own"],
+    ["a.ts", `"local"`, "far"],
+    ["a.ts", "max = 5", "max"],
+    ["a.ts", "push(1)", "list"],
+    ["a.ts", "count(1)", "total"],
+    ["a.ts", "+= by", "total"],
+    ["a.ts", `"l1"`, "label"],
+    ["a.ts", "data.n = 7", "data"],
+    ["base.ts", `"base"`, "up"],
+    ["base.ts", `"static"`, "away"],
+    ["base.ts", `"instance"`, "live"],
+  ])("will start one over as an edit in %s to %s changes what its field reads", async (file, from, field) => {
+    const { load, edit } = await app(FIRST);
+    const { held } = await load("a.ts");
+    const to = from.replace(/\d|"$/, all => (all === '"' ? `2"` : "9")).replace("+= by", "+= by * 3");
+
+    expect(await edit(file, from, to)).toMatch(/started over: .*Held/);
+    expect((await load("a.ts")).held[field]).not.toEqual(held[field]);
+  });
+
+  it.each([`"write"`, `"listens"`, `"hooked"`])("will keep one as an edit to %s changes nothing its fields read", async from => {
+    const { load, edit } = await app({ ...FIRST, "a.ts": FIRST["a.ts"].replace(" up = this.inherited(); away = Other.start(); live = other.start();", "") });
+    const { held } = await load("a.ts");
+
+    await edit("a.ts", from, `"changed"`);
+    expect((await load("a.ts")).held).toBe(held);
+  });
+
   it("will compare data which holds itself", async () => {
     const { load, edit } = await app({
       "data.ts": `export const data: any = { n: 1 }; data.self = data;`,

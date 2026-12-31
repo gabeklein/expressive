@@ -11,7 +11,7 @@ type Class = Function & { new: (...args: unknown[]) => any };
 type Stop = () => unknown;
 
 /** What a server module's code calls after each class it declares, for the class to go on with. */
-type Take = (name: string, type: Class, text: string, uses: (() => unknown)[]) => Class;
+type Take = (name: string, type: Class, text: string, uses: (() => unknown)[], calls: (() => any)[]) => Class;
 
 interface Made {
   state: any;
@@ -148,6 +148,8 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const loading = new Set<Promise<unknown>>();
   const replaced = new Set<Function>();
   const live = new Set<WeakRef<any>>();
+  /** Marks each class anew as its file runs - for what calls its methods, as an edit to one leaves the class itself the same. */
+  const versions = new WeakMap<Function, symbol>();
   const facts = new Map<string, { text: string; uses: unknown[] }>();
   const over = new Set<string>();
   /** Modules one that ran again used to import. */
@@ -224,17 +226,27 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       const before = last.get(id);
       const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), stops: [], running: true, host };
 
-      const take: Take = (name, type, text, uses) => {
+      const take: Take = (name, type, text, uses, calls) => {
         const key = `${id} ${name}`;
         const prior = facts.get(key);
         const next = {
           text,
-          uses: uses.map(read => read() ?? Symbol()),
+          uses: [
+            ...uses.map(read => read() ?? Symbol()),
+            ...calls.map(read => {
+              const value = read();
+
+              return versions.get(value) ?? versions.get(value?.constructor);
+            }),
+          ],
         };
 
         facts.set(key, next);
 
-        return accept!(`${server}:${id}`, { [name]: type }, prior && (prior.text !== text || !same(prior.uses, next.uses)) ? [name] : [])[name];
+        const kept = accept!(`${server}:${id}`, { [name]: type }, prior && (prior.text !== text || !same(prior.uses, next.uses)) ? [name] : [])[name];
+
+        versions.set(kept, Symbol());
+        return kept;
       };
 
       const abandon = () => end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
@@ -495,10 +507,67 @@ function walk(node: any, see: (node: Node) => boolean | void): void {
   for (const [key, value] of Object.entries(node)) if (value && typeof value == "object" && (node.computed || (key != "key" && key != "property"))) walk(value, see);
 }
 
+/** What code at a module's top level depends on. */
+interface Part {
+  text: string;
+  names: Set<string>;
+  /** Members it reads of anything, by name. */
+  members: Set<string>;
+  /** Those it reads of `this` or `super`. */
+  own: Set<string>;
+  /** Names it may call methods of. */
+  calls: Set<string>;
+}
+
 function named(node: unknown): Set<string> {
   const found = new Set<string>();
 
   walk(node, ({ type, name }) => void (type === "Identifier" && found.add(name)));
+  return found;
+}
+
+const FUNCTION = /^(Arrow)?Function/;
+
+/** Adds what `node` reads to `part`. */
+function members(node: unknown, { members, own, calls }: Part) {
+  walk(node, ({ type, object, property, properties, computed }) => {
+    if (type === "ObjectPattern") for (const { key } of properties) if (key) members.add(key.name);
+    if (type !== "MemberExpression") return;
+
+    let from = object;
+
+    while (from.object || from.callee) from = from.object || from.callee;
+    if (from.name) calls.add(from.name);
+    if (computed) return;
+
+    members.add(property.name);
+    if (object.type === "ThisExpression" || object.type === "Super") own.add(property.name);
+  });
+}
+
+/** Names `node` assigns to, or to a member of. */
+function assigned(node: Node) {
+  const found = new Set<string>();
+
+  walk(node, ({ type, left, argument, operator }) => {
+    let to = type === "AssignmentExpression" ? left : type === "UpdateExpression" || operator === "delete" ? argument : undefined;
+
+    while (to?.object) to = to.object;
+    if (to) named(to).forEach(name => found.add(name));
+  });
+
+  return found;
+}
+
+/** Names `node` uses as it runs, not those in functions it makes. */
+function handed(node: Node) {
+  const found = new Set<string>();
+
+  walk(node, ({ type, name }) => {
+    if (type === "Identifier") found.add(name);
+    return FUNCTION.test(type);
+  });
+
   return found;
 }
 
@@ -528,42 +597,92 @@ export function serverHot(): Plugin {
       if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/") || !code.includes("class")) return;
 
       const { body } = this.parse(code) as unknown as { body: Node[] };
-      const locals = new Map<string, { text: string; names: Set<string> }>();
+      const parts = new Map<string, Part[]>();
+      const methods = new Map<string, Part[]>();
+      /** Code which assigns to a name, and statements which hand it to other code - that a class is handed to doesn't count. */
+      const writes = new Map<string, Part[]>();
+      const hands = new Map<string, Part[]>();
       const imports = new Set<string>();
+      const declared = new Set<string>();
+      const supers = new Map<string, Set<string>>();
       const classes: { name: string; type: Node; end: number }[] = [];
-      const note = (name: string, nodes: Node[]) => void locals.set(name, { text: nodes.map(({ start, end }) => code.slice(start, end)).join("\n"), names: named(nodes) });
+      const add = <K>(to: Map<K, Part[]>, key: K, part: Part) => void to.set(key, [...(to.get(key) ?? []), part]);
+      const part = (nodes: Node[]): Part => ({
+        text: nodes.map(({ start, end }) => code.slice(start, end)).join("\n"),
+        names: named(nodes),
+        members: new Set(),
+        own: new Set(),
+        calls: new Set(),
+      });
+      const plainly = (node: Node) => {
+        const made = part([node]);
+
+        members(node, made);
+        made.names.forEach(name => made.calls.add(name));
+        return made;
+      };
+      const declare = (name: string, type: Node, end?: number) => {
+        const fields = part(makes(type));
+
+        for (const member of type.body.body) {
+          if (!member.computed && member.key) declared.add(member.key.name);
+          if (carried(member)) add(methods, member.key.name, plainly(member.value));
+          else if (member.key?.name !== "new" && !FUNCTION.test(member.value?.type)) members(member, fields);
+        }
+
+        members(type.superClass, fields);
+        supers.set(name, named(type.superClass));
+        add(parts, name, fields);
+        if (end) classes.push({ name, type, end });
+      };
 
       for (const top of body) {
         if (top.type === "ImportDeclaration") for (const { local } of top.specifiers) imports.add(local.name);
-        if (!TOP.test(top.type)) continue;
+        if (/^(Import|ExportAll)/.test(top.type)) continue;
 
         const node: Node = top.declaration ?? top;
-        const add = (name: string, type: Node, kept: boolean) => {
-          note(name, makes(type));
-          if (kept) classes.push({ name, type, end: top.end });
-        };
 
-        if (node.type === "ClassDeclaration" && node.id) add(node.id.name, node, true);
-        else if (node.type === "FunctionDeclaration" && node.id) note(node.id.name, [node]);
+        if (node.type === "ClassDeclaration") {
+          if (node.id) declare(node.id.name, node, top.end);
+          continue;
+        }
+
+        if (node.type === "FunctionDeclaration" && node.id) add(parts, node.id.name, plainly(node));
         else if (node.type === "VariableDeclaration")
           for (const one of node.declarations)
-            if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") add(one.id.name, one.init, node.kind !== "const");
-            else for (const name of named(one.id)) note(name, [one]);
+            if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") declare(one.id.name, one.init, node.kind === "const" ? undefined : top.end);
+            else for (const name of named(one.id)) add(parts, name, plainly(one));
+
+        for (const name of assigned(node)) add(writes, name, plainly(node));
+        if (!TOP.test(top.type)) for (const name of handed(node)) add(hands, name, plainly(node));
       }
 
       if (!classes.length) return;
+
+      const about = (name: string) => (parts.has(name) || imports.has(name) ? [parts, writes, ...(supers.has(name) ? [] : [hands])].flatMap(each => each.get(name) ?? []) : []);
 
       const edits: { start: number; end: number; text: string }[] = [{ start: 0, end: 0, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` }];
 
       for (const { name, type, end } of classes) {
         const used = new Set([name]);
+        const reached = new Set(about(name));
 
-        for (const each of used) locals.get(each)?.names.forEach(name => used.add(name));
+        for (const { names, members } of reached) {
+          for (const each of names) {
+            used.add(each);
+            about(each).forEach(part => reached.add(part));
+          }
+          for (const each of members) methods.get(each)?.forEach(part => reached.add(part));
+        }
 
-        const text = createHash("sha256").update([...used].map(each => locals.get(each)?.text).join("\n")).digest("base64url");
-        const reads = [...used].filter(each => imports.has(each) && !locals.has(each)).map(each => `() => ${each}`);
+        const calls = new Set([...reached].flatMap(({ calls }) => [...calls]));
 
-        edits.push({ start: end, end, text: `;__kept_${name} = ${name} = import.meta.expressive?.("${name}", ${name}, "${text}", [${reads}]) ?? ${name};` });
+        if ([...reached].some(({ own }) => [...own].some(each => !declared.has(each)))) for (const each of used) supers.get(each)?.forEach(name => calls.add(name));
+
+        const text = createHash("sha256").update([...reached].map(({ text }) => text).join("\n")).digest("base64url");
+        const reads = (names: Set<string>) => [...names].filter(each => imports.has(each)).map(each => `() => ${each}`);
+
+        edits.push({ start: end, end, text: `;__kept_${name} = ${name} = import.meta.expressive?.("${name}", ${name}, "${text}", [${reads(used)}], [${reads(calls)}]) ?? ${name};` });
 
         const own = (node: unknown) =>
           walk(node, node => {
