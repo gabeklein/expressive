@@ -6,7 +6,7 @@ import { Preview } from "./Preview";
 
 // Extending Form inherits the plumbing; can focus on values and layout.
 class MyForm extends Form {
-  firstname = '';
+  firstname = 'Grace';
   lastname = '';
   email = '';
 
