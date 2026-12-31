@@ -54,7 +54,7 @@ const COPIES = Symbol.for('@expressive/mvc');
 let ANNOUNCED = false;
 
 /** Adopters for managed properties which have held a child Model. */
-const ADOPT = new WeakMap<Model, Map<unknown, (value: unknown) => void>>();
+const ADOPT = new WeakMap<Model, Map<unknown, (value: unknown, before?: () => void) => void>>();
 const CHILDREN = new WeakMap<Model, Set<(child: Model) => void>>();
 const OWNS = new WeakMap<Model, Set<Model>>();
 
@@ -1244,9 +1244,9 @@ HELD.adopt = adopt;
  * Hand a value stored by an owning writer to that property's adopter,
  * creating one the first time a Model is stored there. A property which has
  * held a Model keeps its adopter, so a later non-Model value releases the
- * previous child.
+ * previous child. `before` runs once the child has its arguments, ahead of its `new()`.
  */
-function adopt(state: Model, key: unknown, value: unknown) {
+function adopt(state: Model, key: unknown, value: unknown, before?: () => void) {
   let keys = ADOPT.get(state);
 
   if (!keys) {
@@ -1256,7 +1256,7 @@ function adopt(state: Model, key: unknown, value: unknown) {
 
   let claim = keys.get(key);
 
-  if (claim) return claim(value);
+  if (claim) return claim(value, before);
 
   if (!(value instanceof Model)) return;
 
@@ -1270,7 +1270,7 @@ function adopt(state: Model, key: unknown, value: unknown) {
 
   listener(state, reset, null);
 
-  claim = (value: unknown) => {
+  claim = (value: unknown, before?: () => void) => {
     reset();
 
     if (!(value instanceof Model)) return;
@@ -1288,19 +1288,24 @@ function adopt(state: Model, key: unknown, value: unknown) {
     }
 
     const adopted = ACTIVE.get(state)?.adopted;
-    const prime = adopted && PRIME.get(value);
+    const prime = (adopted || before) && PRIME.get(value);
 
     if (prime) {
       withhold(value);
       prime();
-      adopted.push(value);
-    } else event(value);
+    }
+
+    before?.();
+
+    if (!prime) event(value);
+    else if (adopted) adopted.push(value);
+    else release(value);
 
     CHILDREN.get(state)?.forEach((cb) => cb(value));
   };
 
   keys.set(key, claim);
-  claim(value);
+  claim(value, before);
 }
 
 /** Random alphanumberic of length 6; always starts with a letter. */
