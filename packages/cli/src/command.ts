@@ -21,6 +21,9 @@ type Run = (args: string[], out: Output, name?: string) => Promise<number>;
 /** Where a bin's default export carries its runner, for a root on any copy of this package. */
 const RUNNER = Symbol.for('@expressive/cli');
 
+/** Set true on a command that is done once it returns, and where `main` hears of it - see `Build` in @expressive/dev. */
+const EXITS = Symbol.for('@expressive/cli#exits');
+
 const FAMILY = new WeakSet<Function>();
 
 const own = (Type: unknown, key: PropertyKey): any =>
@@ -333,9 +336,21 @@ function build(Root: Model.Type, name: string): Run {
       return error instanceof Usage || error instanceof Absent ? 2 : 1;
     } finally {
       quiet();
+      if ((levels.at(-1)?.self as any)?.[EXITS]) (out as any)[EXITS]?.();
       root?.set(null);
     }
   };
+}
+
+/** End the process once its output is written, after five seconds for what still runs to finish by itself. */
+function exit() {
+  const written = (stream: NodeJS.WriteStream) => new Promise<unknown>((done) => stream.write('', done));
+
+  setTimeout(async () => {
+    console.error('The build is done, but something a module started, such as a timer, was still running - exiting.');
+    await Promise.all([process.stdout, process.stderr].map(written));
+    process.exit();
+  }, 5000).unref();
 }
 
 /** A command shared by several packages - see {@link main}. */
@@ -453,16 +468,21 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
 
   Object.defineProperty(Type, RUNNER, { value: { run, name, priority }, configurable: true });
 
-  if (entry)
+  if (entry) {
+    let exits = false;
+    const out: Output = Object.create(console, { [EXITS]: { value: () => (exits = true) } });
+
     Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : run)
-      .then((run) => run(process.argv.slice(2), console))
+      .then((run) => run(process.argv.slice(2), out))
       .catch((error) => {
         console.error(message(error));
         return 1;
       })
       .then((code) => {
         process.exitCode = code;
+        if (exits) exit();
       });
+  }
 
   return Type;
 }

@@ -1226,6 +1226,9 @@ it loads the route modules that page's render used.
 prerendering fails as a whole - a shell without an empty `<div id="root">`, a bundle that will not
 load, a `static paths()` that throws - the build warns and keeps the client-only output.
 
+The build runs each page's module. If one starts a timer as it loads, `expressive dev build` waits
+five seconds after it finishes, says so on stderr and exits.
+
 Only pages that need nothing at request time are rendered. A route below a required or rest param
 is skipped unless its Route class has `static paths()`, returning the absolute paths to render:
 
