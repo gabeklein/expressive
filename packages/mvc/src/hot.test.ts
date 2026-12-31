@@ -473,6 +473,23 @@ describe('accept', () => {
     expect(test.value).toBe(10);
   });
 
+  it('will track a class once however often it is patched', () => {
+    let refs = 0;
+
+    vi.stubGlobal('WeakRef', class extends WeakRef<object> {
+      constructor(value: object) {
+        super(value);
+        if (typeof value == 'function') refs++;
+      }
+    });
+
+    const next = hmr(counter(1));
+
+    for (let step = 2; step < 6; step++) next(counter(step)).new();
+
+    expect(refs).toBe(1);
+  });
+
   it('will let go of a class replaced once its instances are', async () => {
     const { getBuiltinModule } = (globalThis as any).process;
 

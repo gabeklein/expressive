@@ -55,7 +55,11 @@ function track() {
       const parent = Object.getPrototypeOf(type);
       let children = SUBCLASSES.get(parent);
       if (!children) SUBCLASSES.set(parent, (children = new Set()));
-      for (const ref of children) if (!ref.deref()) children.delete(ref);
+      for (const ref of children) {
+        const known = ref.deref();
+        if (known === type) return;
+        if (!known) children.delete(ref);
+      }
       children.add(new WeakRef(type));
     },
     setup(state) {

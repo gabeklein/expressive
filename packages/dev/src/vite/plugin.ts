@@ -26,7 +26,7 @@ import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import hot from "@expressive/dom/vite";
-import { hotRunner, SERVER_HOT, serverHot, type HotRunner } from "./hot";
+import { hotRunner, resaved, SERVER_HOT, serverHot, type HotRunner } from "./hot";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -994,6 +994,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     configureServer(server) {
       vite = server;
+      resaved(server);
       const { ssr } = server.environments;
       let host: Pick<HotRunner, "import" | "renew">;
 

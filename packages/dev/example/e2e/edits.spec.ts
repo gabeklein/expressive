@@ -117,7 +117,7 @@ test("starts a Model over as its fields change, and says so", async ({ live }) =
   await live.add("Feed the cat");
   live.edit("server/notes.ts", "Water the plants", "Sweep the floor");
   await expect.poll(live.notes).toEqual(["Sweep the floor"]);
-  expect(live.said()).toContain("started over: Notes");
+  await expect.poll(live.said).toContain("started over: Notes");
 });
 
 test("fails while a file is broken, and goes on with its state once fixed", async ({ live }) => {
@@ -125,7 +125,7 @@ test("fails while a file is broken, and goes on with its state once fixed", asyn
 
   live.edit("server/notes.ts", "export const notes", "export const notes = = ");
   await expect.poll(async () => (await live.get("notes/all"))[0]).toBe(500);
-  expect(live.said()).toContain("no longer runs");
+  await expect.poll(live.said).toContain("no longer runs");
   expect((await live.get("health"))[0]).toBe(200);
 
   live.edit("server/notes.ts", "export const notes = = ", "export const notes");
@@ -146,11 +146,14 @@ test("serves a route as it is added, renamed and deleted", async ({ live }) => {
 });
 
 test("answers a request begun before an edit", async ({ live }) => {
-  live.write("api/(slow).ts", `export const GET = async () => { await new Promise(resolve => setTimeout(resolve, 1500)); return "before"; };`);
+  live.write("api/(slow).ts", `export const GET = async () => { globalThis.begun = true; await new Promise(resolve => setTimeout(resolve, 1500)); return "before"; };`);
+  live.write("api/(begun).ts", `export const GET = () => { const { begun = false } = globalThis; globalThis.begun = false; return { begun }; };`);
   await expect.poll(() => live.get("slow")).toEqual([200, "before"]);
+  await expect.poll(() => live.get("begun")).toEqual([200, { begun: true }]);
 
   const slow = live.get("slow");
 
+  await expect.poll(() => live.get("begun")).toEqual([200, { begun: true }]);
   live.write("api/(slow).ts", `export const GET = () => "after";`);
   await expect.poll(() => live.get("slow")).toEqual([200, "after"]);
   expect(await slow).toEqual([200, "before"]);
@@ -172,6 +175,15 @@ test("follows an editor which saves to another file and renames it over", async 
 
   expect(await live.add("Call home")).toEqual({ count: "three" });
   expect(await live.notes()).toEqual(["Water the plants", "Feed the cat", "Call home"]);
+});
+
+test("follows a formatter which saves again right after", async ({ live }) => {
+  for (let i = 0; i < 10; i++) {
+    live.write("api/(health).ts", `export const GET = () => "raw ${i}"`);
+    await expect.poll(() => live.get("health"), { intervals: [5] }).toEqual([200, `raw ${i}`]);
+    live.write("api/(health).ts", `export const GET = () => "formatted ${i}";`);
+    await expect.poll(() => live.get("health")).toEqual([200, `formatted ${i}`]);
+  }
 });
 
 test("follows a branch switched to and back, many files at once", async ({ live }) => {
