@@ -207,12 +207,12 @@ const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identifier" ? 
 const exporting = ({ body }: Pick<ReturnType<typeof moduleOf>, "body">) =>
   body.some(node => node.type.startsWith("Export") && !(node.type === "ExportNamedDeclaration" && !node.declaration && !node.specifiers.length));
 
-/** Whether the index at `file` has a gate, its `default` - or looks to have lost one, so its folder refuses rather than opens. */
+/** Whether the index at `file` has a gate, its `default` - or looks to have lost one or fails the build, so its folder refuses rather than opens. */
 function gated(file: string): boolean {
   const { body, exports, errors } = moduleOf(file, readFileSync(file, "utf8"));
   const named = body.flatMap(node => (node.type === "ExportNamedDeclaration" ? node.specifiers.map(spec => nameOf(spec.exported)) : []));
 
-  return !!errors.length || !exporting({ body }) || [...exports.keys(), ...named].some(name => name.toLowerCase() === "default");
+  return !!errors.length || !exporting({ body }) || [...exports.keys(), ...named].some(name => name === "Params" || VERBS.includes(name) || name.toLowerCase() === "default");
 }
 
 /** Every module under `dir` with what is wrong with their names - an index is its folder's calls, then its gate if it has one. */
