@@ -9,14 +9,15 @@ declare namespace set {
    * Runs on each assignment with `(next, previous)` - throw `false` to reject, `true` to skip the event.
    *
    * Any other throw propagates to the assigner, value unchanged. A returned function runs on the next
-   * assignment, with the new value. Effects created inside are released on the next assignment. Other
-   * return values, promises and `false` included, are ignored. `this` is the instance.
+   * assignment, with the new value, or with `null` when the instance is destroyed. Effects created
+   * inside are released then too. Other return values, promises and `false` included, are ignored.
+   * `this` is the instance.
    */
   type Callback<T, S = any> = (
     this: S,
     next: T,
     previous: T
-  ) => ((next: T) => void) | Promise<any> | void | boolean;
+  ) => ((next: T | null) => void) | Promise<any> | void | boolean;
 
   /** Factory initializer - `this` is the instance. A declared parameter makes it a computed instead. */
   type Factory<T, S = any> = (this: S, property: string) => PromiseLike<T> | T;
@@ -218,7 +219,11 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
     }
 
     if (typeof argument == 'function') {
-      let unset: ((next: T) => void) | undefined;
+      let unset: ((next: T | null) => void) | undefined;
+
+      const destroy = config.destroy = () => {
+        if (unset) unset = void unset(null);
+      };
 
       config.set = (value: any, previous: any) => {
         capture((release) => {
@@ -226,10 +231,12 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
 
           if (unset) unset(value);
 
-          unset = (next: T) => {
+          unset = (next) => {
             if (typeof returns == 'function') returns(next);
             release();
           };
+
+          if (observer(subject) === null) destroy();
         });
       };
     } else

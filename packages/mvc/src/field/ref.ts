@@ -1,4 +1,4 @@
-import { listener, capture } from '../observable';
+import { listener, capture, observer } from '../observable';
 import { Model } from '../model';
 import { update } from '../store';
 import { def, fixed } from './def';
@@ -16,7 +16,8 @@ declare namespace ref {
   /**
    * Runs as a new value is set, `this` the instance.
    *
-   * Return a function to receive the next value as this one is replaced.
+   * Return a function to receive the next value as this one is replaced - `null` when the instance
+   * is destroyed.
    */
   type Callback<T> = (
     argument: T
@@ -95,8 +96,8 @@ function ref<T extends Model, R>(
  * Writes dispatch an update like any field; reading `.current` does not subscribe.
  * The value appears in snapshots; the field itself is non-enumerable.
  * Callback runs synchronously per new value, skipping `null` - an identical value is ignored.
- * A function it returns runs with the next value as this one is replaced, `null` included;
- * effects created in the callback stop then too.
+ * A function it returns runs with the next value as this one is replaced, `null` included, or with
+ * `null` when the instance is destroyed; effects created in the callback stop then too.
  *
  * @example
  * element = ref<HTMLDivElement>((el) => {
@@ -180,7 +181,11 @@ function proxy(target: Model, map: ref.Map<any, any> = defaultMap) {
 
 function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
   return def((key, subject, state) => {
-    let unset: ((next: T) => void) | undefined;
+    let unset: ((next: T | null) => void) | undefined;
+
+    function destroy() {
+      if (unset) unset = void unset(null);
+    }
 
     function get(...[cb]: [cb?: (value: T) => void]) {
       return cb ? listener(subject, () => cb(state[key]), key) : state[key];
@@ -198,6 +203,8 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
           if (typeof out == 'function') out(next);
           release();
         };
+
+        if (observer(subject) === null) destroy();
       });
     }
 
@@ -212,7 +219,8 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
 
     return {
       get: () => set,
-      enumerable: false
+      enumerable: false,
+      destroy
     };
   }, { overridden: fixed });
 }

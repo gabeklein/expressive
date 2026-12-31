@@ -184,6 +184,63 @@ describe('callback', () => {
     expect(callback).toBeCalledWith(true);
   });
 
+  it('will invoke return-callback on destroy', () => {
+    const cleanup = vi.fn();
+    const effect = vi.fn();
+
+    class Subject extends Model {
+      value = set('', () => {
+        this.get(() => effect);
+        return cleanup;
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.set(null);
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+    expect(effect.mock.calls).toEqual([[null]]);
+  });
+
+  it('will release an effect on another instance on destroy', async () => {
+    class Other extends Model {
+      count = 0;
+    }
+
+    const effect = vi.fn();
+    const other = Other.new();
+
+    class Subject extends Model {
+      value = set('', () => {
+        other.get(({ count }) => effect(count));
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.set(null);
+    other.count++;
+
+    await expect(other).toHaveUpdated();
+    expect(effect.mock.calls).toEqual([[0]]);
+  });
+
+  it('will invoke return-callback at once if already destroyed', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      value = set('', () => cleanup);
+    }
+
+    const state = Subject.new();
+
+    state.set(null);
+    state.value = 'foo';
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+  });
+
   it('will assign a default value', async () => {
     class Subject extends Model {
       test = set('foo', (value) => {
