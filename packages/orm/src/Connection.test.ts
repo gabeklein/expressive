@@ -233,20 +233,6 @@ describe("retire", () => {
     expect(done).toHaveBeenCalled();
   })
 
-  it("will not have the next wait on an open transaction, which may itself wait on the next", async () => {
-    const db = Memory.new();
-    let release!: () => void;
-
-    const open = db.transaction(() => new Promise<void>(resolve => release = resolve));
-
-    await new Promise(resolve => setTimeout(resolve));
-    db[RETIRE]();
-    expect(Memory.new()._after).toBeUndefined();
-
-    release();
-    await open;
-  })
-
   it("will log a handle that fails to close", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const reason = new Error("stuck");

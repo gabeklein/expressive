@@ -81,21 +81,30 @@ class Memory extends Connection {
 
     if (source) {
       this._source = source;
-      this._ready = this._after ? this._after.then(() => this._load(source)) : this._load(source);
+
+      const { _after, _tables } = this;
+
+      this._ready = _after ? _after.then(() => this._load(source, _tables)) : this._load(source, _tables);
       this._ready.catch(() => {});
     }
   }
 
   [RETIRE]() {
-    const { _source, _tables } = this;
+    const { _source, _tables, _ready } = this;
 
-    super[RETIRE]();
+    super[RETIRE](!this._active);
 
-    if (!_source)
-      return (next: Connection) => {
-        if (!(next as Memory)._source)
-          (next as Memory)._tables = _tables;
-      };
+    return (next: Connection) => {
+      const to = next as Memory;
+
+      if (to._source !== _source)
+        return;
+
+      to._tables = _tables;
+
+      if (_source)
+        to._ready = Promise.all([_ready, to._ready]).then(() => {});
+    };
   }
 
   _table(name: string) {
@@ -115,13 +124,13 @@ class Memory extends Connection {
     return new Field("id");
   }
 
-  async _load(source: string | Memory.Adapter) {
+  async _load(source: string | Memory.Adapter, into: Map<string, Table>) {
     const adapter = typeof source == "string" ? persist(source) : source;
     const snapshot = await adapter.load();
 
     for (const name in snapshot) {
       const { rows, next } = snapshot[name];
-      this._tables.set(name, { rows: rows.map(row => ({ ...row })), next });
+      into.set(name, { rows: rows.map(row => ({ ...row })), next });
     }
 
     this._persist = adapter;
@@ -379,7 +388,8 @@ class Memory extends Connection {
       return await fn();
     }
     catch (error) {
-      this._tables = saved;
+      this._tables.clear();
+      saved.forEach((table, name) => this._tables.set(name, table));
       throw error;
     }
   }

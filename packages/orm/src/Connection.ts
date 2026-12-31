@@ -438,8 +438,9 @@ abstract class Connection extends Model {
    * A dev server's call when an edit replaces this connection - unbinds its classes now, and closes the handle after.
    *
    * May return a function to give what this one held to the connection taking its place.
+   * `waits` false lets the next open before this one has closed.
    */
-  [RETIRE](): ((next: Connection) => void) | void {
+  [RETIRE](waits = true): ((next: Connection) => void) | void {
     const closing = Promise
       .all([retiring, this.close()])
       .catch(error => console.error(error))
@@ -448,7 +449,7 @@ abstract class Connection extends Model {
           retiring = undefined;
       });
 
-    if (!this._holder()._active)
+    if (waits)
       retiring = closing;
 
     this.set(null);

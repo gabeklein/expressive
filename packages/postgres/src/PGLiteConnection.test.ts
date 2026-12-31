@@ -334,7 +334,13 @@ describe("session", () => {
       order.push("closed");
     };
 
+    let release!: () => void;
+
+    const open = first.transaction(() => new Promise<void>(resolve => release = resolve));
+
+    await vi.waitFor(() => release());
     (first as any)[Symbol.for("@expressive/mvc.retire")]();
+    await open.catch(() => {});
 
     const next = PGLiteConnection.new([Item], dir);
 

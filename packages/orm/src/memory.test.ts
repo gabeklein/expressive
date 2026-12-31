@@ -1478,7 +1478,7 @@ describe("retire", () => {
 
     await User.insert({ name: "A" });
 
-    const give = first[RETIRE]()!;
+    const give = first[RETIRE]();
     const next = Memory.new([User]);
     const stored = Memory.new([], adapter().persist);
 
@@ -1507,10 +1507,46 @@ describe("retire", () => {
     const first = Memory.new([User], store);
 
     await User.insert({ name: "A" });
-    expect(first[RETIRE]()).toBeUndefined();
+    first[RETIRE]();
 
-    Memory.new([User], store);
+    Memory.new([User], { ...store });
     await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
+  })
+
+  it("will keep what a transaction open over the change commits, and not what it rolls back", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }], next: 2 } });
+
+    for (const fails of [false, true]) {
+      const db = Memory.new([User], persist);
+      let release!: () => void;
+
+      await db.select("user", []);
+
+      const open = db.transaction(async () => {
+        await db.insert("user", { name: "B" });
+        await new Promise<void>(resolve => release = resolve);
+        if (fails)
+          throw new Error("nope");
+      });
+
+      await vi.waitFor(() => release());
+
+      const give = db[RETIRE]();
+      const next = Memory.new([User], persist);
+
+      expect(next._after).toBeUndefined();
+      give(next);
+
+      await (fails ? expect(open).rejects.toThrow("nope") : open);
+      await expect(User.query()).resolves.toMatchObject(fails ? [{ name: "A" }] : [{ name: "B" }, { name: "A" }]);
+      await User.insert({ name: "C" });
+      await next.close();
+      expect(saved.at(-1)!.user.rows.map(row => row.name)).toEqual(fails ? ["A", "C"] : ["A", "B", "C"]);
+    }
   })
 })
 
