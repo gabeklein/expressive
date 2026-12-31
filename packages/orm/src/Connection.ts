@@ -96,6 +96,7 @@ const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
+const STALE: Session = { loaded: new Map() };
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -120,21 +121,20 @@ function scope(){
  * Runs `run` in the transaction and session it was made in, where it is called in none.
  *
  * A query returned from an async function runs as that settles, which Bun does outside both.
- * Rejects where that session ended and had a client, as others may be using it by now.
+ * A session with a client, over since, is `STALE` to it - others may be using that client by now.
  */
 export function kept<T>(run: () => Promise<T>): () => Promise<T> {
   const journals = context?.getStore();
   const held = sessions?.getStore();
+  const live = Array.from(held || []).filter(([, { client, ended }]) => client && !ended);
 
   const inSession = async () => {
     if (!held || sessions!.getStore())
       return run();
 
-    for (const { client, ended } of held.values())
-      if (client && ended)
-        throw new Error("This query was made in a session which has ended. Await it inside.");
+    const over = live.filter(([, { ended }]) => ended).map(([db]) => [db, STALE] as const);
 
-    return sessions!.run(held, run);
+    return sessions!.run(new Map([...held, ...over]), run);
   };
 
   return () => journals && !context!.getStore() ? context!.run(journals, inSession) : inSession();
@@ -533,7 +533,12 @@ abstract class Connection extends Model {
   }
 
   _session(){
-    return sessions?.getStore()?.get(this);
+    const session = sessions?.getStore()?.get(this);
+
+    if (session === STALE)
+      throw new Error("This query was made in a session which has ended. Await it inside.");
+
+    return session;
   }
 
   _identity(){
