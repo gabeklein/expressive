@@ -103,12 +103,27 @@ A Model starts over - destroyed, then made again - when:
 - its arguments changed, or include a function or a variable's object. Data written in the call compares by content;
 - its file runs again and its class has `#private` members, or is a `const X = class` or an unnamed default export.
 
-The terminal names what started over. An edit to a method `new()` calls starts nothing over. Nor does one to a statement changing data another file declares - restart the dev server after that.
+The terminal names what started over. An edit to a method `new()` calls starts nothing over. Nor does one to a statement changing data another file declares. After that, or wherever state looks wrong, type `r` and enter in the terminal - the server restarts with all of it made again, files on disk and database servers aside.
 
 Models of one class in a file are told apart by the variable each is made for - a renamed one starts over - and by order within one variable, or without any.
 
 - Keep state in a Model - a `Map` or variable at a file's top level starts over with it, and so does `new X()`.
-- Return cleanup from `new()`. A timer or socket outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.
+- Start a timer, socket or listener in an effect declared in `new()`, returning its cleanup - else each start over leaves one more running. One outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.
+
+```ts
+class Feed extends Model {
+  rows: Row[] = [];
+
+  protected new() {
+    this.get(() => {
+      const poll = setInterval(() => this.load(), 5000);
+
+      return () => clearInterval(poll);
+    });
+  }
+}
+```
+
 - An edit to a table's fields makes its connection again. Rows stay. An in-memory SQLite or PGlite copies them as the new connection is awaited, and starts empty, saying why, where one no longer fits - as with a new column which is neither nullable nor has a default. A transaction open at that moment fails and rolls back, and its function's later statements throw.
 - A file renamed, deleted or no longer imported ends its Models.
 - A file first imported during a request runs outside it: `Current` and any `AsyncLocalStorage` read in its functions, not at its top level.
