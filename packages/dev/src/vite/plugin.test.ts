@@ -307,7 +307,7 @@ describe("vite host", () => {
     await build(config(clientBuild));
     const out: any = await build(config(serverBuild));
 
-    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js"]);
+    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js", "package.json"]);
   });
 
   it("will not build the node service before the client", async () => {
