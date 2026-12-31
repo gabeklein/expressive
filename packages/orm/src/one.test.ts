@@ -435,7 +435,7 @@ describe("filter scope", () => {
     expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
   })
 
-  it("will take the newest by a created column, whatever undefined the filter holds", async () => {
+  it("will take the newest by a created column, given no conditions", async () => {
     class Memo extends Type {
       id = key({ datatype: "text" });
       made = date.created();
@@ -447,8 +447,7 @@ describe("filter scope", () => {
     await Memo.insert({ id: "z", text: "old", made: new Date(1000) } as any);
     await Memo.insert({ id: "a", text: "new", made: new Date(2000) } as any);
 
-    for (const where of [{ id: undefined }, { made: undefined }, { id: undefined, made: undefined }, { text: undefined, id: undefined }, {}])
-      await expect(Memo.one(where)).resolves.toMatchObject({ id: "a" });
+    await expect(Memo.one({})).resolves.toMatchObject({ id: "a" });
   })
 
   it("will throw for an entity with more than columns given as the filter", async () => {
@@ -586,7 +585,7 @@ describe("filter by a relation's fields", () => {
 
     await expect(Post.query(where)).rejects.toThrow(message);
     await expect(Post.where(where)).rejects.toThrow(message);
-    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(/needs an id|was given no value for (name|id)/);
     await expect(Post.count(where)).rejects.toThrow(message);
     await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
     await expect(Post.delete(where)).rejects.toThrow(message);
@@ -601,6 +600,7 @@ describe("filter by a relation's fields", () => {
     await expect(Post.query(where)).resolves.toMatchObject([{ title: "a" }]);
     await expect(Post.query({ author: { nick: undefined, name: "Bob" } })).resolves.toHaveLength(2);
     await expect(Post.count(where)).resolves.toBe(1);
+    await expect(Post.one(where)).rejects.toThrow("Post.one() was given no value for nick");
     await expect(Post.delete(where)).resolves.toBe(1);
   })
 

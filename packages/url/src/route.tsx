@@ -84,6 +84,8 @@ export class Route extends Component {
   }
 
   /** Captured params from the current match, or `undefined` when unmatched.
+   *
+   * Each `:name` is decoded, or as written when it doesn't decode. `*` stays as in the URL.
    * Stable identity across reads when captures are unchanged. */
   get match(): Record<string, string> | undefined {
     // Key by the real instance - this getter runs under observer proxies too,
@@ -214,7 +216,7 @@ export class Route extends Component {
    * Navigate relative to this Route, or move through history by a number of entries.
    *
    * A string resolves against its anchor - `'.'` is the route itself.
-   * An object sets this route's own params in place; a param it does not declare throws.
+   * An object sets this route's own params in place, encoding each; a param it does not declare throws, as does an empty, `.` or `..` value.
    * A falsy `to` does nothing, so a target that may be missing passes straight in.
    * Throws if the result still holds an unresolved `:param`. `replace` overwrites the current entry.
    */
@@ -233,7 +235,7 @@ export class Route extends Component {
         if (!own.includes(key))
           throw new Error(`Route "${this.to}" cannot set param "${key}" - it owns only [${own.join(', ') || 'none'}]. Inherited or unrelated params can't be set here; navigate to the owning route or an absolute path.`);
 
-      path = fillParams(this.path, { ...this.match, ...to });
+      path = fillParams(this.path, to, this.match && this.router.path);
     }
 
     if (path.includes('/:'))

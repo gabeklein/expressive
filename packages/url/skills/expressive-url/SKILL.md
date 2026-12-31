@@ -173,7 +173,7 @@ const BlogPost = () => {
 
 | Member            | Type                              | Meaning                                                                 |
 | ----------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Values are as in the URL, percent-encoded - `decodeURIComponent` one that may hold more than URL-safe characters. Stable identity across reads when captures are unchanged. |
+| `route.match`     | `Record<string,string> \| undefined` | Captured params from the current match (`undefined` when unmatched). Each `:name` is decoded (`a%20b` is `"a b"`), or as written when it doesn't decode; `*` stays as in the URL - split it on `/`, then `decodeURIComponent` each part. Stable identity across reads when captures are unchanged. |
 | `route.matched`   | `boolean`                         | Whether this route is active. Read this in render (not `match`) so same-pattern navigations reconcile in place instead of remounting. |
 | `route.path`      | `string`                          | This route's own absolute path (base + segment).                        |
 | `route.query`     | `map.Insert<string,string>`       | Live query map from the active Router (global, not route-scoped - see below). |
@@ -198,7 +198,7 @@ route.go({ c: '9' });           // -> /a/1/9   (keeps :b)
 route.go({ b: '8' });           // -> /a/8/2   (keeps :c)
 ```
 
-**A route can only set the params it declares.** Inherited (ancestor) segments are filled from the current path, read-only; a key the route does not own throws. This is where flat-vs-nested matters again: a flat `org/:orgId/user/:userId` leaf owns *both*, but in `<Route to="org/:orgId"><Route to="user/:userId"/></Route>` the inner leaf owns only `userId` - changing `orgId` is the parent scope's call. To cross levels, navigate to the owning route or pass an absolute path string. Values go into the path as given - `encodeURIComponent` one that may hold `/`, `?` or `#`. A declared param the current path can't supply and the object doesn't provide throws an unresolved-parameters error.
+**A route can only set the params it declares.** Inherited (ancestor) segments are filled from the current path, read-only; a key the route does not own throws. This is where flat-vs-nested matters again: a flat `org/:orgId/user/:userId` leaf owns *both*, but in `<Route to="org/:orgId"><Route to="user/:userId"/></Route>` the inner leaf owns only `userId` - changing `orgId` is the parent scope's call. To cross levels, navigate to the owning route or pass an absolute path string. Values are encoded, so pass them plain; an empty, `.` or `..` one throws, as a URL drops it. A path string is used as given - `encodeURIComponent` a value you put in one, `to` included. A declared param the current path can't supply and the object doesn't provide throws an unresolved-parameters error.
 
 `route.go` resolves a string against the route - `'.'` is the route itself - and hands a number to the router as a history delta. A falsy target does nothing, so a target that may be missing passes straight in: `save().then(route.go)`.
 

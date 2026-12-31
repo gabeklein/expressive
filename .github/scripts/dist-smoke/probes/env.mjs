@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = mkdtempSync(join(tmpdir(), 'env-probe-'));
 writeFileSync(join(root, '.env'), '# Probe section\n\n# A probe key.\nPROBE_KEY=from-file\n');
+writeFileSync(join(root, '.env.example'), '# Probe section\n\n# A probe key.\nPROBE_KEY=\n');
 process.chdir(root);
 
 const { env } = await import('@expressive/env');

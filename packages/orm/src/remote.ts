@@ -1,12 +1,14 @@
-import { Connection, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, HOOKED, LISTED, NAMED, PLACE, REFERENCED } from './Connection';
+import { daily, daylong } from './day';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
 import { RECENT } from './fields';
+import { pointer, relations } from './many';
 import { match, NULL } from './query/evaluate';
 import { now } from './query/Value';
-import { ordering, root, select, Type } from './Type';
+import { guarded, ordering, rewrite, root, select, stepped, tally, Type } from './Type';
 import { query } from './query/unpack';
-import { buildConstraints, Where } from './where';
+import { buildConstraints, ordered, Where } from './where';
 
 declare namespace Remote {
   /** Values by property name. */
@@ -40,9 +42,10 @@ declare namespace Remote {
    * - `unknown` - a class not served, or a property not shared.
    * - `invalid` - a value its field refuses, or a write the class forbids.
    * - `denied` - a read or write its rules refuse this caller, or an id with no row inside its `write` filter.
-   * - `failed` - a failure past validation - a constraint, a hook, the database. The original is its `cause`.
+   * - `referenced` - a delete of a row others still refer to. The driver's error is its `cause`.
+   * - `failed` - any other failure past validation - a constraint, a hook, the database. The original is its `cause`.
    */
-  type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "failed";
+  type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "referenced" | "failed";
 
   /** A refusal from `Remote.handle`, with its `code`. */
   type Error = RemoteError;
@@ -77,7 +80,7 @@ declare namespace Remote {
 
 const SEND = new WeakMap<Connection, Remote.Send>();
 
-/** A refusal from `Remote.handle` - `code` says why; a `failed` one keeps the original as `cause`. */
+/** A refusal from `Remote.handle` - `code` says why; a `referenced` or `failed` one keeps the original as `cause`. */
 class RemoteError extends Error {
   cause?: unknown;
 
@@ -188,6 +191,10 @@ class Remote extends Connection {
 
   async select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number){
     const [type, map] = target(this, table);
+
+    if (constraints.some(([, op]) => op == "OR"))
+      throw new Error(`${type} is on another server, which can't be asked for a rule's list of filters.`);
+
     const where = constraints.filter(([column, op]) => map.read(column) || op != "asc" && op != "desc").map(([column, op, value]) => (
       BARE.has(op) ? [map.key(column), op] : [map.key(column), op, value]
     ) as Remote.Constraint);
@@ -235,9 +242,10 @@ async function answer(
   request: Remote.Request,
   shared?: readonly string[],
   check?: (request: Remote.Request) => unknown,
-  decoded?: boolean
+  decoded?: boolean,
+  counted?: boolean
 ): Promise<unknown> {
-  const scope = allowed(type, request.op);
+  const rule = allowed(type, request.op);
   const primary = type.fields.get("id")!;
   const parts = primary.parts || [];
   const keyed = (field: Field) => field === primary || parts.includes(field);
@@ -277,7 +285,7 @@ async function answer(
 
     for (const field of type.fields.values())
       if (!field.absent && (read || field.column in raw) && readable(field))
-        values[field.key] = read ? read[field.key] ?? null : raw[field.column];
+        values[field.key] = read ? (daylong(field) ? daily(read[field.key]) : read[field.key]) ?? null : raw[field.column];
 
     return values;
   };
@@ -336,9 +344,9 @@ async function answer(
   const outside = () => new RemoteError("denied", `${type.name} can't take a row outside its rule.`);
 
   const merges = request.op == "insert" && request.conflict?.update || [];
-  const takeover = merges.length ? allowed(type, "update") : [];
-  const returned = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [];
-  const shown = decoded && request.op == "update" ? allowed(type, "select", true) : undefined;
+  const takeover = merges.length ? allowed(type, "update") : [[]];
+  const returned = request.op == "insert" && request.returns && request.conflict ? allowed(type, "select", true) : [[]];
+  const visibly = decoded && request.op == "update" ? allowed(type, "select", true) : undefined;
 
   await check?.(request);
 
@@ -413,19 +421,40 @@ async function answer(
     return op in NULL ? NULL[op](values[name]) : match(op, values[name], plain(target, value));
   };
 
-  if (prepared && !scope.every(fits))
+  if (prepared && !rule.some(list => list.every(fits)))
     throw outside();
 
   const written = request.op == "update" ? Object.keys(own(request.data)) : merges;
+  const names = ([name]: Type.Constraint) => written.includes(name);
+  const changes = ([name]: Type.Constraint) => {
+    const { fixed, primary, update } = type.fields.get(name)!;
 
-  for (const constraint of request.op == "update" ? scope : takeover)
-    if (written.includes(constraint[0]) && !fits(constraint))
-      throw new RemoteError("denied", `${type.name}.${constraint[0]} is fixed by its rule.`);
+    return written.includes(name) && !fixed && !primary && update === undefined;
+  };
+
+  /** Conditions for a row inside a rule both before and after what is written. */
+  const inside = (lists: Type.Constraint[][]) => {
+    const kept = lists.filter(list => list.every(item => !names(item) || fits(item)));
+
+    if (!kept.length)
+      throw new RemoteError("denied", `${type.name}.${lists[0].find(item => names(item) && !fits(item))![0]} is fixed by its rule.`);
+
+    const rest = kept.map(list => list.filter(item => !changes(item)));
+    const settled = !written.length || lists.length == 1 || rest.some(list => !list.length);
+
+    return settled ? either(lists) : [...either(lists), ...either(rest)];
+  };
+
+  const scope = [...inside(rule), ...inside(takeover)];
 
   try {
     switch (request.op) {
       case "select": {
         const where = [...request.where, ...scope] as Type.Constraint[];
+
+        if (counted)
+          return await tally(type, where);
+
         const order = decoded || request.limit ? ordering(type, where).filter(([name]) => name == "id" || type.fields.get(name)!.read) : [];
         const limit = decoded ? Math.min(request.limit || Infinity, MOST + 1) : request.limit ?? undefined;
         const rows = await select(type, [...where, ...order], limit, request.offset ?? undefined);
@@ -442,38 +471,70 @@ async function answer(
         const keyed = !!conflict && existing.every(([, , value]) => value != null);
         const found = async (inside: Type.Constraint[]) => (await select(type, [...existing, ...inside])).length;
 
-        if (keyed && scope.length + takeover.length && await found([]) != await found([...scope, ...takeover]))
+        if (keyed && scope.length && await found([]) != await found(scope))
           throw outside();
 
-        const inserted = await type.connection.insert(type.ref, prepared!, request.returns, keyed ? await upsert(type, conflict!) : undefined);
+        const onto = keyed ? await upsert(type, conflict!) : undefined;
+        const held = !!onto?.update && scope.length > 0;
 
-        if (!request.returns || !inserted || !returned)
+        const merge = async () => {
+          const given = own(request.data, true);
+          const column = (name: string) => type.fields.get(name)!.column;
+          const names = conflict!.update!.filter(name => onto!.update!.includes(column(name)));
+          const data = Object.fromEntries(names.map(name => [name, given[name] ?? prepared![column(name)] ?? null]));
+
+          if (!await rewrite(type, [...existing, ...scope], data as any))
+            throw outside();
+
+          return (await select(type, existing, 1))[0];
+        };
+
+        const { around, insert } = HOOKED.get(type.connection)!;
+        const stored = await (held
+          ? around("insert", type.ref, async () => await insert(type.ref, prepared!, true, { on: onto!.on }) ?? merge(), undefined, prepared)
+          : type.connection.insert(type.ref, prepared!, request.returns, onto));
+
+        if (!request.returns || !stored || !returned)
           return;
 
-        if (returned.length && !(await select(type, [["id", "=", identify(primary, inserted)], ...returned], 1)).length)
-          return;
+        const reads = either(returned);
+        const [shown] = reads.length ? await select(type, [["id", "=", identify(primary, stored)], ...reads], 1) : [stored];
 
-        return await out(inserted);
+        return shown && await out(shown);
       }
 
       case "update":
       case "remove": {
-        if (scope.length && !(await select(type, [["id", "=", key], ...scope], 1)).length)
-          throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
+        const data = request.op == "update" ? own(request.data) as any : undefined;
 
-        if (request.op == "remove")
-          return void await type.delete(key as any);
+        if (scope.length) {
+          const found = (await select(type, [["id", "=", key], ...scope], 1)).length && await guarded(type, key as Connection.Key, scope, data);
 
-        await type.update(key as any, own(request.data) as any);
+          if (!found)
+            throw new RemoteError("denied", `No ${type.name} with that id is inside its rule.`);
+        }
+        else if (data)
+          await type.update(key as any, data);
+        else
+          await type.delete(key as any);
 
-        const [stored] = shown ? await select(type, [["id", "=", key], ...shown], 1) : [];
+        if (!data)
+          return;
+
+        const [stored] = visibly ? await select(type, [["id", "=", key], ...either(visibly)], 1) : [];
 
         return stored && await out(stored);
       }
     }
   }
   catch (error) {
-    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+    if (error instanceof RemoteError)
+      throw error;
+
+    if (request.op == "remove" && REFERENCED.has(error as Error))
+      throw new RemoteError("referenced", `${type.name} is still referenced by other rows.`, error);
+
+    throw new RemoteError("failed", "Request failed.", error);
   }
 }
 
@@ -485,32 +546,66 @@ function schema(type: Entity){
   const found = reached(type);
   const related: Record<string, unknown> = {};
 
-  for (const next of found)
+  for (const next of reached(type, true))
     if (next !== type && next.connection && called(found, next.name) && Object.keys(related).length < 31)
       try {
         related[next.name] = { ...described(next), at: placed(next) };
       }
       catch {}
 
-  return { ...own, at: placed(type), related };
+  const order = ordering(type, []).filter(([key]) => key == "id" || type.fields.get(key)!.read);
+
+  return { ...own, at: placed(type), related, many: lists(type), order: stepped(type, order) };
 }
 
 /** Whether orm answers for `type` - not one whose own `server` does. */
 const answered = (type: Entity) => (type as unknown as typeof Type)["server"] === Type["server"];
 
-/** `type` and each class the relations a client sees lead to. */
-function reached(type: Entity){
+/** `type` and each class the relations a client sees lead to - through `many()` too, unless `ones`. */
+function reached(type: Entity, ones?: boolean){
   const found = new Set([type]);
 
-  for (const { fields } of found) {
+  for (const next of found) {
+    const { fields } = next;
     const parts = fields.get("id")!.parts || [];
 
     for (const field of fields.values())
       if ("entity" in field && !field.absent && (field.read || parts.includes(field)) && answered(field.entity as Entity))
         found.add(field.entity as Entity);
+
+    if (!ones)
+      for (const [, { type }] of relations(next))
+        if (answered(type as Entity))
+          found.add(type as Entity);
   }
 
   return found;
+}
+
+/** The `many()` relations this caller may read, by property - one with a condition by name only, which stays here. */
+function lists(type: Entity){
+  const found = reached(type);
+  const many: Record<string, object> = {};
+
+  for (const [key, relation] of relations(type)) {
+    const other = relation.type as Entity;
+
+    if (called(found, other.name) !== other)
+      continue;
+
+    try {
+      allowed(other, "select");
+
+      const by = pointer(relation, type);
+      const constraints = buildConstraints(relation.where || {});
+      const open = constraints.every(ordered) && [by, ...constraints.map(([key]) => key)].every(key => key == "id" || other.fields.get(key)?.read);
+
+      many[key] = { to: other.name, at: placed(other), ...open && { by, order: constraints.map(([key, op]) => [key, op]) } };
+    }
+    catch {}
+  }
+
+  return Object.keys(many).length ? many : undefined;
 }
 
 /** The one class of `found` named `name` - none if two are. */
@@ -545,7 +640,7 @@ function described(type: Entity){
   for (const field of type.fields.values())
     if (!field.absent && (field.read || field.write || field === primary || parts?.includes(field)))
       fields[field.key] = {
-        type: "entity" in field ? "one" : KINDS.get(field.kind),
+        type: "entity" in field ? "one" : daylong(field) ? "day" : KINDS.get(field.kind),
         to: "entity" in field ? (field.entity as Entity).name : undefined,
         at: "entity" in field ? placed(field.entity as Entity) : undefined,
         nullable: field.nullable || undefined,
@@ -578,6 +673,12 @@ async function serve(type: typeof Type, body: unknown): Promise<unknown> {
 
     const request = Object(body) === body && !Array.isArray(body) ? { ...body as object, type: type.name } : body;
     const { op, tree, args } = Object(request) as { op?: unknown; tree?: unknown; args?: unknown };
+
+    if (op == "count") {
+      const { limit, offset, ...counted } = request as Remote.Values;
+
+      return { data: await answer(type as Entity, valid({ ...counted, op: "select" }), undefined, undefined, true, true) };
+    }
 
     if (op == "schema" || op == "query")
       valid({ ...request as object, op: "select", where: [] });
@@ -617,43 +718,57 @@ const loose = (item: unknown) => !!item && typeof item == "object" && (item as {
 
 const WRITES = { insert: "insert", update: "update", remove: "delete" } as const;
 
-function allowed(type: Entity, op: Remote.Request["op"]): Type.Constraint[];
-function allowed(type: Entity, op: Remote.Request["op"], quiet: true): Type.Constraint[] | undefined;
+/** A rule's lists of conditions as constraints every row must match. */
+const either = (lists: Type.Constraint[][]): Type.Constraint[] => lists.length > 1 ? [["", "OR", lists]] : lists[0];
+
+/** What the rule for `op` allows - lists of conditions, a row matching all of any one. One empty list is every row. */
+function allowed(type: Entity, op: Remote.Request["op"]): Type.Constraint[][];
+function allowed(type: Entity, op: Remote.Request["op"], quiet: true): Type.Constraint[][] | undefined;
 function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
-  const scope: Type.Constraint[] = [];
   const key = op == "select" ? "read" : "write";
 
   if (!type["read"] && !type["write"])
     throw new RemoteError("unknown", `Type ${NAMED.get(type) ?? type.name} is not served by this connection.`);
 
-  const refuse = () => op == "select"
-    ? new RemoteError("denied", `${type.name} can't be read.`)
-    : new RemoteError("denied", `${type.name} can't take ${op == "remove" ? "a" : "an"} ${WRITES[op]}.`);
-
-  const open = (rule: object) => Object.values(rule).flat().some(value => (
-    value === undefined || value instanceof Where && value.skip
-  ));
-
   if (type[key] != null && typeof type[key] != "function")
     throw new RemoteError("failed", "Request failed.", new Error(`${type.name}.${key} must be a function returning a rule.`));
 
   const rule: unknown = key == "read" ? type["read"]?.() : type["write"]?.(WRITES[op as keyof typeof WRITES]);
+  const lists = [rule].flat().map(item => conditions(type, item)).filter(list => !!list);
+
+  if (lists.some(list => !list.length))
+    return [[]];
+
+  if (lists.length)
+    return lists;
+
+  if (quiet)
+    return;
+
+  throw op == "select"
+    ? new RemoteError("denied", `${type.name} can't be read.`)
+    : new RemoteError("denied", `${type.name} can't take ${op == "remove" ? "a" : "an"} ${WRITES[op]}.`);
+}
+
+/** The conditions of one filter of a rule - none for every row, `undefined` for no row. */
+function conditions(type: Entity, rule: unknown){
+  const open = (rule: object) => Object.values(rule).flat().some(value => (
+    value === undefined || value instanceof Where && value.skip
+  ));
 
   if (rule === true)
-    return scope;
+    return [];
 
-  if (!rule || typeof rule == "object" && open(rule)) {
-    if (quiet)
-      return;
-
-    throw refuse();
-  }
+  if (!rule || typeof rule == "object" && !Array.isArray(rule) && open(rule))
+    return;
 
   const promised = typeof Object(rule).then == "function";
   const kind = Object.getPrototypeOf(Object(rule));
 
   if (promised || kind && kind !== Object.prototype)
-    throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} returned ${promised ? "a promise" : show(rule)} - return true, false or a filter.`));
+    throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} returned ${promised ? "a promise" : show(rule)} - return true, false, a filter or a list of them.`));
+
+  const scope: Type.Constraint[] = [];
 
   for (const constraint of buildConstraints(rule as Type.Filter<any>)) {
     const field = type.fields.get(constraint[0]);
@@ -664,18 +779,11 @@ function allowed(type: Entity, op: Remote.Request["op"], quiet?: boolean){
     if ("entity" in field && [constraint[2]].flat().some(loose))
       throw new RemoteError("failed", "Request failed.", new Error(`A rule for ${type.name} can't match ${constraint[0]} by an object without an id - give an entity or an id.`));
 
-    if (!/^(asc|desc)$/.test(constraint[1]))
+    if (!ordered(constraint))
       scope.push(constraint);
   }
 
-  if (!scope.length) {
-    if (quiet)
-      return;
-
-    throw refuse();
-  }
-
-  return scope;
+  return scope.length ? scope : undefined;
 }
 
 function locate(type: Entity, value: Remote.Id){

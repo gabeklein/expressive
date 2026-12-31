@@ -1,36 +1,33 @@
 import { Frame } from './frame';
 import { Run } from './run';
-import { chain, type Handler, type Kind, type Log, type Mode, type Restore, unissue } from './shared';
+import { chain, type Handler, type Kind, type Log, type Mode, release, type Restore, unissue, unlink, type Writes } from './shared';
 import { Steps } from './steps';
 
 interface Unwound {
   undone: Steps.Entry[];
-  kept: Set<string>;
   failed?: { cause: unknown };
 }
 
-async function fire(run: Run, on: Handler[] | undefined, kind: Kind, cause: unknown, kept: Set<string>) {
+async function fire(run: Run, on: Handler[] | undefined, kind: Kind, cause: unknown) {
   for (const handler of [...(on || [])].reverse())
-    if (handler.kind == kind) await compensate(run, run.given(handler, cause), cause, kept, kind == 'reset' || kind == 'close' || cause === undefined);
+    if (handler.kind == kind) await compensate(run, run.given(handler, cause), cause, kind == 'reset' || kind == 'close' || cause === undefined);
 }
 
 async function rewind(run: Run, id: string, cause: unknown): Promise<Restore> {
   const entry = run._entries.find((each) => each.id == id)!;
-  const { prior, log } = run._held.get(id)!;
-  const kept = new Set<string>();
+  const { writes, log } = run._held.get(id)!;
 
   run._reset.add(id);
   run._held.delete(id);
 
   try {
-    await fire(run, run._on.get(id), 'reset', undefined, kept);
+    await fire(run, run._on.get(id), 'reset', undefined);
     entry.unwound = true;
   } catch (thrown) {
     entry.unwound = 'failed';
     run.halt('failed', thrown);
   }
 
-  const self = run.control._self as any;
   let done = false;
 
   return (into, all) => {
@@ -38,12 +35,7 @@ async function rewind(run: Run, id: string, cause: unknown): Promise<Restore> {
 
     done = true;
 
-    for (const key in prior) {
-      const wrote = into?._wrote.has(key);
-
-      if (wrote) into!._prior[key] = prior[key];
-      if (all || (!wrote && !kept.has(key))) self[key] = prior[key];
-    }
+    revert(run, [writes], all && into);
 
     for (const [key, undo] of [...log].reverse()) if (all || !into?._changed.has(key)) undo();
   };
@@ -54,11 +46,11 @@ async function recover(run: Run, item: Steps.Node, cause: unknown, mode: Mode, o
   const unwound = await unwind(run, cause, mode, new Set(ids.map((entry) => entry.id)));
   let done = false;
 
-  const restore: Restore = (into, all, within) => {
+  const restore: Restore = (into, all) => {
     if (done) return;
 
     done = true;
-    refill(run, unwound, into, all, within);
+    refill(run, unwound, into, all);
   };
 
   if (unwound.failed) {
@@ -75,7 +67,7 @@ async function recover(run: Run, item: Steps.Node, cause: unknown, mode: Mode, o
 }
 
 function reset(run: Run, frame: Frame) {
-  restore(run, frame._prior, frame._log);
+  restore(run, frame);
   frame._armed++;
 
   Object.assign(frame, {
@@ -84,7 +76,7 @@ function reset(run: Run, frame: Frame) {
     _changed: new Set(),
     _items: [],
     _wrote: new Set(),
-    _prior: {},
+    _writes: new Map(),
     _on: [],
     _violation: undefined,
     _late: undefined
@@ -94,7 +86,6 @@ function reset(run: Run, frame: Frame) {
 async function unwind(run: Run, cause: unknown, mode: Mode, ids?: Set<string>): Promise<Unwound> {
   const { control, _entries: entries } = run;
   const pending = entries.filter((entry) => (ids ? ids.has(entry.id) : !run._spent.has(entry.id)));
-  const kept = new Set<string>();
   const undone: Steps.Entry[] = [];
   let halted = mode == 'stop';
 
@@ -116,15 +107,15 @@ async function unwind(run: Run, cause: unknown, mode: Mode, ids?: Set<string>): 
     if (!on && 'error' in entry) continue;
 
     try {
-      if (open) await fire(run, on, 'abort', mode == 'error' ? cause : undefined, kept);
-      if (!halted && !sealed && !run._reset.has(entry.id)) await fire(run, on, 'reset', undefined, kept);
+      if (open) await fire(run, on, 'abort', mode == 'error' ? cause : undefined);
+      if (!halted && !sealed && !run._reset.has(entry.id)) await fire(run, on, 'reset', undefined);
 
       run._finished.add(entry.id);
 
-      if (open) await fire(run, on, 'close', undefined, kept);
+      if (open) await fire(run, on, 'close', undefined);
     } catch (thrown) {
       entry.unwound = 'failed';
-      return { undone, kept, failed: { cause: thrown } };
+      return { undone, failed: { cause: thrown } };
     }
 
     run._spent.add(entry.id);
@@ -135,13 +126,13 @@ async function unwind(run: Run, cause: unknown, mode: Mode, ids?: Set<string>): 
     undone.push(entry);
   }
 
-  return { undone, kept };
+  return { undone };
 }
 
-async function compensate(run: Run, item: Steps.Node, cause: unknown, kept: Set<string>, bare?: boolean) {
+async function compensate(run: Run, item: Steps.Node, cause: unknown, bare?: boolean) {
   const fn = run._inline.get(item.id);
 
-  if (!fn) return undo(run, [item], kept);
+  if (!fn) return undo(run, [item]);
 
   const frame = new Frame(run, { id: item.id, key: item.key, args: item.args, _undo: true, _owner: run._owner.get(item.id) });
 
@@ -153,49 +144,40 @@ async function compensate(run: Run, item: Steps.Node, cause: unknown, kept: Set<
     run.frames.delete(frame);
     frame._abort.abort();
     unissue(frame._items);
-    for (const key of frame._wrote) kept.add(key);
+    release(run._last, frame._writes);
   }
 
-  await undo(run, frame._items, kept);
+  await undo(run, frame._items);
 }
 
-async function undo(run: Run, items: Steps.Node[], kept: Set<string>): Promise<void> {
+async function undo(run: Run, items: Steps.Node[]): Promise<void> {
   for (const item of items)
-    if (item.group) await Promise.all(item.group.map((member) => undo(run, [member], kept)));
+    if (item.group) await Promise.all(item.group.map((member) => undo(run, [member])));
     else {
       const frame = (await run.invoke(item, undefined, true))!;
 
-      for (const key of frame._wrote) kept.add(key);
+      release(run._last, frame._writes);
 
-      await undo(run, frame._items, kept);
+      await undo(run, frame._items);
     }
 }
 
-function refill(run: Run, { undone, kept }: Unwound, into?: Frame, all?: boolean, within?: string) {
-  const self = run.control._self as any;
-  const prior = new Map<string, unknown>();
+function refill(run: Run, { undone }: Unwound, into?: Frame, all?: boolean) {
+  const held: Writes[] = [];
   const log: Log = [];
 
   for (const entry of undone) {
-    const held = run._held.get(entry.id);
+    const own = run._held.get(entry.id);
 
-    if (!held) continue;
+    if (!own) continue;
 
-    for (const key in held.prior) prior.set(key, held.prior[key]);
-
-    log.push(...[...held.log].reverse());
+    held.push(own.writes);
+    log.push(...[...own.log].reverse());
   }
 
-  const since = (key: string) => !!within && !run.line(run._writer.get(key)!).includes(within);
+  revert(run, held, all && into);
 
-  for (const [key, value] of prior) {
-    const wrote = into?._wrote.has(key);
-
-    if (wrote) into!._prior[key] = value;
-    if (all || (!wrote && !kept.has(key) && !since(key))) self[key] = value;
-  }
-
-  for (const [key, undo] of log) if (all || (!into?._changed.has(key) && !since(key))) undo();
+  for (const [key, undo] of log) if (all || !into?._changed.has(key)) undo();
 }
 
 function blame(run: Run, cause: unknown) {
@@ -203,11 +185,34 @@ function blame(run: Run, cause: unknown) {
   run.control.error = cause;
 }
 
-function restore(run: Run, prior: Record<string, unknown>, log: Log) {
+function revert(run: Run, held: Writes[], over?: Frame | false) {
   const self = run.control._self as any;
+  const prior = new Map<string, unknown>();
 
-  for (const key in prior) self[key] = prior[key];
-  for (const [, undo] of [...log].reverse()) undo();
+  const take = (writes: Writes, key: string) => {
+    const write = writes.get(key);
+
+    if (!write) return;
+    if (!write.next) prior.set(key, write.prior);
+
+    unlink(run._last, key, write);
+    writes.delete(key);
+  };
+
+  for (const writes of held)
+    for (const key of [...writes.keys()]) {
+      if (over) take(over._writes, key);
+
+      take(writes, key);
+    }
+
+  for (const [key, value] of prior) self[key] = value;
+}
+
+function restore(run: Run, { _writes, _log }: Frame) {
+  revert(run, [_writes]);
+
+  for (const [, undo] of [..._log].reverse()) undo();
 }
 
 export { blame, fire, recover, refill, reset, restore, rewind, unwind };

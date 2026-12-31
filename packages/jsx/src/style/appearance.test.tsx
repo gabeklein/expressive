@@ -695,6 +695,23 @@ describe('appearance', () => {
     expect(getComputedStyle(node).color).toBe('blue');
   });
 
+  it('will say why where the page blocks a stylesheet', () => {
+    function Blocked() {
+      return <i _tone />;
+    }
+
+    style(Blocked, { _tone: { color: 'red' } });
+    document.head.querySelector('style[data-expressive]')?.remove();
+
+    const sheet = vi.spyOn(HTMLStyleElement.prototype, 'sheet', 'get').mockReturnValue(null as any);
+
+    try {
+      expect(() => place(<Blocked />)).toThrow("its style-src must allow 'unsafe-inline'");
+    } finally {
+      sheet.mockRestore();
+    }
+  });
+
   it('will emit a known rule into a recreated stylesheet', () => {
     function Repeat() {
       return <u _tone />;

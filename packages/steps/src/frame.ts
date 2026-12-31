@@ -1,7 +1,7 @@
 import { has, map, Model } from '@expressive/mvc';
 
 import { Run } from './run';
-import { adopt, grouped, type Handler, ISSUED, type Kind, type Log, plain, type Restore, rule, type Slot, valueless } from './shared';
+import { adopt, grouped, type Handler, ISSUED, type Kind, link, type Log, plain, type Restore, rule, type Slot, valueless, type Writes } from './shared';
 import { Steps } from './steps';
 import { route, wake } from './wait';
 
@@ -44,7 +44,7 @@ class Frame {
   _abort = new AbortController();
   _items: Steps.Node[] = [];
   _wrote = new Set<string>();
-  _prior: Record<string, unknown> = {};
+  _writes: Writes = new Map();
   _wrappers = new Map<Collection, Collection>();
   _log: Log = [];
   _on: Handler[] = [];
@@ -95,14 +95,10 @@ class Frame {
           return live ? Reflect.set(live._proxy, prop, value) : Reflect.set(target, prop, value, target);
         }
 
-        if (!this._wrote.has(key)) {
-          this._prior[key] = Reflect.get(target, prop, target);
-          this._wrote.add(key);
-        }
+        link(this.run._last, this._writes, key, () => Reflect.get(target, prop, target));
+        this._wrote.add(key);
 
         if (this._items.length) this._violation ||= key;
-
-        this.run._writer.set(key, this.id);
 
         return Reflect.set(target, prop, value, target);
       }
@@ -436,7 +432,7 @@ class Frame {
 
     if (_lost.size && !_on.some((handler) => handler.kind == 'reset')) entry.irreversible = [..._lost];
 
-    if (!root && entry.wrote.length) run._held.set(id, { prior: this._prior, log: this._log });
+    if (!root && entry.wrote.length) run._held.set(id, { writes: this._writes, log: this._log });
     if (this._undo) run._spent.add(id);
 
     run._entries.push(entry);
@@ -498,7 +494,6 @@ class Frame {
     if (lost) at._lost.add(key);
 
     at._changed.add(key);
-    at.run._writer.set(key, at.id);
 
     return out;
   }

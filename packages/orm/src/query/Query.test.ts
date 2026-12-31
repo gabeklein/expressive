@@ -7,7 +7,7 @@ import { one } from '../one';
 import { Type } from '../Type';
 import { Builder } from './Builder';
 import { Query } from './Query';
-import { DataField, now } from './Value';
+import { DataField, Group, now } from './Value';
 
 function connect(){
   return class Table extends Type {
@@ -656,6 +656,26 @@ describe("join", () => {
       select count"
     `);
     await expect(query).resolves.toBe(1);
+  })
+
+  it("will outline a group of conditions in a join", () => {
+    const query = Query(function(where){
+      const foo = where(Foo);
+      const baz = where(Baz, true);
+      const table = this.tables.get(baz)!;
+      const rating = table.fields.get("rating")!;
+      const either = new Group();
+
+      either.add(rating, "=", 1);
+      either.add(rating, "=", 2);
+
+      where(baz.color).equal(foo.color);
+      table.joins.push(either);
+
+      return foo.name;
+    });
+
+    expect(String(query)).toContain("left join baz on baz.color = foo.color and (baz.rating = 1 or baz.rating = 2)");
   })
 
   it("will select left join", async () => {

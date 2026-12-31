@@ -14,6 +14,7 @@ interface Scheduled {
   awaiting?: Set<Pending>;
   holds?: number;
   owner?: object;
+  source?: object;
 }
 
 const DISPATCH = new Map<Handler, Scheduled>();
@@ -32,6 +33,35 @@ const REPORT = {
 };
 let current: Iterable<Pending> | undefined;
 let replaying: Scheduled | undefined;
+let source: object | undefined;
+
+/**
+ * What caused the current update, as named by the `cause` call it came from.
+ *
+ * An update queued by several names the first. One also queued outside any `cause` names none.
+ */
+function cause(): object | undefined;
+
+/**
+ * Run `work` now, naming `by` as what caused every update it queues, and every one those cause in turn.
+ *
+ * Returns what `work` does. A nested call names its own.
+ */
+function cause<T>(by: object, work: () => T): T;
+
+function cause(by?: object, work?: () => unknown) {
+  if (!work) return source;
+
+  const outer = source;
+
+  source = by;
+
+  try {
+    return work();
+  } finally {
+    source = outer;
+  }
+}
 
 /**
  * Await this handler's replay for the work being scheduled. Overlapping calls
@@ -101,6 +131,7 @@ function flush() {
 
     current = awaiting;
     replaying = scheduled;
+    source = scheduled.source;
 
     try {
       if (transition) transition(handler);
@@ -109,7 +140,7 @@ function flush() {
       REPORT.as('effect', scheduled.owner, err);
     }
 
-    current = replaying = undefined;
+    current = replaying = source = undefined;
 
     if (!scheduled.holds) drop(scheduled);
   }
@@ -128,16 +159,19 @@ function enqueue(handler: Handler, transition?: Transition, owner?: object) {
   if (!scheduled) {
     const next: Scheduled = {
       transition: current ? transition : undefined,
-      owner
+      owner,
+      source
     };
 
     DISPATCH.set(handler, next);
     claim(next);
-  } else if (current) {
-    claim(scheduled);
-  } else {
-    scheduled.transition = undefined;
+    return;
   }
+
+  if (!source) scheduled.source = undefined;
+
+  if (current) claim(scheduled);
+  else scheduled.transition = undefined;
 }
 
 /**
@@ -185,4 +219,4 @@ function pending(work?: Handler): Promise<void> | (() => void) | undefined {
   return promise;
 }
 
-export { CAUSE, enqueue, hold, pending, REPORT };
+export { CAUSE, cause, enqueue, hold, pending, REPORT };

@@ -81,6 +81,11 @@ describe("where", () => {
     expect((await notes.one({ kind: "todo" })).text).toBe("B");
     expect(await notes.one({ kind: "none" }, false)).toBeUndefined();
     expect(await notes.one(false)).toBe(await notes.one());
+    await expect(notes.one({ kind: undefined })).rejects.toThrow("Note.one() was given no value for kind");
+    await expect(Note.where({ author: ann, kind: "todo" }).one({ kind: undefined })).rejects.toThrow("Note.one() was given no value for kind");
+    await expect(Note.where({ author: ann, kind: undefined }).one()).rejects.toThrow("Note.one() was given no value for kind");
+    await expect(Note.where(true).where({ kind: undefined }).one(false)).rejects.toThrow("Note.one() was given no value for kind");
+    expect(await Note.where({ author: ann, kind: undefined }).one({ kind: "todo" })).toMatchObject({ text: "B" });
     expect(await notes.where({ kind: "none" }).one(false)).toBeUndefined();
     expect(() => notes.length).toThrow(Promise);
   })
@@ -171,6 +176,22 @@ describe("where", () => {
     expect((await notes.query({ kind: "memo" }, 5)).map(x => x.text)).toEqual(["A", "C"]);
     expect((await notes.query({}, 5, rows[0])).map(x => x.text)).toEqual(["B", "C"]);
   })
+
+  it("will give a reader the error of a failed load, asking again no sooner than a second later", async () => {
+    const { Note, select } = await seeded();
+    const notes = Note.where({ kind: "memo" });
+
+    select.mockRejectedValue(new Error("offline"));
+
+    await expect(settled(() => notes.length)).rejects.toThrow("offline");
+    expect(() => notes.length).toThrow("offline");
+    expect(select).toHaveBeenCalledTimes(1);
+
+    select.mockReset();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    await expect(settled(() => notes.length)).resolves.toBe(3);
+    vi.restoreAllMocks();
+  });
 
   it("will read again after a failed load", async () => {
     const { Note, select } = await seeded();
@@ -331,13 +352,27 @@ describe("insert", () => {
     expect(seen.pop()).toEqual(["C", "E", "B", "A", "F"]);
   })
 
-  it("will place a member first under more than one order", async () => {
+  it("will place a member by every order given", async () => {
     const { page, seen } = await setup(({ Note, ann }) => Note.where({ author: ann, kind: asc(), rank: asc() }));
 
     await page.notes.insert({ text: "E", rank: 99 });
     await tick();
 
-    expect(seen.pop()).toEqual(["E", "A", "C", "B"]);
+    expect(seen.pop()).toEqual(["A", "C", "E", "B"]);
+  })
+
+  it("will place a member by a relation's id", async () => {
+    const { bob, page, seen } = await setup(({ Note }) => Note.where({ author: desc(), rank: asc() }));
+
+    await page.notes.insert({ text: "E", author: bob, rank: 1 } as any);
+    await tick();
+
+    expect(seen).toEqual([["D", "A", "B", "C"], ["E", "D", "A", "B", "C"]]);
+
+    await page.notes.insert({ text: "F", author: 1, rank: 25 } as any);
+    await tick();
+
+    expect(seen.pop()).toEqual(["E", "D", "A", "B", "F", "C"]);
   })
 
   it("will add an entity as it is", async () => {

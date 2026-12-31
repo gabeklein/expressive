@@ -2,7 +2,7 @@ import { appearanceToken, createAppearanceToken, emitClass, reserved, sheetGener
 import type { AppearanceContext, Block, ResolvedAppearance, Styles } from './protocol';
 import { unmatched } from './diagnose';
 
-type Style = string | Record<string, unknown> | false | null | undefined | readonly Style[];
+type StyleValue = string | Record<string, unknown> | false | null | undefined | readonly StyleValue[];
 
 /** Style context an element or component renders under: author, rules and forwarded `style`. */
 interface Appearance {
@@ -14,7 +14,7 @@ interface Appearance {
 
 interface Forwarded {
   hops: number;
-  style: Style;
+  style: StyleValue;
 }
 
 interface Carried {
@@ -79,7 +79,7 @@ function placed(appearance: Appearance | undefined): Appearance | undefined {
   return appearance && { entries: appearance.entries };
 }
 
-function door(value: Style) {
+function door(value: StyleValue) {
   const collected: Collected = { classes: [], declarations: {}, tokens: [] };
   const { classes, declarations, tokens } = collected;
 
@@ -98,7 +98,7 @@ function claim(
   appearance: Appearance | undefined,
   resolved: ResolvedAppearance | undefined,
   className: unknown,
-  value: Style
+  value: StyleValue
 ): Claimed {
   const entries = appearance?.entries || [];
   const context = resolved?.context || appearance?.context;
@@ -133,7 +133,7 @@ function compose(
   resolved: ResolvedAppearance | undefined,
   entries: Forwarded[],
   className: unknown,
-  value: Style,
+  value: StyleValue,
   context: AppearanceContext | undefined
 ): Claimed {
   const collected: Collected = { classes: [], declarations: {}, tokens: [] };
@@ -199,7 +199,7 @@ function flatten(claimed: Claim) {
 }
 
 
-function collect(value: Style, collected: Collected, doors: number) {
+function collect(value: StyleValue, collected: Collected, doors: number) {
   if (!value) return;
 
   const token = appearanceToken(value);
@@ -236,4 +236,4 @@ function appendClasses(classes: string[], value: unknown) {
 }
 
 export { claim, placeComponent, door, flatten, placed, styleElement };
-export type { Appearance, Claim, Style };
+export type { Appearance, Claim, StyleValue };

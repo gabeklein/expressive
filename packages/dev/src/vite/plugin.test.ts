@@ -307,7 +307,7 @@ describe("vite host", () => {
     await build(config(clientBuild));
     const out: any = await build(config(serverBuild));
 
-    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js"]);
+    expect((Array.isArray(out) ? out[0] : out).output.map((o: any) => o.fileName)).toEqual(["index.js", "package.json"]);
   });
 
   it("will not build the node service before the client", async () => {
@@ -434,6 +434,24 @@ describe("vite host", () => {
 
     await expect(serve(project({ "app/index.tsx": PAGE }), host())).rejects.toThrow("Found app/ but no package to show its pages - install @expressive/web, and take expressive() from @expressive/web/vite.");
     await expect(serve(project({ "src/app.tsx": PAGE }), command(true))).rejects.toThrow(/^Found src\/app\.tsx but no package to show its pages - install @expressive\/web\.$/);
+  });
+
+  it("will leave OPTIONS and CORS headers to the app, unless Vite's cors is set", async () => {
+    const root = project({ "api/(count).ts": `export const GET = () => 1; export const OPTIONS = () => new Response("mine");` });
+    const headers = { origin: "http://localhost:1", "access-control-request-method": "GET" };
+    const answers = async (before?: Plugin) => {
+      const server = await serve(root, [before, host()]);
+
+      await server.listen(0);
+
+      const url = new URL("/api/count", server.resolvedUrls!.local[0]);
+      const [options, get] = await Promise.all([fetch(url, { method: "OPTIONS", headers }), fetch(url, { headers })]);
+
+      return [options.status, await options.text(), get.headers.get("access-control-allow-origin")];
+    };
+
+    expect(await answers()).toEqual([200, "mine", null]);
+    expect(await answers({ name: "cors", enforce: "pre", config: () => ({ server: { cors: true } }) })).toEqual([204, "", "*"]);
   });
 
   it("will patch classes in the client alone, whoever adds the plugin", async () => {
@@ -1482,6 +1500,16 @@ describe("vite host", () => {
     vi.unstubAllEnvs();
   });
 
+  it("will run the built server in a CommonJS project", async () => {
+    const root = project({ "package.json": `{ "type": "commonjs" }`, "index.ts": `export default { target: "fetch" };`, "server.ts": `import app from "@expressive/dev/fetch"; console.log(typeof app.fetch);`, "api/(hi).ts": "export const GET = () => 1;" });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
+
+    await build(quiet(clientBuild(root)));
+    await build(quiet(serverBuild(root)));
+
+    expect(execFileSync(process.execPath, [join(root, "dist/server/index.js")], { encoding: "utf8" })).toBe("function\n");
+  });
+
   it("will find the node runtime beside the plugin, else name what is missing", () => {
     expect(runtime()).toBe(join(PACKAGES, "dev/src/server/local.ts"));
     expect(() => runtime("file:///nowhere/chunk.js")).toThrow("@expressive/dev is missing its node runtime, server/local.js, beside /nowhere/chunk.js - reinstall the package.");
@@ -2115,7 +2143,7 @@ describe("vite host", () => {
         "index.ts": `export default { target: "fetch" };`,
         "app/index.tsx": PAGE,
         "app/(order)/[id]/index.tsx": `import { Line } from "./_index"; export default () => <h1>{Line.name}</h1>;`,
-        "app/_index.ts": "export default () => true;",
+        "app/_index.ts": "export default () => {};",
         "app/(order)/_index.ts": "export async function open() {}",
         "app/(order)/[id]/_index.ts": "import { Table } from 'store'; export class Line extends Table {} export class Idle extends Table {}",
       };
@@ -3222,7 +3250,7 @@ describe("vite host", () => {
     const SHOP = {
       ...STORE,
       "app/index.tsx": "import { Book } from '../api/shop/books'; export default () => <h1>{Book.name}</h1>;",
-      "api/shop/index.ts": `${RPC} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Forbidden('Shut.'); return true; };`,
+      "api/shop/index.ts": `${RPC} export default () => { if (Current.get().request.headers.has('x-shut')) throw new Forbidden('Shut.'); };`,
       "api/shop/books.ts": "import { Table } from 'store'; export class Book extends Table { title = ''; shelf = 'SERVER_MARK'; } export class Draft extends Book {} export class Spare extends Table {} export async function count() { return 1; }",
     };
 
@@ -3275,6 +3303,20 @@ describe("vite host", () => {
       await server.transformRequest("/app/index.tsx");
       expect(await call("tome")).toEqual([200, []]);
 
+      const shelves = "import { Rows } from '../../shared/rows'; export class Shelf extends Rows {}";
+
+      mkdirSync(join(root, "shared"));
+      writeFileSync(join(root, "shared/rows.ts"), "export class Rows {}");
+      await save("api/shop/books.ts", shelves);
+      await save("app/index.tsx", "import { Shelf } from '../api/shop/books'; export default () => <h1>{Shelf.name}</h1>;");
+      await expect(server.transformRequest("/app/index.tsx")).rejects.toThrow("`Shelf` is not a call");
+      expect((await call("shelf"))[0]).toBe(404);
+
+      await save("shared/rows.ts", "import { Table } from 'store'; export class Rows extends Table {}");
+      await server.transformRequest("/app/index.tsx");
+      expect(await stub()).toContain('export const Shelf = /* @__PURE__ */ clientFor(r0, at, "Shelf");');
+      expect(await call("shelf")).toEqual([200, []]);
+
       await save("api/shop/books.ts", "export async function count() { return 1; }");
       expect((await call("tome"))[0]).toBe(404);
       expect(await stub()).not.toMatch(/rpc-runtime|clientFor/);
@@ -3320,7 +3362,7 @@ describe("vite host", () => {
         ...STORE,
         "app/index.tsx": PAGE,
         "api/(b).ts": "import { Table } from 'store'; export class Note extends Table {} export const GET = () => 1;",
-        "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => true;",
+        "api/b/index.ts": "import { Table } from 'store'; export class Note extends Table {} export default () => {};",
       };
       const built = await buildBoth(kept);
 
@@ -3624,7 +3666,14 @@ describe("vite host", () => {
       expect(await status("// export default () => {};")).toBe(500);
       expect(await status("export {};")).toBe(500);
       expect(await status("export const Default = () => {};")).toBe(500);
-      expect(await status("export const open = true;")).toBe(200);
+      expect(await status("export const GET = () => 1;")).toBe(500);
+      expect(await status("const GET = () => 1; export { GET as DELETE };")).toBe(500);
+      expect(await status("export const { GET } = { GET: () => 1 };")).toBe(500);
+      expect(await status("export * as GET from './users';")).toBe(500);
+      expect(await status("export const Params = {};")).toBe(500);
+      expect(await status("export type { Params } from './types';")).toBe(200);
+      expect(await status("export const gate = () => { throw new Error('closed'); };")).toBe(500);
+      expect(await status("export async function open() {}")).toBe(200);
     });
 
     it("will take a call added to the module an index re-exports it from", async () => {

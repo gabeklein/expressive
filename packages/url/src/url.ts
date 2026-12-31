@@ -7,9 +7,9 @@ export interface Match {
  * or null on no match.
  *
  * - Literal segments match case-insensitively.
- * - `:name` segments capture into `params.name`.
+ * - `:name` segments capture into `params.name`, decoded - as written when one doesn't decode.
  * - Trailing `*` is a catch-all that matches zero or more remaining segments,
- *   captured into `params['*']`.
+ *   captured into `params['*']` as written in the URL, as decoding would lose which `/` separate them.
  * - Trailing slashes are normalized (treated as equivalent).
  */
 export function matchPattern(pattern: string, path: string): Match | null {
@@ -27,7 +27,7 @@ export function matchPattern(pattern: string, path: string): Match | null {
     const p = patternParts[i];
     const v = pathParts[i];
     if (p.startsWith(':'))
-      params[p.slice(1)] = v;
+      params[p.slice(1)] = decode(v);
     else if (p.toLowerCase() !== v.toLowerCase())
       return null;
   }
@@ -86,18 +86,34 @@ export function paramNames(pattern: string): string[] {
 }
 
 /**
- * Substitute a pattern's `:param` segments from a params map. A param absent
- * from the map is left in place (`:name`), so the caller can detect it as
- * unresolved. Literal segments pass through unchanged.
+ * Substitute a pattern's `:param` segments from a params map, encoded. One absent
+ * from the map keeps its segment of `path`, as written, or without a `path` is
+ * left in place (`:name`), so the caller can detect it as unresolved. Literal
+ * segments pass through unchanged.
  */
-export function fillParams(pattern: string, params: Record<string, string | undefined>): string {
-  const parts = split(pattern).map((p) => {
+export function fillParams(pattern: string, params: Record<string, string | undefined>, path = ''): string {
+  const current = split(path);
+  const parts = split(pattern).map((p, i) => {
     if (!p.startsWith(':')) return p;
-    const v = params[p.slice(1)];
-    return v === undefined ? p : v;
+
+    const value = params[p.slice(1)];
+
+    if (value === undefined) return current[i] ?? p;
+    if (/^\.{0,2}$/.test(value))
+      throw new Error(`Route "${pattern}" cannot set param "${p.slice(1)}" to "${value}" - a URL drops an empty, "." or ".." segment.`);
+
+    return encodeURIComponent(value);
   });
 
   return '/' + parts.join('/');
+}
+
+function decode(segment: string) {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }
 
 function split(path: string) {

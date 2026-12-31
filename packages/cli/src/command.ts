@@ -6,7 +6,7 @@ import { Model } from '@expressive/mvc';
 import { help, usage, type Section } from './help';
 import { cmd, sample, SPECS, type Source, type Spec, type Target } from './input';
 import { isNamed, isPositional, kebab, label, Reader, Usage, type Group, type Values } from './parse';
-import { described, discover, install, locate, owner, peer, unscoped } from './peer';
+import { described, discover, distance, install, locate, owner, peer, unscoped } from './peer';
 
 /** Where a command writes - `console`, or a test double. */
 type Output = Pick<Console, 'log' | 'error'>;
@@ -21,7 +21,11 @@ type Run = (args: string[], out: Output, name?: string) => Promise<number>;
 /** Where a bin's default export carries its runner, for a root on any copy of this package. */
 const RUNNER = Symbol.for('@expressive/cli');
 
-const FAMILY = new WeakSet<Function>();
+/** Set true on a command that is done once it returns, and where `main` hears of it - see `Build` in @expressive/dev. */
+const EXITS = Symbol.for('@expressive/cli#exits');
+
+/** Each family root, with the members that failed to load. */
+const FAMILY = new WeakMap<Function, string[]>();
 
 const own = (Type: unknown, key: PropertyKey): any =>
   typeof Type == 'function' && Object.hasOwn(Type, key) ? (Type as any)[key] : undefined;
@@ -234,7 +238,9 @@ function build(Root: Model.Type, name: string): Run {
         levels.push(level);
         await extend(level, level, groups, owners);
 
-        const step = reader.enter(level.specs, named, groups);
+        const failed = FAMILY.get(Type)?.join(', ');
+        const note = failed && ` Not loaded, and may provide it: ${failed}.`;
+        const step = reader.enter(level.specs, named, groups, note);
 
         if (!step) {
           if (reader.help) throw new Help();
@@ -333,9 +339,21 @@ function build(Root: Model.Type, name: string): Run {
       return error instanceof Usage || error instanceof Absent ? 2 : 1;
     } finally {
       quiet();
+      if ((levels.at(-1)?.self as any)?.[EXITS]) (out as any)[EXITS]?.();
       root?.set(null);
     }
   };
+}
+
+/** End the process once its output is written, after five seconds for what still runs to finish by itself. */
+function exit() {
+  const written = (stream: NodeJS.WriteStream) => new Promise<unknown>((done) => stream.write('', done));
+
+  setTimeout(async () => {
+    console.error('The build is done, but something a module started, such as a timer, was still running - exiting.');
+    await Promise.all([process.stdout, process.stderr].map(written));
+    process.exit();
+  }, 5000).unref();
 }
 
 /** A command shared by several packages - see {@link main}. */
@@ -353,15 +371,17 @@ interface Family {
 const nameable = (name: string) => /^[a-z][a-z\d-]*$/.test(name) && name != 'help' && !(name in Model.prototype);
 
 async function family(meta: { url: string }, Type: Model.Type, { as, name, filter }: Family) {
-  const self = owner(fileURLToPath(meta.url));
+  const file = fileURLToPath(meta.url);
+  const self = owner(file);
   const scope = self?.match(/^@[^/]+\//)?.[0];
-  const providers = new Map<string, { Type: unknown; from: string[] }>([[name, { Type, from: [self || Type.name] }]]);
-  const targets = new Map<string, Target>([[name, { from: Type }]]);
+  const near = self ? distance(self, file) : Infinity;
+  const providers = new Map<string, { Type: unknown; from: string[]; near: number }>();
+  const targets = new Map<string, Target>();
   const failed: string[] = [];
 
   filter ??= scope ? new RegExp('^' + scope.replace(/\./g, '\\.')) : undefined;
 
-  const packages = filter ? discover(filter, as).filter((pkg) => pkg != self) : [];
+  const packages = filter ? discover(filter, as).filter((pkg) => pkg != self || distance(pkg) < near) : [];
   const bins = await Promise.all(
     packages.map(async (pkg) => {
       try {
@@ -373,19 +393,21 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
     })
   );
 
-  for (const bin of bins) {
-    if (!bin) continue;
+  const members = [
+    { pkg: self || Type.name, Bin: Type, near },
+    ...bins.flatMap((bin) => (bin ? [{ ...bin, near: distance(bin.pkg) }] : []))
+  ].sort((a, b) => (a.near < b.near ? -1 : +(a.near > b.near)));
 
-    const { pkg, Bin } = bin;
+  for (const { pkg, Bin, near } of members) {
     const key: string = own(Bin, RUNNER)?.name ?? unscoped(pkg);
     const other = providers.get(key);
 
     if (!nameable(key)) continue;
 
     if (!other) {
-      providers.set(key, { Type: Bin, from: [pkg] });
-      targets.set(key, { peer: pkg });
-    } else if (other.Type !== Bin) {
+      providers.set(key, { Type: Bin, from: [pkg], near });
+      targets.set(key, Bin === Type ? { from: Type } : { peer: pkg });
+    } else if (other.Type !== Bin && other.near == near) {
       const from = other.from.push(pkg) && other.from.join(', ');
 
       targets.set(key, {
@@ -409,7 +431,7 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
     }
   };
 
-  FAMILY.add(Root);
+  FAMILY.set(Root, failed);
 
   return Object.defineProperty(Root, 'name', { value: as });
 }
@@ -425,8 +447,10 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
  * With `as`, the entry is a root named `as` instead: `Type` as a command called `name`, plus that of every
  * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
  * bin is imported before anything runs, so keep heavy imports inside `run`. One that throws prints a
- * warning, and the rest work. Packages may give one name if they export the same class; with different
- * classes, running it fails. A bin giving no name is called after its package, scope dropped.
+ * warning, and the rest work - its `name` is unknown, so it is listed by package, and an unknown command
+ * mentions it. Packages may give one name if they export the same class; with different classes, the one
+ * in the `node_modules` nearest the working directory wins, and two in the same one fail when run. A bin
+ * giving no name is called after its package, scope dropped.
  * `name` is lowercase, dashes allowed - not `help` or a Model member. The root's help lists each by its class's static `help`, else
  * its package's `description`, ordered by `priority`.
  *
@@ -453,16 +477,21 @@ function main<T extends Model.Type>(meta: { url: string; main?: boolean }, Type:
 
   Object.defineProperty(Type, RUNNER, { value: { run, name, priority }, configurable: true });
 
-  if (entry)
+  if (entry) {
+    let exits = false;
+    const out: Output = Object.create(console, { [EXITS]: { value: () => (exits = true) } });
+
     Promise.resolve(shared ? family(meta, Type, shared).then((Root) => build(Root, shared.as)) : run)
-      .then((run) => run(process.argv.slice(2), console))
+      .then((run) => run(process.argv.slice(2), out))
       .catch((error) => {
         console.error(message(error));
         return 1;
       })
       .then((code) => {
         process.exitCode = code;
+        if (exits) exit();
       });
+  }
 
   return Type;
 }

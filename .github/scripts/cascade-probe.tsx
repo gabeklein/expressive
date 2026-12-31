@@ -45,6 +45,12 @@ function Inline() {
 
 style(Inline, { _hue: { color: 'rgb(8, 8, 8)' } });
 
+function Loud() {
+  return <u _loud style={{ color: 'rgb(9, 9, 9)', cssFloat: 'left !important', webkitLineClamp: '3 !important' } as {}}>loud</u>;
+}
+
+style(Loud, { _loud: { color: 'rgb(5, 5, 5) !important' } });
+
 function Units() {
   return <span _box>units</span>;
 }
@@ -143,7 +149,7 @@ style(Typed, {
 
 const root = document.getElementById('app')!;
 
-render(<><Outer /><Inline /><Nested /><Units /><Readout /><Toggle /><Picker /><Tip /><Field /><Keys /><Swatch /><Panel /><Typed /></>, root);
+render(<><Outer /><Inline /><Nested /><Units /><Loud /><Readout /><Toggle /><Picker /><Tip /><Field /><Keys /><Swatch /><Panel /><Typed /></>, root);
 
 const leaf = root.querySelector('b')!;
 const inline = root.querySelector('i')!;
@@ -159,6 +165,8 @@ const readout = root.querySelector('output')!;
 
 check('own rule beats base', getComputedStyle(readout).padding, '6px');
 
+check('important rule over inline', getComputedStyle(root.querySelector('u')!).color, 'rgb(5, 5, 5)');
+check('important inline', `${getComputedStyle(root.querySelector('u')!).float} ${getComputedStyle(root.querySelector('u')!).webkitLineClamp}`, 'left 3');
 check('px appended where required', getComputedStyle(box).paddingTop, '5px');
 check('unitless left alone', getComputedStyle(box).zIndex, '3');
 check('logical property sized', getComputedStyle(box).marginBlockEnd, '2px');

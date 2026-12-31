@@ -75,6 +75,15 @@ type Codecs = ReadonlyMap<Function, Connection.Codec>;
 type Registered = { type: Type.Class; handler: Type.On<any> };
 type Hook = "insert" | "update" | "delete";
 
+/** What `hook` keeps of a connection - its hooks around any write, and the driver's own insert. */
+interface Hooked {
+  around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>): Promise<R>;
+  insert: Connection["insert"];
+}
+
+const HOOKED = new WeakMap<object, Hooked>();
+const REFERENCED = new WeakSet<Error>();
+
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
 const NAMED = new WeakMap<Query.Table, string>();
@@ -198,13 +207,26 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
+async function removal<R>(connection: Connection, act: () => Promise<R>){
+  try {
+    return await act();
+  }
+  catch (error) {
+    if (connection._referenced(error))
+      REFERENCED.add(error);
+
+    throw error;
+  }
+}
+
 function hook(connection: Connection){
   const { insert, update, remove } = connection;
 
   function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const found = hooked(connection, table, key);
+    const write = key == "delete" ? () => removal(connection, act) : act;
 
-    return found.length ? run(found, key, table, act, id, data) : act();
+    return found.length ? run(found, key, table, write, id, data) : write();
   }
 
   async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
@@ -218,7 +240,10 @@ function hook(connection: Connection){
         if (id !== undefined && data)
           args.push(await row(fields, { ...raw, ...data }));
 
-        const done = await (handler[key] as Function)(...args);
+        const done = await Promise.resolve((handler[key] as Function)(...args)).catch(error => {
+          REFERENCED.delete(error);
+          throw error;
+        });
 
         if (typeof done == "function")
           after.push(done);
@@ -245,6 +270,8 @@ function hook(connection: Connection){
 
     return result;
   }
+
+  HOOKED.set(connection, { around, insert: (...args) => insert.apply(connection, args) });
 
   Object.defineProperties(connection, {
     insert: {
@@ -402,7 +429,7 @@ abstract class Connection extends Model {
     this.set(null);
   }
 
-  /** Rows of `table` matching every constraint, keyed by column. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
+  /** Rows of `table` matching every constraint, keyed by column - `["", "OR", lists]` by all of any one list. Throw for an op it doesn't know. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
   abstract select(table: string, constraints: Type.Constraint[], limit?: number, offset?: number): Promise<any[]>;
 
   /**
@@ -439,6 +466,10 @@ abstract class Connection extends Model {
   _admit(_client: object){}
 
   _routes(){
+    return false;
+  }
+
+  _referenced(_error: unknown): _error is Error {
     return false;
   }
 
@@ -630,4 +661,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, VIEW };

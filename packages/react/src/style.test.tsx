@@ -36,6 +36,28 @@ function sheet() {
 }
 
 describe('style engine on react', () => {
+  it('will say why where the page blocks a stylesheet, leaving one element', () => {
+    function Blocked() {
+      return <i _tone />;
+    }
+
+    style(Blocked, { _tone: { color: 'red' } });
+    error.mockImplementation(() => {});
+    document.querySelector('style[data-expressive="react"]')?.remove();
+
+    const blocked = vi.spyOn(HTMLStyleElement.prototype, 'sheet', 'get').mockReturnValue(null as any);
+
+    try {
+      for (let i = 0; i < 2; i++)
+        expect(() => render(<Blocked />)).toThrow('Content-Security-Policy');
+    } finally {
+      blocked.mockRestore();
+      error.mockClear();
+    }
+
+    expect(document.querySelectorAll('style[data-expressive="react"]')).toHaveLength(1);
+  });
+
   it('will emit rules and base declarations for a class component', () => {
     class Styled extends Component {
       active = true;
@@ -895,6 +917,79 @@ describe('third-party handoff', () => {
 
     expect(html).toMatch(/id="served" class="Page_accent[^"]*"/);
     expect(html).toMatch(/\.Page_accent[^{]*\{color: teal;\}/);
+  });
+});
+
+describe('elements a library clones', () => {
+  /** As Radix `Dialog.Portal` does - each child merged with the props of a slot. */
+  const Slot = ({ children }: { children: ReactElement<any> }) =>
+    cloneElement(children, { style: { top: 1, ...children.props.style } });
+
+  const Slotted = ({ children }: { children: ReactNode }) => reactJsx(Slot, { children } as any);
+
+  const Content = forwardRef<HTMLElement, any>((props, ref) => reactJsx('section', { ...props, ref }));
+
+  it('will keep rules on a component', () => {
+    const Page = ({ wide }: { wide?: boolean }) => (
+      <Slotted>
+        <Content _panel style={wide && { width: 5 }} />
+      </Slotted>
+    );
+
+    style(Page, { _panel: { color: 'red' } });
+
+    const { container, rerender } = render(<Page />);
+    const node = container.querySelector('section')!;
+
+    expect(getComputedStyle(node).color).toBe('red');
+    expect(node.getAttribute('style')).toBe('top: 1px;');
+
+    rerender(<Page wide />);
+
+    expect(getComputedStyle(node).color).toBe('red');
+    expect(node.getAttribute('style')).toBe('top: 1px; width: 5px;');
+  });
+
+  it('will keep a style function', () => {
+    const Link = ({ style }: { style?: any }) => {
+      const compute = [style].flat().find((part) => typeof part == 'function');
+
+      return <a style={[style, compute?.({ active: true })]}>link</a>;
+    };
+
+    const Page = () => (
+      <Slotted>
+        <Link _link style={({ active }: { active: boolean }) => ({ width: active ? 5 : 1 })} />
+      </Slotted>
+    );
+
+    style(Page, { _link: { color: 'red' } });
+
+    const html = onServer(() => renderToString(<Page />));
+    const node = render(<Page />).container.querySelector('a')!;
+
+    expect(getComputedStyle(node).color).toBe('red');
+    expect(node.getAttribute('style')).toBe('top: 1px; width: 5px;');
+    expect(html).toContain('style="top:1px;width:5px"');
+  });
+
+  it('will pass a styled component the same props as it renders itself again', () => {
+    const seen = new Set<object>();
+    let update!: (count: number) => void;
+
+    const Box = (props: { style?: any }) => {
+      update = useState(0)[1];
+      seen.add(props);
+      return <div />;
+    };
+
+    const Page = () => <Box _box />;
+
+    style(Page, { _box: { color: 'red' } });
+    render(<Page />);
+    act(() => update(1));
+
+    expect(seen.size).toBe(1);
   });
 });
 

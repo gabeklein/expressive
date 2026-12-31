@@ -48,7 +48,7 @@ export async function GET(this: { id: string }) {
 ```
 
 - A thrown `HttpError` (`BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, …) answers its status with `{ message }`. Anything else is logged and answers 500.
-- A method the module lacks replies 405; `HEAD` runs `GET`. A verb other than `GET`, `HEAD` or `OPTIONS` from another site is a 403. `OPTIONS` is not answered for you - CORS goes in `handle` or a gate.
+- A method the module lacks replies 405; `HEAD` runs `GET`. A verb other than `GET`, `HEAD` or `OPTIONS` from another site is a 403. `OPTIONS` is not answered for you - CORS goes in `handle` or a gate; dev turns off Vite's unless your Vite config sets `server.cors`.
 - A `default` in place of verbs answers every method on its path and below. Return a fetch handler to mount an app there: `export default () => legacy.fetch` in `api/(legacy).ts` - the path is not rewritten.
 - `Current.get()` also has `json(check?)`, `text()`, `cookies`, `setHeader()`, and `send(status, body?)`, after which the function keeps running once the reply has left. `Cookies` declares cookies as fields. Both: `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - A folder's `index.ts` default export is its gate, run before everything below it, outermost first. Throw to refuse:
@@ -58,11 +58,14 @@ export async function GET(this: { id: string }) {
 import { Current, Unauthorized } from "@expressive/dev/server";
 
 export default () => {
-  if (Current.get().request.headers.get("authorization") != `Bearer ${KEY}`) throw new Unauthorized();
+  const key = process.env.ADMIN_KEY;
+
+  if (!key || Current.get().request.headers.get("authorization") != `Bearer ${key}`) throw new Unauthorized();
 };
 ```
 
-- Finishing passes - `return false` too. A returned `Response` or fetch handler answers; `await Current.get().next()` runs everything below and resolves its reply.
+- An `index.ts` without a `default` fails the build, and dev refuses its folder's requests - put helpers in another file.
+- Returning nothing passes. A returned `Response` or fetch handler answers, anything else (`true`, `false`, a Model) refuses with a logged 500; `await Current.get().next()` runs everything below and resolves its reply.
 - A Model a gate activates (`Session.new()`) is found by `Session.get()` below it until the request ends; its async `new()` may throw to refuse.
 
 ## Settings
@@ -85,7 +88,7 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 expressive dev                 dev server; a server edit reloads all of the app's server modules, state included
 expressive dev --port <n>
 expressive dev build           dist/server/index.js
-node dist/server/index.js      run it - port from index.ts, default 3000
+node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
 A root `server.ts` replaces the built entry. It imports the app from `@expressive/dev/fetch` (`{ fetch(request, env?, ctx?) }`) or `@expressive/dev/node` (a Node listener), which exist only in a build.

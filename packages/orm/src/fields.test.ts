@@ -194,6 +194,9 @@ describe("num", () => {
     expect(caught(() => small.set(32768))).toBe("Value 32768 out of range for smallint.");
     expect(big.set(2 ** 40)).toBe(2 ** 40);
     expect(caught(() => big.set(1.5))).toBe("Value 1.5 out of range for bigint.");
+    expect(big.set(-Number.MAX_SAFE_INTEGER)).toBe(-9007199254740991);
+    expect(caught(() => big.set(2 ** 53))).toBe("Value 9007199254740992 out of range for bigint.");
+    expect(caught(() => big.set(-(2 ** 53)))).toBe("Value -9007199254740992 out of range for bigint.");
   })
 
   it("will accept fractions as real or double", () => {
@@ -273,6 +276,7 @@ describe("date", () => {
     expect(field.set(new Date(2026, 0, 2, 23, 30))).toBe("2026-01-02");
     expect(field.set(day.getTime())).toBe("2026-01-02");
     expect(field.set(new Date(999, 0, 2))).toBe("0999-01-02");
+    expect(field.set("Jan 2 2026")).toBe("2026-01-02");
   })
 
   it("will read a calendar day as local midnight", () => {

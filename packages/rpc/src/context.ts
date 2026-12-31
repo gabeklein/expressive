@@ -55,8 +55,12 @@ interface Frame {
 
 export type Seat = Model.Type;
 
-/** Refuses by throwing - returning `false` or nothing passes. */
-export type Gate = () => unknown;
+type Answer = Response | void;
+
+/** Returns nothing to pass, throws to refuse, or answers with a `Response` or fetch handler. Any other value refuses, logged as a 500. */
+export type Gate = () => Reply | Promise<Reply>;
+
+type Reply = Answer | ((request: Request, env: any, ctx: any) => Answer | Promise<Answer>);
 
 let installed = false;
 
@@ -215,14 +219,24 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
   }
 
   const { at, fn } = gate;
+  const isPath = fn.name.includes("/");
+  const name = isPath ? fn.name : `for /${steps.slice(1, at).join("/")}`;
 
-  return join(await stage(frame, fn, below => walk(below, steps, at, run, seats, fail, depths), depths[at - 1] ?? EMPTY, fail, true));
+  return join(await stage(frame, fn, below => walk(below, steps, at, run, seats, fail, depths), depths[at - 1] ?? EMPTY, fail, name));
 }
 
 const noop = () => {};
+
+function described(value: unknown) {
+  if (typeof value == "boolean" || value === null) return String(value);
+  if (typeof value != "object") return `a ${typeof value}`;
+
+  return `an instance of ${value.constructor?.name || "Object"}`;
+}
+
 const TRACKED = new WeakSet<ReadableStream>();
 
-function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => Promise<T>) | undefined, params: Record<string, string>, fail: (error: unknown) => T | Promise<T>, gate: boolean): Promise<T> {
+function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => Promise<T>) | undefined, params: Record<string, string>, fail: (error: unknown) => T | Promise<T>, gate?: string): Promise<T> {
   const { exchange } = parent;
   const layer = newLayer(parent.layer);
   const built: Model[] = [];
@@ -283,7 +297,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       })());
     },
     next() {
-      if (!below || !gate) throw new Error("next() runs only in a gate - a route or call has nothing below it.");
+      if (!below || gate === undefined) throw new Error("next() runs only in a gate - a route or call has nothing below it.");
       if (st.pending) throw new Error("next() runs once per gate.");
       if (st.sending) throw new Error("next() was called after send() - the reply is already decided.");
 
@@ -318,7 +332,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
     },
   };
 
-  const frame: Frame = { exchange, layer, stage: st, capture: below && !gate ? undefined : built };
+  const frame: Frame = { exchange, layer, stage: st, capture: below && gate === undefined ? undefined : built };
 
   const answer = async (result: unknown, handler = true): Promise<void> => {
     if (st.sending) {
@@ -337,6 +351,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
       return answer(await result(request, bound.get(origin)?.env ?? {}, ctx), false);
     }
 
+    if (below && gate !== undefined && result !== undefined) throw new TypeError(`The gate ${gate} returned ${described(result)}. Throw to refuse, or return nothing to pass.`);
     if (below) return st.decide(await (st.pending ?? down()));
 
     st.decide(toReply(result === undefined ? [] : [200, result], source => track(source, frame)));
@@ -369,17 +384,18 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
 /**
  * Run a gate or route in the request's scope, resolving with its reply once decided.
  *
- * With `below`, `run` is a gate: `Current.get().next` runs `below`, and returning nothing passes.
+ * With `below`, `run` is a gate, called `run.name` in an error: `Current.get().next` runs `below`, returning
+ * nothing passes, and returning anything but a `Response` or fetch handler refuses.
  * Without, `run` is a route: its returned value is the body. `params` is what `Current.get().params`
  * reads in `run`. A throw answers its `HttpError` status, else a logged 500 - its message with `dev`.
  * Throws outside a request.
  */
 export function layer(run: () => unknown, below?: () => Promise<Response>, { params = EMPTY, dev = false }: { params?: Record<string, string>; dev?: boolean } = {}): Promise<Response> {
-  return stage(frame(), run, below && (() => below()), params, error => refusal(error, dev), true);
+  return stage(frame(), run, below && (() => below()), params, error => refusal(error, dev), run.name || "in this layer");
 }
 
 export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {
-  return stage(frame(), run, async () => undefined, {}, rethrow, false) as Promise<Awaited<T> | undefined>;
+  return stage(frame(), run, async () => undefined, {}, rethrow) as Promise<Awaited<T> | undefined>;
 }
 
 function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {

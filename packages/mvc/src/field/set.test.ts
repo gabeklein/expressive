@@ -184,6 +184,104 @@ describe('callback', () => {
     expect(callback).toBeCalledWith(true);
   });
 
+  it('will invoke return-callback on destroy', () => {
+    const cleanup = vi.fn();
+    const effect = vi.fn();
+
+    class Subject extends Model {
+      value = set('', () => {
+        this.get(() => effect);
+        return cleanup;
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.set(null);
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+    expect(effect.mock.calls).toEqual([[null]]);
+  });
+
+  it('will release an effect on another instance on destroy', async () => {
+    class Other extends Model {
+      count = 0;
+    }
+
+    const effect = vi.fn();
+    const other = Other.new();
+
+    class Subject extends Model {
+      value = set('', () => {
+        other.get(({ count }) => effect(count));
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.set(null);
+    other.count++;
+
+    await expect(other).toHaveUpdated();
+    expect(effect.mock.calls).toEqual([[0]]);
+  });
+
+  it('will invoke return-callback if callback destroys instance', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      value = set('', () => {
+        this.set(null);
+        return cleanup;
+      });
+    }
+
+    Subject.new().value = 'foo';
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+  });
+
+  it('will reject a write once destroyed, ignoring a return-callback', () => {
+    const cleanup = vi.fn();
+    const callback = vi.fn((value: string) => {
+      if (value == 'bad') throw false;
+      return cleanup;
+    });
+
+    class Subject extends Model {
+      value = set('', callback);
+    }
+
+    const state = Subject.new();
+
+    state.set(null);
+    state.value = 'foo';
+    state.value = 'bad';
+
+    expect(state.value).toBe('foo');
+    expect(callback).toBeCalledTimes(2);
+    expect(cleanup).not.toBeCalled();
+  });
+
+  it('will invoke return-callback once if it writes its own field', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      value = set('', (value) => (next) => {
+        cleanup(value, next);
+        this.value = 'reset';
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.value = 'bar';
+    expect(cleanup.mock.calls).toEqual([['foo', 'bar']]);
+
+    state.set(null);
+    expect(cleanup.mock.calls).toEqual([['foo', 'bar'], ['bar', null]]);
+  });
+
   it('will assign a default value', async () => {
     class Subject extends Model {
       test = set('foo', (value) => {
