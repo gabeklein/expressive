@@ -600,7 +600,8 @@ export async function POST() {
   base path. A `fetch` that needs `this` goes bound: `() => app.fetch.bind(app)`.
 - A folder's `index.ts` default-exports its gate. It runs before every route and call in the folder
   and below, and the route and calls named for the folder beside it, outermost first - for paths no
-  route matches too. Finish to pass; only a throw refuses - `return false` lets the request in.
+  route matches too. Return nothing to pass, throw to refuse - returning
+  anything else, `true` and `false` included, refuses with a logged 500 that names the gate.
   An `HttpError` answers its status as JSON
   `{ message }`, anything else a logged 500. Return a `Response` or a fetch handler to answer;
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
@@ -786,7 +787,7 @@ import { rename, Taken } from "./_index";
 - A `_` module's `default` is a gate, never a call - a re-exported one too (`export { default } from
   "../../api/gate"`), though `export *` carries no default: `_index.ts`'s gates every call in its
   folder and below, a named module's only its own. Gates run outermost first - `app/_index.ts`'s
-  first - before every call, each time, with `api/` gates' semantics: finish to pass, throw to refuse
+  first - before every call, each time, with `api/` gates' semantics: return nothing to pass, throw to refuse
   (an `HttpError` answers its status), `next` wraps, and Models a gate activates are `X.get()`-able
   in the call. Nothing runs on a page load - guard a page from its Route as for `api/` calls.
   `api/index.ts` does not gate `_` calls.

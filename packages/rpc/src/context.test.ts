@@ -527,8 +527,41 @@ describe("layer", () => {
 
   it("will pass a gate that finishes, and answer one that returns a Response", async () => {
     expect(await (await open(() => {}, ok)).text()).toBe("below");
-    expect(await (await open(() => 42, ok)).text()).toBe("below");
     expect(await (await open(() => new Response("gate"), ok)).text()).toBe("gate");
+  });
+
+  it("will refuse when a gate returns anything else, or its fetch handler does", async () => {
+    class Session extends Model {}
+
+    const results: [unknown, string][] = [
+      [true, "true"],
+      [false, "false"],
+      [null, "null"],
+      [0, "a number"],
+      ["secret", "a string"],
+      [Session.new(), "an instance of Session"],
+      [Object.create(null), "an instance of Object"],
+      [() => false, "false"],
+    ];
+
+    for (const [result, called] of results) {
+      const below = vi.fn(ok);
+      const isStaff = async () => result;
+
+      expect((await open(isStaff, below)).status).toBe(500);
+      expect(below).not.toHaveBeenCalled();
+      expect(error).toHaveBeenLastCalledWith(new TypeError(`The gate isStaff returned ${called}. Throw to refuse, or return nothing to pass.`));
+    }
+  });
+
+  it("will refuse in place of the reply next() gave when a gate then returns anything else", async () => {
+    const res = await open(async () => {
+      await Current.get().next();
+      return false;
+    }, ok);
+
+    expect([res.status, await res.text()]).toEqual([500, '{"message":"Internal error."}']);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
   it("will answer a route's value by the body rule, nothing as 204", async () => {
@@ -1235,6 +1268,18 @@ describe("layer", () => {
       const res = await walk(request(), ["app"], [undefined, () => new Response("gate")], run) as unknown as Response;
 
       expect(await res.text()).toBe("gate");
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("will refuse a call when its gate returns anything unexpected, naming the gate or its path", async () => {
+      const run = vi.fn();
+      const fail = (error: unknown) => (error as Error).message;
+      const isStaff = () => false;
+      const reply = (gate: () => unknown) => within(request(), ["admin", "7"], run, [undefined, undefined, gate as () => void], fail);
+
+      expect(await reply(isStaff)).toBe("The gate isStaff returned false. Throw to refuse, or return nothing to pass.");
+      expect(await reply(Object.defineProperty(() => true, "name", { value: "default" }))).toBe("The gate for /admin/7 returned true. Throw to refuse, or return nothing to pass.");
+      expect(await reply((() => () => null)())).toBe("The gate for /admin/7 returned null. Throw to refuse, or return nothing to pass.");
       expect(run).not.toHaveBeenCalled();
     });
 

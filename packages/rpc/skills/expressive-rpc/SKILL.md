@@ -262,7 +262,7 @@ Inside a call, `Session.get()` finds that instance; `Current.get()` is the reque
 
 ### Function gates
 
-An index's default may instead be a function, run before each call in its folder and below, root first. It refuses only by throwing, or by activating a Model whose `new()` fails - `return false`, or a check whose result is dropped, lets the call through: `if (!isAdmin()) throw new Forbidden()`. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
+An index's default may instead be a function, run before each call in its folder and below, root first. Return nothing to pass. Refuse by throwing, or by activating a Model whose `new()` fails: `if (!isAdmin()) throw new Forbidden()` - a check whose result is dropped lets the call through. Every Model it activates is this call's own: in reach of `.get()` in the call and in inner gates, waited on until ready, and destroyed when the call ends.
 
 ```ts
 // api/index.ts
@@ -276,7 +276,7 @@ export default () => {
 - A failed `new()` refuses with its own error and status, and is not reported elsewhere.
 - A Model counts when it activates during the gate or while one it activated settles, after an `await` too - `X.new()`, or `new X()` then `.set()`.
 - Nothing is cached across calls - keep a costly check (verifying a token) behind a long-lived service, built at module scope: one first built inside a gate is the call's, and destroyed with it.
-- Finishing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value is ignored - a returned Model is not handed on.
+- Returning nothing passes. Returning a `Response`, or a fetch handler (`() => app.fetch`, called with `(request, env, ctx)`), answers instead and the call never runs - its reply goes out as is: a 2xx JSON reply resolves as the call's value, anything else rejects with an `HttpError` carrying its status. Any other return value - `true`, `false`, `null`, a Model - refuses with a logged 500 naming the gate, so `() => void Session.new()`, not `() => Session.new()`. A fetch handler that returns nothing passes.
 - `Current.get().next()` wraps the call: it waits for the gate's Models (refusing if one failed), runs everything below once, and resolves with the call's reply - its error reply too, rather than rejecting. Returning nothing after it passes that reply on:
 
   ```ts
