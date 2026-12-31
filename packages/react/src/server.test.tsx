@@ -1,7 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { renderToString } from 'react-dom/server';
-import { flushMicrotasks } from '../test.setup';
-import { Context, Model } from '@expressive/mvc';
+import { PassThrough } from 'node:stream';
+import { Suspense, type ReactNode } from 'react';
+import { renderToPipeableStream, renderToString } from 'react-dom/server';
+import { render } from '@testing-library/react';
+import { collect, flushMicrotasks, reactOnly, suspender } from '../test.setup';
+import { Context, get, Model } from '@expressive/mvc';
 import '.';
 import { Component } from '@expressive/mvc';
 
@@ -153,4 +156,175 @@ describe('server render', () => {
       flags.set(null);
     });
   });
+});
+
+reactOnly.describe('streamed render', () => {
+  class Cart extends Model {
+    user = 'ada';
+  }
+
+  const Badge = () => <b>{Cart.get().user}</b>;
+
+  async function stream(node: ReactNode) {
+    const output = new PassThrough();
+    const html = output.setEncoding('utf8').toArray().then((chunks) => chunks.join(''));
+
+    const abort = await new Promise<() => void>((ready) => {
+      const { abort, pipe } = renderToPipeableStream(node, {
+        onError() {},
+        onShellReady() {
+          pipe(output);
+          ready(abort);
+        }
+      });
+    });
+
+    return { abort, html };
+  }
+
+  /** React's context keeps the value it rendered last, so another request replaces it. */
+  async function released() {
+    await (await stream(<Component />)).html;
+    await collect();
+  }
+
+  it('will keep an instance while content beneath it waits', async () => {
+    const { Wait, resolve } = suspender();
+    const Late = () => Wait() || <Badge />;
+
+    const { html } = await stream(
+      <Component for={Cart}>
+        <Suspense>
+          <Late />
+        </Suspense>
+      </Component>
+    );
+
+    await collect();
+    resolve();
+
+    expect(await html).toContain('<b>ada</b>');
+  });
+
+  it('will keep a finished component while the rest of its request waits', async () => {
+    class Tab extends Component {}
+    class Tabs extends Component {
+      tabs = get(Tab, true);
+    }
+
+    const { Wait, resolve } = suspender();
+    const Late = () => Wait() || <b>{Tabs.get().tabs.length}</b>;
+
+    const { html } = await stream(
+      <Tabs>
+        <Tab />
+        <Suspense>
+          <Late />
+        </Suspense>
+      </Tabs>
+    );
+
+    await collect();
+    resolve();
+
+    expect(await html).toContain('<b>1</b>');
+  });
+
+  class Flags extends Model {
+    enabled = true;
+  }
+
+  class Effects extends Cart {
+    flags = get(Flags);
+
+    protected new() {
+      this.get(() => {});
+    }
+  }
+
+  class Reader extends Cart {
+    flags = get(Flags);
+
+    get enabled() {
+      return this.flags.enabled;
+    }
+
+    protected new() {
+      void this.enabled;
+    }
+  }
+
+  it.each([Effects, Reader])('will let go of %s once its request is aborted, and not before', async (Type) => {
+    const { Wait, resolve } = suspender();
+    let ref!: WeakRef<Cart>;
+
+    Flags.new(Context.root);
+
+    async function visit() {
+      const { abort, html } = await stream(
+        <Component for={Type} is={(is: Cart) => void (ref = new WeakRef(is))}>
+          <Suspense>
+            <Wait />
+          </Suspense>
+        </Component>
+      );
+
+      await collect();
+      expect(ref.deref()?.get(null)).toBe(false);
+
+      abort();
+      resolve();
+      await html;
+    }
+
+    await visit();
+    await released();
+
+    expect(ref.deref()).toBeUndefined();
+  });
+
+  it('will destroy an instance which outlives its request, and not before', async () => {
+    const { Wait, resolve } = suspender();
+    let cart!: Cart;
+
+    const { html } = await stream(
+      <Component for={Cart} is={(is) => void (cart = is)}>
+        <Suspense>
+          <Wait />
+        </Suspense>
+      </Component>
+    );
+
+    await collect();
+    expect(cart.get(null)).toBe(false);
+
+    resolve();
+    await html;
+    await released();
+
+    expect(cart.get(null)).toBe(true);
+  });
+});
+
+it('will destroy an instance on unmount from a client renderer without a window', async () => {
+  const destroyed = vi.fn();
+
+  class Test extends Component {
+    protected new() {
+      vi.stubGlobal('window', undefined);
+      return destroyed;
+    }
+
+    render() {
+      vi.unstubAllGlobals();
+      return null;
+    }
+  }
+
+  const { unmount } = render(<Test />);
+
+  unmount();
+  await flushMicrotasks();
+
+  expect(destroyed).toBeCalled();
 });

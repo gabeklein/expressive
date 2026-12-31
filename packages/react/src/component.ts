@@ -1,5 +1,5 @@
 import { Component, Context as Scope, unbind } from '@expressive/mvc';
-import { createProvider, type Context } from './context';
+import { createProvider, requestRoot, useRequest, type Context } from './context';
 import { Runtime, useFactory, useWatch } from './runtime';
 import { rendered, subcomponent } from './styling';
 import { settle, writing, type Writer } from './writer';
@@ -68,10 +68,26 @@ Component.on({
   }
 });
 
+/** Whether React's server renderer made `self` - it gives an instance `{ queue, replace }`, a client a fiber. */
+function served(self: Component) {
+  const internals = (self as { _reactInternals?: object })._reactInternals;
+
+  return !!internals && !('tag' in internals);
+}
+
 function bootstrap(this: Component, parent: Context){
+  const request = served(this);
   const placing = {} as { placed: Promise<void>; place(): void };
 
   placing.placed = new Promise((resolve) => (placing.place = resolve));
+
+  if (request) {
+    // Nothing is placed on a server, and a kept callback would keep the request it was made in.
+    Object.assign(placing.placed, { then() {}, catch() {} });
+
+    if (parent === Scope.root) parent = requestRoot();
+  }
+
   PLACING.set(this, placing);
 
   const context = parent.push(this, () => this.set(null));
@@ -90,7 +106,7 @@ function bootstrap(this: Component, parent: Context){
       set() {}
     },
     render: {
-      value: render(this, context, writer)
+      value: render(this, context, writer, request)
     }
   });
 
@@ -107,7 +123,7 @@ function bootstrap(this: Component, parent: Context){
  * Wrap a content element in its context provider, a Suspense boundary (unless
  * `fallback` is `false`) and, when `catch` is set, the host error boundary.
  */
-function createFrame(from: Component, context: Context, children: unknown) {
+function createFrame(from: Component, context: Context, children: unknown, hold?: object) {
   const { createElement } = Runtime;
 
   if(from.fallback !== false)
@@ -117,7 +133,7 @@ function createFrame(from: Component, context: Context, children: unknown) {
       children
     )
 
-  children = createProvider(context, children);
+  children = createProvider(context, children, hold);
 
   return from.props.catch || from.catch
     ? createElement(Runtime.ErrorBoundary, { self: from, children })
@@ -130,9 +146,9 @@ function createFrame(from: Component, context: Context, children: unknown) {
  * render attempts) and tears that context down - destroying the instance - on
  * unmount.
  */
-function render(from: Component, context: Context, writer: Writer) {
+function render(from: Component, context: Context, writer: Writer, request: boolean) {
   const { createElement, dedupe } = Runtime;
-  const attempt = dedupe?.(from, context);
+  const attempt = request ? undefined : dedupe?.(from, context);
   const { is: owner } = from;
   // Read before bootstrap shadows an instance `render` with this host.
   const own = Object.prototype.hasOwnProperty.call(owner, 'render') && owner.render;
@@ -142,12 +158,13 @@ function render(from: Component, context: Context, writer: Writer) {
   const Render = () => rendered(from, own || Object.getPrototypeOf(owner).render, from.props);
   const Component = () => {
     const id = useFactory(() => (latest = {}));
+    const hold = request ? useRequest(context) : undefined;
 
     from = useWatch(owner, () => {
       PLACING.get(owner)!.place();
       attempt?.commit();
     }, () => {
-      if (latest !== id) return;
+      if (request || latest !== id) return;
       attempt?.remove();
       context.pop();
     });
@@ -156,7 +173,7 @@ function render(from: Component, context: Context, writer: Writer) {
 
     Runtime.useEffect(() => settle(writer));
 
-    return createFrame(from, given || context, createElement(Render));
+    return createFrame(from, given || context, createElement(Render), hold);
   };
 
   return () => {
