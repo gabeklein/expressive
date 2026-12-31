@@ -1363,6 +1363,48 @@ describe('peer', () => {
       expect(lines).toHaveLength(1);
     });
 
+    it('will exit five seconds after a command that says so, with its code', async () => {
+      const EXITS = Symbol.for('@expressive/cli#exits');
+      const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+      const tick = () => new Promise(setImmediate);
+      const url = 'file:///nowhere.mjs';
+
+      class Build extends Sql {
+        [EXITS] = true;
+
+        run() {
+          super.run();
+          return false;
+        }
+      }
+
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+
+      try {
+        for (const Type of [Sql, Build]) {
+          process.argv = [argv[0], '', 'db.ts'];
+          process.exitCode = undefined;
+          main({ url, main: true }, Type);
+          while (process.exitCode === undefined) await tick();
+          expect(process.exitCode).toBe(Type == Sql ? 0 : 1);
+          expect(vi.getTimerCount()).toBe(Type == Sql ? 0 : 1);
+        }
+
+        expect(await command(Build)(['db.ts'], out)).toBe(1);
+        expect(vi.getTimerCount()).toBe(1);
+
+        vi.advanceTimersByTime(4999);
+        expect(exit).not.toHaveBeenCalled();
+        lines.length = 0;
+        vi.advanceTimersByTime(1);
+        expect(lines).toEqual(['! The build is done, but something a module started, such as a timer, was still running - exiting.']);
+        while (!exit.mock.calls.length) await tick();
+        expect(exit).toHaveBeenCalledExactlyOnceWith();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('will attach a runner a root of another copy can call', async () => {
       class Schema extends Sql {}
 

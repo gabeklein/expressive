@@ -3,7 +3,12 @@ import { get, Model } from "@expressive/mvc";
 
 import Dev, { onePlatform } from "./dev";
 
+const EXITS = Symbol.for("@expressive/cli#exits");
+
 export default class Build extends Model {
+  /** Has the bin exit when this is done, as a page's module can leave a timer running. */
+  [EXITS] = true;
+
   dev = get(Dev);
 
   pretty = flag({ help: "skip minifying the client and keep filenames stable - for reading or diffing output" });
@@ -13,8 +18,8 @@ export default class Build extends Model {
   async run() {
     onePlatform();
 
-    const { runBuild } = await import("../vite/build");
+    const { build } = await import("../vite/build");
 
-    await runBuild(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);
+    this[EXITS] = await build(process.cwd(), { pretty: this.pretty, env: this.env }, this.dev.platform);
   }
 }
