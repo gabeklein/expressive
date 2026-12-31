@@ -154,6 +154,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const suspects = new Set<string>();
   const overtaken = new Set<unknown>();
   const listening: Stop[] = [];
+
+  let reloads = 0;
+
   /** Out of any request, so that what a module loaded during one makes outlives it. */
   const outside = AsyncLocalStorage.snapshot();
 
@@ -408,8 +411,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const id of last.keys()) if (runner.evaluatedModules.getModuleById(id)!.file === file) release(id);
   };
 
-  /** Lets go of modules nothing imports any more. One imported only once a request needs it stays, as its importer's code names it. */
+  /** Lets go of modules nothing imports any more. Waits for the last of the files saved together, as one may import what another no longer does. */
   const sweep = async () => {
+    if (reloads > 1) return;
+
     const kept = new Set([...roots].map(url => runner.evaluatedModules.getModuleByUrl(url)?.id));
     const gone = new Set<string>();
     const check = [...suspects];
@@ -417,7 +422,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     for (const id of check) {
       const node = environment.moduleGraph.getModuleById(id);
 
-      if (!node || kept.has(id) || gone.has(id) || !last.has(id) || [...node.importers].some(({ id }) => !gone.has(id!))) continue;
+      if (!node || kept.has(id) || gone.has(id) || !last.has(id) || runner.evaluatedModules.getModuleById(id)!.importers.size || [...node.importers].some(({ id }) => !gone.has(id!))) continue;
 
       gone.add(id);
       suspects.delete(id);
@@ -466,7 +471,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       await settled();
       return module;
     },
-    reload: update => void reload(update),
+    reload(update) {
+      reloads++;
+      void reload(update).finally(() => reloads--);
+    },
     renew: ids => queued(() => drop(ids)),
     async close() {
       latest.clear();

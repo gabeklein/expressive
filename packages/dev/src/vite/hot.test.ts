@@ -208,6 +208,30 @@ describe("reload", () => {
     expect(seen).toMatchObject({ deep: 1, cron: 1, shared: 1 });
   });
 
+  it("will keep what a file saved with it imports instead, and what a computed import still reaches", async () => {
+    const { load, emit, write, logs } = await app({
+      "held.ts": `${MVC}class Held extends Model { protected new() { seen.made = (seen.made || 0) + 1; } } Held.new(); export {};`,
+      "a.ts": `import "./held"; export {};`,
+      "b.ts": `export {};`,
+      "c.ts": `const name = "held"; export const GET = () => import(\`./\${name}.ts\`);`,
+    });
+
+    await load("a.ts");
+    await load("b.ts");
+    write("a.ts", "export {};");
+    write("b.ts", `import "./held"; export {};`);
+    emit("a.ts");
+    emit("b.ts");
+    await vi.waitFor(() => expect(logs).toHaveLength(2));
+
+    await (await load("c.ts")).GET();
+    write("b.ts", "export {};");
+    emit("b.ts");
+    await vi.waitFor(() => expect(logs).toHaveLength(3));
+    await (await load("c.ts")).GET();
+    expect(seen.made).toBe(1);
+  });
+
   it("will let go of a deleted file", async () => {
     const { load, emit, root, logs } = await app({
       "a.ts": `${MVC}class A extends Model { protected new() { return () => void (seen.gone = true); } } A.new(); export {};`,
