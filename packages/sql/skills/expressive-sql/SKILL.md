@@ -128,6 +128,7 @@ Awaiting a connection runs `sync`:
 - A new column reads `undefined` or its `fallback` on old rows. One that cannot fill existing rows - primary, `unique` with a `fallback`, `NOT NULL` without a `fallback` or defaulting to now - is reported and nothing changes. A nullable column defaulting to now is added without the default; inserts fill it.
 - Column type and nullability drift is reported. `sync(true, true)` rebuilds the table, refusing while a row would not fit or a value would not convert. A rebuild keeps columns not on the class, indexes and triggers, but not UNIQUE or REFERENCES on columns the class doesn't declare, and refuses while any row references a missing one.
 - A timestamp column declared INTEGER under `"iso"`, or TEXT under `"ms"` or `"seconds"`, is reported with the `timestamps` option that keeps it. `sync(true, true)` does not convert it - converting would guess the unit.
+- An INTEGER timestamp column made a `date` or `time` is refused while it holds values - an instant's day depends on the time zone. Write the days yourself first, as `YYYY-MM-DD`, or add a new column. Under `"iso"` both are TEXT, so nothing is reported and the UTC day is read.
 - `static schema` is reported - SQLite has none.
 - A relation column missing while `<table>_id` exists is reported, not added - set `{ column: "<table>_id" }` to keep the old one.
 - `sync(false)` only verifies. `plan(force?)` returns `{ steps, problems }` - each step with `action`, `reason` and `sql` - without doing it. A sync applies in one transaction.
