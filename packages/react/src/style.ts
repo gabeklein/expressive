@@ -32,6 +32,8 @@ const ORIGINAL = new WeakMap<object, object>();
 const SCOPES = new WeakMap<Function, WeakMap<object, Function>>();
 const SCOPED = new WeakSet<Function>();
 const FLAG = /^_[A-Za-z]/;
+const PACKED = new WeakMap<object, unknown[]>();
+const UNPACKED = new WeakMap<object, object>();
 
 let author: Rendered | undefined;
 let active = false;
@@ -367,6 +369,8 @@ function place(value: unknown, inherited: Appearance): unknown {
   const stale = INCOMING.has(props) && !same(INCOMING.get(props), resolved.appearance);
   const output: any = resolved.props === props && !stale ? value : clone(value, { ...resolved.props });
 
+  if (resolved.props !== props) output.props.style = pack(resolved.props.style);
+
   INCOMING.set(output.props, resolved.appearance);
   return output;
 }
@@ -392,11 +396,43 @@ function hosts(type: any) {
   return WRAPPERS.has(type) || HOSTED.has(type) || type === Component || type?.prototype instanceof Component;
 }
 
+/** Fold a style list into one object, so a library may spread it - Radix merges a slot's style with its child's. */
+function pack(style: unknown[]) {
+  const [rules, ...parts] = style.flat(Infinity as 1);
+  const objects = parts.filter((part) => typeof part == 'object');
+  const key = {};
+
+  PACKED.set(key, [rules, ...parts.filter((part) => typeof part != 'object')]);
+
+  return Object.assign({}, ...objects, { [Symbol('rules')]: key });
+}
+
+function unpack(style: any): any {
+  if (!style || typeof style != 'object') return style;
+
+  const packed = Object.getOwnPropertySymbols(style).flatMap((symbol) => PACKED.get(style[symbol]) || []);
+
+  return packed.length ? [...packed, style] : style;
+}
+
+/** Props with `style` as the engine reads it - one copy per props, as renders compare them. */
+function unpacked<P extends Record<string, any>>(props: P): P {
+  const style = unpack(props.style);
+
+  if (style === props.style) return props;
+
+  let output = UNPACKED.get(props) as P | undefined;
+  if (!output) UNPACKED.set(props, (output = { ...props, style }));
+
+  return output;
+}
+
 function engineStyle(style: unknown) {
   return typeof style == 'string' || Array.isArray(style) || !!style && typeof style == 'object' && Object.getOwnPropertySymbols(style).length > 0;
 }
 
-function handoff(value: unknown, props: Record<string, any>, appearance: Appearance) {
+function handoff(value: unknown, given: Record<string, any>, appearance: Appearance) {
+  const props = unpacked(given);
   const plain: Record<string, any> = {};
   const { author, entries } = appearance;
   let changed = false;
@@ -439,7 +475,8 @@ function handoff(value: unknown, props: Record<string, any>, appearance: Appeara
   return changed ? clone(value, plain) : value;
 }
 
-function element(value: unknown, type: string, props: Record<string, any>, appearance: Appearance) {
+function element(value: unknown, type: string, given: Record<string, any>, appearance: Appearance) {
+  const props = unpacked(given);
   const { claim, inner } = styleElement(styles(), type, props, appearance);
   const next: Record<string, any> = {};
   let changed = claim.className !== (props.className || '');
@@ -477,7 +514,7 @@ function useRecord(type: object, props: Record<string, any>) {
   const sub = SUBS.get(type as Function);
 
   record.type = typeof sub == 'function' ? sub() : type;
-  record.props = props;
+  record.props = unpacked(props);
   record.method = typeof sub == 'function' ? undefined : sub;
   record.appearance = INCOMING.get(props);
   return record;
@@ -539,7 +576,7 @@ function hostComponent(instance: Component, render: Function, props: Record<stri
   }
 
   record.type = instance.constructor;
-  record.props = props;
+  record.props = unpacked(props);
   record.instance = instance;
   record.appearance = INCOMING.get(props);
 
