@@ -11,7 +11,7 @@ interface Datatypes {
   readonly integer: { readonly datatype: "integer" };
   /** `num` - 16-bit integer; a fraction or a value out of range throws on write. */
   readonly smallint: { readonly datatype: "smallint" };
-  /** `num` - 64-bit integer; a fraction throws on write. */
+  /** `num` - 64-bit integer; a fraction, or a value past `Number.MAX_SAFE_INTEGER` either way, throws on write. */
   readonly bigint: { readonly datatype: "bigint" };
   /** `num` - floating point. */
   readonly real: { readonly datatype: "real" };

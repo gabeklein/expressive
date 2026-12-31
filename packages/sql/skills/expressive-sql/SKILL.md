@@ -171,7 +171,7 @@ class Product extends Type {
 }
 ```
 
-- `num()` is a 32-bit integer - a fraction or a value outside 32-bit range throws on write. `sql.bigint` for large integers, `sql.real` or `sql.numeric(p, s)` for fractions.
+- `num()` is a 32-bit integer - a fraction or a value outside 32-bit range throws on write. `sql.bigint` for integers up to `Number.MAX_SAFE_INTEGER`, past which a write throws, `sql.real` or `sql.numeric(p, s)` for fractions.
 - A `timestamp`'s storage is the connection's: `SQLiteConnection.new(types, { source: "app.db", timestamps: "seconds" })`. `"ms"` (default) and `"seconds"` are INTEGER epoch values; `"iso"` is ISO 8601 UTC text, for reading in a DB browser. Every connection to one file must agree. A database written by 0.6-0.11 holds ISO text - open it with `{ timestamps: "iso" }`.
 - Options a factory doesn't take go in an object - `date({ datatype: "timestamp", precision: 3 })`.
 - `sql.now` is the database's current time in the column's storage - as a `fallback`, in a statics write or comparison (`lessThan(sql.now)`), or in a `Query`. Statics read it from the app's clock.

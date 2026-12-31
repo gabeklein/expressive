@@ -43,7 +43,7 @@ Helpers: `str()` string, `num()` number, `bool()` boolean, `date()` Date. Option
 - `{ write: false }`, `{ read: false }`, `internal` - what clients of a served class may do with it, see [Columns a client sees](#columns-a-client-sees).
 - `{ column }` - column name; default is the property in snake case.
 - `{ fallback }` - column default, also optional on insert. `now` (`sql.now` in `@expressive/sql`) is the database's current time.
-- A datatype - portable, declared by orm: `str` takes `text`, `varchar`/`char` with `length`, `uuid`; `num` takes `integer` (default), `smallint`, `bigint`, `real`, `double`, `decimal`/`numeric` with `precision` and `scale`; `date` takes `timestamp` (default), `date`, `time`, with `timezone` on `timestamp` and `time`; `bool` takes `boolean`. Write it as an object - `str({ datatype: "varchar", length: 255 })` - or with `@expressive/sql`'s `sql.*` shorthand. Any other is a type error.
+- A datatype - portable, declared by orm: `str` takes `text`, `varchar`/`char` with `length`, `uuid`; `num` takes `integer` (default), `smallint`, `bigint`, `real`, `double`, `decimal`/`numeric` with `precision` and `scale`; `date` takes `timestamp` (default), `date`, `time`, with `timezone` on `timestamp` and `time`; `bool` takes `boolean`. Write it as an object - `str({ datatype: "varchar", length: 255 })` - or with `@expressive/sql`'s `sql.*` shorthand. Any other is a type error. `bigint` throws past `Number.MAX_SAFE_INTEGER` either way.
 
 The field checks each write itself, on every connection: a string within `length`, an integer within its type's range, a decimal within precision and scale, a boolean, a Date (or date string, or epoch ms). `Connection.new` throws when it can't store a field's datatype.
 
