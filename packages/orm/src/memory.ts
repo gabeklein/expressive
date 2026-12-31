@@ -46,6 +46,10 @@ function key(type: Query.Table) {
   return type.fields.get("id")!;
 }
 
+function named({ schema, table }: Query.Table) {
+  return schema ? `${schema}.${table}` : table;
+}
+
 function matches(primary: Field, id: unknown) {
   const where = constraints(primary, id);
 
@@ -114,7 +118,7 @@ class Memory extends Connection {
 
   _key(name: string) {
     for (const type of this._types())
-      if ((type.schema ? `${type.schema}.${type.table}` : type.table) === name)
+      if (named(type) === name)
         return key(type);
 
     return new Field("id");
@@ -129,6 +133,7 @@ class Memory extends Connection {
       this._tables = _from._tables;
       this._persist = _from._persist;
       this._dirty = _from._dirty;
+      await this._fill();
       return;
     }
 
@@ -140,7 +145,24 @@ class Memory extends Connection {
       this._tables.set(name, { rows: rows.map(row => ({ ...row })), next });
     }
 
+    await this._fill();
     this._persist = adapter;
+  }
+
+  /** Gives rows stored before a column was declared its fallback. */
+  async _fill() {
+    for (const type of this.using) {
+      const { rows } = this._table(named(type));
+
+      for (const field of type.fields.values()) {
+        if (field.absent || field.fallback === undefined)
+          continue;
+
+        for (const row of rows)
+          if (!(field.column in row))
+            await field.apply(row, {});
+      }
+    }
   }
 
   _flush() {

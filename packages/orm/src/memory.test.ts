@@ -1494,6 +1494,45 @@ describe("retire", () => {
     await expect(stored.select("user", [])).resolves.toEqual([]);
   })
 
+  it("will give rows from before a column was declared its fallback", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const first = Memory.new([User]);
+
+    await User.insert({ name: "A" });
+
+    const give = first[RETIRE]()!;
+    const Next = { User: class extends Type {
+      name = str();
+      mood = str({ fallback: "calm" });
+      since = date({ fallback: now });
+      note = str({ optional: true });
+    } };
+
+    const next = Memory.new({ User: Next.User });
+
+    give(next);
+
+    const rows = [{ id: 1, name: "A", mood: "calm", since: expect.any(Date) }];
+
+    await expect(next.select("user", [])).resolves.toEqual(rows);
+
+    const { persist } = adapter({ user: { rows: [{ id: 1, name: "A" }, { id: 2, name: "B", mood: "glad" }], next: 3 }, "app.log": { rows: [{ id: 1 }], next: 2 } });
+
+    await next.close();
+
+    class Log extends Type {
+      static schema = "app";
+      level = str({ fallback: "info" });
+    }
+
+    Memory.new({ User: Next.User, Log }, persist);
+    await expect(Log.query()).resolves.toEqual([{ id: 1, level: "info" }]);
+    await expect(Next.User.query()).resolves.toMatchObject([{ name: "B", mood: "glad" }, { name: "A", mood: "calm" }]);
+  })
+
   it("will save before the next loads", async () => {
     class User extends Type {
       name = str();
