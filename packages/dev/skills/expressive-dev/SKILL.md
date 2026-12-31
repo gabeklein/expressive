@@ -58,7 +58,9 @@ export async function GET(this: { id: string }) {
 import { Current, Unauthorized } from "@expressive/dev/server";
 
 export default () => {
-  if (Current.get().request.headers.get("authorization") != `Bearer ${KEY}`) throw new Unauthorized();
+  const key = process.env.ADMIN_KEY;
+
+  if (!key || Current.get().request.headers.get("authorization") != `Bearer ${key}`) throw new Unauthorized();
 };
 ```
 
