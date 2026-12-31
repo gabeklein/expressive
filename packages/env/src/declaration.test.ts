@@ -64,6 +64,14 @@ declare namespace Expressive {
 `);
 });
 
+it("will not take a line of an unquoted value for a key", () => {
+  files({ ".env.example": "CREDS=", ".env.local": 'CREDS={\n"private_key": "MIIEvQ=="\n}' });
+
+  expect(declaration(root)).not.toContain("MIIEvQ");
+  write(root);
+  expect(undeclared(root)).toEqual([]);
+});
+
 it("will write once, then report current", () => {
   files({ ".env": "A=1" });
 

@@ -11,7 +11,11 @@ interface Entry {
   required: boolean;
 }
 
+const KEY = /^[\w.-]+$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
+/** Keys a file declares - outside the example, not a line of an unquoted value, which may be a secret. */
+const keysOf = (root: string, file: string) => scan(read(join(root, file))!).filter(({ name }) => file === EXAMPLE || KEY.test(name));
 
 function jsdoc(entry: Entry): string[] {
   const lines = entry.doc ? entry.doc.split("\n") : [];
@@ -30,7 +34,7 @@ export function declaration(root: string): string | undefined {
   const keys = new Map<string, Entry>();
 
   for (const file of names)
-    for (const { name, doc, section } of scan(read(join(root, file))!)) {
+    for (const { name, doc, section } of keysOf(root, file)) {
       const known = keys.get(name);
       const required = file === names[0] && (file === EXAMPLE || file === ".env");
 
@@ -77,7 +81,7 @@ export function undeclared(root: string): string[] {
     ),
   );
 
-  return [...new Set(envFiles(root).flatMap(file => scan(read(join(root, file))!).map(key => key.name)))].filter(
+  return [...new Set(envFiles(root).flatMap(file => keysOf(root, file).map(key => key.name)))].filter(
     name => !declared.has(name),
   );
 }
