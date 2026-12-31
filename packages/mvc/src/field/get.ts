@@ -180,7 +180,7 @@ function above<T extends Model>(
 
     if (hasParent && hasParent instanceof Type && !nearer(subject, hasParent, Type)) {
       assign(hasParent as T);
-      return {};
+      return { enumerable: false };
     }
 
     if (Type === Model) {

@@ -198,6 +198,23 @@ describe('fetch mode', () => {
     expect(bar.baz.foo).toBeInstanceOf(Foo);
   });
 
+  it('will not be enumerable for an owner', () => {
+    class Child extends Model {
+      value = 1;
+      parent = get(Parent);
+      owner = get(Model);
+    }
+
+    class Parent extends Model {
+      child = new Child();
+    }
+
+    const { child } = Parent.new();
+
+    expect(Object.keys(child)).toEqual(['value']);
+    expect(child.owner).toBe(child.parent);
+  });
+
   it('will not be enumerable', () => {
     class Ambient extends Model {}
     class Test extends Model {
