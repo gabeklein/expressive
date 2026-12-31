@@ -606,7 +606,7 @@ export async function POST() {
   `Current.get().next()` runs everything below and resolves its reply, to wrap it. Models the gate
   activates are found by `X.get()` below it until the request ends. A gate sees its own folder's
   params; a route sees the full match's. Verbs in an `index.ts` fail, and so does one with no
-  `default` and no call or class for a page to import - `export const gate`, say, or `defualt`. Dev
+  `default` that exports anything but calls, classes and types for pages - `export const gate`, say, or `defualt`. Dev
   refuses its folder's requests until it is fixed. One with calls alone, or that re-exports from
   another module, is taken to have no gate.
 - A path no route serves - a plain module's or a gate's included - is a JSON 404, never the shell.

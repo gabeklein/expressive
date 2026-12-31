@@ -26,7 +26,7 @@ const STALE = "export const Params is gone - a param is a [name] folder or file 
 
 const INDEX = /(^|\/)index\.[^/.]+$/;
 
-const NO_GATE = "Has no gate - an index is its folder's gate, export default () => { ... }. Only calls or classes for the app's pages go without one.";
+const NO_GATE = "Has no gate - an index is its folder's gate, export default () => { ... }. Without one it may hold only calls and classes for the app's pages.";
 
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
@@ -216,18 +216,18 @@ function gated(file: string, paged: boolean): boolean {
   const { module, program, errors } = parseSync(file, source);
   const names = module.staticExports.flatMap(({ entries }) => entries.flatMap(({ exportName, isType }) => (isType || exportName.kind === "None" ? [] : exportName.name ?? "default")));
 
-  return !!errors.length || !exporting(program) || names.includes("default") || !!problems("index.ts", names, "call", false, false).length || idle(file, source, names);
+  return !!errors.length || !exporting(program) || names.includes("default") || !!problems("index.ts", names, "call", false, false).length || idle(file, source);
 }
 
-/** Whether a module exports values, and none a page could import - an async function, a class, or one taken from elsewhere. */
-function idle(file: string, source: string, names: string[]): boolean {
+/** Whether a module declares an export no page could import - neither an async function nor a class. One taken from another module may be either. */
+function idle(file: string, source: string): boolean {
   const { exports } = moduleOf(file, source);
 
-  return !!names.length && names.every(name => {
-    const value = exports.get(name);
+  return parseSync(file, source).module.staticExports.some(({ entries }) => entries.some(({ exportName, isType, moduleRequest }) => {
+    const value = exports.get(exportName.name ?? "default");
 
-    return value && !classNode(value) && !(isFunction(value) && value.async);
-  });
+    return !isType && !moduleRequest && !(value && (classNode(value) || isFunction(value) && value.async));
+  }));
 }
 
 /** Every module under `dir` with what is wrong with their names - an index is its folder's calls, then its gate if it has one. */

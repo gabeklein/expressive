@@ -408,7 +408,7 @@ describe("remote classes", () => {
 });
 
 describe("an index", () => {
-  const none = "Has no gate - an index is its folder's gate, export default () => { ... }. Only calls or classes for the app's pages go without one.";
+  const none = "Has no gate - an index is its folder's gate, export default () => { ... }. Without one it may hold only calls and classes for the app's pages.";
 
   it("will be calls alone without a default, and gate its folder with one, re-exported or in a file that doesn't parse", () => {
     const { routes } = scanApi(project({
@@ -427,7 +427,7 @@ describe("an index", () => {
     expect(await apiErrors(root, SOURCES)).toEqual([expect.stringContaining("api/a/index.ts: Has no gate")]);
   });
 
-  it("will fail with nothing a page could import, a misspelled default or verbs, each reported once", async () => {
+  it("will fail with anything a page couldn't import, a misspelled default or verbs, each reported once", async () => {
     const root = project({
       "app.tsx": "export default () => null;",
       "api/a/index.ts": "function gate() {}",
@@ -436,9 +436,11 @@ describe("an index", () => {
       "api/d/index.ts": "export async function get() {} export async function post() {}",
       "api/e/index.ts": "export * from '../d';",
       "api/f/index.ts": "export const defualt = () => {}; const limit = 1; export { limit };",
-      "api/g/index.ts": "export class Taken extends Error {} export const limit = 1;",
+      "api/g/index.ts": "export class Taken extends Error {} export async function list() {}",
       "api/h/index.ts": "export { gate } from '../gate';",
       "api/i/index.ts": "export type Row = { id: string };",
+      "api/j/index.ts": "export const gate = () => {}; export async function list() {}",
+      "api/k/index.ts": "export const [gate] = [() => {}]; export async function list() {}",
     });
 
     expect(await apiErrors(root, SOURCES)).toEqual([
@@ -446,6 +448,8 @@ describe("an index", () => {
       "api/b/index.ts: `Default` is not served - did you mean `default`?",
       "api/c/index.ts: exports `GET`, but an index doesn't serve its folder's own path - serve them from a route named for it: api/(c).ts.",
       `api/f/index.ts: ${none}`,
+      `api/j/index.ts: ${none}`,
+      `api/k/index.ts: ${none}`,
     ]);
   });
 });
