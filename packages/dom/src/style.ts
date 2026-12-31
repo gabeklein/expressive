@@ -128,6 +128,12 @@ function root(document: Document, key: object, css: string) {
   if (element.textContent !== css) element.textContent = css;
 }
 
+function kebab(key: string) {
+  if (key.startsWith('--')) return key;
+  if (key == 'cssFloat') return 'float';
+  return key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`).replace(/^(webkit|ms)-/, '-$1-');
+}
+
 const IMPORTANT = /^(.*?)\s*!\s*important\s*$/is;
 
 function applyDeclarations(style: CSSStyleDeclaration, declarations: Declaration, previous: Declaration = {}) {
@@ -138,8 +144,7 @@ function applyDeclarations(style: CSSStyleDeclaration, declarations: Declaration
     const important = typeof value == 'string' && IMPORTANT.exec(value);
 
     if (important) {
-      const name = key.startsWith('--') ? key : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      style.setProperty(name, important[1], 'important');
+      style.setProperty(kebab(key), important[1], 'important');
       continue;
     }
 
@@ -175,4 +180,4 @@ function applyClaim(element: Element, before: Claim | undefined, after: Claim) {
   applyDeclarations((element as HTMLElement).style, after.declarations, previous.declarations);
 }
 
-export { applyClaim, applyDeclarations, serialize, stylesOf };
+export { applyClaim, applyDeclarations, kebab, serialize, stylesOf };

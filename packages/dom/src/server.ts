@@ -1,6 +1,7 @@
 import { PORTAL, flatten, fragment, hostOf, isBare, isVNode, settled, syncRoots, vnode } from '@expressive/jsx';
 import type { Claim, Declaration, Host, RenderNode as Node, Root, Styles } from '@expressive/jsx';
 
+import { kebab } from './style';
 import { ALIASES, BOOLEAN, RAW, VOID, headKey, isDocument, isHoisted, isStringified } from './tags';
 
 const SKIPPED = new Set(['children', 'className', 'dangerouslySetInnerHTML', 'defaultChecked', 'defaultValue', 'innerHTML', 'innerText', 'key', 'ref', 'style', 'textContent']);
@@ -46,12 +47,6 @@ interface Options {
   markers?: boolean;
   /** Write each element's plain class rules into its `style` attribute, as email clients need. */
   inline?: boolean;
-}
-
-function kebab(key: string) {
-  if (key.startsWith('--')) return key;
-  if (key == 'cssFloat') return 'float';
-  return key.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`).replace(/^(webkit|ms)-/, '-$1-');
 }
 
 function camel(key: string) {
