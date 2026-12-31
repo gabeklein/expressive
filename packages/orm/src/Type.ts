@@ -1659,8 +1659,8 @@ export {
   tally,
   Type,
   Type as default,
-  Columns,
-  Compat,
-  Fills,
-  Insert,
+  type Columns,
+  type Compat,
+  type Fills,
+  type Insert,
 };
