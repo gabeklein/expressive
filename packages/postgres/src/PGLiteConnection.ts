@@ -26,7 +26,7 @@ export class PGLiteConnection extends PostgresConnection {
       this._client = arg2;
 
     this.engine = new Promise((resolve, reject) => {
-      import('@electric-sql/pglite').then(({ PGlite }) => {
+      Promise.all([import('@electric-sql/pglite'), this._after]).then(([{ PGlite }]) => {
         if(arg2 instanceof PGlite) {
           resolve(arg2);
           this.dataDir = arg2.dataDir || ":memory:";

@@ -92,6 +92,7 @@ const PLACE = new WeakMap<Connection, string>();
 const PLACES = new Set<string>();
 const VIEW = {} as { of(type: Query.Table): boolean };
 const COLLECT = Symbol.for("@expressive/orm.collect");
+const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 
@@ -125,6 +126,9 @@ function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec,
 }
 
 let latest: Connection | undefined;
+
+/** Settles once every connection retired so far has let go of its handle. */
+let retiring: Promise<unknown> | undefined;
 
 function check(target: Function, type: Query.Table){
   const codecs = Reflect.get(target.prototype, "codecs") as Codecs | undefined;
@@ -318,6 +322,7 @@ abstract class Connection extends Model {
   _active?: Promise<void>;
   _client?: object;
   _loaded = new Map<Type.Class, Map<unknown, Type>>();
+  _after = retiring;
 
   /**
    * Binds each class to this connection.
@@ -426,6 +431,26 @@ abstract class Connection extends Model {
 
   /** Release the connection - unbinds its classes and destroys every entity loaded through it. */
   async close(){
+    this.set(null);
+  }
+
+  /**
+   * A dev server's call when an edit replaces this connection - unbinds its classes now, and closes the handle after.
+   *
+   * May return a function to give what this one held to the connection taking its place.
+   */
+  [RETIRE](): ((next: Connection) => void) | void {
+    const closing = Promise
+      .all([retiring, this.close()])
+      .catch(error => console.error(error))
+      .then(() => {
+        if (retiring === closing)
+          retiring = undefined;
+      });
+
+    if (!this._holder()._active)
+      retiring = closing;
+
     this.set(null);
   }
 
@@ -661,4 +686,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, VIEW };
+export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, RETIRE, VIEW };

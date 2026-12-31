@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RETIRE } from './Connection';
 import { bool, date, json, key, num, str } from './fields';
 import { Memory, memory } from './memory';
 import { one } from './one';
@@ -1466,6 +1467,52 @@ function adapter(tables?: Memory.Snapshot) {
 
   return { persist, saved };
 }
+
+describe("retire", () => {
+  it("will give its rows to the next, and take them from no store", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const first = Memory.new([User]);
+
+    await User.insert({ name: "A" });
+
+    const give = first[RETIRE]()!;
+    const next = Memory.new([User]);
+    const stored = Memory.new([], adapter().persist);
+
+    give(next);
+    give(stored);
+
+    await User.insert({ name: "B" });
+    await expect(next.select("user", [])).resolves.toEqual([{ id: 1, name: "A" }, { id: 2, name: "B" }]);
+    await expect(stored.select("user", [])).resolves.toEqual([]);
+  })
+
+  it("will save before the next loads", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    let tables: Memory.Snapshot = {};
+    const store = {
+      load: () => tables,
+      save: async (changes: Memory.Snapshot) => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        tables = changes;
+      }
+    };
+
+    const first = Memory.new([User], store);
+
+    await User.insert({ name: "A" });
+    expect(first[RETIRE]()).toBeUndefined();
+
+    Memory.new([User], store);
+    await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
+  })
+})
 
 describe("persist", () => {
   let error: ReturnType<typeof vi.spyOn>;

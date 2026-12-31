@@ -1,4 +1,4 @@
-import { Connection } from './Connection';
+import { Connection, RETIRE } from './Connection';
 import { columns, Field, identify, match as constraints } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
@@ -64,6 +64,7 @@ function matches(primary: Field, id: unknown) {
 class Memory extends Connection {
   _tables = new Map<string, Table>();
   _listeners = new Set<(change: Connection.Change) => void>();
+  _source?: string | Memory.Adapter;
   _persist?: Memory.Adapter;
   _ready?: Promise<void>;
   _saving?: Promise<void>;
@@ -79,9 +80,22 @@ class Memory extends Connection {
     super(using);
 
     if (source) {
-      this._ready = this._load(source);
+      this._source = source;
+      this._ready = this._after ? this._after.then(() => this._load(source)) : this._load(source);
       this._ready.catch(() => {});
     }
+  }
+
+  [RETIRE]() {
+    const { _source, _tables } = this;
+
+    super[RETIRE]();
+
+    if (!_source)
+      return (next: Connection) => {
+        if (!(next as Memory)._source)
+          (next as Memory)._tables = _tables;
+      };
   }
 
   _table(name: string) {

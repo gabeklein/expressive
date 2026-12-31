@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { Connection } from './Connection';
+import { Connection, PLACE, RETIRE } from './Connection';
 import { Field } from './Field';
 import { bool, date, json, num, str } from './fields';
 import { Builder } from './query/Builder';
@@ -183,6 +183,85 @@ describe("detached", () => {
     await expect(Foo.connection.insert("foo", {})).rejects.toThrow("No database connection.");
     await expect(Foo.connection.update("foo", 1, {})).rejects.toThrow("No database connection.");
     await expect(Foo.connection.remove("foo", 1)).rejects.toThrow("No database connection.");
+  })
+})
+
+describe("retire", () => {
+  it("will free its classes and place at once, for a connection taking over", async () => {
+    class Foo extends Type {
+      name = str();
+    }
+
+    const first = Store.new([Foo]);
+    const place = PLACE.get(first);
+
+    expect(first[RETIRE]()).toBeUndefined();
+
+    const next = Store.new([Foo]);
+
+    await next._after;
+    expect(Foo.connection).toBe(next);
+    expect(PLACE.get(next)).toBe(place);
+
+    const other = Store.new([class Foo extends Type {}]);
+
+    expect(PLACE.get(other)).not.toBe(place);
+    expect(other._after).toBeUndefined();
+  })
+
+  it("will have the next wait until every one before has closed", async () => {
+    const closed: (() => void)[] = [];
+
+    class Slow extends Store {
+      async close() {
+        await new Promise<void>(resolve => closed.push(resolve));
+      }
+    }
+
+    const done = vi.fn();
+
+    Slow.new()[RETIRE]();
+    Slow.new()[RETIRE]();
+    Store.new()._after!.then(done);
+
+    closed[1]();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(done).not.toHaveBeenCalled();
+
+    closed[0]();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(done).toHaveBeenCalled();
+  })
+
+  it("will not have the next wait on an open transaction, which may itself wait on the next", async () => {
+    const db = Memory.new();
+    let release!: () => void;
+
+    const open = db.transaction(() => new Promise<void>(resolve => release = resolve));
+
+    await new Promise(resolve => setTimeout(resolve));
+    db[RETIRE]();
+    expect(Memory.new()._after).toBeUndefined();
+
+    release();
+    await open;
+  })
+
+  it("will log a handle that fails to close", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reason = new Error("stuck");
+
+    class Stuck extends Store {
+      async close() {
+        throw reason;
+      }
+    }
+
+    Stuck.new()[RETIRE]();
+    await Store.new()._after;
+
+    expect(error.mock.calls).toEqual([[reason]]);
+    error.mockRestore();
   })
 })
 
@@ -1214,6 +1293,23 @@ describe("on delete, after", () => {
     await Upload.delete(2);
 
     expect(didDelete).toHaveBeenCalledWith({ id: 2, path: "b.png" });
+  })
+
+  it("will give a dev server what removes a hook", async () => {
+    const { Upload } = setup();
+    const didDelete = vi.fn();
+    const own = vi.fn();
+
+    await seed(Upload, "a.png");
+    (globalThis as any)[Symbol.for("@expressive/mvc.own")] = own;
+    Upload.on({ delete: row => () => didDelete(row) });
+    delete (globalThis as any)[Symbol.for("@expressive/mvc.own")];
+
+    expect(own).toHaveBeenCalledTimes(1);
+    own.mock.calls[0][0]();
+    await Upload.delete(1);
+
+    expect(didDelete).not.toHaveBeenCalled();
   })
 
   it("will run after remove called directly", async () => {

@@ -854,6 +854,33 @@ describe("floor", () => {
   })
 })
 
+describe("retire", () => {
+  it("will close its engine, leaving the file to the next", async () => {
+    class Foo extends Type {
+      name = str();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "sqlite-"));
+    const first = await SQLiteConnection.new([Foo], join(dir, "app.db"));
+
+    await Foo.insert({ name: "kept" });
+
+    const engine = await (first as any).engine as Engine;
+    const close = vi.spyOn(engine, "close");
+
+    (first as any)[Symbol.for("@expressive/mvc.retire")]();
+
+    const next = await SQLiteConnection.new([Foo], join(dir, "app.db"));
+
+    await expect(Foo.query()).resolves.toMatchObject([{ name: "kept" }]);
+    await next._after;
+    expect(close).toHaveBeenCalledTimes(1);
+
+    await next.close();
+    rmSync(dir, { recursive: true });
+  })
+})
+
 describe("renamed key column", () => {
   it("will round trip a numeric key", async () => {
     class User extends Type {

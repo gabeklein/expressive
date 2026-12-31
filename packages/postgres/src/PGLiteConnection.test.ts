@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -309,6 +313,39 @@ describe("session", () => {
     await db.close();
     await lite.close();
     await other.close();
+  })
+
+  it("will open its directory once a retired connection has closed it", async () => {
+    class Item extends Type {
+      name = str();
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "pglite-"));
+    const first = await PGLiteConnection.new([Item], dir);
+
+    await Item.insert({ name: "kept" });
+
+    const order: string[] = [];
+    const engine = await (first as any).engine as PGlite;
+    const close = engine.close.bind(engine);
+
+    engine.close = async () => {
+      await close();
+      order.push("closed");
+    };
+
+    (first as any)[Symbol.for("@expressive/mvc.retire")]();
+
+    const next = PGLiteConnection.new([Item], dir);
+
+    (next as any).engine.then(() => order.push("opened"));
+    await next;
+
+    expect(order).toEqual(["closed", "opened"]);
+    await expect(Item.query()).resolves.toMatchObject([{ name: "kept" }]);
+
+    await next.close();
+    rmSync(dir, { recursive: true });
   })
 
   it("will refuse a session client that isn't a PGlite", async () => {
