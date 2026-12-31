@@ -3638,6 +3638,12 @@ describe("vite host", () => {
       expect(await status("// export default () => {};")).toBe(500);
       expect(await status("export {};")).toBe(500);
       expect(await status("export const Default = () => {};")).toBe(500);
+      expect(await status("export const GET = () => 1;")).toBe(500);
+      expect(await status("const GET = () => 1; export { GET as DELETE };")).toBe(500);
+      expect(await status("export const { GET } = { GET: () => 1 };")).toBe(500);
+      expect(await status("export * as GET from './users';")).toBe(500);
+      expect(await status("export const Params = {};")).toBe(500);
+      expect(await status("export type { Params } from './types';")).toBe(200);
       expect(await status("export const open = true;")).toBe(200);
     });
 
