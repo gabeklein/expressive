@@ -2,15 +2,15 @@ import { BadRequest, HttpError, PayloadTooLarge } from "./errors";
 
 const LIMIT = 1 << 20;
 
-/** Copy `origin` with another body. One wrapped in a `Proxy` is no `Request` to the constructor, so its members are read instead. */
+/** Copy `origin` with another body. One wrapped in a `Proxy` may be no `Request` to the constructor, so its members are read instead. */
 function copy(origin: Request, body: ReadableStream | null): Request {
-  const init = { body, duplex: "half" } as RequestInit;
+  const { url, method, headers, redirect, signal } = origin;
+  const init = { method, body, duplex: "half" } as RequestInit;
 
   try {
     return new Request(origin, init);
   } catch {
-    const { url, method, headers, redirect, signal } = origin;
-    return new Request(url, { method, headers, redirect, signal, ...init });
+    return new Request(url, { headers, redirect, signal, ...init });
   }
 }
 
