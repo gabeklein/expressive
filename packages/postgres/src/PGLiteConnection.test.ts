@@ -3916,7 +3916,7 @@ describe("filter scope", () => {
     expect(names([...both])).toEqual(["Ann", "Bea", "Bob", "Bob", "Cam", "Dee"]);
   })
 
-  it("will take the newest by a created column, whatever undefined the filter holds", async () => {
+  it("will take the newest by a created column, given no conditions", async () => {
     class Memo extends Type {
       id = key({ datatype: "text" });
       made = date.created();
@@ -3928,8 +3928,7 @@ describe("filter scope", () => {
     await Memo.insert({ id: "z", text: "old", made: new Date(1000) } as any);
     await Memo.insert({ id: "a", text: "new", made: new Date(2000) } as any);
 
-    for (const where of [{ id: undefined }, { made: undefined }, { id: undefined, made: undefined }, { text: undefined, id: undefined }, {}])
-      await expect(Memo.one(where)).resolves.toMatchObject({ id: "a" });
+    await expect(Memo.one({})).resolves.toMatchObject({ id: "a" });
   })
 
   it("will throw for an entity with more than columns given as the filter", async () => {

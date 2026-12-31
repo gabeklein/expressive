@@ -49,6 +49,22 @@ const isIn = (values: any[]) => new Where('IN', values);
  */
 const notIn = (values: any[]) => new Where('NOT IN', values);
 
+const missing = (value: unknown) => value === undefined || value instanceof Where && !!value.skip;
+
+/** Throw if a filter meant for one row was given a value that is missing - without its condition, it matches another row. */
+function whole(name: string, where: Type.Filter<any> = {}){
+  for (const key of Object.keys(where))
+    if ([where[key]].flat().some(missing))
+      throw new Error(`${name}.one() was given ${key} as undefined, so it could match any row. Check the value first, or leave ${key} out.`);
+}
+
+/** A filter without the conditions whose value is missing. */
+function known(where: Type.Filter<any>): Type.Filter<any> {
+  return Object.fromEntries(Object.entries(where)
+    .map(([key, value]) => [key, Array.isArray(value) ? value.filter(item => !missing(item)) : value])
+    .filter(([, value]) => !missing(value)));
+}
+
 function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
@@ -59,7 +75,7 @@ function buildConstraints(where: Type.Filter<any>) {
       field = [field];
 
     for (const val of field) {
-      if (val === undefined || val instanceof Where && val.skip)
+      if (missing(val))
         continue;
 
       constraints.push(
@@ -111,8 +127,10 @@ function within(type: Type.Class, where: Type.Filter<any> = {}) {
 export {
   buildConstraints,
   distinct,
+  known,
   ordered,
   orders,
+  whole,
   within,
   Where,
   equal,

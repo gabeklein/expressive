@@ -9,7 +9,7 @@ import { Query } from './query/Query';
 import { type Expression, type Moment } from './query/Value';
 import { given, held, narrow, type Order, type Source } from './list';
 import type { Many } from './many';
-import { buildConstraints, desc, distinct, equal, ordered, orders, Where, within } from './where';
+import { buildConstraints, desc, distinct, equal, ordered, orders, Where, whole, within } from './where';
 
 export type Stored<V> =
   unknown extends V ? true :
@@ -977,6 +977,7 @@ abstract class Type extends Model {
    *
    * Loads as `load(where, 1)` does - a loaded entity settles the fetched row and is returned as is.
    * Without a filter, the newest by the class's default order; a class without one throws. Use `get(id)` for an id.
+   * A filter holding `undefined` throws, where `where` and `query` would drop the condition.
    *
    * @example
    * const admin = await User.one({ role: "admin" });
@@ -990,6 +991,9 @@ abstract class Type extends Model {
 
     if (where !== undefined && !isQuery(where))
       throw new Error(`${this.name}.one() takes a filter - use get(id) for an id.`);
+
+    within(this, where);
+    whole(this.name, where);
 
     if (!(where = newest(this, where)))
       throw new Error(`${this.name}.one() needs a filter - it has no created() column or incrementing id to order by.`);
@@ -1319,14 +1323,14 @@ async function page<T extends Type>(type: Type.Class<T>, where: Type.Filter<T> |
   return rows;
 }
 
-function newest(type: typeof Type, where?: Type.Filter<any>): Type.Filter<any> | undefined {
-  if (where && Object.values(where).some(value => value !== undefined))
+function newest(type: typeof Type, where: Type.Filter<any> = {}): Type.Filter<any> | undefined {
+  if (Object.keys(where).length)
     return where;
 
   const recent = Array.from(type.fields.values()).find(field => RECENT in field);
   const order = recent && { [recent.key]: desc(), id: desc() } || type.fields.get("id")!.increment && { id: desc() };
 
-  return order ? { ...order, ...where, ...order } : undefined;
+  return order || undefined;
 }
 
 function reference<T extends Type>(type: Type.Class<T>, id: Type.Id<T>): T {
