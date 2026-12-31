@@ -22,9 +22,16 @@ declare module '@expressive/mvc' {
 // per-instance render host. Host-specific descriptors stay in each adapter.
 const PLACING = new WeakMap<Component, { placed: Promise<void>; place(): void }>();
 
+// React writes `refs` between `state` and `context`, over a field of that name not yet activated.
+const REFS = new WeakMap<Component, PropertyDescriptor>();
+
 Object.defineProperties(Component.prototype, {
   state: {
-    set() {},
+    set(this: Component) {
+      const refs = Object.getOwnPropertyDescriptor(this, 'refs');
+
+      if (refs) REFS.set(this, refs);
+    },
     get: Component.prototype.get
   },
   context: {
@@ -48,7 +55,7 @@ Component.on({
       if (type === Component) {
         Object.defineProperty(Component.prototype, key, {
           set(value) {
-            Object.defineProperty(this, key, { value, writable: true });
+            Object.defineProperty(this, key, { value, writable: true, configurable: true });
           }
         });
         continue;
@@ -77,6 +84,10 @@ function served(self: Component) {
 
 function bootstrap(this: Component, parent: Context){
   const request = served(this);
+  const refs = REFS.get(this);
+
+  if (refs) Object.defineProperty(this, 'refs', { ...refs, enumerable: true });
+
   const placing = {} as { placed: Promise<void>; place(): void };
 
   placing.placed = new Promise((resolve) => (placing.place = resolve));
