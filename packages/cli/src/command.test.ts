@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -1462,7 +1462,6 @@ describe('peer', () => {
 
       it('will list itself and its scope by static help and priority', async () => {
         install('@kit/dev', { kit: 'bin.mjs' }, runner('dev', "static help = 'dev server'").replace('{ run:', '{ priority: 1, run:'));
-        install('@kit/env', { kit: 'bin.mjs' }, 'throw new Error("imported");');
         install('@kit/sql', { kit: 'bin.mjs' }, 'export default class {}', { description: 'schema' });
         install('@kit/bad', { kit: 'bin.mjs' }, 'throw new Error("broken");');
         install('@kit/mvc', undefined, '');
@@ -1555,13 +1554,55 @@ describe('peer', () => {
         expect(await run(own(), { as: 'kit' }, 'env', 'PORT')).toBe(0);
         expect(await run(own(), { as: 'kit' }, 'dev')).toBe(1);
         expect(await run(own(), { as: 'kit' })).toBe(0);
-        expect(await run(own(), { as: 'kit', name: 'dev' }, 'dev', 'PORT')).toBe(1);
         expect(lines[0]).toBe('env PORT');
         expect(lines[1]).toBe(
           '! "kit dev" is a different class in each of @kit/app, @kit/dev, @kit/web - remove one, or dedupe the package they share.'
         );
         expect(lines[2]).toContain('  dev  (provided by @kit/app, @kit/dev, @kit/web)\n');
-        expect(lines[3]).toContain('in each of @kit/env, @kit/app');
+      });
+
+      describe('with a parent folder', () => {
+        const named = (tag: string) => runner(tag).replace('{ run:', "{ name: 'dev', run:");
+        const app = (pkg: string, tag: string) => install(`../app/node_modules/${pkg}`, { kit: 'bin.mjs' }, named(tag));
+
+        beforeEach(() => {
+          app('@kit/web', 'own');
+          vi.mocked(process.cwd).mockReturnValue(join(root, 'app'));
+        });
+
+        it('will run the nearest of different classes, and what only the parent has', async () => {
+          install('@kit/dev', { kit: 'bin.mjs' }, named('above'));
+          install('@kit/app', { kit: 'bin.mjs' }, named('also above'));
+          install('@kit/sql', { kit: 'bin.mjs' }, runner('sql'));
+
+          expect(await run(own(), { as: 'kit' }, 'dev')).toBe(3);
+          expect(await run(own(), { as: 'kit' }, 'sql')).toBe(3);
+          expect(lines).toEqual(['own kit dev ', 'sql kit sql ']);
+        });
+
+        it("will run the nearest where the parent's own bin starts it", async () => {
+          const url = own('@kit/dev');
+
+          mkdirSync(join(root, 'node_modules', '@kit'), { recursive: true });
+          symlinkSync(join(root, 'packages', 'env'), join(root, 'node_modules', '@kit', 'dev'));
+
+          expect(await run(url, { as: 'kit', name: 'dev' }, 'dev')).toBe(3);
+
+          rmSync(join(root, 'app', 'node_modules', '@kit', 'web'), { recursive: true });
+          app('@kit/dev', 'own copy');
+
+          expect(await run(url, { as: 'kit', name: 'dev' }, 'dev')).toBe(3);
+          expect(lines).toEqual(['own kit dev ', 'own copy kit dev ']);
+        });
+
+        it('will fail itself and another in one folder', async () => {
+          const url = own('@kit/dev');
+
+          symlinkSync(join(root, 'packages', 'env'), join(root, 'app', 'node_modules', '@kit', 'dev'));
+
+          expect(await run(url, { as: 'kit', name: 'dev' }, 'dev')).toBe(1);
+          expect(lines[0]).toContain('in each of @kit/dev, @kit/web');
+        });
       });
 
       it('will route to a package without a runner in this process', async () => {

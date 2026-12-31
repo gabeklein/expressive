@@ -6,7 +6,7 @@ import { Model } from '@expressive/mvc';
 import { help, usage, type Section } from './help';
 import { cmd, sample, SPECS, type Source, type Spec, type Target } from './input';
 import { isNamed, isPositional, kebab, label, Reader, Usage, type Group, type Values } from './parse';
-import { described, discover, install, locate, owner, peer, unscoped } from './peer';
+import { described, discover, distance, install, locate, owner, peer, unscoped } from './peer';
 
 /** Where a command writes - `console`, or a test double. */
 type Output = Pick<Console, 'log' | 'error'>;
@@ -368,15 +368,17 @@ interface Family {
 const nameable = (name: string) => /^[a-z][a-z\d-]*$/.test(name) && name != 'help' && !(name in Model.prototype);
 
 async function family(meta: { url: string }, Type: Model.Type, { as, name, filter }: Family) {
-  const self = owner(fileURLToPath(meta.url));
+  const file = fileURLToPath(meta.url);
+  const self = owner(file);
   const scope = self?.match(/^@[^/]+\//)?.[0];
-  const providers = new Map<string, { Type: unknown; from: string[] }>([[name, { Type, from: [self || Type.name] }]]);
-  const targets = new Map<string, Target>([[name, { from: Type }]]);
+  const near = self ? distance(self, file) : Infinity;
+  const providers = new Map<string, { Type: unknown; from: string[]; near: number }>();
+  const targets = new Map<string, Target>();
   const failed: string[] = [];
 
   filter ??= scope ? new RegExp('^' + scope.replace(/\./g, '\\.')) : undefined;
 
-  const packages = filter ? discover(filter, as).filter((pkg) => pkg != self) : [];
+  const packages = filter ? discover(filter, as).filter((pkg) => pkg != self || distance(pkg) < near) : [];
   const bins = await Promise.all(
     packages.map(async (pkg) => {
       try {
@@ -388,19 +390,21 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
     })
   );
 
-  for (const bin of bins) {
-    if (!bin) continue;
+  const members = [
+    { pkg: self || Type.name, Bin: Type, near },
+    ...bins.flatMap((bin) => (bin ? [{ ...bin, near: distance(bin.pkg) }] : []))
+  ].sort((a, b) => (a.near < b.near ? -1 : +(a.near > b.near)));
 
-    const { pkg, Bin } = bin;
+  for (const { pkg, Bin, near } of members) {
     const key: string = own(Bin, RUNNER)?.name ?? unscoped(pkg);
     const other = providers.get(key);
 
     if (!nameable(key)) continue;
 
     if (!other) {
-      providers.set(key, { Type: Bin, from: [pkg] });
-      targets.set(key, { peer: pkg });
-    } else if (other.Type !== Bin) {
+      providers.set(key, { Type: Bin, from: [pkg], near });
+      targets.set(key, Bin === Type ? { from: Type } : { peer: pkg });
+    } else if (other.Type !== Bin && other.near == near) {
       const from = other.from.push(pkg) && other.from.join(', ');
 
       targets.set(key, {
@@ -441,7 +445,8 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
  * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
  * bin is imported before anything runs, so keep heavy imports inside `run`. One that throws prints a
  * warning, and the rest work. Packages may give one name if they export the same class; with different
- * classes, running it fails. A bin giving no name is called after its package, scope dropped.
+ * classes, the one in the `node_modules` nearest the working directory wins, and two in the same one fail
+ * when run. A bin giving no name is called after its package, scope dropped.
  * `name` is lowercase, dashes allowed - not `help` or a Model member. The root's help lists each by its class's static `help`, else
  * its package's `description`, ordered by `priority`.
  *

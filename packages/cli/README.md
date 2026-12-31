@@ -50,7 +50,8 @@ Options:
 - Field types follow their settings - `name` is a `string`, `times` a `number`.
 - `cmd` nests commands: a class, one imported only when run, or another package's.
 - `add` takes the options of another class as the command's own.
-- Packages can share one command - each ships its own part, and the one installed finds the rest.
+- Packages can share one command - each ships its own part, and the one installed finds the rest,
+  nearest `node_modules` first.
 - `command(Greet)` returns a function of argv that resolves the exit code, for tests.
 
 The full guide is `skills/expressive-cli/SKILL.md` in this package.
