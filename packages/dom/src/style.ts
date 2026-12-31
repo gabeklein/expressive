@@ -128,11 +128,21 @@ function root(document: Document, key: object, css: string) {
   if (element.textContent !== css) element.textContent = css;
 }
 
+const IMPORTANT = /^(.*?)\s*!\s*important\s*$/is;
+
 function applyDeclarations(style: CSSStyleDeclaration, declarations: Declaration, previous: Declaration = {}) {
   const target = style as any;
 
   for (const key of Object.keys({ ...previous, ...declarations })) {
     const value = declarations[key];
+    const important = typeof value == 'string' && IMPORTANT.exec(value);
+
+    if (important) {
+      const name = key.startsWith('--') ? key : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+      style.setProperty(name, important[1], 'important');
+      continue;
+    }
+
     if (key.startsWith('--')) {
       style.setProperty(key, value == null ? '' : String(value));
       continue;
