@@ -82,14 +82,23 @@ function settle() {
       dirty.delete(boundary);
 
       const owner = boundary.owner!;
-      const waiting = boundary.waiting!.size > 0;
+      const waiting = [...boundary.waiting || []].some((fiber) => !covered(fiber, boundary));
 
-      if (!owner.dead && waiting != !!owner.stash)
-        waiting ? hide(owner, boundary) : reveal(owner);
+      if (owner.dead || waiting == !!owner.stash) continue;
+
+      waiting ? hide(owner, boundary) : reveal(owner);
+
+      for (let above = boundary.parent; above; above = above.parent) dirty.add(above);
     }
   } finally {
     settling = false;
   }
+}
+
+/** Whether a boundary between `fiber` and `boundary` has hidden it already. */
+function covered(fiber: Fiber, boundary: Boundary) {
+  for (let below = fiber.boundary; below && below !== boundary; below = below.parent)
+    if (below.owner!.stash) return true;
 }
 
 function hide(owner: Fiber, boundary: Boundary) {

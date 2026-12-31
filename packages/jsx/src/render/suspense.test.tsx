@@ -42,6 +42,56 @@ describe('suspense and recovery', () => {
     expect(root.textContent).toBe('besideready');
   });
 
+  it('will show what a catch draws over content an outer boundary waits on', async () => {
+    const pending = mockPromise<void>();
+    const retry = mockPromise<void>();
+    let loaded = false;
+
+    function Wait() {
+      if (!loaded) throw pending;
+      return <b>ready</b>;
+    }
+
+    class Page extends Component {
+      broken = false;
+      fallback: Component.Node = false;
+
+      catch(error: Error) {
+        this.fallback = <b>{error.message}</b>;
+        return retry;
+      }
+
+      render() {
+        if (this.broken) throw new Error('refused');
+        return <Wait />;
+      }
+    }
+
+    let page!: Page;
+    const root = place(
+      <Component fallback={<i>loading</i>}>
+        <Page is={(is) => void (page = is)} />
+      </Component>
+    );
+
+    expect(root.textContent).toBe('loading');
+
+    page.broken = true;
+    await flushMicrotasks();
+    expect(root.textContent).toBe('refused');
+
+    page.fallback = false;
+    page.broken = false;
+    retry.resolve();
+    await flushMicrotasks();
+    expect(root.textContent).toBe('loading');
+
+    loaded = true;
+    pending.resolve();
+    await flushMicrotasks();
+    expect(root.textContent).toBe('ready');
+  });
+
   it('will load a failed load again when catch resolves', async () => {
     let attempt = 0;
     let retry!: () => void;
