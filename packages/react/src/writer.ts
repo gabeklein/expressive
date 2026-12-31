@@ -1,3 +1,5 @@
+import { cause } from '@expressive/mvc/host';
+
 export interface Writer {
   open?: boolean;
   held: Set<() => void>;
@@ -7,21 +9,11 @@ export interface Caused {
   cause?: Writer;
 }
 
-let current: Writer | undefined;
-
-export const writer = () => current;
+export const writer = cause as () => Writer | undefined;
 
 export function writing(by: Writer, write: () => void) {
-  const outer = current;
-
-  current = by;
   by.open = false;
-
-  try {
-    write();
-  } finally {
-    current = outer;
-  }
+  cause(by, write);
 }
 
 /**
@@ -29,11 +21,11 @@ export function writing(by: Writer, write: () => void) {
  * restarts that render, which writes again - for as long as it stays suspended.
  */
 export function refresh(hook: Caused, update: () => void) {
-  const { cause } = hook;
+  const by = hook.cause;
 
   hook.cause = undefined;
 
-  if (cause?.open) cause.held.add(update);
+  if (by?.open) by.held.add(update);
   else update();
 }
 

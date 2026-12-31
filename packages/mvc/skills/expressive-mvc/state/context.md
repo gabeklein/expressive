@@ -203,6 +203,8 @@ A host rendering a capitalized method as a component (`<this.Header />`) finds t
 
 A host building an instance ahead of render - a route guard - activates a bare `new` instance with `hold(state)` from `@expressive/mvc/host`: it resolves once setup settles, effects and `ready` parked until the resolved function is called, so server render can skip them. Rendering in that instance's own context is `<Component for={context}>`.
 
+A host writing props while it renders runs the write in `cause(by, work)` from `@expressive/mvc/host`. In each update that follows, computed values and effects included, `cause()` gives `by` - so a hook can wait for the render that caused it to commit. An update queued by several names the first; one also queued outside any `cause` names none.
+
 ## API Surface
 
 Per-member contract - constructor, `get`, `add`, `push`, `pop`, `Context.get`, `Context.root`: JSDoc on hover, or `node_modules/@expressive/mvc/dist/context.d.ts`. Placement through `Type.new(context, ...args)`: [Context Arguments](#context-arguments).
