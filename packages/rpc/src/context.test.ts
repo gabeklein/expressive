@@ -1166,6 +1166,8 @@ describe("layer", () => {
     });
 
     it("will read and stop its source in the async context it was sent in", async () => {
+      class Session extends Model {}
+
       const outer = new AsyncLocalStorage<string>();
       const seen: unknown[] = [];
 
@@ -1180,14 +1182,17 @@ describe("layer", () => {
         }
       }
 
-      const returned = await outer.run("returned", () => open(() => lines()));
+      const returned = await outer.run("returned", () => open(() => {
+        Session.new().set(null, () => void seen.push(outer.getStore()));
+        return lines();
+      }));
       const sent = await outer.run("sent", () => open(() => Current.get().send(lines())));
       const reader = sent.body!.getReader();
 
       expect(await returned.text()).toBe("ab");
       await reader.read();
       await reader.cancel();
-      expect(seen).toEqual(["returned", "returned", "returned", "sent", "sent"]);
+      expect(seen).toEqual(["returned", "returned", "returned", "returned", "sent", "sent"]);
     });
 
     it("will release on cancel, and abort the body and log a throw mid-stream", async () => {
