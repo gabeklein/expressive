@@ -8,7 +8,7 @@ import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
-import { Component, get, pending, set } from '@expressive/mvc';
+import { Component, get, pending, ref, set } from '@expressive/mvc';
 import { Redirect, Route, Router } from '@expressive/url';
 
 it('will create and provide instance', () => {
@@ -2192,6 +2192,43 @@ describe('props written while suspended', () => {
     await suspend(() => <>{same}<Gate /></>, false);
 
     expect(box.get(null)).toBe(false);
+  });
+});
+
+describe('field named refs', () => {
+  it('will keep refs to its fields', async () => {
+    class Form extends Component {
+      name = '';
+      refs = ref(this);
+
+      render() {
+        return <i ref={(element) => void (element && this.refs.name(element.tagName))}>{this.name}</i>;
+      }
+    }
+
+    const { container } = render(<Form />);
+
+    await act(flushMicrotasks);
+    expect(container.textContent).toBe('I');
+  });
+
+  it('will keep an assigned one', () => {
+    let form!: Form;
+
+    class Form extends Component {
+      declare refs: ref.Proxy<this>;
+      name = '';
+
+      constructor(...args: any[]) {
+        super(...args);
+        this.refs = ref(this);
+      }
+    }
+
+    render(<Form is={(is) => void (form = is)} />);
+    form.refs.name('Ada');
+
+    expect(form.name).toBe('Ada');
   });
 });
 
