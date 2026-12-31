@@ -17,8 +17,8 @@ const STORE = new WeakMap<object, Record<Key, unknown>>();
 /** Counts computed values going stale, so a read rechecks what it derives from only after one did. */
 let STALE = 0;
 
-/** The computed value now running, and how to refresh each one it reads. */
-let RUNNING: { target: object; key: string; reads: Set<() => void> } | undefined;
+/** Collects how to refresh each computed value read by the one now running. */
+let READS: Set<() => void> | undefined;
 
 /** Receives values written through a managed accessor, for an owner to adopt. */
 const HELD = {
@@ -78,8 +78,6 @@ function apply(target: object, key: string, config: Config, seed?: [unknown]) {
           ? config.get(this, read)
           : access(target, key, config.get);
 
-      if (RUNNING && RUNNING.target === target && RUNNING.key === key) return value;
-
       return touch(this, key, value);
     },
     set(next: any, silent?: boolean) {
@@ -119,7 +117,6 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
   let reads = new Set<() => void>();
   let checked = STALE;
   let stale = false;
-  let running = false;
   let reset: () => void;
   let isAsync: boolean;
   let suspended = false;
@@ -147,13 +144,13 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
   };
 
   const run = (initial?: boolean) => {
-    const outer = RUNNING;
+    const outer = READS;
     let next: unknown;
 
     stale = false;
     waiting = undefined;
-    running = true;
-    RUNNING = { target, key, reads: reads = new Set() };
+    reads = new Set();
+    READS = reads;
 
     try {
       next = getter.call(proxy, proxy);
@@ -177,8 +174,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
         throw err;
       } else REPORT.as('getter', target, err, key);
     } finally {
-      RUNNING = outer;
-      running = false;
+      READS = outer;
     }
 
     suspended = false;
@@ -187,7 +183,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
 
   /** Recompute if stale - told so, or made so here by a computed value it read. */
   const refresh = () => {
-    if (running || checked === STALE) return;
+    if (checked === STALE) return;
 
     checked = STALE;
     reads.forEach((read) => read());
@@ -199,7 +195,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
   };
 
   const get = () => {
-    RUNNING?.reads.add(refresh);
+    READS?.add(refresh);
 
     if (!proxy) {
       if (observer(target) === null) return data[key];

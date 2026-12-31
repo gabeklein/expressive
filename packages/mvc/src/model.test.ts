@@ -6356,6 +6356,25 @@ describe('computed (getters)', () => {
       expect(cart.label).toBe('6 EUR');
     });
 
+    it('will follow every getter it reads', () => {
+      class Test extends Model {
+        x = 1;
+        y = 1;
+
+        get a() { return this.x * 2; }
+        get b() { return this.y * 3; }
+        get sum() { return this.a + this.b; }
+      }
+
+      const test = Test.new();
+
+      expect(test.sum).toBe(5);
+      test.y = 2;
+      expect(test.sum).toBe(8);
+      test.x = 2;
+      expect(test.sum).toBe(10);
+    });
+
     it('will not compute again without a change', () => {
       const compute = vi.fn();
 
