@@ -1683,6 +1683,126 @@ describe('lifecycle callbacks', () => {
     expect(didNotify).toBeCalledTimes(1);
   });
 
+  describe('when only the collector is destroyed', () => {
+    class Item extends Model {
+      value = 0;
+    }
+
+    it('will cleanup once and stop collecting', async () => {
+      const cleanup = vi.fn();
+      const effect = vi.fn();
+      const found = vi.fn((item: Item) => {
+        item.get(({ value }) => effect(value));
+        return () => cleanup(item);
+      });
+
+      class List extends Model {
+        items = get(Item, true, found);
+      }
+
+      const list = new List();
+      const item = Item.new();
+      const context = new Context(list);
+
+      context.push(item);
+      list.set(null);
+
+      expect(cleanup.mock.calls).toEqual([[item]]);
+      expect(list.items).toEqual([item]);
+
+      item.value++;
+      context.push(new Item());
+      await expect(item).toHaveUpdated();
+
+      expect(effect).toBeCalledTimes(1);
+      expect(found).toBeCalledTimes(1);
+
+      context.pop();
+      item.set(null);
+
+      expect(cleanup).toBeCalledTimes(1);
+    });
+
+    it('will run every cleanup if one throws', () => {
+      const cleanup = vi.fn();
+      const report = vi.fn();
+
+      class List extends Model {
+        items = get(Item, true, (item) => () => {
+          cleanup(item);
+          throw new Error('failed');
+        });
+      }
+
+      List.on({ catch: report });
+
+      const list = new List();
+      const items = [new Item(), new Item()];
+      const context = new Context(list);
+
+      items.forEach((item) => context.push(item));
+
+      expect(() => list.set(null)).toThrow('failed');
+      expect(cleanup.mock.calls).toEqual([[items[0]], [items[1]]]);
+      expect(report).toBeCalledTimes(1);
+      expect(report).toBeCalledWith(new Error('failed'), 'effect', undefined);
+    });
+
+    it('will cleanup at once if callback destroys the collector', () => {
+      const cleanup = vi.fn();
+
+      class List extends Model {
+        items = get(Item, true, () => {
+          this.set(null);
+          return cleanup;
+        });
+      }
+
+      new Context(new List()).push(new Item());
+
+      expect(cleanup).toBeCalledTimes(1);
+    });
+
+    it('will release a single match', () => {
+      const report = vi.fn();
+
+      class Holder extends Model {
+        item = get(Item, true, false);
+      }
+
+      Holder.on({ catch: report });
+
+      const holder = new Holder();
+      const item = new Item();
+
+      new Context(holder).push(item);
+      holder.set(null);
+      item.set(null);
+
+      expect(holder.item).toBe(item);
+      expect(report).not.toBeCalled();
+    });
+
+    it('will stop looking for a single match', () => {
+      const report = vi.fn();
+
+      class Holder extends Model {
+        item = get(Item, true, false);
+      }
+
+      Holder.on({ catch: report });
+
+      const holder = new Holder();
+      const context = new Context(holder);
+
+      holder.set(null);
+      context.push(new Item());
+
+      expect(holder.item).toBeUndefined();
+      expect(report).not.toBeCalled();
+    });
+  });
+
   it('will cleanup effects before destroying', async () => {
     class Child extends Model {}
     class Parent extends Model {
