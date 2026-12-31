@@ -109,6 +109,8 @@ describe("remote", () => {
     await Author.insert({ name: "Ann" });
     await Post.insert({ author: 1 });
 
+    await expect(Author.delete(1)).rejects.toMatchObject({ code: "referenced", cause: { code: "23503" } });
+
     for (const rule of [true, { name: "Ann" }]) {
       Author.write = () => rule;
       await expect(serve({ v: 1, op: "remove", type: "Author", id: 1 })).rejects.toMatchObject({ code: "referenced", cause: { code: "23503" } });

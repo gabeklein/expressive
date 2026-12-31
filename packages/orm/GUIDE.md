@@ -527,6 +527,20 @@ await User.update(gabe.id, { age: 36 });
 await User.delete(gabe.id);
 ```
 
+A delete of a row others still refer to through a foreign key rejects with an `Error` whose `code` is `referenced` - by id, filter, entity or `Query`, the driver's error its `cause`. A page deleting through an [imported class](#remote) gets the same code:
+
+```ts
+try {
+  await user.delete();
+}
+catch (error) {
+  if ((error as { code?: string }).code != "referenced")
+    throw error;
+
+  message = `${user.name} still has posts.`;
+}
+```
+
 An instance is read-only: assigning a field throws. `Type.new(values)` inserts a row and returns its instance at once, like a [reference](#references) - columns suspend until the row lands, and awaiting resolves to the instance with its `id` and defaults, in the identity map. A failed insert destroys it and rejects awaits and pending reads; awaited, it stops there, otherwise mvc reports it to `catch` as `setup`. `await entity.set(patch)` writes the patch, then settles the stored values into the instance, notifying observers once, and resolves to the columns it wrote that changed while the write ran, whoever changed them - not computed properties; `null` clears a nullable column. Other `set` forms are Model's. `delete()` removes the row and destroys the instance. `User.update(id, data)` and `User.delete(id)` write by id, settling into or destroying a loaded instance. `entity.columns` is its row - decoded values by property, a relation as its id, never loading - in the shape `insert` takes; `entity.get()` is the full snapshot.
 
 ## References
