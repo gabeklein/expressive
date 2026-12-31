@@ -217,7 +217,7 @@ Nothing is written into the project - the shell, entry and route tree are virtua
 
 `index.ts` default-exports `config({ ... })` from `@expressive/web` - identity, types the settings: `target`, `port`, `handle`. Any other key fails dev and the build by name.
 
-`handle({ request, env, ctx, next })` is fetch middleware around every request the host forwards - `api/` calls and routes, pages, static files. Return a `Response` to answer, nothing to pass.
+`handle({ request, env, ctx, next, settle })` is fetch middleware around every request the host forwards - `api/` calls and routes, pages, static files. Return a `Response` to answer, nothing to pass.
 
 ```ts
 // index.ts - db is SQLiteConnection.new(types, "app.db"), skill expressive-sql
@@ -228,9 +228,10 @@ export default config({
 
 - Nothing returned: `next()`'s reply if called, else `next()` is called - after `handle` returned, outside anything it wrapped. Other return values throw. `next()` once, and only until `handle` returns.
 - Returning nothing is for a `handle` that doesn't wrap the app (a check, a log). A wrapping `handle` returns the wrapper with `return next()` inside: `({ next }) => db.session(() => next())`. Never `async ({ next }) => { await db.session(...); }` - `next()` is never called inside the session, so the app runs after it closed and fails with its error; dev warns once on a 5xx after a `handle` that returned nothing.
+- `settle(reply)` sends the reply at once and resolves when its body has ended and all work handed to `send`, `background` or `ctx.waitUntil` has settled. Use it wherever the session gets its own client: `db.session(() => settle(next()), client).finally(() => client.end())` - with a plain `next()` that work outlives the session. A static file's body isn't waited for. Not inside `db.transaction`, which would commit after the reply.
 - `next(request)` forwards a rewrite; a non-`Request` argument throws - wrap callbacks: `db.transaction(() => next())`. Read the body through `request.clone()` to still pass it on.
 - `next()` resolves a `Response` with mutable headers (101 as is); a throw below resolves its error reply. A discarded reply's body is cancelled.
-- Outside the request's scope: `Current`, `Cookies`, `get(Model)` throw in `handle`, work inside `next()`. Cookies go on the returned `Response`; after-work through `ctx.waitUntil`.
+- Outside the request's scope: `Current`, `Cookies`, `get(Model)` throw in `handle`, work inside `next()`. Cookies go on the returned `Response`; after-work through `ctx.waitUntil`, or `Current.get().background(task)` below.
 - A thrown `HttpError` answers its status - a call's error on a call, else JSON `{ message }` (`Redirect` sets `Location`). On a call, so does an `Error` class a plain module exports. Else a logged 500, message in dev only.
 - Below it: an `api/` call or route under `/api`, else the file or `<path>/index.html` - Node: from `dist/client`; `fetch` target: from `assets`, default `env.ASSETS`; dev: from `public/`. Else the shell (`200.html`, else `index.html`) for GET or HEAD outside `build.assetsDir` - 200 where a page route matches, 404 for an unmatched navigation (`accept` has `text/html`), so the app shows its 404. Else a bare 404 - a stale chunk never gets HTML. Built, other methods get 404. Single-file (`app.tsx`): every navigation gets the shell with 200.
 - With a non-root Vite `base`, `api/` serves under `<base>api` and `_` calls under `<base>`; pages don't route under one yet.
@@ -466,7 +467,7 @@ declare module "@expressive/web" { interface Env { DB: D1Database } }
 
 export default config({
   target: "fetch",
-  handle: ({ env, next }) => db.session(() => next(), d1(env.DB)),
+  handle: ({ env, next, settle }) => db.session(() => settle(next()), d1(env.DB)),
 });
 
 // server.ts

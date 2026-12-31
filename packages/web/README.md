@@ -446,7 +446,7 @@ Workers spread the app beside platform handlers - see Deploying to a fetch host.
 
 ### handle
 
-`handle({ request, env, ctx, next })` is fetch middleware around every request the host forwards:
+`handle({ request, env, ctx, next, settle })` is fetch middleware around every request the host forwards:
 `api/` calls and routes, pages and static files. Return a `Response` to answer, or nothing to pass. `next()`
 runs the app below and resolves its reply - to return, rewrite or wrap:
 
@@ -484,7 +484,28 @@ export default config({
   its error reply rather than rejecting. A reply `handle` discards has its body cancelled.
 - `handle` runs outside the request's scope: `Current`, `Cookies` and `get(Model)` throw there, and
   work inside `next()` - `db.session(() => next())` encloses all of it. Cookies go out on the `Response` it
-  returns; work after the reply goes through `ctx.waitUntil`.
+  returns; work after the reply goes through `ctx.waitUntil`, or `Current.get().background(task)` below.
+- `settle(reply)` sends the reply at once, and resolves when its body has ended and all work handed to
+  `send`, `background` or `ctx.waitUntil` has settled. Use it wherever `handle` gives a session its own client:
+
+  ```ts
+  async handle({ next, settle }) {
+    const client = new pg.Client(process.env.DATABASE_URL);
+
+    await client.connect();
+
+    try {
+      await db.session(() => settle(next()), client);
+    }
+    finally {
+      await client.end();
+    }
+  },
+  ```
+
+  The session ends with its function, so with a plain `next()` that work outlives it, and its client. A body
+  the client stops reading ends there; a static file's isn't waited for. Don't wrap it in a
+  transaction, which would commit after the reply has left.
 - A thrown `HttpError` answers its status - on a call as the call's error, else JSON `{ message }`
   (`Redirect` sets `Location`). On a call, an `Error` class a plain module exports crosses the same
   way. Anything else is logged and answered with a 500 whose message shows in dev only.
@@ -941,7 +962,7 @@ declare module "@expressive/web" { interface Env { DB: D1Database } }
 
 export default config({
   target: "fetch",
-  handle: ({ env, next }) => db.session(() => next(), d1(env.DB)),
+  handle: ({ env, next, settle }) => db.session(() => settle(next()), d1(env.DB)),
 });
 ```
 
