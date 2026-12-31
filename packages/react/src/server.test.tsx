@@ -156,6 +156,21 @@ describe('server render', () => {
       flags.set(null);
     });
   });
+
+  reactOnly.it('will keep what root holds when a request is popped at its base', () => {
+    class Flags extends Model {}
+    let page!: Component;
+
+    onServer(() => {
+      const flags = Flags.new(Context.root);
+
+      renderToString(<Component is={(is: Component) => void (page = is)}>{null}</Component>);
+      Context.get(page)!.parent!.pop();
+
+      expect(Context.root.get(Flags)).toBe(flags);
+      flags.set(null);
+    });
+  });
 });
 
 reactOnly.describe('streamed render', () => {

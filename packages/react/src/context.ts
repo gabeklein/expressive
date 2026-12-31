@@ -20,7 +20,13 @@ function useAmbient() {
 
 /** Finds what `Context.root` provides, but keeps a request's contexts, and what looks up through them, off it. */
 function requestRoot() {
-  return Object.assign(new Context(), { provide: Context.root.provide });
+  return Object.assign(new Context(), {
+    provide: Context.root.provide,
+    pop(this: Context) {
+      this.provide = new Map();
+      Context.prototype.pop.call(this);
+    }
+  });
 }
 
 function Holds() {
