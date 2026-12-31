@@ -219,7 +219,8 @@ async function walk<T>(frame: Frame, steps: (string | undefined)[], from: number
   }
 
   const { at, fn } = gate;
-  const name = fn.name && fn.name !== "default" ? fn.name : `for /${steps.slice(1, at).join("/")}`;
+  const isPath = fn.name.includes("/");
+  const name = isPath ? fn.name : `for /${steps.slice(1, at).join("/")}`;
 
   return join(await stage(frame, fn, below => walk(below, steps, at, run, seats, fail, depths), depths[at - 1] ?? EMPTY, fail, name));
 }
@@ -390,7 +391,7 @@ function stage<T>(parent: Frame, run: () => unknown, below: ((frame: Frame) => P
  * Throws outside a request.
  */
 export function layer(run: () => unknown, below?: () => Promise<Response>, { params = EMPTY, dev = false }: { params?: Record<string, string>; dev?: boolean } = {}): Promise<Response> {
-  return stage(frame(), run, below && (() => below()), params, error => refusal(error, dev), run.name);
+  return stage(frame(), run, below && (() => below()), params, error => refusal(error, dev), run.name || "in this layer");
 }
 
 export function pass<T>(run: () => T): Promise<Awaited<T> | undefined> {

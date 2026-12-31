@@ -554,6 +554,11 @@ describe("layer", () => {
     }
   });
 
+  it("will refuse for an unnamed gate too", async () => {
+    expect((await open((() => () => false)(), ok)).status).toBe(500);
+    expect(error).toHaveBeenLastCalledWith(new TypeError("The gate in this layer returned false. Throw to refuse, or return nothing to pass."));
+  });
+
   it("will refuse in place of the reply next() gave when a gate then returns anything else", async () => {
     const res = await open(async () => {
       await Current.get().next();
@@ -1271,15 +1276,14 @@ describe("layer", () => {
       expect(run).not.toHaveBeenCalled();
     });
 
-    it("will refuse a call when its gate returns anything unexpected, naming the gate or its path", async () => {
+    it("will refuse a call when its gate returns anything unexpected, naming the path it guards or its module", async () => {
       const run = vi.fn();
       const fail = (error: unknown) => (error as Error).message;
-      const isStaff = () => false;
+      const sr = () => false;
       const reply = (gate: () => unknown) => within(request(), ["admin", "7"], run, [undefined, undefined, gate as () => void], fail);
 
-      expect(await reply(isStaff)).toBe("The gate isStaff returned false. Throw to refuse, or return nothing to pass.");
-      expect(await reply(Object.defineProperty(() => true, "name", { value: "default" }))).toBe("The gate for /admin/7 returned true. Throw to refuse, or return nothing to pass.");
-      expect(await reply((() => () => null)())).toBe("The gate for /admin/7 returned null. Throw to refuse, or return nothing to pass.");
+      expect(await reply(sr)).toBe("The gate for /admin/7 returned false. Throw to refuse, or return nothing to pass.");
+      expect(await reply(Object.defineProperty(() => true, "name", { value: "app/_index.ts" }))).toBe("The gate app/_index.ts returned true. Throw to refuse, or return nothing to pass.");
       expect(run).not.toHaveBeenCalled();
     });
 
