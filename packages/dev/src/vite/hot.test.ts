@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -172,6 +173,41 @@ describe("reload", () => {
     error.mockRestore();
   });
 
+  it("will fail what imports a deleted file, and run what is put in its place", async () => {
+    const { load, emit, root, logs, write } = await app({ "word.ts": `export const word = "one";`, "a.ts": `export { word } from "./word";` });
+
+    expect((await load("a.ts")).word).toBe("one");
+    rmSync(join(root, "word.ts"));
+    emit("word.ts", "unlink");
+    await vi.waitFor(() => expect(logs.at(-1)).toMatch(/^word\.ts changed, and the server's code no longer runs/));
+    await expect(load("a.ts")).rejects.toThrow();
+
+    write("word.ts", `export const word = "two";`);
+    emit("word.ts", "add");
+    await vi.waitFor(async () => expect((await load("a.ts")).word).toBe("two"));
+  });
+
+  it("will let go of what nothing imports any more, and of what only that did", async () => {
+    const cron = (name: string, more = "") => `${MVC}${more}class Cron extends Model { protected new() { seen.${name} = (seen.${name} || 0) + 1; return () => void seen.${name}--; } } Cron.new();
+      seen.timer_${name} = true; import.meta.hot!.dispose(() => void (seen.timer_${name} = false)); export {};`;
+    const { load, edit } = await app({
+      "deep.ts": cron("deep"),
+      "cron.ts": cron("cron", `import "./deep"; import "./shared"; `),
+      "shared.ts": cron("shared"),
+      "a.ts": `import "./cron"; import "./shared"; export const lazy = () => import("./lazy"); export const a = 1;`,
+      "lazy.ts": cron("lazy"),
+    });
+
+    await (await load("a.ts")).lazy();
+    expect(seen).toEqual({ deep: 1, cron: 1, shared: 1, lazy: 1, timer_deep: true, timer_cron: true, timer_shared: true, timer_lazy: true });
+
+    await edit("a.ts", `import "./cron";`, "");
+    expect(seen).toEqual({ deep: 0, cron: 0, shared: 1, lazy: 1, timer_deep: false, timer_cron: false, timer_shared: true, timer_lazy: true });
+
+    await edit("a.ts", `import "./shared";`, `import "./cron";`);
+    expect(seen).toMatchObject({ deep: 1, cron: 1, shared: 1 });
+  });
+
   it("will let go of a deleted file", async () => {
     const { load, emit, root, logs } = await app({
       "a.ts": `${MVC}class A extends Model { protected new() { return () => void (seen.gone = true); } } A.new(); export {};`,
@@ -225,6 +261,7 @@ describe("reload", () => {
     await vi.waitFor(() => expect(seen.gone).toEqual([2]));
     seen.fail = true;
     second();
+    await vi.waitFor(() => expect(seen.gone).toEqual([2, 3]));
 
     const { kept, word } = await load("a.ts");
 
@@ -316,6 +353,33 @@ describe("Models", () => {
     expect((await load("job.ts")).job).toBe(job);
     seen.go();
     expect(await said).toBe("new");
+  });
+
+  it("will keep one in a file first imported during a request", async () => {
+    const { load, edit } = await app({
+      "lazy.ts": `${MVC}class Count extends Model { n = 0; next() { return "old" + ++this.n; } } export const count = Count.new();`,
+      "a.ts": `import { Context, Model } from "@expressive/mvc"; class Request extends Model {}
+        export const GET = async () => { const request = Request.new(); try { return (await import("./lazy")).count.next(); } finally { request.set(null); } };`,
+    });
+    const request = new AsyncLocalStorage<string>();
+    const get = async () => request.run("request", (await load("a.ts")).GET);
+
+    expect([await get(), await get()]).toEqual(["old1", "old2"]);
+    await edit("lazy.ts", '"old"', '"new"');
+    expect(await get()).toBe("new3");
+  });
+
+  it("will compare data which holds itself", async () => {
+    const { load, edit } = await app({
+      "data.ts": `export const data: any = { n: 1 }; data.self = data;`,
+      "a.ts": `${MVC}import { data } from "./data"; class A extends Model { n = data.n; } export const a = A.new();`,
+    });
+    const { a } = await load("a.ts");
+
+    await edit("data.ts", "self = data;", "self = data; ");
+    expect((await load("a.ts")).a).toBe(a);
+    await edit("data.ts", "n: 1", "n: 2");
+    expect((await load("a.ts")).a.n).toBe(2);
   });
 
   it("will destroy one no longer made, and make another where one was destroyed", async () => {

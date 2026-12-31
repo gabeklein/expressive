@@ -164,7 +164,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   let vite: ViteDevServer | undefined;
   let layout: string | undefined;
   let runner: Pick<HotRunner, "import" | "renew"> | undefined;
-  let hotter: HotRunner | undefined;
+  const hotters = new WeakMap<object, HotRunner>();
   let exposure = new Exposure();
   let build: "client" | "server" | undefined;
   let prerendering = false;
@@ -758,14 +758,17 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       if (closing === generating) generating = undefined;
       await closing?.close();
-      if (this.environment === vite?.environments.ssr) hotter?.close();
+      await (this.environment && hotters.get(this.environment))?.close();
     },
 
     hotUpdate: {
       order: "post",
       handler(update) {
         if (this.environment.name === ROUTES_ENV) updated(update);
-        if (this.environment.name !== "ssr" || !hotter) return;
+
+        const hotter = hotters.get(this.environment);
+
+        if (!hotter) return;
 
         hotter.reload(update);
         return [];
@@ -992,8 +995,19 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
     configureServer(server) {
       vite = server;
       const { ssr } = server.environments;
-      const fixed = ssr.plugins.some(({ name }) => name === SERVER_HOT) ? undefined : createServerModuleRunner(ssr);
-      const host = (runner = fixed ? { import: url => fixed.import(url), renew: async () => fixed.evaluatedModules.clear() } : (hotter = hotRunner(ssr)));
+      let host: Pick<HotRunner, "import" | "renew">;
+
+      if (ssr.plugins.some(({ name }) => name === SERVER_HOT)) {
+        const hotter = (host = hotRunner(ssr));
+
+        hotters.set(ssr, hotter);
+      } else {
+        const fixed = createServerModuleRunner(ssr);
+
+        host = { import: url => fixed.import(url), renew: async () => fixed.evaluatedModules.clear() };
+      }
+
+      runner = host;
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 

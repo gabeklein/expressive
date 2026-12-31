@@ -237,6 +237,24 @@ describe("vite host", () => {
     return { client, server, boot };
   }
 
+  it("will end what server code holds as the dev server restarts", async () => {
+    const live = ((globalThis as any).live = { models: 0, timers: 0 });
+    const server = await serve(project({
+      "api/(held).ts": `import { Model } from "@expressive/mvc";
+        class Held extends Model { protected new() { live.models++; return () => void live.models--; } } Held.new();
+        live.timers++; import.meta.hot!.dispose(() => void live.timers--); export const GET = () => ({ ...live });`,
+    }));
+    const get = async () => (await fetch(new URL("/api/held", server.resolvedUrls!.local[0]))).json();
+
+    await server.listen(0);
+
+    for (let i = 0; i < 3; i++) {
+      expect(await get()).toEqual({ models: 1, timers: 1 });
+      await server.restart();
+      expect(live).toEqual({ models: 0, timers: 0 });
+    }
+  });
+
   it("will serve api/ alone, with public/ and no page", async () => {
     const files = { "api/(health).ts": "export const GET = () => ({ ok: true });", "public/robots.txt": "hi" };
 

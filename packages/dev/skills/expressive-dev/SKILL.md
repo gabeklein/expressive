@@ -93,16 +93,21 @@ node dist/server/index.js      run it - on the variable PORT, else index.ts's po
 
 ### Server edits in dev
 
-A save runs that file again and the files importing it, no others. Variables there start over. A Model made at a file's top level with `X.new()` keeps its state, runs edited methods, and has its listeners registered once.
+A save runs that file again and the files importing it. Variables and static fields there start over. A Model made at a file's top level with `X.new()` keeps its state, runs edited methods, and has its listeners registered once.
 
 A Model starts over - destroyed, then made again - when:
 
-- its fields, constructor or `new()` changed, or a value they read did. A function imported from a file that ran again counts as changed;
-- it holds an instance of a class that started over;
+- its fields, constructor or `new()` changed, or a value they read did. A function or `import *` from a file that ran again counts as changed;
+- it holds an instance of a class that started over, in a field or an array, plain object, `Map` or `Set` there. Its file runs again for it;
 - its arguments changed, or include a function;
-- its file runs again and its class has `#private` members, is a `const X = class`, or imports in a cycle with another file.
+- its file runs again and its class has `#private` members, is a `const X = class` or an unnamed default export, or imports in a cycle with another file.
 
-The terminal names what started over.
+The terminal names what started over. Two edits it doesn't see - restart after one:
+
+- to a method which a field calls for its first value (`n = this.initial()`);
+- to a statement changing what a field reads (`defaults.n = 5`), rather than its declaration.
+
+Several Models of one class in a file are told apart by order. Adding one above the others shifts their state by one.
 
 - Keep state in a Model - a `Map` or variable at a file's top level starts over with it, and so does `new X()`.
 - Return cleanup from `new()`. A timer or socket outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.

@@ -41,8 +41,8 @@ export interface HotRunner {
   reload(update: Update): void;
   /** Has modules run again when next imported, with those importing them. */
   renew(ids: string[]): Promise<unknown>;
-  /** Destroys every Model its modules hold, and removes their listeners. */
-  close(): void;
+  /** Destroys every Model its modules hold, removes their listeners and runs what they dispose of. */
+  close(): Promise<void>;
 }
 
 /** Loads the copy of mvc the app's modules do, or else this package's. */
@@ -110,13 +110,14 @@ function install(Model: any) {
 const plain = (value: object) => [Object.prototype, Array.prototype].includes(Object.getPrototypeOf(value));
 
 /** Whether two runs read the same - the same value, or plain data alike. A function made again is another, as what it reads may differ. */
-function same(a: any, b: any): boolean {
-  if (Object.is(a, b)) return true;
+function same(a: any, b: any, seen = new Map<unknown, unknown>()): boolean {
+  if (Object.is(a, b) || (seen.has(a) && seen.get(a) === b)) return true;
   if (!a || !b || typeof a != "object" || typeof b != "object" || !plain(a) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
 
   const keys = Object.keys(a);
 
-  return keys.length === Object.keys(b).length && keys.every(key => key in b && same(a[key], b[key]));
+  seen.set(a, b);
+  return keys.length === Object.keys(b).length && keys.every(key => key in b && same(a[key], b[key], seen));
 }
 
 function retire(state: any): ((next: any) => void) | void {
@@ -149,6 +150,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const live = new Set<WeakRef<any>>();
   const facts = new Map<string, { text: string; uses: unknown[] }>();
   const over = new Set<string>();
+  /** Modules one that ran again used to import. */
+  const suspects = new Set<string>();
+  const overtaken = new Set<unknown>();
+  const listening: Stop[] = [];
+  /** Out of any request, so that what a module loaded during one makes outlives it. */
+  const outside = AsyncLocalStorage.snapshot();
 
   let Model: any;
   let accept: undefined | ((id: string, classes: Record<string, Class>, replace?: string[]) => Record<string, Class>);
@@ -227,15 +234,21 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         return accept!(`${server}:${id}`, { [name]: type }, prior && (prior.text !== text || !same(prior.uses, next.uses)) ? [name] : [])[name];
       };
 
+      const abandon = () => end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
+
       latest.set(id, run);
       if (accept) context.__vite_ssr_import_meta__.expressive = take;
 
       try {
-        await runs.run(run, () => super.runInlinedModule(context, code));
+        await outside(() => runs.run(run, () => super.runInlinedModule(context, code)));
       } catch (error) {
-        run.stops.forEach(stop => stop());
-        if (latest.get(id) !== run) throw error;
+        if (latest.get(id) !== run) {
+          overtaken.add(error);
+          abandon();
+          throw error;
+        }
 
+        run.stops.forEach(stop => stop());
         broken.add(id);
         last.set(id, { ...run, made: new Map([...run.rest, ...run.made]), stops: before?.stops ?? [] });
         throw error;
@@ -243,7 +256,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         run.running = false;
       }
 
-      if (latest.get(id) !== run) return end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
+      if (latest.get(id) !== run) return abandon();
 
       last.set(id, run);
       end({ stops: before?.stops ?? [], rest: run.rest });
@@ -266,19 +279,20 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     accept!("", {});
     install(Model);
 
-    hot.replaced(({ id, name, prev }: { id: string; name: string; prev: Function }) => {
-      if (!id.startsWith(`${server}:`)) return;
+    listening.push(
+      hot.replaced(({ id, name, prev }: { id: string; name: string; prev: Function }) => {
+        if (!id.startsWith(`${server}:`)) return;
 
-      replaced.add(prev);
-      over.add(name);
-    });
+        replaced.add(prev);
+        over.add(name);
+      }),
+      Model.on((state: any) => {
+        const ref = new WeakRef(state);
 
-    Model.on((state: any) => {
-      const ref = new WeakRef(state);
-
-      live.add(ref);
-      return () => live.delete(ref);
-    });
+        live.add(ref);
+        return () => live.delete(ref);
+      }),
+    );
   };
 
   const load = (url: string) => {
@@ -292,12 +306,24 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   /** Lets what is loading finish - for a second, as a module may never. */
   const loaded = () => Promise.race([Promise.all(loading), new Promise(resolve => setTimeout(resolve, 1000).unref())]);
 
+  const dispose = async (url: string) => {
+    const { disposeMap, dataMap } = runner.hmrClient!;
+    const stop = disposeMap.get(url);
+
+    disposeMap.delete(url);
+
+    try {
+      await stop?.(dataMap.get(url));
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   /** Drops modules and all importing them, each to run again when next imported. */
   const drop = async (ids: Iterable<string>) => {
     await loaded();
 
-    const { evaluatedModules: modules, hmrClient } = runner;
-    const { disposeMap, dataMap } = hmrClient!;
+    const { evaluatedModules: modules } = runner;
     const dropped = new Set<EvaluatedModuleNode>();
     const add = (id: string) => {
       const node = modules.getModuleById(id);
@@ -310,19 +336,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
     for (const id of ids) add(id);
 
-    for (const { url } of dropped) {
-      const dispose = disposeMap.get(url);
-
-      disposeMap.delete(url);
-
-      try {
-        await dispose?.(dataMap.get(url));
-      } catch (error) {
-        console.error(error);
-      }
-    }
+    for (const { url } of dropped) await dispose(url);
 
     for (const node of dropped) {
+      environment.moduleGraph.getModuleById(node.id)?.importedModules.forEach(({ id }) => suspects.add(id!));
       node.imports.forEach(id => modules.getModuleById(id)!.importers.delete(node.id));
       modules.invalidateModule(node);
       broken.delete(node.id);
@@ -379,19 +396,43 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     if (replaced.size) await queued(() => (replaced.size && !broken.size ? settle() : undefined));
   };
 
+  const release = (id: string) => {
+    const { stops, made } = last.get(id)!;
+
+    end({ stops, rest: made });
+    last.delete(id);
+  };
+
   const forget = (file: string) => {
     for (const url of roots) if (runner.evaluatedModules.getModuleByUrl(url)?.file === file) roots.delete(url);
+    for (const id of last.keys()) if (runner.evaluatedModules.getModuleById(id)!.file === file) release(id);
+  };
 
-    for (const [id, { stops, made }] of last)
-      if (runner.evaluatedModules.getModuleById(id)!.file === file) {
-        end({ stops, rest: made });
-        last.delete(id);
-      }
+  /** Lets go of modules nothing imports any more. One imported only once a request needs it stays, as its importer's code names it. */
+  const sweep = async () => {
+    const kept = new Set([...roots].map(url => runner.evaluatedModules.getModuleByUrl(url)?.id));
+    const gone = new Set<string>();
+    const check = [...suspects];
+
+    for (const id of check) {
+      const node = environment.moduleGraph.getModuleById(id);
+
+      if (!node || kept.has(id) || gone.has(id) || !last.has(id) || [...node.importers].some(({ id }) => !gone.has(id!))) continue;
+
+      gone.add(id);
+      suspects.delete(id);
+      await drop([id]);
+      release(id);
+      for (const { id } of node.importedModules) check.push(id!);
+    }
   };
 
   const reload = async ({ type, file, modules }: Update) => {
     const start = performance.now();
     const at = relative(root, file);
+
+    if (type !== "update") for (const each of modules) environment.moduleGraph.invalidateModule(each);
+
     const count = await queued(() => drop([...modules.map(({ id }) => id!), ...broken]));
 
     if (!count) return;
@@ -400,7 +441,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     try {
       await rerun();
       await settled();
+      await queued(sweep);
     } catch (error) {
+      if (overtaken.delete(error)) return;
+
       return logger.error(`${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}`, { timestamp: true });
     }
 
@@ -424,9 +468,11 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     },
     reload: update => void reload(update),
     renew: ids => queued(() => drop(ids)),
-    close() {
-      for (const { stops, made } of last.values()) end({ stops, rest: made });
-      last.clear();
+    async close() {
+      latest.clear();
+      for (const id of last.keys()) release(id);
+      for (const stop of listening) stop();
+      for (const url of [...runner.hmrClient!.disposeMap.keys()]) await dispose(url);
     },
   };
 }
