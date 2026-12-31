@@ -27,13 +27,13 @@ async function choose() {
 
   throw new Error(`${names.join(" and ")} are both installed, and index.ts ${name ? "imports from both" : "names neither"}. Import config from the one this app uses:
 
-  import { config } from "${names[0]}";
+  import { config } from ${names.map(name => `"${name}"`).join("; // or ")}
 
   export default config({});`);
 }
 
 function nameOf(Type: Model.Type<Platform>) {
-  const platform = Type.new();
+  const platform = new Type();
   const { name } = platform;
 
   platform.set(null);

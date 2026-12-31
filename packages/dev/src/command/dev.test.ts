@@ -105,6 +105,7 @@ describe("platforms", () => {
   let dir: string;
 
   const write = (file: string, source: string) => writeFileSync(join(dir, file), source);
+  const started = vi.fn();
   const given = () => (runDev.mock.lastCall as unknown[])[2];
 
   async function setup() {
@@ -122,6 +123,7 @@ describe("platforms", () => {
     class Native extends Platform {
       name = "@acme/native";
       tablet = flag();
+      new = started;
     }
 
     return { Dev, Web, Native, run: (...argv: string[]) => command(Dev)(argv, out) };
@@ -182,10 +184,15 @@ describe("platforms", () => {
       for (const argv of [[], ["build"]]) {
         expect(await run(...argv)).toBe(1);
         expect(out.error).toHaveBeenLastCalledWith(expect.stringContaining(`@acme/native and @acme/web are both installed, and index.ts ${reason}.`));
+        expect(out.error.mock.lastCall![0]).toContain('import { config } from "@acme/native"; // or "@acme/web"');
       }
     };
 
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     await fails("names neither");
+    expect(warned).not.toHaveBeenCalled();
+    expect(started).not.toHaveBeenCalled();
     expect(await run("--help")).toBe(0);
     expect(out.log.mock.lastCall![0]).toContain("names neither");
 

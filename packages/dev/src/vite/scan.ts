@@ -20,7 +20,7 @@ export async function scanExports(source: string, path: string): Promise<Scan> {
   return { exports: entries.map(entry => entry.n), classDefault };
 }
 
-/** Modules a file imports from or re-exports, without the imports only its types use. */
+/** Modules a file imports from or re-exports. */
 export async function scanImports(source: string, path: string): Promise<string[]> {
   const { code } = await transformWithOxc(source, path);
 
