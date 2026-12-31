@@ -31,6 +31,8 @@ interface Run {
   count: Map<string, number>;
   /** The variable being given its value. */
   at: string;
+  /** Reads its variables and imports. */
+  held: (() => unknown)[];
   stops: Stop[];
   running: boolean;
   host: Host;
@@ -119,15 +121,15 @@ function install(Model: any) {
 
 const plain = (value: object) => [Object.prototype, Array.prototype].includes(Object.getPrototypeOf(value));
 
-/** Whether two runs read the same - the same value, or plain data alike. A function made again is another, as what it reads may differ. */
-function same(a: any, b: any, seen = new Map<unknown, unknown>()): boolean {
+/** Whether two runs passed the same - the same value, or plain data written there alike. A function made again is another, as what it reads may differ, and so is data in `shared`, which others may change. */
+function same(a: any, b: any, shared: WeakSet<object>, seen = new Map<unknown, unknown>()): boolean {
   if (Object.is(a, b) || (seen.has(a) && seen.get(a) === b)) return true;
-  if (!a || !b || typeof a != "object" || typeof b != "object" || !plain(a) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+  if (!a || !b || typeof a != "object" || typeof b != "object" || !plain(a) || shared.has(b) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
 
   const keys = Object.keys(a);
 
   seen.set(a, b);
-  return keys.length === Object.keys(b).length && keys.every(key => key in b && same(a[key], b[key], seen));
+  return keys.length === Object.keys(b).length && keys.every(key => key in b && same(a[key], b[key], shared, seen));
 }
 
 function retire(state: any): ((next: any) => void) | void {
@@ -173,6 +175,16 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const overtaken = new Set<unknown>();
   const listening: Stop[] = [];
 
+  /** Plain data in variables, which a Model made with it shares with whatever else reads them. */
+  const shared = new WeakSet<object>();
+
+  const share = (value: any) => {
+    if (!value || typeof value != "object" || shared.has(value) || !plain(value)) return;
+
+    shared.add(value);
+    Object.values(value).forEach(share);
+  };
+
   let reloads = 0;
   let turns = 0;
 
@@ -214,8 +226,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
       run.count.set(place, nth + 1);
       run.rest.delete(key);
+      run.held.forEach(read => share(read()));
 
-      if (prev?.state.constructor === type && same(prev.args, args) && kept(prev.state)) {
+      if (prev?.state.constructor === type && same(prev.args, args, shared) && kept(prev.state)) {
         run.made.set(key, prev);
         return prev.state;
       }
@@ -242,7 +255,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     async runInlinedModule(context: any, code: string, module?: Readonly<EvaluatedModuleNode>) {
       const { id } = module!;
       const before = last.get(id);
-      const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), at: "", stops: [], running: true, host };
+      const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), at: "", held: [], stops: [], running: true, host };
 
       const take: Take = (name, type, text, uses, calls) => {
         const key = `${id} ${name}`;
@@ -265,7 +278,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
           return known?.[i];
         });
 
-        const changed = !!prior && !(known && same(known, found));
+        const changed = !!prior && !known?.every((value, i) => Object.is(value, found[i]));
         const fact = { text, uses: changed || !prior ? found.map((value, i) => (reads.has(i) ? UNKNOWN : value)) : found };
 
         facts.set(key, fact);
@@ -281,7 +294,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       const abandon = () => end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
 
       latest.set(id, run);
-      if (accept) context.__vite_ssr_import_meta__.expressive = Object.assign(take, { at: (name: string) => void (run.at = name) });
+      if (accept) context.__vite_ssr_import_meta__.expressive = Object.assign(take, {
+        at: (name: string) => void (run.at = name),
+        held: (reads: (() => unknown)[]) => void (run.held = reads),
+      });
 
       try {
         await outside(() => runs.run(run, () => super.runInlinedModule(context, code)));
@@ -302,6 +318,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
       if (latest.get(id) !== run) return abandon();
 
+      run.held.forEach(read => share(read()));
       last.set(id, run);
       end({ stops: before?.stops ?? [], rest: run.rest });
     }
@@ -419,7 +436,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         const value = read();
 
         if (failed && value === undefined) continue;
-        if (fact.uses[i] !== UNKNOWN && !same(fact.uses[i], value) && !tried.has(key)) {
+        if (fact.uses[i] !== UNKNOWN && !Object.is(fact.uses[i], value) && !tried.has(key)) {
           tried.add(key);
           forced.add(key);
           found.add(id);
@@ -605,6 +622,8 @@ interface Part {
   own: Set<string>;
   /** Names it may call methods of. */
   calls: Set<string>;
+  /** What it reads outside any function - names, or members by path as `limits?.max`, so that one copying a number doesn't count on the object it is in. None for what makes a variable's value, as that value is read itself. */
+  reads?: Set<string>;
 }
 
 function named(node: unknown): Set<string> {
@@ -632,6 +651,38 @@ function members(node: unknown, { members, own, calls }: Part) {
     if (name !== undefined) members.add(name);
     if (object.type === "ThisExpression" || object.type === "Super") own.add(name);
   });
+}
+
+/** The names and paths `nodes` read as they run, and names alone for functions there. */
+function paths(nodes: Node[]) {
+  const found = new Set<string>();
+  const path = (node: Node): string | undefined => {
+    if (node.type === "Identifier") return node.name;
+
+    const from = node.type === "MemberExpression" && !node.computed && node.property.type === "Identifier" ? path(node.object) : undefined;
+
+    return from && `${from}?.${node.property.name}`;
+  };
+
+  const see = (node: Node): boolean | void => {
+    if (FUNCTION.test(node.type)) {
+      named(node).forEach(name => found.add(name));
+      return true;
+    }
+
+    if (node.type === "CallExpression" && node.callee.type === "MemberExpression") {
+      walk([node.callee.object, node.callee.computed && node.callee.property, node.arguments], see);
+      return true;
+    }
+
+    const read = path(node);
+
+    if (read) found.add(read);
+    return !!read;
+  };
+
+  walk(nodes, see);
+  return found;
 }
 
 /** Names `node` assigns to, or to a member of. */
@@ -723,6 +774,8 @@ export function serverHot(): Plugin {
         return made;
       };
       const plains = new Set<string>();
+      /** Variables which may hold something made anew as the module runs, functions written there aside - those are read by their code. */
+      const held = new Set<string>();
       const enter = (name: string, type: Node, end?: number) => {
         const from = type.superClass?.name;
 
@@ -735,6 +788,8 @@ export function serverHot(): Plugin {
         }
 
         const fields = part(makes(type));
+
+        fields.reads = paths(makes(type));
 
         for (const member of type.body.body) {
           if (!member.computed && member.key) declared.add(member.key.name ?? member.key.value);
@@ -764,11 +819,17 @@ export function serverHot(): Plugin {
             if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") enter(one.id.name, one.init, node.kind === "const" ? undefined : top.end);
             else {
               const made = plainly(one);
+              const value = !FUNCTION.test(one.init?.type);
 
-              for (const name of named(one.id)) add(parts, name, made);
+              if (value) made.reads = new Set();
+
+              for (const name of named(one.id)) {
+                add(parts, name, made);
+                if (value) held.add(name);
+              }
             }
 
-        const made = plainly(node);
+        const made = { ...plainly(node), reads: new Set<string>() };
 
         for (const name of assigned(node)) add(writes, name, made);
         if (!TOP.test(top.type)) for (const name of handed(node)) add(hands, name, made);
@@ -779,13 +840,19 @@ export function serverHot(): Plugin {
       const about = (name: string) => (parts.has(name) || imports.has(name) ? [parts, writes, ...(supers.has(name) ? [] : [hands])].flatMap(each => each.get(name) ?? []) : []);
 
       const first = /^(#!.*\n)?/.exec(code)![0].length;
+      const reads = (names: Iterable<string>) => `[${[...names].filter(name => [imports, held].some(each => each.has(name.split("?")[0]))).map(name => `() => { try { return ${name}; } catch {} }`)}]`;
+
       if (classes.length) edits.push({ start: first, end: first, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` });
+      if (held.size || body.some(makesAny))
+        edits.push({ start: first, end: first, text: `import.meta.expressive?.held(${reads([...held, ...imports])});` });
 
       for (const { name, type, end } of classes) {
         const used = new Set([name]);
+        const read = new Set<string>();
         const reached = new Set(about(name));
 
-        for (const { names, members } of reached) {
+        for (const { names, members, reads = names } of reached) {
+          reads.forEach(each => read.add(each));
           for (const each of names) {
             used.add(each);
             about(each).forEach(part => reached.add(part));
@@ -798,9 +865,8 @@ export function serverHot(): Plugin {
         if ([...reached].some(({ own }) => [...own].some(each => !declared.has(each)))) for (const each of used) supers.get(each)?.forEach(name => calls.add(name));
 
         const text = createHash("sha256").update([...reached].map(({ text }) => text).join("\n")).digest("base64url");
-        const reads = (names: Set<string>) => [...names].filter(each => imports.has(each)).map(each => `() => ${each}`);
 
-        edits.push({ start: end, end, text: `;__kept_${name} = ${name} = import.meta.expressive?.("${name}", ${name}, "${text}", [${reads(used)}], [${reads(calls)}]) ?? ${name};` });
+        edits.push({ start: end, end, text: `;__kept_${name} = ${name} = import.meta.expressive?.("${name}", ${name}, "${text}", ${reads(read)}, ${reads([...calls].filter(name => imports.has(name)))}) ?? ${name};` });
 
         const own = (node: unknown) =>
           walk(node, node => {

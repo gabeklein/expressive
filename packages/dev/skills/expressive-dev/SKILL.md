@@ -99,7 +99,8 @@ A Model starts over - destroyed, then made again - when:
 
 - its fields, constructor or `new()` changed, or what a field reads did - a value, a method it names even in a callback, a statement changing that value. Methods match by name, and any edit to the file of an imported class counts where a field calls one of its methods. A function or `import *` from a file that ran again counts as changed;
 - it holds an instance of a class that started over, in a field or an array, plain object, `Map`, `Set` or class of the app's own there. Its file runs again for it. A holder keeping it in a `#private` field, a closure or a package's object goes on with a destroyed one;
-- its arguments changed, or include a function;
+- a field reads an object, array, `Map` or the like which a file that ran again makes, alike or not - the old one would no longer be the one others change. `max = limits.max` reads the number alone, and `() => limits.max` the object;
+- its arguments changed, or include a function or a variable's object. Data written in the call compares by content;
 - its file runs again and its class has `#private` members, or is a `const X = class` or an unnamed default export.
 
 The terminal names what started over. An edit to a method `new()` calls starts nothing over. Nor does one to a statement changing data another file declares - restart the dev server after that.

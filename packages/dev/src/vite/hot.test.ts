@@ -313,8 +313,8 @@ describe("reload", () => {
 
 describe("Models", () => {
   const COUNT = `${MVC}
-    import { data, step } from "./data";
-    const from = () => data.start[0];
+    import { start, step } from "./data";
+    const from = () => start;
     export class Count extends Model {
       n = from();
       protected new() { seen.live = (seen.live || 0) + 1; return () => void seen.live--; }
@@ -323,7 +323,7 @@ describe("Models", () => {
     export const count = Count.new();
     count.set(() => { seen.sets = (seen.sets || 0) + 1; });
     Count.on({ catch() {} });`;
-  const DATA = `export const data = { start: [0] }; export const step = 1; export const other = 1;`;
+  const DATA = `export const start = 0; export const step = 1; export const other = 1;`;
 
   it("will keep one made at a module's top level through a method edit, its listeners registered once", async () => {
     const { load, edit } = await app({ "count.ts": COUNT, "data.ts": DATA });
@@ -352,13 +352,48 @@ describe("Models", () => {
     expect(await edit("data.ts", "other = 1", "other = 2")).toBe("ran again data.ts with 1 importing it in 0ms");
     expect((await load("count.ts")).count.next()).toBe("old2true");
 
-    expect(await edit("data.ts", "[0]", "[5]")).toBe("ran again data.ts with 1 importing it in 0ms - started over: Count");
+    expect(await edit("data.ts", "start = 0", "start = 5")).toBe("ran again data.ts with 1 importing it in 0ms - started over: Count");
     expect(count.get(null)).toBe(true);
     expect((await load("count.ts")).count.next()).toBe("old6true");
 
-    await edit("data.ts", "[5]", "[5, 6]");
-    expect((await load("count.ts")).count.next()).toBe("old6true");
     expect(seen.live).toBe(1);
+  });
+
+  it("will start over what reads an object made again, though alike, as others may change that", async () => {
+    const { load, edit } = await app({
+      "data.ts": `export const rows = [] as number[]; export const other = 1; export const limits = { max: 1, by: { min: 2 } };`,
+      "a.ts": `${MVC}import { rows, limits } from "./data"; const local = new Map(); const deep = { list: [1] }; const size = 1; const pick = () => local;
+        class Reads extends Model { rows = rows; } class Local extends Model { local = pick(); } class Late extends Model { read = later.concat(); } class Size extends Model { size = size; max = limits.max; min = limits.by.min.toFixed(2); }
+        class By extends Model { by = limits.by; } class Asks extends Model { ask = () => limits.max; }
+        class Args extends Model { value: any; } class Plain extends Model { hi() { return "old"; } }
+        const later = [1];
+        export const reads = Reads.new(), locals = Local.new(), sized = Size.new(), by = By.new(), asks = Asks.new();
+        export const args = [Args.new({ value: rows }), Args.new({ value: deep.list }), Args.new({ value: [size] })];
+        export const make = () => Late.new(); export const other = 1; export { rows };`,
+      "b.ts": `import { make } from "./a"; export const late = make();`,
+    });
+    const first = { ...await load("a.ts") };
+
+    await load("b.ts");
+    expect(await edit("data.ts", "other = 1", "other = 2")).toMatch(/started over: Reads, Local, By, Asks, Args, Late$/);
+
+    const next = await load("a.ts");
+
+    expect(next.reads.rows).toBe(next.rows);
+    expect(next.args[0].value).toBe(next.rows);
+    expect(first.args.map((arg: any) => arg.get(null))).toEqual([true, true, false]);
+    expect([first.sized.get(null), first.reads.get(null), first.locals.get(null)]).toEqual([false, true, true]);
+  });
+
+  it("will start over what another file's function made of an object made again", async () => {
+    const { load, edit } = await app({
+      "make.ts": `const options = { a: 1 }; export const make = (type: any) => type.new({ options }); export const other = 1;`,
+      "a.ts": `${MVC}import { make } from "./make"; class A extends Model { options: any; } export const a = make(A);`,
+    });
+    const { a } = await load("a.ts");
+
+    expect(await edit("make.ts", "other = 1", "other = 2")).toMatch(/started over: A$/);
+    expect(a.get(null)).toBe(true);
   });
 
   it("will start over with other arguments, a function among them, and keep it with the same", async () => {
@@ -469,7 +504,7 @@ ${MVC}import { Base, Other, other, data } from "./base";
   });
 
   it.each([`"write"`, `"unread"`, `"listens"`, `"hooked"`])("will keep one as an edit to %s changes nothing its fields read", async from => {
-    const { load, edit } = await app({ ...FIRST, "a.ts": FIRST["a.ts"].replace(" up = this.inherited(); away = Other.start(); live = other.start();", "") });
+    const { load, edit } = await app({ ...FIRST, "a.ts": FIRST["a.ts"].replace(" up = this.inherited(); away = Other.start(); live = other.start();", "").replace(" list = [...list];", "").replace(` at = limits[String("max") as "max"];`, "") });
     const { held } = await load("a.ts");
 
     await edit("a.ts", from, `"changed"`);
@@ -485,16 +520,16 @@ ${MVC}import { Base, Other, other, data } from "./base";
     expect(a.says()).toBe("new");
   });
 
-  it("will compare data which holds itself", async () => {
+  it("will compare arguments which hold themselves", async () => {
     const { load, edit } = await app({
-      "data.ts": `export const data: any = { n: 1 }; data.self = data;`,
-      "a.ts": `${MVC}import { data } from "./data"; class A extends Model { n = data.n; } export const a = A.new();`,
+      "data.ts": `export const n = 1; export const other = 1; export const data = (n: number) => { const data: any = { n }; data.self = data; return data; };`,
+      "a.ts": `${MVC}import { data, n } from "./data"; class A extends Model { n = 0; self: any; } export const a = A.new(data(n));`,
     });
     const { a } = await load("a.ts");
 
-    await edit("data.ts", "self = data;", "self = data; ");
+    await edit("data.ts", "other = 1", "other = 2");
     expect((await load("a.ts")).a).toBe(a);
-    await edit("data.ts", "n: 1", "n: 2");
+    await edit("data.ts", "n = 1", "n = 2");
     expect((await load("a.ts")).a.n).toBe(2);
   });
 
