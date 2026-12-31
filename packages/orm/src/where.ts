@@ -51,18 +51,21 @@ const notIn = (values: any[]) => new Where('NOT IN', values);
 
 const missing = (value: unknown) => value === undefined || value instanceof Where && !!value.skip;
 
-/** Throw if a filter meant for one row was given a value that is missing - without its condition, it matches another row. */
-function whole(name: string, where: Type.Filter<any> = {}){
-  for (const key of Object.keys(where))
-    if ([where[key]].flat().some(missing))
-      throw new Error(`${name}.one() was given ${key} as undefined, so it could match any row. Check the value first, or leave ${key} out.`);
-}
+const nested = (value: unknown): value is Type.Filter<any> =>
+  !!value && typeof value == "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
-/** A filter without the conditions whose value is missing. */
-function known(where: Type.Filter<any>): Type.Filter<any> {
-  return Object.fromEntries(Object.entries(where)
-    .map(([key, value]) => [key, Array.isArray(value) ? value.filter(item => !missing(item)) : value])
-    .filter(([, value]) => !missing(value)));
+/** Throw if a filter meant for one row has a condition without its value - dropped, it matches another row. */
+function whole(name: string, where: Type.Filter<any> = {}){
+  for (const key of Object.keys(where)) {
+    const value = where[key];
+    const values = [value].flat();
+
+    if (!values.length || values.some(missing))
+      throw new Error(`${name}.one() was given no value for ${key}, so it could match any row. Check the value first, or leave ${key} out.`);
+
+    if (nested(value))
+      whole(name, value);
+  }
 }
 
 function buildConstraints(where: Type.Filter<any>) {
@@ -127,7 +130,6 @@ function within(type: Type.Class, where: Type.Filter<any> = {}) {
 export {
   buildConstraints,
   distinct,
-  known,
   ordered,
   orders,
   whole,

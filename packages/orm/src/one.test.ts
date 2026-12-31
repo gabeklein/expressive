@@ -585,7 +585,7 @@ describe("filter by a relation's fields", () => {
 
     await expect(Post.query(where)).rejects.toThrow(message);
     await expect(Post.where(where)).rejects.toThrow(message);
-    await expect(Post.one(where)).rejects.toThrow(message);
+    await expect(Post.one(where)).rejects.toThrow(/needs an id|was given no value for (name|id)/);
     await expect(Post.count(where)).rejects.toThrow(message);
     await expect(Post.update(where, { title: "z" })).rejects.toThrow(message);
     await expect(Post.delete(where)).rejects.toThrow(message);
@@ -600,6 +600,7 @@ describe("filter by a relation's fields", () => {
     await expect(Post.query(where)).resolves.toMatchObject([{ title: "a" }]);
     await expect(Post.query({ author: { nick: undefined, name: "Bob" } })).resolves.toHaveLength(2);
     await expect(Post.count(where)).resolves.toBe(1);
+    await expect(Post.one(where)).rejects.toThrow("Post.one() was given no value for nick");
     await expect(Post.delete(where)).resolves.toBe(1);
   })
 

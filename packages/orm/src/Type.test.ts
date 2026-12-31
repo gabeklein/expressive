@@ -1156,12 +1156,13 @@ describe("one method", () => {
     [{ name: undefined }],
     [{ name: undefined, id: 1 }],
     [{ name: equal(undefined) }],
-    [{ id: [greaterThan(0), lessThan(undefined)], name: "Gabe" }]
-  ])("will throw given undefined, which would match another row: %o", async (where: any) => {
+    [{ id: [greaterThan(0), lessThan(undefined)], name: "Gabe" }],
+    [{ name: [] }]
+  ])("will throw given a condition without its value, which would match another row: %o", async (where: any) => {
     await ready;
 
-    await expect(User.one(where)).rejects.toThrow(/User\.one\(\) was given (name|id) as undefined/);
-    await expect(User.one(where, false)).rejects.toThrow("as undefined");
+    await expect(User.one(where)).rejects.toThrow(/User\.one\(\) was given no value for (name|id)/);
+    await expect(User.one(where, false)).rejects.toThrow("no value for");
     await expect(User.query(where)).resolves.not.toHaveLength(0);
   });
 });

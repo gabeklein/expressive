@@ -404,8 +404,8 @@ describe("one", () => {
 
     await type.insert({ title: "a" });
 
-    await expect(type.one({ title: undefined, rank: 0 })).rejects.toThrow("Note.one() was given title as undefined");
-    await expect(type.where(true).one({ title: undefined })).rejects.toThrow("Note.one() was given title as undefined");
+    await expect(type.one({ title: undefined, rank: 0 })).rejects.toThrow("Note.one() was given no value for title");
+    await expect(type.where(true).one({ title: undefined })).rejects.toThrow("Note.one() was given no value for title");
   });
 });
 
