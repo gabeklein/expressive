@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { get } from "node:http";
+import { Agent, get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -61,14 +61,19 @@ describe("serverEntry", () => {
   it.each(["SIGTERM", "SIGINT"] as const)("will finish a request it has on %s, then exit", async signal => {
     const { child, said } = await start({});
     const [, port] = await said(/at (\d+)/);
-    const reply = new Promise<string>(done => get(`http://127.0.0.1:${port}/`, response => response.on("data", data => done(`${data}`))));
+    const agent = new Agent({ keepAlive: true });
+    const reply = new Promise<string>(done => get(`http://127.0.0.1:${port}/`, { agent }, response => response.on("data", data => done(`${data}`))));
     const exit = once(child, "exit");
 
     await said(/got/);
     child.kill(signal);
 
     expect(await reply).toBe("done");
+    const replied = Date.now();
+
     expect(await exit).toEqual([0, null]);
+    expect(Date.now() - replied).toBeLessThan(2000);
+    agent.destroy();
   });
 });
 

@@ -392,9 +392,9 @@ the dev server and the build by name.
 
 ### Server entry
 
-Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server
-serving the app on the variable `PORT`, else `port`, else 3000; on the fetch target, a module exporting the app and `index.ts`'s named
-exports. On `SIGTERM` or `SIGINT` the Node server takes no more requests, gives those it has up to
+Without a `server.ts`, the build writes a default `dist/server/index.js`: on Node, a server for
+the app on the variable `PORT`, else `port`, else 3000; on the fetch target, a module exporting the
+app and `index.ts`'s named exports. On `SIGTERM` or `SIGINT` the Node server takes no more requests, gives those it has up to
 five seconds, and exits. A `server.ts` handles both itself.
 
 A root `server.ts` beside `index.ts` replaces it - the build bundles it as `dist/server/index.js`,
