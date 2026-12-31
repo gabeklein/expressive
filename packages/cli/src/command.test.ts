@@ -1509,6 +1509,16 @@ describe('peer', () => {
         expect(lines[2]).toContain('! Unknown command "web".');
       });
 
+      it('will mention members that failed to load for an unknown command', async () => {
+        install('@kit/site', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+        install('@kit/app', { kit: 'bin.mjs' }, 'throw new Error("broken");');
+
+        expect(await run(own(), { as: 'kit' }, 'serve')).toBe(2);
+        expect(await run(own(), { as: 'kit' }, '--nope')).toBe(2);
+        expect(lines[2]).toContain('! Unknown command "serve". Not loaded, and may provide it: @kit/app, @kit/site.\n');
+        expect(lines[5]).not.toContain('Not loaded');
+      });
+
       it('will keep a command another package names after one that fails to load', async () => {
         install('@kit/app', { kit: 'bin.mjs' }, runner('app').replace('{ run:', "{ name: 'web', run:"));
         install('@kit/web', { kit: 'bin.mjs' }, 'throw new Error("broken");');

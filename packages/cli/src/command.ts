@@ -24,7 +24,8 @@ const RUNNER = Symbol.for('@expressive/cli');
 /** Set true on a command that is done once it returns, and where `main` hears of it - see `Build` in @expressive/dev. */
 const EXITS = Symbol.for('@expressive/cli#exits');
 
-const FAMILY = new WeakSet<Function>();
+/** Each family root, with the members that failed to load. */
+const FAMILY = new WeakMap<Function, string[]>();
 
 const own = (Type: unknown, key: PropertyKey): any =>
   typeof Type == 'function' && Object.hasOwn(Type, key) ? (Type as any)[key] : undefined;
@@ -237,7 +238,9 @@ function build(Root: Model.Type, name: string): Run {
         levels.push(level);
         await extend(level, level, groups, owners);
 
-        const step = reader.enter(level.specs, named, groups);
+        const failed = FAMILY.get(Type)?.join(', ');
+        const note = failed && ` Not loaded, and may provide it: ${failed}.`;
+        const step = reader.enter(level.specs, named, groups, note);
 
         if (!step) {
           if (reader.help) throw new Help();
@@ -428,7 +431,7 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
     }
   };
 
-  FAMILY.add(Root);
+  FAMILY.set(Root, failed);
 
   return Object.defineProperty(Root, 'name', { value: as });
 }
@@ -444,9 +447,10 @@ async function family(meta: { url: string }, Type: Model.Type, { as, name, filte
  * With `as`, the entry is a root named `as` instead: `Type` as a command called `name`, plus that of every
  * installed package passing `filter` - default its own scope - whose `bin` has an `as` entry. Every such
  * bin is imported before anything runs, so keep heavy imports inside `run`. One that throws prints a
- * warning, and the rest work. Packages may give one name if they export the same class; with different
- * classes, the one in the `node_modules` nearest the working directory wins, and two in the same one fail
- * when run. A bin giving no name is called after its package, scope dropped.
+ * warning, and the rest work - its `name` is unknown, so it is listed by package, and an unknown command
+ * mentions it. Packages may give one name if they export the same class; with different classes, the one
+ * in the `node_modules` nearest the working directory wins, and two in the same one fail when run. A bin
+ * giving no name is called after its package, scope dropped.
  * `name` is lowercase, dashes allowed - not `help` or a Model member. The root's help lists each by its class's static `help`, else
  * its package's `description`, ordered by `priority`.
  *
