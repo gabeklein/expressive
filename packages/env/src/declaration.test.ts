@@ -29,7 +29,7 @@ it("will declare keys with docs and sections", () => {
   files({
     ".env.example": "PLAIN=\n\n# Database\n\n# Postgres URL - */ escaped.\nDATABASE_URL=\nPOOL=\n\n# Mail\n\nSMTP_HOST=\n",
     ".env": "# Ignored, the example documents it first.\nDATABASE_URL=pg://local\nLOOSE=1\n\n# Ignored, the example places it first.\n\nSMTP_HOST=x\nPLAIN=1\n",
-    ".env.local": "# Only on this machine.\nmy-key=1\n",
+    ".env.local": "# Old password: hunter2\n\n# Never copied.\nmy-key=1\n",
   });
 
   expect(declaration(root)).toBe(`\
@@ -38,9 +38,6 @@ declare namespace Expressive {
   interface Env {
     readonly PLAIN: string;
     readonly LOOSE?: string;
-    /**
-     * Only on this machine.
-     */
     readonly "my-key"?: string;
 
     // Database

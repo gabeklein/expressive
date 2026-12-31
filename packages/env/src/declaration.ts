@@ -34,11 +34,7 @@ export function declaration(root: string): string | undefined {
       const known = keys.get(name);
       const required = file === names[0] && (file === EXAMPLE || file === ".env");
 
-      keys.set(name, {
-        doc: known?.doc ?? doc,
-        section: known ? known.section : section,
-        required: !!known?.required || required,
-      });
+      keys.set(name, known ?? { required, ...(file === EXAMPLE && { doc, section }) });
     }
 
   const sections = [...new Set([...keys.values()].map(entry => entry.section))];
