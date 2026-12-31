@@ -688,12 +688,19 @@ describe("session", () => {
 
     await db.session(() => User.query(), client);
 
-    const query = await db.session(async () => ({ made: User.query() }), client);
+    let query!: Type.Query<User>;
 
-    await outside.runInAsyncScope(() => query.made.then());
-    await db.session(async () => { await query.made; }, other);
+    await db.session(async () => {
+      query = User.query();
+      await outside.runInAsyncScope(() => query.then());
+    }, client);
+
+    await expect(query).rejects.toThrow("made in a session which has ended");
+    await db.session(async () => { await query; }, other);
+    await db.session(() => { query = User.query(); });
+    await query;
     await User.query();
-    expect(used).toEqual([client, client, other, undefined]);
+    expect(used).toEqual([client, client, other, undefined, undefined]);
 
     await db.close();
   })

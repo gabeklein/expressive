@@ -66,7 +66,7 @@ declare namespace Connection {
 
 type Scope = Map<object, Connection.Journal>;
 
-type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown };
+type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; ended?: boolean };
 type Sessions = Map<Connection, Session>;
 type Holder = { _active?: Promise<void> };
 
@@ -120,14 +120,24 @@ function scope(){
  * Runs `run` in the transaction and session it was made in, where it is called in none.
  *
  * A query returned from an async function runs as that settles, which Bun does outside both.
+ * Rejects where that session ended and had a client, as others may be using it by now.
  */
-export function kept<T>(run: () => T): () => T {
-  const hold = <S>(storage: Storage<S> | undefined, run: () => T) => {
-    const made = storage?.getStore();
-    return made ? () => storage!.getStore() ? run() : storage!.run(made, run) : run;
+export function kept<T>(run: () => Promise<T>): () => Promise<T> {
+  const journals = context?.getStore();
+  const held = sessions?.getStore();
+
+  const inSession = async () => {
+    if (!held || sessions!.getStore())
+      return run();
+
+    for (const { client, ended } of held.values())
+      if (client && ended)
+        throw new Error("This query was made in a session which has ended. Await it inside.");
+
+    return sessions!.run(held, run);
   };
 
-  return hold(context, hold(sessions, run));
+  return () => journals && !context!.getStore() ? context!.run(journals, inSession) : inSession();
 }
 
 function resolve(codecs: Codecs, name: string, field: Field): [Connection.Codec, Field] {
@@ -571,6 +581,7 @@ abstract class Connection extends Model {
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
    * Work started inside that outlives `fn` - a promise not awaited, a `waitUntil` - keeps the session's map and client; end a client only once that work settles.
+   * A query made inside and first awaited outside any session, once this one ended, throws if it had a client.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
    *
@@ -588,7 +599,12 @@ abstract class Connection extends Model {
     const outer = storage.getStore();
     const session: Session = { loaded: new Map(), client: client ?? outer?.get(this)?.client };
 
-    return storage.run(new Map(outer).set(this, session), async () => await fn());
+    try {
+      return await storage.run(new Map(outer).set(this, session), async () => await fn());
+    }
+    finally {
+      session.ended = true;
+    }
   }
 
   /**
