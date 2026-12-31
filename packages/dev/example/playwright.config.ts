@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
   projects: [
     { name: "dev", use: { baseURL: `http://localhost:${dev}/` } },
-    { name: "prod", use: { baseURL: `http://localhost:${prod}/` } },
+    { name: "prod", testIgnore: "edits.spec.ts", use: { baseURL: `http://localhost:${prod}/` } },
   ],
   webServer: [
     { command: `PORT=${dev} node ../dist/cli.js dev`, port: dev, reuseExistingServer: false },

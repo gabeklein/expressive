@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 
 type Closing = { name: string; closeServer?(event: { reason: string }): void } | false;
 
-const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn(), close: vi.fn(async () => {}) }));
+const server = vi.hoisted(() => ({ listen: vi.fn(async () => {}), printUrls: vi.fn(), bindCLIShortcuts: vi.fn(), close: vi.fn(async () => {}) }));
 const closing = vi.hoisted(() => ({ auto: true }));
 const createServer = vi.hoisted(() =>
   vi.fn(async (config: { mode?: string; plugins: Closing[] }) => {
@@ -37,6 +37,7 @@ it("will listen on the configured port", async () => {
   expect(createServer).toHaveBeenCalledWith(expect.objectContaining({ root: "/app" }));
   expect(server.listen).toHaveBeenCalledWith(4000);
   expect(server.printUrls).toHaveBeenCalled();
+  expect(server.bindCLIShortcuts).toHaveBeenCalledWith({ print: true });
 });
 
 it("will listen on a given port over the configured one", async () => {
