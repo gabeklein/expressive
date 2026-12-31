@@ -153,6 +153,15 @@ export class SQLiteConnection extends Connection {
             await db.run(`INSERT INTO \`${table}\` (${names}) VALUES (${shared.map(() => "?")})`, shared.map(({ name }) => row[name]));
       }
 
+      const counted = "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'";
+      const both = await Promise.all([db.all(counted), from.all(counted)]);
+
+      if (both.every(found => found.length))
+        for (const { name, seq } of await from.all("SELECT name, seq FROM sqlite_sequence") as { name: string, seq: number }[]) {
+          await db.run("DELETE FROM sqlite_sequence WHERE name = ?", [name]);
+          await db.run("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", [name, seq]);
+        }
+
       await intact(db);
       await db.exec("COMMIT");
     }
@@ -164,6 +173,7 @@ export class SQLiteConnection extends Connection {
       await db.exec("PRAGMA foreign_keys = ON");
       this.#from = undefined;
       release();
+      await Promise.allSettled([from.close()]);
     }
   }
 

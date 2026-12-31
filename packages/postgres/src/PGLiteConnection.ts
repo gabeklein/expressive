@@ -105,19 +105,18 @@ export class PGLiteConnection extends PostgresConnection {
           continue;
 
         const { rows: [{ data }] } = await from.query<{ data?: string }>(`SELECT json_agg(t)::text AS data FROM ${table} t`);
-
-        if (!data)
-          continue;
-
-        const held = JSON.parse(data)[0];
-        const fields = Array.from(type.fields.values()).filter(({ column }) => column in held);
+        const held = (await from.query(`SELECT * FROM ${table} LIMIT 0`)).fields.map(({ name }) => name);
+        const fields = Array.from(type.fields.values()).filter(({ column }) => held.includes(column));
         const names = fields.map(({ column }) => `"${column}"`).join(", ");
 
         await db.query(`INSERT INTO ${table} (${names}) SELECT ${names} FROM json_populate_recordset(null::${table}, $1::text::json)`, [data]);
 
         for (const { column, increment } of fields)
-          if (increment)
-            await db.query(`SELECT setval(pg_get_serial_sequence($1, $2), (SELECT max("${column}") FROM ${table}))`, [table, column]);
+          if (increment) {
+            const { rows: [{ last }] } = await from.query<{ last?: string }>("SELECT pg_sequence_last_value(pg_get_serial_sequence($1, $2)::regclass)::text AS last", [table, column]);
+
+            await db.query(`SELECT setval(pg_get_serial_sequence($1, $2), greatest($3::bigint, (SELECT max("${column}") FROM ${table})))`, [table, column, last]);
+          }
       }
 
       await db.exec("SET CONSTRAINTS ALL IMMEDIATE");
@@ -133,6 +132,7 @@ export class PGLiteConnection extends PostgresConnection {
     }
 
     this.#from = undefined;
+    await Promise.allSettled([from.close()]);
   }
 
   async close(): Promise<void> {

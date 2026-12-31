@@ -387,8 +387,11 @@ describe("session", () => {
 
     await User.insert({ name: "A", born, tags: ["x", "y"] });
     await Team.insert({ lead: 1 });
+    await Team.insert({});
+    await Team.delete(2);
     await User.update(1, { team: 1 });
 
+    const engine = await (first as any).engine;
     const stored = await first.prepare(`SELECT born::text FROM "user"`).all();
     let release!: () => void;
     const open = first.transaction(async () => {
@@ -407,7 +410,8 @@ describe("session", () => {
     await failed;
     await expect(second.prepare(`SELECT * FROM "user"`).all()).resolves.toMatchObject([{ id: 1, team_id: 1, name: "A", tags: '["x","y"]', more: null }]);
     await expect(second.prepare(`SELECT born::text FROM "user"`).all()).resolves.toEqual(stored);
-    await expect(Team2.insert({})).resolves.toMatchObject({ id: 2 });
+    await expect(Team2.insert({})).resolves.toMatchObject({ id: 3 });
+    expect(engine.closed).toBe(true);
     await expect(second.query(`UPDATE "user" SET team_id = 9`)).rejects.toThrow("foreign key");
 
     const [Team3, User3] = make(() => str());

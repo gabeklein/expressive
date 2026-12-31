@@ -908,7 +908,11 @@ describe("retire in memory", () => {
 
     await First.insert({ name: "A", born: new Date(5) });
     await First.insert({ name: "B", born: new Date(6) });
+    await First.insert({ name: "gone", born: new Date(7) });
+    await First.delete(3);
     await First.update(1, { friend: 2 });
+
+    const engine = await (first as any).engine;
 
     let release!: () => void;
     const open = first.transaction(async () => {
@@ -929,7 +933,8 @@ describe("retire in memory", () => {
       { id: 1, name: "A", born: 5, friend_id: 2, extra: null },
       { id: 2, name: "B", born: 6, friend_id: null, extra: null }
     ]);
-    await expect(Next.insert({ name: "D", born: new Date() })).resolves.toMatchObject({ id: 3 });
+    await expect(Next.insert({ name: "D", born: new Date() })).resolves.toMatchObject({ id: 4 });
+    await expect(async () => engine.all("SELECT 1")).rejects.toThrow(/open|closed/);
     await next.close();
   })
 
@@ -959,6 +964,28 @@ describe("retire in memory", () => {
     }
 
     warn.mockRestore();
+  })
+
+  it("will take rows of a table which counts no ids", async () => {
+    const make = () => {
+      class Tag extends Type {
+        static table = "tag";
+        id = str({ primary: true });
+      }
+
+      return Tag;
+    };
+
+    const Tag = make();
+    const first = await SQLiteConnection.new([Tag]);
+
+    await Tag.insert({ id: "a" });
+
+    const Next = make();
+    const next = await swap(first, () => SQLiteConnection.new([Next]));
+
+    await expect(next.prepare("SELECT * FROM tag").all()).resolves.toEqual([{ id: "a" }]);
+    await next.close();
   })
 
   it("will take nothing from a file, or for one", async () => {
