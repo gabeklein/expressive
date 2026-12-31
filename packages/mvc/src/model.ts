@@ -1295,13 +1295,11 @@ function adopt(state: Model, key: unknown, value: unknown, before?: () => void) 
       prime();
     }
 
-    try {
-      before?.();
-    } finally {
-      if (!prime) event(value);
-      else if (adopted) adopted.push(value);
-      else release(value);
-    }
+    before?.();
+
+    if (!prime) event(value);
+    else if (adopted) adopted.push(value);
+    else release(value);
 
     CHILDREN.get(state)?.forEach((cb) => cb(value));
   };

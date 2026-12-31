@@ -301,20 +301,29 @@ function provide(self: Component<any>) {
     if (fallback === undefined) self.fallback = false;
 
     if (next !== input) {
-      input = next;
+      input = target = undefined;
       remove();
 
       const owned = Model.is(next) ? new (next as Model.Type)(rest) : undefined;
 
-      target = owned || (next instanceof Model ? next : undefined);
+      const given = owned || (next instanceof Model ? next : undefined);
 
-      if (target) provided = join(self, target, true);
+      if (given) provided = join(self, given, true);
 
-      adopt(self, 'for', target, owned && (() => {
-        const out = is?.(owned);
+      try {
+        adopt(self, 'for', given, owned && (() => {
+          const out = is?.(owned);
 
-        if (plain(out)) owned.set(out);
-      }));
+          if (plain(out)) owned.set(out);
+        }));
+      } catch (error) {
+        remove();
+        adopt(self, 'for', undefined);
+        throw error;
+      }
+
+      input = next;
+      target = given;
 
       if (owned) return;
     }

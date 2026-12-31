@@ -458,10 +458,11 @@ describe('for', () => {
     expect(log.slice(4)).toEqual(['effect 3']);
   });
 
-  it('will activate a class swapped in if is throws', () => {
+  it('will destroy a class swapped in if is throws, and retry', () => {
     const provider = Component.new({ for: Session } as any) as any;
     const context = new Context().push(provider);
     const didActivate = vi.fn();
+    const targets: Target[] = [];
 
     class Target extends Model {
       protected new() {
@@ -469,16 +470,23 @@ describe('for', () => {
       }
     }
 
-    const is = () => {
-      throw new Error('failed');
-    };
+    const is = vi.fn((target: Target) => {
+      targets.push(target);
+      if (targets.length == 1) throw new Error('failed');
+    });
 
     expect(() => {
       provider.props = { for: Target, is };
     }).toThrow('failed');
 
-    expect(context.get(Target)).toBeInstanceOf(Target);
+    expect(didActivate).not.toBeCalled();
+    expect(targets[0].get(null)).toBe(true);
+    expect(context.get(Target, false)).toBeUndefined();
+
+    provider.props = { for: Target, is };
+
     expect(didActivate).toBeCalledTimes(1);
+    expect(context.get(Target)).toBe(targets[1]);
   });
 
   it('will assign an object is returns to a provided class', () => {
