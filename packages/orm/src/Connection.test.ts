@@ -1306,6 +1306,31 @@ describe("session", () => {
     await db.close();
   })
 
+  it("will run a job in a session of its own past the end of the request's", async () => {
+    const db = Clients.new([User]);
+    const [request, own] = [{}, {}];
+    const used: unknown[] = [];
+    const insert = db.insert.bind(db);
+    let job!: Promise<unknown>;
+
+    db.insert = (...args) => {
+      used.push(db._session()?.client);
+      return insert(...args);
+    };
+
+    await db.session(async () => {
+      job = db.session(async () => {
+        await new Promise(res => setTimeout(res));
+        await User.insert({ name: "job" });
+      }, own);
+    }, request);
+
+    await job;
+    expect(used).toEqual([own]);
+
+    await db.close();
+  })
+
   it("will not destroy session entities on close", async () => {
     const db = Store.new([User]);
     const { id } = await User.insert({ name: "Gabe" });

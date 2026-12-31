@@ -66,7 +66,9 @@ declare namespace Connection {
 
 type Scope = Map<object, Connection.Journal>;
 
-type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; lease?: { ended?: boolean } };
+type Session = { loaded: Map<Type.Class, Map<unknown, Type>>; client?: unknown; lease?: Lease };
+/** A client's stay in the session given it, shared with those nested in it - `open` as `Connection._transactions`. */
+type Lease = { ended?: boolean; open: Map<(error: Error) => void, Promise<void>> };
 type Sessions = Map<Connection, Session>;
 type Holder = { _active?: Promise<void> };
 
@@ -96,6 +98,8 @@ const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
 const REPLACED = new WeakMap<Connection.Journal, Error>();
+
+const ended = () => new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own. A timer or worker first started inside a session belongs to it - start it at module level.");
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -531,7 +535,7 @@ abstract class Connection extends Model {
     const { client, lease } = this._session() || {};
 
     if (lease?.ended)
-      throw new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own.");
+      throw ended();
 
     return client;
   }
@@ -581,7 +585,7 @@ abstract class Connection extends Model {
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
    * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Keep `fn` open until such work settles, or run it in a session of its own.
-   * A transaction still open then rolls back. A statement already sent finishes - release the client only after it.
+   * A transaction still open then rolls back before this resolves. A statement already sent finishes - closing the client under it leaves its outcome unknown.
    * Without a client, that work keeps the session's map.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
@@ -599,15 +603,21 @@ abstract class Connection extends Model {
     const storage = sessions ??= local<Sessions>("Sessions");
     const outer = storage.getStore();
     const given = outer?.get(this);
-    const lease = client == null ? given?.lease : {};
+    const lease: Lease | undefined = client == null ? given?.lease : { open: new Map() };
     const session: Session = { loaded: new Map(), client: client ?? given?.client, lease };
 
     try {
       return await storage.run(new Map(outer).set(this, session), async () => await fn());
     }
     finally {
-      if (lease && lease !== given?.lease)
+      if (lease && lease !== given?.lease) {
         lease.ended = true;
+
+        await Promise.all(Array.from(lease.open, ([abort, closed]) => {
+          abort(ended());
+          return closed;
+        }));
+      }
     }
   }
 
@@ -680,7 +690,12 @@ abstract class Connection extends Model {
     });
 
     replaced.catch(() => {});
-    this._transactions.set(abort, new Promise(resolve => end = resolve));
+
+    const closed = new Promise<void>(resolve => end = resolve);
+    const open = this._session()?.lease?.open;
+
+    this._transactions.set(abort, closed);
+    open?.set(abort, closed);
 
     let result: T;
     let effects: unknown[];
@@ -702,6 +717,7 @@ abstract class Connection extends Model {
     finally {
       CLOSED.add(journal);
       this._transactions.delete(abort);
+      open?.delete(abort);
       release();
       end();
     }
