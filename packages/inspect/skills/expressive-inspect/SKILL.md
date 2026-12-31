@@ -79,7 +79,7 @@ inspect.health() // { orphans, collected, copies, caught: { dead, unused, getter
 
 ## Addresses (across a boundary)
 
-`Type.path` or `Type-id.path`. `Type` is the label (first live instance); the path steps through child instances, `Map`s, arrays, objects.
+`Type.path` or `Type-id.path`. `Type` is the label (first live instance); the path steps through child instances, `Map`s, arrays, objects - not a `has` list, whose entries need their id. `call` runs methods of instances only.
 
 ```ts
 inspect.models()                 // flat list with parent ids
@@ -88,7 +88,7 @@ inspect.get('Composer.draft')
 inspect.get('Sidebar', { status: true, control: { value: true }, rows: { id: true } })
 inspect.set('Composer.draft', 'x')
 await inspect.call('Composer.submit', 'x')
-await inspect.call('Sidebar.control.reset')   // owner paths work in all three
+await inspect.call('Sidebar.control.reset')
 ```
 
 Reads come from stored values, never accessors - no getter, factory, or suspense fires. An unmanaged `_` key reads only when addressed by name; whole-instance views omit it. `absent` lists declared keys with no stored value: lazy `set(factory)`, pending async, uncomputed getters - `get` of one is `undefined`. A key the instance does not have throws, in `get` and `set`; a selection leaves it out. An address naming no instance is `undefined` in process and on the bridge, an error on the relay. Nested instances serialize to `{ $ref, $type }` - follow one with `get(`${$ref}.key`)`; caps: strings 240 chars, arrays 24, keys 40, depth 2. Query, do not dump.

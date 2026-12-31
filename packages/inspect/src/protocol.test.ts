@@ -77,6 +77,7 @@ describe('answer', () => {
       const [cart, item] = models();
 
       expect(await answer([['find'], ['Cart']])).toEqual({ value: cart });
+      expect(await answer([['find'], [' Cart ']])).toEqual({ value: cart });
       expect(await answer([['roots'], []])).toEqual({ value: [cart] });
       expect(await answer([['instances'], []])).toEqual({ value: [cart, item] });
       expect(await answer([['act'], [['find', 'Item']]])).toMatchObject({ value: { value: item } });
@@ -89,6 +90,8 @@ describe('answer', () => {
 
       expect(await answer([['get'], ['Nope.qty']])).toEqual({ error: 'No instance matches Nope - models lists them.' });
       expect(await answer([['find'], ['Nope']])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['act'], [['get', 'Nope.qty']]])).toEqual({ error: 'No instance matches Nope - models lists them.' });
+      expect(await answer([['act'], [['find', 'Nope']]])).toEqual({ error: 'No instance matches Nope - models lists them.' });
       expect(await answer([['get'], ['Cart.item.nope']])).toEqual({ error: `No nope on ${cart.item}.` });
     });
 

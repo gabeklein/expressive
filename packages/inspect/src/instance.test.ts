@@ -185,6 +185,41 @@ describe('type labels', () => {
     expect(leaf.site).not.toContain('node_modules');
   });
 
+  it('will reach the constructor of a class far below Model', () => {
+    const { stackTraceLimit } = Error;
+    let Base: typeof Model = Model;
+
+    for (let i = 0; i < 12; i++) {
+      const Parent = Base;
+      Base = class Level extends Parent {
+        value = i;
+      };
+    }
+
+    class Deep extends Base {
+      extra = 1;
+    }
+
+    Deep.new();
+    expect(models()[0].site).toMatch(/^ +at new Deep .*instance\.test\.ts/);
+    expect(Error.stackTraceLimit).toBe(stackTraceLimit);
+  });
+
+  it('will not add a stack limit to an engine without one', () => {
+    const { stackTraceLimit } = Error;
+
+    delete (Error as Partial<typeof Error>).stackTraceLimit;
+
+    try {
+      class Thing extends Model {}
+
+      Thing.new();
+      expect('stackTraceLimit' in Error).toBe(false);
+    } finally {
+      Error.stackTraceLimit = stackTraceLimit;
+    }
+  });
+
   it.each([
     ['only the constructor of a library class', 'Library', '    at new Library (/node_modules/lib/index.js:1:1)'],
     [

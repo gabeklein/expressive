@@ -44,13 +44,13 @@ export const journalCall = (method: string, ...args: unknown[]) => dispatch([['j
 const rows = (value: any): unknown =>
   Array.isArray(value) ? value.map(rows) : typeof value?.model == 'function' ? value.model() : value;
 
-async function ask([path, args]: Call) {
+async function ask([path, [first, ...rest]]: Call) {
   const method = path.join('.');
-  const value = await dispatch([path, args]);
+  const address = typeof first == 'string' ? first.trim() : first;
+  const value = await dispatch([path, [address, ...rest]]);
 
   if (value === undefined && (method == 'get' || method == 'find')) {
-    const address = String(args[0]).trim();
-    const target = method == 'get' ? address.split('.')[0] : address;
+    const target = method == 'get' ? String(address).split('.')[0] : address;
 
     if (!dispatch([['find'], [target]])) throw new Error(`No instance matches ${target} - models lists them.`);
   }
@@ -69,7 +69,7 @@ async function act(step: unknown, options?: Act) {
     get: (address: string) => dispatch([['get'], [address]])
   };
 
-  const { value, frames, settled, pending, missing } = await bracket(remote, () => dispatch([step[0].split('.'), step.slice(1)]), tick, options, true);
+  const { value, frames, settled, pending, missing } = await bracket(remote, () => ask([step[0].split('.'), step.slice(1)]), tick, options, true);
 
   return { value: rows(value) ?? null, frames, settled, pending, missing };
 }

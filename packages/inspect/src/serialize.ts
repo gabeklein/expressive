@@ -18,9 +18,19 @@ export function entries(state: Model): Map<string, unknown> {
   return new Map(state);
 }
 
-/** Throw unless `state` has `key` - stored, uncomputed or a method. */
+/** Descriptor of a field, getter or method, read without running it - `end` and what it inherits are left out. */
+export function member(state: Model, key: string, end: object = Object.prototype) {
+  if (key != 'constructor')
+    for (let from: object = state; from != end; from = Object.getPrototypeOf(from)) {
+      const found = Object.getOwnPropertyDescriptor(from, key);
+
+      if (found) return found;
+    }
+}
+
+/** Throw unless the class of `state` gives it `key` - what every Model has does not count. */
 export function known(state: Model, key: string) {
-  if (!(key in state)) throw new Error(`No ${key} on ${state}.`);
+  if (!member(state, key, Model.prototype)) throw new Error(`No ${key} on ${state}.`);
 }
 
 /** Walk `path` without triggering getters, factories, or suspense; `strict` throws for a key an instance lacks. */

@@ -3,7 +3,7 @@ import { listener, observer } from '@expressive/mvc/observable';
 import { jsx, onElement } from '@expressive/jsx/jsx-runtime';
 
 import { journal, note, noteCall, noteCaught, noteDestroy, notePatch, type Frame, type Query } from './journal';
-import { entries, known, parsePath, project, serialize, walk, type Select } from './serialize';
+import { entries, known, member, parsePath, project, serialize, walk, type Select } from './serialize';
 import { bracket } from './bracket';
 import { tick, unreached, unsettled, type Act } from './settle';
 import { forget, register, seen, type TypeInfo } from './types';
@@ -493,17 +493,24 @@ export function set(address: string, value: unknown): void {
 }
 
 /**
- * Call a method by address - label, id, or owner path; resolves to its result, serialized.
+ * Call an instance's method by address - label, id, or owner path; resolves to its result, serialized.
  *
- * Throws `No method at …` when the key is not a function.
+ * Throws `No method at …` for anything else, running no getter to find out.
  */
 export async function call(address: string, ...args: unknown[]): Promise<unknown> {
-  const found = locate(address);
-  const method = found?.owner[found.key];
+  const { owner, key = '' } = locate(address) || {};
+  const method = owner instanceof Model && methodOf(owner, key);
 
   if (typeof method !== 'function') throw new Error(`No method at ${address}.`);
 
-  return serialize(await method.apply(found!.owner, args));
+  return serialize(await method.apply(owner, args));
+}
+
+function methodOf(state: Model, key: string): unknown {
+  const { get, value } = member(state, key) || {};
+  const binds = get && unbind(get) !== get;
+
+  return binds ? (state as unknown as Record<string, unknown>)[key] : value || entries(state).get(key);
 }
 
 /** The object holding the last key of an address, and that key. */
