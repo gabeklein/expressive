@@ -85,11 +85,30 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 ## Commands
 
 ```
-expressive dev                 dev server; a server edit reloads all of the app's server modules, state included
+expressive dev                 dev server; an edit runs that file and its importers again, keeping Models
 expressive dev --port <n>
 expressive dev build           dist/server/index.js
 node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
+
+### Server edits in dev
+
+A save runs that file again and the files importing it, no others. Variables there start over. A Model made at a file's top level with `X.new()` keeps its state, runs edited methods, and has its listeners registered once.
+
+A Model starts over - destroyed, then made again - when:
+
+- its fields, constructor or `new()` changed, or a value they read did. A function imported from a file that ran again counts as changed;
+- it holds an instance of a class that started over;
+- its arguments changed, or include a function;
+- its file runs again and its class has `#private` members, is a `const X = class`, or imports in a cycle with another file.
+
+The terminal names what started over.
+
+- Keep state in a Model - a `Map` or variable at a file's top level starts over with it, and so does `new X()`.
+- Return cleanup from `new()`. A timer or socket outside a Model stops with `import.meta.hot?.dispose(() => clearInterval(timer))`.
+- An edit to a table's fields makes its connection again. Rows stay in `Memory`, SQLite files and database servers; in-memory SQLite and PGlite start empty. A SQL transaction open at that moment fails.
+- While a file fails to run, routes using it fail and all state stays.
+- A change to `.env` or the Vite config restarts the server, state included; an installed package needs that done by hand. `server.hmr: false` in a Vite config turns all of this off.
 
 A root `server.ts` replaces the built entry. It imports the app from `@expressive/dev/fetch` (`{ fetch(request, env?, ctx?) }`) or `@expressive/dev/node` (a Node listener), which exist only in a build.
 

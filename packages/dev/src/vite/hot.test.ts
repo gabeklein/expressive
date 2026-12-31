@@ -1,0 +1,526 @@
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+import { createLogger, createServer } from "vite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { hotRunner, serverHot, type HotRunner } from "./hot";
+
+const PACKAGES = fileURLToPath(new URL("../../../", import.meta.url));
+const MVC = `import { Model } from "@expressive/mvc";\n`;
+
+const done: (() => unknown)[] = [];
+
+let seen: Record<string, any>;
+
+beforeEach(() => {
+  (globalThis as any).seen = seen = {};
+});
+
+afterEach(async () => {
+  while (done.length) await done.pop()!();
+});
+
+/** Serves `files`, on mvc's source - or `installed`, as an app has it, so that servers share one copy. */
+async function app(files: Record<string, string>, installed = false, root = realpathSync(mkdtempSync(join(tmpdir(), "hot-")))) {
+  const logs: string[] = [];
+  const log = (line: string) => void logs.push(stripVTControlCharacters(line).split("\n")[0]);
+  const write = (file: string, text: string) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  };
+
+  for (const file in files) write(file, files[file]);
+
+  let hot: HotRunner;
+
+  const server = await createServer({
+    root,
+    configFile: false,
+    customLogger: { ...createLogger("silent"), info: log, error: log },
+    plugins: [
+      serverHot(),
+      {
+        name: "reload",
+        hotUpdate(update) {
+          if (this.environment.name !== "ssr") return;
+
+          hot.reload(update);
+          return [];
+        },
+      },
+    ],
+    environments: { ssr: { resolve: { external: installed ? ["@expressive/mvc", "@expressive/mvc/hot"] : [] } } },
+    resolve: {
+      alias: installed ? [] : [
+        { find: /^@expressive\/([^/]+)$/, replacement: `${PACKAGES}$1/src` },
+        { find: /^@expressive\/([^/]+)\/(.+)$/, replacement: `${PACKAGES}$1/src/$2` },
+      ],
+    },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { watch: null, middlewareMode: true, ws: false },
+  });
+
+  hot = hotRunner(server.environments.ssr);
+  done.push(() => server.close(), () => hot.close(), () => rmSync(root, { recursive: true, force: true }));
+
+  const emit = (file: string, event = "change") => void server.watcher.emit(event, join(root, file));
+
+  return {
+    hot,
+    root,
+    logs,
+    load: (file: string) => hot.import(join(root, file)),
+    emit,
+    write,
+    /** Replaces `from` in a file, and resolves the line logged once its reload is over. */
+    async edit(file: string, from: string, to: string) {
+      const before = logs.length;
+      const text = readFileSync(join(root, file), "utf8");
+
+      expect(text).toContain(from);
+      write(file, text.replace(from, to));
+      emit(file);
+      await vi.waitFor(() => expect(logs.length).toBeGreaterThan(before), { timeout: 5000, interval: 5 });
+
+      return logs.at(-1)!.replace(/\d+ms/, "0ms");
+    },
+  };
+}
+
+describe("reload", () => {
+  it("will run the edited file and those importing it, and no others", async () => {
+    const { load, edit } = await app({
+      "word.ts": `export const word = "one";`,
+      "a.ts": `import { word } from "./word"; let hits = 0; export const hit = () => word + ++hits;`,
+      "b.ts": `let hits = 0; export const hit = () => ++hits;`,
+    });
+
+    const a = await load("a.ts");
+    const b = await load("b.ts");
+
+    expect([a.hit(), a.hit(), b.hit()]).toEqual(["one1", "one2", 1]);
+    expect(await edit("word.ts", "one", "two")).toBe("ran again word.ts with 1 importing it in 0ms");
+    expect([(await load("a.ts")).hit(), (await load("b.ts")).hit()]).toEqual(["two1", 2]);
+  });
+
+  it("will run an app which has no mvc of its own", async () => {
+    const { load, edit, logs } = await app({ "a.ts": `export class A { n = 1; }`, "b.ts": `import { A } from "./a"; export const { n } = new A();` }, true);
+
+    expect((await load("b.ts")).n).toBe(1);
+    expect(await edit("a.ts", "1", "2")).toBe("ran again a.ts with 1 importing it in 0ms");
+    expect((await load("b.ts")).n).toBe(2);
+    expect(logs).toHaveLength(1);
+  });
+
+  it("will ignore a file no module came from", async () => {
+    const { load, edit, emit, logs, write } = await app({ "a.ts": `export const a = 1;`, "b.ts": `export const b = 1;` });
+
+    await load("a.ts");
+    write("b.ts", "export const b = 2;");
+    emit("b.ts");
+
+    expect(await edit("a.ts", "1", "2")).toBe("ran again a.ts in 0ms");
+    expect(logs).toHaveLength(1);
+  });
+
+  it("will keep what was held while code fails, and go on once it runs", async () => {
+    const { load, edit } = await app({
+      "word.ts": `export const word = "one";`,
+      "count.ts": `${MVC}import { word } from "./word";
+        class Count extends Model { n = 0; next() { return word + ++this.n; } }
+        export const count = Count.new();
+        count.get(() => { seen.effects = (seen.effects || 0) + 1; return () => void seen.effects--; });
+        if (word == "bad") throw new Error("broke");`,
+    });
+
+    expect((await load("count.ts")).count.next()).toBe("one1");
+
+    expect(await edit("word.ts", `"one"`, `"one`)).toMatch(/^word\.ts changed, and the server's code no longer runs\. What it held stays\./);
+    await expect(load("count.ts")).rejects.toThrow();
+    expect(await edit("word.ts", `"one`, `"bad"`)).toMatch(/Error: broke$/);
+    expect(seen.effects).toBe(1);
+    expect(await edit("word.ts", "bad", "two")).toBe("ran again word.ts with 1 importing it in 0ms");
+    expect((await load("count.ts")).count.next()).toBe("two2");
+    expect(seen.effects).toBe(1);
+  });
+
+  it("will run a module that failed on its first load once an edit fixes what it imports", async () => {
+    const { load, edit } = await app({ "word.ts": `export const word = "one`, "a.ts": `export { word } from "./word";` });
+
+    await expect(load("a.ts")).rejects.toThrow();
+    await edit("word.ts", `"one`, `"one"`);
+    expect((await load("a.ts")).word).toBe("one");
+  });
+
+  it("will dispose of what a module says to before it runs again", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { load, edit } = await app({
+      "a.ts": `seen.open = (seen.open || 0) + 1; import.meta.hot!.dispose(() => { seen.open--; if (seen.bad) throw seen.bad; }); export const a = 1;`,
+    });
+
+    await load("a.ts");
+    await edit("a.ts", "a = 1", "a = 2");
+    expect(seen.open).toBe(1);
+
+    seen.bad = new Error("no");
+    await edit("a.ts", "a = 2", "a = 3");
+    expect((await load("a.ts")).a).toBe(3);
+    expect(error.mock.calls).toEqual([[seen.bad]]);
+    error.mockRestore();
+  });
+
+  it("will let go of a deleted file", async () => {
+    const { load, emit, root, logs } = await app({
+      "a.ts": `${MVC}class A extends Model { protected new() { return () => void (seen.gone = true); } } A.new(); export {};`,
+      "b.ts": `export const b = 1;`,
+    });
+
+    await load("a.ts");
+    await load("b.ts");
+
+    for (const file of ["b.ts", "a.ts"]) {
+      rmSync(join(root, file));
+      emit(file, "unlink");
+      await vi.waitFor(() => expect(logs.at(-1)).toContain(file));
+    }
+
+    expect(seen.gone).toBe(true);
+    expect(logs.every(line => line.startsWith("ran again"))).toBe(true);
+  });
+
+  it("will drop a run an edit overtakes while it loads, and what it made", { timeout: 10_000 }, async () => {
+    const { load, edit, emit, write } = await app({
+      "a.ts": `${MVC}class A extends Model { at = seen.runs = (seen.runs || 0) + 1; protected new() { return () => void (seen.gone ||= []).push(this.at); } }
+        export const kept = A.new();
+        export const word = "one";`,
+    });
+
+    await load("a.ts");
+
+    const slow = `${MVC}class A extends Model { at = seen.runs = (seen.runs || 0) + 1; protected new() { return () => void (seen.gone ||= []).push(this.at); } }
+        export const kept = A.new();
+        export const extra = A.new();
+        kept.get(() => () => void (seen.stopped = true));
+        await new Promise(resolve => (seen.go = resolve));
+        if (seen.fail) throw new Error("late");`;
+
+    write("a.ts", slow);
+    emit("a.ts");
+    await vi.waitFor(() => expect(seen.go).toBeDefined());
+
+    const first = seen.go;
+
+    write("a.ts", slow + "\n");
+    emit("a.ts");
+    await vi.waitFor(() => expect(seen.go).not.toBe(first), { timeout: 3000 });
+
+    const second = seen.go;
+
+    await edit("a.ts", slow, `${MVC}class A extends Model { at = seen.runs = (seen.runs || 0) + 1; protected new() { return () => void (seen.gone ||= []).push(this.at); } } export const kept = A.new(); export const word = "two";`);
+
+    first();
+    await vi.waitFor(() => expect(seen.gone).toEqual([2]));
+    seen.fail = true;
+    second();
+
+    const { kept, word } = await load("a.ts");
+
+    expect([kept.at, word, kept.get(null)]).toEqual([1, "two", false]);
+  });
+});
+
+describe("Models", () => {
+  const COUNT = `${MVC}
+    import { data, step } from "./data";
+    const from = () => data.start[0];
+    export class Count extends Model {
+      n = from();
+      protected new() { seen.live = (seen.live || 0) + 1; return () => void seen.live--; }
+      next() { return "old" + (this.n += step) + (this instanceof Count); }
+    }
+    export const count = Count.new();
+    count.set(() => { seen.sets = (seen.sets || 0) + 1; });
+    Count.on({ catch() {} });`;
+  const DATA = `export const data = { start: [0] }; export const step = 1; export const other = 1;`;
+
+  it("will keep one made at a module's top level through a method edit, its listeners registered once", async () => {
+    const { load, edit } = await app({ "count.ts": COUNT, "data.ts": DATA });
+    const { count } = await load("count.ts");
+
+    count.next();
+    await edit("count.ts", '"old"', '"new"');
+
+    const after = await load("count.ts");
+
+    expect(after.count).toBe(count);
+    expect(after.count).toBeInstanceOf(after.Count);
+
+    await new Promise(resolve => setTimeout(resolve));
+    seen.sets = 0;
+    expect(count.next()).toBe("new2true");
+    await vi.waitFor(() => expect(seen.sets).toBe(1));
+    expect(seen.live).toBe(1);
+  });
+
+  it("will keep one when what a field reads runs again unchanged, and start it over when that changes", async () => {
+    const { load, edit } = await app({ "count.ts": COUNT, "data.ts": DATA });
+    const { count } = await load("count.ts");
+
+    count.next();
+    expect(await edit("data.ts", "other = 1", "other = 2")).toBe("ran again data.ts with 1 importing it in 0ms");
+    expect((await load("count.ts")).count.next()).toBe("old2true");
+
+    expect(await edit("data.ts", "[0]", "[5]")).toBe("ran again data.ts with 1 importing it in 0ms - started over: Count");
+    expect(count.get(null)).toBe(true);
+    expect((await load("count.ts")).count.next()).toBe("old6true");
+
+    await edit("data.ts", "[5]", "[5, 6]");
+    expect((await load("count.ts")).count.next()).toBe("old6true");
+    expect(seen.live).toBe(1);
+  });
+
+  it("will start over with other arguments, a function among them, and keep it with the same", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}class A extends Model { n = 0; run = () => {}; }
+        export const plain = A.new({ n: 1 }); export const calls = A.new({ run: () => {} }); export const word = 1;`,
+    });
+
+    const { plain, calls } = await load("a.ts");
+
+    expect(await edit("a.ts", "word = 1", "word = 2")).toMatch(/started over: A$/);
+
+    const next = await load("a.ts");
+
+    expect(next.plain).toBe(plain);
+    expect(next.calls).not.toBe(calls);
+    expect(calls.get(null)).toBe(true);
+
+    await edit("a.ts", "{ n: 1 }", "{ n: 2 }");
+    expect((await load("a.ts")).plain.n).toBe(2);
+  });
+
+  it("will keep Steps while they wait, and run on with the edit", async () => {
+    const { load, edit } = await app({
+      "job.ts": `import { Steps } from "@expressive/steps";
+        class Job extends Steps { said = ""; async run() { this.first(); await this; return this.said; } async first() { await new Promise<void>(resolve => (seen.go = resolve)); this.say(); } say() { this.said = "old"; } }
+        export const job = Job.new();`,
+    });
+    const { job } = await load("job.ts");
+    const said = job.run();
+
+    await vi.waitFor(() => expect(seen.go).toBeDefined());
+    await edit("job.ts", '"old"', '"new"');
+    expect((await load("job.ts")).job).toBe(job);
+    seen.go();
+    expect(await said).toBe("new");
+  });
+
+  it("will destroy one no longer made, and make another where one was destroyed", async () => {
+    const { load, edit } = await app({ "a.ts": `${MVC}class A extends Model {} export const a = A.new(); export const b = A.new();` });
+    const { a, b } = await load("a.ts");
+
+    a.set(null);
+    await edit("a.ts", "export const b = A.new();", "");
+
+    expect((await load("a.ts")).a).not.toBe(a);
+    expect(b.get(null)).toBe(true);
+  });
+
+  it("will log one that fails to end, and go on", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { load, edit } = await app({ "a.ts": `${MVC}class A extends Model { n = 1; [Symbol.for("@expressive/mvc.retire")]() { throw seen.reason; } } export const a = A.new();` });
+
+    seen.reason = new Error("stuck");
+    await load("a.ts");
+    await edit("a.ts", "n = 1", "n = 2");
+
+    expect((await load("a.ts")).a.n).toBe(2);
+    expect(error).toHaveBeenCalledWith(seen.reason);
+    error.mockRestore();
+  });
+
+  it("will start over what holds one whose fields changed, wherever it was made", async () => {
+    const holders = `${MVC}
+      export class Holder extends Model { held: any = undefined; _own: any = undefined; get double() { return seen.read = true; } }
+      export const holders = Array.from({ length: 9 }, (_, i) => Holder.new({}));
+      export class Late extends Model { held: any = undefined }
+      export const late = Late.new();`;
+    const { load, edit } = await app({
+      "part.ts": `${MVC}export class Part extends Model { n = 1; }`,
+      "child.ts": `import { Part } from "./part"; export class Child extends Part {}`,
+      "holders.ts": holders,
+      "main.ts": `import "./child"; export const lazy = () => import("./lazy");`,
+      "lazy.ts": `${MVC}import { Part } from "./part"; class Box extends Model { part: any; } export const box = Box.new(); box.part ||= Part.new();`,
+    });
+
+    const { Child } = await load("child.ts");
+    const { holders: all, late } = await load("holders.ts");
+    const { box } = await (await load("main.ts")).lazy();
+    const loop: any = { list: [] };
+
+    loop.self = loop;
+    [all[0].held, all[1].held, all[2].held, all[3].held, all[4]._own, all[5].held, all[6].held, all[7].held] =
+      [Child.new(), new Map([["a", Child.new()]]), new Set([Child.new()]), { in: [Child.new()] }, Child.new(), Child, loop, new Date()];
+
+    expect(await edit("part.ts", "n = 1", "n = 2")).toMatch(/started over: Part, Child, Holder$/);
+
+    const next = (await load("holders.ts")).holders;
+
+    expect(all.map((holder: any, i: number) => holder === next[i])).toEqual([false, false, false, false, false, false, true, true, true]);
+    expect((await load("holders.ts")).late).toBe(late);
+    expect(all[0].held.get(null)).toBe(true);
+    expect(seen.read).toBeUndefined();
+
+    expect(box.get(null)).toBe(true);
+    expect((await (await load("main.ts")).lazy()).box.part.n).toBe(2);
+  });
+
+  it("will start over one that takes hold of an instance replaced each time it is made", async () => {
+    const { load, edit } = await app({
+      "part.ts": `${MVC}export class Part extends Model { n = 1; } export const make = () => Part.new();`,
+      "box.ts": `${MVC}class Box extends Model { part = seen.part; } export const box = Box.new();`,
+    });
+
+    seen.part = (await load("part.ts")).make();
+    await load("box.ts");
+    expect(await edit("part.ts", "n = 1", "n = 2")).toBe("ran again part.ts in 0ms - started over: Part, Box");
+  });
+
+  it("will leave holders until all code runs, and report one that fails as it runs again", async () => {
+    const { load, edit } = await app({
+      "part.ts": `${MVC}export class Part extends Model { n = 1; }`,
+      "box.ts": `${MVC}class Box extends Model { part: any = undefined; } export const box = Box.new(); if (seen.bad) throw new Error("no box");`,
+      "other.ts": `import "node:path"; export const other = 1; if (seen.bad) throw new Error("no other");`,
+    });
+
+    const { box } = await load("box.ts");
+
+    box.part = (await load("part.ts")).Part.new();
+    await load("other.ts");
+    seen.bad = true;
+    expect(await edit("other.ts", "other = 1", "other = 2")).toMatch(/no other$/);
+    expect(await edit("part.ts", "n = 1", "n = 2")).toMatch(/no other$/);
+    expect((await load("part.ts")).Part.new().n).toBe(2);
+    expect(box.part.n).toBe(1);
+
+    seen.bad = false;
+    await edit("other.ts", "other = 2", "other = 3");
+    expect((await load("box.ts")).box).not.toBe(box);
+
+    (await load("box.ts")).box.part = (await load("part.ts")).Part.new();
+    seen.bad = true;
+    expect(await edit("part.ts", "n = 2", "n = 3")).toMatch(/no box$/);
+    seen.bad = false;
+    expect(await edit("box.ts", "no box", "none")).toMatch(/^ran again box.ts/);
+  });
+
+  it("will start over what a module loaded later finds changed", async () => {
+    const { load, edit } = await app({
+      "limit.ts": `export const limit = 1;`,
+      "main.ts": `import "./limit"; export const lazy = () => import("./part");`,
+      "part.ts": `${MVC}import { limit } from "./limit"; export class Part extends Model { n = limit; } export const { n } = Part.new();`,
+      "holder.ts": `${MVC}class Holder extends Model { part: any = undefined; } export const holder = Holder.new();`,
+    });
+
+    const { holder } = await load("holder.ts");
+
+    holder.part = (await (await load("main.ts")).lazy()).Part.new();
+    await edit("limit.ts", "1", "2");
+    expect((await load("holder.ts")).holder).toBe(holder);
+
+    expect((await load("part.ts")).n).toBe(2);
+    expect((await load("holder.ts")).holder).not.toBe(holder);
+  });
+
+  it("will start classes over in an import cycle, as one there can't tell what the other became", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}import { B } from "./b"; export class A extends Model { of = () => B; hi() { return "old"; } } export const a = A.new();`,
+      "b.ts": `${MVC}import { A } from "./a"; export class B extends Model { of = () => A; }`,
+    });
+    const { a, A } = await load("a.ts");
+
+    await edit("a.ts", "old", "new");
+
+    const next = await load("a.ts");
+
+    expect([a.get(null), next.a.hi(), next.A === A, next.a.of().new().of() === next.A]).toEqual([true, "new", false, true]);
+  });
+
+  it("will destroy all it holds as the server closes, and match none with the next server's", async () => {
+    const { hot, load } = await app({ "count.ts": COUNT, "data.ts": DATA });
+    const { count } = await load("count.ts");
+
+    hot.close();
+    expect([count.get(null), seen.live]).toEqual([true, 0]);
+  });
+
+  it("will keep to its own where another server runs the same files, as one does while restarting", async () => {
+    const files = { "count.ts": COUNT, "data.ts": DATA };
+    const first = await app(files, true);
+
+    mkdirSync(join(first.root, "node_modules/@expressive"), { recursive: true });
+    symlinkSync(join(PACKAGES, "mvc"), join(first.root, "node_modules/@expressive/mvc"));
+
+    const { count } = await first.load("count.ts");
+    const next = await app(files, true, first.root);
+    const other = await next.load("count.ts");
+
+    expect(other.count).not.toBe(count);
+    expect(other.Count).not.toBe(count.constructor);
+    expect(await next.edit("count.ts", "n = from();", "n = from(); m = 1;")).toMatch(/started over: Count$/);
+    expect([count.get(null), (await next.load("count.ts")).count.m, seen.live]).toEqual([false, 1, 2]);
+  });
+
+  it("will keep them in a module renewed", async () => {
+    const { hot, load, root } = await app({ "count.ts": COUNT, "data.ts": DATA });
+    const before = await load("count.ts");
+
+    await hot.renew([join(root, "count.ts")]);
+
+    const after = await load("count.ts");
+
+    expect(after).not.toBe(before);
+    expect(after.count).toBe(before.count);
+  });
+});
+
+describe("classes", () => {
+  it("will have a kept class's methods name it, however they write it", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}
+        export class Tree extends Model {
+          word() { return "old"; }
+          pack() { return { Tree }.Tree; }
+          unpack(from: any) { const { Tree = 1 } = from; return Tree; }
+          given(Tree: any) { return Tree; }
+          dotted(from: any) { return from.Tree + from["Tree"]; }
+        }
+        export const Other = class extends Model {}; 
+        export const { length } = "four", list = [1];
+        export default class extends Model {}
+        function used() {}
+        export default interface X {}
+        export { used };`.replace("export default interface X {}", ""),
+    });
+    const { Tree, Other } = await load("a.ts");
+    const tree = Tree.new();
+
+    await edit("a.ts", '"old"', '"new"');
+
+    const next = await load("a.ts");
+
+    expect(next.Tree).toBe(Tree);
+    expect(next.Other).not.toBe(Other);
+    expect([tree.word(), tree.pack() === Tree, tree.unpack({}), tree.unpack({ Tree: 2 }), tree.given(3), tree.dotted({ Tree: 4 })]).toEqual(["new", true, 1, 2, 3, 8]);
+  });
+
+  it("will leave a module with none as it is", async () => {
+    const { load } = await app({ "a.ts": `const name = "class"; export { name };`, "b.json": `{ "class": 1 }` });
+
+    expect((await load("a.ts")).name).toBe("class");
+    expect((await load("b.json")).default).toEqual({ class: 1 });
+  });
+});

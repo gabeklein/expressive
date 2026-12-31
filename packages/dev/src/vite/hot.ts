@@ -1,0 +1,536 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { styleText } from "node:util";
+import { createServerModuleRunner, type DevEnvironment, type HotUpdateOptions, type Plugin } from "vite";
+import { ESModulesEvaluator, type EvaluatedModuleNode, type ModuleRunner } from "vite/module-runner";
+
+type Node = { type: string; start: number; end: number; [key: string]: any };
+type Class = Function & { new: (...args: unknown[]) => any };
+type Stop = () => unknown;
+
+/** What a server module's code calls after each class it declares, for the class to go on with. */
+type Take = (name: string, type: Class, text: string, uses: (() => unknown)[]) => Class;
+
+interface Made {
+  state: any;
+  args: unknown[];
+}
+
+/** One run of a module: the Models it made at its top level, by class and order, and what removes its listeners. */
+interface Run {
+  made: Map<string, Made>;
+  /** Those of the last run not made again yet. */
+  rest: Map<string, Made>;
+  count: Map<string, number>;
+  stops: Stop[];
+  running: boolean;
+  host: Host;
+}
+
+interface Host {
+  made(run: Run, type: Class, args: unknown[], make: () => any): any;
+}
+
+type Update = Pick<HotUpdateOptions, "type" | "file" | "modules">;
+
+export interface HotRunner {
+  import(url: string): Promise<any>;
+  /** Runs what `update` changed again, with every module importing it. */
+  reload(update: Update): void;
+  /** Has modules run again when next imported, with those importing them. */
+  renew(ids: string[]): Promise<unknown>;
+  /** Destroys every Model its modules hold, and removes their listeners. */
+  close(): void;
+}
+
+/** Loads the copy of mvc the app's modules do, or else this package's. */
+const ENTRY = "/.expressive/hot.ts";
+const FALLBACK = `${fileURLToPath(import.meta.url)}?hot`;
+
+export const SERVER_HOT = "expressive:server-hot";
+
+const RETIRE = Symbol.for("@expressive/mvc.retire");
+const OWN = Symbol.for("@expressive/mvc.own");
+
+const runs = new AsyncLocalStorage<Run>();
+const installed = new WeakSet<object>();
+
+let servers = 0;
+
+const running = () => {
+  const run = runs.getStore();
+
+  return run?.running ? run : undefined;
+};
+
+const own = (stop: Stop) => void running()?.stops.push(stop);
+
+/** Has `Model` match what a module makes and registers at its top level with the module's last run. */
+function install(Model: any) {
+  if (installed.has(Model)) return;
+
+  installed.add(Model);
+  (globalThis as any)[OWN] = own;
+
+  const create = Model.new;
+  const { on } = Model;
+
+  Model.new = function (this: Class, ...args: unknown[]) {
+    const run = running();
+    const make = () => create.apply(this, args);
+
+    return run ? run.host.made(run, this, args, () => runs.exit(make)) : make();
+  };
+
+  Model.on = function (...args: unknown[]) {
+    const stop = on.apply(this, args);
+
+    own(stop);
+    return stop;
+  };
+
+  for (const key of ["get", "set"]) {
+    const method = Model.prototype[key];
+
+    Object.defineProperty(Model.prototype, key, {
+      configurable: true,
+      writable: true,
+      value(...args: unknown[]) {
+        const out = method.apply(this, args);
+
+        if (typeof out == "function" && args.some(arg => typeof arg == "function")) own(out);
+        return out;
+      },
+    });
+  }
+}
+
+const plain = (value: object) => [Object.prototype, Array.prototype].includes(Object.getPrototypeOf(value));
+
+/** Whether two runs read the same - the same value, or plain data alike. A function made again is another, as what it reads may differ. */
+function same(a: any, b: any): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a != "object" || typeof b != "object" || !plain(a) || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+
+  const keys = Object.keys(a);
+
+  return keys.length === Object.keys(b).length && keys.every(key => key in b && same(a[key], b[key]));
+}
+
+function retire(state: any): ((next: any) => void) | void {
+  if (state.get(null)) return;
+
+  try {
+    if (state[RETIRE]) return state[RETIRE]();
+
+    state.set(null);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+/**
+ * Runs a dev server's modules so that an edit runs its own file again and those importing it, no others.
+ *
+ * A Model such a module makes at its top level with `X.new()` is the live one from its last run, where class and arguments are the same and nothing it holds was replaced.
+ */
+export function hotRunner(environment: DevEnvironment): HotRunner {
+  const { root, logger } = environment.config;
+  const server = ++servers;
+  const last = new Map<string, Run>();
+  /** The run begun last - one overtaken by an edit while it loaded keeps nothing. */
+  const latest = new Map<string, Run>();
+  const roots = new Set<string>();
+  const broken = new Set<string>();
+  const loading = new Set<Promise<unknown>>();
+  const replaced = new Set<Function>();
+  const live = new Set<WeakRef<any>>();
+  const facts = new Map<string, { text: string; uses: unknown[] }>();
+  const over = new Set<string>();
+
+  let Model: any;
+  let accept: undefined | ((id: string, classes: Record<string, Class>, replace?: string[]) => Record<string, Class>);
+  let queue: Promise<unknown> = Promise.resolve();
+  let ready: Promise<void> | undefined;
+
+  const stale = (value: object) => {
+    for (let type = value.constructor; type; type = Object.getPrototypeOf(type)) if (replaced.has(type)) return true;
+  };
+
+  /** Whether `value` is, or holds, an instance of a class replaced - read from what is stored, so nothing lazy starts. */
+  const holds = (value: any, seen = new Set<unknown>()): boolean => {
+    if (typeof value == "function") return replaced.has(value);
+    if (!value || typeof value != "object" || seen.has(value)) return false;
+
+    seen.add(value);
+
+    if (value instanceof Map) return [...value].flat().some(item => holds(item, seen));
+    if (value instanceof Set) return [...value].some(item => holds(item, seen));
+    if (!(value instanceof Model)) return plain(value) && Object.values(value).some(item => holds(item, seen));
+    if (stale(value) || value.get(null)) return !!stale(value);
+
+    return [...Object.keys(value.get()), ...Object.getOwnPropertyNames(value).filter(key => key[0] == "_")].some(key => holds(value[key], seen));
+  };
+
+  const kept = (state: any) => !state.get(null) && !(replaced.size && holds(state));
+
+  const host: Host = {
+    made(run, type, args, make) {
+      const nth = run.count.get(type.name) ?? 0;
+      const key = `${type.name} ${nth}`;
+      const prev = run.rest.get(key);
+
+      run.count.set(type.name, nth + 1);
+      run.rest.delete(key);
+
+      if (prev?.state.constructor === type && same(prev.args, args) && kept(prev.state)) {
+        run.made.set(key, prev);
+        return prev.state;
+      }
+
+      const give = prev && retire(prev.state);
+
+      if (prev) over.add(type.name);
+
+      const state = make();
+
+      if (prev?.state.constructor === type) give?.(state);
+
+      run.made.set(key, { state, args });
+      return state;
+    },
+  };
+
+  const end = (run: Pick<Run, "stops" | "rest">) => {
+    for (const stop of run.stops) stop();
+    for (const { state } of run.rest.values()) retire(state);
+  };
+
+  const evaluator = new (class extends ESModulesEvaluator {
+    async runInlinedModule(context: any, code: string, module?: Readonly<EvaluatedModuleNode>) {
+      const { id } = module!;
+      const before = last.get(id);
+      const run: Run = { made: new Map(), rest: new Map(before?.made), count: new Map(), stops: [], running: true, host };
+
+      const take: Take = (name, type, text, uses) => {
+        const key = `${id} ${name}`;
+        const prior = facts.get(key);
+        const next = {
+          text,
+          uses: uses.map(read => read() ?? Symbol()),
+        };
+
+        facts.set(key, next);
+
+        return accept!(`${server}:${id}`, { [name]: type }, prior && (prior.text !== text || !same(prior.uses, next.uses)) ? [name] : [])[name];
+      };
+
+      latest.set(id, run);
+      if (accept) context.__vite_ssr_import_meta__.expressive = take;
+
+      try {
+        await runs.run(run, () => super.runInlinedModule(context, code));
+      } catch (error) {
+        run.stops.forEach(stop => stop());
+        if (latest.get(id) !== run) throw error;
+
+        broken.add(id);
+        last.set(id, { ...run, made: new Map([...run.rest, ...run.made]), stops: before?.stops ?? [] });
+        throw error;
+      } finally {
+        run.running = false;
+      }
+
+      if (latest.get(id) !== run) return end({ stops: run.stops, rest: new Map([...run.made].filter(([key, { state }]) => before?.made.get(key)?.state !== state)) });
+
+      last.set(id, run);
+      end({ stops: before?.stops ?? [], rest: run.rest });
+    }
+
+    runExternalModule(file: string) {
+      return runs.exit(() => super.runExternalModule(file));
+    }
+  })();
+
+  const runner: ModuleRunner = createServerModuleRunner(environment, { evaluator, hmr: { logger: false } });
+
+  const prepare = async () => {
+    const { mvc, hot } = await runner.import(ENTRY).catch(() => runner.import(FALLBACK));
+
+    broken.clear();
+
+    ({ Model } = mvc);
+    ({ accept } = hot);
+    accept!("", {});
+    install(Model);
+
+    hot.replaced(({ id, name, prev }: { id: string; name: string; prev: Function }) => {
+      if (!id.startsWith(`${server}:`)) return;
+
+      replaced.add(prev);
+      over.add(name);
+    });
+
+    Model.on((state: any) => {
+      const ref = new WeakRef(state);
+
+      live.add(ref);
+      return () => live.delete(ref);
+    });
+  };
+
+  const load = (url: string) => {
+    const loaded = runner.import(url);
+    const settled: Promise<unknown> = loaded.then(() => {}, () => {}).then(() => loading.delete(settled));
+
+    loading.add(settled);
+    return loaded;
+  };
+
+  /** Lets what is loading finish - for a second, as a module may never. */
+  const loaded = () => Promise.race([Promise.all(loading), new Promise(resolve => setTimeout(resolve, 1000).unref())]);
+
+  /** Drops modules and all importing them, each to run again when next imported. */
+  const drop = async (ids: Iterable<string>) => {
+    await loaded();
+
+    const { evaluatedModules: modules, hmrClient } = runner;
+    const { disposeMap, dataMap } = hmrClient!;
+    const dropped = new Set<EvaluatedModuleNode>();
+    const add = (id: string) => {
+      const node = modules.getModuleById(id);
+
+      if (!node || dropped.has(node)) return;
+
+      dropped.add(node);
+      node.importers.forEach(add);
+    };
+
+    for (const id of ids) add(id);
+
+    for (const { url } of dropped) {
+      const dispose = disposeMap.get(url);
+
+      disposeMap.delete(url);
+
+      try {
+        await dispose?.(dataMap.get(url));
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    for (const node of dropped) {
+      node.imports.forEach(id => modules.getModuleById(id)!.importers.delete(node.id));
+      modules.invalidateModule(node);
+      broken.delete(node.id);
+    }
+
+    return dropped.size;
+  };
+
+  const ran = (id: string) => !!runner.evaluatedModules.getModuleById(id)?.promise;
+
+  const rerun = async () => {
+    for (const url of roots) if (!runner.evaluatedModules.getModuleByUrl(url)?.promise) await load(url);
+  };
+
+  /** Runs modules again which hold an instance of a class replaced, so its holder starts over, then destroys such instances left. */
+  const settle = async () => {
+    const again = new Set<string>();
+
+    while (true) {
+      const holding = new Set<string>();
+
+      for (const [id, { made }] of last)
+        for (const [key, { state }] of made)
+          if (!kept(state))
+            if (again.has(id) || !ran(id)) {
+              retire(state);
+              made.delete(key);
+            } else holding.add(id);
+
+      if (!holding.size) break;
+
+      holding.forEach(id => again.add(id));
+      await drop(holding);
+      await rerun();
+    }
+
+    for (const ref of live) {
+      const state = ref.deref();
+
+      if (state && stale(state)) retire(state);
+    }
+
+    replaced.clear();
+  };
+
+  const queued = <T>(step: () => T | Promise<T>): Promise<T> => {
+    const done = queue.then(step);
+
+    queue = done.catch(() => {});
+    return done;
+  };
+
+  const settled = async () => {
+    if (replaced.size) await queued(() => (replaced.size && !broken.size ? settle() : undefined));
+  };
+
+  const forget = (file: string) => {
+    for (const url of roots) if (runner.evaluatedModules.getModuleByUrl(url)?.file === file) roots.delete(url);
+
+    for (const [id, { stops, made }] of last)
+      if (runner.evaluatedModules.getModuleById(id)!.file === file) {
+        end({ stops, rest: made });
+        last.delete(id);
+      }
+  };
+
+  const reload = async ({ type, file, modules }: Update) => {
+    const start = performance.now();
+    const at = relative(root, file);
+    const count = await queued(() => drop([...modules.map(({ id }) => id!), ...broken]));
+
+    if (!count) return;
+    if (type === "delete") forget(file);
+
+    try {
+      await rerun();
+      await settled();
+    } catch (error) {
+      return logger.error(`${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}`, { timestamp: true });
+    }
+
+    const importers = count > 1 ? ` with ${count - 1} importing it` : "";
+    const fresh = over.size ? ` - started over: ${[...over].join(", ")}` : "";
+
+    over.clear();
+    logger.info(`${styleText("green", "ran again")} ${at}${importers} in ${Math.round(performance.now() - start)}ms${fresh}`, { timestamp: true });
+  };
+
+  return {
+    async import(url) {
+      await (ready ??= prepare());
+      await queue;
+      roots.add(url);
+
+      const module = await load(url);
+
+      await settled();
+      return module;
+    },
+    reload: update => void reload(update),
+    renew: ids => queued(() => drop(ids)),
+    close() {
+      for (const { stops, made } of last.values()) end({ stops, rest: made });
+      last.clear();
+    },
+  };
+}
+
+const TOP = /^(Export(Named|Default)Declaration|ClassDeclaration|VariableDeclaration|FunctionDeclaration)$/;
+
+/** Calls `see` with each node in `node`, names of members and properties left out. */
+function walk(node: any, see: (node: Node) => boolean | void): void {
+  if (Array.isArray(node)) return node.forEach(each => walk(each, see));
+  if (!node || typeof node != "object" || see(node)) return;
+
+  for (const [key, value] of Object.entries(node)) if (value && typeof value == "object" && (node.computed || (key != "key" && key != "property"))) walk(value, see);
+}
+
+function named(node: unknown): Set<string> {
+  const found = new Set<string>();
+
+  walk(node, ({ type, name }) => void (type === "Identifier" && found.add(name)));
+  return found;
+}
+
+/** Members a patch carries to live instances - a change to any other replaces the class. */
+const carried = (member: Node) => member.type === "MethodDefinition" && member.kind !== "constructor" && !member.computed && !(member.key.name === "new" && !member.static);
+
+/** What a class makes its instances from. */
+const makes = (type: Node): Node[] => [type.superClass, ...type.decorators, ...type.body.body.filter((member: Node) => !carried(member))].filter(Boolean);
+
+/**
+ * Gives each class of a server module its last run's identity right where it is declared, so a line below - a table's connection, a Model made - has the one that stays.
+ *
+ * With it goes what tells whether its fields changed: the source of all they use in the module, and the values they import.
+ */
+export function serverHot(): Plugin {
+  return {
+    name: SERVER_HOT,
+    apply: "serve",
+    enforce: "post",
+    applyToEnvironment: ({ name, config }) => name === "ssr" && config.server.hmr !== false,
+    configResolved({ plugins }) {
+      for (const plugin of plugins) if (/^@expressive\/\w+:hot$/.test(plugin.name)) plugin.applyToEnvironment = ({ config }) => config.consumer === "client";
+    },
+    resolveId: id => (id === ENTRY || id === FALLBACK ? id : undefined),
+    load: id => (id === ENTRY || id === FALLBACK ? `import * as mvc from "@expressive/mvc";import * as hot from "@expressive/mvc/hot";export { mvc, hot };` : undefined),
+    transform(code, id) {
+      if (!/\.[cm]?[jt]sx?$/.test(id.split("?")[0]) || id.includes("/node_modules/") || !code.includes("class")) return;
+
+      const { body } = this.parse(code) as unknown as { body: Node[] };
+      const locals = new Map<string, { text: string; names: Set<string> }>();
+      const imports = new Set<string>();
+      const classes: { name: string; type: Node; end: number }[] = [];
+      const note = (name: string, nodes: Node[]) => void locals.set(name, { text: nodes.map(({ start, end }) => code.slice(start, end)).join("\n"), names: named(nodes) });
+
+      for (const top of body) {
+        if (top.type === "ImportDeclaration") for (const { local } of top.specifiers) imports.add(local.name);
+        if (!TOP.test(top.type)) continue;
+
+        const node: Node = top.declaration ?? top;
+        const add = (name: string, type: Node, kept: boolean) => {
+          note(name, makes(type));
+          if (kept) classes.push({ name, type, end: top.end });
+        };
+
+        if (node.type === "ClassDeclaration" && node.id) add(node.id.name, node, true);
+        else if (node.type === "FunctionDeclaration" && node.id) note(node.id.name, [node]);
+        else if (node.type === "VariableDeclaration")
+          for (const one of node.declarations)
+            if (one.init?.type === "ClassExpression" && one.id.type === "Identifier") add(one.id.name, one.init, node.kind !== "const");
+            else for (const name of named(one.id)) note(name, [one]);
+      }
+
+      if (!classes.length) return;
+
+      const edits: { start: number; end: number; text: string }[] = [{ start: 0, end: 0, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` }];
+
+      for (const { name, type, end } of classes) {
+        const used = new Set([name]);
+
+        for (const each of used) locals.get(each)?.names.forEach(name => used.add(name));
+
+        const text = createHash("sha256").update([...used].map(each => locals.get(each)?.text).join("\n")).digest("base64url");
+        const reads = [...used].filter(each => imports.has(each) && !locals.has(each)).map(each => `() => ${each}`);
+
+        edits.push({ start: end, end, text: `;__kept_${name} = ${name} = import.meta.expressive?.("${name}", ${name}, "${text}", [${reads}]) ?? ${name};` });
+
+        const own = (node: unknown) =>
+          walk(node, node => {
+            if (node.type === "Property" && node.shorthand && named(node.value).has(name)) {
+              const { start } = node;
+
+              edits.push({ start, end: start, text: `${node.key.name}: ` });
+              own(node.value);
+              return true;
+            }
+            if (node.type === "Identifier" && node.name === name) edits.push({ start: node.start, end: node.end, text: `__kept_${name}` });
+          });
+
+        for (const member of type.body.body) if (carried(member)) own(member.value);
+      }
+
+      let out = code;
+
+      for (const { start, end, text } of edits.sort((a, b) => b.start - a.start || b.end - a.end)) out = out.slice(0, start) + text + out.slice(end);
+
+      return { code: out, map: null };
+    },
+  };
+}

@@ -1604,20 +1604,31 @@ Memory.new({ User, Post });
 
 export * from './tables';
 `,
+    'api/visits.ts': `import { Model } from '@expressive/mvc';
+
+class Visits extends Model {
+  count = 0;
+}
+
+export const visits = Visits.new();
+`,
     'api/label.ts': `export const label = 'one';
 `,
     'api/(posts).ts': `import { Query } from '@expressive/orm';
 import { inserted, Post, User } from './db';
 import { label } from './label';
+import { visits } from './visits';
 
 export const GET = async () => {
   inserted.length = 0;
   await Post.insert({ author: await User.insert({ name: 'ada' }) });
 
   const [name] = await Query(where => (where(Post).author as any).name);
-  const { author } = await Post.one();
+  const { author } = await Post.get(1);
 
-  return [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label].join();
+  const answer = [name, author.greet(), author instanceof User, Object.keys(author.columns).join('+'), inserted.length, label].join();
+
+  return [answer, await Post.count(), ++visits.count].join(' ');
 };
 `,
     'app/index.tsx': `export const Page = () => <h1>hi</h1>;
@@ -1642,10 +1653,17 @@ export const GET = async () => {
   const { port } = vite.httpServer!.address() as { port: number };
   let edited = 'nothing';
   let reply = '';
+  let served = 0;
 
   const answers = async (expected: string) => {
     const response = await fetch(`http://127.0.0.1:${port}/api/posts`);
-    return (reply = `${response.status} ${await response.text()}`) == `200 ${expected}`;
+    const [status, answer, ...counts] = (reply = `${response.status} ${await response.text()}`).split(' ');
+
+    if (`${status} ${answer}` != `200 ${expected}`) return false;
+    if (counts.some(count => Number(count) <= served)) throw new Error(`rows or a Model started over after ${served} requests`);
+
+    served = Math.min(...counts.map(Number));
+    return true;
   };
   const edit = async (what: string, file: string, from: string, to: string, expected: string) => {
     const path = join(dir, file);
@@ -1663,7 +1681,7 @@ export const GET = async () => {
     await edit('another module', 'api/label.ts', 'one', 'two', 'ada,new,true,id+name+bio,1,two');
 
     ok = true;
-    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field and another module, a relation queried and a hook run once after each');
+    console.log('PASS [server] api/ tables edited apart from their connection - a method, a field and another module, a relation queried and a hook run once after each, with every row and an unrelated Model kept');
   } catch (error) {
     console.log(`FAIL [server] api/ tables, ${edited} edited - ${error instanceof Error ? error.message : error}, last reply: ${reply}`);
   } finally {

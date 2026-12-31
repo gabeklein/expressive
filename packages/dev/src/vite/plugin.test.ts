@@ -459,7 +459,7 @@ describe("vite host", () => {
       plugins = () => [[hot()]];
     }
 
-    for (const plugins of [host(), host(Patched)]) {
+    for (const plugins of [host(), host(Patched), [host(), hot()]]) {
       const { environments } = await serve(project({ "api/count.ts": `import { Model } from "@expressive/mvc"; export class Count extends Model {}`, "lib/seen.ts": `import { Model } from "@expressive/mvc"; export class Seen extends Model {}` }), plugins);
 
       expect((await environments.ssr.transformRequest("/api/count.ts"))?.code).not.toContain("{ Count });");
@@ -791,18 +791,22 @@ describe("vite host", () => {
     await expect(number[0].api!.config()).rejects.toThrow("index.ts: the default export is not config({ ... }).");
   });
 
-  it("will switch to index.dev.ts when it is added, and back when it is removed", async () => {
-    const host = expressive();
-    const root = project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" });
-    await serve(root, host);
+  it("will switch to index.dev.ts when it is added, and back when it is removed, with hot reload or without", async () => {
+    for (const hot of [true, false]) {
+      const plugins = expressive();
+      const root = project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" });
+      await serve(root, hot ? plugins : plugins[0]);
 
-    expect(await host[0].api!.config()).toEqual({ port: 0 });
+      const config = () => plugins[0].api!.config();
 
-    writeFileSync(join(root, "index.dev.ts"), DEV);
-    expect(await host[0].api!.config()).toEqual({ port: 0, env: expect.any(Function) });
+      expect(await config()).toEqual({ port: 0 });
 
-    rmSync(join(root, "index.dev.ts"));
-    expect(await host[0].api!.config()).toEqual({ port: 0 });
+      writeFileSync(join(root, "index.dev.ts"), DEV);
+      expect(await config()).toEqual({ port: 0, env: expect.any(Function) });
+
+      rmSync(join(root, "index.dev.ts"));
+      expect(await config()).toEqual({ port: 0 });
+    }
   });
 
   const SEEN = "export default { handle: ({ env }: any) => { const g = globalThis as any; const same = g.seenEnv === env; g.seenEnv = env; return Response.json({ db: env.DB, name: env.DEV_NAME, calls: g.envCalls, same }); } };";
