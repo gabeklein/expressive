@@ -2,7 +2,7 @@ import { get, has, Model } from '@expressive/mvc';
 import { event, listener } from '@expressive/mvc/observable';
 
 import { Frame } from './frame';
-import { adopt, chain, type Gate, grouped, type Handler, ISSUED, type Log, type Mode, type Restore, rule, RULES, signal, type Slot, type Ticket, unissue } from './shared';
+import { adopt, chain, type Gate, grouped, type Handler, ISSUED, type Log, type Mode, release, type Restore, rule, RULES, signal, type Slot, type Ticket, unissue, type Writes } from './shared';
 import { Control, Steps } from './steps';
 import { blame, fire, recover, refill, reset, restore, rewind, unwind } from './unwind';
 import { acquire, type Answer, park, racing, Wait, wake } from './wait';
@@ -28,7 +28,7 @@ function serial(error: unknown) {
 }
 
 interface Held {
-  prior: Record<string, unknown>;
+  writes: Writes;
   log: Log;
 }
 
@@ -57,7 +57,7 @@ class Run extends Model {
   _on = new Map<string, Handler[]>();
   _finished = new Set<string>();
   _reset = new Set<string>();
-  _writer = new Map<string, string>();
+  _last: Writes = new Map();
   _lost = new Set<string>();
   _losing = new Map<string, Promise<unknown>>();
   _held = new Map<string, Held>();
@@ -134,7 +134,13 @@ class Run extends Model {
     for (let at = this._parent.get(id); at && !this._sealed.has(at); at = this._parent.get(at)) {
       this._sealed.add(at);
 
-      if (!this._spent.has(at)) this._held.delete(at);
+      const held = !this._spent.has(at) && this._held.get(at);
+
+      if (held) {
+        release(this._last, held.writes);
+        this._held.delete(at);
+      }
+
       this._slack++;
     }
 
@@ -295,7 +301,7 @@ class Run extends Model {
     this._finished.add(id);
 
     try {
-      await fire(this, on, 'close', undefined, new Set());
+      await fire(this, on, 'close', undefined);
     } catch (error) {
       if (!this.caught(error, id)) this.halt('failed', error);
     }
@@ -507,7 +513,7 @@ class Run extends Model {
           body = !frame._settled;
 
           if (error instanceof Promise && body && !fixed) {
-            await fire(this, frame._on, 'reset', undefined, new Set());
+            await fire(this, frame._on, 'reset', undefined);
 
             reset(this, frame);
 
@@ -538,7 +544,7 @@ class Run extends Model {
 
       frame._settled = true;
 
-      if (!fixed && !defer) restore(this, frame._prior, frame._log);
+      if (!fixed && !defer) restore(this, frame);
 
       frame._restore?.();
 
@@ -550,7 +556,7 @@ class Run extends Model {
         this._entries.push(entry);
       }
 
-      if (defer) this._held.set(id, { prior: frame._prior, log: frame._log });
+      if (defer) this._held.set(id, { writes: frame._writes, log: frame._log });
       if (aborted) return;
 
       let own = body && !fixed && !lost && !this.stale() && !RULES.has(error as Error) && !!on?.some(({ kind }) => kind == 'catch');
@@ -622,7 +628,7 @@ class Run extends Model {
     for (const entry of open.reverse())
       try {
         this._finished.add(entry.id);
-        await fire(this, this._on.get(entry.id), 'close', undefined, new Set());
+        await fire(this, this._on.get(entry.id), 'close', undefined);
       } catch (thrown) {
         return this.halt('failed', thrown);
       }
@@ -679,6 +685,7 @@ class Run extends Model {
     control.runs++;
     this._entries = [];
     this._held.clear();
+    this._last.clear();
     this._sealed.clear();
     this._slack = 0;
     this._on.clear();
