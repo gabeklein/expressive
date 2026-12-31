@@ -279,9 +279,16 @@ function below<T extends Model>(
       watch(
         (state) => {
           update(subject, key, state);
-          return state.set(null, () => {
+
+          const leave = state.set(null, () => {
             update(subject, key, undefined);
           });
+          const ignore = subject.set(null, leave);
+
+          return () => {
+            leave();
+            ignore();
+          };
         }
       );
 
@@ -292,7 +299,7 @@ function below<T extends Model>(
       };
     }
 
-    const applied = new Map<Model, () => void>();
+    const applied = new Set<Model>();
 
     watch(
       (state) => {
@@ -316,26 +323,28 @@ function below<T extends Model>(
           if (rejected) return;
         }
 
-        applied.set(state, done);
-        update(subject, key, [...applied.keys()]);
+        const watching: (() => void)[] = [];
+
+        applied.add(state);
+
+        if (observer(subject) === null) return done();
+
+        update(subject, key, [...applied]);
+        watching.push(state.set(null, done), subject.set(null, done));
 
         function done() {
           if (!applied.delete(state)) return;
           if (release) release();
-          ignore();
+          watching.forEach((ignore) => ignore());
 
-          if (observer(subject) !== null) update(subject, key, [...applied.keys()]);
+          if (observer(subject) !== null) update(subject, key, [...applied]);
 
           if (typeof remove == 'function') remove();
         }
 
-        const ignore = state.set(null, done);
-
         return done;
       }
     );
-
-    subject.set(null, () => applied.forEach((done) => done()));
 
     return {
       value: [],
