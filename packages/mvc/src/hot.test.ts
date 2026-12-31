@@ -874,6 +874,34 @@ describe('replaced', () => {
     release();
   });
 
+  it('will report a class named for renewal', () => {
+    const id = module();
+    const listener = vi.fn();
+    const First = counter(1);
+    const Next = counter(1);
+    const Other = counter(1);
+    const done = replaced(listener);
+
+    accept(id, { Test: First, Other });
+
+    const output = accept(id, { Test: Next, Other: counter(2) }, ['Test']);
+
+    done();
+
+    expect(output).toEqual({ Test: Next, Other });
+    expect(listener.mock.calls).toEqual([[{ id, name: 'Test', prev: First, next: Next }]]);
+  });
+
+  it('will not report a class named for renewal on its first run', () => {
+    const listener = vi.fn();
+    const Test = counter(1);
+    const done = replaced(listener);
+
+    expect(accept(module(), { Test }, ['Test']).Test).toBe(Test);
+    done();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('will not report a patched class', () => {
     const listener = vi.fn();
     const release = replaced(listener);

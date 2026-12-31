@@ -230,8 +230,11 @@ function compatible(prev: Entry, next: Entry) {
  * patched with its replacement and returned in its place, refreshing live
  * instances; one whose shape or parent changed is returned as-is, and
  * reported to `replaced` listeners before `accept` returns.
+ *
+ * Name a class in `renew` to replace it even where a patch would fit - for a
+ * host which knows something its fields read has changed.
  */
-function accept<T extends Record<string, unknown>>(id: string, classes: T): T {
+function accept<T extends Record<string, unknown>>(id: string, classes: T, renew: string[] = []): T {
   let known = MODULES.get(id);
 
   if (!known) MODULES.set(id, (known = {}));
@@ -251,7 +254,7 @@ function accept<T extends Record<string, unknown>>(id: string, classes: T): T {
 
     const next = describe(type);
 
-    if (!prev || !compatible(prev, next)) {
+    if (!prev || renew.includes(name) || !compatible(prev, next)) {
       if (prev) replace.push({ id, name, prev: prev.type as Model.Extends, next: type });
       known[name] = next;
       continue;
