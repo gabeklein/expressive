@@ -125,7 +125,6 @@ it.each(['Unable to apply changes on device: 1. Error is: xcodebuild failed', 'E
 );
 
 it('will keep running through an error once the app has started', async () => {
-  put('platforms/ios/.expressive.json', '{"id":"a.b"}');
   project(`console.log("Successfully synced application a on device 1."); setTimeout(() => console.log("Error in action chain: later"), 100); setTimeout(() => {}, 200);`);
   await run('ios');
   expect(shown()).toContain('later');
@@ -247,15 +246,6 @@ it("will hand NativeScript the app's config, and have it make its project again 
   expect(existsSync(join(root, 'platforms/android/old'))).toBe(true);
 });
 
-it('will make it again after a start that failed', async () => {
-  vi.spyOn(console, 'log').mockImplementation(() => {});
-  const ran = recording(`console.log("Error in action chain: x"); ${OPEN}`);
-
-  for (const _ of [1, 2]) await expect(run('ios')).rejects.toThrow('did not start');
-
-  expect(ran()).toEqual(Array(2).fill(expect.stringContaining('made')));
-});
-
 it('will build the app for release, warning where its server has no address', async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -281,6 +271,14 @@ it('will run NativeScript as given', async () => {
 
   await ns(['plugin', 'add', 'x', '--force']);
   expect(ran()).toEqual(['plugin add x --force made /config.ts {"id":"a.b"}']);
+
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  await ns(['build', 'iOS', '--for-device']);
+  changed();
+  await ns(['build', 'ios']);
+  changed();
+  await ns(['platform', 'ios']);
+  expect(ran().slice(1).map((line) => line.split(' /')[0])).toEqual(['build iOS --for-device made', 'build ios made', 'platform ios kept']);
 
   recording('process.kill(process.pid, "SIGTERM")');
   await expect(ns(['doctor'])).rejects.toThrow('NativeScript ended with SIGTERM.');

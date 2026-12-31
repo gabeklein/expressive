@@ -1,5 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -67,61 +67,75 @@ function stop(pid: number, signal: NodeJS.Signals) {
 
 /** Runs the app on `device` with NativeScript's CLI, whose Vite server ends with it. Resolves once it ends. */
 export async function run(device: string, port?: number): Promise<void> {
-  const { bin, env, keep } = await prepare(device);
-
-  await start(bin, ['run', device, ...(lan() ? [] : ['--emulator'])], { ...env, ...(port && { NS_HMR_PORT: String(port) }) }, keep);
-}
-
-/** Builds the app for `device` with NativeScript's CLI, minified and unsigned - on iOS, for the simulator. */
-export async function build(device: string): Promise<void> {
-  const { bin, env, keep } = await prepare(device);
-
-  if (!process.env.API_URL) console.warn('API_URL is not set, so every server call this app makes will fail. Set it to where the server will be, such as https://api.example.com.');
-
-  await start(bin, ['build', device, '--release'], env);
-  keep();
-}
-
-/**
- * Finds what running on `device` takes, or throws saying what is missing.
- *
- * NativeScript keeps an app's config in the native project it generates, and does not notice a change. One made with another is removed, for it to generate again.
- */
-async function prepare(device: string) {
   const bin = cli();
 
   await ready(device);
 
-  const env = await configured();
-  const project = join(process.cwd(), 'platforms', device);
-  const file = join(project, '.expressive.json');
+  const env = await prepare(device);
 
-  if (existsSync(project) && !(existsSync(file) && readFileSync(file, 'utf8') == env.EXPRESSIVE_NATIVE)) {
-    console.log(`The app's config changed, so NativeScript makes platforms/${device} again. This takes longer.`);
-    rmSync(project, { recursive: true });
-  }
+  await start(bin, ['run', device, ...(lan() ? [] : ['--emulator'])], { ...env, ...(port && { NS_HMR_PORT: String(port) }) }, true);
+}
 
-  return { bin, env, keep: () => writeFileSync(file, env.EXPRESSIVE_NATIVE) };
+/** Builds the app for `device` with NativeScript's CLI, minified and unsigned - on iOS, for the simulator. */
+export async function build(device: string): Promise<void> {
+  const bin = cli();
+
+  await ready(device);
+
+  const env = await prepare(device);
+
+  if (!process.env.API_URL) console.warn('API_URL is not set, so every server call this app makes will fail. Set it to where the server will be, such as https://api.example.com.');
+
+  await start(bin, ['build', device, '--release'], env);
 }
 
 /** Runs NativeScript's CLI as given, with the app's config. */
 export async function ns(args: string[]): Promise<void> {
-  await start(cli(), args, await configured());
+  const [command, device] = args;
+  const native = command != 'platform' && /^(ios|android)$/i.test(device);
+
+  await start(cli(), args, await prepare(native ? device.toLowerCase() : undefined));
+}
+
+/**
+ * Resolves what passes the app's config to NativeScript's CLI.
+ *
+ * NativeScript keeps a config in the native project it generates for `device`, and does not notice a change. One made with another is removed, for it to generate again.
+ */
+async function prepare(device?: string) {
+  const env = await configured();
+
+  if (device) {
+    const folder = join(process.cwd(), 'platforms');
+    const project = join(folder, device);
+    const file = join(folder, `.expressive-${device}.json`);
+    const config = JSON.stringify({ ...JSON.parse(env.EXPRESSIVE_NATIVE), bundlerConfigPath: undefined });
+
+    if (existsSync(project) && !(existsSync(file) && readFileSync(file, 'utf8') == config)) {
+      console.log(`The app's config changed, so NativeScript makes platforms/${device} again. This takes longer.`);
+      rmSync(project, { recursive: true });
+    }
+
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, config);
+  }
+
+  return env;
 }
 
 /**
  * Runs `bin` until it ends, and ends it with this process.
  *
- * With `started`, called once the app is up, its log is read until then: NativeScript stays open and idle where the app never started.
+ * With `open`, its log is read until the app is up: NativeScript stays open and idle where it never started.
  */
-async function start(bin: string, args: string[], env: Record<string, string>, started?: () => void): Promise<void> {
+async function start(bin: string, args: string[], env: Record<string, string>, open = false): Promise<void> {
   const { stdout } = process;
   const child = spawn(process.execPath, [bin, ...args], {
-    stdio: ['inherit', started ? 'pipe' : 'inherit', 'inherit'],
+    stdio: ['inherit', open ? 'pipe' : 'inherit', 'inherit'],
     env: {
       ...process.env,
       ...env,
-      ...(started && stdout.isTTY && !process.env.NO_COLOR && { FORCE_COLOR: '1' })
+      ...(open && stdout.isTTY && !process.env.NO_COLOR && { FORCE_COLOR: '1' })
     }
   });
 
@@ -145,7 +159,6 @@ async function start(bin: string, args: string[], env: Record<string, string>, s
     starting = !failed && !STARTED.test(log);
 
     if (failed) stop(child.pid!, 'SIGTERM');
-    else if (!starting) started!();
   });
 
   process.on('SIGINT', end).on('SIGTERM', end);
@@ -157,7 +170,7 @@ async function start(bin: string, args: string[], env: Record<string, string>, s
   process.off('SIGINT', end).off('SIGTERM', end);
 
   if ((ended ?? signal) == 'SIGINT') process.kill(process.pid, 'SIGINT');
-  else if (ended && started) return;
+  else if (ended && open) return;
   else if (failed) throw new Error("The app did not start - NativeScript's error is above.");
   else if (code !== 0) throw new Error(`NativeScript ended with ${signal ?? `code ${code}`}.`);
 }

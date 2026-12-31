@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 let root: string;
 
 const { argv, send } = process;
+const kept = process.listeners('disconnect');
 
 /** Runs the reader on an `index.ts` of `source`. Resolves what it sends, once it ends. */
 async function read(source: string) {
@@ -17,10 +18,12 @@ async function read(source: string) {
   process.argv = [...argv.slice(0, 2), file];
   process.send = sent as never;
 
-  vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
+  const exit = vi.spyOn(process, 'exit').mockReset().mockImplementation((() => {}) as never);
 
   await import('./reader');
   await vi.waitFor(() => expect(sent).toHaveBeenCalled(), 5000);
+
+  expect(exit).toHaveBeenCalledOnce();
 
   return sent.mock.lastCall![0];
 }
@@ -30,6 +33,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const listener of process.listeners('disconnect')) if (!kept.includes(listener)) process.off('disconnect', listener);
+
   process.argv = argv;
   process.send = send;
   vi.restoreAllMocks();
@@ -47,4 +52,18 @@ it("will send the app's half of index.ts, with the project's aliases", async () 
 
 it('will send the error of an index.ts that throws', async () => {
   expect(await read('throw new Error("no database");')).toEqual({ error: expect.stringContaining('no database') });
+  expect(await read('throw "text";')).toEqual({ error: 'text' });
+  expect(await read('throw null;')).toEqual({ error: 'null' });
+});
+
+it('will end with the process that started it', async () => {
+  const before = process.listeners('disconnect');
+
+  await read('export default {};');
+
+  const exit = vi.mocked(process.exit).mockClear();
+
+  for (const listener of process.listeners('disconnect')) if (!before.includes(listener)) listener();
+
+  expect(exit).toHaveBeenCalledOnce();
 });

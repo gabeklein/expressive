@@ -5,7 +5,7 @@ import type { NativeScriptConfig } from '@nativescript/core';
 export const NATIVE = Symbol.for('@expressive/app#native');
 
 /** NativeScript options this package sets itself. */
-type Owned = 'id' | 'main' | 'appPath' | 'bundler' | 'bundlerConfigPath' | 'webpackConfigPath';
+type Owned = 'id' | 'main' | 'appPath' | 'buildPath' | 'bundler' | 'bundlerConfigPath' | 'webpackConfigPath';
 
 /** An app's settings - the default export of its `index.ts`. */
 export interface Settings extends ServerSettings {

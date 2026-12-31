@@ -18,6 +18,8 @@ async function read(file: string) {
   return { native: module.default?.[NATIVE] };
 }
 
+process.on('disconnect', () => process.exit());
+
 read(process.argv[2])
-  .catch(({ stack }) => ({ error: stack }))
+  .catch((error) => ({ error: error?.stack || String(error) }))
   .then((result) => process.send!(result, () => process.exit()));

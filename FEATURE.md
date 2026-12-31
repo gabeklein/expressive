@@ -5,7 +5,7 @@ Trunk for native apps, on `feat/app` (PR 896). Experimental: a draft, unreleased
 ## Scope
 
 - One install, `@expressive/app`: file routes from `app/`, server calls from `api/`, views rendered by NativeScript 9.2 or newer.
-- A platform on `@expressive/dev`, as `/web` is. An app takes one platform. Where a workspace holds several, `expressive dev` takes the one `index.ts` imports `config` from; the file stays optional otherwise.
+- A platform on `@expressive/dev`, as `/web` is. An app takes one platform. Where a workspace holds several, `expressive dev` takes the one `index.ts` imports `config` from; a web app may leave the file out otherwise.
 - Vite only. No webpack, no compatibility code.
 - An app imports from `@expressive/app` alone, besides `@expressive/mvc`.
 - One command, `expressive dev [build]`. No `expressive app`.

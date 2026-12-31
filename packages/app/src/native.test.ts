@@ -100,16 +100,17 @@ describe("NativeScript's build", () => {
   });
 
   it.each([
-    ['build', null, 1],
-    ['build', {}, 0],
-    ['serve', null, 0]
-  ])('will end its process once done, unless it watches: %s, watch %o', (command, watch, times) => {
+    ['build', { write: true, watch: null }, 1],
+    ['build', { write: true, watch: {} }, 0],
+    ['build', { write: false, watch: null }, 0],
+    ['serve', { write: true, watch: null }, 0]
+  ])('will end its process once done, unless it watches or is within the dev server: %s %o', (command, build, times) => {
     vi.useFakeTimers();
 
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as never);
     const plugin = bundle();
 
-    (plugin.configResolved as Function)({ command, build: { watch } });
+    (plugin.configResolved as Function)({ command, build });
     vi.advanceTimersByTime(5000);
     expect(exit).not.toHaveBeenCalled();
 

@@ -58,7 +58,7 @@ export function native(): Plugin {
 /**
  * Marks NativeScript's own Vite config, whose build is the app.
  *
- * A build loads `index.ts`, and NativeScript waits for its process to end - so it is ended where something that file opened, such as a database, still runs.
+ * A build loads `index.ts`, and NativeScript waits for its process to end - so it is ended where something that file opened, such as a database, still runs. Not one that writes nothing, which NativeScript's dev server makes within itself.
  */
 export function bundle(): Plugin {
   let once = false;
@@ -66,7 +66,7 @@ export function bundle(): Plugin {
   return {
     name: BUNDLE,
     configResolved({ command, build }) {
-      once = command == 'build' && !build.watch;
+      once = command == 'build' && build.write && !build.watch;
     },
     closeBundle: {
       order: 'post',
