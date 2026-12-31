@@ -89,8 +89,8 @@ Expressive components render on the server - `renderToString`, and the SSR pass 
 
 - **Request state goes in a `<Component for>`.** Each render builds its own context, so provided instances are isolated per request.
 - **An instance held in `Context.root` is process-wide, *shared across requests* on the server** - fit for config, flags or a warmed cache. Keep per-request data out; provide it with `<Component for>`.
-- **Resources belong in an effect or the request handler, never the `new()` body.** The body runs on the server, but nothing unmounts there - its teardown waits for the request to end, so a socket or handle opened there outlives the response. An effect is client-only; server-side resources are the framework's request scope to open and close.
-- **End a request by popping its root's context.** It destroys every instance the host built beneath the root: teardowns run, children first, and a pending readiness await rejects `is destroyed.`. Without it they go at garbage collection. A root that is not a Component wraps in a bare `<Component is={…}>`:
+- **Resources belong in an effect or the request handler, never the `new()` body.** The body runs on the server, but nothing unmounts there - a socket or handle opened there outlives the response. An effect is client-only; server-side resources are the framework's request scope to open and close.
+- **End a request by popping its root's context.** It destroys every instance the host built beneath the root: teardowns run, children first, and a pending readiness await rejects `is destroyed.`. Teardowns need this call - without it instances are freed with the request, and a teardown may never run. Pop an aborted request too: one a `new()` timer or a tracked `Context.root` instance leads to can stay in memory otherwise. A root that is not a Component wraps in a bare `<Component is={…}>`:
 
 ```tsx
 let app!: App;
