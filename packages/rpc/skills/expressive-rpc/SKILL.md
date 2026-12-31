@@ -86,7 +86,7 @@ Arguments and results cross as JSON plus what JSON loses: `Date` (an invalid one
 
 ## Gates
 
-An index's default runs before every call in its folder and below, root first, on every request. A function refuses only by throwing, or by activating a Model whose `new()` fails - `return false`, or a check whose result is dropped, lets the call through:
+An index's default runs before every call in its folder and below, root first, on every request. A function passes by returning nothing. It refuses by throwing, or by activating a Model whose `new()` fails - a check whose result is dropped lets the call through:
 
 ```ts
 // api/index.ts

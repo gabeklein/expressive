@@ -40,7 +40,7 @@ class Panel extends Model {
 }
 ```
 
-The callback fires when a value is set - skipping `null` unless `false` is passed second. A returned function runs when the value is overwritten, receiving the new value.
+The callback fires when a value is set - skipping `null` unless `false` is passed second. A returned function runs when the value is overwritten, receiving the new value, or with `null` when the instance is destroyed.
 
 ### Ref Proxy
 

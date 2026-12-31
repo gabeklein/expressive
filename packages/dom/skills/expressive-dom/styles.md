@@ -17,7 +17,7 @@ Details beyond [SKILL.md](SKILL.md#styles), which has the basic shapes.
 />
 ```
 
-Rules land in the root a tree mounts into, resolved at mount - the document head, or an adopted sheet on a shadow root (`render()` container or `Portal` target). Variable defaults go to the document and inherit into shadow roots.
+Rules land in the root a tree mounts into, resolved at mount - the document head, or an adopted sheet on a shadow root (`render()` container or `Portal` target). Variable defaults go to the document and inherit into shadow roots. A Content-Security-Policy has to allow `style-src 'unsafe-inline'`, for rules and server-rendered `style` attributes; there is no nonce option.
 
 ### Components that take style
 

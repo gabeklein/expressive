@@ -44,6 +44,32 @@ describe("bodyOf", () => {
     expect(origin.bodyUsed).toBe(false);
     expect([request.method, request.redirect, request.cache]).toEqual(["PUT", "manual", "no-store"]);
   });
+
+  it("will read a request a host wraps in a Proxy", async () => {
+    class Hosted extends Request {
+      #country = "US";
+      get country() { return this.#country; }
+    }
+
+    const abort = new AbortController();
+    const origin = new Hosted("http://localhost/a?b=1", { method: "PUT", body: "[1]", headers: { "x-a": "1" }, redirect: "manual", signal: abort.signal });
+    const wrapped = new Proxy(origin, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target);
+        return typeof value == "function" ? value.bind(target) : value;
+      },
+    });
+
+    const request = bodyOf(wrapped);
+
+    expect(wrapped.country).toBe("US");
+    expect(originOf(request)).toBe(wrapped);
+    expect([request.url, request.method, request.redirect, request.headers.get("x-a")]).toEqual(["http://localhost/a?b=1", "PUT", "manual", "1"]);
+    expect(await request.json()).toEqual([1]);
+
+    abort.abort();
+    expect(request.signal.aborted).toBe(true);
+  });
 });
 
 describe("capped", () => {

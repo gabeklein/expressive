@@ -49,6 +49,25 @@ const isIn = (values: any[]) => new Where('IN', values);
  */
 const notIn = (values: any[]) => new Where('NOT IN', values);
 
+const missing = (value: unknown) => value === undefined || value instanceof Where && !!value.skip;
+
+const nested = (value: unknown): value is Type.Filter<any> =>
+  !!value && typeof value == "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/** Throw if a filter meant for one row has a condition without its value - dropped, it matches another row. */
+function whole(name: string, where: Type.Filter<any> = {}){
+  for (const key of Object.keys(where)) {
+    const value = where[key];
+    const values = [value].flat();
+
+    if (!values.length || values.some(missing))
+      throw new Error(`${name}.one() was given no value for ${key}, so it could match any row. Check the value first, or leave ${key} out.`);
+
+    if (nested(value))
+      whole(name, value);
+  }
+}
+
 function buildConstraints(where: Type.Filter<any>) {
   const constraints: Type.Constraint[] = [];
 
@@ -59,7 +78,7 @@ function buildConstraints(where: Type.Filter<any>) {
       field = [field];
 
     for (const val of field) {
-      if (val === undefined || val instanceof Where && val.skip)
+      if (missing(val))
         continue;
 
       constraints.push(
@@ -113,6 +132,7 @@ export {
   distinct,
   ordered,
   orders,
+  whole,
   within,
   Where,
   equal,

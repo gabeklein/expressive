@@ -3,9 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import Dev from "./dev";
 
-const runBuild = vi.hoisted(() => vi.fn(async () => {}));
+const runBuild = vi.hoisted(() => vi.fn(async () => true));
 
-vi.mock("../vite/build", () => ({ runBuild }));
+vi.mock("../vite/build", () => ({ build: runBuild }));
 
 const out = { log: vi.fn(), error: vi.fn() };
 const dev = command(Dev);
@@ -28,4 +28,20 @@ it("will not build on an unknown option", async () => {
   expect(await build(["--ugly"])).toBe(2);
   expect(out.error.mock.calls[0][0]).toMatch(/^Unknown option --ugly\./);
   expect(runBuild).not.toHaveBeenCalled();
+});
+
+it("will have the bin exit, but where Vite watches", async () => {
+  const exits = vi.fn();
+  const run = () => dev(["build"], { ...out, [Symbol.for("@expressive/cli#exits")]: exits } as typeof out);
+
+  await run();
+  expect(exits).toHaveBeenCalledTimes(1);
+
+  runBuild.mockRejectedValueOnce(new Error("failed"));
+  expect(await run()).toBe(1);
+  expect(exits).toHaveBeenCalledTimes(2);
+
+  runBuild.mockResolvedValueOnce(false);
+  await run();
+  expect(exits).toHaveBeenCalledTimes(2);
 });

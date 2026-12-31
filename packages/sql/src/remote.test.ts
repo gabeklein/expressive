@@ -326,6 +326,54 @@ describe("remote", () => {
     await host.close();
   })
 
+  it("will say when others refer to a row it can't delete", async () => {
+    class Author extends Ruled {
+      name = str();
+    }
+
+    class Post extends Ruled {
+      author = one(Author);
+    }
+
+    const host = await SQLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+    const remove = (type: string, id: number) => serve({ v: 1, op: "remove", type, id });
+    const referenced = { code: "referenced", message: "Author is still referenced by other rows.", cause: { message: expect.stringMatching(/FOREIGN KEY/) } };
+
+    await Author.insert({ name: "Ann" });
+    await Post.insert({ author: 1 });
+
+    Author.write = Post.write = () => true;
+    await expect(remove("Author", 1)).rejects.toMatchObject(referenced);
+    await expect((Author as any).server({ address: "/api/author" })({ v: 1, op: "remove", id: 1 })).resolves.toEqual({
+      error: { code: "referenced", message: referenced.message }
+    });
+
+    Author.write = () => ({ name: "Ann" });
+    await expect(remove("Author", 1)).rejects.toMatchObject(referenced);
+
+    Author.write = () => ({ name: "Ben" });
+    await expect(remove("Author", 1)).rejects.toMatchObject({ code: "denied" });
+
+    const stop = Post.on({ delete: () => Post.insert({ author: 9 }).then(() => {}) });
+
+    await expect(remove("Post", 1)).rejects.toMatchObject({ code: "failed" });
+    stop();
+    await remove("Post", 1);
+
+    Author.write = () => true;
+    await Author.insert({ name: "Ben" });
+    await Post.insert({ author: 1 });
+
+    const unhook = Author.on({ delete: ({ id }) => id == 2 ? Author.delete(1) : undefined });
+
+    await expect(remove("Author", 2)).rejects.toMatchObject({ code: "failed" });
+    unhook();
+    await remove("Author", 2);
+    await expect(Author.count()).resolves.toBe(1);
+    await host.close();
+  })
+
   it("will allow what any filter of a rule's list does", async () => {
     class Author extends Ruled {
       name = str();

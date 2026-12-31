@@ -1,5 +1,5 @@
 import { CAUSE, REPORT } from './dispatch';
-import { capture, event, listener, Observer, observer, touch, unwrap, watch } from './observable';
+import { event, listener, Observer, observer, touch, unwrap, watch } from './observable';
 
 type Key = Observer.Event;
 
@@ -14,7 +14,11 @@ const define = Object.defineProperty;
 
 const STORE = new WeakMap<object, Record<Key, unknown>>();
 
-const STALE = new WeakSet<() => void>();
+/** Counts computed values going stale, so a read rechecks what it derives from only after one did. */
+let STALE = 0;
+
+/** Collects how to refresh each computed value read by the one now running. */
+let READS: Set<() => void> | undefined;
 
 /** Receives values written through a managed accessor, for an owner to adopt. */
 const HELD = {
@@ -110,7 +114,10 @@ function apply(target: object, key: string, config: Config, seed?: [unknown]) {
  */
 function compute(target: object, key: string, getter: (self: any) => unknown) {
   const data = store(target);
-  let reset: (() => void) | undefined;
+  let reads = new Set<() => void>();
+  let checked = STALE;
+  let stale = false;
+  let reset: () => void;
   let isAsync: boolean;
   let suspended = false;
   let waiting: Promise<unknown> | undefined;
@@ -122,11 +129,12 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
       (current) => {
         proxy = current;
 
-        if (!(key in data) || STALE.delete(run)) run(!reset);
+        run(!isAsync);
 
         return (didUpdate) => {
           if (didUpdate) {
-            STALE.add(run);
+            stale = true;
+            STALE++;
             event(target, key, true);
           }
         };
@@ -136,9 +144,13 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
   };
 
   const run = (initial?: boolean) => {
+    const outer = READS;
     let next: unknown;
 
+    stale = false;
     waiting = undefined;
+    reads = new Set();
+    READS = reads;
 
     try {
       next = getter.call(proxy, proxy);
@@ -161,13 +173,30 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
         console.warn(`An exception was thrown while initializing ${target}.${key}.`);
         throw err;
       } else REPORT.as('getter', target, err, key);
+    } finally {
+      READS = outer;
     }
 
     suspended = false;
     update(target, key, next, !isAsync);
   };
 
+  /** Recompute if stale - told so, or made so here by a computed value it read. */
+  const refresh = () => {
+    if (checked === STALE) return;
+
+    checked = STALE;
+    reads.forEach((read) => read());
+
+    if (!stale || observer(target) === null) return;
+
+    reset();
+    connect();
+  };
+
   const get = () => {
+    READS?.add(refresh);
+
     if (!proxy) {
       if (observer(target) === null) return data[key];
 
@@ -175,7 +204,7 @@ function compute(target: object, key: string, getter: (self: any) => unknown) {
       isAsync = true;
     }
 
-    if (STALE.delete(run)) capture(() => run());
+    refresh();
 
     return access(target, key, suspended);
   }

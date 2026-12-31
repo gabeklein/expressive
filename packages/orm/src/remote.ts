@@ -1,4 +1,4 @@
-import { Connection, HOOKED, LISTED, NAMED, PLACE } from './Connection';
+import { Connection, HOOKED, LISTED, NAMED, PLACE, REFERENCED } from './Connection';
 import { daily, daylong } from './day';
 import type { Query } from './query/Query';
 import { type Field, identify, omits, plain, present, row, UNSCOPED } from './Field';
@@ -42,9 +42,10 @@ declare namespace Remote {
    * - `unknown` - a class not served, or a property not shared.
    * - `invalid` - a value its field refuses, or a write the class forbids.
    * - `denied` - a read or write its rules refuse this caller, or an id with no row inside its `write` filter.
-   * - `failed` - a failure past validation - a constraint, a hook, the database. The original is its `cause`.
+   * - `referenced` - a delete of a row others still refer to. The driver's error is its `cause`.
+   * - `failed` - any other failure past validation - a constraint, a hook, the database. The original is its `cause`.
    */
-  type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "failed";
+  type Code = "version" | "malformed" | "unknown" | "invalid" | "denied" | "referenced" | "failed";
 
   /** A refusal from `Remote.handle`, with its `code`. */
   type Error = RemoteError;
@@ -79,7 +80,7 @@ declare namespace Remote {
 
 const SEND = new WeakMap<Connection, Remote.Send>();
 
-/** A refusal from `Remote.handle` - `code` says why; a `failed` one keeps the original as `cause`. */
+/** A refusal from `Remote.handle` - `code` says why; a `referenced` or `failed` one keeps the original as `cause`. */
 class RemoteError extends Error {
   cause?: unknown;
 
@@ -527,7 +528,13 @@ async function answer(
     }
   }
   catch (error) {
-    throw error instanceof RemoteError ? error : new RemoteError("failed", "Request failed.", error);
+    if (error instanceof RemoteError)
+      throw error;
+
+    if (request.op == "remove" && REFERENCED.has(error as Error))
+      throw new RemoteError("referenced", `${type.name} is still referenced by other rows.`, error);
+
+    throw new RemoteError("failed", "Request failed.", error);
   }
 }
 

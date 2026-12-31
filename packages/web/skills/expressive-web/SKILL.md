@@ -178,7 +178,7 @@ import { rename, Taken } from "../../api/account";
 - Values beyond JSON (`Date`, `Map`, `BigInt`, …) cross calls tagged - `expressive-rpc/SKILL.md#values`.
 - **Route**: `(name).ts`, exporting a function per method, for a client that isn't this app. It takes no arguments - the request is on `Current` (from `@expressive/web/server`). A returned `Response` goes as is, an object or array as JSON, a string as text, nothing as 204. A thrown `HttpError` answers its status.
 - Nothing that changes state on `GET` - GETs get prefetched, and `HEAD` runs it.
-- **Gate**: a folder's `index.ts` `default`, run before every route and call at or below the folder, outermost first. Finish to pass, throw to refuse - `return false` passes. Models it creates are `X.get()`-able below until the request ends.
+- **Gate**: a folder's `index.ts` `default`, run before every route and call at or below the folder, outermost first. Return nothing to pass, throw to refuse - returning `true`, `false` or a Model refuses with a logged 500. Models it creates are `X.get()`-able below until the request ends.
 - Gates run on calls and routes, never on page loads. Guard a page, and the routes below it, with a required field that makes a gated call, read in its Route's `Frame`:
 
 ```tsx
@@ -250,5 +250,5 @@ expressive dev build --no-html  without prerendered pages
 expressive dev build --no-env   same, for the build and the built server
 expressive env                  write env.d.ts, warn of unset keys - expressive-env
 expressive help [command]       commands, or one command's inputs
-node dist/server/index.js       run the built service (default entry: port from index.ts, default 3000; a server.ts: whatever it starts)
+node dist/server/index.js       run the built service (default entry: PORT, else port from index.ts, else 3000; a server.ts: whatever it starts)
 ```

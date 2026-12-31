@@ -196,6 +196,6 @@ export {
   Cond,
   Group,
   QueryTemplate,
-  Expression,
-  Moment
+  type Expression,
+  type Moment
 }

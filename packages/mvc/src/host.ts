@@ -34,3 +34,6 @@ export { methodOf } from './model';
 
 /** Host-side: activate an instance with effects parked until released - see `model.ts`. */
 export { hold } from './model';
+
+/** Host-side: name what caused an update, or read it - see `dispatch.ts`. */
+export { cause } from './dispatch';
