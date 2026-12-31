@@ -34,7 +34,7 @@ class NavLinks extends Component {
     const { path, active, label } = props;
     return (
       <Link to={path} aria-current={active ? 'page' : undefined}>
-        {label ?? path}
+        {label ?? (path || '/')}
       </Link>
     );
   }
@@ -64,11 +64,12 @@ class NavLinks extends Component {
         {listings.map((listing, i) => {
           if (listing.skip) return null;
 
-          const inner = listing.inner.length ? this.branch(listing.inner) : null;
+          const inner = listing.inner.length > 0;
+          const shown = listing.inner.some(({ skip }) => !skip);
 
           return (
             <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
-              {inner}
+              {shown && this.branch(listing.inner)}
             </Row>
           );
         })}
