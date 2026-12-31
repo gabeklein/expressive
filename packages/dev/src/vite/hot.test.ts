@@ -390,7 +390,8 @@ describe("Models", () => {
       "a.ts": `${MVC}const lazy = { get conn() { seen.opened = (seen.opened || 0) + 1; return {}; }, get bad() { throw new Error("bad"); }, n: 1 };
         let list: any = null; for (let i = 0; i < 20000; i++) list = { next: list };
         const kinds = ["a"], word = "w";
-        class Never extends Model { conn = lazy.conn; } class Kept extends Model { n = lazy.n; kind = kinds[0]; long = word.length + kinds.length; hi() { return "old"; } }
+        const strict: any = new Proxy({}, { getOwnPropertyDescriptor() { throw new Error("trap"); }, ownKeys() { throw new Error("trap"); } });
+        class Never extends Model { conn = lazy.conn; url = strict.url; } class Kept extends Model { n = lazy.n; kind = kinds[0]; long = word.length + kinds.length; hi() { return "old"; } }
         export const kept = Kept.new(); export const use = () => [Never, lazy, list];`,
     });
     const { kept } = await load("a.ts");

@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { styleText } from "node:util";
+import { styleText, types } from "node:util";
 import { createServerModuleRunner, type DevEnvironment, type HotUpdateOptions, type Plugin } from "vite";
 import { ESModulesEvaluator, type EvaluatedModuleNode, type ModuleRunner } from "vite/module-runner";
 
@@ -122,7 +122,7 @@ function install(Model: any) {
   }
 }
 
-const plain = (value: object) => [Object.prototype, Array.prototype].includes(Object.getPrototypeOf(value));
+const plain = (value: object) => !types.isProxy(value) && [Object.prototype, Array.prototype].includes(Object.getPrototypeOf(value));
 
 /** Whether two runs passed the same - the same value, or plain data written there alike. A function made again is another, as what it reads may differ, and so is data in `shared`, which others may change. */
 function same(a: any, b: any, shared: WeakSet<object>, seen = new Map<unknown, unknown>()): boolean {
@@ -662,12 +662,12 @@ function members(node: unknown, { members, own, calls }: Part) {
   });
 }
 
-/** The value `path` leads to, or the object before a getter there, as running that might do something. */
+/** The value `path` leads to, or the object before a getter or in a Proxy there, as running those might do something. */
 function follow([get, path]: Read) {
   let value = get();
 
   for (const key of path) {
-    if (!value || !/^(object|function)$/.test(typeof value)) return value;
+    if (!value || !/^(object|function)$/.test(typeof value) || types.isProxy(value)) return value;
 
     const found = Object.getOwnPropertyDescriptor(value, key);
 
