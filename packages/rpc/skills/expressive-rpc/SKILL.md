@@ -48,7 +48,7 @@ try { await done(id) } catch (error) { if (error instanceof ProOnly) upsell() }
 Read one when the task is in it:
 
 - [modules.md](modules.md) - `api/` outside Vite's root or beside client code (`dir`, `test`), grouping calls into objects, the URL and body of a call, `base`, CORS.
-- [gates.md](gates.md) - a gate that awaits, wraps the call or answers it; reading a body or replying from a gate or route; cookie options; `Current`'s `env` and `ctx`.
+- [gates.md](gates.md) - a gate that awaits, wraps the call or answers it; reading a body or replying from a gate or route; reply headers; cookie options; `Current`'s `env` and `ctx`.
 - [server.md](server.md) - routes, uploads, streams or a `scheduled` handler beside the calls; calls inside an existing Bun, Node or Hono server; deploying to Workers, Node or Bun.
 - [classes.md](classes.md) - writing a package whose classes a client imports (`rpc-runtime`), and why an entity a call returns arrives plain.
 
@@ -78,11 +78,11 @@ Arguments and results cross as JSON plus what JSON loses: `Date` (an invalid one
 `HttpError` and its subclasses map to statuses: `BadRequest` 400, `Unauthorized` 401, `PaymentRequired` 402, `Forbidden` 403, `NotFound` 404, `MethodNotAllowed` 405, `Conflict` 409, `Gone` 410, `PayloadTooLarge` 413, `UnprocessableEntity` 422, `TooManyRequests` 429, `InternalError` 500, `NotImplemented` 501, `ServiceUnavailable` 503. Extend one, or set `status` on your own, to add a kind.
 
 - An error class crosses as itself only when a server module exports it, under that name - on the rebuilt error's `name` too. Names are app-wide: two classes exported under one name fail the build - rename at the export (`export { Taken as ClaimTaken }`); one class reached twice is fine.
+- Or keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves.
 - Any other thrown error is logged with `console.error` on the server and replies 500 - its message in dev, with a warning naming its class, a generic one in build.
 - `type` and `detail` are the reply's, so an error class declaring either fails the build. `status` crosses only when the error has one.
 - `Redirect(location, status = 302)` arrives as a `Redirect` carrying both, for the client to act on. A 3xx status replies 400, and any other outside 400-599 replies 500, with the error's fields and its own `status` in the body.
 - An error class extending a package's export (`extends ZodError`) is not followed; the server checks it is an `Error` at startup.
-- Or keep error classes in a module both sides import (`lib/errors.ts`) and pass them to the client's `errors` to rebuild them as themselves.
 
 ## Gates
 

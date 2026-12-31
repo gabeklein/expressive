@@ -152,21 +152,27 @@ function Total() {
 const Settings = () => import('./Settings');   // lazy: module scope, no parameters
 
 class App extends Component {
+  tries = 0;
   fallback = <p>Loading…</p>;
 
   catch(error: Error) {
+    const { fallback } = this;
+
     return new Promise<void>(retry => {
       this.fallback = <button onClick={() => retry()}>{error.message} - retry</button>;
+    }).then(() => {
+      this.fallback = fallback;
+      this.tries++;
     });
   }
 
   render() {
-    return <Settings />;
+    return <Settings key={this.tries} />;
   }
 }
 ```
 
-- A Component is a suspense and error boundary through its `fallback` and `catch(error, instance)`, members or attributes; a function component never is. The `fallback` shows until what `catch()` returns resolves, then the content renders again; a rejection goes to the boundary above. `<Component fallback={<Spinner />}>…</Component>` makes one anywhere.
+- A Component is a suspense and error boundary through its `fallback` and `catch(error, instance)`, members or attributes; a function component never is. The `fallback` shows until what `catch()` returns resolves, then the content renders again, once - a retry that may fail again also changes state the render reads (`tries`); a rejection goes to the boundary above. `<Component fallback={<Spinner />}>…</Component>` makes one anywhere.
 - With no boundary above, a suspension throws from `render()` - give the root one: `fallback` on the top Component an FC `App` mounts (`<Layout fallback={null}>`), or `render(<App fallback={null} />, el)` when `App` is itself a Component.
 - An `async` component that returns JSX fails - load data in a `set(async …)` field.
 - Suspending keeps instances and their state. `await pending(() => { … })` holds the current screen until what the write reveals is ready.

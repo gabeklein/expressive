@@ -18,9 +18,9 @@ A function component returning a promise renders what it resolves to - a module'
 - Suspending destroys nothing. Instances below a boundary - including one that suspends itself - keep their state and retry in place, so an instance may own its loading and error state and suspend in its own `render`. This holds on first mount and in a transition: new content a `pending()` update reveals waits off the page with the instances it created - Components, owned children - while the current screen holds, then commits with it.
 - Each instance is created once, its effects run after it reaches the page, and it is destroyed only if a later render drops its position.
 - `catch(error, instance)` - member or attribute - handles render failures and retries after it completes (lifecycle failures go to `Model.on({ catch })` instead); until then the boundary holds its fallback, even if state written inside `catch()` would render cleanly. A rejected `catch()` escalates to the next boundary, which holds likewise.
+- The retry after `catch()` happens once; a render that fails again keeps the fallback until state it read changes.
 - Handled errors are not logged.
 - A boundary nested in a hidden one keeps its own state - an inner fallback still showing when the outer hides is still showing when it reveals.
-- That retry happens once; a render that fails again keeps the fallback until state it read changes.
 - A portal or head element inside a hidden boundary, or in content a transition holds, stays off the page until that content shows.
 
 ## Transitions

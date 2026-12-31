@@ -10,7 +10,7 @@ Details beyond [SKILL.md](SKILL.md): hooks, page order, placements, params, and 
 
 ## Route modules
 
-- Anything else - a plain `Model` class, a class extending the `Route` of a second installed copy of `@expressive/url`, a non-function - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
+- A default that is not a function, `Component` or `Route` class - a plain `Model` class, a class extending the `Route` of a second installed copy of `@expressive/url` - fails generation. A leaf without a default export fails; an `index` without one passes its folder through.
 - `Page`, `Layout`, `Loading`, `Catch`, `Params`, `label`, `paths` or `Router` exported by name fails generation, naming each replacement: `Index()`, `Frame()`, `Fallback()`, `Catch()`, a `[name]` folder or file, `label`, `static paths()` on the Route - a `params` field fails too, naming `[name]`; the root renders `Router` from `@expressive/web` - no custom one.
 
 ### Hooks

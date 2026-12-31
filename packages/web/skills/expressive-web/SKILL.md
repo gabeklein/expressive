@@ -192,7 +192,7 @@ export default class Account extends Route {
 }
 ```
 
-- A `Redirect` a call throws so navigates, a `NotFound` shows the nearest `Default`, any other error reaches `catch()` or `Catch`. `api/` imports these, and the rest of the `HttpError` family, from `@expressive/web`.
+- A `Redirect` that call throws navigates; any other error reaches `catch()` or `Catch`. `api/` imports these, and the rest of the `HttpError` family, from `@expressive/web`.
 - `Cookies` (from `@expressive/web/server`): a subclass declares cookies as fields; `AppCookies.get()` reads this request's and `AppCookies.set({ ... })` sends `Set-Cookie` with the reply. `Current.get()` is the lower level: `.request`, `.url`, `.cookies`, `.params`, `.env`, read-only, and `setHeader(name, value)`. A gate or route also has `json(check?)`, `text()`, `send`, `ctx` - `expressive-rpc/gates.md#replying-from-a-gate-or-route`.
 - Process-wide state: a module-level `X.new(Context.root)`, found by `get()` from any call.
 
