@@ -154,7 +154,7 @@ export default function Home() {
               about: 'SQLite or Postgres in any Node or Bun service'
             },
             {
-              to: '/jsx',
+              to: '/dom',
               label: 'Rendering and styles',
               about: 'Components without React, and the same JSX for email'
             }
