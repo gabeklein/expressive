@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RETIRE } from './Connection';
@@ -1513,40 +1517,99 @@ describe("retire", () => {
     await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
   })
 
-  it("will keep what a transaction open over the change commits, and not what it rolls back", async () => {
+  it("will fail a transaction still open and those behind it, though one waits on the next", async () => {
     class User extends Type {
       name = str();
     }
 
     const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }], next: 2 } });
 
-    for (const fails of [false, true]) {
-      const db = Memory.new([User], persist);
-      let release!: () => void;
+    for (const source of [undefined, persist]) {
+      const db = Memory.new([User], source);
 
-      await db.select("user", []);
+      if (!source)
+        await db.insert("user", { name: "A" });
+
+      let release!: () => void;
+      let late!: Promise<unknown>;
 
       const open = db.transaction(async () => {
         await db.insert("user", { name: "B" });
         await new Promise<void>(resolve => release = resolve);
-        if (fails)
-          throw new Error("nope");
+        await User.query();
+        await (late = db.insert("user", { name: "C" }));
       });
+      const queued = db.transaction(() => db.insert("user", { name: "D" }));
+      const behind = db.insert("user", { name: "E" });
 
       await vi.waitFor(() => release());
 
       const give = db[RETIRE]();
-      const next = Memory.new([User], persist);
+      const next = Memory.new([User], source);
 
-      expect(next._after).toBeUndefined();
       give(next);
 
-      await (fails ? expect(open).rejects.toThrow("nope") : open);
-      await expect(User.query()).resolves.toMatchObject(fails ? [{ name: "A" }] : [{ name: "B" }, { name: "A" }]);
-      await User.insert({ name: "C" });
+      for (const each of [open, queued, behind])
+        await expect(each).rejects.toThrow("replaced by an edit");
+
+      await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
+      await vi.waitFor(() => expect(late).rejects.toThrow("replaced by an edit"));
+
+      await User.insert({ name: "F" });
       await next.close();
-      expect(saved.at(-1)!.user.rows.map(row => row.name)).toEqual(fails ? ["A", "C"] : ["A", "B", "C"]);
     }
+
+    expect(saved.at(-1)!.user.rows.map(row => row.name)).toEqual(["A", "F"]);
+  })
+
+  it("will save a file through one adapter, whichever connection wrote", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      title = str();
+    }
+
+    const dir = await mkdtemp(join(tmpdir(), "memory-"));
+    const file = join(dir, "db.json");
+
+    let db = Memory.new([User, Post], file);
+
+    await User.insert({ name: "A" });
+
+    for (const title of ["1", "2"]) {
+      await Post.insert({ title });
+
+      const give = db[RETIRE]();
+
+      give(db = Memory.new([User, Post], file));
+      await User.insert({ name: title });
+    }
+
+    await db.close();
+
+    const { user, post } = JSON.parse(await readFile(file, "utf8"));
+
+    expect(user.rows).toHaveLength(3);
+    expect(post.rows).toHaveLength(2);
+    await rm(dir, { recursive: true });
+  })
+
+  it("will load again where the last one failed to", async () => {
+    const store = {
+      load: vi.fn().mockRejectedValueOnce(new Error("locked")).mockResolvedValue({ user: { rows: [{ id: 1 }], next: 2 } }),
+      save: () => {}
+    };
+    const first = Memory.new([], store);
+
+    await expect(first.select("user", [])).rejects.toThrow("locked");
+
+    const give = first[RETIRE]();
+    const next = Memory.new([], store);
+
+    give(next);
+    await expect(next.select("user", [])).resolves.toEqual([{ id: 1 }]);
   })
 })
 
