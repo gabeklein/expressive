@@ -583,7 +583,8 @@ export async function POST() {
 - `GET`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` answer that method on the route's path.
   A returned value is the reply: a `Response` as is, a plain object or array as JSON, a string as
   text, nothing as 204. HEAD runs `GET` and drops the body. Another method gets 405 with `Allow`.
-  Nothing answers OPTIONS for you - CORS and preflight go in `handle` or a folder gate.
+  Nothing answers OPTIONS for you, in dev or built - CORS and preflight go in `handle` or a folder
+  gate. Set Vite's `server.cors` to have dev answer it.
 - HEAD runs `GET` in full, side effects included, and browsers and crawlers prefetch GETs - so
   keep anything that changes state off `GET`. A logout is `POST`.
 - A route or gate that throws anything but an `HttpError` answers a logged 500 - its message shows

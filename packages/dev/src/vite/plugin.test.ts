@@ -436,6 +436,24 @@ describe("vite host", () => {
     await expect(serve(project({ "src/app.tsx": PAGE }), command(true))).rejects.toThrow(/^Found src\/app\.tsx but no package to show its pages - install @expressive\/web\.$/);
   });
 
+  it("will leave OPTIONS and CORS headers to the app, unless Vite's cors is set", async () => {
+    const root = project({ "api/(count).ts": `export const GET = () => 1; export const OPTIONS = () => new Response("mine");` });
+    const headers = { origin: "http://localhost:1", "access-control-request-method": "GET" };
+    const answers = async (before?: Plugin) => {
+      const server = await serve(root, [before, host()]);
+
+      await server.listen(0);
+
+      const url = new URL("/api/count", server.resolvedUrls!.local[0]);
+      const [options, get] = await Promise.all([fetch(url, { method: "OPTIONS", headers }), fetch(url, { headers })]);
+
+      return [options.status, await options.text(), get.headers.get("access-control-allow-origin")];
+    };
+
+    expect(await answers()).toEqual([200, "mine", null]);
+    expect(await answers({ name: "cors", enforce: "pre", config: () => ({ server: { cors: true } }) })).toEqual([204, "", "*"]);
+  });
+
   it("will patch classes in the client alone, whoever adds the plugin", async () => {
     class Patched extends Native {
       plugins = () => [[hot()]];

@@ -48,7 +48,7 @@ export async function GET(this: { id: string }) {
 ```
 
 - A thrown `HttpError` (`BadRequest`, `Unauthorized`, `Forbidden`, `NotFound`, …) answers its status with `{ message }`. Anything else is logged and answers 500.
-- A method the module lacks replies 405; `HEAD` runs `GET`. A verb other than `GET`, `HEAD` or `OPTIONS` from another site is a 403. `OPTIONS` is not answered for you - CORS goes in `handle` or a gate.
+- A method the module lacks replies 405; `HEAD` runs `GET`. A verb other than `GET`, `HEAD` or `OPTIONS` from another site is a 403. `OPTIONS` is not answered for you - CORS goes in `handle` or a gate; dev turns off Vite's unless your Vite config sets `server.cors`.
 - A `default` in place of verbs answers every method on its path and below. Return a fetch handler to mount an app there: `export default () => legacy.fetch` in `api/(legacy).ts` - the path is not rewritten.
 - `Current.get()` also has `json(check?)`, `text()`, `cookies`, `setHeader()`, and `send(status, body?)`, after which the function keeps running once the reply has left. `Cookies` declares cookies as fields. Both: `expressive-rpc/SKILL.md#replying-from-a-gate-or-route`.
 - A folder's `index.ts` default export is its gate, run before everything below it, outermost first. Throw to refuse:

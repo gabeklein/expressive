@@ -677,6 +677,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       return {
         root,
         appType: "custom",
+        ...(user.server?.cors === undefined && { server: { cors: false } }),
         ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
         optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
         resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
