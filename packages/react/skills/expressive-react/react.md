@@ -197,6 +197,21 @@ function Profile() {
 }
 ```
 
+### React Compiler
+
+The compiler caches `Cart.get()` in a function component, which then keeps the first value - no error. Call it in a hook of your own, or read it in a Component class:
+
+```tsx
+const useCart = () => Cart.get();
+
+function Total() {
+  const { total } = useCart();
+  return <b>{total}</b>;
+}
+```
+
+Destructure what you render - the compiler also caches a method call on the instance (`cart.label()`). `'use no memo'` at the top of a component opts it out.
+
 ### Optional lookup
 
 ```tsx

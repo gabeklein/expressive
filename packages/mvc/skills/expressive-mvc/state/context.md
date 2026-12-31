@@ -124,6 +124,10 @@ child.pop(); // runs cleanup, destroys PageControl
 
 `get(Type)` walks parents toward root. A tracked lookup - `state.get(Type)` in an effect or render, a host's `Model.get()` - refreshes when a closer provider arrives or the found one leaves; providers above the one found, other types and siblings do not trigger it. It follows the context it ran in - an instance placed into a context later does not re-run it.
 
+### Destroyed instances
+
+An instance given to a context with `new Context`, `push` or `add` stays there once destroyed, and lookups return it with its last values. Check `instance.get(null)`, true once destroyed, where it can go first. One placed by `.new(context)` is removed.
+
 ### Ambiguity at Non-Root
 
 When two implicit children share an ancestor type, both stay registered and `ctx.get(SharedAncestor)` returns `null` (ambiguous). Removing one heals it:
