@@ -1,8 +1,9 @@
 import { Connection } from './Connection';
-import { columns, Field, identify, match as constraints } from './Field';
+import { columns, Field, identify, match as constraints, present } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
 import type { Query } from './query/Query';
+import { now } from './query/Value';
 import type { Type } from './Type';
 import { persist } from './persist';
 
@@ -75,7 +76,6 @@ class Memory extends Connection {
   _saving?: Promise<void>;
   _dirty = new Set<string>();
   _filled = new Set<Query.Table>();
-  _filling?: Promise<unknown>;
 
   /**
    * Binds each class and, given a `source`, loads its tables and saves them as they change.
@@ -149,29 +149,41 @@ class Memory extends Connection {
     this._persist = adapter;
   }
 
-  /** Gives rows from before a column was declared its fallback, once for each class - one may join at any statement. */
-  _fill() {
-    for (const type of this.using)
-      if (!this._filled.has(type)) {
-        this._filled.add(type);
-        this._filling = Promise.all([this._filling, this._supply(type)]);
-      }
+  /**
+   * Gives rows from before a column was declared its fallback, once for each class - one may join at any statement.
+   *
+   * Only the statement starting it waits, as a field's `set` may read this connection.
+   */
+  async _fill() {
+    const joined = Array.from(this.using).filter(type => !this._filled.has(type));
 
-    return this._filling;
+    await Promise.all(joined.map(type => this._supply(type)));
   }
 
   async _supply(type: Query.Table) {
     const name = named(type);
     const rows = this._tables.get(name)?.rows || [];
 
-    for (const field of type.fields.values()) {
-      const lacking = field.absent || field.fallback === undefined ? [] : rows.filter(row => !(field.column in row));
+    this._filled.add(type);
 
-      for (const row of lacking)
-        await field.apply(row, {});
+    try {
+      for (const field of type.fields.values()) {
+        const { absent, column, fallback } = field;
+        const lacking = absent || fallback === undefined ? [] : rows.filter(row => !(column in row));
 
-      if (lacking.length)
-        this._save(name);
+        for (const row of lacking) {
+          const value = field.set(present(fallback === "NOW" ? now : fallback));
+
+          row[column] = value instanceof Promise ? await value : value;
+        }
+
+        if (lacking.length)
+          this._save(name);
+      }
+    }
+    catch (error) {
+      this._filled.delete(type);
+      throw error;
     }
   }
 

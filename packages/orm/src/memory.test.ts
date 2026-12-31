@@ -1508,6 +1508,7 @@ describe("retire", () => {
       name = str();
       mood = str({ fallback: "calm" });
       since = date({ fallback: now });
+      seen = date({ fallback: "NOW" });
       note = str({ optional: true });
     } };
 
@@ -1515,7 +1516,7 @@ describe("retire", () => {
 
     give(next);
 
-    const rows = [{ id: 1, name: "A", mood: "calm", since: expect.any(Date) }];
+    const rows = [{ id: 1, name: "A", mood: "calm", since: expect.any(Date), seen: expect.any(Date) }];
 
     await expect(next.select("user", [])).resolves.toEqual(rows);
 
@@ -1550,6 +1551,34 @@ describe("retire", () => {
     })).rejects.toThrow("nope");
 
     await expect(User.query({ mood: "calm" })).resolves.toHaveLength(1);
+  })
+
+  it("will fill by a set which reads the connection, and throw what one throws until it does not", async () => {
+    let broken = true;
+
+    class Mood extends Type {
+      name = str();
+    }
+
+    class User extends Type {
+      name = str();
+      mood = str({ fallback: "calm", set: async (value: string) => `${value} ${(await Mood.query()).length}` } as {}) as string;
+      note = str({ fallback: "none", set: (value: string) => {
+        if (broken)
+          throw new Error("Not yet.");
+
+        return value;
+      } });
+    }
+
+    const db = Memory.new();
+
+    await db.insert("user", { name: "A" });
+    await expect(User.query()).rejects.toThrow("Not yet.");
+    await expect(User.query()).rejects.toThrow("Not yet.");
+
+    broken = false;
+    await expect(User.query()).resolves.toEqual([{ id: 1, name: "A", mood: "calm 0", note: "none" }]);
   })
 
   it("will save before the next loads", async () => {
