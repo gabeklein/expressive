@@ -153,7 +153,8 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const last = new Map<string, Run>();
   /** The run begun last - one overtaken by an edit while it loaded keeps nothing. */
   const latest = new Map<string, Run>();
-  const roots = new Set<string>();
+  /** Modules the host imported, by URL, with their ids - as the runner knows one imported before by another URL. */
+  const roots = new Map<string, string>();
   const broken = new Set<string>();
   const loading = new Set<Promise<unknown>>();
   const replaced = new Set<Function>();
@@ -393,7 +394,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   const ran = (id: string) => !!runner.evaluatedModules.getModuleById(id)?.promise;
 
   const rerun = async () => {
-    for (const url of roots) if (!runner.evaluatedModules.getModuleByUrl(url)?.promise) await load(url);
+    for (const [url, id] of roots) if (!ran(id)) await load(url);
   };
 
   /** Reads the imports not there as their classes were declared, and gives the modules of those to replace for it - each once. */
@@ -470,18 +471,18 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   };
 
   const forget = (file: string) => {
-    for (const url of roots) if (runner.evaluatedModules.getModuleByUrl(url)?.file === file) roots.delete(url);
+    for (const [url, id] of roots) if (runner.evaluatedModules.getModuleById(id)?.file === file) roots.delete(url);
     for (const id of last.keys()) if (runner.evaluatedModules.getModuleById(id)!.file === file) release(id);
   };
 
   /** Every module the roots import, by their code or as they ran. */
   const reached = () => {
     const { evaluatedModules: modules } = runner;
-    const found = new Set([...roots].map(url => modules.getModuleByUrl(url)?.id));
+    const found = new Set(roots.values());
 
     for (const id of found) {
-      environment.moduleGraph.getModuleById(id!)?.importedModules.forEach(({ id }) => found.add(id!));
-      modules.getModuleById(id!)?.imports.forEach(id => found.add(id));
+      environment.moduleGraph.getModuleById(id)?.importedModules.forEach(({ id }) => id && found.add(id));
+      modules.getModuleById(id)?.imports.forEach(id => found.add(id));
     }
 
     return found;
@@ -540,7 +541,10 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     async import(url) {
       await (ready ??= prepare());
       await queue;
-      roots.add(url);
+
+      const found = await environment.pluginContainer.resolveId(url);
+
+      if (found) roots.set(url, found.id);
 
       const module = await load(url);
 

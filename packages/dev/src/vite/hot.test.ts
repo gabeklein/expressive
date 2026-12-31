@@ -208,6 +208,14 @@ describe("reload", () => {
     expect(seen).toMatchObject({ deep: 1, cron: 1, shared: 1 });
   });
 
+  it("will run on after the host asked for a file not there", async () => {
+    const { load, edit } = await app({ "a.ts": `export const n = 1;` });
+
+    await load("a.ts");
+    await expect(load("missing.ts")).rejects.toThrow();
+    expect(await edit("a.ts", "n = 1", "n = 2")).toBe("ran again a.ts in 0ms");
+  });
+
   it("will let go of files importing each other, once nothing else does", async () => {
     const file = (name: string, other: string) => `${MVC}import "./${other}"; class Held extends Model { protected new() { seen.${name} = true; return () => void (seen.${name} = false); } } Held.new();`;
     const { load, edit } = await app({ "a.ts": `import "./b"; export {};`, "b.ts": file("b", "c"), "c.ts": file("c", "b") });
@@ -657,11 +665,15 @@ ${MVC}import { Base, Other, other, data } from "./base";
   it("will start over what holds one in a class of its own, or one of a class with no Model above it", async () => {
     const { load, edit } = await app({
       "part.ts": `${MVC}export class Part extends Model { n = 1; } export class Plain { hi() { return "old"; } } export class Plainer extends Plain { yo() { return "yo"; } } export class Rows extends Array { sum() { return 1; } }`,
-      "a.ts": `${MVC}import { Part } from "./part"; class Bag { part = Part.new(); more = [1]; }
+      "a.ts": `${MVC}class Bag { part: any; }
         class Local { hi() { return "old"; } } class Sub extends Local { yo() { return "yo"; } } class Rows extends Array { sum() { return 1; } }
         class Holder extends Model { bag = new Bag(); } class Other extends Model { of = [new Sub(), new Rows()]; }
         export const holder = Holder.new(); export const other = Other.new();`,
+      "fill.ts": `import { holder } from "./a"; import { Part } from "./part"; holder.bag.part ??= Part.new(); export {};`,
     });
+
+    await load("fill.ts");
+
     const { holder, other } = await load("a.ts");
 
     expect(await edit("part.ts", "n = 1", "n = 2")).toMatch(/started over: Part, Holder$/);
@@ -675,6 +687,17 @@ ${MVC}import { Base, Other, other, data } from "./base";
       expect(await edit("a.ts", from, from.replace("1", "2").replace(/"(\w+)"/, '"$1$1"'))).toContain("Other");
       expect(other.get(null)).toBe(true);
     }
+  });
+
+  it("will keep a file the host imports as well, once no other does", async () => {
+    const { load, edit } = await app({ "a.ts": `import "./count"; export {};`, "count.ts": COUNT, "data.ts": DATA });
+
+    await load("a.ts");
+
+    const { count } = await load("count.ts");
+
+    expect(await edit("a.ts", `import "./count";`, "")).toBe("ran again a.ts in 0ms");
+    expect([count.get(null), (await load("count.ts")).count === count]).toEqual([false, true]);
   });
 
   it("will destroy all it holds as the server closes, and match none with the next server's", async () => {
