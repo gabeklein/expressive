@@ -620,7 +620,7 @@ describe("settle", () => {
     });
 
     expect(await (await app(page("/api/work"))).text()).toBe("other");
-    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(new Error("next() was called after handle returned - await it inside handle.")));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith(new Error("next() was called after settle() sent the reply.")));
     expect(cancel).toHaveBeenCalled();
   });
 
@@ -637,6 +637,17 @@ describe("settle", () => {
 
     expect((await wrong.app(page("/api/work"))).status).toBe(500);
     expect(error).toHaveBeenCalledWith(new TypeError("settle() sends a Response, not function - pass it next(), called: settle(next())."));
+  });
+
+  it("will cancel the reply it was sending where handle throws at once", async () => {
+    const cancel = vi.fn();
+    const { app } = session(() => new Response(new ReadableStream({ cancel })), async ({ next, settle }) => {
+      void settle(next());
+      throw new Error("handler");
+    });
+
+    expect((await app(page("/api/work"))).status).toBe(500);
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
   });
 
   it("will throw once handle has returned", async () => {

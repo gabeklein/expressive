@@ -695,7 +695,7 @@ export class Current extends Model {
    *
    * Takes a promise already started, not a function. A rejection is logged, by the host where it has a `waitUntil`.
    * Works in calls, gates and routes. A database session stays open for it where `handle` uses `settle`.
-   * Not durable: a host that stops drops it.
+   * Not durable: a host that stops drops it. A task that never settles holds the scope, and that session, for good.
    *
    * @example
    * Current.get().background(notify());

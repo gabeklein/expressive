@@ -7,7 +7,6 @@ interface NodeRequest extends AsyncIterable<Uint8Array> {
 interface NodeResponse {
   statusCode: number;
   setHeader(name: string, value: string | string[]): unknown;
-  on(event: "close", listener: () => void): unknown;
   once(event: "close" | "drain", listener: () => void): unknown;
   flushHeaders(): void;
   write(chunk: Uint8Array): unknown;
@@ -15,6 +14,18 @@ interface NodeResponse {
   destroy(): unknown;
   destroyed?: boolean;
   stream?: { destroyed?: boolean };
+  socket?: { once(event: "close", listener: () => void): unknown; off(event: "close", listener: () => void): unknown } | null;
+}
+
+/** Calls `listener` once the response closes, or its connection does - Bun reports a client which left on that alone. */
+function whenClosed(res: NodeResponse, listener: () => void): void {
+  const socket = res.stream ? undefined : res.socket;
+
+  socket?.once("close", listener);
+  res.once("close", () => {
+    socket?.off("close", listener);
+    listener();
+  });
 }
 
 export function toRequest(req: NodeRequest, res: NodeResponse): Request {
@@ -25,7 +36,7 @@ export function toRequest(req: NodeRequest, res: NodeResponse): Request {
   for (const [name, value] of Object.entries(req.headers))
     if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
 
-  res.on("close", () => aborted.abort());
+  whenClosed(res, () => aborted.abort());
 
   let chunks: AsyncIterator<Uint8Array> | undefined;
 
@@ -68,7 +79,7 @@ export async function send(res: NodeResponse, response: Response): Promise<void>
   };
 
   if (res.destroyed || res.stream?.destroyed) stop();
-  else res.once("close", stop);
+  else whenClosed(res, stop);
 
   try {
     for (let read = await reader.read(); !read.done; read = await reader.read())

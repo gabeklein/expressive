@@ -43,7 +43,7 @@ export interface HandleArgs {
    * Send `reply` now, and resolve once its body has ended and all work handed to `background` or `waitUntil` has settled.
    *
    * Keeps what wraps it open for work after the reply, such as a database session on its own client - release the client once that session settles.
-   * A body the client stops reading ends there. A static file's body isn't waited for.
+   * A body the client stops reading ends there - on Bun, only for a request without a body. A static file's body isn't waited for.
    * Once per request; what `handle` returns after it is ignored, and a throw is logged.
    * Not for a transaction: it would commit after the reply has left.
    *

@@ -504,7 +504,7 @@ export default config({
   ```
 
   The session ends with its function, so with a plain `next()` that work outlives it, and its client. A body
-  the client stops reading ends there; a static file's isn't waited for. Don't wrap it in a
+  the client stops reading ends there (Bun reports it only for a request without a body); a static file's isn't waited for. Don't wrap it in a
   transaction, which would commit after the reply has left.
 - A thrown `HttpError` answers its status - on a call as the call's error, else JSON `{ message }`
   (`Redirect` sets `Location`). On a call, an `Error` class a plain module exports crosses the same

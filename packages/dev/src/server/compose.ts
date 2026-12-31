@@ -103,7 +103,7 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
   const take = (request: Request) => (taken = below(request));
 
   const next = (request?: Request) => {
-    if (returned) throw new Error("next() was called after handle returned - await it inside handle.");
+    if (returned) throw new Error(`next() was called after ${settling ? "settle() sent the reply" : "handle returned - await it inside handle"}.`);
     if (taken) throw new Error("next() runs once per request.");
     if (request !== undefined && !(request instanceof Request))
       throw new TypeError(`next() forwards a Request, not ${kind(request)} - to wrap it, pass a function that calls it: () => next().`);
@@ -154,6 +154,7 @@ async function around(handle: NonNullable<Settings["handle"]>, args: Omit<Handle
   } catch (error) {
     returned = true;
     void taken?.then(reply => discard(reply), noop);
+    if (settling) void settled.then(reply => discard(reply), noop);
     throw error;
   }
 }
