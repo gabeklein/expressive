@@ -316,7 +316,7 @@ Do not alias `is` merely because something will be written - writes never need t
 `Component` extends `Model`. React mounts it as a class component, but `render()` runs in a function component of its own, so hooks work at its top. The class contract - props, `render()`, subcomponents, `fallback`, `catch`, `pending()` - is `expressive-mvc/component.md`. Under React:
 
 - `ref` receives the instance after mount and clears to `null` on unmount: `<ChatRoom ref={chatRef} />`. Use it for post-mount imperative access; `is` for construction time.
-- The instance also carries React's class members (`state`, `context`, `setState`, `forceUpdate`).
+- The instance also carries React's `state` and `context`. `setState` and `forceUpdate` are declared only to satisfy JSX - they do not exist, and a call is a type error.
 - `fallback` is a React `Suspense` boundary; `catch()` an error boundary. `pending()` work runs through `startTransition`.
 - Strict Mode: one instance despite double-mount.
 

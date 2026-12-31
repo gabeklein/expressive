@@ -10,10 +10,10 @@ declare module '@expressive/mvc' {
     readonly context: Context;
     /** @deprecated Only to satisfy host JSX. Use `this.get()` instead. */
     readonly state: {};
-    /** @deprecated Only to satisfy host JSX. Use `this.set({})` instead. */
-    setState: (state: any, callback?: () => void) => void;
-    /** @deprecated Only to satisfy host JSX. Use `this.set(key)` instead. */
-    forceUpdate: (callback?: () => void) => void;
+    /** @deprecated Does not exist - declared to satisfy host JSX. Assign fields, or use `this.set({})`. */
+    setState(...args: never): void;
+    /** @deprecated Does not exist - declared to satisfy host JSX. Use `this.set(key)`. */
+    forceUpdate(...args: never): void;
   }
 }
 
