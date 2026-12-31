@@ -144,19 +144,30 @@ function refuse(type: Function, method: string): never {
   throw new Error(`${type.name}.${method} doesn't run on a client yet.`);
 }
 
-function plain(value: unknown): unknown {
-  return value instanceof Type ? value.id : Array.isArray(value) ? value.map(plain) : value;
+/** A value as sent for a property of `kind` - an entity as its id, as is any row given for a relation, and a date as its calendar day. */
+function plain(value: unknown, kind?: string): unknown {
+  if (value instanceof Type)
+    return value.id;
+
+  if (Array.isArray(value))
+    return value.map(item => plain(item, kind));
+
+  if (kind == "day")
+    return daily(value);
+
+  return kind == "one" && (value as Values | null)?.id != null ? (value as Values).id : value;
 }
 
 /** Whether a property is a calendar day - `YYYY-MM-DD` to and from the server, local midnight here. */
 const daylong = (type: object, key: string) => served(type).schema!.fields[key]?.type == "day";
 
 function sent(type: object, values: Values){
+  const { fields } = served(type).schema!;
   const data: Values = {};
 
   for (const key in values)
     if (values[key] !== undefined)
-      data[key] = daylong(type, key) ? daily(values[key]) : plain(values[key]);
+      data[key] = plain(values[key], fields[key]?.type);
 
   return data;
 }
@@ -177,23 +188,22 @@ function constraints(type: Class, where: Values = {}){
   const found: [string, string, unknown?][] = [];
 
   const { fields } = served(type).schema!;
-  const value = (key: string, item: unknown) => (
-    daylong(type, key) ? Array.isArray(item) ? item.map(daily) : daily(item) : plain(item)
-  );
 
   for (const key in where) {
     if (!Object.hasOwn(fields, key))
       throw failed({ code: "unknown", message: `${type.name}.${key} isn't available to clients - it is internal, or not a stored property.` });
 
+    const kind = fields[key].type;
+
     for (const item of [where[key]].flat())
       if (item instanceof Where) {
         if (!item.skip)
-          found.push([key, item.op!, value(key, item.value)]);
+          found.push([key, item.op!, plain(item.value, kind)]);
       }
       else if (item === null)
         found.push([key, "IS NULL"]);
       else if (item !== undefined)
-        found.push([key, "=", value(key, item)]);
+        found.push([key, "=", plain(item, kind)]);
   }
 
   return found;
@@ -213,6 +223,16 @@ async function select(type: Class, where?: Values, limit?: number, offset?: numb
   });
 
   return rows.map(row => read(type, row));
+}
+
+async function insert(type: Class, values: Values): Promise<Values | undefined> {
+  await schema(type);
+
+  const row: Values | undefined = await ask(type, { op: "insert", data: sent(type, values), returns: true });
+
+  written++;
+
+  return row && read(type, row);
 }
 
 function slot(type: Class, row: Values){
@@ -260,7 +280,7 @@ function relation(to: string, at: string | undefined, id: unknown){
 
       return RAW == self || id == null ? id : related(self, name, to, at, id);
     },
-    set: plain
+    set: value => plain(value)
   }));
 }
 
@@ -305,7 +325,7 @@ function source(name: string, find: () => Class | Promise<Class>): Source {
     known = await schema(type);
   };
 
-  const call = (method: "load" | "one" | "count" | "query" | "insert") =>
+  const call = (method: "load" | "one" | "count" | "query") =>
     async (...args: any[]) => {
       await ready();
       return (type[method] as Function)(...args);
@@ -318,7 +338,13 @@ function source(name: string, find: () => Class | Promise<Class>): Source {
     one: call("one"),
     count: call("count"),
     query: call("query"),
-    insert: call("insert"),
+    async insert(values){
+      await ready();
+
+      const row = await insert(type, values as Values);
+
+      return row && settle(type, row);
+    },
     written: () => written,
     related: key => known.fields[key]?.type == "one",
     order(where){
@@ -684,13 +710,7 @@ class Type extends Model {
     if (options)
       refuse(this, "insert(values, options)");
 
-    await schema(this);
-
-    const row = await ask(this, { op: "insert", data: sent(this, values), returns: true });
-
-    written++;
-
-    return row && settle(this, read(this, row));
+    return Object.freeze(await insert(this, values));
   }
 
   static async update(this: Class, id: unknown, values: Values){
