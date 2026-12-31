@@ -441,6 +441,9 @@ VIEW.of = type => view(type as typeof Type);
 
 const HOOKS = ["insert", "update", "delete"];
 
+/** Set by a dev server, which removes what a module registered before the module runs again. */
+const OWN = Symbol.for("@expressive/mvc.own");
+
 function root(type: typeof Type): typeof Type {
   return !LISTED.has(type) && view(type) ? root(Object.getPrototypeOf(type)) : type;
 }
@@ -635,6 +638,7 @@ abstract class Type extends Model {
    * Delete this entity's row, then destroy the entity.
    *
    * Calls `onDelete` first. Inside a transaction the entity is destroyed on commit. Rejects when already deleted or still loading.
+   * A row others still refer to rejects with an error whose `code` is `referenced`.
    */
   async delete() {
     exists(this);
@@ -759,7 +763,11 @@ abstract class Type extends Model {
 
     REGISTERED.add(entry);
 
-    return () => [stop(), REGISTERED.delete(entry)].includes(true);
+    const off = () => [stop(), REGISTERED.delete(entry)].includes(true);
+
+    (globalThis as { [OWN]?: (stop: () => boolean) => void })[OWN]?.(off);
+
+    return off;
   }
 
   static get ref() {
@@ -924,12 +932,14 @@ abstract class Type extends Model {
    * Delete one row by id, destroying its loaded entity.
    *
    * A missing row is not an error; `onDelete` does not run.
+   * A row others still refer to rejects with an error whose `code` is `referenced`.
    */
   static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T>): Promise<void>;
   /**
    * Delete every row matching a filter, resolving how many.
    *
    * Throws on an empty filter. Loaded entities among them are destroyed; `onDelete` does not run.
+   * One others still refer to rejects with an error whose `code` is `referenced`, and none are deleted.
    */
   static async delete<T extends Type>(this: Type.Class<T>, where: Type.Filter<T>): Promise<number>;
   static async delete<T extends Type>(this: Type.Class<T>, id: Type.Id<T> | Type.Filter<T>): Promise<void | number> {

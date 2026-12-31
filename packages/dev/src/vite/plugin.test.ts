@@ -44,7 +44,7 @@ class Native extends Platform {
   name = "@acme/native";
 }
 
-describe("vite host", () => {
+describe("vite host", { timeout: 30_000 }, () => {
   const dirs: string[] = [];
   const servers: ViteDevServer[] = [];
 
@@ -236,6 +236,24 @@ describe("vite host", () => {
 
     return { client, server, boot };
   }
+
+  it("will end what server code holds as the dev server restarts", async () => {
+    const live = ((globalThis as any).live = { models: 0, timers: 0 });
+    const server = await serve(project({
+      "api/(held).ts": `import { Model } from "@expressive/mvc";
+        class Held extends Model { protected new() { live.models++; return () => void live.models--; } } Held.new();
+        live.timers++; import.meta.hot!.dispose(() => void live.timers--); export const GET = () => ({ ...live });`,
+    }));
+    const get = async () => (await fetch(new URL("/api/held", server.resolvedUrls!.local[0]))).json();
+
+    await server.listen(0);
+
+    for (let i = 0; i < 3; i++) {
+      expect(await get()).toEqual({ models: 1, timers: 1 });
+      await server.restart();
+      expect(live).toEqual({ models: 0, timers: 0 });
+    }
+  });
 
   it("will serve api/ alone, with public/ and no page", async () => {
     const files = { "api/(health).ts": "export const GET = () => ({ ok: true });", "public/robots.txt": "hi" };
@@ -459,7 +477,7 @@ describe("vite host", () => {
       plugins = () => [[hot()]];
     }
 
-    for (const plugins of [host(), host(Patched)]) {
+    for (const plugins of [host(), host(Patched), [host(), hot()]]) {
       const { environments } = await serve(project({ "api/count.ts": `import { Model } from "@expressive/mvc"; export class Count extends Model {}`, "lib/seen.ts": `import { Model } from "@expressive/mvc"; export class Seen extends Model {}` }), plugins);
 
       expect((await environments.ssr.transformRequest("/api/count.ts"))?.code).not.toContain("{ Count });");
@@ -791,18 +809,22 @@ describe("vite host", () => {
     await expect(number[0].api!.config()).rejects.toThrow("index.ts: the default export is not config({ ... }).");
   });
 
-  it("will switch to index.dev.ts when it is added, and back when it is removed", async () => {
-    const host = expressive();
-    const root = project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" });
-    await serve(root, host);
+  it("will switch to index.dev.ts when it is added, and back when it is removed, with hot reload or without", async () => {
+    for (const hot of [true, false]) {
+      const plugins = expressive();
+      const root = project({ "app/index.tsx": PAGE, "index.ts": "export default { port: 0 };" });
+      await serve(root, hot ? plugins : plugins[0]);
 
-    expect(await host[0].api!.config()).toEqual({ port: 0 });
+      const config = () => plugins[0].api!.config();
 
-    writeFileSync(join(root, "index.dev.ts"), DEV);
-    expect(await host[0].api!.config()).toEqual({ port: 0, env: expect.any(Function) });
+      expect(await config()).toEqual({ port: 0 });
 
-    rmSync(join(root, "index.dev.ts"));
-    expect(await host[0].api!.config()).toEqual({ port: 0 });
+      writeFileSync(join(root, "index.dev.ts"), DEV);
+      expect(await config()).toEqual({ port: 0, env: expect.any(Function) });
+
+      rmSync(join(root, "index.dev.ts"));
+      expect(await config()).toEqual({ port: 0 });
+    }
   });
 
   const SEEN = "export default { handle: ({ env }: any) => { const g = globalThis as any; const same = g.seenEnv === env; g.seenEnv = env; return Response.json({ db: env.DB, name: env.DEV_NAME, calls: g.envCalls, same }); } };";
