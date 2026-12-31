@@ -7,6 +7,7 @@ import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Expos
 import { parseSync, type ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
+import { hasPages, resolveProject } from "./project";
 import { scanExports } from "./scan";
 
 export interface ApiFile extends Omit<ApiRoute, "load"> {
@@ -25,7 +26,7 @@ const STALE = "export const Params is gone - a param is a [name] folder or file 
 
 const INDEX = /(^|\/)index\.[^/.]+$/;
 
-const NO_GATE = "Exports nothing - an index is its folder's gate, export default () => { ... }, or calls.";
+const NO_GATE = "Has no gate - an index is its folder's gate, export default () => { ... }. Without one it may hold only calls and classes for the app's pages.";
 
 const ticks = (names: string[]) => names.map(name => `\`${name}\``).join(", ");
 
@@ -103,13 +104,13 @@ export async function scanCalls({ name, file, kind, path }: Pick<ApiFile, "name"
   const { exports: names, classDefault } = await scanExports(source, file);
   const found = problems(name, names, kind, !path.length, !!classDefault);
 
+  if (kind === "gate" && !found.length && !names.includes("default")) found.push(NO_GATE);
+
   if (kind !== "call") {
     const { signatures, errors, problems: wrong } = await scanModule(file, source, sources, owned, new Set());
 
     return { calls: [], signatures, errors, remotes: [], problems: [...found, ...wrong] };
   }
-
-  if (INDEX.test(name) && !exporting(moduleOf(file, source))) found.push(NO_GATE);
 
   return callScan(file, source, sources, owned, names, key => !served(key), found);
 }
@@ -207,12 +208,26 @@ const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identifier" ? 
 const exporting = ({ body }: Pick<ReturnType<typeof moduleOf>, "body">) =>
   body.some(node => node.type.startsWith("Export") && !(node.type === "ExportNamedDeclaration" && !node.declaration && !node.specifiers.length));
 
-/** Whether the index at `file` has a gate, its `default` - or exports nothing or what an index can't, so its folder refuses rather than opens. */
-function gated(file: string): boolean {
-  const { module, program, errors } = parseSync(file, readFileSync(file, "utf8"));
+/** Whether the index at `file` has a gate, its `default` - or has lost one, so its folder refuses rather than opens. Without pages it always should; with them it may hold calls instead. */
+function gated(file: string, paged: boolean): boolean {
+  if (!paged) return true;
+
+  const source = readFileSync(file, "utf8");
+  const { module, program, errors } = parseSync(file, source);
   const names = module.staticExports.flatMap(({ entries }) => entries.flatMap(({ exportName, isType }) => (isType || exportName.kind === "None" ? [] : exportName.name ?? "default")));
 
-  return !!errors.length || !exporting(program) || names.includes("default") || !!problems("index.ts", names, "call", false, false).length;
+  return !!errors.length || !exporting(program) || names.includes("default") || !!problems("index.ts", names, "call", false, false).length || idle(file, source);
+}
+
+/** Whether a module declares an export no page could import - neither an async function nor a class. One taken from another module may be either. */
+function idle(file: string, source: string): boolean {
+  const { exports } = moduleOf(file, source);
+
+  return parseSync(file, source).module.staticExports.some(({ entries }) => entries.some(({ exportName, isType, moduleRequest }) => {
+    const value = exports.get(exportName.name ?? "default");
+
+    return !isType && !moduleRequest && !(value && (classNode(value) || isFunction(value) && value.async));
+  }));
 }
 
 /** Every module under `dir` with what is wrong with their names - an index is its folder's calls, then its gate if it has one. */
@@ -221,6 +236,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
   const found: string[] = [];
   const taken = new Map<string, ApiFile>();
   const name = (file: string) => relative(root, file).replaceAll("\\", "/");
+  const paged = hasPages(resolveProject(root));
 
   const add = (file: string, path: string[], kind: Kind, rest?: string) => {
     const at = (INDEX.test(file) ? "index" : kind) + " /" + path.map(segment => (segment.startsWith(":") ? ":" : segment)).join("/");
@@ -262,7 +278,7 @@ export function scanApi(root: string, dir = join(root, "api")): { routes: ApiFil
       } else if (isDir) walk(full, [...path, raw], above, chain);
       else if (raw === "index") {
         add(full, path, "call");
-        if (gated(full)) routes.push({ name: name(full), file: full, path, kind: "gate" });
+        if (gated(full, paged)) routes.push({ name: name(full), file: full, path, kind: "gate" });
       }
       else if (segment) add(full, [...path, segment], "route");
       else add(full, [...path, raw], "call");

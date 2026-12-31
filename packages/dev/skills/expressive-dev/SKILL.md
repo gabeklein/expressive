@@ -64,6 +64,7 @@ export default () => {
 };
 ```
 
+- An `index.ts` without a `default` fails the build, and dev refuses its folder's requests - put helpers in another file.
 - Finishing passes - `return false` too. A returned `Response` or fetch handler answers; `await Current.get().next()` runs everything below and resolves its reply.
 - A Model a gate activates (`Session.new()`) is found by `Session.get()` below it until the request ends; its async `new()` may throw to refuse.
 
