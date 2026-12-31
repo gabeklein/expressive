@@ -1791,6 +1791,20 @@ describe('get method', () => {
         expect(willDestroy).toBeCalledWith(null);
       });
 
+      it('will call return-function of an effect created in new with null on destroy', () => {
+        const willDestroy = vi.fn();
+
+        class Test extends Model {
+          protected new() {
+            this.get(() => willDestroy);
+          }
+        }
+
+        Test.new().set(null);
+
+        expect(willDestroy.mock.calls).toEqual([[null]]);
+      });
+
       it('will cancel effect on callback', async () => {
         const test = Test.new();
         const cb = vi.fn();
