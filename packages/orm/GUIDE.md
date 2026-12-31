@@ -1011,7 +1011,7 @@ A field declares a portable datatype; each connection decides how to store it. T
 
 SQLite's `timestamp` storage belongs to the connection: `SQLiteConnection.new(types, { source, timestamps })` takes `"ms"` (default, INTEGER epoch milliseconds), `"seconds"` (INTEGER epoch seconds, milliseconds dropped) or `"iso"` (ISO 8601 UTC text, readable in a DB browser). `sql.now` and `fallback: sql.now` render in the same storage, so `lessThan(sql.now)` compares like with like. `sync` refuses a timestamp column declared the other way - INTEGER under `"iso"`, TEXT under `"ms"` - and names the option that keeps it; a database written by 0.6 through 0.11 holds ISO text and needs `{ timestamps: "iso" }`.
 
-A `bigint` takes integers up to `Number.MAX_SAFE_INTEGER` either way; past it a write or filter throws, as JavaScript couldn't read the value back. Arithmetic in a query and raw SQL are not checked. Keep larger ids as `str`.
+A `bigint` takes integers up to `Number.MAX_SAFE_INTEGER` either way; past it a write or filter throws, as JavaScript couldn't read the value back, and `sync(true, true)` refuses to convert one. SQLite holds an integer in a `numeric` or `decimal` to the same limit. Arithmetic in a query and raw SQL are not checked. Keep larger ids as `str`.
 
 A datatype of another helper, like `num(sql.text)`, is a type error, whatever the module imports. Options a factory doesn't take, like `precision` on `timestamp`, go in an object: `date({ datatype: "timestamp", precision: 3 })`. `@expressive/postgres` adds `sql.timestamptz` and `sql.timetz`.
 

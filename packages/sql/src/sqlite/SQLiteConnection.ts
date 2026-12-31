@@ -1,4 +1,4 @@
-import { date, Field, now, Query, Type } from '@expressive/orm';
+import { date, Field, now, num, Query, Type } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 import { codecs } from '../codecs';
 import { Connection } from '../connection/Connection';
@@ -547,6 +547,7 @@ export class SQLiteConnection extends Connection {
       const expected = affinity(field);
       const { datatype } = field.reference || field;
       const [fits, kind] = expected == "TEXT" && WRITTEN[datatype] || [FITS[expected], expected];
+      const exact = expected == "INTEGER" || expected == "NUMERIC";
       const checks: [string, string][] = [];
 
       if (!field.nullable)
@@ -554,6 +555,12 @@ export class SQLiteConnection extends Connection {
 
       if (info.type.toUpperCase() !== expected && fits)
         checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${kind}`]);
+
+      if (info.type.toUpperCase() !== expected && exact)
+        checks.push([
+          `(${fits(column)}) AND CAST(${column} AS NUMERIC) NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}`,
+          `past what JavaScript can hold as ${expected}`
+        ]);
 
       for (const [where, what] of checks) {
         const { count } = await db.get(`SELECT COUNT(*) AS count FROM \`${table}\` WHERE ${where}`);
@@ -917,11 +924,21 @@ function stamp(date: Date, timestamps: Timestamps){
   return timestamps == "iso" ? date.toISOString() : Math.floor(date.getTime() / (timestamps == "seconds" ? 1000 : 1));
 }
 
+function exact(field: Field, value: unknown){
+  if (AFFINITY[field.datatype] == "NUMERIC" && Number.isInteger(value) && !Number.isSafeInteger(value))
+    throw new Error(`Value ${value} out of range for ${field.datatype} on SQLite.`);
+
+  return value;
+}
+
 function storage(timestamps: Timestamps): ReadonlyMap<Function, Connection.Codec> {
   const scale = timestamps == "seconds" ? 1000 : 1;
 
   return new Map(Array.from(codecs, ([helper, codec]) => {
     const storage = (field: Field) => AFFINITY[field.datatype];
+
+    if (helper === num)
+      return [helper, { ...codec, storage, encode: exact }];
 
     if (helper !== date || timestamps == "iso")
       return [helper, { ...codec, storage }];
