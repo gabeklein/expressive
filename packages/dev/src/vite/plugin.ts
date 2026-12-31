@@ -971,9 +971,13 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
               }
         }
 
-        const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
+        if (build !== "server") return;
 
-        if (!entry || entry.fileName === BOOT) return;
+        this.emitFile({ type: "asset", fileName: "package.json", source: `${JSON.stringify({ type: "module" })}\n` });
+
+        const entry = Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry)!;
+
+        if (entry.fileName === BOOT) return;
 
         this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(owner, entry.fileName, dotenv) });
       },

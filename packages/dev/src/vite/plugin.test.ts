@@ -1482,6 +1482,16 @@ describe("vite host", () => {
     vi.unstubAllEnvs();
   });
 
+  it("will run the built server in a CommonJS project", async () => {
+    const root = project({ "package.json": `{ "type": "commonjs" }`, "index.ts": `export default { target: "fetch" };`, "server.ts": `import app from "@expressive/dev/fetch"; console.log(typeof app.fetch);`, "api/(hi).ts": "export const GET = () => 1;" });
+    const quiet = (config: InlineConfig) => ({ ...config, configFile: false as const, logLevel: "silent" as const, resolve: SOURCES, environments: { ssr: { resolve: { noExternal: true as const } } } });
+
+    await build(quiet(clientBuild(root)));
+    await build(quiet(serverBuild(root)));
+
+    expect(execFileSync(process.execPath, [join(root, "dist/server/index.js")], { encoding: "utf8" })).toBe("function\n");
+  });
+
   it("will find the node runtime beside the plugin, else name what is missing", () => {
     expect(runtime()).toBe(join(PACKAGES, "dev/src/server/local.ts"));
     expect(() => runtime("file:///nowhere/chunk.js")).toThrow("@expressive/dev is missing its node runtime, server/local.js, beside /nowhere/chunk.js - reinstall the package.");

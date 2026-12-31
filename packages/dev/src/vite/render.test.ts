@@ -99,6 +99,7 @@ describe("launch", { timeout: 30_000 }, () => {
 
   it("will report where a page redirects", async () => {
     const root = project({
+      "package.json": `{ "type": "commonjs" }`,
       "app/index.tsx": `export default () => <p>home</p>;`,
       "app/(old).tsx": `import { Redirect } from "@expressive/dev"; export default () => { throw new Redirect("/"); };`,
     });
