@@ -145,7 +145,7 @@ const serve = Remote.handle(host, { expose: { User: ["name"], Post: ["author", "
 - A class is served by its static `read` and `write`, see [Rules](#rules) - with neither it is `unknown`; what its rules refuse is `denied`.
 - `expose` names the classes served and the properties each shares - read, filter, write. `id` and key parts are always shared. A hidden field with a default is dropped quietly so the server fills it.
 - `check(request, context)` refuses by throwing, or narrows a select by pushing onto `where`.
-- Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied` or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included). Errors from `check` or a rule pass through as thrown.
+- Refusals are `Remote.Error` with `code` `version` (request `v` isn't 1), `malformed`, `unknown` (class or property not served), `invalid` (a value or write refused - message says which), `denied`, `referenced` (a delete of a row others refer to through a foreign key) or `failed` (`Request failed.`, original as `cause` - storage details stay server-side, hook throws included). Errors from `check` or a rule pass through as thrown.
 - Reads, inserts, writes by id, relations and instance writes travel - not `count`, writes by filter, `Query`, `transaction` or live rows.
 
 ### From a server module
@@ -163,7 +163,7 @@ Under `@expressive/web` or `@expressive/rpc`, a client module imports an entity 
 - A `Query` is one request, to the first class it names, through that class's gates alone - where a rule reads what a gate made, name a class behind it first. A class with its own `static server` is refused.
 - The class's schema - key, properties and their kinds - is asked from the server once, as its module loads. Refused then - a gate, or no rule for this caller - it is reported as an uncaught error naming the class: import a gated class only in a module loaded past its gate, not the root or a shared one - `await import()` it where a page needs it only sometimes. The next use asks again.
 - A read sends 1000 rows at most - one matching more is `invalid`; page with `load(where, limit, offset)`.
-- A refusal throws an `Error` named `RemoteError` with `code`.
+- A refusal throws an `Error` named `RemoteError` with `code` - `referenced` for a delete of a row others still refer to.
 - Same for a class imported from `@expressive/sql` or `@expressive/postgres`. Filter helpers (`isLike`, `asc`) import from the package as usual.
 
 ## Read and write

@@ -2137,6 +2137,31 @@ describe("serve", () => {
     await expect(Note["server"](AT)({ v: 2, op: "select", where: [] })).resolves.toMatchObject({ error: { code: "version" } });
   })
 
+  it("will say when the database refuses a delete others refer to", async () => {
+    class Strict extends Memory {
+      async remove(){
+        throw new Error("in use");
+      }
+
+      _referenced(_error: unknown): _error is Error {
+        return true;
+      }
+    }
+
+    class Note extends Ruled {
+      text = str();
+    }
+
+    const db = await Strict.new({ Note });
+
+    Note.write = () => true;
+    await db.insert("note", { text: "a" });
+
+    await expect(Note["server"](AT)({ v: 1, op: "remove", id: 1 })).resolves.toEqual({
+      error: { code: "referenced", message: "Note is still referenced by other rows." }
+    });
+  })
+
   it("will throw a failure and what a rule throws", async () => {
     const { db, Note } = notes();
     Note.write = () => true;

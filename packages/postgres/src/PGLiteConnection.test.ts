@@ -70,6 +70,33 @@ describe("remote", () => {
     await expect(Note.query()).resolves.toEqual([]);
   })
 
+  it("will say when others refer to a row it can't delete", async () => {
+    class Ruled extends Type {
+      static write?(): Type.Rule<any>;
+    }
+
+    class Author extends Ruled {
+      name = str();
+    }
+
+    class Post extends Type {
+      author = one(Author);
+    }
+
+    const host = await PGLiteConnection.new({ Author, Post });
+    const serve = Remote.handle(host);
+
+    await Author.insert({ name: "Ann" });
+    await Post.insert({ author: 1 });
+
+    for (const rule of [true, { name: "Ann" }]) {
+      Author.write = () => rule;
+      await expect(serve({ v: 1, op: "remove", type: "Author", id: 1 })).rejects.toMatchObject({ code: "referenced", cause: { code: "23503" } });
+    }
+
+    await host.close();
+  })
+
   it("will allow what any filter of a rule's list does", async () => {
     class Ruled extends Type {
       static read?(): Type.Rule<any>;

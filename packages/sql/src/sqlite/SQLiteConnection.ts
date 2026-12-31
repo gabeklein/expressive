@@ -198,6 +198,10 @@ export class SQLiteConnection extends Connection {
     };
   }
 
+  _referenced(error: unknown): error is Error {
+    return error instanceof Error && error.message.split("\n", 1)[0].includes("FOREIGN KEY constraint failed");
+  }
+
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
     const db = await this.db();
     const session = this._journal()!.session = await db.transaction?.();
