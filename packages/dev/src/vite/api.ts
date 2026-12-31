@@ -4,7 +4,7 @@ import { basename, extname, join, relative } from "node:path";
 import { VERBS, type ApiRoute, type Exports } from "../server/api";
 import { kebab } from "@expressive/rpc/protocol";
 import { isClass as classNode, moduleOf, scanModule, type ErrorClass, type Exposed, type ClientClass, type Sources, type Value } from "@expressive/rpc/vite";
-import type { ESTree } from "vite";
+import { parseSync, type ESTree } from "vite";
 
 import { MODULE, paramOf, renamed, routeOf, skipped } from "./names";
 import { scanExports } from "./scan";
@@ -207,12 +207,12 @@ const nameOf = (node: ESTree.ModuleExportName) => (node.type === "Identifier" ? 
 const exporting = ({ body }: Pick<ReturnType<typeof moduleOf>, "body">) =>
   body.some(node => node.type.startsWith("Export") && !(node.type === "ExportNamedDeclaration" && !node.declaration && !node.specifiers.length));
 
-/** Whether the index at `file` has a gate, its `default` - or looks to have lost one or fails the build, so its folder refuses rather than opens. */
+/** Whether the index at `file` has a gate, its `default` - or exports nothing or what an index can't, so its folder refuses rather than opens. */
 function gated(file: string): boolean {
-  const { body, exports, errors } = moduleOf(file, readFileSync(file, "utf8"));
-  const named = body.flatMap(node => (node.type === "ExportNamedDeclaration" ? node.specifiers.map(spec => nameOf(spec.exported)) : []));
+  const { module, program, errors } = parseSync(file, readFileSync(file, "utf8"));
+  const names = module.staticExports.flatMap(({ entries }) => entries.flatMap(({ exportName, isType }) => (isType || exportName.kind === "None" ? [] : exportName.name ?? "default")));
 
-  return !!errors.length || !exporting({ body }) || [...exports.keys(), ...named].some(name => name === "Params" || VERBS.includes(name) || name.toLowerCase() === "default");
+  return !!errors.length || !exporting(program) || names.includes("default") || !!problems("index.ts", names, "call", false, false).length;
 }
 
 /** Every module under `dir` with what is wrong with their names - an index is its folder's calls, then its gate if it has one. */
