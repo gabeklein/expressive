@@ -1683,6 +1683,66 @@ describe('lifecycle callbacks', () => {
     expect(didNotify).toBeCalledTimes(1);
   });
 
+  describe('when only the collector is destroyed', () => {
+    class Item extends Model {
+      value = 0;
+    }
+
+    it('will cleanup once and stop collecting', async () => {
+      const cleanup = vi.fn();
+      const effect = vi.fn();
+      const found = vi.fn((item: Item) => {
+        item.get(({ value }) => effect(value));
+        return () => cleanup(item);
+      });
+
+      class List extends Model {
+        items = get(Item, true, found);
+      }
+
+      const list = new List();
+      const item = Item.new();
+      const context = new Context(list);
+
+      context.push(item);
+      list.set(null);
+
+      expect(cleanup.mock.calls).toEqual([[item]]);
+      expect(list.items).toEqual([item]);
+
+      item.value++;
+      context.push(new Item());
+      await expect(item).toHaveUpdated();
+
+      expect(effect).toBeCalledTimes(1);
+      expect(found).toBeCalledTimes(1);
+
+      context.pop();
+      item.set(null);
+
+      expect(cleanup).toBeCalledTimes(1);
+    });
+
+    it('will stop looking for a single match', () => {
+      const report = vi.fn();
+
+      class Holder extends Model {
+        item = get(Item, true, false);
+      }
+
+      Holder.on({ catch: report });
+
+      const holder = new Holder();
+      const context = new Context(holder);
+
+      holder.set(null);
+      context.push(new Item());
+
+      expect(holder.item).toBeUndefined();
+      expect(report).not.toBeCalled();
+    });
+  });
+
   it('will cleanup effects before destroying', async () => {
     class Child extends Model {}
     class Parent extends Model {

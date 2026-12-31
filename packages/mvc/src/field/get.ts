@@ -57,8 +57,8 @@ function get<T extends Model>(
  *
  * Subclasses match; superclasses do not. Starts empty. Repeat registrations are ignored.
  * `get(Model, true)` lists instances this one owns directly - not grandchildren or context.
- * Callback runs per arrival with a ready instance - return `false` to skip it, or a function run
- * as it leaves, before either side is destroyed. Effects created in the callback stop then too.
+ * Callback runs per arrival with a ready instance - return `false` to skip it, or a function run once,
+ * as it leaves or this instance is destroyed. Effects created in the callback stop then too.
  * Non-enumerable.
  *
  * @param downstream - Collect below instead of looking up.
@@ -271,9 +271,9 @@ function below<T extends Model>(
   return def<T[]>((key, subject) => {
     const context = Context.get(subject);
     const watch = (callback: (state: T) => (() => void) | void) =>
-      Type === Model
+      subject.set(null, Type === Model
         ? owned(subject, callback as (state: Model) => (() => void) | void)
-        : context.get(Type, callback, true);
+        : context.get(Type, callback, true));
 
     if (typeof arg == 'boolean') {
       watch(
@@ -292,7 +292,7 @@ function below<T extends Model>(
       };
     }
 
-    const applied = new Set<Model>();
+    const applied = new Map<Model, () => void>();
 
     watch(
       (state) => {
@@ -316,15 +316,15 @@ function below<T extends Model>(
           if (rejected) return;
         }
 
-        applied.add(state);
-        update(subject, key, [...applied]);
+        applied.set(state, done);
+        update(subject, key, [...applied.keys()]);
 
         function done() {
+          if (!applied.delete(state)) return;
           if (release) release();
           ignore();
 
-          applied.delete(state);
-          update(subject, key, [...applied]);
+          if (observer(subject) !== null) update(subject, key, [...applied.keys()]);
 
           if (typeof remove == 'function') remove();
         }
@@ -334,6 +334,8 @@ function below<T extends Model>(
         return done;
       }
     );
+
+    subject.set(null, () => applied.forEach((done) => done()));
 
     return {
       value: [],
