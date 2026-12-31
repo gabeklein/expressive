@@ -403,7 +403,7 @@ function track(source: Source, frame: Frame): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const within = AsyncLocalStorage.snapshot();
   let cancelled = false;
-  const end = () => close(exchange);
+  const end = () => within(() => close(exchange));
 
   exchange.open++;
 
