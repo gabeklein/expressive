@@ -11,6 +11,10 @@ export class PGLiteConnection extends PostgresConnection {
 
   private owned = false;
 
+  #memory: boolean;
+  #held = false;
+  #from?: () => Promise<PGlite>;
+
   /**
    * Bind `using` to PGlite. Construct with `PGLiteConnection.new`.
    *
@@ -24,6 +28,8 @@ export class PGLiteConnection extends PostgresConnection {
 
     if (arg2 && typeof arg2 == "object")
       this._client = arg2;
+
+    this.#memory = !arg2 || typeof arg2 == "string" && arg2.startsWith("memory:");
 
     this.engine = new Promise((resolve, reject) => {
       Promise.all([import('@electric-sql/pglite'), this._after]).then(([{ PGlite }]) => {
@@ -63,12 +69,78 @@ export class PGLiteConnection extends PostgresConnection {
     return (await this.engine).listen(channel, callback);
   }
 
+  _hand(): ((to: any) => void) | undefined {
+    if (!this.#memory)
+      return;
+
+    this.#held = true;
+
+    return (to: PGLiteConnection) => {
+      if (to.#memory)
+        to.#from = () => this.#from ? this.#from() : this.engine;
+    };
+  }
+
+  /** Copies the rows of the in-memory database this one replaces - all of them, or none where the tables no longer take them. */
+  async _restore(){
+    if (!this.#from)
+      return;
+
+    const from = await this.#from();
+    const db = await this.engine;
+
+    try {
+      await db.exec("BEGIN");
+
+      const links = (await db.query<{ link: string }>(`SELECT format('ALTER TABLE %s ALTER CONSTRAINT %I', conrelid::regclass, conname) AS link FROM pg_constraint WHERE contype = 'f'`)).rows;
+
+      for (const { link } of links)
+        await db.exec(`${link} DEFERRABLE INITIALLY DEFERRED`);
+
+      for (const type of this.using) {
+        const table = `"${type.table}"`;
+        const { rows: [{ found }] } = await from.query<{ found?: string }>("SELECT to_regclass($1) AS found", [table]);
+
+        if (!found)
+          continue;
+
+        const { rows: [{ data }] } = await from.query<{ data?: string }>(`SELECT json_agg(t)::text AS data FROM ${table} t`);
+
+        if (!data)
+          continue;
+
+        const held = JSON.parse(data)[0];
+        const fields = Array.from(type.fields.values()).filter(({ column }) => column in held);
+        const names = fields.map(({ column }) => `"${column}"`).join(", ");
+
+        await db.query(`INSERT INTO ${table} (${names}) SELECT ${names} FROM json_populate_recordset(null::${table}, $1::text::json)`, [data]);
+
+        for (const { column, increment } of fields)
+          if (increment)
+            await db.query(`SELECT setval(pg_get_serial_sequence($1, $2), (SELECT max("${column}") FROM ${table}))`, [table, column]);
+      }
+
+      await db.exec("SET CONSTRAINTS ALL IMMEDIATE");
+
+      for (const { link } of links)
+        await db.exec(`${link} NOT DEFERRABLE`);
+
+      await db.exec("COMMIT");
+    }
+    catch (error) {
+      await db.exec("ROLLBACK");
+      console.warn(`${this.constructor.name} starts empty after an edit - its rows don't fit the tables: ${(error as Error).message}`);
+    }
+
+    this.#from = undefined;
+  }
+
   async close(): Promise<void> {
     await super.close();
 
     const engine = await this.engine;
 
-    if (this.owned)
+    if (this.owned && !this.#held)
       await engine.close();
   }
 }

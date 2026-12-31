@@ -95,6 +95,7 @@ const COLLECT = Symbol.for("@expressive/orm.collect");
 const RETIRE = Symbol.for("@expressive/mvc.retire");
 const HOLDERS = new WeakMap<object, Holder>();
 const CLOSED = new WeakSet<Connection.Journal>();
+const REPLACED = new WeakMap<Connection.Journal, Error>();
 
 type Storage<T> = import('node:async_hooks').AsyncLocalStorage<T>;
 
@@ -323,6 +324,8 @@ abstract class Connection extends Model {
   _client?: object;
   _loaded = new Map<Type.Class, Map<unknown, Type>>();
   _after = retiring;
+  _retired?: Error;
+  _transactions = new Map<(error: Error) => void, Promise<void>>();
 
   /**
    * Binds each class to this connection.
@@ -437,11 +440,19 @@ abstract class Connection extends Model {
   /**
    * A dev server's call when an edit replaces this connection - unbinds its classes now, and closes the handle after.
    *
-   * May return a function to give what this one held to the connection taking its place.
+   * An open transaction fails and rolls back; what its function goes on to run, on any connection, throws.
+   * Returns what gives this one's data to the connection taking its place, if the driver can.
    */
-  [RETIRE](): ((next: Connection) => void) | void {
+  [RETIRE](): ((next: any) => void) | undefined {
+    const give = this._hand();
+    const error = this._retired = new Error(`${this.constructor.name} was replaced by an edit while this ran.`);
+    const open = Array.from(this._transactions, ([abort, ended]) => {
+      abort(error);
+      return ended;
+    });
+
     const closing = retiring = Promise
-      .all([retiring, this.close()])
+      .all([retiring, Promise.all(open).then(() => this.close())])
       .catch(error => console.error(error))
       .then(() => {
         if (retiring === closing)
@@ -449,6 +460,12 @@ abstract class Connection extends Model {
       });
 
     this.set(null);
+
+    return give;
+  }
+
+  _hand(): ((next: any) => void) | undefined {
+    return undefined;
   }
 
   /** Rows of `table` matching every constraint, keyed by column - `["", "OR", lists]` by all of any one list. Throw for an op it doesn't know. `asc` and `desc` constraints order them, a `null` last ascending and first descending. */
@@ -600,11 +617,30 @@ abstract class Connection extends Model {
 
     const release = await this.lock();
     const journal: Connection.Journal = { undo: [], done: [] };
+    let abort!: (error: Error) => void;
+    let end!: () => void;
+
+    const replaced = new Promise<never>((_, reject) => {
+      abort = error => {
+        REPLACED.set(journal, error);
+        setTimeout(() => reject(error));
+      };
+    });
+
+    replaced.catch(() => {});
+    this._transactions.set(abort, new Promise(resolve => end = resolve));
+
     let result: T;
     let effects: unknown[];
 
     try {
-      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(async () => fn()));
+      this._check();
+      result = await storage.run(new Map(outer).set(this._holder(), journal), () => this.transact!(() => Promise.race([replaced, (async () => {
+        const result = await fn();
+
+        this._check();
+        return result;
+      })()])));
       effects = journal.done.map(apply => apply());
     }
     catch (error) {
@@ -613,7 +649,9 @@ abstract class Connection extends Model {
     }
     finally {
       CLOSED.add(journal);
+      this._transactions.delete(abort);
       release();
+      end();
     }
 
     await Promise.all(effects);
@@ -659,6 +697,17 @@ abstract class Connection extends Model {
 
     while (holder._active && !this._journal())
       await holder._active;
+
+    this._check();
+  }
+
+  /** Throws where an edit replaced this connection, or one whose transaction this runs in. */
+  _check(){
+    const journals = Array.from(context?.getStore()?.values() || []);
+    const error = this._retired || journals.map(journal => REPLACED.get(journal)).find(Boolean);
+
+    if (error)
+      throw error;
   }
 
   /**

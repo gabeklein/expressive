@@ -354,6 +354,80 @@ describe("session", () => {
     rmSync(dir, { recursive: true });
   })
 
+  it("will take the rows of the in-memory one it replaces, or say why it starts empty", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const swap = (from: any, using: any[], source?: PGlite) => {
+      const give = from[Symbol.for("@expressive/mvc.retire")]();
+      const to = PGLiteConnection.new(using, source);
+
+      give(to);
+      return to;
+    };
+    const make = (more?: () => any) => {
+      class Team extends Type {
+        static table = "team";
+        lead: any = one(User as any, null);
+      }
+
+      class User extends Type {
+        static table = "user";
+        team: any = one(Team, null);
+        name = str({ unique: true });
+        born = date();
+        tags = json<string[]>();
+        more: any = more ? more() : undefined;
+      }
+
+      return [Team, User] as any[];
+    };
+
+    const [Team, User] = make();
+    const first = await PGLiteConnection.new([Team, User]);
+    const born = new Date(1234567890123);
+
+    await User.insert({ name: "A", born, tags: ["x", "y"] });
+    await Team.insert({ lead: 1 });
+    await User.update(1, { team: 1 });
+
+    const stored = await first.prepare(`SELECT born::text FROM "user"`).all();
+    let release!: () => void;
+    const open = first.transaction(async () => {
+      await User.insert({ name: "B", born, tags: [] });
+      await new Promise<void>(resolve => release = resolve);
+    });
+
+    const failed = expect(open).rejects.toThrow("PGLiteConnection was replaced by an edit");
+
+    await vi.waitFor(() => release());
+
+    const skipped = swap(first, make());
+    const [Team2, User2] = make(() => str(orNull));
+    const second = await swap(skipped, [Team2, User2]);
+
+    await failed;
+    await expect(second.prepare(`SELECT * FROM "user"`).all()).resolves.toMatchObject([{ id: 1, team_id: 1, name: "A", tags: '["x","y"]', more: null }]);
+    await expect(second.prepare(`SELECT born::text FROM "user"`).all()).resolves.toEqual(stored);
+    await expect(Team2.insert({})).resolves.toMatchObject({ id: 2 });
+    await expect(second.query(`UPDATE "user" SET team_id = 9`)).rejects.toThrow("foreign key");
+
+    const [Team3, User3] = make(() => str());
+    const third = await swap(second, [Team3, User3]);
+
+    await expect(third.prepare(`SELECT * FROM "user"`).all()).resolves.toEqual([]);
+    expect(warn.mock.calls).toEqual([[expect.stringMatching(/starts empty after an edit .* null value in column "more"/)]]);
+
+    class Added extends Type {}
+
+    const fourth = await swap(third, [Added, ...make()]);
+    const lite = new PGlite();
+    const fifth = await swap(fourth, make(), lite);
+
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    await fifth.close();
+    await lite.close();
+  })
+
   it("will refuse a session client that isn't a PGlite", async () => {
     class User extends Type {
       name = str();

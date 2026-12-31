@@ -223,6 +223,7 @@ describe("retire", () => {
     Slow.new()[RETIRE]();
     Slow.new()[RETIRE]();
     Store.new()._after!.then(done);
+    await Promise.resolve().then(() => {});
 
     closed[1]();
     await new Promise(resolve => setTimeout(resolve));

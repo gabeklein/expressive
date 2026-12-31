@@ -1482,7 +1482,7 @@ describe("retire", () => {
 
     await User.insert({ name: "A" });
 
-    const give = first[RETIRE]();
+    const give = first[RETIRE]()!;
     const next = Memory.new([User]);
     const stored = Memory.new([], adapter().persist);
 
@@ -1511,13 +1511,13 @@ describe("retire", () => {
     const first = Memory.new([User], store);
 
     await User.insert({ name: "A" });
-    first[RETIRE]();
+    first[RETIRE]()!;
 
     Memory.new([User], { ...store });
     await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
   })
 
-  it("will fail a transaction still open and those behind it, though one waits on the next", async () => {
+  it("will fail a transaction still open and those behind it, and what its function runs on after, on the next connection too", async () => {
     class User extends Type {
       name = str();
     }
@@ -1536,15 +1536,14 @@ describe("retire", () => {
       const open = db.transaction(async () => {
         await db.insert("user", { name: "B" });
         await new Promise<void>(resolve => release = resolve);
-        await User.query();
-        await (late = db.insert("user", { name: "C" }));
+        await (late = Promise.all([User.insert({ name: "C" }), db.insert("user", { name: "C" })].map(each => expect(each).rejects.toThrow("replaced by an edit"))));
       });
       const queued = db.transaction(() => db.insert("user", { name: "D" }));
       const behind = db.insert("user", { name: "E" });
 
       await vi.waitFor(() => release());
 
-      const give = db[RETIRE]();
+      const give = db[RETIRE]()!;
       const next = Memory.new([User], source);
 
       give(next);
@@ -1553,7 +1552,8 @@ describe("retire", () => {
         await expect(each).rejects.toThrow("replaced by an edit");
 
       await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
-      await vi.waitFor(() => expect(late).rejects.toThrow("replaced by an edit"));
+      await vi.waitFor(() => expect(late).toBeDefined());
+      await late;
 
       await User.insert({ name: "F" });
       await next.close();
@@ -1581,7 +1581,7 @@ describe("retire", () => {
     for (const title of ["1", "2"]) {
       await Post.insert({ title });
 
-      const give = db[RETIRE]();
+      const give = db[RETIRE]()!;
 
       give(db = Memory.new([User, Post], file));
       await User.insert({ name: title });
@@ -1605,7 +1605,7 @@ describe("retire", () => {
 
     await expect(first.select("user", [])).rejects.toThrow("locked");
 
-    const give = first[RETIRE]();
+    const give = first[RETIRE]()!;
     const next = Memory.new([], store);
 
     give(next);

@@ -111,6 +111,61 @@ export class SQLiteConnection extends Connection {
   }
 
   #sourceless: boolean;
+  #from?: () => Promise<Engine> | undefined;
+
+  _hand(): ((to: any) => void) | undefined {
+    if (this.filename != ":memory:" || this._client)
+      return;
+
+    this.owned = false;
+
+    return (to: SQLiteConnection) => {
+      if (to.filename == this.filename && !to._client && to.timestamps == this.timestamps)
+        to.#from = () => this.#from ? this.#from() : this.engine;
+    };
+  }
+
+  /** Copies the rows of the in-memory database this one replaces - all of them, or none where the tables no longer take them. */
+  async #carry(from: Engine){
+    const release = await this.lock();
+    const db = await this.db();
+
+    try {
+      await db.exec("PRAGMA foreign_keys = OFF");
+      await db.exec("BEGIN");
+
+      for (const { table } of this.using) {
+        const info = `PRAGMA table_info(\`${table}\`)`;
+        const before = await from.all(info) as TableInfo[];
+        const shared = (await db.all(info) as TableInfo[]).filter(({ name, type }) => {
+          const last = before.find(column => column.name == name);
+
+          if (last && last.type != type)
+            throw new Error(`${table}.${name} was ${last.type}, and is ${type}`);
+
+          return last;
+        });
+
+        const names = shared.map(({ name }) => `\`${name}\``).join(", ");
+
+        if (names)
+          for (const row of await from.all(`SELECT ${names} FROM \`${table}\``))
+            await db.run(`INSERT INTO \`${table}\` (${names}) VALUES (${shared.map(() => "?")})`, shared.map(({ name }) => row[name]));
+      }
+
+      await intact(db);
+      await db.exec("COMMIT");
+    }
+    catch (error) {
+      await db.exec("ROLLBACK");
+      console.warn(`${this.constructor.name} starts empty after an edit - its rows don't fit the tables: ${(error as Error).message}`);
+    }
+    finally {
+      await db.exec("PRAGMA foreign_keys = ON");
+      this.#from = undefined;
+      release();
+    }
+  }
 
   _routes(){
     return true;
@@ -130,6 +185,8 @@ export class SQLiteConnection extends Connection {
   }
 
   async #open(){
+    await this._after;
+
     try {
       return await createEngine(this.filename);
     }
@@ -258,6 +315,11 @@ export class SQLiteConnection extends Connection {
 
     if (steps.length)
       await this.apply(steps);
+
+    const from = await this.#from?.();
+
+    if (from)
+      await this.#carry(from);
 
     (this as Connection).set({ ready: true });
 

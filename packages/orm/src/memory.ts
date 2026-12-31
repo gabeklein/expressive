@@ -1,4 +1,4 @@
-import { Connection, RETIRE } from './Connection';
+import { Connection } from './Connection';
 import { columns, Field, identify, match as constraints } from './Field';
 import type { Builder } from './query/Builder';
 import { evaluate, match, NULL, sort } from './query/evaluate';
@@ -66,8 +66,6 @@ class Memory extends Connection {
   _listeners = new Set<(change: Connection.Change) => void>();
   _source?: string | Memory.Adapter;
   _from?: Memory;
-  _retired?: Error;
-  _abort?: (error: Error) => void;
   _persist?: Memory.Adapter;
   _ready?: Promise<void>;
   _saving?: Promise<void>;
@@ -88,14 +86,8 @@ class Memory extends Connection {
       this._open();
   }
 
-  [RETIRE]() {
-    this._retired = new Error("Memory was replaced by an edit while this ran.");
-    this._abort?.(this._retired);
-    super[RETIRE]();
-
-    return (next: Connection) => {
-      const to = next as Memory;
-
+  _hand() {
+    return (to: Memory) => {
       if (to._source !== this._source)
         return;
 
@@ -227,9 +219,6 @@ class Memory extends Connection {
   protected async idle() {
     await this._ready;
     await super.idle();
-
-    if (this._retired)
-      throw this._retired;
   }
 
   _notify(table: string, op: Connection.Change["op"], id: Connection.Key, row?: Row) {
@@ -398,24 +387,16 @@ class Memory extends Connection {
   protected async transact<T>(fn: () => Promise<T>): Promise<T> {
     await this._ready;
 
-    if (this._retired)
-      throw this._retired;
-
     const saved = new Map(Array.from(this._tables, ([name, { rows, next }]) => (
       [name, { rows: rows.map(row => ({ ...row })), next }]
     )));
 
-    const replaced = new Promise<never>((_, reject) => this._abort = reject);
-
     try {
-      return await Promise.race([fn(), replaced]);
+      return await fn();
     }
     catch (error) {
       this._tables = saved;
       throw error;
-    }
-    finally {
-      this._abort = undefined;
     }
   }
 }
