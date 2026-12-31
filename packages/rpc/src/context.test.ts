@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Context, get, set, Model } from "@expressive/mvc";
 
@@ -1103,6 +1105,31 @@ describe("layer", () => {
       expect(session.get(null)).toBe(false);
       expect(await res.text()).toBe("ada!");
       expect(session.get(null)).toBe(true);
+    });
+
+    it("will read and stop its source in the async context it was sent in", async () => {
+      const outer = new AsyncLocalStorage<string>();
+      const seen: unknown[] = [];
+
+      async function* lines() {
+        try {
+          seen.push(outer.getStore());
+          yield "a";
+          seen.push(outer.getStore());
+          yield "b";
+        } finally {
+          seen.push(outer.getStore());
+        }
+      }
+
+      const returned = await outer.run("returned", () => open(() => lines()));
+      const sent = await outer.run("sent", () => open(() => Current.get().send(lines())));
+      const reader = sent.body!.getReader();
+
+      expect(await returned.text()).toBe("ab");
+      await reader.read();
+      await reader.cancel();
+      expect(seen).toEqual(["returned", "returned", "returned", "sent", "sent"]);
     });
 
     it("will release on cancel, and abort the body and log a throw mid-stream", async () => {
