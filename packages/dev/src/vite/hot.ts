@@ -11,7 +11,10 @@ type Class = Function & { new: (...args: unknown[]) => any };
 type Stop = () => unknown;
 
 /** What a server module's code calls after each class it declares, for the class to go on with - and through `at`, before each variable whose value it makes. */
-type Take = (name: string, type: Class, text: string, uses: (() => unknown)[], calls: (() => any)[]) => Class;
+type Take = (name: string, type: Class, text: string, uses: Read[], calls: Read[]) => Class;
+
+/** What gets a variable or import, and members to follow from there. */
+type Read = [get: () => any, path: string[]];
 
 interface Fact {
   text: string;
@@ -32,7 +35,7 @@ interface Run {
   /** The variable being given its value. */
   at: string;
   /** Reads its variables and imports. */
-  held: (() => unknown)[];
+  held: Read[];
   stops: Stop[];
   running: boolean;
   host: Host;
@@ -178,15 +181,20 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
   /** Plain data in variables, which a Model made with it shares with whatever else reads them. */
   const shared = new WeakSet<object>();
 
-  const share = (value: any) => {
-    if (!value || typeof value != "object" || shared.has(value) || !plain(value)) return;
+  const share = (from: unknown) => {
+    const found = new Set([from]);
 
-    shared.add(value);
-    Object.values(value).forEach(share);
+    for (const value of found) {
+      if (!value || typeof value != "object" || shared.has(value) || !plain(value)) continue;
+
+      shared.add(value);
+      for (const each of Object.values(Object.getOwnPropertyDescriptors(value))) found.add(each.value);
+    }
   };
 
   let reloads = 0;
   let turns = 0;
+  let failure: { turn: number; line: string } | undefined;
 
   /** Out of any request, so that what a module loaded during one makes outlives it. */
   const outside = AsyncLocalStorage.snapshot();
@@ -226,7 +234,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
       run.count.set(place, nth + 1);
       run.rest.delete(key);
-      run.held.forEach(read => share(read()));
+      run.held.forEach(read => share(follow(read)));
 
       if (prev?.state.constructor === type && same(prev.args, args, shared) && kept(prev.state)) {
         run.made.set(key, prev);
@@ -263,9 +271,9 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
         const reads = new Map<number, () => unknown>();
         const known = !forced.delete(key) && prior?.text === text && !prior.uses.includes(UNKNOWN) ? prior.uses : undefined;
         const found = [
-          ...uses,
+          ...uses.map(read => () => follow(read)),
           ...calls.map(read => () => {
-            const value = read();
+            const value = follow(read);
 
             return versions.get(value) ?? versions.get(value?.constructor);
           }),
@@ -296,7 +304,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       latest.set(id, run);
       if (accept) context.__vite_ssr_import_meta__.expressive = Object.assign(take, {
         at: (name: string) => void (run.at = name),
-        held: (reads: (() => unknown)[]) => void (run.held = reads),
+        held: (reads: Read[]) => void (run.held = reads),
       });
 
       try {
@@ -318,7 +326,7 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
 
       if (latest.get(id) !== run) return abandon();
 
-      run.held.forEach(read => share(read()));
+      run.held.forEach(read => share(follow(read)));
       last.set(id, run);
       end({ stops: before?.stops ?? [], rest: run.rest });
     }
@@ -559,12 +567,8 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
       await queued(sweep);
     } catch (error) {
       tried.clear();
-      if (overtaken.delete(error)) return;
-
-      await queue;
-      if (turn !== turns) return;
-
-      return logger.error(`${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}`, { timestamp: true });
+      if (!overtaken.delete(error)) failure = { turn, line: `${at} changed, and the server's code no longer runs. What it held stays. ${(error as Error).stack}` };
+      return;
     }
 
     const importers = count > 1 ? ` with ${count - 1} importing it` : "";
@@ -590,7 +594,12 @@ export function hotRunner(environment: DevEnvironment): HotRunner {
     },
     reload(update) {
       reloads++;
-      void reload(update).finally(() => reloads--);
+      void reload(update).finally(() => {
+        if (--reloads) return;
+        if (failure && (failure.turn === turns || broken.size)) logger.error(failure.line, { timestamp: true });
+
+        failure = undefined;
+      });
     },
     renew: ids => queued(() => drop(ids)),
     async close() {
@@ -622,7 +631,7 @@ interface Part {
   own: Set<string>;
   /** Names it may call methods of. */
   calls: Set<string>;
-  /** What it reads outside any function - names, or members by path as `limits?.max`, so that one copying a number doesn't count on the object it is in. None for what makes a variable's value, as that value is read itself. */
+  /** What it reads outside any function - names, or members by path as `limits.max`, so that one copying a number doesn't count on the object it is in. None for what makes a variable's value, as that value is read itself. */
   reads?: Set<string>;
 }
 
@@ -653,15 +662,33 @@ function members(node: unknown, { members, own, calls }: Part) {
   });
 }
 
+/** The value `path` leads to, or the object before a getter there, as running that might do something. */
+function follow([get, path]: Read) {
+  let value = get();
+
+  for (const key of path) {
+    if (!value || !/^(object|function)$/.test(typeof value)) return value;
+
+    const found = Object.getOwnPropertyDescriptor(value, key);
+
+    if (!found || found.get) return value;
+
+    value = found.value;
+  }
+
+  return value;
+}
+
 /** The names and paths `nodes` read as they run, and names alone for functions there. */
 function paths(nodes: Node[]) {
   const found = new Set<string>();
   const path = (node: Node): string | undefined => {
     if (node.type === "Identifier") return node.name;
 
-    const from = node.type === "MemberExpression" && !node.computed && node.property.type === "Identifier" ? path(node.object) : undefined;
+    const key = node.type !== "MemberExpression" ? undefined : node.computed ? node.property.value : node.property.name;
+    const from = key !== undefined && /^\w+$/.test(key) ? path(node.object) : undefined;
 
-    return from && `${from}?.${node.property.name}`;
+    return from && `${from}.${key}`;
   };
 
   const see = (node: Node): boolean | void => {
@@ -840,7 +867,9 @@ export function serverHot(): Plugin {
       const about = (name: string) => (parts.has(name) || imports.has(name) ? [parts, writes, ...(supers.has(name) ? [] : [hands])].flatMap(each => each.get(name) ?? []) : []);
 
       const first = /^(#!.*\n)?/.exec(code)![0].length;
-      const reads = (names: Iterable<string>) => `[${[...names].filter(name => [imports, held].some(each => each.has(name.split("?")[0]))).map(name => `() => { try { return ${name}; } catch {} }`)}]`;
+      const reads = (names: Iterable<string>) => `[${[...names].filter(name => [imports, held].some(each => each.has(name.split(".")[0])))
+          .map(name => name.split("."))
+          .map(([name, ...path]) => `[() => { try { return ${name}; } catch {} }, ${JSON.stringify(path)}]`)}]`;
 
       if (classes.length) edits.push({ start: first, end: first, text: `let ${classes.map(({ name }) => `__kept_${name}`)};` });
       if (held.size || body.some(makesAny))

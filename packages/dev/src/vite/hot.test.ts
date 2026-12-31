@@ -385,6 +385,20 @@ describe("Models", () => {
     expect([first.sized.get(null), first.reads.get(null), first.locals.get(null)]).toEqual([false, true, true]);
   });
 
+  it("will run no getter to tell, and take data however deep", async () => {
+    const { load, edit } = await app({
+      "a.ts": `${MVC}const lazy = { get conn() { seen.opened = (seen.opened || 0) + 1; return {}; }, get bad() { throw new Error("bad"); }, n: 1 };
+        let list: any = null; for (let i = 0; i < 20000; i++) list = { next: list };
+        const kinds = ["a"], word = "w";
+        class Never extends Model { conn = lazy.conn; } class Kept extends Model { n = lazy.n; kind = kinds[0]; long = word.length + kinds.length; hi() { return "old"; } }
+        export const kept = Kept.new(); export const use = () => [Never, lazy, list];`,
+    });
+    const { kept } = await load("a.ts");
+
+    expect(await edit("a.ts", '"old"', '"new"')).toBe("ran again a.ts in 0ms - started over: Never");
+    expect([(await load("a.ts")).kept === kept, seen.opened]).toEqual([true, undefined]);
+  });
+
   it("will start over what another file's function made of an object made again", async () => {
     const { load, edit } = await app({
       "make.ts": `const options = { a: 1 }; export const make = (type: any) => type.new({ options }); export const other = 1;`,
@@ -711,6 +725,19 @@ ${MVC}import { Base, Other, other, data } from "./base";
     emit("a.ts");
     await vi.waitFor(() => expect(logs.length).toBeGreaterThan(0));
     expect(logs).toEqual([expect.stringMatching(/^ran again a.ts with 1 importing it/)]);
+  });
+
+  it("will report a failure though another save after it runs", async () => {
+    const { load, write, emit, logs } = await app({ "a.ts": `export const n = 1;`, "u.ts": `export const u = 1;` });
+
+    await load("a.ts");
+    await load("u.ts");
+    write("a.ts", `await new Promise(resolve => setTimeout(resolve, 50)); throw new Error("boom");`);
+    emit("a.ts");
+    await new Promise(resolve => setTimeout(resolve, 30));
+    write("u.ts", `export const u = 2;`);
+    emit("u.ts");
+    await vi.waitFor(() => expect(logs.join()).toContain("boom"));
   });
 
   it("will keep a file a computed import reaches, through an edit to that and what else imported it", async () => {
