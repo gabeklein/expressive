@@ -532,7 +532,7 @@ async function answer(
       throw error;
 
     if (request.op == "remove" && REFERENCED.has(error as Error))
-      throw new RemoteError("referenced", `${type.name} is still referenced by other rows.`, error);
+      throw new RemoteError("referenced", `${type.name} is still referenced by other rows.`, (error as Error).cause);
 
     throw new RemoteError("failed", "Request failed.", error);
   }
