@@ -290,11 +290,15 @@ export class SQLiteConnection extends Connection {
       const { columns, absent, drift, issues } = found;
       const rebuild = force && drift.length > 0;
       const adding: Field[] = [];
+      const reasons = drift.map(({ message }) => message);
+
+      if (drift.length)
+        reasons.push(...undeclared(type, await this.#declared(table)));
 
       problems.push(...issues);
 
       if (!rebuild)
-        problems.push(...drift.map(({ message }) => message));
+        problems.push(...reasons);
 
       for (const field of absent) {
         const action = `add column ${field.column} to ${table}`;
@@ -324,7 +328,7 @@ export class SQLiteConnection extends Connection {
           steps.push({
             table,
             action: `rebuild table ${table}`,
-            reason: drift.map(({ message }) => message).join("; "),
+            reason: reasons.join("; "),
             sql: await this.rebuild(type, fields, columns)
           });
       }
@@ -562,7 +566,7 @@ export class SQLiteConnection extends Connection {
     }
 
     const before = await this.#declared(table);
-    const losses = [...lost(before, this.#redrawn(type, before)), ...undeclared(type, before)];
+    const losses = lost(before, this.#redrawn(type, before));
     const known = new Set(Array.from(type.fields.values(), field => field.column));
 
     if (columns.some(col => col.pk && !known.has(col.name)))
@@ -723,12 +727,14 @@ function undeclared(type: Query.Table, before: string){
   const { columns, constraints } = parse(before);
 
   return Array.from(type.fields.values()).flatMap(field => {
-    const { column, fallback, reference, onDelete, onUpdate } = field as Field & { onDelete?: string, onUpdate?: string };
+    const { column, fallback, primary, reference, unique, onDelete, onUpdate } = field as Field & { onDelete?: string, onUpdate?: string };
     const key = reference && constraints.find(part => foreign(part) === column);
-    const found = [columns.get(column), key].map(part => part?.flat).join(" ");
+    const own = columns.get(column)?.flat || "";
+    const found = `${own} ${key?.flat}`;
 
     const lacking: [name: string, declared: unknown, pattern: RegExp][] = [
       ["DEFAULT", fallback !== undefined, /\bDEFAULT\b(?!\s+NULL\b)/i],
+      ["UNIQUE", unique || primary, /\bUNIQUE\b/i],
       ["REFERENCES", reference, /\bREFERENCES\b/i],
       ["ON DELETE", !reference || onDelete, /\bON\s+DELETE\s+(?!NO\b)/i],
       ["ON UPDATE", !reference || onUpdate, /\bON\s+UPDATE\s+(?!NO\b)/i]
@@ -736,7 +742,7 @@ function undeclared(type: Query.Table, before: string){
 
     return lacking
       .filter(([, declared, pattern]) => !declared && pattern.test(found))
-      .map(([name]) => `${name} on ${column}`);
+      .map(([name]) => `Column ${column} in table ${type.table} has ${name}, which a rebuild drops as ${type.name}.${field.key} has none`);
   });
 }
 

@@ -2328,10 +2328,6 @@ describe("plan", () => {
   })
 
   it.each([
-    ["REFERENCES on size", "size INTEGER REFERENCES team (id) ON DELETE CASCADE"],
-    ["DEFAULT on size", "size INTEGER DEFAULT 7"],
-    ["ON DELETE on team_id", "size INTEGER, team_id INTEGER REFERENCES team (id) ON DELETE CASCADE"],
-    ["ON UPDATE on team_id", "size INTEGER, team_id INTEGER, FOREIGN KEY (team_id) REFERENCES team (id) ON UPDATE SET NULL"],
     ["DEFERRABLE", "size INTEGER, team_id INTEGER, FOREIGN KEY (team_id) REFERENCES team (id) DEFERRABLE INITIALLY DEFERRED"],
     ["WITHOUT ROWID", "size INTEGER", "WITHOUT ROWID"]
   ])("will refuse a rebuild that would lose %s", async (name, columns, options = "") => {
@@ -2352,6 +2348,66 @@ describe("plan", () => {
 
     expect((await conn.plan(true)).problems).toEqual([problem]);
     await expect(conn.sync(true, true)).rejects.toThrow(problem);
+    await conn.close();
+  })
+
+  it("will name what a class no longer declares, then drop it when forced", async () => {
+    class Team extends Type {}
+
+    class Person extends Type {
+      age = num(null);
+      size = num();
+      code = str();
+      boss = num(null);
+      team = one(Team, null);
+      other = one(Team, null);
+    }
+
+    const { conn, db } = await open([Team, Person], `
+      CREATE TABLE team (id INTEGER NOT NULL PRIMARY KEY);
+      CREATE TABLE person (
+        id INTEGER NOT NULL PRIMARY KEY, age TEXT, size INTEGER NOT NULL DEFAULT 7, code TEXT NOT NULL UNIQUE,
+        boss INTEGER REFERENCES person (id), team_id INTEGER REFERENCES team (id) ON DELETE CASCADE, other_id INTEGER,
+        FOREIGN KEY (other_id) REFERENCES team (id) ON UPDATE SET NULL
+      );
+      INSERT INTO team VALUES (1);
+      INSERT INTO person VALUES (1, '3', 5, 'a', NULL, 1, 1), (2, NULL, 7, 'b', 1, NULL, NULL);
+    `);
+
+    const drops = (column: string, name: string, key = column) =>
+      `Column ${column} in table person has ${name}, which a rebuild drops as Person.${key} has none`;
+
+    const reasons = [
+      "Column age in table person has type TEXT, expected INTEGER",
+      drops("size", "DEFAULT"),
+      drops("code", "UNIQUE"),
+      drops("boss", "REFERENCES"),
+      drops("team_id", "ON DELETE", "team"),
+      drops("other_id", "ON UPDATE", "other")
+    ];
+
+    expect((await conn.plan()).problems).toEqual(reasons);
+    await expect(conn.sync()).rejects.toThrow(reasons.join("\n"));
+    expect((await conn.plan(true)).steps).toMatchObject([{ action: "rebuild table person", reason: reasons.join("; ") }]);
+
+    await conn.sync(true, true);
+
+    expect(await db.all("SELECT * FROM person")).toEqual([
+      { id: 1, age: 3, size: 5, code: "a", boss: null, team_id: 1, other_id: 1 },
+      { id: 2, age: null, size: 7, code: "b", boss: 1, team_id: null, other_id: null }
+    ]);
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
+    await conn.close();
+  })
+
+  it("will not report a removed default while nothing needs a rebuild", async () => {
+    class Person extends Type {
+      size = num();
+    }
+
+    const { conn } = await open([Person], "CREATE TABLE person (id INTEGER NOT NULL PRIMARY KEY, size INTEGER NOT NULL DEFAULT 7);");
+
+    expect(await conn.plan()).toEqual({ steps: [], problems: [] });
     await conn.close();
   })
 
