@@ -243,7 +243,7 @@ Tests: `compose(settings)` from `@expressive/web/server` - `handle` over a stubb
 
 ## server.ts
 
-Without it, `dist/server/index.js` is a server on `port` (Node) or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. It imports the app (`handle`, `api/`, pages, the shell):
+Without it, `dist/server/index.js` is a server on the variable `PORT`, else `port`, else 3000 (Node) - `SIGTERM` / `SIGINT` give open requests five seconds, then exit - or the app plus `index.ts`'s named exports (fetch target). A root `server.ts` replaces that - bundled as the entry, its exports kept. It imports the app (`handle`, `api/`, pages, the shell):
 
 - `@expressive/web/fetch` - `{ fetch(request, env?, ctx?) }`. Names the interface, not the deploy target: Bun on the node target imports it too. Pages from `env.ASSETS` on the fetch target, `dist/client` on Node.
 - `@expressive/web/node` - a Node listener `(req, res)` over `dist/client`, node target only. Answers every request - `express().use(handler)` runs nothing after it. An unreadable request gets 400.

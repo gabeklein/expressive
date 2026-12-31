@@ -88,7 +88,7 @@ export default config({ port: 8080, handle: ({ next }) => db.session(() => next(
 expressive dev                 dev server; a server edit reloads all of the app's server modules, state included
 expressive dev --port <n>
 expressive dev build           dist/server/index.js
-node dist/server/index.js      run it - port from index.ts, default 3000
+node dist/server/index.js      run it - on the variable PORT, else index.ts's port, else 3000
 ```
 
 A root `server.ts` replaces the built entry. It imports the app from `@expressive/dev/fetch` (`{ fetch(request, env?, ctx?) }`) or `@expressive/dev/node` (a Node listener), which exist only in a build.

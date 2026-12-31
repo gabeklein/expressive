@@ -47,10 +47,10 @@ export interface Settings {
    * How the server builds - default `"node"`: dependencies stay installed, and the app serves `dist/client`.
    *
    * `"fetch"` bundles every dependency, and the app serves pages from `env.ASSETS`.
-   * Without a root `server.ts`, `dist/server/index.js` is a server on `port` (node), or a module exporting the app and `index.ts`'s named exports (fetch).
+   * Without a root `server.ts`, `dist/server/index.js` is a server on `PORT` or `port` (node), or a module exporting the app and `index.ts`'s named exports (fetch).
    */
   target?: "node" | "fetch";
-  /** Port for dev and the default node server - production defaults to 3000, dev to Vite's, where `--port` wins. A `server.ts` listens where it likes. */
+  /** Port for dev and the default node server - production defaults to 3000, where the variable `PORT` wins; dev to Vite's, where `--port` wins. A `server.ts` listens where it likes. */
   port?: number;
   /**
    * Dev only, set in `index.dev.ts`: what the host would pass as `env`, such as a local database for `DB`.
