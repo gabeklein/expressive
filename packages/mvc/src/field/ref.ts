@@ -183,8 +183,11 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
   return def((key, subject, state) => {
     let unset: ((next: T | null) => void) | undefined;
 
-    function destroy() {
-      if (unset) unset = void unset(null);
+    function clear(next: T | null) {
+      const done = unset;
+
+      unset = undefined;
+      done?.(next);
     }
 
     function get(...[cb]: [cb?: (value: T) => void]) {
@@ -193,7 +196,7 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
 
     function set(value?: any) {
       if (!update(subject, key, value) || !callback) return;
-      if (unset) unset = void unset(value);
+      clear(value);
       if (value === null && ignoreNull !== false) return;
 
       capture((release) => {
@@ -204,7 +207,7 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
           release();
         };
 
-        if (observer(subject) === null) destroy();
+        if (observer(subject) === null) clear(null);
       });
     }
 
@@ -220,7 +223,7 @@ function property<T>(callback?: ref.Callback<T>, ignoreNull?: boolean) {
     return {
       get: () => set,
       enumerable: false,
-      destroy
+      destroy: () => clear(null)
     };
   }, { overridden: fixed });
 }

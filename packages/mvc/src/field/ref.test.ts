@@ -104,6 +104,26 @@ describe('property', () => {
     expect(cleanup.mock.calls).toEqual([[null]]);
   });
 
+  it('will invoke return-callback once if it writes its own field', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      ref = ref<number>((value) => (next) => {
+        cleanup(value, next);
+        this.ref.current = 0;
+      });
+    }
+
+    const state = Subject.new();
+
+    state.ref.current = 1;
+    state.ref.current = 2;
+    expect(cleanup.mock.calls).toEqual([[1, 2]]);
+
+    state.set(null);
+    expect(cleanup.mock.calls).toEqual([[1, 2], [2, null]]);
+  });
+
   it('will invoke return-callback if callback destroys instance', () => {
     const cleanup = vi.fn();
 

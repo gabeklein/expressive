@@ -226,11 +226,26 @@ describe('callback', () => {
     expect(effect.mock.calls).toEqual([[0]]);
   });
 
-  it('will invoke return-callback at once if already destroyed', () => {
+  it('will invoke return-callback if callback destroys instance', () => {
     const cleanup = vi.fn();
 
     class Subject extends Model {
-      value = set('', () => cleanup);
+      value = set('', () => {
+        this.set(null);
+        return cleanup;
+      });
+    }
+
+    Subject.new().value = 'foo';
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+  });
+
+  it('will not invoke callback once destroyed', () => {
+    const callback = vi.fn();
+
+    class Subject extends Model {
+      value = set('', callback);
     }
 
     const state = Subject.new();
@@ -238,7 +253,27 @@ describe('callback', () => {
     state.set(null);
     state.value = 'foo';
 
-    expect(cleanup.mock.calls).toEqual([[null]]);
+    expect(state.value).toBe('foo');
+    expect(callback).not.toBeCalled();
+  });
+
+  it('will invoke return-callback once if it writes its own field', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      value = set('', (value) => (next) => {
+        cleanup(value, next);
+        this.value = 'reset';
+      });
+    }
+
+    const state = Subject.new({ value: 'foo' });
+
+    state.value = 'bar';
+    expect(cleanup.mock.calls).toEqual([['foo', 'bar']]);
+
+    state.set(null);
+    expect(cleanup.mock.calls).toEqual([['foo', 'bar'], ['bar', null]]);
   });
 
   it('will assign a default value', async () => {
