@@ -37,6 +37,7 @@ function base(type: string){
 }
 
 const CHANNEL = "expressive_orm";
+const RESTRICTED = new Set<unknown>(["23001", "23503"]);
 
 const NOTIFY = `
 CREATE OR REPLACE FUNCTION expressive_notify() RETURNS trigger AS $$
@@ -104,6 +105,10 @@ export abstract class PostgresConnection extends Connection {
 
   _routes(){
     return true;
+  }
+
+  _referenced(error: unknown): error is Error {
+    return error instanceof Error && RESTRICTED.has((error as { code?: unknown }).code);
   }
 
   get schema() {

@@ -321,7 +321,8 @@ A refusal is a `Remote.Error` with a `code`:
 | `unknown` | a class not served, or a property not shared | 400 |
 | `invalid` | a value its field refuses, or a write the class forbids - the message says which | 400 |
 | `denied` | a read or write the class's [rules](#rules) refuse this caller, or an update or delete of an id with no row inside its `write` filter | 403 |
-| `failed` | anything after validation - a constraint, a hook, the database - as `Request failed.`, with the original as `cause`, so table and column names never reach the client. Log `cause` yourself | 500 |
+| `referenced` | a delete of a row others still refer to through a foreign key. The database's error is its `cause` | 409 |
+| `failed` | anything else after validation - a constraint, a hook, the database - as `Request failed.`, with the original as `cause`, so table and column names never reach the client. Log `cause` yourself | 500 |
 
 Errors thrown by `check` or by a rule function pass through untouched, so your own status codes reach the client. Every request carries `v: 1`, the format's version; a server refuses any other, so a client bundle and server that disagree fail loudly rather than misread each other. Whether `code` reaches the browser depends on your transport.
 
@@ -385,7 +386,7 @@ The client gets a stand-in made by the package's `rpc-runtime`: the class body, 
 - A [`Query`](#a-query-on-a-page) the page builds runs on the server, reads only.
 - A `write` rule decides which rows a caller writes, not which properties: every one is theirs to set unless the rule names it or the column says otherwise. Give one the client may see but not set `{ write: false }` - a role, a balance. Mark one it must not see `internal` - `hash = str(null, internal)`; rows never order by it.
 - A read sends 1000 rows at most. One matching more is refused as `invalid` - page with `load(where, limit, offset)`.
-- A refusal throws an `Error` named `RemoteError` with its `code`. A failure past validation is the host's server error, its cause kept there.
+- A refusal throws an `Error` named `RemoteError` with its [`code`](#remote). A delete of a row others still refer to is `referenced`, so the page can say why. Any other failure past validation is the host's server error, its cause kept there.
 - A class imported from `@expressive/sql` or `@expressive/postgres` works the same.
 - The page's own imports of the package are untouched - `isLike` and the other filter helpers come from it as usual.
 

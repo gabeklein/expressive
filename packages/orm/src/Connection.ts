@@ -82,6 +82,7 @@ interface Hooked {
 }
 
 const HOOKED = new WeakMap<object, Hooked>();
+const REFERENCED = new WeakMap<Error, string>();
 
 const synced = new WeakMap<Connection, Promise<unknown>>();
 const REGISTERED = new Set<Registered>();
@@ -206,13 +207,26 @@ function hooked(connection: Connection, table: string, key: Hook){
   return found;
 }
 
+async function removal<R>(connection: Connection, table: string, act: () => Promise<R>){
+  try {
+    return await act();
+  }
+  catch (error) {
+    if (connection._referenced(error))
+      REFERENCED.set(error, table);
+
+    throw error;
+  }
+}
+
 function hook(connection: Connection){
   const { insert, update, remove } = connection;
 
   function around<R>(key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
     const found = hooked(connection, table, key);
+    const write = key == "delete" ? () => removal(connection, table, act) : act;
 
-    return found.length ? run(found, key, table, act, id, data) : act();
+    return found.length ? run(found, key, table, write, id, data) : write();
   }
 
   async function run<R>(found: [Registered, Query.Table][], key: Hook, table: string, act: () => Promise<R>, id?: Connection.Key, data?: Record<string, any>){
@@ -452,6 +466,10 @@ abstract class Connection extends Model {
     return false;
   }
 
+  _referenced(_error: unknown): _error is Error {
+    return false;
+  }
+
   _foreign(){
     const client = this._session()?.client;
 
@@ -640,4 +658,4 @@ abstract class Connection extends Model {
   sync?(fix?: boolean): Promise<unknown>;
 }
 
-export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REGISTERED, VIEW };
+export { ambient, Connection, forget, HOOKED, LISTED, NAMED, PLACE, REFERENCED, REGISTERED, VIEW };
