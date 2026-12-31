@@ -616,6 +616,11 @@ describe("session", () => {
       return super.select(...args);
     }
 
+    async insert(...args: Parameters<Connection["insert"]>){
+      await this.idle();
+      return super.insert(...args);
+    }
+
     protected async transact<T>(fn: () => Promise<T>){
       return fn();
     }
@@ -681,9 +686,10 @@ describe("session", () => {
     const used: unknown[] = [];
     const select = db.select.bind(db);
 
-    db.select = (...args) => {
+    db.select = async (...args) => {
+      const rows = await select(...args);
       used.push(db._session()?.client);
-      return select(...args);
+      return rows;
     };
 
     await db.session(() => User.query(), client);
@@ -1240,6 +1246,63 @@ describe("session", () => {
     await expect(Promise.all(work)).resolves.toEqual(["rejected", "rejected", "rejected", "fulfilled"]);
     await expect(User.query()).resolves.toHaveLength(1);
 
+    await db.close();
+  })
+
+  it("will stay open for work handed over, the response sent before it", async () => {
+    const db = Clients.new([User]);
+    const wait = (ms = 0) => new Promise(res => setTimeout(res, ms));
+    const log: string[] = [];
+
+    function respond(handle: (later: (task: Promise<unknown>) => void) => unknown){
+      let ended!: Promise<unknown>;
+
+      const response = new Promise<unknown>((resolve, reject) => {
+        const background: Promise<unknown>[] = [];
+
+        ended = db.session(async () => {
+          try {
+            resolve(await handle(task => background.push(Promise.allSettled([task]))));
+          }
+          catch (error) {
+            reject(error);
+          }
+
+          while (background.length)
+            await background.pop();
+        }, {}).catch(reject).then(() => log.push("end"));
+      });
+
+      return { response, ended };
+    }
+
+    let forgotten!: Promise<unknown>;
+
+    const ok = respond(async later => {
+      later(Promise.reject(new Error("failed task")));
+      later(wait(5).then(async () => {
+        await User.insert({ name: "log" });
+        log.push("log");
+        later(wait(5).then(() => User.insert({ name: "nested" })).then(() => log.push("nested")));
+      }));
+      forgotten = wait(40).then(() => User.insert({ name: "forgotten" }));
+      forgotten.catch(() => {});
+      await wait(1);
+      return "ok";
+    });
+
+    await expect(ok.response).resolves.toBe("ok");
+    log.push("response");
+    await ok.ended;
+
+    expect(log).toEqual(["response", "log", "nested", "end"]);
+    await expect(forgotten).rejects.toThrow("This session has ended");
+    await expect(User.query()).resolves.toMatchObject([{ name: "log" }, { name: "nested" }]);
+
+    const failed = respond(() => { throw new Error("handler") });
+
+    await expect(failed.response).rejects.toThrow("handler");
+    await failed.ended;
     await db.close();
   })
 

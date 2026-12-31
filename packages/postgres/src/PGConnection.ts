@@ -56,7 +56,11 @@ export class PGConnection extends PostgresConnection {
   }
 
   protected async client(): Promise<Queryable> {
-    return (this._journal()?.session as PoolClient | undefined) || this._session()?.client as Client | undefined || this.engine;
+    const lent = this._lent() as Client | undefined;
+    const client = await (this._journal()?.session as PoolClient | undefined || lent || this.engine);
+
+    this._lent();
+    return client;
   }
 
   _admit(client: object){
@@ -105,6 +109,7 @@ export class PGConnection extends PostgresConnection {
     this._journal()!.session = client;
 
     try {
+      this._lent();
       await control("BEGIN");
 
       try {

@@ -231,22 +231,6 @@ export abstract class PostgresConnection extends Connection {
 
   abstract query(sql: string, params?: any[]): Promise<{ rows: any[], affectedRows?: number }>;
 
-  protected async transact<T>(fn: () => Promise<T>): Promise<T> {
-    await this.exec("BEGIN");
-
-    try {
-      const result = await fn();
-
-      await this.exec("COMMIT");
-
-      return result;
-    }
-    catch (error) {
-      await this.exec("ROLLBACK");
-      throw error;
-    }
-  }
-
   abstract exec(sql: string): Promise<void>;
 
   protected abstract listen(channel: string, callback: (payload: string) => void): Promise<() => Promise<void>>;

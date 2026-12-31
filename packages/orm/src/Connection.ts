@@ -523,12 +523,17 @@ abstract class Connection extends Model {
   }
 
   _session(){
-    const session = sessions?.getStore()?.get(this);
+    return sessions?.getStore()?.get(this);
+  }
 
-    if (session?.lease?.ended)
+  /** The current session's client, for a statement about to start - call again right before sending one, as the session may end meanwhile. */
+  _lent(){
+    const { client, lease } = this._session() || {};
+
+    if (lease?.ended)
       throw new Error("This session has ended, and its client may be in use elsewhere. Await what it starts inside, or run it in a session of its own.");
 
-    return session;
+    return client;
   }
 
   _identity(){
@@ -575,7 +580,8 @@ abstract class Connection extends Model {
    * `client` is the driver's own handle, as the driver documents it; a driver that takes none ignores it, and its transactions run one at a time.
    * On a driver that takes one, every statement inside runs on `client`, a transaction included; statements on one client - from any connection on it - join or wait out its open transaction, while other clients run alongside. The handle a connection was built on counts as a client. The connection never closes it.
    * A nested call starts a fresh identity map and keeps the outer client unless given one - an entity the inner call deletes or changes stays as it was in the outer map.
-   * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Run work that outlives it, as in a `waitUntil`, in a session of its own.
+   * Once `fn` settles a session given a client has ended, and a statement begun in it after that throws - the client may be serving someone else. Keep `fn` open until such work settles, or run it in a session of its own.
+   * A transaction still open then rolls back. A statement already sent finishes - release the client only after it.
    * Without a client, that work keeps the session's map.
    * Outside any session the connection keeps one identity map for the process. `close()` destroys only the entities in that map.
    * Throws where the runtime has no `AsyncLocalStorage`, for a `client` that isn't an object, or for one the driver can't run statements on - before `fn` runs.
@@ -747,13 +753,15 @@ abstract class Connection extends Model {
     this._check();
   }
 
-  /** Throws where an edit replaced this connection, or one whose transaction this runs in. */
+  /** Throws where an edit replaced this connection or one whose transaction this runs in, or the session's client was given back. */
   _check(){
     const journals = Array.from(context?.getStore()?.values() || []);
     const error = this._retired || journals.map(journal => REPLACED.get(journal)).find(Boolean);
 
     if (error)
       throw error;
+
+    this._lent();
   }
 
   /**
