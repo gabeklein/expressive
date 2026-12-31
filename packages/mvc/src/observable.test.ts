@@ -1360,6 +1360,20 @@ describe('observable', () => {
     expect(cb).toBeCalledTimes(2);
   });
 
+  it('will settle after a silent event', async () => {
+    class Test extends Model {}
+
+    const test = Test.new();
+    const signal = vi.fn();
+
+    listener(test, (key) => void signal(key));
+    event(test, 'foo', true);
+    event(test, 'bar');
+    await Promise.resolve();
+
+    expect(signal.mock.calls).toEqual([[true], ['bar'], [false]]);
+  });
+
   it('will silently no-op when event called on non-observable', () => {
     expect(() => event({}, 'foo')).not.toThrow();
   });

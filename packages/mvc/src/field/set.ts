@@ -9,14 +9,16 @@ declare namespace set {
    * Runs on each assignment with `(next, previous)` - throw `false` to reject, `true` to skip the event.
    *
    * Any other throw propagates to the assigner, value unchanged. A returned function runs on the next
-   * assignment, with the new value. Effects created inside are released on the next assignment. Other
-   * return values, promises and `false` included, are ignored. `this` is the instance.
+   * assignment, with the new value, or with `null` when the instance is destroyed. Effects created
+   * inside are released then too. Other return values, promises and `false` included, are ignored.
+   * `this` is the instance. A write after destroy runs it still, ignoring
+   * what it returns.
    */
   type Callback<T, S = any> = (
     this: S,
     next: T,
     previous: T
-  ) => ((next: T) => void) | Promise<any> | void | boolean;
+  ) => ((next: T | null) => void) | Promise<any> | void | boolean;
 
   /** Factory initializer - `this` is the instance. A declared parameter makes it a computed instead. */
   type Factory<T, S = any> = (this: S, property: string) => PromiseLike<T> | T;
@@ -218,18 +220,32 @@ function set<T = any>(value?: unknown, argument?: unknown): any {
     }
 
     if (typeof argument == 'function') {
-      let unset: ((next: T) => void) | undefined;
+      let unset: ((next: T | null) => void) | undefined;
 
+      const clear = (next: T | null) => {
+        const done = unset;
+
+        unset = undefined;
+        done?.(next);
+      };
+
+      config.destroy = () => clear(null);
       config.set = (value: any, previous: any) => {
+        const late = observer(subject) === null;
+
         capture((release) => {
           const returns = argument.call(subject, value, previous);
 
-          if (unset) unset(value);
+          if (late) return release();
 
-          unset = (next: T) => {
+          clear(value);
+
+          unset = (next) => {
             if (typeof returns == 'function') returns(next);
             release();
           };
+
+          if (observer(subject) === null) clear(null);
         });
       };
     } else

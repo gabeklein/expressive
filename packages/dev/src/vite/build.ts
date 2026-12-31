@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 import { register } from "@expressive/env";
 import { env } from "@expressive/env/vite";
-import { build, type InlineConfig } from "vite";
+import { build as bundle, type InlineConfig } from "vite";
 
 import { nodeMode, pickup, viteConfigFile } from "./config";
 import type { Kept } from "./modules";
@@ -68,14 +68,20 @@ export function serverBuild(root: string, options: BuildOptions = {}, kept?: Kep
  * A project with pages needs a `platform`, whose `built` then finishes them, unless `write` is false. Unstable, as `Platform` is.
  */
 export async function runBuild(root = process.cwd(), options: BuildOptions = {}, platform?: Platform): Promise<void> {
+  await build(root, options, platform);
+}
+
+/** Resolves whether the build is finished - not where a Vite config has it watch. */
+export async function build(root: string, options: BuildOptions, platform?: Platform): Promise<boolean> {
   if (options.env !== false) register();
 
   const kept: Kept = [];
 
-  await build(clientBuild(root, options, kept, platform));
-  await build(serverBuild(root, options, kept, platform));
+  const client = await bundle(clientBuild(root, options, kept, platform));
+  const server = await bundle(serverBuild(root, options, kept, platform));
+  const done = !("close" in client || "close" in server);
 
-  if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return;
+  if (options.write === false || !platform?.built || !hasPages(resolveProject(root))) return done;
 
   let launched: Promise<Renderer> | undefined;
   const renderer = () => (launched ??= import("./render").then(({ launch }) => launch(root, options, kept, platform)));
@@ -93,4 +99,6 @@ export async function runBuild(root = process.cwd(), options: BuildOptions = {},
   } finally {
     await launched?.then(({ close }) => close(), () => {});
   }
+
+  return done;
 }

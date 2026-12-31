@@ -167,7 +167,17 @@ function release(setup: Setup) {
   setup.teardown?.();
 }
 
-let reaper: FinalizationRegistry<Setup> | null | undefined;
+let reaper: FinalizationRegistry<() => void> | null | undefined;
+
+/** Run `callback` once `token` is garbage collected - never, if `callback` leads to it. */
+export function onDrop(token: object, callback: () => void) {
+  if (reaper === undefined)
+    reaper = typeof FinalizationRegistry == 'function'
+      ? new FinalizationRegistry((callback) => callback())
+      : null;
+
+  reaper?.register(token, callback);
+}
 
 function useReap(setup: Setup, teardown?: () => void) {
   const token = Runtime.useRef<object | null>(null);
@@ -176,12 +186,7 @@ function useReap(setup: Setup, teardown?: () => void) {
 
   setup.teardown = teardown;
 
-  if (reaper === undefined)
-    reaper = typeof FinalizationRegistry == 'function'
-      ? new FinalizationRegistry((setup) => setup.mounted || setup.teardown!())
-      : null;
-
-  reaper?.register((token.current = {}), setup);
+  onDrop((token.current = {}), () => setup.mounted || setup.teardown!());
 }
 
 export function weak<T extends object>(value: T): Weak<T> {

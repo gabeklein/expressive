@@ -215,7 +215,7 @@ function event(state: object, key?: Observer.Event | null, silent?: boolean) {
 
   if (key === undefined) return emit(o, true, state);
 
-  if (!o.events.size && !silent)
+  if (!o.events.size)
     enqueue(() => {
       try {
         emit(o, false, state);
@@ -506,10 +506,12 @@ function watch<T extends object, R>(
   });
 
   function cleanup() {
-    stop(false);
+    const destroyed = observer(target) === null;
+
+    stop(destroyed ? null : false);
     unlisten();
 
-    fail('effect was cancelled before it settled.');
+    fail(destroyed ? 'is destroyed.' : 'effect was cancelled before it settled.');
   }
 
   cleanup.then = ((onFulfilled, onRejected) => {

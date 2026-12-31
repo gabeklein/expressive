@@ -8,7 +8,7 @@ import { observer } from '@expressive/mvc/observable';
 import { Context, Model } from '@expressive/mvc';
 import '.';
 import { jsx as styledJsx } from './jsx-runtime';
-import { Component, pending, set } from '@expressive/mvc';
+import { Component, get, pending, ref, set } from '@expressive/mvc';
 import { Redirect, Route, Router } from '@expressive/url';
 
 it('will create and provide instance', () => {
@@ -2014,6 +2014,19 @@ describe('props written while suspended', () => {
   const ReadItem = React.memo(() => <>{Item.get().value.id}</>);
   const ReadCopy = React.memo(() => <>{Box.get().copy.id}</>);
 
+  class Pair extends Box {
+    outer = get(Box);
+
+    get both() {
+      return { ...this.outer.value, own: this.value.id };
+    }
+  }
+
+  const ReadBoth = React.memo(() => {
+    const { id, own } = Pair.get().both;
+    return <>{id}{own}</>;
+  });
+
   const cases = {
     'a later sibling': (id: number) => <><Box value={{ id }} /><Gate /></>,
     'an earlier sibling': (id: number) => <><Gate /><Box value={{ id }} /></>,
@@ -2026,6 +2039,8 @@ describe('props written while suspended', () => {
   const readers = {
     'a descendant reading a field': (id: number) => <><Box value={{ id }}><Read /></Box><Gate /></>,
     'a reader of a provided Model': (id: number) => <><Component for={Item} value={{ id }}><ReadItem /></Component><Gate /></>,
+    'a reader of only a computed copy': (id: number) => <><Fresh id={id}><ReadCopy /></Fresh><Gate /></>,
+    'a reader of a copy of two': (id: number) => <><Fresh id={id}><Pair value={{ id }}><ReadBoth /></Pair></Fresh><Gate /></>,
   };
 
   beforeEach(() => {
@@ -2063,8 +2078,7 @@ describe('props written while suspended', () => {
 
   describe.each([['an update', false], ['a transition', true]])('by %s', (_, transition) => {
     reactOnly.it.each([
-      ...Object.entries(cases).flatMap(([name, content]) => [[name, false, content], [name, true, content]] as const),
-      ...Object.entries(readers).map(([name, content]) => [name, false, content] as const)
+      ...Object.entries({ ...cases, ...readers }).flatMap(([name, content]) => [[name, false, content], [name, true, content]] as const)
     ])('will settle beside %s (strict: %s)', async (_, strict, content) => {
       const { view, reveal } = await suspend(content, transition, strict);
 
@@ -2179,15 +2193,78 @@ describe('props written while suspended', () => {
 
     expect(box.get(null)).toBe(false);
   });
+});
 
-  reactOnly.it.fails('will settle beside a reader of only a computed copy', async () => {
-    const { view, reveal } = await suspend((id) => (
-      <><Fresh id={id}><ReadCopy /></Fresh><Gate /></>
-    ), false);
+describe('host JSX types', () => {
+  it('will not accept a call to what React would provide', () => {
+    class Test extends Component {
+      write() {
+        // @ts-expect-error
+        this.setState({});
+      }
 
-    await reveal();
+      update() {
+        // @ts-expect-error
+        this.forceUpdate();
+      }
+    }
 
-    expect(view.container.textContent).toBe('22');
+    const test = Test.new();
+
+    expect(() => test.write()).toThrow('setState is not a function');
+    expect(() => test.update()).toThrow('forceUpdate is not a function');
+  });
+
+  it('will let a class define its own', () => {
+    class Address extends Component {
+      region = '';
+
+      setState(region: string) {
+        this.region = region;
+      }
+    }
+
+    const address = Address.new();
+
+    address.setState('FL');
+    expect(address.region).toBe('FL');
+  });
+});
+
+describe('field named refs', () => {
+  it('will keep refs to its fields', async () => {
+    class Form extends Component {
+      name = '';
+      refs = ref(this);
+
+      render() {
+        return <i ref={(element) => void (element && this.refs.name(element.tagName))}>{this.name}</i>;
+      }
+    }
+
+    const { container } = render(<Form />);
+
+    await act(flushMicrotasks);
+    expect(container.textContent).toBe('I');
+  });
+
+  it('will keep an assigned one', () => {
+    let form!: Form;
+
+    class Form extends Component {
+      declare refs: ref.Proxy<this>;
+      name = '';
+
+      constructor(...args: any[]) {
+        super(...args);
+        this.refs = ref(this);
+      }
+    }
+
+    render(<Form is={(is) => void (form = is)} />);
+    form.refs.name('Ada');
+
+    expect(form.name).toBe('Ada');
   });
 });
 
@@ -2582,9 +2659,8 @@ describe('router Redirect', () => {
 
     await act(async () => {
       React.startTransition(() => view.rerender(<Component for={router}>{routes}</Component>));
-      await flushMicrotasks();
-      gate.resolve();
     });
+    await act(async () => gate.resolve());
     await act(flushMicrotasks);
     expect(caught).toHaveBeenCalledTimes(1);
     expect(view).toHaveText('login');

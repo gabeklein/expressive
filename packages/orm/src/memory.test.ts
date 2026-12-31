@@ -1,5 +1,10 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RETIRE } from './Connection';
 import { bool, date, json, key, num, str } from './fields';
 import { Memory, memory } from './memory';
 import { one } from './one';
@@ -7,9 +12,25 @@ import { Builder } from './query/Builder';
 import { Query } from './query/Query';
 import { now } from './query/Value';
 import { Type } from './Type';
-import { asc } from './where';
+import { asc, greaterThan } from './where';
 
 describe("Memory", () => {
+  it("will refuse a bigint JavaScript can't hold", async () => {
+    class Big extends Type {
+      n = num({ datatype: "bigint" });
+    }
+
+    await Memory.new([Big]);
+    const reason = "out of range for bigint.";
+    const { id } = await Big.insert({ n: Number.MAX_SAFE_INTEGER });
+
+    await expect(Big.insert({ n: 2 ** 60 })).rejects.toThrow(reason);
+    await expect(Big.update(id, { n: 2 ** 60 })).rejects.toThrow(reason);
+    expect(() => Query(where => { where(where(Big)).update({ n: 2 ** 60 }) })).toThrow(reason);
+    await expect(Big.query({ n: greaterThan(2 ** 60) })).rejects.toThrow(reason);
+    expect(await Big.query()).toEqual([{ id, n: Number.MAX_SAFE_INTEGER }]);
+  })
+
   it("will bind types", async () => {
     class User extends Type {
       name = str();
@@ -1450,6 +1471,147 @@ function adapter(tables?: Memory.Snapshot) {
 
   return { persist, saved };
 }
+
+describe("retire", () => {
+  it("will give its rows to the next, and take them from no store", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const first = Memory.new([User]);
+
+    await User.insert({ name: "A" });
+
+    const give = first[RETIRE]()!;
+    const next = Memory.new([User]);
+    const stored = Memory.new([], adapter().persist);
+
+    give(next);
+    give(stored);
+
+    await User.insert({ name: "B" });
+    await expect(next.select("user", [])).resolves.toEqual([{ id: 1, name: "A" }, { id: 2, name: "B" }]);
+    await expect(stored.select("user", [])).resolves.toEqual([]);
+  })
+
+  it("will save before the next loads", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    let tables: Memory.Snapshot = {};
+    const store = {
+      load: () => tables,
+      save: async (changes: Memory.Snapshot) => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        tables = changes;
+      }
+    };
+
+    const first = Memory.new([User], store);
+
+    await User.insert({ name: "A" });
+    first[RETIRE]()!;
+
+    Memory.new([User], { ...store });
+    await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
+  })
+
+  it("will fail a transaction still open and those behind it, and what its function runs on after, on the next connection too", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    const { persist, saved } = adapter({ user: { rows: [{ id: 1, name: "A" }], next: 2 } });
+
+    for (const source of [undefined, persist]) {
+      const db = Memory.new([User], source);
+
+      if (!source)
+        await db.insert("user", { name: "A" });
+
+      let release!: () => void;
+      let late!: Promise<unknown>;
+
+      const open = db.transaction(async () => {
+        await db.insert("user", { name: "B" });
+        await new Promise<void>(resolve => release = resolve);
+        await (late = Promise.all([User.insert({ name: "C" }), db.insert("user", { name: "C" })].map(each => expect(each).rejects.toThrow("replaced by an edit"))));
+      });
+      const queued = db.transaction(() => db.insert("user", { name: "D" }));
+      const behind = db.insert("user", { name: "E" });
+
+      await vi.waitFor(() => release());
+
+      const give = db[RETIRE]()!;
+      const next = Memory.new([User], source);
+
+      give(next);
+
+      for (const each of [open, queued, behind])
+        await expect(each).rejects.toThrow("replaced by an edit");
+
+      await expect(User.query()).resolves.toMatchObject([{ name: "A" }]);
+      await vi.waitFor(() => expect(late).toBeDefined());
+      await late;
+
+      await User.insert({ name: "F" });
+      await next.close();
+    }
+
+    expect(saved.at(-1)!.user.rows.map(row => row.name)).toEqual(["A", "F"]);
+  })
+
+  it("will save a file through one adapter, whichever connection wrote", async () => {
+    class User extends Type {
+      name = str();
+    }
+
+    class Post extends Type {
+      title = str();
+    }
+
+    const dir = await mkdtemp(join(tmpdir(), "memory-"));
+    const file = join(dir, "db.json");
+
+    let db = Memory.new([User, Post], file);
+
+    await User.insert({ name: "A" });
+
+    for (const title of ["1", "2"]) {
+      await Post.insert({ title });
+
+      const give = db[RETIRE]()!;
+
+      give(db = Memory.new([User, Post], file));
+      await User.insert({ name: title });
+    }
+
+    await db.close();
+
+    const { user, post } = JSON.parse(await readFile(file, "utf8"));
+
+    expect(user.rows).toHaveLength(3);
+    expect(post.rows).toHaveLength(2);
+    await rm(dir, { recursive: true });
+  })
+
+  it("will load again where the last one failed to", async () => {
+    const store = {
+      load: vi.fn().mockRejectedValueOnce(new Error("locked")).mockResolvedValue({ user: { rows: [{ id: 1 }], next: 2 } }),
+      save: () => {}
+    };
+    const first = Memory.new([], store);
+
+    await expect(first.select("user", [])).rejects.toThrow("locked");
+
+    const give = first[RETIRE]()!;
+    const next = Memory.new([], store);
+
+    give(next);
+    await expect(next.select("user", [])).resolves.toEqual([{ id: 1 }]);
+  })
+})
 
 describe("persist", () => {
   let error: ReturnType<typeof vi.spyOn>;

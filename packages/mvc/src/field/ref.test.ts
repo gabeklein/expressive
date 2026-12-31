@@ -88,6 +88,57 @@ describe('property', () => {
     expect(didTrigger).toBeCalled();
   });
 
+  it('will invoke return-callback on destroy', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      ref = ref<number>(() => cleanup);
+      empty = ref<number>(() => cleanup);
+    }
+
+    const state = Subject.new();
+
+    state.ref.current = 1;
+    state.set(null);
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+  });
+
+  it('will invoke return-callback once if it writes its own field', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      ref = ref<number>((value) => (next) => {
+        cleanup(value, next);
+        this.ref.current = 0;
+      });
+    }
+
+    const state = Subject.new();
+
+    state.ref.current = 1;
+    state.ref.current = 2;
+    expect(cleanup.mock.calls).toEqual([[1, 2]]);
+
+    state.set(null);
+    expect(cleanup.mock.calls).toEqual([[1, 2], [2, null]]);
+  });
+
+  it('will invoke return-callback if callback destroys instance', () => {
+    const cleanup = vi.fn();
+
+    class Subject extends Model {
+      ref = ref<number>(() => {
+        this.set(null);
+        return cleanup;
+      });
+    }
+
+    Subject.new().ref.current = 1;
+
+    expect(cleanup.mock.calls).toEqual([[null]]);
+  });
+
   it.each([
     ['will not callback when set to null', true, false],
     ['will callback on null if ignore false', false, true]

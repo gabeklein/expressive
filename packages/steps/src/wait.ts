@@ -94,7 +94,7 @@ function lose(run: Run, wait: Wait, won: string[], answer: Steps.Node) {
       racer.id,
       run.serial(async () => {
         await quiet(run, racer.id);
-        (await recover(run, racer, cause, 'abort'))(undefined, false, racer.id);
+        (await recover(run, racer, cause, 'abort'))();
       })
     );
 }

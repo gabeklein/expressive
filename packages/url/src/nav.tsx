@@ -34,7 +34,7 @@ class NavLinks extends Component {
     const { path, active, label } = props;
     return (
       <Link to={path} aria-current={active ? 'page' : undefined}>
-        {label ?? path}
+        {label ?? (path || '/')}
       </Link>
     );
   }
@@ -62,19 +62,24 @@ class NavLinks extends Component {
     return (
       <List>
         {listings.map((listing, i) => {
-          if (listing.skip) return null;
+          if (!shown(listing)) return null;
 
-          const inner = listing.inner.length ? this.branch(listing.inner) : null;
+          const inner = listing.inner.length > 0;
 
           return (
             <Row key={i} listing={listing} router={router} Item={Item} Group={listing.page || !inner ? undefined : Group}>
-              {inner}
+              {listing.inner.some(shown) && this.branch(listing.inner)}
             </Row>
           );
         })}
       </List>
     );
   }
+}
+
+/** Whether a listing gives the nav anything - a page or a bare path to link, or one somewhere below it. */
+function shown({ inner, page, skip }: Listing): boolean {
+  return !skip && (page || !inner.length || inner.some(shown));
 }
 
 function effective(route: Route): Component.Node {

@@ -89,8 +89,8 @@ Expressive components render on the server - `renderToString`, and the SSR pass 
 
 - **Request state goes in a `<Component for>`.** Each render builds its own context, so provided instances are isolated per request.
 - **An instance held in `Context.root` is process-wide, *shared across requests* on the server** - fit for config, flags or a warmed cache. Keep per-request data out; provide it with `<Component for>`.
-- **Resources belong in an effect or the request handler, never the `new()` body.** The body runs on the server, but nothing unmounts there - its teardown waits for the request to end, so a socket or handle opened there outlives the response. An effect is client-only; server-side resources are the framework's request scope to open and close.
-- **End a request by popping its root's context.** It destroys every instance the host built beneath the root: teardowns run, children first, and a pending readiness await rejects `is destroyed.`. Without it they go at garbage collection. A root that is not a Component wraps in a bare `<Component is={…}>`:
+- **Resources belong in an effect or the request handler, never the `new()` body.** The body runs on the server, but nothing unmounts there - a socket or handle opened there outlives the response. An effect is client-only; server-side resources are the framework's request scope to open and close.
+- **End a request by popping its root's context.** It destroys every instance the host built beneath the root: teardowns run, children first, and a pending readiness await rejects `is destroyed.`. Teardowns need this call - without it instances are freed with the request, and a teardown may never run. Pop an aborted request too: one a `new()` timer or a tracked `Context.root` instance leads to can stay in memory otherwise. A root that is not a Component wraps in a bare `<Component is={…}>`:
 
 ```tsx
 let app!: App;
@@ -196,6 +196,24 @@ function Profile() {
   return <p>{app.user}</p>;
 }
 ```
+
+### React Compiler
+
+The compiler caches `Cart.get()` in a function component, which then keeps the first value - no error. Call it in a hook of your own marked `'use no memo'`, or read it in a Component class:
+
+```tsx
+function useCart() {
+  'use no memo'; // else the compiler may cache get() here too
+  return Cart.get();
+}
+
+function Total() {
+  const { total } = useCart();
+  return <b>{total}</b>;
+}
+```
+
+Destructure what you render - the compiler also caches a method call on the instance (`cart.label()`). The directive also works at the top of a component, opting out all of it.
 
 ### Optional lookup
 
@@ -316,7 +334,7 @@ Do not alias `is` merely because something will be written - writes never need t
 `Component` extends `Model`. React mounts it as a class component, but `render()` runs in a function component of its own, so hooks work at its top. The class contract - props, `render()`, subcomponents, `fallback`, `catch`, `pending()` - is `expressive-mvc/component.md`. Under React:
 
 - `ref` receives the instance after mount and clears to `null` on unmount: `<ChatRoom ref={chatRef} />`. Use it for post-mount imperative access; `is` for construction time.
-- The instance also carries React's class members (`state`, `context`, `setState`, `forceUpdate`).
+- The instance also carries React's `state` and `context`. `setState` and `forceUpdate` are declared only to satisfy JSX - they do not exist, and a call is a type error.
 - `fallback` is a React `Suspense` boundary; `catch()` an error boundary. `pending()` work runs through `startTransition`.
 - Strict Mode: one instance despite double-mount.
 

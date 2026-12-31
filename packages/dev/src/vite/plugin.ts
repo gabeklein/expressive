@@ -26,6 +26,7 @@ import { kebab, send, toRequest } from "@expressive/rpc/protocol";
 import { guardScript, isClass, moduleOf, type Module, type Sources } from "@expressive/rpc/vite";
 import { install } from "../server/install";
 import hot from "@expressive/dom/vite";
+import { hotRunner, SERVER_HOT, serverHot, type HotRunner } from "./hot";
 import { scanExports } from "./scan";
 import { apiErrors, descend, entriesOf, forwardsOf, importErrors, reservedApi, scanApi, scanCalls, verifyApi, type ApiFile, type RouteScan } from "./api";
 import { isScript } from "./names";
@@ -96,11 +97,7 @@ const COMMAND = Symbol.for("@expressive/dev#command");
 const each = (option: PluginOption, change: (plugin: Plugin) => Plugin): PluginOption =>
   Array.isArray(option) ? option.map(inner => each(inner, change)) : option instanceof Promise ? option.then(inner => each(inner, change)) : option && change(option as Plugin);
 
-/** Classes are patched in the client alone: on the server one kept from an earlier run holds what that run made, as a table does its connection. */
-const unpatched = (plugin: Plugin): Plugin =>
-  /^@expressive\/\w+:hot$/.test(plugin.name) ? altered(plugin, { applyToEnvironment: ({ config }) => config.consumer === "client" }) : plugin;
-
-const added = (platform?: Platform) => (platform ? platform.plugins?.() ?? [] : [hot()]).map(option => each(option, unpatched));
+const added = (platform?: Platform) => [...(platform ? platform.plugins?.() ?? [] : [hot()]), serverHot()];
 
 const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
   const { apply } = plugin;
@@ -120,7 +117,7 @@ const yielding = (plugin: Plugin, yielded?: () => void): Plugin => {
 /**
  * The app host as Vite plugins, for a hand-written Vite config - the first is the host, with its `api`.
  *
- * Without `Type` it serves `api/` alone, reloaded on an edit, and fails on a project with pages.
+ * Without `Type` it serves `api/` alone, with hot reload, and fails on a project with pages.
  * With it, the platform's own plugins follow - `Type` is created here, its options at their defaults. Unstable, as `Platform` is.
  * Serves the client's entry and route tree under `/.expressive/`, and the `api/` folder beside them.
  * Add `inspect()` from `@expressive/inspect/vite` for the dev relay.
@@ -166,7 +163,8 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
   let privacy: ReturnType<typeof canonical> | undefined;
   let vite: ViteDevServer | undefined;
   let layout: string | undefined;
-  let runner: ModuleRunner | undefined;
+  let runner: Pick<HotRunner, "import" | "renew"> | undefined;
+  const hotters = new WeakMap<object, HotRunner>();
   let exposure = new Exposure();
   let build: "client" | "server" | undefined;
   let prerendering = false;
@@ -617,8 +615,10 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
           if (mod) graph.invalidateModule(mod);
         }
 
-        if (layout !== undefined) runner.evaluatedModules.clear();
+        const first = layout === undefined;
+
         layout = files;
+        if (!first) await runner.renew([settingsId, indexId, normalizePath(join(root, "index.ts"))]);
       }
 
       const { index, dev } = await runner.import(settingsId);
@@ -677,6 +677,7 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
       return {
         root,
         appType: "custom",
+        ...(user.server?.cors === undefined && { server: { cors: false } }),
         ...(platform && { oxc: { jsx: { runtime: "automatic", importSource: owner } } }),
         optimizeDeps: paged ? { entries, include: depsOf(owner) } : { noDiscovery: true },
         resolve: { alias: hosted(), ...(platform && { dedupe: appOwned(root, owner) }) },
@@ -757,12 +758,20 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
       if (closing === generating) generating = undefined;
       await closing?.close();
+      await (this.environment && hotters.get(this.environment))?.close();
     },
 
     hotUpdate: {
       order: "post",
       handler(update) {
         if (this.environment.name === ROUTES_ENV) updated(update);
+
+        const hotter = hotters.get(this.environment);
+
+        if (!hotter) return;
+
+        hotter.reload(update);
+        return [];
       },
     },
 
@@ -971,9 +980,13 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
               }
         }
 
-        const entry = build === "server" && Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry);
+        if (build !== "server") return;
 
-        if (!entry || entry.fileName === BOOT) return;
+        this.emitFile({ type: "asset", fileName: "package.json", source: `${JSON.stringify({ type: "module" })}\n` });
+
+        const entry = Object.values(bundle).find(chunk => (chunk as Rollup.OutputChunk).isEntry)!;
+
+        if (entry.fileName === BOOT) return;
 
         this.emitFile({ type: "prebuilt-chunk", fileName: BOOT, code: boot(owner, entry.fileName, dotenv) });
       },
@@ -981,7 +994,20 @@ function host(dotenv: boolean, platform?: Platform, kept?: Kept, given?: () => P
 
     configureServer(server) {
       vite = server;
-      const host = (runner = createServerModuleRunner(server.environments.ssr));
+      const { ssr } = server.environments;
+      let host: Pick<HotRunner, "import" | "renew">;
+
+      if (ssr.plugins.some(({ name }) => name === SERVER_HOT)) {
+        const hotter = (host = hotRunner(ssr));
+
+        hotters.set(ssr, hotter);
+      } else {
+        const fixed = createServerModuleRunner(ssr);
+
+        host = { import: url => fixed.import(url), renew: async () => fixed.evaluatedModules.clear() };
+      }
+
+      runner = host;
       const generator = server.environments[ROUTES_ENV];
       const routed = (generating = new ModuleRunner({ transport: { invoke: payload => generator.hot.handleInvoke(payload) }, hmr: false, createImportMeta: createNodeImportMeta }, new ESModulesEvaluator()));
 

@@ -16,6 +16,6 @@ for (const name of Object.keys(dev)) assert.equal(web[name], dev[name], `${name}
 
 const names = expressive().map(plugin => plugin.name);
 
-assert.deepEqual(names, ['expressive', 'expressive:html', 'expressive:images', '@expressive/dom:hot']);
+assert.deepEqual(names, ['expressive', 'expressive:html', 'expressive:images', '@expressive/dom:hot', 'expressive:server-hot']);
 
 console.log('web: one install carries pages, server and vite entries');

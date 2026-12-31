@@ -38,7 +38,7 @@ export function prerenderBuild(root: string, outDir: string, options: BuildOptio
       rollupOptions: {
         input: PRERENDER_ENTRY,
         preserveEntrySignatures: "strict",
-        output: { format: "es", entryFileNames: "prerender.js", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
+        output: { format: "es", entryFileNames: "prerender.mjs", codeSplitting: false, ...(pretty && { assetFileNames: "[name].[ext]" }) },
       },
     },
   };
@@ -52,7 +52,7 @@ export async function launch(root: string, options: BuildOptions = {}, kept?: Ke
   try {
     await build(prerenderBuild(root, outDir, options, kept, platform));
 
-    const url = pathToFileURL(join(outDir, "prerender.js"));
+    const url = pathToFileURL(join(outDir, "prerender.mjs"));
     url.search = String(Date.now());
 
     delete (globalThis as { [COPIES]?: string[] })[COPIES];

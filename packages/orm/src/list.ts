@@ -2,7 +2,7 @@ import { Model } from '@expressive/mvc';
 import { event, listener, observer, touch } from '@expressive/mvc/observable';
 
 import type { Type } from './Type';
-import { Where } from './where';
+import { Where, whole } from './where';
 
 type Order = [key: string, op: string];
 
@@ -249,8 +249,11 @@ function held<T extends Type>(source: Source<T>, where: Type.Filter<T>, limit?: 
         source.query(narrow(where, more) as Type.Filter<T>, max, from)
     },
     one: {
-      value: (more?: Type.Filter<T> | false, expect?: boolean) =>
-        source.one(narrow(where, more || undefined) as Type.Filter<T>, more !== false && expect)
+      value: async (more?: Type.Filter<T> | false, expect?: boolean) => {
+        whole(source.name, more || undefined);
+
+        return source.one(narrow(where, more || undefined) as Type.Filter<T>, more !== false && expect);
+      }
     },
     count: {
       value: (more?: Type.Filter<T>) => source.count(narrow(where, more) as Type.Filter<T>)

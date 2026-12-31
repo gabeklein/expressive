@@ -1,9 +1,10 @@
-import { date, Field, now, Query, Type } from '@expressive/orm';
+import { date, Field, now, num, Query, Type } from '@expressive/orm';
 import { Builder } from '@expressive/orm/driver';
 import { codecs } from '../codecs';
 import { Connection } from '../connection/Connection';
 import { format } from 'sql-formatter';
 
+import { checks, collation, foreign, lost, parse, type Part } from './ddl';
 import { createEngine, Engine, host } from './engine';
 import { missing } from './load';
 import { now as current, SQLiteGenerator, type Timestamps } from './SQLiteGenerator';
@@ -110,6 +111,71 @@ export class SQLiteConnection extends Connection {
   }
 
   #sourceless: boolean;
+  #from?: () => Promise<Engine> | undefined;
+
+  _hand(): ((to: any) => void) | undefined {
+    if (this.filename != ":memory:" || this._client)
+      return;
+
+    this.owned = false;
+
+    return (to: SQLiteConnection) => {
+      if (to.filename == this.filename && !to._client && to.timestamps == this.timestamps)
+        to.#from = () => this.#from ? this.#from() : this.engine;
+    };
+  }
+
+  /** Copies the rows of the in-memory database this one replaces - all of them, or none where the tables no longer take them. */
+  async #carry(from: Engine){
+    const release = await this.lock();
+    const db = await this.db();
+
+    try {
+      await db.exec("PRAGMA foreign_keys = OFF");
+      await db.exec("BEGIN");
+
+      for (const { table } of this.using) {
+        const info = `PRAGMA table_info(\`${table}\`)`;
+        const before = await from.all(info) as TableInfo[];
+        const shared = (await db.all(info) as TableInfo[]).filter(({ name, type }) => {
+          const last = before.find(column => column.name == name);
+
+          if (last && last.type != type)
+            throw new Error(`${table}.${name} was ${last.type}, and is ${type}`);
+
+          return last;
+        });
+
+        const names = shared.map(({ name }) => `\`${name}\``).join(", ");
+
+        if (names)
+          for (const row of await from.all(`SELECT ${names} FROM \`${table}\``))
+            await db.run(`INSERT INTO \`${table}\` (${names}) VALUES (${shared.map(() => "?")})`, shared.map(({ name }) => row[name]));
+      }
+
+      const counted = "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'";
+      const both = await Promise.all([db.all(counted), from.all(counted)]);
+
+      if (both.every(found => found.length))
+        for (const { name, seq } of await from.all("SELECT name, seq FROM sqlite_sequence") as { name: string, seq: number }[]) {
+          await db.run("DELETE FROM sqlite_sequence WHERE name = ?", [name]);
+          await db.run("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", [name, seq]);
+        }
+
+      await intact(db);
+      await db.exec("COMMIT");
+    }
+    catch (error) {
+      await db.exec("ROLLBACK");
+      console.warn(`${this.constructor.name} starts empty after an edit - its rows don't fit the tables: ${(error as Error).message}`);
+    }
+    finally {
+      await db.exec("PRAGMA foreign_keys = ON");
+      this.#from = undefined;
+      release();
+      await Promise.allSettled([from.close()]);
+    }
+  }
 
   _routes(){
     return true;
@@ -129,6 +195,8 @@ export class SQLiteConnection extends Connection {
   }
 
   async #open(){
+    await this._after;
+
     try {
       return await createEngine(this.filename);
     }
@@ -258,6 +326,11 @@ export class SQLiteConnection extends Connection {
     if (steps.length)
       await this.apply(steps);
 
+    const from = await this.#from?.();
+
+    if (from)
+      await this.#carry(from);
+
     (this as Connection).set({ ready: true });
 
     return this;
@@ -270,7 +343,9 @@ export class SQLiteConnection extends Connection {
    */
   async plan(force = false): Promise<Connection.Plan> {
     const steps: Connection.Step[] = [];
+    const added: Connection.Step[] = [];
     const indexes: Connection.Step[] = [];
+    const rebuilt = new Set<string>();
     const problems: string[] = [];
 
     for (const type of this.using) {
@@ -290,22 +365,30 @@ export class SQLiteConnection extends Connection {
 
       const { columns, absent, drift, issues } = found;
       const rebuild = force && drift.length > 0;
+      const adding: Field[] = [];
+      const reasons = drift.map(({ message }) => message);
+
+      if (drift.length)
+        reasons.push(...undeclared(type, await this.#declared(table)));
 
       problems.push(...issues);
 
       if (!rebuild)
-        problems.push(...drift.map(({ message }) => message));
+        problems.push(...reasons);
 
       for (const field of absent) {
+        const action = `add column ${field.column} to ${table}`;
         const reason = moved(field, columns.map(col => col.name)) || unfit(field);
 
         if (reason)
           problems.push(`Column ${field.column} in table ${table} ${reason}`);
-        else if (!rebuild)
-          steps.push({
+        else if (rebuild)
+          rebuilt.add(action);
+        else if (adding.push(field) && !added.some(step => step.action == action))
+          added.push({
             table,
             column: field.column,
-            action: `add column ${field.column} to ${table}`,
+            action,
             reason: `Column ${field.column} does not exist in table ${table}`,
             sql: [`ALTER TABLE \`${table}\` ADD COLUMN ${definition(field, true)};`]
           });
@@ -321,19 +404,19 @@ export class SQLiteConnection extends Connection {
           steps.push({
             table,
             action: `rebuild table ${table}`,
-            reason: drift.map(({ message }) => message).join("; "),
+            reason: reasons.join("; "),
             sql: await this.rebuild(type, fields, columns)
           });
       }
 
-      for (const field of rebuild ? [] : await this.#unenforced(type, columns)) {
+      for (const field of rebuild ? [] : [...adding.filter(field => field.unique), ...await this.#unenforced(type, columns)]) {
         const { column } = field;
         const action = `add unique to ${column} on ${table}`;
 
         if (indexes.some(step => step.action == action))
           continue;
 
-        const problem = await this.#partial(field) || await this.#blocked(field) || await this.#repeated(field, `\`${column}\``);
+        const problem = await this.#partial(field) || await this.#blocked(field) || !adding.includes(field) && await this.#repeated(field, `\`${column}\``);
 
         if (problem)
           problems.push(problem);
@@ -357,7 +440,7 @@ export class SQLiteConnection extends Connection {
         });
     }
 
-    return { steps: [...steps, ...indexes], problems: [...new Set(problems)] };
+    return { steps: [...steps, ...added.filter(step => !rebuilt.has(step.action)), ...indexes], problems: [...new Set(problems)] };
   }
 
   protected async apply(steps: Connection.Step[]){
@@ -538,14 +621,22 @@ export class SQLiteConnection extends Connection {
       const info = columns.find(col => col.name === field.column)!;
       const column = `\`${field.column}\``;
       const expected = affinity(field);
-      const fits = FITS[expected];
+      const { datatype } = field.reference || field;
+      const [fits, kind] = expected == "TEXT" && WRITTEN[datatype] || [FITS[expected], expected];
+      const exact = expected == "INTEGER" || expected == "NUMERIC";
       const checks: [string, string][] = [];
 
       if (!field.nullable)
         checks.push([`${column} IS NULL`, "NULL"]);
 
       if (info.type.toUpperCase() !== expected && fits)
-        checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${expected}`]);
+        checks.push([`${column} IS NOT NULL AND NOT (${fits(column)})`, `not ${kind}`]);
+
+      if (info.type.toUpperCase() !== expected && exact)
+        checks.push([
+          `(${fits(column)}) AND CAST(${column} AS NUMERIC) NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}`,
+          `past what JavaScript can hold as ${expected}`
+        ]);
 
       for (const [where, what] of checks) {
         const { count } = await db.get(`SELECT COUNT(*) AS count FROM \`${table}\` WHERE ${where}`);
@@ -557,13 +648,24 @@ export class SQLiteConnection extends Connection {
       }
     }
 
+    const before = await this.#declared(table);
+    const losses = lost(before, this.#redrawn(type, before));
+    const known = new Set(Array.from(type.fields.values(), field => field.column));
+
+    if (columns.some(col => col.pk && !known.has(col.name)))
+      losses.push("PRIMARY KEY");
+
+    if (losses.length)
+      problems.push(`Table ${table} cannot be rebuilt: it would lose ${losses.join(", ")}.`);
+
     if (problems.length)
       return problems;
 
+    const kept = parse(before).columns;
     const unenforced = await this.#unenforced(type, columns);
 
     for (const field of type.fields.values()) {
-      const info = field.unique && columns.find(col => col.name === field.column);
+      const info = (field.unique || field.primary) && columns.find(col => col.name === field.column);
 
       if (!info)
         continue;
@@ -572,13 +674,43 @@ export class SQLiteConnection extends Connection {
       const expected = affinity(field);
       const value = info.type.toUpperCase() !== expected ? `CAST(${column} AS ${expected})` : column;
       const partial = unenforced.includes(field) && await this.#partial(field);
-      const problem = partial || await this.#repeated(field, `${value} COLLATE BINARY`);
+      const problem = partial || await this.#repeated(field, `${value} ${collation(kept.get(field.column)!) || "COLLATE BINARY"}`);
 
       if (problem)
         problems.push(problem);
     }
 
     return problems;
+  }
+
+  async #declared(table: string): Promise<string> {
+    const db = await this.#statements();
+    const { sql } = await db.get(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, [table]);
+
+    return sql;
+  }
+
+  #redrawn(type: Query.Table, before: string){
+    const { columns, constraints, strict } = parse(before);
+    const own = new Map(Array.from(type.fields.values()).filter(field => !field.parts).map(field => [field.column, field]));
+
+    const defined = Array.from(own.values(), field => {
+      const part = columns.get(field.column);
+      const kept = part ? [collation(part) || "", ...checks(part)].filter(Boolean) : [];
+
+      return [definition(field), ...kept].join(" ");
+    });
+
+    const extra = Array.from(columns).filter(([column]) => !own.has(column));
+
+    const replaced = (part: Part) => /\bPRIMARY\s+KEY\b/i.test(part.flat) || own.get(foreign(part)!)?.reference;
+    const kept = constraints.filter(part => !replaced(part));
+
+    return this.tableSchema(type, `${type.table}__rebuild`, {
+      columns: [...defined, ...extra.map(([, { text }]) => text.trim())],
+      constraints: kept.map(({ text }) => text.trim()),
+      strict
+    });
   }
 
   protected async rebuild(type: Query.Table, fields: Field[], columns: TableInfo[]){
@@ -588,6 +720,7 @@ export class SQLiteConnection extends Connection {
     const own = Array.from(type.fields.values()).filter(field => !field.parts);
     const known = new Set(own.map(field => field.column));
     const extra = columns.filter(col => !known.has(col.name));
+    const before = await this.#declared(table);
     const cast = new Set(fields.filter(field => (
       columns.find(col => col.name === field.column)!.type.toUpperCase() !== affinity(field)
     )));
@@ -604,13 +737,10 @@ export class SQLiteConnection extends Connection {
       `SELECT sql FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = ? AND sql IS NOT NULL`, [table]);
 
     return [
-      this.tableSchema(type, temp, extra.map(col => (
-        `\`${col.name}\` ${col.type}` +
-        (col.notnull ? " NOT NULL" : "") +
-        (col.dflt_value != null ? ` DEFAULT ${col.dflt_value}` : "")
-      ))),
+      this.#redrawn(type, before),
       `INSERT INTO \`${temp}\` (${copied.map(([column]) => `\`${column}\``).join(", ")}) ` +
       `SELECT ${copied.map(([, value]) => value).join(", ")} FROM \`${table}\`;`,
+      ...counts(before) ? [counter(table, temp)] : [],
       `DROP TABLE \`${table}\`;`,
       `ALTER TABLE \`${temp}\` RENAME TO \`${table}\`;`,
       ...indexes.map(({ sql }: { sql: string }) => `${sql};`).filter(sql => !replaced.includes(sql))
@@ -656,22 +786,57 @@ export class SQLiteConnection extends Connection {
     return [this.tableSchema(type), ...indexed(type).map(index)].join('\n');
   }
 
-  protected tableSchema(type: Query.Table, name = type.table, extra: string[] = []){
+  protected tableSchema(type: Query.Table, name = type.table, kept?: { columns: string[], constraints: string[], strict: boolean }){
     const { parts } = type.fields.get("id")!;
-    const fields = [
-      ...Array.from(type.fields.values()).filter(field => !field.parts).map(field => definition(field)),
-      ...extra
-    ];
+    const fields = kept
+      ? [...kept.columns]
+      : Array.from(type.fields.values()).filter(field => !field.parts).map(field => definition(field));
 
     if (parts)
       fields.push(`PRIMARY KEY (${parts.map(part => `\`${part.column}\``).join(', ')})`);
 
-    return `CREATE TABLE \`${name}\` (${fields.join(', ')});`;
+    if (kept)
+      fields.push(...kept.constraints);
+
+    return `CREATE TABLE \`${name}\` (${fields.join(', ')})${kept?.strict ? " STRICT" : ""};`;
   }
 }
 
 function indexed(type: Query.Table){
   return Array.from(type.fields.values()).filter(field => field.index && !field.primary && !field.unique);
+}
+
+function undeclared(type: Query.Table, before: string){
+  const { columns, constraints } = parse(before);
+
+  return Array.from(type.fields.values()).flatMap(field => {
+    const { column, fallback, primary, reference, unique, onDelete, onUpdate } = field as Field & { onDelete?: string, onUpdate?: string };
+    const key = reference && constraints.find(part => foreign(part) === column);
+    const own = columns.get(column)?.flat || "";
+    const found = `${own} ${key?.flat}`;
+
+    const lacking: [name: string, declared: unknown, pattern: RegExp][] = [
+      ["DEFAULT", fallback !== undefined, /\bDEFAULT\b(?!\s+NULL\b)/i],
+      ["UNIQUE", unique || primary, /\bUNIQUE\b/i],
+      ["REFERENCES", reference, /\bREFERENCES\b/i],
+      ["ON DELETE", !reference || onDelete, /\bON\s+DELETE\s+(?!NO\b)/i],
+      ["ON UPDATE", !reference || onUpdate, /\bON\s+UPDATE\s+(?!NO\b)/i]
+    ];
+
+    return lacking
+      .filter(([, declared, pattern]) => !declared && pattern.test(found))
+      .map(([name]) => `Column ${column} in table ${type.table} has ${name}, which a rebuild drops as ${type.name}.${field.key} has none`);
+  });
+}
+
+function counts(sql: string){
+  return /\bAUTOINCREMENT\b/i.test(parse(sql).mask);
+}
+
+function counter(table: string, temp: string){
+  const [from, to] = [table, temp].map(name => `'${name.replace(/'/g, "''")}'`);
+
+  return `UPDATE sqlite_sequence SET seq = MAX(seq, IFNULL((SELECT seq FROM sqlite_sequence WHERE name = ${from}), 0)) WHERE name = ${to};`;
 }
 
 async function intact(db: Engine.Statements){
@@ -748,6 +913,12 @@ const FITS: Record<string, (column: string) => string> = {
   NUMERIC: REAL
 };
 
+const WRITTEN: Record<string, [fits: (column: string) => string, kind: string]> = {
+  date: [column => `date(${column}) IS ${column}`, "a calendar day"],
+  time: [column => `time(${column}) IS ${column}`, "a time of day"],
+  timestamp: [column => `${column} GLOB '[0-9][0-9][0-9][0-9]-*' AND datetime(${column}) IS NOT NULL`, "an ISO 8601 timestamp"]
+};
+
 function definition(field: Field, adding?: boolean){
   const {
     column,
@@ -765,7 +936,7 @@ function definition(field: Field, adding?: boolean){
   if (!nullable) parts += ' NOT NULL';
   if (primary)   parts += ' PRIMARY KEY';
   if (increment) parts += ' AUTOINCREMENT';
-  if (unique)    parts += ' UNIQUE';
+  if (unique && !adding) parts += ' UNIQUE';
 
   if (fallback !== undefined && !(adding && clock(fallback)))
     parts += ' DEFAULT ' + literal(field, fallback);
@@ -796,11 +967,11 @@ function unfit({ primary, unique, nullable, fallback }: Field){
   if (primary)
     return "is a primary key and cannot be added to an existing table.";
 
-  if (unique)
-    return "is UNIQUE and cannot be added by SQLite.";
-
   if (!nullable && fallback === undefined)
     return "is NOT NULL without a default and cannot be added to existing rows.";
+
+  if (unique && fallback != null)
+    return "is UNIQUE with a default and cannot be added to existing rows.";
 
   if (!nullable && clock(fallback))
     return "defaults to the current time and cannot be added by SQLite.";
@@ -829,11 +1000,21 @@ function stamp(date: Date, timestamps: Timestamps){
   return timestamps == "iso" ? date.toISOString() : Math.floor(date.getTime() / (timestamps == "seconds" ? 1000 : 1));
 }
 
+function exact(field: Field, value: unknown){
+  if (AFFINITY[field.datatype] == "NUMERIC" && Number.isInteger(value) && !Number.isSafeInteger(value))
+    throw new Error(`Value ${value} out of range for ${field.datatype} on SQLite.`);
+
+  return value;
+}
+
 function storage(timestamps: Timestamps): ReadonlyMap<Function, Connection.Codec> {
   const scale = timestamps == "seconds" ? 1000 : 1;
 
   return new Map(Array.from(codecs, ([helper, codec]) => {
     const storage = (field: Field) => AFFINITY[field.datatype];
+
+    if (helper === num)
+      return [helper, { ...codec, storage, encode: exact }];
 
     if (helper !== date || timestamps == "iso")
       return [helper, { ...codec, storage }];

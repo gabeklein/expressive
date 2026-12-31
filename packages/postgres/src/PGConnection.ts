@@ -87,7 +87,9 @@ export class PGConnection extends PostgresConnection {
   }
 
   protected async idle(){
-    if (!await this.#pool())
+    if (await this.#pool())
+      this._check();
+    else
       await super.idle();
   }
 

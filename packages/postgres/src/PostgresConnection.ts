@@ -36,6 +36,77 @@ function base(type: string){
   return TYPE_SYNONYMS[name] || name;
 }
 
+const ZONED = "timestamp with time zone";
+const UNZONED = "timestamp without time zone";
+const FLOAT = /^(real|double)/;
+const TIMED = /^(time|date)/;
+
+function convert(value: string, from: string, type: string){
+  const to = base(type);
+  const pair = [from, to];
+
+  if (pair.includes(ZONED) && pair.includes(UNZONED))
+    return `(${value} AT TIME ZONE 'UTC')::${type}`;
+
+  if (FLOAT.test(from) && (FLOAT.test(to) || to == "numeric"))
+    return `${value}::text::${type}`;
+
+  return `${value}::${type}`;
+}
+
+function zoneless(from: string, type: string){
+  const pair = [from, base(type)];
+  const zoned = pair.filter(name => name.endsWith("with time zone"));
+
+  return pair.every(name => TIMED.test(name)) && zoned.length == 1 && !pair.includes(UNZONED);
+}
+
+function shape(to: string, precision = 6){
+  if (to == "date")
+    return "^\\d{4}-\\d\\d-\\d\\d$";
+
+  const day = to.startsWith("timestamp") ? "\\d{4}-\\d\\d-\\d\\d[ T]" : "";
+  const zone = to.endsWith("with time zone") ? "(Z|[+-]\\d\\d(:?\\d\\d)?)" : "(Z|[+]00(:?00)?)?";
+
+  return `^${day}\\d\\d:\\d\\d(:\\d\\d(\\.\\d{0,${precision}}0*)?)?${zone}$`;
+}
+
+function lossy(field: Field, found: string){
+  const { column, length, precision } = field as Field & { precision?: number };
+  const from = base(found);
+  const type = datatype(field);
+  const to = base(type);
+  const value = `"${column}"`;
+  const next = convert(value, from, type);
+
+  const written = /^(text|character|json|array|user)/.test(from);
+  const worded = /^(text|character)/.test(to);
+  const timed = TIMED.test(to);
+  const partial = to.startsWith("time ") || zoneless(from, type);
+
+  const loses =
+    worded ? length ? `char_length(${value}::text) > ${length}` : "FALSE" :
+    written && timed ? `${value}::text !~ '${shape(to, precision)}'` :
+    written && ["boolean", "uuid"].includes(to) ? "FALSE" :
+    written ? `${next}::text::numeric <> ${value}::text::numeric` :
+    partial ? "TRUE" :
+    `${convert(next, to, from)} IS DISTINCT FROM ${value}`;
+
+  return `${value} IS NOT NULL AND (${loses} OR ${next} IS NULL)`;
+}
+
+function rows(count: number){
+  return `${count} ${count == 1 ? "row is" : "rows are"}`;
+}
+
+function past(field: Field, found: string){
+  const type = datatype(field);
+
+  return base(type) == "bigint"
+    ? `${convert(`"${field.column}"`, base(found), type)} NOT BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER}`
+    : "FALSE";
+}
+
 const CHANNEL = "expressive_orm";
 const RESTRICTED = new Set<unknown>(["23001", "23503"]);
 
@@ -344,6 +415,55 @@ export abstract class PostgresConnection extends Connection {
       });
     }
 
+    const unenforced = await getUnenforced.call(this, info);
+    const open = new Set(unenforced.map(field => `${field.parent!.table}.${field.column}`));
+
+    const converts = (field: Field) => drift.has(field) && base(info[field.parent!.table][field.column].type) !== base(datatype(field));
+
+    const converted = new Set<string>();
+    const misfits = new Set<string>();
+
+    const misfit = async (field: Field) => {
+      const { table } = field.parent!;
+      const { type: found } = info[table][field.column];
+      const type = datatype(field).toUpperCase();
+      const message = `Column "${field.column}" in table ${table} cannot be rebuilt:`;
+
+      try {
+        const [{ count, over }] = await this.fetch<{ count: number, over: number }>(`
+          SELECT COUNT(*) FILTER (WHERE ${lossy(field, found)})::int AS count, COUNT(*) FILTER (WHERE ${past(field, found)})::int AS over
+          FROM "${table}"
+        `, []);
+
+        if (count && zoneless(base(found), type))
+          return `${message} ${count} ${count == 1 ? "row needs" : "rows need"} a time zone to become ${type}.`;
+
+        if (count)
+          return `${message} ${rows(count)} not ${type}.`;
+
+        if (over)
+          return `${message} ${rows(over)} past what JavaScript can hold as ${type}.`;
+      }
+      catch (error) {
+        const { code, message: reason } = error as Error & { code?: string };
+
+        if (!/^(22|42846|0A000)/.test(String(code)))
+          throw error;
+
+        return `${message} ${reason}.`;
+      }
+    };
+
+    const repeated = async (field: Field) => {
+      const { table } = field.parent!;
+      const column = `"${field.column}"`;
+      const value = converts(field) ? convert(column, base(info[table][field.column].type), datatype(field)) : column;
+      const [{ count }] = await this.fetch<{ count: number }>(`SELECT (COUNT(${value}) - COUNT(DISTINCT ${value}))::int AS count FROM "${table}"`, []);
+
+      if (count)
+        return `Column "${field.column}" in table ${table} cannot be made unique: ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`;
+    };
+
     for (const [field, reasons] of drift) {
       const { table } = field.parent!;
       const { column, nullable } = field;
@@ -351,8 +471,26 @@ export abstract class PostgresConnection extends Connection {
       const current = info[table][column];
       const sql: string[] = [];
 
-      if (base(current.type) !== base(type))
-        sql.push(`ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} USING "${column}"::${type};`);
+      if (converts(field) && !converted.has(`${table}.${column}`)) {
+        const problem = await misfit(field);
+
+        if (problem) {
+          misfits.add(`${table}.${column}`);
+          problems.push(problem);
+        }
+
+        converted.add(`${table}.${column}`);
+        sql.push(
+          `DO $$ BEGIN
+            LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
+
+            IF EXISTS (SELECT FROM "${table}" WHERE ${lossy(field, current.type)} OR ${past(field, current.type)}) THEN
+              RAISE EXCEPTION ${text(`Column "${column}" in table ${table} cannot be rebuilt: a row does not fit ${type}.`.replace(/%/g, "%%"))};
+            END IF;
+          END $$;`,
+          `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${type} USING ${convert(`"${column}"`, base(current.type), type)};`
+        );
+      }
 
       if ((current.nullable === 'YES') === !nullable)
         if (nullable)
@@ -361,22 +499,35 @@ export abstract class PostgresConnection extends Connection {
           const [{ count }] = await this.fetch<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}" WHERE "${column}" IS NULL`, []);
 
           if (count) {
-            problems.push(`Column "${column}" in table ${table} cannot be rebuilt: ${count} ${count == 1 ? "row is" : "rows are"} NULL.`);
+            problems.push(`Column "${column}" in table ${table} cannot be rebuilt: ${rows(count)} NULL.`);
             continue;
           }
 
           sql.push(`ALTER TABLE "${table}" ALTER COLUMN "${column}" SET NOT NULL;`);
         }
 
+      if (misfits.has(`${table}.${column}`))
+        continue;
+
+      const repeats = converts(field) && (field.unique || field.primary) && !open.has(`${table}.${column}`) && await repeated(field);
+
+      if (repeats) {
+        problems.push(repeats);
+        continue;
+      }
+
       steps.push({ table, column, action: `alter column ${column} on ${table}`, reason: reasons.join("; "), sql });
     }
 
-    for (const field of await getUnenforced.call(this, info)) {
+    for (const field of unenforced) {
       const { name, table } = field.parent!;
       const { column, key } = field;
-      const prefix = `Column "${column}" in table ${table} cannot be made unique:`;
-      const [{ barred, count, partial }] = await this.fetch<{ barred: boolean, count: number, partial: string | null }>(`
-        SELECT (COUNT("${column}") - COUNT(DISTINCT "${column}"))::int AS count, (
+
+      if (misfits.has(`${table}.${column}`))
+        continue;
+
+      const [{ barred, partial }] = await this.fetch<{ barred: boolean, partial: string | null }>(`
+        SELECT (
           SELECT c.relkind = 'f' OR EXISTS (SELECT FROM unnest(p.partattrs::int2[]) part WHERE part <> a.attnum)
           FROM pg_class c
           JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = ${text(column)}
@@ -390,23 +541,26 @@ export abstract class PostgresConnection extends Connection {
           WHERE i.indrelid = ${text(`"${table}"`)}::regclass AND a.attname = ${text(column)} AND ${ALONE} AND i.indpred IS NOT NULL
           LIMIT 1
         ) AS partial
-        FROM "${table}"
       `, []);
 
       if (barred)
-        problems.push(`${prefix} Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
+        problems.push(`Column "${column}" in table ${table} cannot be made unique: Postgres allows no unique index on it alone, as the table is foreign or partitioned by another column. Remove unique from ${name}.${key}.`);
       else if (partial)
         problems.push(`Column "${column}" in table ${table} is unique only where index ${partial} applies. Remove unique from ${name}.${key} to keep that rule, or create a full unique index on the column.`);
-      else if (count)
-        problems.push(`${prefix} ${count} ${count == 1 ? "extra row repeats" : "extra rows repeat"} a value.`);
-      else
-        steps.push(uniqueStep(field));
+      else {
+        const repeats = await repeated(field);
+
+        if (repeats)
+          problems.push(repeats);
+        else
+          steps.push(uniqueStep(field));
+      }
     }
 
     for (const field of await this.unindexed())
       steps.push(indexStep(field));
 
-    return { steps, problems };
+    return { steps, problems: [...new Set(problems)] };
   }
 
   protected async unindexed(){
@@ -464,6 +618,8 @@ export abstract class PostgresConnection extends Connection {
 
         await this.exec(this.generateTriggers(this.using));
       }
+
+      await this._restore();
     }
     finally {
       release();
@@ -473,6 +629,8 @@ export abstract class PostgresConnection extends Connection {
 
     return this;
   }
+
+  async _restore(): Promise<void> {}
 
   protected fetch<T>(query: string, params: unknown[]) {
     return this.query(query, params).then(x => x.rows) as Promise<T[]>;

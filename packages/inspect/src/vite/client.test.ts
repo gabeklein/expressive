@@ -113,6 +113,7 @@ describe('connect', () => {
   });
 
   it('will answer value targets that name no instance', async () => {
+    Composer.new();
     const { ask } = connected();
     const { value } = await ask(1, [['act'], [['get', 'Composer.draft'], { until: { 'Missing.draft': 'x' }, timeout: 20 }]]);
     expect(value).toMatchObject({ settled: false, pending: ['Missing.draft'], missing: ['Missing.draft'] });
