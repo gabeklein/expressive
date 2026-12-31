@@ -343,8 +343,19 @@ it("will tell of a file saved again right after, which the watcher leaves out", 
   await new Promise(resolve => setTimeout(resolve, 20));
   writeFileSync(again, "2");
   rmSync(gone);
-  await new Promise(resolve => setTimeout(resolve, 200));
+  await new Promise(resolve => setTimeout(resolve, 400));
   expect(told.mock.calls.flat()).toEqual([again, once, gone, again]);
+
+  told.mockClear();
+
+  for (let i = 0; i < 8; i++) {
+    writeFileSync(once, `${i}`);
+    watcher.emit("change", once);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 400));
+  expect(told).toHaveBeenCalledTimes(8);
   rmSync(root, { recursive: true });
 });
 

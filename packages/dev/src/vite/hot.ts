@@ -60,16 +60,29 @@ export interface HotRunner {
 
 /** Has a save within 50ms of the last seen, as by a formatter run on save - the watcher drops that one. */
 export function resaved({ watcher }: ViteDevServer) {
+  const checks = new Map<string, NodeJS.Timeout>();
   const saved = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
   watcher.on("change", file => {
-    const before = saved(file);
+    const reported = saved(file);
 
-    setTimeout(() => {
-      const after = saved(file);
+    const check = (last = reported) => {
+      clearTimeout(checks.get(file));
+      checks.set(
+        file,
+        setTimeout(() => {
+          const now = saved(file);
 
-      if (after && after !== before) watcher.emit("change", file);
-    }, 75).unref();
+          checks.delete(file);
+
+          if (!now || now === reported) return;
+          if (now === last) watcher.emit("change", file);
+          else check(now);
+        }, 75).unref(),
+      );
+    };
+
+    check();
   });
 }
 
